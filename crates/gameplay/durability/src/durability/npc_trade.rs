@@ -1527,7 +1527,7 @@ async fn lock_entries(
                          WHERE c.parent_item_instance_id = i.item_instance_id) \
                 OR EXISTS (SELECT 1 FROM game_item_nested_entries c \
                             WHERE c.parent_item_instance_id = i.item_instance_id) \
-                OR EXISTS (SELECT 1 FROM game_item_timed_states t \
+                OR EXISTS (SELECT 1 FROM game_item_active_timed_states t \
                             WHERE t.item_instance_id = i.item_instance_id) \
                 OR COALESCE((SELECT f.fluid_subtype FROM game_item_fluid_states f \
                               WHERE f.item_instance_id = i.item_instance_id),0) <> CASE WHEN i.definition_production_key=$3 THEN $2 ELSE 0 END \

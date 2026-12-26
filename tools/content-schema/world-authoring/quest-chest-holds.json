@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "holds": [
+    {
+      "claim": "oteryn:reward-claim.kv.deep_crystal",
+      "reason": "The source creates this object, and the walls or doors around it, at startup from create_item.lua; the native map does not have it."
+    },
+    {
+      "claim": "oteryn:reward-claim.kv.golem_blueprint",
+      "reason": "The source creates this object, and the walls or doors around it, at startup from create_item.lua; the native map does not have it."
+    },
+    {
+      "claim": "oteryn:reward-claim.kv.golem_head",
+      "reason": "The source creates this object, and the walls or doors around it, at startup from create_item.lua; the native map does not have it."
+    },
+    {
+      "claim": "oteryn:reward-claim.kv.golem_wrench",
+      "reason": "The source creates this object, and the walls or doors around it, at startup from create_item.lua; the native map does not have it."
+    },
+    {
+      "claim": "oteryn:reward-claim.kv.stabilizer",
+      "reason": "The source creates this object, and the walls or doors around it, at startup from create_item.lua; the native map does not have it."
+    },
+    {
+      "claim": "oteryn:reward-claim.kv.worm_queen_tooth",
+      "reason": "The source creates this object, and the walls or doors around it, at startup from create_item.lua; the native map does not have it."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.key.id0010",
+      "reason": "Dawnport is excluded by the owner."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u10_55.dawnport.torn_log_book",
+      "reason": "Dawnport is excluded by the owner."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_50.hidden_threats.rewards.key_fragment01",
+      "reason": "The native programme gives the Corym valuables from this chest (questpc7-hidden-valuables), so the source key fragment has no chest of its own."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.asuras.black_skull",
+      "reason": "The source portal in front of this chest first starts a boss fight; the native portal is a plain teleport without the boss."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.asuras.ebony_piece",
+      "reason": "The source portal in front of this chest first starts a boss fight; the native portal is a plain teleport without the boss."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.mo_ta.bony_rod",
+      "reason": "The source museum doors, levers and gem checks on the way are not implemented; one native museum teleport is unconditional."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.mo_ta.broken_compass",
+      "reason": "The source museum doors, levers and gem checks on the way are not implemented; one native museum teleport is unconditional."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.mo_ta.sample_blood",
+      "reason": "The source museum doors, levers and gem checks on the way are not implemented; one native museum teleport is unconditional."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.small_islands.parchment",
+      "reason": "The map entry has a provisional donor appearance key."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u15_24.targuna.mana_potions_chest",
+      "reason": "The map entry has a provisional donor appearance key."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u15_24.targuna.silver_amulet_chest",
+      "reason": "The map entry has a provisional donor appearance key."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_6.explorer_society.giant_smith_hammer.hammer",
+      "reason": "The native quest gives the giant smithhammer as Item 3208 from this chest; the source claim names its other form, 12510."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_greenhorn_bp",
+      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_greenhorn_present",
+      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_greenhorn_weapons",
+      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_scrapper_bp",
+      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_scrapper_present",
+      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_scrapper_weapons",
+      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_warlord_bp",
+      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_warlord_present",
+      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_warlord_weapons",
+      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+    }
+  ]
+}

@@ -214,7 +214,8 @@ fn assign_families<'a>(
             best = Some((largest, shards));
         }
     }
-    let (_, shards) = best.ok_or("expected at least one shard")?;
+    let (_, mut shards) = best.ok_or("expected at least one shard")?;
+    rebalance(support, &families, &mut shards);
     let mut families: Vec<Option<Family<'a>>> = families.into_iter().map(Some).collect();
     Ok(shards
         .into_iter()
@@ -226,6 +227,63 @@ fn assign_families<'a>(
                 .collect()
         })
         .collect())
+}
+
+/// Move single families out of the largest shard while that makes it smaller and leaves the
+/// receiving shard below its old size. The first pass places large families before it knows
+/// which support they will share, so a few late moves drop support one shard no longer needs.
+fn rebalance<'a>(support: &Support<'a>, families: &[Family<'a>], shards: &mut [Shard<'a>]) {
+    const MAX_MOVES: usize = 64;
+    for _ in 0..MAX_MOVES {
+        let Some(from) = (0..shards.len()).max_by_key(|&i| shards[i].bytes) else {
+            return;
+        };
+        let mut users: BTreeMap<&str, u32> = BTreeMap::new();
+        for &family in &shards[from].families {
+            for &name in &families[family].needs {
+                *users.entry(name).or_default() += 1;
+            }
+        }
+        let mut best: Option<(u64, u64, u64, usize, usize)> = None;
+        for (slot, &index) in shards[from].families.iter().enumerate() {
+            let family = &families[index];
+            let released: u64 = family
+                .needs
+                .iter()
+                .filter(|name| users[*name] == 1)
+                .map(|name| support.modules[name].bytes)
+                .sum();
+            let left = shards[from].bytes - family.bytes - released;
+            for (to, target) in shards.iter().enumerate().filter(|&(to, _)| to != from) {
+                let added: u64 = family
+                    .needs
+                    .difference(&target.needs)
+                    .map(|name| support.modules[name].bytes)
+                    .sum();
+                let grown = target.bytes + family.bytes + added;
+                let candidate = (left.max(grown), left, grown, slot, to);
+                if best.is_none_or(|current| candidate < current) {
+                    best = Some(candidate);
+                }
+            }
+        }
+        let Some((largest, left, grown, slot, to)) = best else {
+            return;
+        };
+        if largest >= shards[from].bytes {
+            return;
+        }
+        let index = shards[from].families.remove(slot);
+        shards[from].bytes = left;
+        shards[from].needs = shards[from]
+            .families
+            .iter()
+            .flat_map(|&family| families[family].needs.iter().copied())
+            .collect();
+        shards[to].bytes = grown;
+        shards[to].needs.extend(&families[index].needs);
+        shards[to].families.push(index);
+    }
 }
 
 struct SupportModule<'a> {
