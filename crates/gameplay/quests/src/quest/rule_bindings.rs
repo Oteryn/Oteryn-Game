@@ -1,0 +1,172 @@
+//! Bindings used in public constants, patterns and fixed-size arrays must be
+//! available at compile time. Accept only flat JSON objects in declaration
+//! order, with nonempty unescaped strings and unsigned decimal integers.
+//! Consuming each field exactly once also rejects unknown and duplicate keys.
+
+struct Input(&'static str);
+
+impl Input {
+    const fn space(&mut self) {
+        while matches!(
+            self.0.as_bytes().first(),
+            Some(b' ' | b'\n' | b'\r' | b'\t')
+        ) {
+            self.0 = self.0.split_at(1).1;
+        }
+    }
+
+    const fn token(&mut self, expected: u8) {
+        self.space();
+        assert!(
+            !self.0.is_empty() && self.0.as_bytes()[0] == expected,
+            "invalid binding JSON"
+        );
+        self.0 = self.0.split_at(1).1;
+    }
+
+    const fn string(&mut self) -> &'static str {
+        self.token(b'"');
+        let bytes = self.0.as_bytes();
+        let mut end = 0;
+        while end < bytes.len() && bytes[end] != b'"' {
+            assert!(
+                bytes[end] >= b' ' && bytes[end] != b'\\',
+                "invalid binding text"
+            );
+            end += 1;
+        }
+        assert!(end > 0 && end < bytes.len(), "missing binding text");
+        let (text, rest) = self.0.split_at(end);
+        self.0 = rest.split_at(1).1;
+        text
+    }
+
+    const fn field(&mut self, name: &str) {
+        let key = self.string().as_bytes();
+        assert!(key.len() == name.len(), "wrong binding field");
+        let mut i = 0;
+        while i < key.len() {
+            assert!(key[i] == name.as_bytes()[i], "wrong binding field");
+            i += 1;
+        }
+        self.token(b':');
+    }
+
+    const fn number(&mut self) -> u64 {
+        self.space();
+        let bytes = self.0.as_bytes();
+        let mut i = 0;
+        let mut n = 0u64;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            n = n * 10 + (bytes[i] - b'0') as u64;
+            i += 1;
+        }
+        assert!(
+            i > 0 && (i == 1 || bytes[0] != b'0'),
+            "invalid binding number"
+        );
+        self.0 = self.0.split_at(i).1;
+        n
+    }
+}
+
+type Text = &'static str;
+macro_rules! value {
+    ($input:ident, Text) => {
+        $input.string()
+    };
+    ($input:ident, $ty:ident) => {{
+        let number = $input.number();
+        assert!(number <= <$ty>::MAX as u64, "binding out of range");
+        number as $ty
+    }};
+}
+
+macro_rules! bindings {
+    ($name:ident, $data:ident, $file:literal, $first:ident: $type:ident, $($field:ident: $ty:ident),+ $(,)?) => {
+        #[cfg_attr(test, derive(serde::Serialize))]
+        pub(super) struct $name {
+            pub $first: $type,
+            $(pub $field: $ty,)+
+        }
+        #[cfg(test)]
+        impl $name {
+            fn verify(&self) -> Result<(), serde_json::Error> {
+                let json: serde_json::Value = serde_json::from_str(include_str!(concat!("../../../../../content/quests/", $file)))?;
+                assert_eq!(serde_json::to_value(self)?, json);
+                let mut keys = std::collections::BTreeSet::new();
+                for value in json.as_object().into_iter().flat_map(|fields| fields.values()).filter_map(serde_json::Value::as_str) {
+                    assert!(keys.insert(value), "duplicate binding {value}");
+                }
+                Ok(())
+            }
+        }
+        pub(super) const $data: $name = {
+            let mut input = Input(include_str!(concat!("../../../../../content/quests/", $file)));
+            input.token(b'{');
+            input.field(stringify!($first));
+            let row = $name {
+                $first: value!(input, $type),
+                $($field: {
+                    input.token(b',');
+                    input.field(stringify!($field));
+                    value!(input, $ty)
+                },)+
+            };
+            input.token(b'}');
+            input.space();
+            assert!(input.0.is_empty(), "trailing binding data");
+            row
+        };
+    };
+}
+
+bindings!(
+    WorldBindings, WORLD, "world-rule-bindings.json",
+    arena_quest: Text,
+    arena_complete: Text,
+    arena_journal_quest: Text,
+    bewitched_quest: Text,
+    bewitched_favour: Text,
+    bewitched_firewood: Text,
+    bewitched_legacy_daily: Text,
+    bewitched_source: Text,
+    bewitched_spider_fangs: Text,
+    bewitched_dry_wood: Text,
+    elvenbane_poison: Text,
+    elvenbane_cross_poison: Text,
+    elvenbane_dragon_floor: Text,
+    island_quest: Text,
+    island_visited: Text,
+    island_enter: Text,
+    spike_prefix: Text,
+    grant_base: Text,
+    grant_addon_one: Text,
+    grant_addon_two: Text,
+    warlord_base: Text,
+    warlord_cape: Text,
+    warlord_shield: Text,
+    greenhorn: Text,
+    scrapper: Text,
+    warlord: Text,
+    prerequisite: Text,
+    stage_prefix: Text,
+    rank: u8,
+    entry_goal: i64,
+    circuit_goal: i64,
+    trophy_goal: i64,
+    trophy_prefix: Text,
+    trophy_slot: u8,
+    fangs_collection: Text,
+    wood_collection: Text,
+    offer_prefix: Text,
+    track_prefix: Text,
+    mushroom: Text,
+    undercover: Text,
+);
+
+#[test]
+fn embedded_bindings_agree_with_serde_and_have_unique_keys() -> Result<(), serde_json::Error> {
+    WORLD.verify()?;
+    Ok(())
+}
