@@ -2,14 +2,11 @@
 
 #[path = "mail/host.rs"]
 mod host;
-#[path = "mail/mailbox.rs"]
-mod mailbox;
-#[path = "mail/receipt.rs"]
-mod receipt;
 #[path = "mail_text.rs"]
 mod text;
-pub(super) use mailbox::mailbox_at;
-pub(super) use receipt::Receipt;
+use oteryn_gameplay_dispatch_core::gameplay_transport::mail::mailbox;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::mail::mailbox::mailbox_at;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::mail::receipt::Receipt;
 #[cfg(test)]
 pub(super) use text::MAIL_TEXT_CHECKOUT_BARRIER;
 

@@ -1,5 +1,8 @@
 //! Core part of `gameplay_transport::item_look`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+use crate::content::item_ref::{ITEM_FAMILY, ItemDefinitionIndex};
+use crate::durability::item_mint::TypedDefinitionRef;
+use std::num::NonZeroU32;
 use tokio::time::Duration;
 use tokio::time::Instant;
 
@@ -22,4 +25,16 @@ impl LookWindow {
         *slot = Some(now);
         true
     }
+}
+
+pub fn typed_definition(
+    index: &ItemDefinitionIndex,
+    reference: NonZeroU32,
+) -> Option<TypedDefinitionRef> {
+    let (key, revision) = index.definition_at(reference)?;
+    Some(TypedDefinitionRef {
+        family: ITEM_FAMILY.into(),
+        production_key: key.into(),
+        revision_ref: revision.into(),
+    })
 }

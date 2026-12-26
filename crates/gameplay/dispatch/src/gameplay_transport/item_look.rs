@@ -8,7 +8,7 @@ use super::item_ref_admission::pinned_index;
 use super::item_use::from_memory::{Remembered, SAVED_BEFORE_COMMAND};
 use super::item_view::{ItemKey, SessionItemView, ViewItem};
 use super::world_spatial::ActorPosition;
-use crate::content::item_ref::{ITEM_FAMILY, ItemDefinitionIndex};
+use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::{
     ActiveGeneration, ReferenceItemField::Known, native_gameplay::QualifiedItemPolicy,
 };
@@ -32,6 +32,7 @@ use std::num::NonZeroU32;
 #[cfg(test)]
 use tokio::time::{Duration, Instant};
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::typed_definition;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::{
     ITEM_LOOK_COMMANDS_PER_SECOND, LookWindow,
 };
@@ -302,18 +303,6 @@ pub(super) fn vocation_name(vocation: Vocation) -> &'static str {
         Vocation::Monk => "monk",
         Vocation::ExaltedMonk => "exalted monk",
     }
-}
-
-pub(super) fn typed_definition(
-    index: &ItemDefinitionIndex,
-    reference: NonZeroU32,
-) -> Option<TypedDefinitionRef> {
-    let (key, revision) = index.definition_at(reference)?;
-    Some(TypedDefinitionRef {
-        family: ITEM_FAMILY.into(),
-        production_key: key.into(),
-        revision_ref: revision.into(),
-    })
 }
 
 /// The generation identity is immutable for a runtime's lifetime; copy only the binding

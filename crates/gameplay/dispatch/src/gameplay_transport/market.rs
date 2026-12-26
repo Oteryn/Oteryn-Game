@@ -15,16 +15,13 @@ const BUSY: u8 = 15;
 mod details;
 #[path = "market/host.rs"]
 mod host;
-#[path = "market/memory.rs"]
-pub(super) mod memory;
-#[path = "market/reply.rs"]
-mod reply;
 #[path = "market/worker.rs"]
 mod worker;
 
 use host::*;
 use memory::Shown;
-pub(super) use reply::encode_mutation_reply;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::market::memory;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::market::reply::encode_mutation_reply;
 
 /// What the Market window shows beside the catalogue of the content.
 #[derive(Default)]
