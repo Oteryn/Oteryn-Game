@@ -62,3 +62,17 @@ impl Run {
 pub fn remaining_charges(durable: u32, pending: u32) -> u32 {
     durable.saturating_sub(pending)
 }
+
+impl AdmissionOwners<'_, '_, '_> {
+    pub async fn has_exercise_run(&self, session: GameSessionId, actor: ExactActorRef) -> bool {
+        let Some(exercise) = self.states.training.exercise_session(session).await else {
+            return false;
+        };
+        exercise
+            .lock()
+            .await
+            .run
+            .as_ref()
+            .is_some_and(|run| run.actor == actor)
+    }
+}

@@ -81,17 +81,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         )
     }
 
-    /// The durable monk values a new runtime actor of `character_id` loads (§8.2). `None` when
-    /// they cannot be read or are corrupt: the actor then fails closed.
-    pub(super) async fn load_monk_state(&self, character_id: CharacterId) -> Option<(u8, u64)> {
-        let state = self
-            .root
-            .read_character_monk_state(self.character, character_id)
-            .await
-            .ok()?;
-        Some((state.harmony(), state.serene_forced_remaining_micros()))
-    }
-
     /// Save point 1 of §8.2 for the ending actor of `admitted`. Each attempt reads the current
     /// fence from the durable GameSession and the Character root and issues a fresh occurrence.
     /// A lost response is reconciled by its occurrence before another attempt, so a committed

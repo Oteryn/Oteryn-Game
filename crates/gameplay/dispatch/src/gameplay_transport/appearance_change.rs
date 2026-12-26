@@ -1,8 +1,7 @@
 //! Native appearance commands. Retained intents never rebase at a newer Character root.
 #[path = "appearance_change/catalogue.rs"]
 pub(super) mod catalogue;
-#[path = "appearance_change/command_replay.rs"]
-mod command_replay;
+use oteryn_gameplay_dispatch_core::gameplay_transport::appearance_change::command_replay;
 #[path = "appearance_change/familiar.rs"]
 mod familiar;
 #[path = "appearance_change/observation.rs"]
@@ -14,9 +13,8 @@ use super::*;
 use crate::content::native_gameplay::NativeCosmeticsView;
 use crate::domain::appearance::{AppearanceContent, AppearanceSelection};
 use crate::durability::character_appearance::{
-    AppearanceChangeOccurrence, AppearanceChangeOutcome, AppearanceChangeRequest,
-    AppearanceValidationContext, AppearanceWriteError, CurrentCharacterAppearance,
-    DurableAppearanceSelection,
+    AppearanceChangeOutcome, AppearanceValidationContext, AppearanceWriteError,
+    CurrentCharacterAppearance,
 };
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use oteryn_protocol_oteryn::{appearance as wire, refusal_detail::RefusalDetail};
@@ -444,40 +442,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         result
     }
 
-    pub(super) async fn recover_appearance_command(
-        &self,
-        reference: crate::foundation::CommandRef,
-        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-        payload: &[u8],
-    ) -> Option<()> {
-        let change = wire::Change::decode(payload).ok()?;
-        let command = UseCommand {
-            game_session_id: reference.game_session_id(),
-            command_id: reference.command_id().get(),
-            item_fence: Some(fence),
-        };
-        let request = command_replay::request(command, &change)?;
-        let result = self.root.reconcile_character_appearance_request(
-            self.character,
-            fence.character_id,
-            crate::domain::CharacterRevision::new(change.expected_root_revision).ok()?,
-            request,
-        ).await.ok()?;
-        let result = result.map_or(wire::ChangeResult::Rejected, |receipt| {
-            wire::ChangeResult::Committed(receipt.committed_character_revision.get())
-        });
-        let commands = &self.states.appearance_commands;
-        if matches!(result, wire::ChangeResult::Committed(_)) {
-            commands.remember_projection(command.game_session_id, command.command_id);
-        }
-        commands.settle(command.game_session_id, command.command_id);
-        self.states.command_ingress.complete_reconciled(
-            reference,
-            result == wire::ChangeResult::Rejected,
-            &result.encode().ok()?,
-        )
-    }
-
     pub(super) async fn refresh_recovered_appearance(
         &self,
         admitted: super::connection::AdmittedSession,
@@ -496,14 +460,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.states.appearance_commands.settle_projection(session, command_id);
             }
         }
-    }
-}
-fn selection(selection: &wire::Selection) -> AppearanceSelection<String> {
-    AppearanceSelection {
-        outfit_key: selection.outfit_key.clone(),
-        colours: selection.colours,
-        addons: selection.addons,
-        mount_key: selection.mount_key.clone(),
     }
 }
 fn current_runtime(
@@ -617,3 +573,5 @@ pub(super) use composed_methods;
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::appearance_change::AppearanceCommands;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::appearance_change::PreparedChange;
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::appearance_change::selection;

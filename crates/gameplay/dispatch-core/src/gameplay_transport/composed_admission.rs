@@ -1,6 +1,13 @@
 //! Core part of `gameplay_transport::composed_admission`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod admission;
+pub mod combat;
+pub mod control_loss;
 pub mod death_handover;
+pub mod items;
+pub mod premium;
+pub mod progression;
+pub mod wheel;
 
 use super::actor_spell::ChannelSpellStates;
 use super::*;

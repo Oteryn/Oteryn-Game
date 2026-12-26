@@ -65,46 +65,6 @@ fn saved_cell_refused(
         || house_cell(movement_cells, cell)
 }
 
-/// §3.3: what the durable rows decide for a new runtime actor, read under its session fence
-/// before the first-entry Channel-owner step ([`ComposedFreshAdmission::read_admission_position`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum AdmissionPosition {
-    /// Step 1: a pending respawn. The first-entry step places the actor at its cell; the
-    /// respawn is consumed after the progression step.
-    Respawn(ConsumedRespawn),
-    Arrival(
-        crate::durability::npc_travel::PendingArrival,
-        Option<LastVitals>,
-        Option<[u32; 4]>,
-    ),
-    /// Step 3: the stored last position, placed only if it is valid (else step 4).
-    Stored(StoredLastPosition),
-    /// No row: a first login, step 4.
-    FirstLogin,
-    /// P20: a stored row or a first login moved to this temple cell because the account's
-    /// Premium ended in the premium area; the row's vitals and rest of this World still apply.
-    /// The actual placed cell is persisted with citizenship before admission completes.
-    Relocated(MovementLocalPosition, Option<LastVitals>, Option<[u32; 4]>),
-}
-
-impl AdmissionPosition {
-    /// P20 overrides pending premium-area respawns and arrivals too; their obligations are
-    /// consumed with the actual placement and citizenship after the first-entry owner step.
-    pub(super) fn relocated(&self, cell: MovementLocalPosition, world_id: WorldId) -> Self {
-        match self {
-            Self::Stored(row) if row.record.world_id == world_id => {
-                Self::Relocated(cell, row.record.vitals, row.record.rest)
-            }
-            Self::Stored(_) | Self::FirstLogin | Self::Respawn(_) => {
-                Self::Relocated(cell, None, None)
-            }
-            Self::Arrival(_, vitals, rest) | Self::Relocated(_, vitals, rest) => {
-                Self::Relocated(cell, *vitals, *rest)
-            }
-        }
-    }
-}
-
 /// §3.3: the input that replaces `entry_start` in the first-entry owner step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum FirstEntryInput {

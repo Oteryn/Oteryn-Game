@@ -1,5 +1,7 @@
 //! Core part of `gameplay_transport::task_board::bounty_talisman`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+use super::host::AdmissionOwners;
+use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::task_board::BountyTalismanSnapshot;
 use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::ExactActorRef;
@@ -245,4 +247,25 @@ pub fn placement_label(source: &str) -> Option<[u8; 16]> {
         *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
     }
     Some(identity)
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    /// Read before taking Channel guards and while the caller owns the spell lane.
+    /// Commands that change bounty/equipment use that same lane.
+    pub async fn bounty_talisman_for_session(
+        &self,
+        session: GameSessionId,
+    ) -> Result<BountyTalismanSnapshot, CharacterProgressionError> {
+        let Some(fence) = self.current_quest_fence_durable(session).await? else {
+            return Ok(BountyTalismanSnapshot::default());
+        };
+        let snapshot = self
+            .root
+            .read_bounty_talisman(self.character, self.holder, fence)
+            .await?;
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        states.set_elite_bounty(&runtime, session, snapshot.elite_race());
+        Ok(snapshot)
+    }
 }

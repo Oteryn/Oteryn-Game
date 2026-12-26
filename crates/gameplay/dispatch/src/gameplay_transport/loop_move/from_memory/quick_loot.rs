@@ -17,15 +17,14 @@ use crate::durability::item_loop_move::queued::quick_loot::{
     QuickLootAsk, QuickLootFacts, plan_quick_loot,
 };
 use crate::durability::item_transfer::queued::CorpseCopy;
-use crate::gameplay_transport::channel_journal::Corpses;
 use crate::gameplay_transport::connection::AdmittedSession;
 use crate::gameplay_transport::item_use::from_memory::QuickLooted;
 use crate::gameplay_transport::item_view::SessionItemView;
-use crate::gameplay_transport::item_view::corpse_open::within_reach;
 use crate::gameplay_transport::quick_loot::resolve_targets;
-use crate::gameplay_transport::world_spatial::ActorPosition;
 use oteryn_gameplay_items::quick_loot::{MAX_NEARBY_CORPSES, Recipient};
 use oteryn_protocol_oteryn::quick_loot::{self as wire, QuickLootAction, QuickLootRequest};
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::from_memory::quick_loot::corpses_in_reach;
 
 /// What the command opens, and where the player stands.
 struct Opened {
@@ -158,21 +157,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         None
     }
 
-    /// From here on the transaction of `command` answers it, also when it is sent again.
-    pub(in crate::gameplay_transport) async fn quick_loot_is_stored(
-        &self,
-        actor: ExactActorRef,
-        command: UseCommand,
-    ) {
-        let (runtime, mut states) = self.runtime_with_spell_states().await;
-        states.item_uses.keep_quick_loot(
-            &runtime,
-            (actor, command.game_session_id),
-            command.command_id,
-            None,
-        );
-    }
-
     /// The corpses that the command opens. A named corpse that memory does not show in reach, and
     /// no corpse at all, is left to the stored rows.
     async fn opened_corpses(
@@ -218,47 +202,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             corpses,
             cell,
         })
-    }
-
-    /// Before the stored corpses beside `actor` are looted: one that lies in memory alone is saved,
-    /// and loot from them too. `false` when it is not in time. A body that nobody can save any more
-    /// does not keep the others back, and neither does one that finds no place in the store, unless
-    /// the command is for it: `named` is that corpse or an item in it. The caller holds no lane.
-    pub(in crate::gameplay_transport) async fn near_corpses_are_stored(
-        &self,
-        actor: ExactActorRef,
-        named: Option<[u8; 16]>,
-    ) -> bool {
-        let Some(journal) = self.states.journal.get() else {
-            return true;
-        };
-        let mut near = corpses_in_reach(&*self.runtime.lock().await, actor).unwrap_or_default();
-        let shown = near.len();
-        near.retain(|corpse| !journal.is_left_behind(*corpse));
-        if let Some(named) = named.filter(|named| near.contains(named)) {
-            near = vec![named];
-        }
-        if near.is_empty() {
-            return shown == 0;
-        }
-        let deadline = Instant::now() + SAVED_BEFORE_COMMAND;
-        let stored = journal.store_corpses(&near);
-        // An item in an open body has its body stored with it.
-        let named_waits = named.is_some_and(|named| journal.store_corpses(&[named]).is_empty());
-        if stored.is_empty() || named_waits {
-            return false;
-        }
-        journal.loot_saved(Corpses::These(&stored), deadline).await
-    }
-
-    /// `named` when it is a body beside `actor` itself, and not an item in one.
-    pub(in crate::gameplay_transport) async fn named_body(
-        &self,
-        actor: ExactActorRef,
-        named: Option<[u8; 16]>,
-    ) -> Option<[u8; 16]> {
-        let near = corpses_in_reach(&*self.runtime.lock().await, actor)?;
-        named.filter(|named| near.contains(named))
     }
 
     /// The settings of the Character. The first command that needs them reads them.
@@ -425,34 +368,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) => LootTurn::NotFromMemory,
         }
     }
-}
-
-/// The items of the corpses beside `actor` that everybody sees.
-fn corpses_in_reach(
-    runtime: &crate::foundation::ChannelRuntimeV1,
-    actor: ExactActorRef,
-) -> Option<Vec<[u8; 16]>> {
-    let centre = runtime.read_actor_position(actor).ok()?.position();
-    let own = ActorPosition {
-        x: centre.x,
-        y: centre.y,
-        floor: centre.floor,
-    };
-    Some(
-        runtime
-            .visible_corpses_near(centre, 1)
-            .into_iter()
-            .filter(|corpse| {
-                within_reach(
-                    own,
-                    ActorPosition {
-                        x: corpse.position.x,
-                        y: corpse.position.y,
-                        floor: corpse.position.floor,
-                    },
-                )
-            })
-            .map(|corpse| corpse.item.item_instance_id)
-            .collect(),
-    )
 }

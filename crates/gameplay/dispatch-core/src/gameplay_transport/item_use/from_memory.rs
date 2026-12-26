@@ -1,9 +1,13 @@
 //! Core part of `gameplay_transport::item_use::from_memory`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+use super::Digest;
 use super::*;
+use crate::durability::channel_batch::SaveSession;
 use crate::durability::item_transfer::InventoryItem;
 use crate::durability::item_use::ItemUseInventory;
+use crate::gameplay_transport::channel_journal::ChannelJournal;
 pub use crate::gameplay_transport::item_use::SAVED_BEFORE_COMMAND;
+use oteryn_protocol_oteryn::world_object::PotionUtterance;
 use std::sync::Mutex;
 use std::sync::PoisonError;
 use std::time::Duration;
@@ -167,4 +171,178 @@ impl PotionBonuses {
     pub fn keep(&self, bonus: Bonus) {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).1 = Some(bonus);
     }
+}
+
+/// What memory knows of the shown inventory.
+#[derive(Debug)]
+pub enum Remembered<T> {
+    Known(T),
+    /// Memory has no copy, and everything is saved: the stored rows are right.
+    Stored,
+    /// Something is not saved yet, so the stored rows are behind.
+    Behind,
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    /// The list of this Channel and the session of `fence` in it.
+    pub fn journal_of(
+        &self,
+        fence: &CurrentCharacterItemFence,
+    ) -> Option<(&ChannelJournal, SaveSession)> {
+        let journal = self.states.journal.get()?;
+        (journal.is_on() && matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. }))
+            .then(|| (&**journal, SaveSession::of(fence)))
+    }
+
+    pub async fn carried_copy(
+        &self,
+        journal: &ChannelJournal,
+        session: SaveSession,
+        fence: CurrentCharacterItemFence,
+    ) -> Option<Arc<ItemUseInventory>> {
+        if let Some(known) = journal.carried(session) {
+            return Some(known);
+        }
+        let read = journal.begin_carried_read(session)?;
+        let stored = self
+            .root
+            .read_item_use_inventory(self.character, self.holder, fence)
+            .await
+            .ok()?;
+        let stored = Arc::new(stored);
+        journal
+            .keep_carried(read, Arc::clone(&stored))
+            .then_some(stored)
+    }
+
+    /// A worn item of `session` is used up in a fight. The next action reads what is carried.
+    pub fn worn_item_used_up(&self, session: GameSessionId) {
+        if let Some(journal) = self.states.journal.get()
+            && let Some(saved) = journal.session_of(session)
+        {
+            journal.forget_carried(saved.character);
+        }
+    }
+
+    /// Give the unsaved actions of a session time to be saved, before a writer that takes
+    /// [`ChannelSessionStates::server_item_write`]. The caller holds no lane, lock or slot.
+    ///
+    /// [`ChannelSessionStates::server_item_write`]: crate::gameplay_transport::ChannelSessionStates::server_item_write
+    pub async fn save_items_of(&self, session: GameSessionId) {
+        if let Some(journal) = self.states.journal.get()
+            && let Some(saved) = journal.session_of(session)
+        {
+            journal
+                .items_saved(&[saved], &[], Instant::now() + SAVED_BEFORE_COMMAND)
+                .await;
+        }
+    }
+
+    pub async fn repeated_use(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> Option<(UseDisposition, Option<PotionUtterance>)> {
+        let (runtime, mut states) = self.runtime_with_spell_states().await;
+        let gate = states
+            .item_uses
+            .gate(&runtime, actor, command.game_session_id)?;
+        gate.last
+            .filter(|(id, _)| *id == command.command_id)
+            .map(|(_, disposition)| (disposition, gate.last_utterance))
+    }
+
+    /// The session of `game_session` in the list, for observers that hold no fence.
+    pub fn remembered_session(
+        &self,
+        game_session: GameSessionId,
+    ) -> Option<(&ChannelJournal, SaveSession)> {
+        let journal = self.states.journal.get()?;
+        journal
+            .session_of(game_session)
+            .map(|session| (&**journal, session))
+    }
+
+    /// Before a stored fact about a carried item is only read: what the player did before is
+    /// saved. The copy stays, because nothing is written. `false` when the save is late.
+    pub async fn saved_for_a_look(&self, game_session: GameSessionId) -> bool {
+        let Some((journal, session)) = self.remembered_session(game_session) else {
+            return true;
+        };
+        journal
+            .items_saved(&[session], &[], Instant::now() + SAVED_BEFORE_COMMAND)
+            .await
+    }
+
+    /// One carried item with what lies in it, from memory.
+    pub async fn remembered_container(
+        &self,
+        fence: &CurrentCharacterItemFence,
+        container: [u8; 16],
+    ) -> Remembered<crate::durability::item_loop_move::LoopContainer> {
+        let Some((journal, session)) = self.journal_of(fence) else {
+            return Remembered::Stored;
+        };
+        // The copy of the carried items names nothing in a worn quiver.
+        let quiver = || {
+            self.states
+                .owner_copies
+                .worn_quiver(session.game_session, container)
+        };
+        if let Some(found) = journal
+            .carried(session)
+            .and_then(|copy| container_of(&copy, container))
+            .or_else(quiver)
+        {
+            return Remembered::Known(found);
+        }
+        if journal
+            .carried_saved(session, Instant::now() + SAVED_WITHIN)
+            .await
+        {
+            Remembered::Stored
+        } else {
+            Remembered::Behind
+        }
+    }
+}
+
+fn container_of(
+    copy: &ItemUseInventory,
+    container: [u8; 16],
+) -> Option<crate::durability::item_loop_move::LoopContainer> {
+    let backpack = copy.backpack.as_ref()?;
+    let (holder, parent, entries) = if backpack.backpack.item_instance_id == container {
+        (&backpack.backpack, None, backpack.entries.clone())
+    } else {
+        let main = backpack.backpack.item_instance_id;
+        let (parent, entry) = backpack
+            .entries
+            .iter()
+            .map(|entry| (main, entry))
+            .chain(copy.nested.iter().map(|(parent, entry)| (*parent, entry)))
+            .find(|(_, entry)| entry.item.item_instance_id == container)?;
+        // The copy keeps the entries of one container newest first.
+        let entries = copy
+            .nested
+            .iter()
+            .filter(|(parent, _)| *parent == container)
+            .map(|(_, entry)| entry.clone())
+            .collect();
+        (&entry.item, Some(parent), entries)
+    };
+    let fluids = entries
+        .iter()
+        .filter_map(|entry: &BackpackEntry| {
+            let id = entry.item.item_instance_id;
+            copy.fluids.get(&id).map(|fluid| (id, *fluid))
+        })
+        .collect();
+    Some(crate::durability::item_loop_move::LoopContainer {
+        container: holder.clone(),
+        parent,
+        entries,
+        capacity_override: None,
+        fluids,
+    })
 }

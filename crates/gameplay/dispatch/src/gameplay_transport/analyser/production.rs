@@ -72,15 +72,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         )
     }
 
-    pub(in crate::gameplay_transport) async fn analyser_receipts(
-        &self,
-        target: ExactActorRef,
-    ) -> Arc<Mutex<DeathReceipts>> {
-        let kills = self.states.attack.lock().await.kills().clone();
-        let runtime = self.runtime.lock().await;
-        kills.analyser_receipts(&runtime, target)
-    }
-
     pub(in crate::gameplay_transport) async fn analyser_loot(
         &self,
         entry: &crate::gameplay_transport::kill_reward::PendingKillSettlement,

@@ -1,11 +1,15 @@
 //! Core part of `gameplay_transport::loop_move`, moved unchanged from `oteryn-gameplay-dispatch`.
 
 pub mod elemental_arrival;
+pub mod from_memory;
 pub mod live_ground;
 pub mod map_pickup;
 
+use super::AdmissionOwners;
+use super::connection::UseCommand;
 use super::item_ref_admission::NativeItemWeights;
 use super::item_ref_admission::definition_ref;
+use super::item_use::from_memory::Remembered;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::durability::item_loop_move::ItemLoopContent;
 use crate::durability::item_loop_move::LoopGroundItem;
@@ -13,6 +17,7 @@ use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_transfer::ItemDefinitionFacts;
 use crate::foundation::CommandRef;
+use crate::foundation::ExactActorRef;
 use crate::map::WorldBase;
 use crate::map::overlay::AddedItem;
 use crate::map::overlay::ChannelOverlay;

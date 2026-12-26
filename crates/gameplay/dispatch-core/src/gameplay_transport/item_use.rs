@@ -6,6 +6,7 @@ pub mod gourmet;
 pub mod rotten_essence;
 pub mod soul_war_source;
 
+use super::AdmissionOwners;
 use super::actor_spell::ChannelSpellStates;
 use super::connection::UseCommand;
 use crate::content::native_gameplay::{ItemProfileRecord, NativeGameplayState};
@@ -13,15 +14,20 @@ use crate::content::{
     ReferenceBaseVocation, ReferenceItemField, ReferenceItemUseRequirements, ReferencePotionRestore,
 };
 use crate::durability::item_mint::TypedDefinitionRef;
+use crate::durability::item_transfer::BackpackEntry;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::item_use::ItemUseInventory;
 use crate::durability::item_use::ItemUseKind;
 use crate::durability::item_use::ItemUseRequest;
 use crate::durability::item_use::fluid::ItemFluidRequest;
 use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
+use crate::foundation::RuntimeScopeRefV1;
 use crate::foundation::{ConditionDefinition, DamageSchedule};
 use crate::spell::Vocation;
+use sha2::Digest;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How long a command that needs the stored items waits for the save of the actions before it.

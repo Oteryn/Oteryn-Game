@@ -1,56 +1,15 @@
 //! Projection of GameplayIdleState for the source World-wide raid predicate.
 //! The connection remains the only writer of activity and training clocks.
 use super::ComposedFreshAdmission;
-use crate::durability::raid_schedule::RaidActivitySnapshot;
+#[cfg(test)]
+#[allow(unused_imports)]
 use tokio::time::Instant;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::gameplay_idle_presence::PendingPublication;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::gameplay_idle_presence::active_until;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Publish only a changed source/roster or the next source check window.
-    /// SQL proves the node, physical scope generation and active World reset again.
-    pub(super) async fn publish_raid_activity(&self, now_ms: i64) -> Result<(), ()> {
-        let pending = {
-            let runtime = self.runtime.lock().await;
-            if runtime.binding().world_id() != self.world_id {
-                return Err(());
-            }
-            self.states.gameplay_idle_presence.pending(
-                &runtime,
-                self.reset_epoch,
-                Instant::now(),
-                now_ms,
-            )?
-        };
-        let Some(PendingPublication {
-            publication,
-            players,
-        }) = pending
-        else {
-            return Ok(());
-        };
-        let snapshot = RaidActivitySnapshot {
-            world: self.world_id,
-            scope: publication.scope,
-            generation: publication.generation,
-            reset_epoch: self.reset_epoch,
-            observed_at_ms: now_ms,
-            players,
-        };
-        if !self
-            .root
-            .publish_raid_activity_snapshot(self.holder, snapshot)
-            .await
-            .map_err(|_| ())?
-        {
-            return Err(());
-        }
-        self.states.gameplay_idle_presence.acknowledge(publication)
-    }
-
     /// Activity participants remain Game players. Enumerate the existing
     /// registered physical owners, including empty rooms: an absent report is
     /// unknown, so an empty ready Instance must explicitly publish known zero.
