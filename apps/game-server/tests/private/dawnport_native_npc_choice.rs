@@ -2,8 +2,8 @@
 #![allow(clippy::expect_used)]
 use super::*;
 use crate::foundation::{MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements};
-use crate::gameplay_transport::actor_spell::tests::runtime_with_capacity;
-use crate::gameplay_transport::vocation_choice::DAWNPORT_CHOICE_NPC;
+use oteryn_gameplay_content::content::npc_catalogue::DAWNPORT_CHOICE_NPC;
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::test_runtime::runtime_with_capacity;
 use std::sync::Arc;
 
 fn native_fixture(
@@ -210,7 +210,7 @@ fn asking_about_monk_cannot_confirm_an_older_four_vocation_quote() {
 fn every_refusal_before_retention_releases_the_confirmed_choice() {
     let source = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/src/gameplay_transport/vocation_choice.rs"
+        "/../dispatch/src/gameplay_transport/vocation_choice.rs"
     ));
     let start = source
         .find("pub async fn finish_npc_vocation_choice")
@@ -267,7 +267,7 @@ fn a_busy_database_keeps_the_quoted_vocation_for_the_next_yes() {
 fn an_unavailable_read_never_reports_a_stale_session() {
     let source = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/src/gameplay_transport/vocation_choice.rs"
+        "/../dispatch/src/gameplay_transport/vocation_choice.rs"
     ));
     let start = source
         .find("pub(super) async fn npc_vocation_fence(")

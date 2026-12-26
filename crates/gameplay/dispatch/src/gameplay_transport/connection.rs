@@ -463,11 +463,10 @@ use oteryn_protocol_oteryn::logout::{
     COMMAND_TYPE_LOGOUT_INTENT, LogoutResult, decode_logout_intent, encode_logout_result,
 };
 use oteryn_protocol_oteryn::npc_service::{
-    DELTA_TYPE_NPC_CONVERSATION_V1, DELTA_TYPE_NPC_TRADE_WINDOW_V1, NpcConversation,
-    NpcIntentDisposition, NpcTalkIntent, NpcTradeWindow, SNAPSHOT_TYPE_NPC_CONVERSATION_V1,
-    SNAPSHOT_TYPE_NPC_TRADE_WINDOW_V1, STATE_DOMAIN_NPC_CONVERSATION,
-    STATE_DOMAIN_NPC_TRADE_WINDOW, decode_npc_talk_intent, encode_npc_conversation,
-    encode_npc_intent_result, encode_npc_trade_window,
+    DELTA_TYPE_NPC_TRADE_WINDOW_V1, NpcConversation, NpcIntentDisposition, NpcTalkIntent,
+    NpcTradeWindow, SNAPSHOT_TYPE_NPC_CONVERSATION_V1, SNAPSHOT_TYPE_NPC_TRADE_WINDOW_V1,
+    STATE_DOMAIN_NPC_CONVERSATION, STATE_DOMAIN_NPC_TRADE_WINDOW, decode_npc_talk_intent,
+    encode_npc_conversation, encode_npc_intent_result, encode_npc_trade_window,
 };
 use oteryn_protocol_oteryn::quest_log::{
     DELTA_TYPE_QUEST_LOG_V1, SNAPSHOT_TYPE_QUEST_LOG_V1, STATE_DOMAIN_QUEST_LOG,
@@ -1742,30 +1741,6 @@ fn npc_update_frames<A: FreshAdmissionAuthority>(
     Some(frames)
 }
 
-/// The domain 7 delta replacing the whole conversation, from `revision` at the sequence after
-/// `sequence`, with the new revision; `None` on an encoding fault.
-pub(super) fn npc_conversation_delta(
-    generation: u64,
-    sequence: u64,
-    revision: u64,
-    conversation: &NpcConversation,
-) -> Option<(u64, Vec<u8>, u64)> {
-    let delta_sequence = sequence.checked_add(1)?;
-    let to = revision.checked_add(1)?;
-    let payload = encode_npc_conversation(conversation).ok()?;
-    let frame = encode_state_delta(
-        generation,
-        delta_sequence,
-        STATE_DOMAIN_NPC_CONVERSATION,
-        revision,
-        to,
-        DELTA_TYPE_NPC_CONVERSATION_V1,
-        &payload,
-    )
-    .ok()?;
-    Some((delta_sequence, frame, to))
-}
-
 /// LOGOUT-RL-01: whether `frame` is a `LOGOUT_INTENT` of this connection generation.
 fn is_logout_command(frame: &[u8], generation: u64) -> bool {
     decode_wire_envelope(frame).is_ok_and(|envelope| {
@@ -1991,9 +1966,10 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
     FRESH_CHANNEL_ACCEPTANCE, UseCapabilities, diagnostic_connection_trace, join_leaf_wait,
-    join_optional_stage, join_stage, negotiated_use_disposition, refuse_permanently,
-    report_permanent_admission_failure, settle_admission_step, take_fresh_acceptance,
-    vitals_delta_publishable, with_connection_trace, with_selected_connection_trace,
+    join_optional_stage, join_stage, negotiated_use_disposition, npc_conversation_delta,
+    refuse_permanently, report_permanent_admission_failure, settle_admission_step,
+    take_fresh_acceptance, vitals_delta_publishable, with_connection_trace,
+    with_selected_connection_trace,
 };
 
 #[cfg(test)]
