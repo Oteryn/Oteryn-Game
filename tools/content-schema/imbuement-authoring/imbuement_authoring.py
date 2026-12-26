@@ -8,9 +8,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from jsonschema import Draft202012Validator, FormatChecker
-
 import capture_bounds
+from jsonschema import Draft202012Validator, FormatChecker
 
 HERE = Path(__file__).resolve().parent
 FACTS = HERE / "samples/imbuement-sources-2026-10-01.json"

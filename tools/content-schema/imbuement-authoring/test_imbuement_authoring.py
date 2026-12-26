@@ -3,9 +3,8 @@ import copy
 import unittest
 from unittest.mock import patch
 
-from jsonschema import Draft202012Validator
-
 import imbuement_authoring as authoring
+from jsonschema import Draft202012Validator
 
 
 class ImbuementAuthoringTests(unittest.TestCase):

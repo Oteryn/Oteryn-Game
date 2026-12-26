@@ -26,13 +26,13 @@ def build(root):
     sources = [f'canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}',
         f'reused:questpc8:{PEER}:content/quests/authored-world-callbacks.json:authored-smith-cache',
         'https://tibia.fandom.com/index.php?curid=4377&oldid=748685',MAP+':sha256:'+MAP_SHA]
-    position = lambda x,y: dict(x=x,y=y,floor=-8)
-    state = lambda name,before,after: dict(track=TRACK+name,minimum=before,maximum=before,set=after)
+    position = lambda x,y: {'x': x,'y': y,'floor': -8}
+    state = lambda name,before,after: {'track': TRACK+name,'minimum': before,'maximum': before,'set': after}
     def callback(name,trigger,y,storage):
-        return dict(key='oteryn:quest-callback/authored-smith-cache'+name,quest=QUEST,trigger=trigger,
-            selector=dict(position=position(32776,y),appearance=2472 if name else None,unique=None,action=None),
-            lever=None,reversible=False,passages=[],teleport=None,storage=storage,offerings=[],
-            return_on_failure=False,failure_message=None,requirements=dict(min_level=0,premium=False,completed_quests=[]),sources=sources)
+        return {'key': 'oteryn:quest-callback/authored-smith-cache'+name,'quest': QUEST,'trigger': trigger,
+            'selector': {'position': position(32776,y),'appearance': 2472 if name else None,'unique': None,'action': None},
+            'lever': None,'reversible': False,'passages': [],'teleport': None,'storage': storage,'offerings': [],
+            'return_on_failure': False,'failure_message': None,'requirements': {'min_level': 0,'premium': False,'completed_quests': []},'sources': sources}
     entry = callback('','step_in',32254,[state('stage',-1,1),state('kills',-1,0)])
     kill = state('kills',1,1); kill['preserve'] = True
     rewards = []
@@ -40,7 +40,7 @@ def build(root):
         ('talon', 32774, 3034, 1), ('hammer', 32776, 3208, 1), ('gold', 32778, 3031, 100),
     ]:
         for last in (False, True):
-            progress = dict(track=TRACK+'boxes', minimum=2 if last else 0, maximum=2 if last else 1, set=3 if last else 2)
+            progress = {'track': TRACK+'boxes', 'minimum': 2 if last else 0, 'maximum': 2 if last else 1, 'set': 3 if last else 2}
             if not last:
                 progress['add'] = 1
             stage = state('stage', 1, 3) if last else {**state('stage', 1, 1), 'preserve':True}
@@ -51,11 +51,11 @@ def build(root):
             reward['track_initials'] = {TRACK+'boxes': 0}
             if last:
                 reward['completes'] = True
-            reward['effects'] = dict(item_reward=dict(item=f'oteryn:item.tibia.i{item}',count=count,contents=[]))
+            reward['effects'] = {'item_reward': {'item': f'oteryn:item.tibia.i{item}','count': count,'contents': []}}
             reward['sources'] = sources + ['crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/chest.lua:1170-1186']
             rewards.append(reward)
-    objective = dict(key='oteryn:quest-death/authored-smith-guardian',quest=QUEST,creature='oteryn:creature.giant_spider',stage=TRACK+'stage',stage_value=1,counter=TRACK+'kills',required=1,
-        minimum=position(32760,32240),maximum=position(32790,32270),guardian=dict(position=position(32775,32254),respawn_ms=90000),sources=sources)
+    objective = {'key': 'oteryn:quest-death/authored-smith-guardian','quest': QUEST,'creature': 'oteryn:creature.giant_spider','stage': TRACK+'stage','stage_value': 1,'counter': TRACK+'kills','required': 1,
+        'minimum': position(32760,32240),'maximum': position(32790,32270),'guardian': {'position': position(32775,32254),'respawn_ms': 90000},'sources': sources}
     return [entry,*rewards],[objective]
 
 
