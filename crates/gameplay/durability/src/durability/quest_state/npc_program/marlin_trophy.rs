@@ -4,19 +4,16 @@ use crate::durability::item_loop_move::ItemLoopContent;
 use crate::durability::item_mint_audit::Type2Transaction;
 use oteryn_gameplay_quests::quest::npc_rules::{NpcItemKey, NpcRuleEffect};
 
-pub(super) const FISH: &str = "oteryn:item.tibia.i901";
-const TROPHY: &str = "oteryn:item.tibia.i902";
-const TRACK: &str = "oteryn:quest-progress/quest/u7_8/marlin_trophy";
 
 pub(super) fn owns(request: &NpcProgramRequest) -> bool {
-    request.npc == "oteryn:npc.pemaret"
+    request.npc == HANDOFFS.pemaret
 }
 
 pub(super) fn optimistic_inventory() -> NpcInventorySnapshot {
     NpcInventorySnapshot {
         items: BTreeMap::from([(
             NpcItemKey {
-                item: FISH.into(),
+                item: HANDOFFS.fish.into(),
                 subtype: None,
             },
             1,
@@ -33,26 +30,26 @@ pub(super) async fn apply<C: ItemLoopContent>(
     content: &C,
     node: &NodeIncarnationProof,
 ) -> StoredResult<bool> {
-    if request.transition_key != "oteryn:quest-npc/marlin_trophy_quest/pemaret/deliver"
+    if request.transition_key != HANDOFFS.delivery
         || plan.track_changes.len() != 1
-        || plan.track_changes[0].key != TRACK
+        || plan.track_changes[0].key != HANDOFFS.track
         || !(-1..=0).contains(&plan.track_changes[0].before)
         || plan.track_changes[0].after != 1
         || plan.effects
             != [
                 NpcRuleEffect::TakeItem {
-                    item: FISH.into(),
+                    item: HANDOFFS.fish.into(),
                     count: 1,
                     subtype: None,
                     optional: false,
                 },
                 NpcRuleEffect::GiveItem {
-                    item: TROPHY.into(),
+                    item: HANDOFFS.trophy.into(),
                     count: 1,
                     subtype: None,
                 },
                 NpcRuleEffect::Set {
-                    track: TRACK.into(),
+                    track: HANDOFFS.track.into(),
                     value: 1,
                 },
                 NpcRuleEffect::SetTopic { value: 0 },
@@ -65,7 +62,7 @@ pub(super) async fn apply<C: ItemLoopContent>(
         fence,
         request,
         content,
-        FISH,
+        HANDOFFS.fish,
         "oteryn:npc-handoff.marlin",
     )
     .await?

@@ -6,12 +6,10 @@ use crate::durability::item_mint_audit::Type2Transaction;
 use crate::durability::item_transfer::scope_of;
 use oteryn_gameplay_quests::quest::npc_rules::{NpcItemKey, NpcRuleEffect};
 
-const MATERIALS: [u32; 8] = [11545, 11546, 11547, 11548, 11549, 11550, 11551, 11552];
-const CAPE: &str = "oteryn:item.tibia.i11701";
 const BURN: &str = "oteryn:npc-handoff.father-material";
 
 pub(super) fn owns(request: &NpcProgramRequest) -> bool {
-    request.npc == "oteryn:npc.tereban"
+    request.npc == HANDOFFS.tereban
         && request
             .transition_key
             .starts_with("oteryn:quest-npc/a_father_s_burden_quest/tereban_functions/")
@@ -23,7 +21,7 @@ pub(super) fn owns(request: &NpcProgramRequest) -> bool {
 // reevaluates that same source programme with the locked carried inventory.
 pub(super) fn optimistic_inventory() -> NpcInventorySnapshot {
     NpcInventorySnapshot {
-        items: MATERIALS
+        items: HANDOFFS.materials
             .into_iter()
             .map(|number| {
                 (
@@ -43,7 +41,7 @@ pub(super) async fn inventory(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: CurrentCharacterGameplayFence,
 ) -> StoredResult<NpcInventorySnapshot> {
-    let keys = MATERIALS.map(|number| format!("oteryn:item.tibia.i{number}"));
+    let keys = HANDOFFS.materials.map(|number| format!("oteryn:item.tibia.i{number}"));
     inventory_for(tx, fence, &keys).await
 }
 
@@ -85,8 +83,8 @@ pub(super) fn experience(plan: &NpcRulePlan) -> StoredResult<i64> {
         })
         .collect::<Vec<_>>();
     match amounts.as_slice() {
-        [2500] => Ok(2500),
-        [8000] => Ok(8000),
+        [amount] if *amount == HANDOFFS.delivery_xp as u64 => Ok(HANDOFFS.delivery_xp),
+        [amount] if *amount == HANDOFFS.completion_xp as u64 => Ok(HANDOFFS.completion_xp),
         _ => Err(DurabilityError::InvalidStoredState),
     }
 }
@@ -125,7 +123,7 @@ pub(super) async fn apply<C: ItemLoopContent>(
         })
         .collect::<Vec<_>>();
     if request.transition_key.ends_with("/mission-complete") {
-        if !takes.is_empty() || gives != [CAPE] || experience(plan)? != 8000 {
+        if !takes.is_empty() || gives != [HANDOFFS.cape] || experience(plan)? != HANDOFFS.completion_xp {
             return Err(DurabilityError::InvalidStoredState);
         }
         return match crate::durability::reward_claim_mint::fathers_burden::claim(
@@ -146,8 +144,8 @@ pub(super) async fn apply<C: ItemLoopContent>(
     }
     if takes.len() != 1
         || !gives.is_empty()
-        || experience(plan)? != 2500
-        || !MATERIALS
+        || experience(plan)? != HANDOFFS.delivery_xp
+        || !HANDOFFS.materials
             .iter()
             .any(|number| takes[0] == format!("oteryn:item.tibia.i{number}"))
     {

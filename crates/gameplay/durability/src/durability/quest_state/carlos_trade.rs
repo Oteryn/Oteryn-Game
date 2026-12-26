@@ -16,11 +16,11 @@ pub fn is_food_sale(request: &NpcTradeRequest) -> bool {
     let item = &request.item.definition;
     request.cause.npc_key == NPC
         && request.cause.side == NpcTradeSide::Sell
-        && request.unit_price == 2
+        && request.unit_price == FOOD_SALE.price
         && request.offer_count == 1
         && item.family == "Item"
         && item.revision_ref == "definition-r1"
-        && matches!(item.production_key.as_str(), "oteryn:item.tibia.i3577" | "oteryn:item.tibia.i3582")
+        && FOOD_SALE.items.contains(&item.production_key.as_str())
 }
 
 /// The trade writer holds the current Character item fence and has persisted the
@@ -75,4 +75,23 @@ pub(in crate::durability) async fn advance(
         state_exists: true,
     }).await?;
     Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FoodSale {
+    items: [&'static str; 2],
+    price: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static FOOD_SALE: std::sync::LazyLock<FoodSale> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/npcs/carlos-food.json"))
+        .expect("invalid npcs/carlos-food.json")
+});
+
+#[test]
+fn loads_food_sale() {
+    assert!(FOOD_SALE.price > 0 && FOOD_SALE.items[0] != FOOD_SALE.items[1]);
 }

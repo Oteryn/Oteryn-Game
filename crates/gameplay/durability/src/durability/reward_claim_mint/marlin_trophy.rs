@@ -22,7 +22,7 @@ pub(in crate::durability) async fn claim<C: ItemLoopContent>(
     };
     let definition = TypedDefinitionRef {
         family: "Item".into(),
-        production_key: "oteryn:item.tibia.i902".into(),
+        production_key: crate::durability::quest_state::npc_program::HANDOFFS.trophy.into(),
         revision_ref: "definition-r1".into(),
     };
     let (Some(item), Some(backpack)) = (

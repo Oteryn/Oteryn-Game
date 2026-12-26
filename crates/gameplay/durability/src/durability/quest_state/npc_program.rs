@@ -157,7 +157,7 @@ pub fn preview_with_appearance(
         facts,
         cooking_inventory.as_ref(),
     ) {
-        Err(_) if request.npc == "oteryn:npc.tereban" => evaluate_source(
+        Err(_) if request.npc == HANDOFFS.tereban => evaluate_source(
             &source,
             request,
             tracks,
@@ -511,7 +511,7 @@ impl DurabilityRoot {
             } else if equipped_storage {
                 Some(equipped::inventory(&mut tx, &recovery, &node, fence, request.command, content.loop_content_digest()).await?)
             } else if marlin_items {
-                Some(fathers_burden::inventory_for(&mut tx, fence, &[marlin_trophy::FISH.into()]).await?)
+                Some(fathers_burden::inventory_for(&mut tx, fence, &[HANDOFFS.fish.into()]).await?)
             } else if father_items {
                 Some(fathers_burden::inventory(&mut tx, fence).await?)
             } else if cellar {
@@ -804,4 +804,31 @@ mod calendar_tests {
         }
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct NpcHandoffs {
+    pub(in crate::durability) tereban: &'static str,
+    pub(in crate::durability) pemaret: &'static str,
+    pub(in crate::durability) materials: [u32; 8],
+    pub(in crate::durability) cape: &'static str,
+    pub(in crate::durability) fish: &'static str,
+    pub(in crate::durability) trophy: &'static str,
+    pub(in crate::durability) track: &'static str,
+    pub(in crate::durability) delivery: &'static str,
+    pub(in crate::durability) delivery_xp: i64,
+    pub(in crate::durability) completion_xp: i64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static HANDOFFS: std::sync::LazyLock<NpcHandoffs> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/quests/npc-handoffs.json"))
+        .expect("invalid quests/npc-handoffs.json")
+});
+
+#[test]
+fn loads_handoffs() {
+    assert!(!HANDOFFS.materials.contains(&0) && HANDOFFS.delivery_xp > 0 && HANDOFFS.completion_xp > 0);
 }

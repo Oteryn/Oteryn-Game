@@ -53,7 +53,7 @@ pub fn inventory_prefetch_required(npc: &str, source: &NpcRuleCatalog) -> bool {
         || source.outfit_exchange_keys(npc).is_some()
         || source.item_exchange_keys(npc).is_some()
         || source.equipped_storage_requirements(npc).is_some()
-        || matches!(npc, "oteryn:npc.tereban" | "oteryn:npc.pemaret")
+        || [HANDOFFS.tereban, HANDOFFS.pemaret].contains(&npc)
         || npc == oteryn_gameplay_quests::quest::hot_cuisine::NPC
 }
 
@@ -129,10 +129,10 @@ impl DurabilityRoot {
                     } else if npc == oteryn_gameplay_quests::quest::npc_rules::teleport::EMILIE {
                         let berry = oteryn_gameplay_quests::quest::npc_rules::teleport::WINTERBERRY_BUNCH;
                         fathers_burden::inventory_for(&mut tx, fence, &[berry.into()]).await?
-                    } else if npc == "oteryn:npc.tereban" {
+                    } else if npc == HANDOFFS.tereban {
                         fathers_burden::inventory(&mut tx, fence).await?
-                    } else if npc == "oteryn:npc.pemaret" {
-                        fathers_burden::inventory_for(&mut tx, fence, &[marlin_trophy::FISH.into()])
+                    } else if npc == HANDOFFS.pemaret {
+                        fathers_burden::inventory_for(&mut tx, fence, &[HANDOFFS.fish.into()])
                             .await?
                     } else {
                         return Ok(Err(CharacterProgressionError::InvalidInput));
