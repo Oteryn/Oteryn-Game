@@ -17,6 +17,7 @@ test-support = []
 [dependencies]
 base64.workspace = true
 oteryn-error-codes = { version = "=0.1.0", path = "../../error-codes" }
+oteryn-foundation = { version = "=0.1.0", path = "../../foundation" }
 oteryn-gameplay-admission-evidence = { version = "=0.1.0", path = "../admission-evidence" }
 oteryn-gameplay-combat = { version = "=0.1.0", path = "../combat" }
 oteryn-gameplay-content = { version = "=0.1.0", path = "../content" }

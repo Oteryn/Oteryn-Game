@@ -1,27 +1,30 @@
 //! The corpses that lie in memory alone. A Channel of 500 players may have tens of thousands, so
 //! nothing here walks all of them: a kill, a touch and a tick each cost what they find.
+
 use super::list::AgedCorpses;
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::SaveSession;
 use crate::durability::item_mint::queued::CorpseStage;
-use crate::durability::item_queue::{NewCorpse, QueuedItem};
-use std::collections::{BTreeMap, BTreeSet};
+use crate::durability::item_queue::NewCorpse;
+use crate::durability::item_queue::QueuedItem;
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use tokio::time::Instant;
 
-type Id = [u8; 16];
+pub type Id = [u8; 16];
 
 /// The corpse of a kill that nobody touched. It has no row, no entry and no place in a save. The
 /// first touch makes the entry that saves it, see `List::store_held`. Until then its time ends in
 /// memory, and nothing is left of it.
-pub(super) struct Held {
-    pub(super) item: Arc<QueuedItem>,
-    pub(super) corpse: Arc<NewCorpse>,
+pub struct Held {
+    pub item: Arc<QueuedItem>,
+    pub corpse: Arc<NewCorpse>,
     /// The creature died then.
     pub(super) since: Instant,
     /// Everybody may loot it from then on.
-    pub(super) free: Instant,
-    pub(super) stages: Arc<[CorpseStage]>,
+    pub free: Instant,
+    pub stages: Arc<[CorpseStage]>,
 }
 
 impl Held {
@@ -45,7 +48,7 @@ impl Held {
 }
 
 #[derive(Default)]
-pub(super) struct HeldCorpses {
+pub struct HeldCorpses {
     bodies: BTreeMap<Id, Held>,
     /// The body of every item that lies in one, and of the corpse itself.
     items: BTreeMap<Id, Id>,
@@ -54,22 +57,22 @@ pub(super) struct HeldCorpses {
     /// When each body changes next: to its next stage, or it is over.
     due: BTreeSet<(Instant, Id)>,
     /// The bodies that the functions here looked at.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     visited: std::cell::Cell<usize>,
 }
 
 impl HeldCorpses {
-    pub(super) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.bodies.len()
     }
 
-    pub(super) fn get(&self, corpse: Id) -> Option<&Held> {
+    pub fn get(&self, corpse: Id) -> Option<&Held> {
         self.visit(1);
         self.bodies.get(&corpse)
     }
 
     /// Add a body that is not here yet and whose first stage begins now.
-    pub(super) fn insert(&mut self, held: Held) {
+    pub fn insert(&mut self, held: Held) {
         self.visit(1);
         let id = held.corpse.copy.corpse;
         for item in held.item.touches.iter().chain([&id]) {
@@ -116,7 +119,7 @@ impl HeldCorpses {
     }
 
     /// The bodies that the play of `session` left, oldest first.
-    pub(super) fn of(&self, session: SaveSession) -> Vec<Id> {
+    pub fn of(&self, session: SaveSession) -> Vec<Id> {
         self.found(self.killers.get(&session.character).into_iter().flatten())
             .into_iter()
             .filter(|corpse| {
@@ -155,7 +158,7 @@ impl HeldCorpses {
         aged
     }
 
-    pub(super) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         *self = Self::default();
     }
 
@@ -165,17 +168,17 @@ impl HeldCorpses {
         found
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn visit(&self, bodies: usize) {
         self.visited.set(self.visited.get() + bodies);
     }
 
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test-support")))]
     const fn visit(&self, _bodies: usize) {}
 
     /// How many bodies were looked at since the last call.
-    #[cfg(test)]
-    pub(super) fn take_visited(&self) -> usize {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn take_visited(&self) -> usize {
         self.visited.take()
     }
 }

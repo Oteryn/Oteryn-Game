@@ -7,6 +7,7 @@ pub mod attack;
 pub mod bulletin;
 pub mod bundle_map_position;
 pub mod capabilities;
+pub mod channel_journal;
 pub mod character_progression_binding;
 pub mod charm_progression;
 pub mod command_write;
