@@ -7,6 +7,69 @@ use oteryn_client_runtime::world_interaction::{Action, Command, Selection, Targe
 use oteryn_input_actions::{ButtonState, NormalizedInputEvent};
 use oteryn_renderer::TileCoord;
 
+struct RealmFire {
+    position: oteryn_session::ActorPosition,
+    appearance: u16,
+    ordinal: u8,
+    rune: u16,
+}
+
+static REALM_FIRE: std::sync::LazyLock<RealmFire> = std::sync::LazyLock::new(|| {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Position {
+        x: i32,
+        y: i32,
+        floor: i16,
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Native {
+        position: Position,
+        ordinal: u8,
+        appearance: u16,
+    }
+    let trial: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../content/quests/world-callbacks/m07-realm-trial.json"
+    )))
+    .unwrap_or_else(|error| unreachable!("Invalid realm trial: {error}"));
+    let mut targets = trial["callbacks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|row| row["item_on_target"].is_object());
+    let Some(target) = targets.next() else {
+        unreachable!("Missing realm trial item target");
+    };
+    assert!(
+        targets.next().is_none(),
+        "Ambiguous realm trial item target"
+    );
+    let native: Native = serde_json::from_value(target["selector"]["native"].clone())
+        .unwrap_or_else(|error| unreachable!("Invalid realm fire: {error}"));
+    let rune = target["item_on_target"]["item"]
+        .as_str()
+        .and_then(|key| key.strip_prefix("oteryn:item.tibia.i"))
+        .and_then(|id| id.parse().ok())
+        .unwrap_or_else(|| unreachable!("Missing realm trial rune"));
+    RealmFire {
+        position: oteryn_session::ActorPosition {
+            x: native.position.x,
+            y: native.position.y,
+            // Map index floors are the negative of Global z.
+            floor: native
+                .position
+                .floor
+                .checked_neg()
+                .unwrap_or_else(|| unreachable!("Invalid realm floor")),
+        },
+        appearance: native.appearance,
+        ordinal: native.ordinal,
+        rune,
+    }
+});
+
 impl PlayLink {
     /// Whether an item is waiting for a use-with target.
     pub fn use_with_armed(&self) -> bool {
@@ -192,8 +255,8 @@ impl PlayView {
         };
         let selected_item = self.scene.item_target_at(tile);
         let realm_fire = matches!(selected_item, Some(crate::play::GroundItem::Map { item, position, .. })
-            if item.appearance_id == 2124 && (position.x, position.y, position.floor) == (33080, 32583, 3)
-                && matches!(item.origin, oteryn_session::world_map::MapOrigin::BaseOrdinal { ordinal: 1, .. }));
+            if item.appearance_id == REALM_FIRE.appearance && position == REALM_FIRE.position
+                && matches!(item.origin, oteryn_session::world_map::MapOrigin::BaseOrdinal { ordinal, .. } if ordinal == REALM_FIRE.ordinal));
         let explicitly_selected = self
             .scene
             .target()
@@ -208,7 +271,7 @@ impl PlayView {
                 .flat_map(|views| &views.views)
                 .flat_map(|view| &view.entries))
             .any(|item| item.handle == source
-                && (item.appearance_id == 3148
+                && (item.appearance_id == REALM_FIRE.rune
                     // Without appearances, forward the explicitly selected fire
                     // so the server can identify the tool in its active index.
                     || item.appearance_id == 0 && explicitly_selected)));
