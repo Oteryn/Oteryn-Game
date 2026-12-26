@@ -25,10 +25,6 @@ use std::path::{Path, PathBuf};
 
 /// Fixture modules with inherent methods for a product type; an `impl` cannot leave its crate.
 const EXTENSIONS: &[&str] = &[
-    // `NpcConversations`: installs decoded reward offers.
-    "gameplay_transport::npc_command::reward_callbacks::fixture_offers",
-    // `NpcConversations`: reads and restores the private vocation topic.
-    "gameplay_transport::npc_command::first_vocation_vitals_fixture",
     // `ComposedFreshAdmission`: drives the Soulpit owner.
     "gameplay_transport::soulpit::source_owner_compat",
 ];

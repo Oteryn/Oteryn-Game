@@ -4,6 +4,7 @@ use crate::durability::CheckoutResult;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
+use crate::gameplay_transport::guild_intent::GuildReply;
 use crate::gameplay_transport::team_finder_leader::TeamFinderNotice;
 use oteryn_gameplay_dispatch_core::gameplay_transport::chat_intent::ChatRuntime;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;

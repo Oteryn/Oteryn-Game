@@ -293,7 +293,7 @@ pub(super) async fn prefer_source_start<H: NpcHost>(
         admission.premium_coordinator,
     ) {
         (None, _) => true,
-        (Some(account), Some(owner)) => !owner.host.premium_gate(account).await.premium_current(),
+        (Some(account), Some(owner)) => !owner.premium_gate(account).await.premium_current(),
         (Some(_), None) => false,
     }
 }

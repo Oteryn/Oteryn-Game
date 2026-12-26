@@ -628,7 +628,7 @@ async fn return_to_lamp_input<H: NpcHost>(
                     source,
                     mint,
                 },
-                &super::npc_command::host::NativeInboxItemWeights::new(native, owner),
+                &super::npc_command::host::NativeInboxItemWeights::new(native, &owner.0),
             )
             .await
         {
