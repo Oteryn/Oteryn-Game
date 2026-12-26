@@ -28,6 +28,7 @@ pub(super) fn matches_source_policy(definition: &BossRoomDefinition) -> bool {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LeversContent {
+    #[serde(borrow)]
     bosses: [(&'static str, &'static str); 2],
     minimum_level: u32,
     minimum_players: usize,

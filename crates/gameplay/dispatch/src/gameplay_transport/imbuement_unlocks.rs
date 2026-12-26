@@ -44,12 +44,10 @@ struct KnowledgeContent {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static KNOWLEDGE: std::sync::LazyLock<KnowledgeContent> = std::sync::LazyLock::new(|| {
-    let content: KnowledgeContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../content/quests/imbuement-unlocks.json"
     ))
-    .expect("invalid quests/imbuement-unlocks content");
-
-    content
+    .expect("invalid quests/imbuement-unlocks content")
 });
 
 #[test]

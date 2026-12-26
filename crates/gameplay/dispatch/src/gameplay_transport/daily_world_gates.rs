@@ -433,12 +433,10 @@ struct PortalsContent {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static PORTALS: std::sync::LazyLock<PortalsContent> = std::sync::LazyLock::new(|| {
-    let content: PortalsContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../content/movement/portal-admission.json"
     ))
-    .expect("invalid movement/portal-admission content");
-
-    content
+    .expect("invalid movement/portal-admission content")
 });
 
 #[test]

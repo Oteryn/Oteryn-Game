@@ -646,12 +646,10 @@ struct RotationsContent {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static ROTATIONS: std::sync::LazyLock<RotationsContent> = std::sync::LazyLock::new(|| {
-    let content: RotationsContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../content/houses/static-rotations.json"
     ))
-    .expect("invalid houses/static-rotations content");
-
-    content
+    .expect("invalid houses/static-rotations content")
 });
 
 #[test]

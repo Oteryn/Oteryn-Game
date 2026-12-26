@@ -1301,19 +1301,19 @@ struct ContactContent {
     environment_energy_field: &'static str,
     atrad: (i32, i32, i16),
     fire: &'static str,
+    #[serde(borrow)]
     safe: Vec<&'static str>,
+    #[serde(borrow)]
     no_pvp_removal: Vec<&'static str>,
 }
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static CONTACT: std::sync::LazyLock<ContactContent> = std::sync::LazyLock::new(|| {
-    let content: ContactContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../content/combat/field-contact.json"
     ))
-    .expect("invalid combat/field-contact content");
-
-    content
+    .expect("invalid combat/field-contact content")
 });
 
 #[test]

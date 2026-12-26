@@ -702,6 +702,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PhosphorusContent {
+    #[serde(borrow)]
     drops: [(&'static str, u8, u32); 2],
     sigil_minimum: u8,
     base_ppm: u64,

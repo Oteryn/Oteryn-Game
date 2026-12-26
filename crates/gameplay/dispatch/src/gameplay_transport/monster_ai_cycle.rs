@@ -2501,18 +2501,17 @@ mod tests {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AiContent {
+    #[serde(borrow)]
     callbacks: Vec<&'static str>,
 }
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static AI: std::sync::LazyLock<AiContent> = std::sync::LazyLock::new(|| {
-    let content: AiContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../content/encounters/think-callbacks.json"
     ))
-    .expect("invalid encounters/think-callbacks content");
-
-    content
+    .expect("invalid encounters/think-callbacks content")
 });
 
 #[test]

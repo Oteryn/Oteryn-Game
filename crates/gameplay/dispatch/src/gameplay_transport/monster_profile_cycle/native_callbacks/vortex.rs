@@ -314,12 +314,10 @@ struct VortexContent {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static VORTEX: std::sync::LazyLock<VortexContent> = std::sync::LazyLock::new(|| {
-    let content: VortexContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../../../content/encounters/charge-vortex.json"
     ))
-    .expect("invalid encounters/charge-vortex content");
-
-    content
+    .expect("invalid encounters/charge-vortex content")
 });
 
 #[test]

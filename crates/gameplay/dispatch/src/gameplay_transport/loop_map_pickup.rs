@@ -1061,6 +1061,7 @@ fn mint_error(error: MapItemMintError) -> LoopMoveResult {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PickupContent {
+    #[serde(borrow)]
     keys: Vec<&'static str>,
 }
 

@@ -748,12 +748,10 @@ struct PotionsContent {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static POTIONS: std::sync::LazyLock<PotionsContent> = std::sync::LazyLock::new(|| {
-    let content: PotionsContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../content/quests/strong-potions-claim.json"
     ))
-    .expect("invalid quests/strong-potions-claim content");
-
-    content
+    .expect("invalid quests/strong-potions-claim content")
 });
 
 #[test]

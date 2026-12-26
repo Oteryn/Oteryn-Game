@@ -509,19 +509,19 @@ pub(super) mod faults {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ClearingContent {
+    #[serde(borrow)]
     agent_tools: Vec<&'static str>,
+    #[serde(borrow)]
     fields: Vec<&'static str>,
 }
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static CLEARING: std::sync::LazyLock<ClearingContent> = std::sync::LazyLock::new(|| {
-    let content: ClearingContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../content/interactions/field-removal.json"
     ))
-    .expect("invalid interactions/field-removal content");
-
-    content
+    .expect("invalid interactions/field-removal content")
 });
 
 #[test]

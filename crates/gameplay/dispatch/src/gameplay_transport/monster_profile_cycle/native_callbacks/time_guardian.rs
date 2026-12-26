@@ -365,6 +365,7 @@ impl NativeTimeGuardian {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GuardianContent {
+    #[serde(borrow)]
     abilities: Vec<&'static str>,
     alternate_first: [i32; 3],
     alternate_second: [i32; 3],

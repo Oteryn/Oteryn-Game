@@ -266,6 +266,7 @@ impl NativeTeleports {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TeleportsContent {
+    #[serde(borrow)]
     abilities: Vec<&'static str>,
     maxxen_min_x: i64,
     maxxen_max_x: i64,

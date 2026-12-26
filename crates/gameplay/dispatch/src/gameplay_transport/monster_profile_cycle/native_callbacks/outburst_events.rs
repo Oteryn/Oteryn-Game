@@ -283,12 +283,10 @@ pub(super) struct OutburstContent {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 pub(super) static OUTBURST: std::sync::LazyLock<OutburstContent> = std::sync::LazyLock::new(|| {
-    let content: OutburstContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../../../content/encounters/outburst-phases.json"
     ))
-    .expect("invalid encounters/outburst-phases content");
-
-    content
+    .expect("invalid encounters/outburst-phases content")
 });
 
 #[test]

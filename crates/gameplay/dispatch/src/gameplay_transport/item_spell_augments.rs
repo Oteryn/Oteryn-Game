@@ -541,6 +541,7 @@ mod tests {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ReductionsContent {
+    #[serde(borrow)]
     stages: Vec<(&'static str, u8)>,
     individual_us: u64,
     focus_us: u64,
@@ -549,12 +550,10 @@ struct ReductionsContent {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static REDUCTIONS: std::sync::LazyLock<ReductionsContent> = std::sync::LazyLock::new(|| {
-    let content: ReductionsContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../content/combat/wheel-cooldowns.json"
     ))
-    .expect("invalid combat/wheel-cooldowns content");
-
-    content
+    .expect("invalid combat/wheel-cooldowns content")
 });
 
 #[test]

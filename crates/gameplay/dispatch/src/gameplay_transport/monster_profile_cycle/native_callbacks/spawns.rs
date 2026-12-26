@@ -828,6 +828,7 @@ struct SpawnsContent {
     room_attempts: usize,
     shulgrax_attempts: usize,
 
+    #[serde(borrow)]
     abilities: Vec<&'static str>,
     tenebris_room: &'static str,
     mazoran_summon_room: &'static str,
@@ -837,21 +838,22 @@ struct SpawnsContent {
     thorn_radius: u32,
     destruction_radius: u32,
     soulcatcher: [i32; 2],
+    #[serde(borrow)]
     landings: [&'static str; 4],
     guardian_radius: u16,
+    #[serde(borrow)]
     on_request: Vec<(&'static str, u16)>,
+    #[serde(borrow)]
     on_success: Vec<(&'static str, u16)>,
 }
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static SPAWNS: std::sync::LazyLock<SpawnsContent> = std::sync::LazyLock::new(|| {
-    let content: SpawnsContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../../../content/encounters/spawn-callbacks.json"
     ))
-    .expect("invalid encounters/spawn-callbacks content");
-
-    content
+    .expect("invalid encounters/spawn-callbacks content")
 });
 
 #[test]

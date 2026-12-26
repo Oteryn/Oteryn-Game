@@ -300,6 +300,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DeathItemsContent {
+    #[serde(borrow)]
     events: Vec<(&'static str, &'static str)>,
     static_items: Vec<u16>,
 }
@@ -307,12 +308,10 @@ struct DeathItemsContent {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static DEATH_ITEMS: std::sync::LazyLock<DeathItemsContent> = std::sync::LazyLock::new(|| {
-    let content: DeathItemsContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../../../content/encounters/death-item-events.json"
     ))
-    .expect("invalid encounters/death-item-events content");
-
-    content
+    .expect("invalid encounters/death-item-events content")
 });
 
 #[test]

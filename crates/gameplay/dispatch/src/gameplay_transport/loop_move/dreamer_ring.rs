@@ -266,12 +266,10 @@ struct OfferingContent {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static OFFERING: std::sync::LazyLock<OfferingContent> = std::sync::LazyLock::new(|| {
-    let content: OfferingContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../../content/quests/dreamer-offering.json"
     ))
-    .expect("invalid quests/dreamer-offering content");
-
-    content
+    .expect("invalid quests/dreamer-offering content")
 });
 
 #[test]

@@ -926,12 +926,10 @@ struct MovementItemsContent {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static MOVEMENT_ITEMS: std::sync::LazyLock<MovementItemsContent> = std::sync::LazyLock::new(|| {
-    let content: MovementItemsContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../content/items/movement-roles.json"
     ))
-    .expect("invalid items/movement-roles content");
-
-    content
+    .expect("invalid items/movement-roles content")
 });
 
 #[test]

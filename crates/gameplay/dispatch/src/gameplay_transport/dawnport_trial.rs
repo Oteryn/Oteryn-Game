@@ -366,6 +366,7 @@ mod tests {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TrialContent {
+    #[serde(borrow)]
     actions: [(u16, &'static str); 5],
     level_limit: u32,
 }
@@ -373,12 +374,10 @@ struct TrialContent {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static TRIAL: std::sync::LazyLock<TrialContent> = std::sync::LazyLock::new(|| {
-    let content: TrialContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../content/quests/dawnport-trials.json"
     ))
-    .expect("invalid quests/dawnport-trials content");
-
-    content
+    .expect("invalid quests/dawnport-trials content")
 });
 
 #[test]

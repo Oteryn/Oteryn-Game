@@ -213,18 +213,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PadsContent {
+    #[serde(borrow)]
     bosses: Vec<&'static str>,
 }
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static PADS: std::sync::LazyLock<PadsContent> = std::sync::LazyLock::new(|| {
-    let content: PadsContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../../content/encounters/extra-pads.json"
     ))
-    .expect("invalid encounters/extra-pads content");
-
-    content
+    .expect("invalid encounters/extra-pads content")
 });
 
 #[test]

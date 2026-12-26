@@ -10,9 +10,10 @@ pub(super) fn voices(look: u32) -> &'static [&'static str] {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct VoiceGroup {
+struct VoiceGroup<'a> {
     looks: Vec<u16>,
-    lines: Vec<&'static str>,
+    #[serde(borrow)]
+    lines: Vec<&'a str>,
 }
 
 static LINES: std::sync::LazyLock<Vec<&[&str]>> = std::sync::LazyLock::new(|| {
@@ -34,18 +35,17 @@ static LINES: std::sync::LazyLock<Vec<&[&str]>> = std::sync::LazyLock::new(|| {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct VoicesContent {
-    groups: Vec<VoiceGroup>,
+    #[serde(borrow)]
+    groups: Vec<VoiceGroup<'static>>,
 }
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static VOICES: std::sync::LazyLock<VoicesContent> = std::sync::LazyLock::new(|| {
-    let content: VoicesContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../content/cosmetics/mount-voices.json"
     ))
-    .expect("invalid cosmetics/mount-voices content");
-
-    content
+    .expect("invalid cosmetics/mount-voices content")
 });
 
 #[test]

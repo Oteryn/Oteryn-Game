@@ -47,12 +47,10 @@ struct RaidContent {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static RAID: std::sync::LazyLock<RaidContent> = std::sync::LazyLock::new(|| {
-    let content: RaidContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../../content/loot/orc-backpack.json"
     ))
-    .expect("invalid loot/orc-backpack content");
-
-    content
+    .expect("invalid loot/orc-backpack content")
 });
 
 #[test]

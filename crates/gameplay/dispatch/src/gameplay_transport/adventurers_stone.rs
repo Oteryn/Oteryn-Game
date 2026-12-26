@@ -520,12 +520,10 @@ struct TravelContent {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static TRAVEL: std::sync::LazyLock<TravelContent> = std::sync::LazyLock::new(|| {
-    let content: TravelContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../content/movement/stone-travel.json"
     ))
-    .expect("invalid movement/stone-travel content");
-
-    content
+    .expect("invalid movement/stone-travel content")
 });
 
 #[test]

@@ -1944,6 +1944,7 @@ struct PhysicalContent {
     curse: &'static str,
     hunter_arrow: &'static str,
 
+    #[serde(borrow)]
     callback_damage: Vec<&'static str>,
     arrow: u16,
 }
@@ -1951,12 +1952,10 @@ struct PhysicalContent {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static PHYSICAL: std::sync::LazyLock<PhysicalContent> = std::sync::LazyLock::new(|| {
-    let content: PhysicalContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../../content/combat/physical-spells.json"
     ))
-    .expect("invalid combat/physical-spells content");
-
-    content
+    .expect("invalid combat/physical-spells content")
 });
 
 #[test]

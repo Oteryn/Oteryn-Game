@@ -1515,12 +1515,10 @@ struct FragmentsContent {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static FRAGMENTS: std::sync::LazyLock<FragmentsContent> = std::sync::LazyLock::new(|| {
-    let content: FragmentsContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../content/items/atelier-fragments.json"
     ))
-    .expect("invalid items/atelier-fragments content");
-
-    content
+    .expect("invalid items/atelier-fragments content")
 });
 
 #[test]

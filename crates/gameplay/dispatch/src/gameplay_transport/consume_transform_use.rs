@@ -389,18 +389,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 #[serde(deny_unknown_fields)]
 struct TransformsContent {
     rust_remover: &'static str,
+    #[serde(borrow)]
     tickets: Vec<&'static str>,
 }
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static TRANSFORMS: std::sync::LazyLock<TransformsContent> = std::sync::LazyLock::new(|| {
-    let content: TransformsContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../content/items/consume-transforms.json"
     ))
-    .expect("invalid items/consume-transforms content");
-
-    content
+    .expect("invalid items/consume-transforms content")
 });
 
 #[test]

@@ -424,12 +424,10 @@ struct OutfitContent {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static OUTFIT: std::sync::LazyLock<OutfitContent> = std::sync::LazyLock::new(|| {
-    let content: OutfitContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../../../content/encounters/plagirath-bog.json"
     ))
-    .expect("invalid encounters/plagirath-bog content");
-
-    content
+    .expect("invalid encounters/plagirath-bog content")
 });
 
 #[test]

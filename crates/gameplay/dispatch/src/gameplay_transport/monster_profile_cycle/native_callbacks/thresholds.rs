@@ -186,6 +186,7 @@ impl NativeThresholds {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HealContent {
+    #[serde(borrow)]
     abilities: Vec<&'static str>,
     silent: &'static str,
     effect: u16,
@@ -194,12 +195,10 @@ struct HealContent {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static HEAL: std::sync::LazyLock<HealContent> = std::sync::LazyLock::new(|| {
-    let content: HealContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../../../content/encounters/threshold-healing.json"
     ))
-    .expect("invalid encounters/threshold-healing content");
-
-    content
+    .expect("invalid encounters/threshold-healing content")
 });
 
 #[test]

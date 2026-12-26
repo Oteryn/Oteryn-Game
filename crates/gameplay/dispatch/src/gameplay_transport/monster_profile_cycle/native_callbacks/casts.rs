@@ -662,6 +662,7 @@ impl NativeCasts {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CastsContent {
+    #[serde(borrow)]
     abilities: Vec<&'static str>,
     eruption_of_destruction: &'static str,
     foam_stalker: &'static str,
@@ -674,12 +675,10 @@ struct CastsContent {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static CASTS: std::sync::LazyLock<CastsContent> = std::sync::LazyLock::new(|| {
-    let content: CastsContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../../../content/encounters/cast-callbacks.json"
     ))
-    .expect("invalid encounters/cast-callbacks content");
-
-    content
+    .expect("invalid encounters/cast-callbacks content")
 });
 
 #[test]

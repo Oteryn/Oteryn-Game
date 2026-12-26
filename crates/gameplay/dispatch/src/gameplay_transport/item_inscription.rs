@@ -240,18 +240,17 @@ mod tests {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct InscriptionsContent {
+    #[serde(borrow)]
     read_only: Vec<&'static str>,
 }
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static INSCRIPTIONS: std::sync::LazyLock<InscriptionsContent> = std::sync::LazyLock::new(|| {
-    let content: InscriptionsContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../content/items/inscriptions.json"
     ))
-    .expect("invalid items/inscriptions content");
-
-    content
+    .expect("invalid items/inscriptions content")
 });
 
 #[test]

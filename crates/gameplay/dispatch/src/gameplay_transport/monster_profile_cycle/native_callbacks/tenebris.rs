@@ -193,12 +193,10 @@ struct TenebrisContent {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static TENEBRIS: std::sync::LazyLock<TenebrisContent> = std::sync::LazyLock::new(|| {
-    let content: TenebrisContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../../../content/encounters/tenebris-ultimate.json"
     ))
-    .expect("invalid encounters/tenebris-ultimate content");
-
-    content
+    .expect("invalid encounters/tenebris-ultimate content")
 });
 
 #[test]

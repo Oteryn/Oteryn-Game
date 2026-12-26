@@ -999,6 +999,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GatherContent {
+    #[serde(borrow)]
     tools: [&'static str; 2],
     terrain_id: u16,
     terrain_key: &'static str,

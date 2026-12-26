@@ -1571,18 +1571,17 @@ mod encounter_credit_tests {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CreditContent {
+    #[serde(borrow)]
     principal_first: Vec<&'static str>,
 }
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static CREDIT: std::sync::LazyLock<CreditContent> = std::sync::LazyLock::new(|| {
-    let content: CreditContent = serde_json::from_str(include_str!(
+    serde_json::from_str(include_str!(
         "../../../../../content/quests/kill-credit.json"
     ))
-    .expect("invalid quests/kill-credit content");
-
-    content
+    .expect("invalid quests/kill-credit content")
 });
 
 #[test]
