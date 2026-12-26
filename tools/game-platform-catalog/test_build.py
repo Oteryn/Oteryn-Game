@@ -8,7 +8,13 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
-from producer import build_snapshot, canonical_json_bytes, load_json_file, verify_snapshot, write_snapshot_files
+from producer import (
+    build_snapshot,
+    canonical_json_bytes,
+    load_json_file,
+    verify_snapshot,
+    write_snapshot_files,
+)
 
 
 class PublicViewArtifactTests(unittest.TestCase):
@@ -242,6 +248,7 @@ class AchievementFeedTests(unittest.TestCase):
 
     def test_public_upload_file_list_excludes_private_mode(self):
         import re
+
         from build import build
 
         root = Path(__file__).resolve().parents[2]

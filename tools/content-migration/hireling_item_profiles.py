@@ -4,9 +4,9 @@ import hashlib
 import json
 import sys
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/content-schema/native-gameplay'))
 from build_spell_item_identities import historical_binding_bytes
-
 from native_profile_composition import encode_native_profile
 
 PATH = "tools/content-schema/native-gameplay/hireling-item-profiles.json"
