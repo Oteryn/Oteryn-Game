@@ -77,78 +77,42 @@ pub(super) struct RaidConstants {
 }
 
 pub(super) const RAID_CONSTANTS: RaidConstants = {
-    struct Reader(&'static str);
-    impl Reader {
-        const fn space(&mut self) {
-            while matches!(
-                self.0.as_bytes().first(),
-                Some(b' ' | b'\n' | b'\r' | b'\t')
-            ) {
-                self.0 = self.0.split_at(1).1;
-            }
+    use oteryn_gameplay_domain::domain::const_json::ConstJson;
+    const fn key(r: &mut ConstJson, field: &str) -> &'static str {
+        r.field(field);
+        let value = r.nonempty_text();
+        let mut i = 0;
+        while i < value.len() {
+            assert!(value.as_bytes()[i].is_ascii_graphic());
+            i += 1;
         }
-        const fn token(&mut self, expected: &str) {
-            self.space();
-            let (head, tail) = self.0.split_at(expected.len());
-            let mut i = 0;
-            while i < expected.len() {
-                assert!(
-                    head.as_bytes()[i] == expected.as_bytes()[i],
-                    "unexpected raid field"
-                );
-                i += 1;
-            }
-            self.0 = tail;
-        }
-        const fn key(&mut self, field: &str) -> &'static str {
-            self.token(field);
-            self.token(":");
-            self.token("\"");
-            let mut i = 0;
-            while self.0.as_bytes()[i] != b'"' {
-                let c = self.0.as_bytes()[i];
-                assert!(c.is_ascii_graphic() && c != b'\\');
-                i += 1;
-            }
-            assert!(i > 0);
-            let (value, tail) = self.0.split_at(i);
-            self.0 = tail.split_at(1).1;
-            self.token(",");
-            value
-        }
-        const fn delay(&mut self, field: &str) -> i64 {
-            self.token(field);
-            self.token(":");
-            self.space();
-            let mut value = 0_i64;
-            assert!(self.0.as_bytes()[0] != b'0');
-            while let Some(b'0'..=b'9') = self.0.as_bytes().first() {
-                value = value * 10 + (self.0.as_bytes()[0] - b'0') as i64;
-                self.0 = self.0.split_at(1).1;
-            }
-            assert!(value > 0);
-            value
-        }
+        r.token(b',');
+        value
     }
-    let mut r = Reader(RAID_CONSTANTS_JSON);
-    r.token("{");
+    const fn delay(r: &mut ConstJson, field: &str) -> i64 {
+        r.field(field);
+        let value = r.u64();
+        assert!(value > 0 && value <= i64::MAX as u64);
+        value as i64
+    }
+    let mut r = ConstJson::new(RAID_CONSTANTS_JSON);
+    r.token(b'{');
     let facts = RaidConstants {
-        inferno_first: r.key("\"inferno_first\""),
-        inferno_second: r.key("\"inferno_second\""),
-        inferno_third: r.key("\"inferno_third\""),
-        brachiodemon: r.key("\"brachiodemon\""),
-        infernal_demon: r.key("\"infernal_demon\""),
-        infernal_phantom: r.key("\"infernal_phantom\""),
-        pale_count: r.key("\"pale_count\""),
-        pale_count_open_ms: r.delay("\"pale_count_open_ms\""),
+        inferno_first: key(&mut r, "inferno_first"),
+        inferno_second: key(&mut r, "inferno_second"),
+        inferno_third: key(&mut r, "inferno_third"),
+        brachiodemon: key(&mut r, "brachiodemon"),
+        infernal_demon: key(&mut r, "infernal_demon"),
+        infernal_phantom: key(&mut r, "infernal_phantom"),
+        pale_count: key(&mut r, "pale_count"),
+        pale_count_open_ms: delay(&mut r, "pale_count_open_ms"),
         pale_count_exit_ms: {
-            r.token(",");
-            r.delay("\"pale_count_exit_ms\"")
+            r.token(b',');
+            delay(&mut r, "pale_count_exit_ms")
         },
     };
-    r.token("}");
-    r.space();
-    assert!(r.0.is_empty());
+    r.token(b'}');
+    r.finish();
     assert!(facts.pale_count_open_ms < facts.pale_count_exit_ms);
     facts
 };

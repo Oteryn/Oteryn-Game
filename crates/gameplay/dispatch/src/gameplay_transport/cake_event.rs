@@ -8,9 +8,11 @@ use super::{
 };
 use crate::durability::cake_event::{CakeBite, CakeMapSource};
 use crate::durability::item_decay_retire::CorpseDecayFence;
+use crate::durability::raid_runner::cake::CAKE_ACTIONS;
 use crate::durability::terrain_tool::{MapMutation, TerrainScope};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, RuntimeScopeRefV1};
 use crate::map::WorldBase;
+use crate::map::facts::cake_bridge;
 use crate::map::overlay::TilePos;
 use crate::map::view::{self, ComposedEntry, EntrySource, MapEntryKey, MapFacts};
 use oteryn_protocol_oteryn::world_map::MapDefinition;
@@ -19,13 +21,16 @@ use oteryn_world_bundle::bundle::TerrainKind;
 
 fn bridge_item(pos: TilePos) -> Option<u16> {
     let c = &*CAKE;
-    if pos.floor != c.bridge_z || !(c.bridge_y[0]..=c.bridge_y[1]).contains(&pos.y) {
+    if pos.floor != cake_bridge::FLOOR || !(cake_bridge::Y[0]..=cake_bridge::Y[1]).contains(&pos.y)
+    {
         return None;
     }
     if (c.bridge_x[0]..=c.bridge_x[1]).contains(&pos.x) {
-        Some(c.bridge_floor)
+        Some(cake_bridge::GROUND)
     } else {
-        c.edges.contains(&pos.x).then_some(c.edge_item)
+        cake_bridge::EDGES
+            .contains(&pos.x)
+            .then_some(cake_bridge::EDGE_ITEM)
     }
 }
 
@@ -35,7 +40,7 @@ pub(super) fn has_projected_bridge_floor(
     pos: TilePos,
     entries: &[ComposedEntry],
 ) -> bool {
-    if bridge_item(pos) != Some(CAKE.bridge_floor) {
+    if bridge_item(pos) != Some(cake_bridge::GROUND) {
         return false;
     }
     let Some(original) = base.tile(pos.x, pos.y, pos.floor) else {
@@ -53,10 +58,10 @@ pub(super) fn has_projected_bridge_floor(
         else {
             return false;
         };
-        entry.facts.appearance_id == CAKE.bridge_floor
+        entry.facts.appearance_id == cake_bridge::GROUND
             && entry.facts.terrain_kind == Some(TerrainKind::Ground)
             && matches!(entry.facts.definition, MapDefinition::Item(_))
-            && original.appearance(ordinal) != Some(CAKE.bridge_floor)
+            && original.appearance(ordinal) != Some(cake_bridge::GROUND)
             && facts.object_revision(placement_key) != 0
     })
 }
@@ -329,7 +334,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         super::item_look::typed_definition(index, reference)
             .and_then(|definition| item_id(&definition.production_key))
-            .is_some_and(|id| CAKE.edible.contains(&id))
+            .is_some_and(|id| CAKE_ACTIONS.bite.contains(&id))
     }
 
     /// Immutable source facts, never the current hidden/transformed stack, define
@@ -347,8 +352,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(entries.clone());
         }
-        let compact = CAKE
-            .edible
+        let compact = CAKE_ACTIONS
+            .bite
             .into_iter()
             .chain(CAKE.upper)
             .filter_map(|id| {
@@ -395,7 +400,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && (CAKE.tower_x[0]..=CAKE.tower_x[1]).contains(&x)
                     && (CAKE.tower_y[0]..=CAKE.tower_y[1]).contains(&y)
                     && CAKE.upper.contains(&id);
-                if bridge_item == 0 && !((z == CAKE.edible_z && CAKE.edible.contains(&id)) || upper)
+                if bridge_item == 0
+                    && !((z == CAKE.edible_z && CAKE_ACTIONS.bite.contains(&id)) || upper)
                 {
                     continue;
                 }
@@ -666,7 +672,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let definition = super::item_look::typed_definition(native.item_index()?, reference)?;
         let id = item_id(&definition.production_key)?;
-        if !CAKE.edible.contains(&id) {
+        if !CAKE_ACTIONS.bite.contains(&id) {
             return None;
         }
         if i32::from(resolved.pos.floor) != -i32::from(at.floor)
@@ -785,10 +791,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let id =
                 item_id(&super::item_look::typed_definition(index, reference)?.production_key)?;
-            if id == CAKE.errand_marker {
-                let expected = CAKE.errands.iter().find_map(|&(x, ys, z, action)| {
-                    (x == p.x && ys.contains(&p.y) && z == p.floor).then_some(action)
-                })?;
+            if id == CAKE_ACTIONS.machine {
+                let expected = CAKE_ACTIONS
+                    .errands
+                    .iter()
+                    .find_map(|&(x, ys, z, action)| {
+                        (i32::from(x) == p.x
+                            && ys.map(i32::from).contains(&p.y)
+                            && i16::try_from(z).ok() == Some(p.floor))
+                        .then_some(action)
+                    })?;
                 let MapEntryKey::Base(key) = entry.source.key() else {
                     return None;
                 };
@@ -797,7 +809,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 return Some(id);
             }
-            (CAKE.errand_items[0]..=CAKE.errand_items[1])
+            (CAKE_ACTIONS.isle[0]..=CAKE_ACTIONS.isle[1])
                 .contains(&id)
                 .then_some(id)
         });
@@ -859,21 +871,12 @@ struct CakeContent {
     name: &'static str,
     line: &'static str,
 
-    bridge_floor: u16,
-    bridge_z: i8,
-    bridge_y: [u16; 2],
     bridge_x: [u16; 2],
-    edges: [u16; 2],
-    edge_item: u16,
-    edible: [u16; 2],
     upper: [u16; 6],
     tower_z: [u8; 2],
     tower_x: [u16; 2],
     tower_y: [u16; 2],
-    errand_items: [u16; 2],
     edible_z: u8,
-    errand_marker: u16,
-    errands: Vec<(i32, [i32; 2], i16, u16)>,
 }
 
 // Invalid embedded content is a build defect.
@@ -889,15 +892,16 @@ static CAKE: std::sync::LazyLock<CakeContent> = std::sync::LazyLock::new(|| {
             && content.tower_y[0] <= content.tower_y[1]
             && content.tower_z[0] <= content.tower_z[1]
             && content.bridge_x[0] <= content.bridge_x[1]
-            && content.bridge_y[0] <= content.bridge_y[1]
-            && content.errand_items[0] <= content.errand_items[1]
+            && cake_bridge::Y[0] <= cake_bridge::Y[1]
+            && CAKE_ACTIONS.isle[0] <= CAKE_ACTIONS.isle[1]
     );
     content
 });
 
 #[test]
 fn load_cake_content() {
-    assert!(!CAKE.errands.is_empty());
+    std::sync::LazyLock::force(&CAKE);
+    assert!(!CAKE_ACTIONS.errands.is_empty());
 }
 
 pub(super) fn extraction_speech() -> (&'static str, &'static str, &'static str) {

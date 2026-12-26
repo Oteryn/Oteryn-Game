@@ -70,7 +70,7 @@ pub use quest_callbacks::{
     ArenaPillarProjection, CapturedMovementItem, ElementalArrivalReservation, PreparedSceneClose,
     PreparedTimedPlacement, PreparedTimedScene, QuestCallbackProjection, QuestMapItemMove,
     QuestPortalStep, QuestSceneMutation, QuestTimedPassage, RafzaneElevator,
-    SourceBossLeverProjection, TemporaryQuestPortal, TimedSwapOwner, TimedSwapTile,
+    SourceBossLeverProjection, TemporaryQuestPortal, TimedSwapOwner, TimedSwapTile, cake_bridge,
 };
 
 type RotationStates = BTreeMap<u64, (u64, EntryFacts)>;

@@ -30,11 +30,11 @@ impl Reader {
     }
 
     pub(in crate::quest) const fn text(&mut self) -> &'static str {
-        self.0.text()
+        self.0.nonempty_text()
     }
 
     pub(in crate::quest) const fn u64(&mut self) -> u64 {
-        let value = self.0.number();
+        let value = self.0.i128();
         assert!(
             value >= 0 && value <= u64::MAX as i128,
             "quest integer out of range"
@@ -137,7 +137,7 @@ impl Reader {
     unsigned!(usize);
 
     pub(in crate::quest) const fn i64(&mut self) -> i64 {
-        let value = self.0.number();
+        let value = self.0.i128();
         assert!(
             value >= i64::MIN as i128 && value <= i64::MAX as i128,
             "quest integer out of range"

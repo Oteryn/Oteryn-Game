@@ -36,15 +36,15 @@ const NPC_KEY_PREFIX: &str = "oteryn:npc.";
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct CakePlacement {
-    key: String,
-    x: u16,
-    y: u16,
-    floor: i8,
+pub struct CakePlacement {
+    pub key: String,
+    pub x: u16,
+    pub y: u16,
+    pub floor: i8,
     direction: String,
 }
 
-static CAKE_PLACEMENT: std::sync::LazyLock<Result<CakePlacement, serde_json::Error>> =
+pub static CAKE_PLACEMENT: std::sync::LazyLock<Result<CakePlacement, serde_json::Error>> =
     std::sync::LazyLock::new(|| {
         serde_json::from_str(include_str!(
             "../../../../../content/npcs/cake-placement.json"

@@ -95,28 +95,28 @@ struct Group<const N: usize> {
 }
 impl<const N: usize> Group<N> {
     const fn read(r: &mut crate::daily::Facts) -> Self {
-        r.token("[");
+        r.token(b'[');
         let from = r.point();
-        r.token(",");
+        r.token(b',');
         let to = r.point();
-        r.token(",");
-        r.token("[");
+        r.token(b',');
+        r.token(b'[');
         let mut creatures = [("", 0); N];
         let mut i = 0;
         while i < N {
             if i > 0 {
-                r.token(",");
+                r.token(b',');
             }
-            r.token("[");
+            r.token(b'[');
             let key = r.text();
-            r.token(",");
+            r.token(b',');
             let count = r.number();
-            r.token("]");
+            r.token(b']');
             creatures[i] = (key, count);
             i += 1;
         }
-        r.token("]");
-        r.token("]");
+        r.token(b']');
+        r.token(b']');
         Self {
             from,
             to,
@@ -124,11 +124,11 @@ impl<const N: usize> Group<N> {
         }
     }
     const fn pair(r: &mut crate::daily::Facts) -> [Self; 2] {
-        r.token("[");
+        r.token(b'[');
         let a = Self::read(r);
-        r.token(",");
+        r.token(b',');
         let b = Self::read(r);
-        r.token("]");
+        r.token(b']');
         [a, b]
     }
     const fn cohort(&'static self) -> Cohort {
@@ -140,7 +140,7 @@ impl<const N: usize> Group<N> {
     }
 }
 const GROUPS: ([Group<3>; 2], [Group<4>; 2]) = {
-    let mut r = crate::daily::Facts(include_str!(
+    let mut r = crate::daily::Facts::new(include_str!(
         "../../../../../content/encounters/world-changes/horse-station.json"
     ));
     r.start();

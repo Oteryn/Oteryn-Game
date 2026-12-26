@@ -14,7 +14,6 @@ struct RottenEntry {
     boss: String,
     creature: String,
     room: SourceRoom,
-    arrival: Option<[i32; 3]>,
 }
 
 #[derive(serde::Deserialize)]
@@ -117,8 +116,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map(|f| f.content_revision())
             .ok_or(ActivityRefusal::ContentUnavailable)?;
         if matches!(kind, Room::Vemiath | Room::Ichgahal) {
-            let [x, y, z] = entry(key)
-                .and_then(|row| row.arrival)
+            let [x, y, z] = kind
+                .rotten_exit_arrival()
                 .ok_or(ActivityRefusal::ContentUnavailable)?;
             let raw = crate::content::LogicalCell { x, y, z };
             let effective = crate::map::floor::resolve_teleport_arrival(room.movement_cells(), raw)

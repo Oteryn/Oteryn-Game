@@ -1,4 +1,6 @@
 //! Source-qualified Primal lever admission through the shared W02 handoff owner.
+use crate::content::bosses::activity_template::primal;
+
 use super::{AdmissionRetryBudget, ComposedFreshAdmission, connection::AdmittedSession};
 use crate::content::bosses::activity_template::{
     PinnedActivitySourceRoom, QualifiedActivityRoomTemplate,
@@ -7,9 +9,9 @@ use crate::durability::activity_handoff::boss_room::BossRoomDefinition;
 use crate::durability::activity_handoff::{ActivityHandoffOwner, ActivityRefusal};
 use crate::foundation::MovementLocalPosition;
 
-pub(super) const BOSS: &str = "oteryn:boss.the_primal_menace";
+pub(super) const BOSS: &str = primal::BOSS_KEY;
 pub(super) fn is_primal(key: &str) -> bool {
-    key == BOSS || key == PRIMAL_ENTRY.creature
+    key == BOSS || key == primal::PRIMAL_CREATURE
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -50,8 +52,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         "PR3056_PRIMAL_ENTRY stage=qualified_template refusal={_error:?} closure={} callbacks={} pod_present={} corpse_present={}",
                         native.is_some_and(|native| crate::content::bosses::primal_closure::qualify(native).is_some()),
                         native.is_some_and(|native| native.qualifies_primal_callbacks(active.identity().server_artifact_digest())),
-                        native.is_some_and(|native| native.item_policy(super::primal_pods::POD_RULES.key, "definition-r1").is_some()),
-                        native.is_some_and(|native| native.reward_table().row(PRIMAL_ENTRY.creature).ok().is_some_and(|reward| reward.corpse_item.is_some())),
+                        native.is_some_and(|native| native.item_policy(primal::PRIMAL_POD, "definition-r1").is_some()),
+                        native.is_some_and(|native| native.reward_table().row(primal::PRIMAL_CREATURE).ok().is_some_and(|reward| reward.corpse_item.is_some())),
                     );
                 }
                 ActivityRefusal::ContentUnavailable
@@ -146,12 +148,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || definition.content_revision != template.content_revision()
             || definition.room_template_key != template.template_key()
             || definition.template_revision != template.template_revision()
-            || definition.policy.minimum_players != PRIMAL_ENTRY.minimum_players
-            || definition.policy.maximum_players != PRIMAL_ENTRY.maximum_players
-            || definition.policy.minimum_level != PRIMAL_ENTRY.minimum_level
+            || definition.policy.minimum_players != primal::MINIMUM_PLAYERS as usize
+            || definition.policy.maximum_players != primal::PRIMAL_SLOTS
+            || definition.policy.minimum_level != primal::MINIMUM_LEVEL
             || definition.policy.cooldown_ms != u64::from(template.cooldown_seconds()) * 1000
-            || definition.policy.time_limit_ms != PRIMAL_ENTRY.time_limit_ms
-            || definition.after_kill_ms != PRIMAL_ENTRY.after_kill_ms
+            || definition.policy.time_limit_ms != u64::from(primal::TIME_LIMIT_SECONDS) * 1000
+            || definition.after_kill_ms != u64::from(primal::AFTER_KILL_SECONDS) * 1000
             || definition.lever_positions
                 != template
                     .lever_positions()
@@ -178,7 +180,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.ensure_pinned_source_runtime(
             PinnedActivitySourceRoom::Primal,
             Some((
-                PRIMAL_ENTRY.creature,
+                primal::PRIMAL_CREATURE,
                 MovementLocalPosition {
                     x: boss.x,
                     y: boss.y,
@@ -198,27 +200,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PrimalEntry<'a> {
-    creature: &'a str,
-    minimum_players: usize,
-    maximum_players: usize,
-    minimum_level: u32,
-    time_limit_ms: u64,
-    after_kill_ms: u64,
-}
-
-// Invalid embedded content is a build defect.
-#[allow(clippy::expect_used)]
-static PRIMAL_ENTRY: std::sync::LazyLock<PrimalEntry<'static>> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../content/encounters/primal-entry.json"
-    ))
-    .expect("invalid primal-entry content")
-});
-
 #[test]
 fn loads_primal_entry() {
-    assert!(PRIMAL_ENTRY.minimum_players <= PRIMAL_ENTRY.maximum_players);
+    assert!(primal::PRIMAL_CREATURE.starts_with("oteryn:creature."));
+    assert!(primal::MINIMUM_PLAYERS as usize <= primal::PRIMAL_SLOTS);
 }

@@ -1,25 +1,6 @@
 //! Goblin Merchant's two-floor winch, from Crystal's rafzane_elevator.lua.
-type Key = &'static str;
-oteryn_gameplay_world_change::content_constants! {
-    "../../../../../../content/movement/rafzane-elevator.json",
-    upper_winch: u16,
-    lower_winch: u16,
-    platform: u16,
-    rail: u16,
-    upper_rail: u16,
-    lower_rail: u16,
-    platform_x: u16,
-    platform_y: u16,
-    winch_x: u16,
-    upper_exit_y: u16,
-    lower_exit_y: u16,
-    down_sound: Key,
-    up_sound: Key,
-    upper_floor: i8,
-    lower_floor: i8,
-}
-
 use super::*;
+use oteryn_gameplay_quests::quest::goblin_merchant as elevator;
 
 pub struct RafzaneElevator {
     pub from: TilePos,
@@ -84,18 +65,18 @@ impl BundleFacts {
         appearance: u16,
     ) -> Option<RafzaneElevator> {
         let upper = TilePos {
-            x: FACTS.platform_x,
-            y: FACTS.platform_y,
-            floor: FACTS.upper_floor,
+            x: elevator::UPPER.x,
+            y: elevator::UPPER.y,
+            floor: elevator::UPPER.floor,
         };
         let lower = TilePos {
-            floor: FACTS.lower_floor,
+            floor: elevator::LOWER.floor,
             ..upper
         };
         let home = match (appearance, winch) {
             (UPPER_WINCH, p)
                 if p == (TilePos {
-                    x: FACTS.winch_x,
+                    x: elevator::WINCH_X,
                     ..upper
                 }) =>
             {
@@ -103,7 +84,7 @@ impl BundleFacts {
             }
             (LOWER_WINCH, p)
                 if p == (TilePos {
-                    x: FACTS.winch_x,
+                    x: elevator::WINCH_X,
                     ..lower
                 }) =>
             {
@@ -185,33 +166,33 @@ impl BundleFacts {
             calling,
             evacuation: TilePos {
                 y: if from == upper {
-                    FACTS.upper_exit_y
+                    elevator::UPPER_EXIT_Y
                 } else {
-                    FACTS.lower_exit_y
+                    elevator::LOWER_EXIT_Y
                 },
                 ..from
             },
             sound: if from == upper {
-                FACTS.down_sound
+                elevator::DOWN_SOUND
             } else {
-                FACTS.up_sound
+                elevator::UP_SOUND
             },
             moves,
         })
     }
 }
 
-const UPPER_WINCH: u16 = FACTS.upper_winch;
+const UPPER_WINCH: u16 = elevator::UPPER_WINCH;
 
-const LOWER_WINCH: u16 = FACTS.lower_winch;
+const LOWER_WINCH: u16 = elevator::LOWER_WINCH;
 
-const PLATFORM: u16 = FACTS.platform;
+const PLATFORM: u16 = elevator::PLATFORM;
 
-const RAIL: u16 = FACTS.rail;
+const RAIL: u16 = elevator::RAIL;
 
-const UPPER_RAIL: u16 = FACTS.upper_rail;
+const UPPER_RAIL: u16 = elevator::UPPER_RAIL;
 
-const LOWER_RAIL: u16 = FACTS.lower_rail;
+const LOWER_RAIL: u16 = elevator::LOWER_RAIL;
 #[cfg(test)]
 mod tests {
     use super::*;

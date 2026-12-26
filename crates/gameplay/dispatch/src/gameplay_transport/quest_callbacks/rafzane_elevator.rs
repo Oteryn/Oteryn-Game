@@ -4,7 +4,9 @@ use crate::gameplay_transport::lock_runtime_and_spell_states;
 
 /// The winches of the elevator.
 pub(super) fn is_winch(position: TilePos) -> bool {
-    position.x == WINCH.x && position.y == WINCH.y && WINCH.floors.contains(&position.floor)
+    position.x == elevator::WINCH_X
+        && position.y == elevator::UPPER.y
+        && [elevator::UPPER.floor, elevator::LOWER.floor].contains(&position.floor)
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -100,7 +102,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 self.states
                     .chat
-                    .push_quest_feedback(command.game_session_id, WINCH.refusal);
+                    .push_quest_feedback(command.game_session_id, elevator::REFUSAL);
                 return UseDisposition::Rejected;
             }
             let from = local(Position {
@@ -167,7 +169,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .emit_movement_speech(crate::map::facts::MovementSpeech {
                     speaker: actor,
                     position: TilePos {
-                        x: WINCH.x,
+                        x: elevator::WINCH_X,
                         ..plan.from
                     },
                     talk_type: 36,
@@ -251,25 +253,9 @@ mod tests {
     }
 }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Winch<'a> {
-    refusal: &'a str,
-    x: u16,
-    y: u16,
-    floors: [i8; 2],
-}
-
-// Invalid embedded content is a build defect.
-#[allow(clippy::expect_used)]
-static WINCH: std::sync::LazyLock<Winch<'static>> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../../content/quests/rafzane-winch.json"
-    ))
-    .expect("invalid rafzane-winch content")
-});
+use oteryn_gameplay_quests::quest::goblin_merchant as elevator;
 
 #[test]
 fn loads_winch() {
-    assert!(WINCH.floors[0] != WINCH.floors[1]);
+    assert!(elevator::UPPER.floor != elevator::LOWER.floor);
 }

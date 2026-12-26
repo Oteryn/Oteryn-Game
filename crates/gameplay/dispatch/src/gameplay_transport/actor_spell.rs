@@ -3,87 +3,15 @@
 //! are re-exported here, as `world_spatial` does; this module adds the Channel owner's per-actor
 //! vitals and cooldowns and the owner work item of one cast.
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Realm {
-    #[serde(rename = "greed")]
-    _greed: serde::de::IgnoredAny,
-    malice: String,
-    #[serde(rename = "cruelty")]
-    _cruelty: serde::de::IgnoredAny,
-    #[serde(rename = "megalomania_purple")]
-    _megalomania_purple: serde::de::IgnoredAny,
-    #[serde(rename = "megalomania_green")]
-    _megalomania_green: serde::de::IgnoredAny,
-    megalomania_blue: String,
-    #[serde(rename = "hatred")]
-    _hatred: serde::de::IgnoredAny,
-    #[serde(rename = "burning")]
-    _burning: serde::de::IgnoredAny,
-    #[serde(rename = "brachiodemon")]
-    _brachiodemon: serde::de::IgnoredAny,
-    #[serde(rename = "manyfaces")]
-    _manyfaces: serde::de::IgnoredAny,
-    #[serde(rename = "bonyseadevil")]
-    _bonyseadevil: serde::de::IgnoredAny,
-    cloakofterror: String,
-    #[serde(rename = "branchycrawler")]
-    _branchycrawler: serde::de::IgnoredAny,
-    #[serde(rename = "dreadfulharvester")]
-    _dreadfulharvester: serde::de::IgnoredAny,
-    #[serde(rename = "home")]
-    _home: serde::de::IgnoredAny,
-    #[serde(rename = "lesser")]
-    _lesser: serde::de::IgnoredAny,
-    #[serde(rename = "growth_us")]
-    _growth_us: serde::de::IgnoredAny,
-    #[serde(rename = "soul_sphere_maximum_health")]
-    _soul_sphere_maximum_health: serde::de::IgnoredAny,
-    #[serde(rename = "sphere")]
-    _sphere: serde::de::IgnoredAny,
-    #[serde(rename = "raw_health")]
-    _raw_health: serde::de::IgnoredAny,
-    #[serde(rename = "soul_war_final_retry_seconds")]
-    _soul_war_final_retry_seconds: serde::de::IgnoredAny,
-    #[serde(rename = "minimum_players")]
-    _minimum_players: serde::de::IgnoredAny,
-    #[serde(rename = "minimum_level")]
-    _minimum_level: serde::de::IgnoredAny,
-    #[serde(rename = "time_limit_seconds")]
-    _time_limit_seconds: serde::de::IgnoredAny,
-    #[serde(rename = "after_kill_seconds")]
-    _after_kill_seconds: serde::de::IgnoredAny,
-    #[serde(rename = "slots")]
-    _slots: serde::de::IgnoredAny,
-    #[serde(rename = "fourth_taint")]
-    _fourth_taint: serde::de::IgnoredAny,
-    #[serde(rename = "mirror")]
-    _mirror: serde::de::IgnoredAny,
-    cage: String,
-    #[serde(rename = "cage_reflection")]
-    _cage_reflection: serde::de::IgnoredAny,
-    #[serde(rename = "malice_reflection")]
-    _malice_reflection: serde::de::IgnoredAny,
-    #[serde(rename = "malice_elements")]
-    _malice_elements: serde::de::IgnoredAny,
-}
-
-// A malformed embedded record is a build defect.
-#[allow(clippy::expect_used)]
-static REALM: std::sync::LazyLock<Realm> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../content/encounters/soul-war-realm.json"
-    ))
-    .expect("invalid embedded encounters/soul-war-realm.json")
-});
+use crate::content::native_soul_war_callbacks::realm;
 
 #[cfg(test)]
 #[test]
 fn loads_realm() {
-    assert!(!REALM.malice.is_empty() && !REALM.cage.is_empty());
+    assert!(!realm::MALICE.is_empty() && !realm::CAGE.is_empty());
 }
 pub(super) fn cloak_of_terror() -> &'static [u8] {
-    REALM.cloakofterror.as_bytes()
+    realm::CLOAKOFTERROR.as_bytes()
 }
 
 #[derive(serde::Deserialize)]
@@ -1898,14 +1826,14 @@ impl ChannelSpellStates {
         now: crate::foundation::owner_timer::SemanticTimeMicros,
     ) -> Option<CreatureHit> {
         let key = super::soul_war_callbacks::source_actor(runtime, native, source)?;
-        let blue = key == REALM.megalomania_blue;
+        let blue = key == realm::MEGALOMANIA_BLUE;
         let permitted = if blue {
             native.creature_profiles().records.iter().find(|row|row.profile.target.key==key)
                 .and_then(|row|native.soul_war_source_attacks(&row.profile.target))
                 .is_some_and(|proof|proof.abilities().keys().any(|ability|
                     proof.kind(ability)==Some(crate::content::native_soul_war::QualifiedSoulWarAttackKind::MegalomaniaBlue)))
         } else {
-            (key == DIRECT_HEALTH.soulsnatcher || key == REALM.malice || key == REALM.cage)
+            (key == DIRECT_HEALTH.soulsnatcher || key == realm::MALICE || key == realm::CAGE)
                 && super::soul_war_callbacks::qualifies_source(runtime, native)
         };
         if !permitted

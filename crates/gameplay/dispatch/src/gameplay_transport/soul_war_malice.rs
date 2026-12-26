@@ -2,6 +2,7 @@
 use super::{
     actor_spell::ChannelSpellStates, soul_war_callbacks as shared, soul_war_scene as scene,
 };
+use crate::content::native_soul_war_callbacks::realm;
 use crate::content::{
     QualifiedNativeEntryRoom, bosses::activity_template::PinnedActivitySourceRoom,
     native_gameplay::NativeGameplayState,
@@ -16,7 +17,7 @@ use oteryn_gameplay_entities::carrier::soul_war::{SoulWarCreatureChange, SoulWar
 use std::sync::Arc;
 
 fn center() -> RoomPosition {
-    let (x, y, floor) = MALICE_RULES.center;
+    let (x, y, floor) = shared::SOUL_ROOMS.malice_center;
     RoomPosition { x, y, floor }
 }
 fn cage_at() -> MovementLocalPosition {
@@ -41,7 +42,7 @@ impl MaliceCallbacks {
     ) -> Result<Self, ()> {
         if room.pinned_activity_source_room() != Some(PinnedActivitySourceRoom::GoshnarsMalice)
             || !shared::qualifies_source(runtime, native)
-            || shared::source_actor(runtime, native, boss).as_deref() != Some(MALICE_RULES.boss)
+            || shared::source_actor(runtime, native, boss).as_deref() != Some(realm::MALICE)
             || runtime.content_pin().frame_binding_digest() != room.frame_binding().digest()
             || runtime.map_revision_digest() != room.map_revision_digest()
             || !runtime.read_actor_position(boss).is_ok_and(|at| {
@@ -53,7 +54,7 @@ impl MaliceCallbacks {
                     }
             })
             || scene::source_map(room)
-                .and_then(|map| map.facts.movement_item_facts(MALICE_RULES.white))
+                .and_then(|map| map.facts.movement_item_facts(shared::SOUL_ROOMS.white))
                 .is_none()
         {
             return Err(());
@@ -131,8 +132,7 @@ fn cage(runtime: &ChannelRuntimeV1, native: &NativeGameplayState) -> Option<Exac
         .into_iter()
         .find_map(|(actor, _, session)| {
             (session.is_none()
-                && shared::source_actor(runtime, native, actor).as_deref()
-                    == Some(MALICE_RULES.cage))
+                && shared::source_actor(runtime, native, actor).as_deref() == Some(realm::CAGE))
             .then_some(actor)
         })
 }
@@ -226,7 +226,7 @@ async fn apply(
                     map,
                     &source,
                     boss,
-                    MALICE_RULES.cage,
+                    realm::CAGE,
                     cage_at(),
                     true,
                     now,
@@ -247,7 +247,7 @@ async fn apply(
                         boss,
                         SoulWarCreatureChange::Buff {
                             defense: MALICE_RULES.defense,
-                            reflection: MALICE_RULES.reflection,
+                            reflection: realm::CAGE_REFLECTION,
                             maximum_health: 0,
                             health: 0,
                         },
@@ -349,7 +349,7 @@ pub(super) fn publish_due_timer(
                 }
                 let _ = runtime.spawn_soul_war_child_from_source(
                     &source,
-                    MALICE_RULES.cage,
+                    realm::CAGE,
                     cage_at(),
                     |current, _| map.matches(current).then_some(true),
                 );
@@ -372,7 +372,7 @@ pub(super) fn publish_due_timer(
                         actor.actor,
                         SoulWarCreatureChange::Buff {
                             defense: MALICE_RULES.defense,
-                            reflection: MALICE_RULES.reflection,
+                            reflection: realm::CAGE_REFLECTION,
                             maximum_health: 0,
                             health: 0,
                         },
@@ -391,19 +391,14 @@ pub(super) fn publish_due_timer(
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct MaliceRules<'a> {
+struct MaliceRules {
     defense: u32,
-    reflection: u32,
-    white: u16,
-    boss: &'a str,
-    cage: &'a str,
-    center: (i32, i32, i16),
     cage_at: (i32, i32, i16),
 }
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-static MALICE_RULES: std::sync::LazyLock<MaliceRules<'static>> = std::sync::LazyLock::new(|| {
+static MALICE_RULES: std::sync::LazyLock<MaliceRules> = std::sync::LazyLock::new(|| {
     serde_json::from_str(include_str!(
         "../../../../../content/encounters/soul-war-malice.json"
     ))
@@ -412,5 +407,5 @@ static MALICE_RULES: std::sync::LazyLock<MaliceRules<'static>> = std::sync::Lazy
 
 #[test]
 fn loads_malice_rules() {
-    assert!(MALICE_RULES.center != MALICE_RULES.cage_at);
+    assert!(shared::SOUL_ROOMS.malice_center != MALICE_RULES.cage_at);
 }

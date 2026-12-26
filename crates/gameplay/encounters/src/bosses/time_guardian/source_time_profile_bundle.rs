@@ -19,7 +19,7 @@ impl TimeProfileBundle {
         key: &str,
         draft: &ProjectV2Draft,
     ) -> Result<Self, AttackError> {
-        if !TIME_PHASES.keys.iter().any(|form| form == key) {
+        if !TIME_PHASES.iter().any(|form| form == key) {
             return Err(AttackError::InvalidSource);
         }
         let creature = Ref {
@@ -194,7 +194,7 @@ impl NativeActor {
         source: &oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven::SevenSource,
         proposal: &crate::ai_think::profile_schedule::ProfileAbilityProposal,
         now: SemanticTimeMicros,
-    ) -> Result<oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven::TimePhaseOutcome, AttackError> {
+    ) -> Result<oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven::TimePhaseOutcome, AttackError>{
         match owner.prepare_cast(r, f, stamp, source, proposal, now)? {
             Err(retained) => Ok(retained),
             Ok(prepared) => {
@@ -223,11 +223,11 @@ impl NativeActor {
         stamp: RuntimeWorkStamp,
         owner: &mut oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven::TimeGuardianOwner,
         prepared: oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven::DueTimeReturn,
-    ) -> Result<oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven::TimePhaseOutcome, AttackError> {
+    ) -> Result<oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven::TimePhaseOutcome, AttackError>{
         let bundle = self
             .time_profiles
             .as_ref()
-            .and_then(|p| p.get(&TIME_PHASES.keys[0]))
+            .and_then(|p| p.get(&TIME_PHASES[0]))
             .ok_or(AttackError::InvalidSource)?
             .clone();
         let receipt = owner.commit_return(r, f, stamp, prepared)?;

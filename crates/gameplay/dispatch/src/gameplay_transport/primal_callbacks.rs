@@ -1,6 +1,7 @@
 //! Source-qualified Primal Menace callbacks under the actual native creature turn.
 //! Crystal 201189f the_primal_menace.lua:156-347 and hazard_primal.lua:60-80.
 use super::actor_spell::ChannelSpellStates;
+use crate::content::bosses::activity_template::primal::{FUNGUS_FLOOR, FUNGUS_X, FUNGUS_Y};
 use crate::content::{QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState};
 use crate::durability::DurabilityError;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition};
@@ -80,9 +81,9 @@ struct PrimalCallbackState {
 }
 
 fn in_room(p: MovementLocalPosition) -> bool {
-    p.floor == PRIMAL_ROOM.floor
-        && (PRIMAL_ROOM.x.0..=PRIMAL_ROOM.x.1).contains(&p.x)
-        && (PRIMAL_ROOM.y.0..=PRIMAL_ROOM.y.1).contains(&p.y)
+    p.floor == FUNGUS_FLOOR
+        && (FUNGUS_X[0]..=FUNGUS_X[1]).contains(&p.x)
+        && (FUNGUS_Y[0]..=FUNGUS_Y[1]).contains(&p.y)
 }
 fn draw(root: &GameplayDecisionRoot, now: u64, ordinal: &mut u64) -> u32 {
     let mut occurrence = [0; 16];
@@ -205,7 +206,7 @@ fn emit_sparkle(room: &QualifiedNativeEntryRoom, position: MovementLocalPosition
     {
         collision.map().facts.emit_movement_effect(
             crate::map::overlay::TilePos { x, y, floor },
-            PRIMAL_ROOM.sparkle,
+            super::primal_pods::POD_RULES.teleport,
         );
     }
 }
@@ -544,7 +545,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                             source,
                             started_us: now,
                             expiry_us: now
-                                .checked_add(PRIMAL_ROOM.pod_expiry_us)
+                                .checked_add(
+                                    super::primal_pods::POD_RULES
+                                        .spawn_time_ms
+                                        .checked_mul(1000)
+                                        .ok_or(DurabilityError::Unavailable)?,
+                                )
                                 .ok_or(DurabilityError::Unavailable)?,
                             created: false,
                         });
@@ -948,7 +954,7 @@ fn emit_pod_damage_effects(room: &QualifiedNativeEntryRoom, position: MovementLo
         collision
             .map()
             .facts
-            .emit_movement_effect(at, PRIMAL_ROOM.hit);
+            .emit_movement_effect(at, super::primal_pods::POD_RULES.energy_hit);
         collision.map().facts.emit_movement_effect(at, 1);
     }
 }
@@ -1558,14 +1564,8 @@ fn primal_parent_registered(runtime: &ChannelRuntimeV1, boss: ExactActorRef) -> 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PrimalRoom<'a> {
-    sparkle: u16,
-    hit: u16,
     emerge: &'a str,
     explode: &'a str,
-    x: (i32, i32),
-    y: (i32, i32),
-    floor: i16,
-    pod_expiry_us: u64,
 }
 
 // Invalid embedded content is a build defect.
@@ -1579,5 +1579,6 @@ static PRIMAL_ROOM: std::sync::LazyLock<PrimalRoom<'static>> = std::sync::LazyLo
 
 #[test]
 fn loads_primal_room() {
-    assert!(PRIMAL_ROOM.x.0 <= PRIMAL_ROOM.x.1);
+    std::sync::LazyLock::force(&PRIMAL_ROOM);
+    assert!(FUNGUS_X[0] <= FUNGUS_X[1]);
 }

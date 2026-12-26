@@ -7,7 +7,6 @@ oteryn_gameplay_world::map::content_constants! {
     vemiath_key: Key,
     pillar_key: Key,
     elder_bloodjaw_key: Key,
-    vemiath_room_centre: (i32,i32,i16),
     summon_count_range_tiles: u16,
     summon_offset_tiles: u8,
     pillar_floor: u8,
@@ -19,7 +18,8 @@ pub const VEMIATH_KEY: &str = FACTS.vemiath_key;
 pub const PILLAR_KEY: &str = FACTS.pillar_key;
 pub const ELDER_BLOODJAW_KEY: &str = FACTS.elder_bloodjaw_key;
 pub const VEMIATH_ROOM_CENTRE: RoomPosition = {
-    let (x, y, floor) = FACTS.vemiath_room_centre;
+    let (x, y, floor) =
+        oteryn_gameplay_content::content::native_rotten_blood_callbacks::rooms::VEMIATH;
     RoomPosition { x, y, floor }
 };
 pub const SUMMON_COUNT_RANGE_TILES: u16 = FACTS.summon_count_range_tiles;

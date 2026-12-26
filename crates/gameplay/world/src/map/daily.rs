@@ -368,6 +368,10 @@ fn thornfire(manifest: &Manifest, sector: &mut Sector, stage: u8) -> Result<(), 
     Ok(())
 }
 
+pub const FUNGUS_X: (u16, u16) = FACTS.fungus_x;
+pub const FUNGUS_Y: (u16, u16) = FACTS.fungus_y;
+pub const FUNGUS_FLOOR: i8 = FACTS.fungus_floor;
+
 fn fungus(manifest: &Manifest, sector: &mut Sector, daily: &DailyMap) -> Result<(), Error> {
     if !daily.fungus || sector.floor != FACTS.fungus_floor {
         return Ok(());

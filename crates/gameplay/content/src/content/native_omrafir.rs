@@ -486,9 +486,91 @@ static OMRAFIR_RULES: std::sync::LazyLock<Result<OmrafirRules, serde_json::Error
         ))
     });
 
+/// The callback adapter and the source witness consume the same boss rules.
+pub struct CallbackRules {
+    pub sub_id: u32,
+    pub duration_ms: u32,
+    pub delay_us: u64,
+    pub heal_min: i64,
+    pub heal_max: i64,
+    pub heal_below_ppm: i128,
+    pub fires: [u16; 3],
+    pub events: CreatureEvents,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreatureEvents {
+    pub boom_delay_ms: u32,
+    pub reform_delay_ms: u32,
+    pub hp_at_most_ppm: u32,
+    pub terminal_hp_at_most_ppm: u32,
+    pub summons_below: u32,
+    pub summon: Summon,
+    pub reform: Reform,
+    pub storage: Storage,
+    // These records are checked verbatim against the event witness.
+    #[serde(rename = "callback")]
+    _callback: serde::de::IgnoredAny,
+    #[serde(rename = "terminal_reform")]
+    _terminal: serde::de::IgnoredAny,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Summon {
+    pub amount: usize,
+    pub center: [i32; 3],
+    pub offset_x: [i64; 2],
+    pub offset_y: [i64; 2],
+    pub extended: bool,
+    pub forced: bool,
+    pub name: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reform {
+    pub position: [i32; 3],
+    pub extended: bool,
+    pub forced: bool,
+    pub name: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Storage {
+    pub normal_reform_below: i64,
+    pub initial: i64,
+    pub key: u32,
+}
+
+pub fn callback_rules() -> Result<CallbackRules, String> {
+    let rules = OMRAFIR_RULES.as_ref().map_err(ToString::to_string)?;
+    let healing = &rules.healing;
+    let events = <CreatureEvents as serde::Deserialize>::deserialize(&rules.creature_events)
+        .map_err(|error| error.to_string())?;
+    Ok(CallbackRules {
+        sub_id: rules.regeneration_marker.sub_id,
+        duration_ms: rules.regeneration_marker.duration_ms,
+        delay_us: u64::from(rules.beam_delay_ms) * 1000,
+        heal_min: healing.minimum.into(),
+        heal_max: healing.maximum.into(),
+        heal_below_ppm: healing.health_below_ppm.into(),
+        fires: healing
+            .exact_ids
+            .as_deref()
+            .and_then(|ids| ids.try_into().ok())
+            .ok_or("expected three Omrafir fire items")?,
+        events,
+    })
+}
+
 #[test]
-fn omrafir_rules_loads() -> Result<(), &'static serde_json::Error> {
-    let data = OMRAFIR_RULES.as_ref()?;
+fn omrafir_rules_loads() -> Result<(), String> {
+    let callbacks = callback_rules()?;
+    assert!(callbacks.events.summon.amount > 0 && callbacks.duration_ms > 0);
+    let data = OMRAFIR_RULES.as_ref().map_err(ToString::to_string)?;
     assert!(
         data.beam_damage.minimum <= data.beam_damage.maximum
             && data.healing.minimum <= data.healing.maximum

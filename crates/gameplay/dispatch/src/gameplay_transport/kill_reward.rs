@@ -13,95 +13,19 @@
 //! moves the mark to `committing` just before it sends the transaction. An append for a marked
 //! principal is parked under the mark with the mark's phase at that moment.
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PrimalEntry {
-    creature: String,
-    #[serde(rename = "minimum_players")]
-    _minimum_players: serde::de::IgnoredAny,
-    #[serde(rename = "maximum_players")]
-    _maximum_players: serde::de::IgnoredAny,
-    #[serde(rename = "minimum_level")]
-    _minimum_level: serde::de::IgnoredAny,
-    #[serde(rename = "time_limit_ms")]
-    _time_limit_ms: serde::de::IgnoredAny,
-    #[serde(rename = "after_kill_ms")]
-    _after_kill_ms: serde::de::IgnoredAny,
-}
-
-// A malformed embedded record is a build defect.
-#[allow(clippy::expect_used)]
-static PRIMAL_ENTRY: std::sync::LazyLock<PrimalEntry> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../content/encounters/primal-entry.json"
-    ))
-    .expect("invalid embedded encounters/primal-entry.json")
-});
+use crate::content::bosses::activity_template::primal::PRIMAL_CREATURE;
+use oteryn_gameplay_encounters::bosses::rotten_blood::bakragore_think::BAKRAGORE_KEY;
 
 #[cfg(test)]
 #[test]
 fn loads_primal_entry() {
-    assert!(!PRIMAL_ENTRY.creature.is_empty());
+    assert!(!PRIMAL_CREATURE.is_empty());
 }
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DeathCreatures {
-    #[serde(rename = "outburst")]
-    _outburst: serde::de::IgnoredAny,
-    #[serde(rename = "aspect_of_power")]
-    _aspect_of_power: serde::de::IgnoredAny,
-    #[serde(rename = "necromantic_focus")]
-    _necromantic_focus: serde::de::IgnoredAny,
-    soul_cage: String,
-    #[serde(rename = "vemiath")]
-    _vemiath: serde::de::IgnoredAny,
-    #[serde(rename = "chagorz")]
-    _chagorz: serde::de::IgnoredAny,
-    bakragore: String,
-    #[serde(rename = "mounted_thorn_knight")]
-    _mounted_thorn_knight: serde::de::IgnoredAny,
-    #[serde(rename = "the_shielded_thorn_knight")]
-    _the_shielded_thorn_knight: serde::de::IgnoredAny,
-    #[serde(rename = "charging_outburst")]
-    _charging_outburst: serde::de::IgnoredAny,
-    #[serde(rename = "charged_anomaly")]
-    _charged_anomaly: serde::de::IgnoredAny,
-    #[serde(rename = "disgusting_ooze")]
-    _disgusting_ooze: serde::de::IgnoredAny,
-    #[serde(rename = "bone_capsule")]
-    _bone_capsule: serde::de::IgnoredAny,
-    #[serde(rename = "possessed_tree")]
-    _possessed_tree: serde::de::IgnoredAny,
-    #[serde(rename = "minion_of_gaz_haragoth")]
-    _minion_of_gaz_haragoth: serde::de::IgnoredAny,
-    #[serde(rename = "corrupted_soul")]
-    _corrupted_soul: serde::de::IgnoredAny,
-    #[serde(rename = "transition")]
-    _transition: serde::de::IgnoredAny,
-    #[serde(rename = "vortex")]
-    _vortex: serde::de::IgnoredAny,
-    #[serde(rename = "sealed")]
-    _sealed: serde::de::IgnoredAny,
-    #[serde(rename = "opened")]
-    _opened: serde::de::IgnoredAny,
-    #[serde(rename = "action")]
-    _action: serde::de::IgnoredAny,
-}
-
-// A malformed embedded record is a build defect.
-#[allow(clippy::expect_used)]
-static DEATH_CREATURES: std::sync::LazyLock<DeathCreatures> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../content/encounters/source-death-creatures.json"
-    ))
-    .expect("invalid embedded encounters/source-death-creatures.json")
-});
 
 #[cfg(test)]
 #[test]
 fn loads_death_creatures() {
-    assert!(!DEATH_CREATURES.bakragore.is_empty());
+    assert!(!BAKRAGORE_KEY.is_empty());
 }
 
 #[derive(serde::Deserialize)]
@@ -456,7 +380,7 @@ pub(super) fn cradle_boss() -> &'static str {
     &CRADLE.roles[0].0
 }
 pub(super) fn soul_cage() -> &'static str {
-    &DEATH_CREATURES.soul_cage
+    crate::content::native_soul_war_callbacks::realm::CAGE
 }
 
 /// Closed native progression consumers. Missing loot never admits arbitrary XP.
@@ -464,7 +388,7 @@ pub(super) fn tracks_native_progression(creature: &str) -> bool {
     oteryn_gameplay_quests::quest::soul_war::SoulWarBoss::from_creature(creature).is_some()
         || oteryn_gameplay_quests::quest::rotten_blood::RottenBloodBoss::from_creature_key(creature)
             .is_some()
-        || creature == PRIMAL_ENTRY.creature
+        || creature == PRIMAL_CREATURE
         || creature == oteryn_gameplay_quests::quest::source_deaths::ARBAZILOTH_ENRAGED
 }
 
@@ -1192,7 +1116,7 @@ impl KillSettlementQueue {
             .filter(|entry| matches(entry))
         {
             if !entry.source_death_pending
-                || entry.creature != DEATH_CREATURES.bakragore
+                || entry.creature != BAKRAGORE_KEY
                 || entry
                     .source_callback_loot
                     .as_ref()

@@ -28,12 +28,6 @@
   "soul_sphere_maximum_health": 15000,
   "sphere": "oteryn:creature.soul_sphere",
   "raw_health": 15,
-  "soul_war_final_retry_seconds": 244800,
-  "minimum_players": 1,
-  "minimum_level": 250,
-  "time_limit_seconds": 1200,
-  "after_kill_seconds": 60,
-  "slots": 5,
   "fourth_taint": [
     "bony_sea_devil",
     "brachiodemon",
@@ -57,5 +51,18 @@
   "malice_elements": [
     "physical",
     "death"
+  ],
+  "aspect_spawn": [
+    33710,
+    31635,
+    14
+  ],
+  "aspect": "oteryn:creature.aspect_of_power",
+  "megalomania_room": [
+    33701,
+    31626,
+    33719,
+    31642,
+    14
   ]
 }

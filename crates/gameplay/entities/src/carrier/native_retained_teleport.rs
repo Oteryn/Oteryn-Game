@@ -35,6 +35,12 @@ impl NativeRetainedCallbackTeleport {
     }
 }
 impl ChannelRuntimeV1 {
+    pub fn retained_teleport_ability(key: &str) -> bool {
+        RETAINED_TELEPORTS
+            .as_ref()
+            .is_ok_and(|data| data.keys.iter().any(|candidate| candidate == key))
+    }
+
     /// Capture the issuer of an actual source teleport while alive. This proof
     /// cannot authorize a different actor or a new callback after death.
     pub fn capture_native_retained_callback_teleport(
@@ -44,11 +50,8 @@ impl ChannelRuntimeV1 {
         stamp: RuntimeWorkStamp,
     ) -> Result<NativeRetainedCallbackTeleport, CarrierError> {
         let entry = source.entry();
-        if !RETAINED_TELEPORTS.as_ref().is_ok_and(|data| {
-            data.keys
-                .iter()
-                .any(|key| key == entry.ability.key.as_str())
-        }) || source.content() != self.content_pin().server_artifact_digest()
+        if !Self::retained_teleport_ability(&entry.ability.key)
+            || source.content() != self.content_pin().server_artifact_digest()
             || !self.owner_fence()?.accepts_stamp(stamp)
         {
             return Err(CarrierError::CreatureTargetMismatch);

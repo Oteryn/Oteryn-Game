@@ -10,12 +10,6 @@
   "sanity": "oteryn:item.tibia.i33950",
   "target": "oteryn:item.tibia.i33890",
   "encounter": "oteryn:encounter.soul_war_taint_zones",
-  "hatred_forms": [
-    "oteryn:creature.ashes_of_burning_hatred",
-    "oteryn:creature.spark_of_burning_hatred",
-    "oteryn:creature.flame_of_burning_hatred",
-    "oteryn:creature.blaze_of_burning_hatred"
-  ],
   "bosses": [
     "oteryn:boss.goshnar_s_malice",
     "oteryn:boss.goshnar_s_spite",

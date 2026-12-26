@@ -12,6 +12,7 @@
 //! (NPC-TRADE-1). Nothing here is durable.
 
 use crate::gameplay_transport::npc_command::dialogue::services::TEXT as LINES;
+use oteryn_gameplay_npc::bank_npc::LINES as BANK_LINES;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 
@@ -2232,7 +2233,7 @@ pub(super) async fn npc_bank_talk(
             }
             return reply(match kind {
                 BankAmountKind::Deposit => LINES.npc_command_deposit_gold.into(),
-                BankAmountKind::Withdraw => LINES.npc_command_withdraw_gold.into(),
+                BankAmountKind::Withdraw => BANK_LINES.insufficient_balance.into(),
             });
         }
         Err(_) => return ordinary,
@@ -2330,12 +2331,12 @@ pub(super) async fn npc_bank_talk(
         return bank_balance::reply(&intent, preview.balance, preview.house_reserved);
     }
     if preview.junior {
-        return reply(LINES.npc_command_island.into());
+        return reply(BANK_LINES.junior_account.into());
     }
     if let BankNpcIntent::Transfer { amount, .. } = &parsed
         && *amount > preview.balance
     {
-        return reply(LINES.npc_command_withdraw_gold.into());
+        return reply(BANK_LINES.insufficient_balance.into());
     }
     if let Some(refusal) = preview.recipient_refusal {
         return reply(bank_npc::refusal_reply(refusal).into());
@@ -2358,12 +2359,12 @@ pub(super) async fn npc_bank_talk(
             BankNpcOperation::Deposit(preview.eligible_coins)
         }
         BankNpcIntent::DepositAll => {
-            return reply(LINES.npc_command_backpack_gold.into());
+            return reply(BANK_LINES.insufficient_coins.into());
         }
         BankNpcIntent::Withdraw(amount) => BankNpcOperation::Withdraw(amount),
         BankNpcIntent::Transfer { amount, .. } => {
             let Some((recipient, name)) = preview.recipient else {
-                return reply(LINES.npc_command_player_missing.into());
+                return reply(BANK_LINES.unknown_recipient.into());
             };
             BankNpcOperation::Transfer {
                 amount,
@@ -2373,7 +2374,7 @@ pub(super) async fn npc_bank_talk(
         }
     };
     if !matches!(operation, BankNpcOperation::Transfer { .. }) && coins.is_none() {
-        return reply(LINES.npc_command_backpack_room.into());
+        return reply(BANK_LINES.no_room.into());
     }
     let line = operation.prompt();
     let Ok(confirmation) =
@@ -3236,8 +3237,6 @@ pub(super) mod dialogue {
         paid_travel_funds, paid_travel_decline_transfer, paid_travel_leave_world,
         paid_travel_storm, paid_travel_transfer_check, paid_travel_vengoth, npc_command_rashid,
         npc_command_torch, npc_command_locations, npc_command_reward, npc_command_deposit_gold,
-        npc_command_withdraw_gold, npc_command_island, npc_command_backpack_gold,
-        npc_command_player_missing, npc_command_backpack_room,
     ], {
         vocation_choice_success: 1 => ["{}"],
         paid_travel_charter: 1 => ["{}"],

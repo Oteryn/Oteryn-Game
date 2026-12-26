@@ -10,10 +10,6 @@ use std::sync::Arc;
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DeathGround {
-    gaz_minion: &'static str,
-    soul: &'static str,
-    gaz_items: [&'static str; 1],
-    soul_items: [&'static str; 3],
     gaz_us: u64,
     soul_us: u64,
 }
@@ -68,11 +64,11 @@ impl W01DeathGroundCallback {
         now_us: u64,
     ) -> Result<Option<Self>> {
         let (kind, keys) = match (begin.definition_key(), event.name()) {
-            (key, "MinionGazDeath") if key == DEATH_GROUND.gaz_minion => {
-                (Kind::Gaz, &DEATH_GROUND.gaz_items[..])
+            (key, "MinionGazDeath") if key == SOURCE_ITEMS.gaz => {
+                (Kind::Gaz, &SOURCE_ITEMS.minion[..])
             }
-            (key, "CorruptedSoul") if key == DEATH_GROUND.soul => {
-                (Kind::Corrupted, &DEATH_GROUND.soul_items[..])
+            (key, "CorruptedSoul") if key == SOURCE_ITEMS.soul => {
+                (Kind::Corrupted, &SOURCE_ITEMS.soul_expire[..])
             }
             _ => return Ok(None),
         };

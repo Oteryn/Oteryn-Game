@@ -1,15 +1,8 @@
 {
-  "minimum_players": 1,
-  "minimum_level": 250,
   "zero_level": [
     "murcion",
     "chagorz"
   ],
-  "time_limit_seconds": 1200,
-  "after_kill_seconds": 60,
-  "slots": 5,
-  "cooldown_seconds": 72000,
-  "bakragore_seconds": 244800,
   "ichgahal": {
     "raw": [
       33004,

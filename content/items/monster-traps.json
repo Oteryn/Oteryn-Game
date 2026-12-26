@@ -1,13 +1,6 @@
 {
-  "reopen": [
-    2146,
-    2148,
-    3945,
-    44530
-  ],
   "silvered": 22059,
   "capture_effect": 45,
-  "jaw": 3482,
   "feroxa": [
     "oteryn:creature.feroxa",
     "oteryn:creature.feroxa2",

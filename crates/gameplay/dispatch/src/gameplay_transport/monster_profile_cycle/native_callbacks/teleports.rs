@@ -17,7 +17,7 @@ pub(super) struct NativeTeleports {
     memos: ActorMemoTable<Ref, Memo>,
 }
 fn callback(p: &ProfileAbilityProposal) -> bool {
-    TELEPORTS.abilities.contains(&p.ability.key.as_str())
+    ChannelRuntimeV1::retained_teleport_ability(&p.ability.key)
 }
 fn effect(room: &QualifiedNativeEntryRoom, at: MovementLocalPosition, id: u16) {
     use crate::map::boot::BundleCollisionIndexExt;
@@ -266,8 +266,6 @@ impl NativeTeleports {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TeleportsContent {
-    #[serde(borrow)]
-    abilities: Vec<&'static str>,
     maxxen_min_x: i64,
     maxxen_max_x: i64,
     maxxen_min_y: i64,
@@ -293,5 +291,8 @@ static TELEPORTS: std::sync::LazyLock<TeleportsContent> = std::sync::LazyLock::n
 
 #[test]
 fn load_teleports_content() {
-    assert!(!TELEPORTS.abilities.is_empty());
+    std::sync::LazyLock::force(&TELEPORTS);
+    assert!(ChannelRuntimeV1::retained_teleport_ability(
+        "oteryn:ability.spell.maxxenteleport"
+    ));
 }

@@ -3,6 +3,7 @@
 //! strong_soul,powerful_soul,soulsnatcher,soul_sphere}.lua and
 //! data-global/lib/quests/soul_war.lua:954-976. No client event advances a clock.
 use super::{actor_spell::ChannelSpellStates, attack::ChannelAttackStates};
+use crate::content::native_soul_war_callbacks::realm;
 use crate::content::{QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition, ThinkOccurrence};
 use crate::movement::monster_map::CurrentMonsterMap;
@@ -390,7 +391,7 @@ pub(super) fn initial_helper_key(
             Some(oteryn_gameplay_encounters::bosses::goshnars_hatred::BurningForm::Ashes.key())
         }
         Role::GoshnarsCruelty => Some(SOUL_ROOMS.eye),
-        Role::GoshnarsMegalomania => Some(SOUL_ROOMS.aspect),
+        Role::GoshnarsMegalomania => Some(realm::ASPECT),
         _ => None,
     }
 }
@@ -574,7 +575,7 @@ pub(super) async fn spawn_source_child(
     now: u64,
     event: u64,
 ) -> Option<ExactActorRef> {
-    if forced != (child == greed_model::SOUL_SPHERE || child == SOUL_ROOMS.soul_cage) {
+    if forced != (child == greed_model::SOUL_SPHERE || child == realm::CAGE) {
         return None;
     }
     let center_admits = map.read(runtime, center).await;
@@ -807,9 +808,8 @@ mod tests {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SoulRooms<'a> {
+pub(super) struct SoulRooms<'a> {
     eye: &'a str,
-    aspect: &'a str,
     minimum_damage: u32,
     damage_span: std::num::NonZeroU32,
     widths: [i32; 13],
@@ -821,20 +821,15 @@ struct SoulRooms<'a> {
     spite: (i32, i32, i32, i32, i16),
     hatred: (i32, i32, i32, i32, i16),
     cruelty: (i32, i32, i32, i32, i16),
-    megalomania: (i32, i32, i32, i32, i16),
     brachiodemon: (i32, i32, i16, i32, i32, i16),
     bony_sea_devil: (i32, i32, i16, i32, i32, i16),
     cloak_of_terror: (i32, i32, i16, i32, i32, i16),
     branchy_crawler: (i32, i32, i16, i32, i32, i16),
     many_faces: (i32, i32, i16, i32, i32, i16),
-    malice_center: (i32, i32, i16),
-    megalomania_center: (i32, i32, i16),
-    soul_cage: &'a str,
+    pub(super) malice_center: (i32, i32, i16),
     mushroom: &'a str,
-    goshnar_s_malice: &'a str,
-    dreadful_harvester: &'a str,
     protected_tiles: [u16; 6],
-    white: u16,
+    pub(super) white: u16,
     dark: u16,
     effect: u16,
     outfit: u32,
@@ -845,12 +840,13 @@ struct SoulRooms<'a> {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-static SOUL_ROOMS: std::sync::LazyLock<SoulRooms<'static>> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../content/encounters/soul-war-rooms.json"
-    ))
-    .expect("invalid soul-war-rooms content")
-});
+pub(super) static SOUL_ROOMS: std::sync::LazyLock<SoulRooms<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/encounters/soul-war-rooms.json"
+        ))
+        .expect("invalid soul-war-rooms content")
+    });
 
 #[test]
 fn loads_soul_rooms() {

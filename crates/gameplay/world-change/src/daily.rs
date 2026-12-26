@@ -60,73 +60,36 @@ const FLOWER_MONTH: crate::owner::SeasonalWindow = crate::owner::SeasonalWindow 
 
 // These small ordered records feed public constants used by value in other crates.
 // As in quest::const_facts, consume every field and delimiter at compile time.
-pub(crate) struct Facts(pub(crate) &'static str);
+pub(crate) struct Facts(crate::ContentReader);
 impl Facts {
-    const fn space(&mut self) {
-        while !self.0.is_empty() && self.0.as_bytes()[0].is_ascii_whitespace() {
-            self.0 = self.0.split_at(1).1;
-        }
+    pub(crate) const fn new(input: &'static str) -> Self {
+        Self(crate::ContentReader::new(input))
     }
-    pub(crate) const fn token(&mut self, token: &str) {
-        self.space();
-        let (head, rest) = self.0.split_at(token.len());
-        let mut i = 0;
-        while i < token.len() {
-            assert!(
-                head.as_bytes()[i] == token.as_bytes()[i],
-                "unexpected world-change field"
-            );
-            i += 1;
-        }
-        self.0 = rest;
+    pub(crate) const fn token(&mut self, byte: u8) {
+        self.0.token(byte);
     }
     pub(crate) const fn text(&mut self) -> &'static str {
-        self.token("\"");
-        let mut n = 0;
-        while self.0.as_bytes()[n] != b'"' {
-            assert!(self.0.as_bytes()[n] >= 32 && self.0.as_bytes()[n] != b'\\');
-            n += 1;
-        }
-        assert!(n > 0);
-        let (key, rest) = self.0.split_at(n);
-        self.0 = rest.split_at(1).1;
-        key
+        self.0.nonempty_text()
     }
     pub(crate) const fn start(&mut self) {
-        self.token("{");
-        self.token("\"source\"");
-        self.token(":");
+        self.token(b'{');
+        self.0.field("source");
         self.text();
     }
     pub(crate) const fn field(&mut self, name: &str) {
-        self.token(",");
-        self.token("\"");
-        self.token(name);
-        self.token("\"");
-        self.token(":");
+        self.0.next_field(name);
     }
     pub(crate) const fn number(&mut self) -> u16 {
-        self.space();
-        let mut n = 0;
-        while self.0.as_bytes()[n].is_ascii_digit() {
-            n += 1;
-        }
-        assert!(n == 1 || self.0.as_bytes()[0] != b'0');
-        let (digits, rest) = self.0.split_at(n);
-        self.0 = rest;
-        let Ok(value) = u16::from_str_radix(digits, 10) else {
-            unreachable!()
-        };
-        value
+        self.0.u16()
     }
     pub(crate) const fn point(&mut self) -> [u16; 3] {
-        self.token("[");
+        self.token(b'[');
         let x = self.number();
-        self.token(",");
+        self.token(b',');
         let y = self.number();
-        self.token(",");
+        self.token(b',');
         let z = self.number();
-        self.token("]");
+        self.token(b']');
         [x, y, z]
     }
     pub(crate) const fn position(&mut self) -> (u16, u16, i8) {
@@ -135,26 +98,24 @@ impl Facts {
         (x, y, z as i8)
     }
     pub(crate) const fn positions<const N: usize>(&mut self) -> [(u16, u16, i8); N] {
-        self.token("[");
+        self.token(b'[');
         let mut points = [self.position(); N];
         let mut i = 1;
         while i < N {
-            self.token(",");
+            self.token(b',');
             points[i] = self.position();
             i += 1;
         }
-        self.token("]");
+        self.token(b']');
         points
     }
-    pub(crate) const fn finish(mut self) {
-        self.token("}");
-        self.space();
-        assert!(self.0.is_empty());
+    pub(crate) const fn finish(self) {
+        self.0.finish_object();
     }
 }
 
 const DAILY: DailyPositions = {
-    let mut r = Facts(include_str!(
+    let mut r = Facts::new(include_str!(
         "../../../../content/encounters/world-changes/daily-positions.json"
     ));
     r.start();

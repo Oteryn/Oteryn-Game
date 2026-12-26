@@ -33,7 +33,7 @@ fn bounds(
     use crate::content::bosses::activity_template::PinnedActivitySourceRoom as Role;
     let (x0, y0, x1, y1, z) = match room.pinned_activity_source_room() {
         Some(Role::GoshnarsMalice) => Ok(SOUL_ROOMS.malice),
-        Some(Role::GoshnarsMegalomania) => Ok(SOUL_ROOMS.megalomania),
+        Some(Role::GoshnarsMegalomania) => Ok(realm::MEGALOMANIA_ROOM),
         _ => Err(()),
     }?;
     Ok((x0..=x1, y0..=y1, z))
@@ -209,13 +209,13 @@ pub(in crate::gameplay_transport) fn create(
                 },
                 b"srx3:malice:white-tiles:v1",
                 "soul_war_malice_white_tiles",
-                &[SOUL_ROOMS.goshnar_s_malice],
+                &[realm::MALICE],
             ),
             Some(Role::GoshnarsMegalomania) => (
                 RoomPosition {
-                    x: SOUL_ROOMS.megalomania_center.0,
-                    y: SOUL_ROOMS.megalomania_center.1,
-                    floor: SOUL_ROOMS.megalomania_center.2,
+                    x: realm::HOME.0,
+                    y: realm::HOME.1,
+                    floor: realm::HOME.2,
                 },
                 b"srx3:megalomania:white-tiles:v1",
                 "soul_war_megalomania_white_tiles",

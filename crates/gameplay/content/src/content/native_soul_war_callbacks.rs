@@ -94,8 +94,14 @@ pub(super) fn effective_creature_health(
 }
 
 pub mod realm {
+    pub use crate::content::bosses::activity_template::endgame_policy::{
+        AFTER_KILL_SECONDS, FINAL_RETRY_SECONDS as SOUL_WAR_FINAL_RETRY_SECONDS, MINIMUM_LEVEL,
+        MINIMUM_PLAYERS, SLOTS, TIME_LIMIT_SECONDS,
+    };
 
     include!(concat!(env!("OUT_DIR"), "/realm.rs"));
+    pub const MEGALOMANIA_FORMS: [&str; 3] =
+        [MEGALOMANIA_PURPLE, MEGALOMANIA_GREEN, MEGALOMANIA_BLUE];
 }
 #[test]
 fn realm_loads() {

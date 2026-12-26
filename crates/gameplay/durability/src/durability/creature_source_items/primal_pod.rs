@@ -1,6 +1,7 @@
 //! Explicit source Encounter callback through the one existing physical Item writer.
 //! The prepared callback grants no Player, inventory, Ability or death-loot cause.
 use super::*;
+use crate::content::bosses::activity_template::primal;
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, MovementLocalPosition, RuntimeScopeRefV1,
 };
@@ -35,13 +36,13 @@ impl PrimalPodCallback {
             RuntimeScopeRefV1::Instance { .. }
         ) || parent.runtime_scope() != runtime.binding().runtime_scope()
             || parent.scope_generation() != runtime.binding().scope_generation()
-            || !runtime.matches_live_creature_identity(parent, POD_RULES.boss.as_bytes())
+            || !runtime.matches_live_creature_identity(parent, primal::PRIMAL_CREATURE.as_bytes())
             || runtime.native_summon_master(parent).is_some()
             || !native.qualifies_primal_callbacks(runtime.content_pin().server_artifact_digest())
             || ordinal == 0
-            || position.floor != POD_RULES.floor
-            || !(POD_RULES.west..=POD_RULES.east).contains(&position.x)
-            || !(POD_RULES.north..=POD_RULES.south).contains(&position.y)
+            || position.floor != primal::FUNGUS_FLOOR
+            || !(primal::FUNGUS_X[0]..=primal::FUNGUS_X[1]).contains(&position.x)
+            || !(primal::FUNGUS_Y[0]..=primal::FUNGUS_Y[1]).contains(&position.y)
         {
             return Err(SpellItemError::Rejected(
                 "Primal Pod exact source Instance/closure",
@@ -56,7 +57,7 @@ impl PrimalPodCallback {
         let target = SpellGroundTarget::for_native_tile_read(room, runtime, position)
             .map_err(SpellItemError::Rejected)?;
         let policy = native
-            .item_policy(POD_RULES.item, "definition-r1")
+            .item_policy(primal::PRIMAL_POD, "definition-r1")
             .ok_or(SpellItemError::Rejected("Primal Pod actual source Item"))?;
         let attrs = &policy.record().attributes;
         let definition = QualifiedItemDefinition::from_native_policy(policy)
@@ -97,7 +98,7 @@ impl PrimalPodCallback {
                 .creature_profiles()
                 .records
                 .iter()
-                .find(|r| r.profile.target.key == POD_RULES.boss)
+                .find(|r| r.profile.target.key == primal::PRIMAL_CREATURE)
                 .ok_or(SpellItemError::Rejected("Primal Pod source body"))?,
         )
         .map_err(|_| SpellItemError::Rejected("Primal Pod source encoding"))?;
@@ -111,14 +112,14 @@ impl PrimalPodCallback {
             scope_generation: parent.scope_generation().get(),
             source_items: vec![TypedDefinitionRef {
                 family: "Item".into(),
-                production_key: POD_RULES.item.into(),
+                production_key: primal::PRIMAL_POD.into(),
                 revision_ref: "definition-r1".into(),
             }],
             placement: parent.placement_identity(),
             generation: parent.actor_local_generation(),
             creature: TypedDefinitionRef {
                 family: "Creature".into(),
-                production_key: POD_RULES.boss.into(),
+                production_key: primal::PRIMAL_CREATURE.into(),
                 revision_ref: "definition-r1".into(),
             },
             ability: TypedDefinitionRef {
@@ -346,7 +347,7 @@ async fn expired_cause(
         scope_generation: authority.generation(),
         source_items: vec![TypedDefinitionRef {
             family: "Item".into(),
-            production_key: POD_RULES.item.into(),
+            production_key: primal::PRIMAL_POD.into(),
             revision_ref: "definition-r1".into(),
         }],
         placement: row
@@ -356,7 +357,7 @@ async fn expired_cause(
         generation: integer(row.try_get("creature_actor_generation")?)?,
         creature: TypedDefinitionRef {
             family: "Creature".into(),
-            production_key: POD_RULES.boss.into(),
+            production_key: primal::PRIMAL_CREATURE.into(),
             revision_ref: "definition-r1".into(),
         },
         ability: TypedDefinitionRef {
@@ -438,7 +439,7 @@ async fn drain_primal_pod_expiry_selected_in_transaction(
     let current = read_creature_scope_tile_in_transaction(tx, authority, &target).await?;
     let item = current.items.iter().find(|item| {
         item.definition.family == "Item"
-            && item.definition.production_key == POD_RULES.item
+            && item.definition.production_key == primal::PRIMAL_POD
             && item.definition.revision_ref == "definition-r1"
     });
     let Some(item) = item else {
@@ -683,9 +684,9 @@ impl PrimalPodPlayerStep {
             .bound_attacker_lease(actor, session)
             .map_err(|_| SpellItemError::Rejected("Pod step current Player lease"))?;
         let position = committed.position();
-        if position.floor != POD_RULES.floor
-            || !(POD_RULES.west..=POD_RULES.east).contains(&position.x)
-            || !(POD_RULES.north..=POD_RULES.south).contains(&position.y)
+        if position.floor != primal::FUNGUS_FLOOR
+            || !(primal::FUNGUS_X[0]..=primal::FUNGUS_X[1]).contains(&position.x)
+            || !(primal::FUNGUS_Y[0]..=primal::FUNGUS_Y[1]).contains(&position.y)
         {
             return Err(SpellItemError::Rejected("Pod step source bounds"));
         }
@@ -792,7 +793,7 @@ pub async fn execute_primal_pod_step_in_transaction(
         .iter()
         .filter(|item| {
             item.definition.family == "Item"
-                && item.definition.production_key == POD_RULES.item
+                && item.definition.production_key == primal::PRIMAL_POD
                 && item.definition.revision_ref == "definition-r1"
         })
         .collect::<Vec<_>>();
@@ -906,14 +907,7 @@ pub fn primal_pod_step_item_indices(pods: usize, is_player: bool) -> Vec<usize> 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PodRules {
-    boss: &'static str,
-    item: &'static str,
     encounter: &'static str,
-    west: i32,
-    east: i32,
-    north: i32,
-    south: i32,
-    floor: i16,
     delay_us: u64,
 }
 
@@ -929,8 +923,8 @@ static POD_RULES: std::sync::LazyLock<PodRules> = std::sync::LazyLock::new(|| {
 #[test]
 fn loads_pod_rules() {
     assert!(
-        POD_RULES.west <= POD_RULES.east
-            && POD_RULES.north <= POD_RULES.south
+        primal::FUNGUS_X[0] <= primal::FUNGUS_X[1]
+            && primal::FUNGUS_Y[0] <= primal::FUNGUS_Y[1]
             && POD_RULES.delay_us > 0
     );
 }

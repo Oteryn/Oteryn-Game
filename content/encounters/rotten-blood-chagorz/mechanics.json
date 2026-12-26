@@ -2,11 +2,6 @@
   "chagorz_key": "oteryn:creature.chagorz",
   "pillar_key": "oteryn:creature.pillar_of_dark_energy",
   "elder_bloodjaw_key": "oteryn:creature.elder_bloodjaw",
-  "chagorz_room_centre": [
-    33043,
-    32366,
-    15
-  ],
   "pillar_floor": 4,
   "pillar_count_range_tiles": 16,
   "pillar_offset_tiles": 1,

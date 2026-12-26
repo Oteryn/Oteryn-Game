@@ -290,7 +290,7 @@ impl ChannelSpellStates {
         let enabled = !protection_zone
             && ids
                 .iter()
-                .filter(|(_, e)| e.appearance_id == SPECIAL_TILES.jaw_trap)
+                .filter(|(_, e)| e.appearance_id == crate::movement::monster_map::JAW_TRAP)
                 .count()
                 <= 1;
         if enabled {

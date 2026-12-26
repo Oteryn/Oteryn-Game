@@ -22,15 +22,6 @@
     [33192, 32401, 7],
     [32375, 32798, 7]
   ],
-  "bakers": [
-    "oteryn:npc.benny_the_baker",
-    "oteryn:npc.biff_the_baker",
-    "oteryn:npc.brian_the_baker",
-    "oteryn:npc.balduin_the_baker",
-    "oteryn:npc.billy_the_baker"
-  ],
-  "brutus_position": [33303, 32064, 7],
-  "brutus": "oteryn:npc.brutus_the_baker",
   "santa": "oteryn:npc.santa_claus",
   "casper": "oteryn:npc.casper",
   "messenger": "oteryn:npc.messenger_of_santa",

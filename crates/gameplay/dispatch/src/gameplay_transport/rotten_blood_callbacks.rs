@@ -753,15 +753,13 @@ pub(super) async fn drive(
             .read_actor_position(actor)
             .map_err(|_| ())?
             .position());
-        let center = RoomPosition {
-            x: ROTTEN_ROOMS.center_x,
-            y: if key == mur::MURCION_KEY {
-                ROTTEN_ROOMS.murcion_y
-            } else {
-                ROTTEN_ROOMS.other_y
-            },
-            floor: ROTTEN_ROOMS.floor,
+        use crate::content::native_rotten_blood_callbacks::rooms;
+        let (x, y, floor) = if key == mur::MURCION_KEY {
+            rooms::MURCION
+        } else {
+            rooms::ICHGAHAL
         };
+        let center = RoomPosition { x, y, floor };
         let mut maximum = 0;
         for (a, p, s) in &census {
             if let Some(session) = s
@@ -1126,10 +1124,7 @@ struct RottenRooms<'a> {
     mushroom_effect: u16,
     elder_bloodjaw: &'a str,
     bakragore: &'a str,
-    center_x: i32,
-    murcion_y: i32,
-    other_y: i32,
-    floor: i16,
+    #[serde(skip)]
     radius: u32,
     delay_draw: u32,
     delay_ms: u64,
@@ -1138,10 +1133,12 @@ struct RottenRooms<'a> {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static ROTTEN_ROOMS: std::sync::LazyLock<RottenRooms<'static>> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
+    let mut rooms: RottenRooms = serde_json::from_str(include_str!(
         "../../../../../content/encounters/rotten-blood-rooms.json"
     ))
-    .expect("invalid rotten-blood-rooms content")
+    .expect("invalid rotten-blood-rooms content");
+    rooms.radius = crate::content::native_rotten_blood_callbacks::rooms::RADIUS;
+    rooms
 });
 
 #[test]

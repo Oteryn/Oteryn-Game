@@ -6,6 +6,15 @@ pub(in crate::gameplay_transport) enum DromeHealthLoss {
     ExplodingCorpse,
     Lava,
 }
+impl DromeHealthLoss {
+    pub(in crate::gameplay_transport) fn percent(self) -> u32 {
+        match self {
+            Self::GoingDown => DROME.going_down,
+            Self::ExplodingCorpse => DROME.exploding_corpse,
+            Self::Lava => DROME.lava,
+        }
+    }
+}
 impl ChannelSpellStates {
     pub(in crate::gameplay_transport) fn apply_drome_murmillion_paralyze(
         &mut self,
@@ -91,11 +100,7 @@ impl ChannelSpellStates {
         loss: DromeHealthLoss,
         now: crate::foundation::owner_timer::SemanticTimeMicros,
     ) -> Option<CreatureHit> {
-        let percent = match loss {
-            DromeHealthLoss::GoingDown => DROME.going_down,
-            DromeHealthLoss::ExplodingCorpse => DROME.exploding_corpse,
-            DromeHealthLoss::Lava => DROME.lava,
-        };
+        let percent = loss.percent();
         if !runtime.permits_tibiadrome_health_loss(target, percent) {
             return None;
         }

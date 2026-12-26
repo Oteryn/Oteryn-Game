@@ -1,6 +1,11 @@
 //! Copied source death handlers run through the canonical FIFO cursor.
 //! Invoke exactly one deferred task after the existing timer owner arbiter
 //! selects it using the notice's actual committed enqueue owner clock.
+use crate::content::native_soul_war_callbacks::realm;
+use oteryn_gameplay_encounters::bosses::rotten_blood::{
+    bakragore_think::BAKRAGORE_KEY, chagorz_think::CHAGORZ_KEY, vemiath_think::VEMIATH_KEY,
+};
+
 use super::actor_spell;
 use super::attack;
 use super::soul_war_callbacks::megalomania::phases::CopiedDeath as MegalomaniaDeath;
@@ -116,14 +121,14 @@ fn has_source_death_owner(
         "MegalomaniaDeath" => {
             SoulWarBoss::from_creature(creature) == Some(SoulWarBoss::Megalomania)
         }
-        "SoulWarAspectOfPowerDeath" => creature == DEATH_SOURCES.aspect_of_power,
+        "SoulWarAspectOfPowerDeath" => creature == realm::ASPECT,
         "NecromanticFocusDeath" => creature == DEATH_SOURCES.necromantic_focus,
-        "SoulCageDeath" => creature == DEATH_SOURCES.soul_cage,
+        "SoulCageDeath" => creature == realm::CAGE,
         "GreedMonsterDeath" => GreedMinion::from_creature_key(creature).is_some(),
         "SoulSphereDeath" => creature == SOUL_SPHERE,
-        "VemiathMechanicsDeath" => creature == DEATH_SOURCES.vemiath,
-        "ChagorzMechanicsDeath" => creature == DEATH_SOURCES.chagorz,
-        "BakragoreMechanicsDeath" => creature == DEATH_SOURCES.bakragore,
+        "VemiathMechanicsDeath" => creature == VEMIATH_KEY,
+        "ChagorzMechanicsDeath" => creature == CHAGORZ_KEY,
+        "BakragoreMechanicsDeath" => creature == BAKRAGORE_KEY,
         "ThornKnightDeath" => [
             DEATH_SOURCES.mounted_thorn_knight,
             DEATH_SOURCES.the_shielded_thorn_knight,
@@ -1013,7 +1018,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let rotten_loot = states
                 .rotten_blood_callbacks
                 .pending_bakragore_death_loot(&begin)?;
-            if (begin.definition_key() == DEATH_SOURCES.bakragore) != rotten_loot.is_some()
+            if (begin.definition_key() == BAKRAGORE_KEY) != rotten_loot.is_some()
                 || rotten_loot
                     .as_ref()
                     .is_some_and(|source| !source.matches_source(&begin))
@@ -1198,12 +1203,7 @@ mod tests;
 #[serde(deny_unknown_fields)]
 struct DeathSources<'a> {
     outburst: &'a str,
-    aspect_of_power: &'a str,
     necromantic_focus: &'a str,
-    soul_cage: &'a str,
-    vemiath: &'a str,
-    chagorz: &'a str,
-    bakragore: &'a str,
     mounted_thorn_knight: &'a str,
     the_shielded_thorn_knight: &'a str,
     charging_outburst: &'a str,

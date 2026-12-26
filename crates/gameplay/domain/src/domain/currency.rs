@@ -15,114 +15,43 @@ macro_rules! content_profile {
         type Key = &'static str;
         struct ContentProfile { $first: $first_ty, $($name: $ty),* }
         const PROFILE: ContentProfile = {
-            struct Reader(&'static str);
-
-            impl Reader {
-                const fn space(&mut self) {
-                    while matches!(
-                        self.0.as_bytes().first(),
-                        Some(b' ' | b'\n' | b'\t' | b'\r')
-                    ) {
-                        self.0 = self.0.split_at(1).1;
-                    }
-                }
-
-                const fn token(&mut self, token: &str) {
-                    self.space();
-                    let (head, rest) = self.0.split_at(token.len());
-                    let mut i = 0;
-                    while i < token.len() {
-                        assert!(
-                            head.as_bytes()[i] == token.as_bytes()[i],
-                            "unexpected content field or delimiter"
-                        );
-                        i += 1;
-                    }
-                    self.0 = rest;
-                }
-
-                const fn field(&mut self, name: &str) {
-                    self.space();
-                    let field = self.text();
-                    assert!(field.len() == name.len(), "unexpected content field");
-                    let mut check = Self(field);
-                    check.token(name);
-                    self.token(":");
-                }
-
-                const fn finish(self) {
-                    let mut rest = self;
-                    rest.token("}");
-                    rest.space();
-                    assert!(rest.0.is_empty());
-                }
-
-                const fn text(&mut self) -> &'static str {
-                    self.token("\"");
-                    let mut i = 0;
-                    while self.0.as_bytes()[i] != b'"' {
-                        let byte = self.0.as_bytes()[i];
-                        assert!(byte >= 32 && byte != b'\\');
-                        i += 1;
-                    }
-                    assert!(i > 0);
-                    let (value, rest) = self.0.split_at(i);
-                    self.0 = rest.split_at(1).1;
-                    value
-                }
-
-                #[allow(dead_code)]
-                const fn number(&mut self) -> &'static str {
-                    self.space();
-                    let start = matches!(self.0.as_bytes().first(), Some(b'-')) as usize;
-                    let mut end = start;
-                    while end < self.0.len() && self.0.as_bytes()[end].is_ascii_digit() {
-                        end += 1;
-                    }
-                    assert!(end > start && (end == start + 1 || self.0.as_bytes()[start] != b'0'));
-                    let (value, rest) = self.0.split_at(end);
-                    self.0 = rest;
-                    value
-                }
-            }
-
-            let mut reader = Reader($json);
-            reader.token("{");
+            let mut reader = $crate::domain::const_json::ConstJson::new($json);
+            reader.token(b'{');
             reader.field(stringify!($first));
             let $first = $crate::content_profile!(@read reader, $first_ty);
             $(
-                reader.token(",");
+                reader.token(b',');
                 reader.field(stringify!($name));
                 let $name = $crate::content_profile!(@read reader, $ty);
             )*
-            reader.finish();
+            reader.finish_object();
             ContentProfile { $first, $($name),* }
         };
     };
-    (@read $r:ident, Key) => { $r.text() };
+    (@read $r:ident, Key) => { $r.nonempty_text() };
     (@read $r:ident, ($first:tt, $($next:tt),+)) => {{
-        $r.token("[");
+        $r.token(b'[');
         let values = ($crate::content_profile!(@read $r, $first), $({
-            $r.token(",");
+            $r.token(b',');
             $crate::content_profile!(@read $r, $next)
         }),+);
-        $r.token("]");
+        $r.token(b']');
         values
     }};
     (@read $r:ident, [$ty:tt; $n:literal]) => {{
-        $r.token("[");
+        $r.token(b'[');
         let mut values = [$crate::content_profile!(@read $r, $ty); $n];
         let mut i = 1;
         while i < $n {
-            $r.token(",");
+            $r.token(b',');
             values[i] = $crate::content_profile!(@read $r, $ty);
             i += 1;
         }
-        $r.token("]");
+        $r.token(b']');
         values
     }};
     (@read $r:ident, $ty:ident) => {{
-        let Ok(value) = <$ty>::from_str_radix($r.number(), 10) else {
+        let Ok(value) = <$ty>::from_str_radix($r.integer(), 10) else {
             unreachable!()
         };
         value

@@ -156,7 +156,7 @@ fn same_offer_event(left: &Offer, right: &Offer) -> bool {
 struct OffersContent {
     #[serde(rename = "source")]
     _source: &'static str,
-    phrases: [(&'static str, Vec<&'static str>); 4],
+    phrases: [(&'static str, Vec<&'static str>); 2],
     weekday: &'static str,
     leader: &'static str,
     shared_leader: &'static str,
@@ -172,7 +172,13 @@ static MATCHING: std::sync::LazyLock<OffersContent> = std::sync::LazyLock::new(|
 
 #[test]
 fn offers_content_invariants() {
-    assert_eq!(MATCHING.phrases.len(), 4);
+    assert_eq!(MATCHING.phrases.len() + super::DIALOGUE.menu_words.len(), 4);
+    assert!(
+        MATCHING
+            .phrases
+            .iter()
+            .all(|(key, _)| !super::DIALOGUE.menu_words.contains_key(key))
+    );
     assert!(
         MATCHING
             .phrases
@@ -186,6 +192,10 @@ fn matches_phrase(offer: &Offer) -> bool {
     offer.keywords.iter().any(|word| {
         offer.msg_contains
             || offer.crystal_keyword
+            || super::DIALOGUE
+                .menu_words
+                .get(offer.npc.as_str())
+                .is_some_and(|words| words.contains(&word.as_str()))
             || MATCHING.phrases.iter().any(|(npc, words)| {
                 *npc == offer.npc && (words.is_empty() || words.contains(&word.as_str()))
             })

@@ -18,28 +18,28 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Lines<'a> {
+pub struct Lines<'a> {
     deposit: &'a str,
     withdraw: &'a str,
     transfer: &'a str,
     deposited: &'a str,
     withdrawn: &'a str,
     transferred: &'a str,
-    unknown_recipient: &'a str,
+    pub unknown_recipient: &'a str,
     cannot_transfer: &'a str,
     same_account: &'a str,
-    insufficient_balance: &'a str,
-    junior_account: &'a str,
+    pub insufficient_balance: &'a str,
+    pub junior_account: &'a str,
     balance_limit: &'a str,
-    insufficient_coins: &'a str,
-    no_room: &'a str,
+    pub insufficient_coins: &'a str,
+    pub no_room: &'a str,
 }
 
 #[allow(
     clippy::expect_used,
     reason = "invalid embedded text is a build defect"
 )]
-static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
+pub static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
     let source = include_str!("../../../../content/npcs/bank-dialogue.json");
     assert!(source.trim_start().starts_with('{'));
     let lines: Lines = serde_json::from_str(source).expect("invalid bank-dialogue text");

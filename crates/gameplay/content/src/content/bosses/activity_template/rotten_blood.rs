@@ -58,17 +58,17 @@ fn validate_source_layout(
     let literal_level = if layout.zero_level.iter().any(|key| key == slug) {
         0
     } else {
-        layout.minimum_level
+        super::endgame_policy::MINIMUM_LEVEL
     };
     if candidate.creature_key.as_deref() != Some(creature)
         || candidate.blockers.as_slice() != expected_blockers
         || !candidate.complete_literal_layout
-        || candidate.minimum_players != Some(layout.minimum_players)
+        || candidate.minimum_players != Some(super::endgame_policy::MINIMUM_PLAYERS)
         || candidate.minimum_level != Some(literal_level)
-        || candidate.time_limit_seconds != Some(layout.time_limit_seconds)
-        || candidate.after_kill_seconds != Some(layout.after_kill_seconds)
-        || candidate.lever_positions.len() != layout.slots
-        || candidate.entry_positions.len() != layout.slots
+        || candidate.time_limit_seconds != Some(super::endgame_policy::TIME_LIMIT_SECONDS)
+        || candidate.after_kill_seconds != Some(super::endgame_policy::AFTER_KILL_SECONDS)
+        || candidate.lever_positions.len() != super::endgame_policy::SLOTS
+        || candidate.entry_positions.len() != super::endgame_policy::SLOTS
         || candidate.cooldown_seconds != Some(layout.cooldown(source))
     {
         return Err(ActivityTemplateRefusal::InvalidSourceCapture);
@@ -168,7 +168,7 @@ impl ActiveGeneration {
                 .ok_or(R::InvalidSourceCapture)?;
             if !alt.complete_literal_layout
                 || alt.creature_key.as_deref() != Some(creature.as_str())
-                || alt.lever_positions.len() != layout.slots
+                || alt.lever_positions.len() != super::endgame_policy::SLOTS
                 || alt.entry_positions != candidate.entry_positions
                 || alt.boss_position != candidate.boss_position
                 || alt.exit_position != candidate.exit_position
@@ -238,11 +238,11 @@ impl ActiveGeneration {
             source_exit_position: source_exit,
             exit_position: exit,
             exit_teleporter: None,
-            minimum_players: layout.minimum_players,
-            minimum_level: layout.minimum_level,
+            minimum_players: super::endgame_policy::MINIMUM_PLAYERS,
+            minimum_level: super::endgame_policy::MINIMUM_LEVEL,
             cooldown_seconds: layout.cooldown(source),
-            time_limit_seconds: layout.time_limit_seconds,
-            after_kill_seconds: layout.after_kill_seconds,
+            time_limit_seconds: super::endgame_policy::TIME_LIMIT_SECONDS,
+            after_kill_seconds: super::endgame_policy::AFTER_KILL_SECONDS,
             activation_sequence: self.activation_sequence(),
             server_digest: self.identity().server_artifact_digest(),
             client_digest: self.identity().client_artifact_digest(),
@@ -272,21 +272,14 @@ pub fn rotten_movement_room(key: &str) -> Option<PinnedActivitySourceRoom> {
 }
 pub(super) fn player_limit(key: &str) -> Option<usize> {
     let layout = ROTTEN_LAYOUT.as_ref().ok()?;
-    (key == layout.bakragore_boss).then_some(layout.slots)
+    (key == layout.bakragore_boss).then_some(super::endgame_policy::SLOTS)
 }
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RottenLayout {
     movement: MovementRooms,
     bakragore_boss: String,
-    minimum_players: u32,
-    minimum_level: u32,
     zero_level: Vec<String>,
-    time_limit_seconds: u32,
-    after_kill_seconds: u32,
-    slots: usize,
-    cooldown_seconds: u32,
-    bakragore_seconds: u32,
     ichgahal: ExitLayout,
     vemiath: ExitLayout,
 }
@@ -301,7 +294,7 @@ static ROTTEN_LAYOUT: std::sync::LazyLock<Result<RottenLayout, serde_json::Error
 #[test]
 fn rotten_layout_loads() -> Result<(), &'static serde_json::Error> {
     let data = ROTTEN_LAYOUT.as_ref()?;
-    assert!(data.slots > 0 && data.minimum_players > 0);
+    assert!(super::endgame_policy::SLOTS > 0 && super::endgame_policy::MINIMUM_PLAYERS > 0);
     for exit in [&data.ichgahal, &data.vemiath] {
         assert_ne!(exit.raw, exit.destination);
     }
@@ -316,12 +309,23 @@ struct ExitLayout {
     stack: [u32; 2],
     teleport: u32,
 }
+impl PinnedActivitySourceRoom {
+    pub fn rotten_exit_arrival(self) -> Option<[i32; 3]> {
+        let layout = ROTTEN_LAYOUT.as_ref().ok()?;
+        match self {
+            Self::Ichgahal => Some(layout.ichgahal.raw),
+            Self::Vemiath => Some(layout.vemiath.raw),
+            _ => None,
+        }
+    }
+}
+
 impl RottenLayout {
     fn cooldown(&self, source: PinnedActivitySourceRoom) -> u32 {
         if source == PinnedActivitySourceRoom::Bakragore {
-            self.bakragore_seconds
+            super::endgame_policy::FINAL_RETRY_SECONDS
         } else {
-            self.cooldown_seconds
+            super::endgame_policy::RETRY_SECONDS
         }
     }
 }

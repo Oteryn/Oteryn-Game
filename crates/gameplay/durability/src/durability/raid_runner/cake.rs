@@ -50,7 +50,11 @@ pub async fn phase_one_in_transaction(
 /// Crystal startup/tables/tile.lua:1111-1153: these ten machine tiles contain
 /// Item8886 and receive the extraction action IDs43910..43914.
 pub fn is_machine_position(position: [u16; 3]) -> bool {
-    CAKE_ACTIONS.machines.contains(&position)
+    let [x, y, z] = position;
+    CAKE_ACTIONS
+        .errands
+        .iter()
+        .any(|&(mx, ys, mz, _)| x == mx && ys.contains(&y) && z == mz)
 }
 
 impl DurabilityRoot {
@@ -263,28 +267,48 @@ mod tests {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(in crate::durability) struct CakeActions {
-    machines: [[u16; 3]; 10],
+pub struct CakeActions {
     pub(in crate::durability) goal: u16,
-    pub(in crate::durability) bakers: [&'static str; 5],
-    pub(in crate::durability) substance: &'static str,
-    pub(in crate::durability) bite: [u32; 2],
-    pub(in crate::durability) isle: [u16; 2],
-    pub(in crate::durability) machine: u16,
+    pub errands: [(u16, [u16; 2], u16, u16); 5],
+    pub bite: [u16; 2],
+    pub isle: [u16; 2],
+    pub machine: u16,
     pub(in crate::durability) achievement: &'static str,
 }
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-pub(in crate::durability) static CAKE_ACTIONS: std::sync::LazyLock<CakeActions> =
-    std::sync::LazyLock::new(|| {
-        serde_json::from_str(include_str!(
-            "../../../../../../content/encounters/world-changes/cake-actions.json"
-        ))
-        .expect("invalid encounters/world-changes/cake-actions.json")
-    });
+pub static CAKE_ACTIONS: std::sync::LazyLock<CakeActions> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/world-changes/cake-actions.json"
+    ))
+    .expect("invalid encounters/world-changes/cake-actions.json")
+});
 
 #[test]
 fn loads_cake_actions() {
     assert!(CAKE_ACTIONS.goal > 0 && CAKE_ACTIONS.isle[0] <= CAKE_ACTIONS.isle[1]);
 }
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CakeBakers {
+    pub item: &'static str,
+    pub cities: [(&'static str, &'static str); 5],
+}
+
+// Malformed embedded content is a build defect.
+pub static CAKE_BAKERS: std::sync::LazyLock<CakeBakers> = std::sync::LazyLock::new(|| {
+    let Ok(data) = serde_json::from_str::<CakeBakers>(include_str!(
+        "../../../../../../content/npcs/cake-bakers.json"
+    )) else {
+        unreachable!("invalid embedded cake-bakers")
+    };
+    for (i, (key, city)) in data.cities.iter().enumerate() {
+        assert!(
+            !city.is_empty() && !data.cities[..i].iter().any(|(prior, _)| prior == key),
+            "invalid cake baker"
+        );
+    }
+    data
+});

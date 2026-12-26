@@ -4,6 +4,7 @@ use crate::durability::item_loop_move::DreamerRingTarget;
 use crate::durability::terrain_tool::TerrainScope;
 use crate::map::boot::BundleMap;
 use crate::map::view::EntryFacts;
+use oteryn_gameplay_quests::quest::{dreamer_death_ring as ring, dreamer_fire_bug};
 
 pub(super) struct Prepared {
     pub(super) target: DreamerRingTarget,
@@ -16,7 +17,9 @@ pub(super) struct Prepared {
 /// Crystal's offering switch is across the entrance's tree barrier. Limit
 /// the ranged move to the Fire Bug landing and the actual pinned UID2244.
 pub(super) fn entrance_throw(actor: (i32, i32, i16), destination: WorldTilePosition) -> bool {
-    actor == OFFERING.actor && (destination.x, destination.y, destination.floor) == OFFERING.landing
+    let at = dreamer_fire_bug::DESTINATION;
+    actor == (at.x.into(), at.y.into(), at.floor.into())
+        && (destination.x, destination.y, destination.floor) == OFFERING.landing
 }
 
 pub(super) fn target(
@@ -43,7 +46,7 @@ pub(super) fn target(
                 return None;
             };
             map.facts
-                .quest_callback_matches(key, Some(OFFERING.uid), None, None)
+                .quest_callback_matches(key, Some(ring::OFFERING_UID), None, None)
                 .then_some((key, entry.facts))
         })
         .collect::<Vec<_>>();
@@ -53,10 +56,7 @@ pub(super) fn target(
     let revision = map.facts.object_revision(*source);
     let mut trees = Vec::new();
     let mut trees_before = [0; 3];
-    for (index, position) in oteryn_gameplay_quests::quest::dreamer_death_ring::TREES
-        .into_iter()
-        .enumerate()
-    {
+    for (index, position) in ring::TREES.into_iter().enumerate() {
         let pos = TilePos {
             x: position.x,
             y: position.y,
@@ -77,14 +77,14 @@ pub(super) fn target(
                 let key =
                     oteryn_world_bundle::bundle::placement_key(pos.floor, pos.x, pos.y, ordinal)?;
                 let facts = map.facts.base_entry(pos, ordinal, *id)?;
-                (facts.appearance_id == OFFERING.tree).then_some(key)
+                (facts.appearance_id == ring::TREE).then_some(key)
             })
             .collect::<Vec<_>>();
         let [key] = candidates.as_slice() else {
             return None;
         };
         if !pinned.base_hidden(*key) {
-            trees_before[index] = i32::from(OFFERING.tree);
+            trees_before[index] = i32::from(ring::TREE);
             trees.push((*key, pos));
         }
     }
@@ -256,10 +256,7 @@ pub(super) fn interrupted_after_commit(
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OfferingContent {
-    actor: (i32, i32, i16),
     landing: (i32, i32, i16),
-    uid: u16,
-    tree: u16,
     effect: u16,
 }
 
@@ -274,5 +271,6 @@ static OFFERING: std::sync::LazyLock<OfferingContent> = std::sync::LazyLock::new
 
 #[test]
 fn load_offering_content() {
-    assert!(OFFERING.uid > 0 && OFFERING.tree > 0);
+    std::sync::LazyLock::force(&OFFERING);
+    assert!(ring::OFFERING_UID > 0 && ring::TREE > 0);
 }

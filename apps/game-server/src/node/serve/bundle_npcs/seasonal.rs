@@ -16,8 +16,11 @@ pub(super) struct SeasonalContent {
     #[serde(rename = "source")]
     _source: &'static str,
     positions: [(u16, u16, i8); 20],
+    #[serde(skip)]
     bakers: [&'static str; 5],
+    #[serde(skip)]
     brutus_position: (u16, u16, i8),
+    #[serde(skip)]
     brutus: &'static str,
     santa: &'static str,
     pub(super) casper: &'static str,
@@ -27,10 +30,19 @@ pub(super) struct SeasonalContent {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 pub(super) static SEASONAL: std::sync::LazyLock<SeasonalContent> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
+    let mut data: SeasonalContent = serde_json::from_str(include_str!(
         "../../../../../../content/npcs/seasonal-spawns.json"
     ))
-    .expect("invalid seasonal content")
+    .expect("invalid seasonal content");
+    let placement = oteryn_gameplay_entities::carrier::npc_actor::CAKE_PLACEMENT
+        .as_ref()
+        .expect("invalid cake placement");
+    data.brutus = &placement.key;
+    data.brutus_position = (placement.x, placement.y, -placement.floor);
+    data.bakers = crate::durability::raid_runner::cake::CAKE_BAKERS
+        .cities
+        .map(|(key, _)| key);
+    data
 });
 
 #[test]

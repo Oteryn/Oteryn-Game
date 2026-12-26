@@ -151,33 +151,25 @@ fn keyword(text: &str, needle: &str) -> bool {
             .match_indices(needle)
             .any(|(index, _)| index != 0 && lower.as_bytes()[index - 1].is_ascii_alphanumeric())
 }
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CakeBakers {
-    item: String,
-    cities: std::collections::HashMap<String, String>,
-}
-
-// Malformed embedded content is a build defect.
-#[allow(clippy::expect_used)]
-static CAKE_BAKERS: std::sync::LazyLock<CakeBakers> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../../content/npcs/cake-bakers.json"
-    ))
-    .expect("invalid embedded cake-bakers")
-});
+use crate::durability::raid_runner::cake::CAKE_BAKERS;
 
 #[test]
 fn cake_bakers_loads() {
     assert!(
         !CAKE_BAKERS.cities.is_empty()
-            && CAKE_BAKERS.cities.values().all(|value| !value.is_empty())
+            && CAKE_BAKERS
+                .cities
+                .iter()
+                .all(|(_, value)| !value.is_empty())
     );
 }
 
 fn city(key: &str) -> Option<&'static str> {
     // Crystal data-global/scripts/lib/a_piece_of_cake_config.lua:489-495.
-    CAKE_BAKERS.cities.get(key).map(String::as_str)
+    CAKE_BAKERS
+        .cities
+        .iter()
+        .find_map(|&(baker, city)| (key == baker).then_some(city))
 }
 pub(super) fn prepare(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
@@ -338,7 +330,7 @@ pub(super) async fn apply(
     };
     let (item_key, equipment) = match contribution {
         Some(binding) => (binding.item.as_str(), &[][..]),
-        None => (CAKE_BAKERS.item.as_str(), inventory.equipment.as_slice()),
+        None => (CAKE_BAKERS.item, inventory.equipment.as_slice()),
     };
     let source = equipment
         .iter()

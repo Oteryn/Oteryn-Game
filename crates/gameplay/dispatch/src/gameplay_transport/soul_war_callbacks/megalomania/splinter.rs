@@ -24,7 +24,7 @@ pub(super) fn next(
         .source_registered_creature_census()
         .map_err(|_| ())?
     {
-        if source_actor(runtime, native, actor).as_deref() != Some(MEGA_RULES.lesser) {
+        if source_actor(runtime, native, actor).as_deref() != Some(realm::LESSER) {
             continue;
         }
         if let Some(due_us) = runtime.soul_war_splinter_due_us(actor).map_err(|_| ())? {

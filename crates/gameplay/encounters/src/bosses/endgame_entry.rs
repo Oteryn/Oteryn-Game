@@ -8,6 +8,7 @@
 //! quests/soul_war/moveevent-soul_war_entrances.lua:18-32,60-82;
 //! quests/rotten_blood_quest/movements_blood_entrance.lua:20-32.
 
+use oteryn_gameplay_content::content::bosses::activity_template::{endgame_policy, primal};
 use std::future::Future;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize)]
@@ -29,9 +30,17 @@ pub struct Encounter {
 struct EntryRule {
     family: QuestFamily,
     final_boss: bool,
-    minimum_level: u32,
     lever: (u16, u16, i8),
-    retry_seconds: u64,
+}
+
+impl EntryRule {
+    fn retry_seconds(&self) -> u64 {
+        u64::from(match self.family {
+            QuestFamily::PrimalOrdeal => primal::COOLDOWN_SECONDS,
+            _ if self.final_boss => endgame_policy::FINAL_RETRY_SECONDS,
+            _ => endgame_policy::RETRY_SECONDS,
+        })
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -62,7 +71,7 @@ fn loads_endgame_entry() {
     assert!(ENDGAME_ENTRY.bosses.values().any(|row| {
         row.family == QuestFamily::SoulWar
             && row.final_boss
-            && row.retry_seconds == u64::from(SOUL_WAR_FINAL_RETRY_SECONDS)
+            && row.retry_seconds() == u64::from(SOUL_WAR_FINAL_RETRY_SECONDS)
     }));
 }
 
@@ -123,7 +132,7 @@ pub fn source_entry_policy(encounter: Encounter) -> Option<SourceEntryPolicy> {
     let row = ENDGAME_ENTRY.bosses.get(encounter.boss_key)?;
     Some(SourceEntryPolicy {
         lever: row.lever,
-        retry_seconds: row.retry_seconds,
+        retry_seconds: row.retry_seconds(),
     })
 }
 
@@ -188,7 +197,10 @@ where
     if participants.is_empty() || participants.len() > 5 {
         return Err(EntryRefusal::InvalidInput);
     }
-    let minimum_level = ENDGAME_ENTRY.bosses[encounter.boss_key].minimum_level;
+    let minimum_level = match ENDGAME_ENTRY.bosses[encounter.boss_key].family {
+        QuestFamily::PrimalOrdeal => primal::MINIMUM_LEVEL,
+        _ => endgame_policy::MINIMUM_LEVEL,
+    };
     for (index, participant) in participants.iter().enumerate() {
         // The full-roster check above follows Crystal boss_lever.lua:183-218.
         // A zero revision is not a current Character snapshot and must never

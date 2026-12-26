@@ -179,7 +179,10 @@ impl DurabilityRoot {
         if request.command.game_session_id() != fence.game_session_id
             || request.intent.is_empty()
             || request.intent.len() > 529
-            || !CAKE_ACTIONS.bite.contains(&request.mutation.before)
+            || !CAKE_ACTIONS
+                .bite
+                .map(u32::from)
+                .contains(&request.mutation.before)
             || request.mutation.after != 0
             || !request.mutation.decay.is_empty()
             || request.mutation.placement.len() != 40
