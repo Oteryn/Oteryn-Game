@@ -49,7 +49,7 @@
   "legacy_blobs": {
     "declarations": "1d7293bf13ed312c5ac992774fedf42d53aef807",
     "editor": "ec0ee6cb9195cb6db3f12b1f226fbbf0cac536e7",
-    "imports": "a782b824428a87a75d3ddf03040dfe243a460fb7",
+    "imports": "a04e40b393ce20e4430b31ab4c4ffdac806cd440",
     "reference": "74637aec338a88896d12e4b2e9c88a4cea54530f",
     "sources": "8111e1f5cf3121b31b0d23ebecf094c0b48af62d"
   },
@@ -242,7 +242,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "83fce2a86135a4180af925993b94e5c01e2d6bfb459a1ac0f1a89e2e65754dfc"
+          "sha256": "d28be27bd32bd52770d24415ce7c128003c26bc61e09f02465ee9fd405fc2f97"
         },
         {
           "creates_canonical_identities": false,
