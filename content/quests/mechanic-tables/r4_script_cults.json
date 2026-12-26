@@ -1,0 +1,840 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/barkless_object_32740",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/barkless_object_32740"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "kind": "effect",
+              "effect": 49,
+              "positions": [
+                {
+                  "x": 32731,
+                  "y": 31531,
+                  "floor": -9
+                },
+                {
+                  "x": 32739,
+                  "y": 31489,
+                  "floor": -9
+                },
+                {
+                  "x": 32739,
+                  "y": 31507,
+                  "floor": -9
+                },
+                {
+                  "x": 32761,
+                  "y": 31518,
+                  "floor": -9
+                },
+                {
+                  "x": 32720,
+                  "y": 31545,
+                  "floor": -8
+                },
+                {
+                  "x": 32745,
+                  "y": 31423,
+                  "floor": -8
+                },
+                {
+                  "x": 32742,
+                  "y": 31410,
+                  "floor": -8
+                },
+                {
+                  "x": 32685,
+                  "y": 31430,
+                  "floor": -8
+                },
+                {
+                  "x": 32746,
+                  "y": 31462,
+                  "floor": -8
+                },
+                {
+                  "x": 32683,
+                  "y": 31537,
+                  "floor": -9
+                },
+                {
+                  "x": 32740,
+                  "y": 31494,
+                  "floor": -9
+                },
+                {
+                  "x": 32741,
+                  "y": 31494,
+                  "floor": -9
+                }
+              ],
+              "on_player": false
+            },
+            {
+              "kind": "message",
+              "text": "The strange symbol in the wall in the back glows violently."
+            },
+            {
+              "kind": "message",
+              "text": "The cult object just lies there quietly. The dangerous area around it has been all but dissolved."
+            },
+            {
+              "kind": "message",
+              "text": "As you reach out to touch the cult object, a surge of energy burst from the skull. You banished its power."
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_last_object.lua:1-33",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1369-1375",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:104"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/barkless_object_32741",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/barkless_object_32741"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "kind": "effect",
+              "effect": 49,
+              "positions": [
+                {
+                  "x": 32731,
+                  "y": 31531,
+                  "floor": -9
+                },
+                {
+                  "x": 32739,
+                  "y": 31489,
+                  "floor": -9
+                },
+                {
+                  "x": 32739,
+                  "y": 31507,
+                  "floor": -9
+                },
+                {
+                  "x": 32761,
+                  "y": 31518,
+                  "floor": -9
+                },
+                {
+                  "x": 32720,
+                  "y": 31545,
+                  "floor": -8
+                },
+                {
+                  "x": 32745,
+                  "y": 31423,
+                  "floor": -8
+                },
+                {
+                  "x": 32742,
+                  "y": 31410,
+                  "floor": -8
+                },
+                {
+                  "x": 32685,
+                  "y": 31430,
+                  "floor": -8
+                },
+                {
+                  "x": 32746,
+                  "y": 31462,
+                  "floor": -8
+                },
+                {
+                  "x": 32683,
+                  "y": 31537,
+                  "floor": -9
+                },
+                {
+                  "x": 32740,
+                  "y": 31494,
+                  "floor": -9
+                },
+                {
+                  "x": 32741,
+                  "y": 31494,
+                  "floor": -9
+                }
+              ],
+              "on_player": false
+            },
+            {
+              "kind": "message",
+              "text": "The strange symbol in the wall in the back glows violently."
+            },
+            {
+              "kind": "message",
+              "text": "The cult object just lies there quietly. The dangerous area around it has been all but dissolved."
+            },
+            {
+              "kind": "message",
+              "text": "As you reach out to touch the cult object, a surge of energy burst from the skull. You banished its power."
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_last_object.lua:1-33",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1369-1375",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:104"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/barkless_threshold_32682",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/barkless_threshold_32682"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "kind": "message",
+              "text": "You were killed by something evil and others."
+            },
+            {
+              "kind": "message",
+              "text": "You are still blessed with Wisdom of Solitude, Spark of the Phoenix, Fire of the Suns, Spiritual Shielding, Embrace of Tibia, Heart of the Mountain, Blood of the Mountain, and Twist of Fate."
+            },
+            {
+              "kind": "message",
+              "text": "You lost 0 experience and 0.00% of all of your skills."
+            },
+            {
+              "kind": "message",
+              "text": "You did not lose any items."
+            },
+            {
+              "kind": "message",
+              "text": "The cold has all but disappeared from your body and you're getting warmer. You need to renew all preparations for purification."
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice_death.lua:1-78",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1341-1350"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/barkless_threshold_32683",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/barkless_threshold_32683"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "kind": "message",
+              "text": "You were killed by something evil and others."
+            },
+            {
+              "kind": "message",
+              "text": "You are still blessed with Wisdom of Solitude, Spark of the Phoenix, Fire of the Suns, Spiritual Shielding, Embrace of Tibia, Heart of the Mountain, Blood of the Mountain, and Twist of Fate."
+            },
+            {
+              "kind": "message",
+              "text": "You lost 0 experience and 0.00% of all of your skills."
+            },
+            {
+              "kind": "message",
+              "text": "You did not lose any items."
+            },
+            {
+              "kind": "message",
+              "text": "The cold has all but disappeared from your body and you're getting warmer. You need to renew all preparations for purification."
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice_death.lua:1-78",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1341-1350"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/barkless_threshold_32684",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/barkless_threshold_32684"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "kind": "message",
+              "text": "You were killed by something evil and others."
+            },
+            {
+              "kind": "message",
+              "text": "You are still blessed with Wisdom of Solitude, Spark of the Phoenix, Fire of the Suns, Spiritual Shielding, Embrace of Tibia, Heart of the Mountain, Blood of the Mountain, and Twist of Fate."
+            },
+            {
+              "kind": "message",
+              "text": "You lost 0 experience and 0.00% of all of your skills."
+            },
+            {
+              "kind": "message",
+              "text": "You did not lose any items."
+            },
+            {
+              "kind": "message",
+              "text": "The cold has all but disappeared from your body and you're getting warmer. You need to renew all preparations for purification."
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice_death.lua:1-78",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1341-1350"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/carlin_torch_32395",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/carlin_torch_32395"
+      },
+      "require": [
+        {
+          "check": {
+            "kind": "unlocked",
+            "lock": "oteryn:quest-script/cults_of_tibia/humans/wall_decaying",
+            "scope": "shared"
+          },
+          "not": false,
+          "effect": 3
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "kind": "lock",
+              "lock": "oteryn:quest-script/cults_of_tibia/humans/wall_decaying",
+              "scope": "shared",
+              "for_ms": 306000
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_torch.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1293-1299",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/carlin_torch_32400",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/carlin_torch_32400"
+      },
+      "require": [
+        {
+          "check": {
+            "kind": "unlocked",
+            "lock": "oteryn:quest-script/cults_of_tibia/humans/wall_decaying",
+            "scope": "shared"
+          },
+          "not": false,
+          "effect": 3
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "kind": "lock",
+              "lock": "oteryn:quest-script/cults_of_tibia/humans/wall_decaying",
+              "scope": "shared",
+              "for_ms": 306000
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_torch.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1293-1299",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/counteragent_32276_4597",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/counteragent_32276_4597"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "kind": "effect",
+              "effect": 3,
+              "positions": [
+                {
+                  "x": 33488,
+                  "y": 32234,
+                  "floor": -10
+                },
+                {
+                  "x": 33488,
+                  "y": 32235,
+                  "floor": -10
+                },
+                {
+                  "x": 33482,
+                  "y": 32229,
+                  "floor": -10
+                },
+                {
+                  "x": 33483,
+                  "y": 32228,
+                  "floor": -10
+                },
+                {
+                  "x": 33481,
+                  "y": 32235,
+                  "floor": -10
+                },
+                {
+                  "x": 33482,
+                  "y": 32234,
+                  "floor": -10
+                },
+                {
+                  "x": 33492,
+                  "y": 32234,
+                  "floor": -10
+                },
+                {
+                  "x": 33491,
+                  "y": 32227,
+                  "floor": -10
+                },
+                {
+                  "x": 33492,
+                  "y": 32226,
+                  "floor": -10
+                }
+              ],
+              "on_player": false
+            },
+            {
+              "kind": "message",
+              "text": "A sandstorm has destroyed almost all pillars. The effect of the counteragent worked different than expected."
+            },
+            {
+              "kind": "message",
+              "text": "The sandstorm has not only destroyed the oasis, but also revealed some paving tiles and a lever."
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_counter_agent.lua:1-45",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/counteragent_32277_4597",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/counteragent_32277_4597"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "kind": "effect",
+              "effect": 3,
+              "positions": [
+                {
+                  "x": 33488,
+                  "y": 32234,
+                  "floor": -10
+                },
+                {
+                  "x": 33488,
+                  "y": 32235,
+                  "floor": -10
+                },
+                {
+                  "x": 33482,
+                  "y": 32229,
+                  "floor": -10
+                },
+                {
+                  "x": 33483,
+                  "y": 32228,
+                  "floor": -10
+                },
+                {
+                  "x": 33481,
+                  "y": 32235,
+                  "floor": -10
+                },
+                {
+                  "x": 33482,
+                  "y": 32234,
+                  "floor": -10
+                },
+                {
+                  "x": 33492,
+                  "y": 32234,
+                  "floor": -10
+                },
+                {
+                  "x": 33491,
+                  "y": 32227,
+                  "floor": -10
+                },
+                {
+                  "x": 33492,
+                  "y": 32226,
+                  "floor": -10
+                }
+              ],
+              "on_player": false
+            },
+            {
+              "kind": "message",
+              "text": "A sandstorm has destroyed almost all pillars. The effect of the counteragent worked different than expected."
+            },
+            {
+              "kind": "message",
+              "text": "The sandstorm has not only destroyed the oasis, but also revealed some paving tiles and a lever."
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_counter_agent.lua:1-45",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/counteragent_32278_4597",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/counteragent_32278_4597"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "kind": "effect",
+              "effect": 3,
+              "positions": [
+                {
+                  "x": 33488,
+                  "y": 32234,
+                  "floor": -10
+                },
+                {
+                  "x": 33488,
+                  "y": 32235,
+                  "floor": -10
+                },
+                {
+                  "x": 33482,
+                  "y": 32229,
+                  "floor": -10
+                },
+                {
+                  "x": 33483,
+                  "y": 32228,
+                  "floor": -10
+                },
+                {
+                  "x": 33481,
+                  "y": 32235,
+                  "floor": -10
+                },
+                {
+                  "x": 33482,
+                  "y": 32234,
+                  "floor": -10
+                },
+                {
+                  "x": 33492,
+                  "y": 32234,
+                  "floor": -10
+                },
+                {
+                  "x": 33491,
+                  "y": 32227,
+                  "floor": -10
+                },
+                {
+                  "x": 33492,
+                  "y": 32226,
+                  "floor": -10
+                }
+              ],
+              "on_player": false
+            },
+            {
+              "kind": "message",
+              "text": "A sandstorm has destroyed almost all pillars. The effect of the counteragent worked different than expected."
+            },
+            {
+              "kind": "message",
+              "text": "The sandstorm has not only destroyed the oasis, but also revealed some paving tiles and a lever."
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_counter_agent.lua:1-45",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/counteragent_32278_4638",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/counteragent_32278_4638"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "kind": "effect",
+              "effect": 3,
+              "positions": [
+                {
+                  "x": 33488,
+                  "y": 32234,
+                  "floor": -10
+                },
+                {
+                  "x": 33488,
+                  "y": 32235,
+                  "floor": -10
+                },
+                {
+                  "x": 33482,
+                  "y": 32229,
+                  "floor": -10
+                },
+                {
+                  "x": 33483,
+                  "y": 32228,
+                  "floor": -10
+                },
+                {
+                  "x": 33481,
+                  "y": 32235,
+                  "floor": -10
+                },
+                {
+                  "x": 33482,
+                  "y": 32234,
+                  "floor": -10
+                },
+                {
+                  "x": 33492,
+                  "y": 32234,
+                  "floor": -10
+                },
+                {
+                  "x": 33491,
+                  "y": 32227,
+                  "floor": -10
+                },
+                {
+                  "x": 33492,
+                  "y": 32226,
+                  "floor": -10
+                }
+              ],
+              "on_player": false
+            },
+            {
+              "kind": "message",
+              "text": "A sandstorm has destroyed almost all pillars. The effect of the counteragent worked different than expected."
+            },
+            {
+              "kind": "message",
+              "text": "The sandstorm has not only destroyed the oasis, but also revealed some paving tiles and a lever."
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_counter_agent.lua:1-45",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/museum_document",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/museum_document"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "kind": "message",
+              "text": "Dear curator, this recently opened museum is a really nice place to be."
+            },
+            {
+              "kind": "message",
+              "text": "But wait! What about the empty space in front of you? What a pity!"
+            },
+            {
+              "kind": "message",
+              "text": "It seems that somebody has removed one of the beautiful pictures. But come on! You have the money and we need it."
+            },
+            {
+              "kind": "message",
+              "text": "So for a small expense allowance you'll get it back. Just talk to Iwar in Kazordoon for further information. "
+            },
+            {
+              "kind": "message",
+              "text": "Ask him: Has the cat got your tongue?"
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_document.lua:1-20",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1281-1286"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/museum_genuine",
+      "on": {
+        "tool": {
+          "items": [
+            "oteryn:item.tibia.i25306"
+          ],
+          "targets": [
+            2622,
+            2601,
+            2596,
+            2612,
+            2618
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "kind": "message",
+              "text": "Nothing special. This picture looks genuine."
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_magnifier.lua:1-31"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/museum_loupe",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/museum_loupe"
+      },
+      "require": [
+        {
+          "check": {
+            "kind": "track",
+            "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/mot_a/mission",
+            "minimum": 0,
+            "maximum": 7
+          },
+          "not": false,
+          "message": "You already took the magnifier."
+        },
+        {
+          "check": {
+            "kind": "track",
+            "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/mot_a/mission",
+            "minimum": 7,
+            "maximum": 7
+          },
+          "not": false,
+          "message": "This crate belongs to Angelo. You should talk to him before taking something out."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_crate.lua:1-20",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1287-1292"
+      ]
+    }
+  ]
+}
