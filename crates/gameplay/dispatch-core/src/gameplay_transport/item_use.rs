@@ -1,4 +1,5 @@
 //! What a consumable command retains until its receipt settles.
+pub mod condition_potions;
 pub mod drome_cube;
 pub mod from_memory;
 pub mod gourmet;

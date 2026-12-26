@@ -401,3 +401,27 @@ impl Drop for PreparedHits<'_> {
         }
     }
 }
+
+/// A direct rune may credit its primary creature damage. Area/chain batches with
+/// distinct damage targets require their own target-selection owner.
+pub fn direct_damage_target(
+    effects: &[crate::foundation::runtime_actor_spell_types::OwnerCombatEffect],
+) -> Option<(ExactActorRef, u16)> {
+    let mut damage = damage_effects(effects);
+    let first = damage.next()?;
+    damage
+        .all(|effect| effect.target == first.target)
+        .then_some((first.target, first.sub_ordinal))
+}
+
+pub fn damage_effects(
+    effects: &[crate::foundation::runtime_actor_spell_types::OwnerCombatEffect],
+) -> impl Iterator<Item = &crate::foundation::runtime_actor_spell_types::OwnerCombatEffect> {
+    use crate::foundation::runtime_actor_spell_types::OwnerCombatChange;
+    effects.iter().filter(|effect| {
+        matches!(
+            effect.change,
+            OwnerCombatChange::Damage { .. } | OwnerCombatChange::DamageWithHealing { .. }
+        )
+    })
+}

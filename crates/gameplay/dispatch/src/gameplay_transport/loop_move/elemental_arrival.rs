@@ -1,7 +1,6 @@
 //! Current native arrivals and recovery of historical Elemental Spheres realizations.
 mod realization;
 use super::*;
-use crate::content::native_gameplay::NativeGameplayState;
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::elemental_spheres;
@@ -254,24 +253,10 @@ use oteryn_gameplay_quests::quest::{
     elemental_arrival::{self as rules, ArrivalFence},
     world_callbacks::Position,
 };
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::elemental_arrival::{PendingElementalArrival};
 
 type MoveCommit = Result<Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError>;
 
-pub(in crate::gameplay_transport) struct PendingElementalArrival {
-    command: CommandRef,
-    fence: CurrentCharacterItemFence,
-    request: LoopMoveRequest,
-    destination: WorldTilePosition,
-    _reservation: crate::map::facts::ElementalArrivalReservation,
-}
-impl std::fmt::Debug for PendingElementalArrival {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PendingElementalArrival")
-            .field("command", &self.command)
-            .field("request", &self.request)
-            .finish_non_exhaustive()
-    }
-}
 fn park(pending: PendingElementalArrival) -> Box<dyn std::any::Any + Send> {
     Box::new(
         super::super::actor_spell::native_combat_cast::UnresolvedSpellCommit::ElementalArrival(

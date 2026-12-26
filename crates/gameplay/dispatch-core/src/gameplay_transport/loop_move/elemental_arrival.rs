@@ -1,10 +1,14 @@
 //! Core part of `gameplay_transport::loop_move::elemental_arrival`, moved unchanged from `oteryn-gameplay-dispatch`.
 
 use crate::content::native_gameplay::NativeGameplayState;
+use crate::durability::item_loop_move::LoopMoveRequest;
 use crate::durability::item_mint::TypedDefinitionRef;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_transfer::ItemDefinitionFacts;
 use crate::durability::spell_items_abi::QualifiedItemDefinition;
+use crate::foundation::CommandRef;
 use oteryn_gameplay_quests::quest::elemental_spheres;
+use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 
 pub fn corpse_facts(
     native: &NativeGameplayState,
@@ -32,4 +36,21 @@ pub fn corpse_facts(
             container_capacity: q.container_capacity.map(u32::from),
             container_slot_equip_pattern: false,
         })
+}
+
+pub struct PendingElementalArrival {
+    pub command: CommandRef,
+    pub fence: CurrentCharacterItemFence,
+    pub request: LoopMoveRequest,
+    pub destination: WorldTilePosition,
+    pub _reservation: crate::map::facts::ElementalArrivalReservation,
+}
+
+impl std::fmt::Debug for PendingElementalArrival {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PendingElementalArrival")
+            .field("command", &self.command)
+            .field("request", &self.request)
+            .finish_non_exhaustive()
+    }
 }

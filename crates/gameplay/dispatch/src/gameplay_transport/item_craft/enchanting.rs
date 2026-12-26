@@ -3,19 +3,9 @@ use super::*;
 use crate::durability::character_last_position::{LastPositionKey, LastVitals};
 use crate::durability::item_craft::EnchantingCraft;
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::foundation::{ChannelRuntimeV1, GameSessionId};
-use crate::spell::cast::PlayerSpellState;
+use crate::foundation::ChannelRuntimeV1;
 use oteryn_gameplay_items::item_craft::enchanting as rules;
-
-#[derive(Debug)]
-pub(in crate::gameplay_transport) struct PendingEnchanting {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-    request: ItemCraftRequest,
-    before: PlayerSpellState,
-    after: PlayerSpellState,
-}
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::enchanting::{PendingEnchanting};
 
 fn park(pending: PendingEnchanting) -> Box<dyn std::any::Any + Send> {
     Box::new(

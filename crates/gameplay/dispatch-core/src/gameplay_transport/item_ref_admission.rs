@@ -6,6 +6,9 @@ use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{ItemStackClass, ItemWeightLookup, ItemWeightRefused};
 use crate::foundation::ChannelRuntimeV1;
+use crate::gameplay_transport::capabilities::{
+    ITEM_VIEW_OFFERED_CAPABILITIES, OfferedCapability, PRODUCTION_OFFERED_CAPABILITIES,
+};
 use oteryn_gameplay_items::item_ref_admission::{
     generation_inbox_item_facts, generation_item_facts,
 };
@@ -122,5 +125,27 @@ impl ItemWeightLookup for NativeInboxItemWeights<'_> {
     fn wheel_premium_current(&self, account: [u8; 16]) -> bool {
         self.premium
             .is_some_and(|owner| owner.view(account).premium_gate().premium_current())
+    }
+}
+
+/// MAP-ITEM-REF-1 Part B: set atomically with the composed corpse observation
+/// ([`visible_corpses_near`]), [`observe_item_target`] and [`take_corpse_entry`] (CP ruling on Codex
+/// 4201178872).
+pub const ITEM_VIEW_OFFERED: bool = true;
+
+pub fn offered_capabilities(
+    active_generation: Option<&ActiveGeneration>,
+) -> &'static [OfferedCapability] {
+    offered_capabilities_when(ITEM_VIEW_OFFERED, active_generation)
+}
+
+pub fn offered_capabilities_when(
+    item_view_offered: bool,
+    active_generation: Option<&ActiveGeneration>,
+) -> &'static [OfferedCapability] {
+    if item_view_offered && item_index(active_generation).is_some() {
+        ITEM_VIEW_OFFERED_CAPABILITIES
+    } else {
+        PRODUCTION_OFFERED_CAPABILITIES
     }
 }

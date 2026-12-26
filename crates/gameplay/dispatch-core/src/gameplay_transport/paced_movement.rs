@@ -1,5 +1,6 @@
 //! Core part of `gameplay_transport::paced_movement`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+use crate::durability::HolderBusy;
 pub mod special_movement;
 pub mod underwater_drown;
 
@@ -119,4 +120,13 @@ pub fn movement_failure(error: crate::movement::MovementError) -> (StepOutcome, 
             (StepOutcome::rejected(), None)
         }
     }
+}
+
+/// Why a pending STEP publication was not drained. Its phase stays pending either way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepDrainError {
+    /// A guarded phase met a busy holder; retry outside the lane through the FIFO.
+    HolderBusy(crate::durability::HolderBusy),
+    /// Another drain is active, or the step's owner state is unavailable.
+    Unavailable,
 }

@@ -1,6 +1,9 @@
 //! Core part of `gameplay_transport::item_use::from_memory`, moved unchanged from `oteryn-gameplay-dispatch`.
 
 use super::*;
+use crate::durability::item_transfer::InventoryItem;
+use crate::durability::item_use::ItemUseInventory;
+use std::time::Duration;
 
 /// How many moves of one actor memory answers in a second. A stored move takes a commit, so
 /// nobody ever made more; without a bound one player could fill the list of the Channel.
@@ -101,4 +104,21 @@ impl ItemUseGates {
             gate.last_move = Some(command);
         }
     }
+}
+
+/// How often one use is planned again because the carried items moved under it.
+pub const PLANS: usize = 4;
+
+/// How long an action waits for the save of the actions before it. As one attempt of a save.
+pub const SAVED_WITHIN: Duration = Duration::from_secs(5);
+
+/// An item in a carried bag, at any depth. A worn item is not found.
+pub fn entry_of(carried: &ItemUseInventory, id: [u8; 16]) -> Option<&InventoryItem> {
+    carried
+        .backpack
+        .iter()
+        .flat_map(|backpack| &backpack.entries)
+        .chain(carried.nested.iter().map(|(_, entry)| entry))
+        .map(|entry| &entry.item)
+        .find(|item| item.item_instance_id == id)
 }

@@ -27,6 +27,7 @@ use crate::durability::item_timed_state::{
 };
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{GameSessionId, RuntimeScopeRefV1};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_charge::spell_uses_a_charge;
 use oteryn_protocol_oteryn::timed_item::TimedDisposition;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -35,23 +36,6 @@ use std::time::{Duration, Instant};
 
 /// The least time between two writes of a player's count without a list, as the list is saved.
 const UNLISTED_EVERY: Duration = Duration::from_secs(5);
-
-/// The spells of Crystal with `COMBAT_PARAM_USECHARGES` (`data/scripts/spells/attack/`). The one
-/// of Inflict Wound is misspelled there and does nothing.
-const SPELLS_THAT_USE_A_CHARGE: [&str; 8] = [
-    "candidate:spell/annihilation",
-    "candidate:spell/berserk",
-    "candidate:spell/brutal_strike",
-    "candidate:spell/fierce_berserk",
-    "candidate:spell/front_sweep",
-    "candidate:spell/groundshaker",
-    "candidate:spell/lesser_front_sweep",
-    "candidate:spell/whirlwind_throw",
-];
-
-pub(super) fn spell_uses_a_charge(key: &str) -> bool {
-    SPELLS_THAT_USE_A_CHARGE.contains(&key)
-}
 
 /// The melee weapon that swings, when its definition has charges. The hands are asked as by
 /// `resolution::swing_weapon`.

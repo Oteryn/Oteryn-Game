@@ -1,7 +1,6 @@
 //! EQUIP-0 §3–§4: derive only from the equipment owner and the Channel's pinned content.
 
 use super::super::timed_item_clock::ClockCheckpointError;
-use super::super::timed_item_content;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ReferenceEquipmentSlot, ReferenceItemField};
 use crate::durability::DurabilityError;
@@ -11,14 +10,10 @@ use crate::gameplay_transport::{AdmissionRetryBudget, operator_event};
 use oteryn_gameplay_combat_rules::attack::AttackConstants;
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
 use oteryn_gameplay_combat_rules::resolution::player_defence::{HandDefence, hand_defence};
-use oteryn_gameplay_content::content::item_abilities::{
-    item_ability_profile, item_offence_modifiers,
-};
+#[cfg(test)]
+use oteryn_gameplay_content::content::item_abilities::item_ability_profile;
 use oteryn_gameplay_domain::domain::death::EquipmentSlot;
-use oteryn_gameplay_items::equipment_effects::{
-    EquipmentEffectInput, EquipmentEffects, derive_equipment_effects,
-};
-use oteryn_gameplay_items::imbuement::{ImbuementBonus, imbuement_bonus};
+use oteryn_gameplay_items::equipment_effects::EquipmentEffects;
 
 use std::sync::{Arc, Mutex};
 
@@ -28,6 +23,8 @@ use crate::spell::cast::{TimedEquipment, TimedEquipmentSource, TimedEquipmentVal
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::in_own_slot;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::canonical_slot;
+use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::{equipment_effects_inner, equipped_offence_inner};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::{equipped_offence, speed_term, speed_term_with_imbuements};
 
 struct ImbuementProjection {
     live: Arc<LiveImbuements>,
@@ -138,138 +135,6 @@ pub(in crate::gameplay_transport) fn equipment_effects(
     content: &NativeGameplayState,
 ) -> Option<EquipmentEffects> {
     equipment_effects_inner(equipment, content, false, &[])
-}
-
-fn equipment_effects_inner(
-    equipment: &EquipmentSnapshot,
-    content: &NativeGameplayState,
-    require_known_speed: bool,
-    imbuements: &[crate::durability::imbuement::EquippedImbuement],
-) -> Option<EquipmentEffects> {
-    if equipment.content_digest != content.source_digest() {
-        return None;
-    }
-    let mut imbuement_skills = [0_u32; 8];
-    let mut imbuement_speed = 0_i32;
-    let inputs = equipment
-        .items
-        .iter()
-        .map(|item| {
-            if item.definition.family != "Item" {
-                return None;
-            }
-            let (slot, semantic_slot) = canonical_slot(item.slot)?;
-            let policy = content.item_policy(
-                &item.definition.production_key,
-                &item.definition.revision_ref,
-            )?;
-            let semantics = &policy.record().semantics;
-            let in_own_slot = in_own_slot(semantics, semantic_slot);
-            let mut input = EquipmentEffectInput {
-                slot,
-                definition_key: (
-                    &policy.record().production_definition.production_key,
-                    &policy.record().production_definition.revision_ref,
-                ),
-                in_own_slot,
-                profile: item_ability_profile(semantics).ok()?,
-            };
-            // I05: custody keeps a timed ring's inactive form; the worn view's speed and
-            // suppression apply (time ring 3053 -> 3090 speed 30, Crystal items.xml:7381-7385;
-            // dwarven ring 3097 -> 3099 suppressdrunk, items.xml:7477-7489; power ring
-            // 3050 -> 3087 fist +4 (Monk Vocation Update 2025-04-08,
-            // TibiaWiki Power Ring history: +6 -> +4) and sword/axe/club rings 3091-3093 -> 3094-3096 skill 4,
-            // items.xml:7339-7350, :7422-7457).
-            // A speed-only read needs a worn view only for a base with an equip target.
-            // The active life-ring reward already carries its own pinned speed profile.
-            let worn = if require_known_speed && !timed_item_content::has_equip_target(semantics) {
-                item.definition.clone()
-            } else {
-                timed_item_content::equipped_definition(content, &item.definition)?
-            };
-            if worn != item.definition {
-                use oteryn_gameplay_content::content::item_abilities::ItemAbility;
-                let active = content.item_policy(&worn.production_key, &worn.revision_ref)?;
-                let active = item_ability_profile(&active.record().semantics).ok()?;
-                input
-                    .profile
-                    .abilities
-                    .extend(active.abilities.into_iter().filter(|ability| {
-                        matches!(
-                            ability,
-                            ItemAbility::Speed(_)
-                                | ItemAbility::Suppress(_)
-                                | ItemAbility::SkillBoost { .. }
-                        )
-                    }));
-            }
-            for installed in imbuements
-                .iter()
-                .filter(|b| b.item == item.item_instance_id && b.remaining_ms > 0)
-            {
-                use crate::content::ReferenceResistanceKind as Kind;
-                use oteryn_gameplay_content::content::item_abilities::{AbilitySkill, ItemAbility};
-                if input.contributes_speed()
-                    && let Some(bonus) = imbuement_bonus(installed.category, installed.tier)
-                {
-                    match bonus {
-                        ImbuementBonus::Speed(points) if slot == EquipmentSlot::Feet => {
-                            imbuement_speed = imbuement_speed.checked_add(points)?;
-                        }
-                        ImbuementBonus::Skill { skill, points } if !require_known_speed => {
-                            let index = match skill {
-                                AbilitySkill::Fist => 0,
-                                AbilitySkill::Club => 1,
-                                AbilitySkill::Sword => 2,
-                                AbilitySkill::Axe => 3,
-                                AbilitySkill::Distance => 4,
-                                AbilitySkill::Shield => 5,
-                                AbilitySkill::MagicLevel => 7,
-                            };
-                            imbuement_skills[index] =
-                                imbuement_skills[index].checked_add(points)?;
-                        }
-                        _ => {}
-                    }
-                }
-                if require_known_speed {
-                    continue;
-                }
-                // Durable categories are the native catalogue family minus one.
-                let element = match installed.category {
-                    2 => Kind::Death,
-                    3 => Kind::Earth,
-                    4 => Kind::Energy,
-                    5 => Kind::Fire,
-                    6 => Kind::Holy,
-                    7 => Kind::Ice,
-                    _ => continue,
-                };
-                let tier = usize::from(installed.tier.checked_sub(1)?);
-                let amounts = if element == Kind::Death {
-                    [2, 5, 10]
-                } else {
-                    [3, 8, 15]
-                };
-                input.profile.abilities.push(ItemAbility::Protection {
-                    element,
-                    percent: crate::content::ReferenceRationalPercent {
-                        numerator: *amounts.get(tier)?,
-                        denominator: 1,
-                    },
-                    field_only: false,
-                });
-            }
-            if require_known_speed && input.contributes_speed() {
-                policy.record().attributes.speed_bonus?;
-            }
-            Some(input)
-        })
-        .collect::<Option<Vec<_>>>()?;
-    let mut effects = derive_equipment_effects(inputs)?;
-    effects.imbuement_skills = imbuement_skills;
-    effects.imbuement_speed = imbuement_speed;
-    Some(effects)
 }
 
 /// ENERGY-RING-1: only a mana-shield marker on the active form of a worn ring counts.
@@ -594,164 +459,6 @@ fn equipped_wheel_hands(
     })
 }
 
-/// PARITY-EQUIP-MODIFIERS-1 (`Player::getSkillLevel` over `abilities.skills`): the critical hit
-/// and leech skills of the items in their own slot, summed per skill and clamped to the skill
-/// range. A timed item and the ammo slot contribute nothing, as for every EQUIP-0 ability. `None`
-/// for the same unreadable equipment [`equipment_effects`] refuses.
-pub(in crate::gameplay_transport) fn equipped_offence(
-    equipment: &EquipmentSnapshot,
-    content: &NativeGameplayState,
-) -> Option<EquippedOffence> {
-    equipped_offence_inner(equipment, content, &[])
-}
-
-fn equipped_offence_inner(
-    equipment: &EquipmentSnapshot,
-    content: &NativeGameplayState,
-    imbuements: &[crate::durability::imbuement::EquippedImbuement],
-) -> Option<EquippedOffence> {
-    if equipment.content_digest != content.source_digest() {
-        return None;
-    }
-    let mut weapon_tier = 0;
-    let mut helmet_tier = 0;
-    let mut armor_tier = 0;
-    let mut legs_tier = 0;
-    let mut boots_tier = 0;
-    let mut conversion = None;
-    let mut vibrancy = 0;
-    let mut sums = [0_i64; 7];
-    let mut shots = std::collections::BTreeMap::<u16, i64>::new();
-    for item in &equipment.items {
-        if item.definition.family != "Item" {
-            return None;
-        }
-        let (slot, semantic_slot) = canonical_slot(item.slot)?;
-        let policy = content.item_policy(
-            &item.definition.production_key,
-            &item.definition.revision_ref,
-        )?;
-        let semantics = &policy.record().semantics;
-        if item.tier > 0 {
-            let facts = oteryn_gameplay_items::item_ref_admission::generation_item_facts(
-                content,
-                &item.definition,
-            )
-            .ok()?;
-            crate::domain::forge::ForgeItemShape::from_content(
-                &facts,
-                policy.record().authoring.forge,
-                crate::domain::forge::ItemTier::new(item.tier)?,
-            )
-            .ok()?;
-        }
-
-        match slot {
-            EquipmentSlot::Head if in_own_slot(semantics, semantic_slot) => helmet_tier = item.tier,
-            EquipmentSlot::Armor if in_own_slot(semantics, semantic_slot) => armor_tier = item.tier,
-            EquipmentSlot::Legs if in_own_slot(semantics, semantic_slot) => legs_tier = item.tier,
-            EquipmentSlot::Feet if in_own_slot(semantics, semantic_slot) => boots_tier = item.tier,
-            _ => {}
-        }
-        // The weapon hand is slot 5; a quiver or shield in the other hand has no onslaught.
-        if matches!(item.slot, 5 | 6)
-            && matches!(&semantics.weapon, ReferenceItemField::Known(weapon)
-            if matches!(weapon.weapon_type, ReferenceItemField::Known(kind) if !matches!(kind, crate::content::ReferenceWeaponType::Shield)))
-        {
-            weapon_tier = weapon_tier.max(item.tier);
-        }
-        if item_ability_profile(semantics).ok()?.timed
-            || slot == EquipmentSlot::Ammo
-            || !in_own_slot(semantics, semantic_slot)
-        {
-            continue;
-        }
-        for installed in imbuements
-            .iter()
-            .filter(|b| b.item == item.item_instance_id && b.remaining_ms > 0)
-        {
-            let tier = usize::from(installed.tier.checked_sub(1)?);
-            use crate::content::ProjectV2RangedElement as E;
-            if (20..=24).contains(&installed.category) && matches!(item.slot, 5 | 6) {
-                // A retained row can outlive its item's allowance in the pinned content.
-                let allowed = super::super::imbuement::allowance(&semantics.imbuement).is_some_and(
-                    |allowance| {
-                        installed.slot < allowance.slot_count
-                            && allowance.offers.iter().any(|offer| {
-                                offer.family == installed.category + 1
-                                    && offer.tier == installed.tier
-                            })
-                    },
-                );
-                if !allowed {
-                    continue;
-                }
-                let element = match installed.category {
-                    20 => E::Fire,
-                    21 => E::Earth,
-                    22 => E::Ice,
-                    23 => E::Energy,
-                    _ => E::Death,
-                };
-                conversion = Some((element, *[10, 25, 50].get(tier)?));
-                continue;
-            }
-            if matches!(installed.category, 12 | 25) && item.slot == 4 {
-                vibrancy = vibrancy.max(*[15, 25, 50].get(tier)?);
-                continue;
-            }
-            let values = match installed.category {
-                0 => [500, *[500, 1500, 4000].get(tier)?, 0, 0],
-                10 => [0, 0, *[500, 1000, 2500].get(tier)?, 0],
-                11 => [0, 0, 0, *[300, 500, 800].get(tier)?],
-                _ => continue,
-            };
-            for (sum, value) in sums.iter_mut().zip(values) {
-                *sum = sum.saturating_add(value);
-            }
-        }
-        let offence = item_offence_modifiers(semantics);
-        for (sum, value) in sums.iter_mut().zip([
-            offence.critical_chance,
-            offence.critical_damage,
-            offence.life_leech,
-            offence.mana_leech,
-            offence.cleave,
-            offence.reflect_percent,
-            offence.reflect_flat,
-        ]) {
-            *sum = sum.saturating_add(value);
-        }
-        for (range, damage) in offence.perfect_shot {
-            let sum = shots.entry(range).or_default();
-            *sum = sum.saturating_add(damage);
-        }
-    }
-    let mut offence = EquippedOffence::from_sums(sums[0], sums[1], sums[2], sums[3]);
-    offence.elemental_conversion = conversion;
-    offence.paralysis_deflection_percent = vibrancy;
-    offence.cleave = u64::try_from(sums[4].max(0)).ok()?;
-    offence.reflect_percent = u64::try_from(sums[5].max(0)).ok()?;
-    offence.reflect_flat = u32::try_from(sums[6].clamp(0, i64::from(u32::MAX))).ok()?;
-    offence.perfect_shot = shots;
-    offence.weapon_tier = weapon_tier;
-    offence.helmet_tier = helmet_tier;
-    offence.armor_tier = armor_tier;
-    offence.legs_tier = legs_tier;
-    offence.boots_tier = boots_tier;
-    Some(offence)
-}
-
-/// The 413 equippable production profiles have known zero raw speed. The two potion profiles
-/// (i266, i285) have unknown native attributes and are never equippable, so never contribute.
-/// Preserve unavailable speed on contributors; the raw value never supplies a sum.
-pub(in crate::gameplay_transport) fn speed_term(
-    equipment: &EquipmentSnapshot,
-    content: &NativeGameplayState,
-) -> Option<i32> {
-    i32::try_from(equipment_effects_inner(equipment, content, true, &[])?.speed).ok()
-}
-
 #[cfg(test)]
 tokio::task_local! {
     pub(in crate::gameplay_transport) static ADMISSION_IMBUEMENT_CHECKOUT:
@@ -759,28 +466,6 @@ tokio::task_local! {
 }
 
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::WornEquipmentSpeed;
-
-pub(in crate::gameplay_transport) fn speed_term_with_imbuements(
-    equipment: &EquipmentSnapshot,
-    content: &NativeGameplayState,
-    imbuements: &[EquippedImbuement],
-    availability: super::super::imbuement_clock::ImbuementAvailability,
-) -> Option<WornEquipmentSpeed> {
-    let base = speed_term(equipment, content)?;
-    let swiftness = imbuements
-        .iter()
-        .filter(|row| row.category == 9 && row.remaining_ms > 0)
-        .map(|row| {
-            let effects =
-                equipment_effects_inner(equipment, content, true, std::slice::from_ref(row))?;
-            Some((
-                sqlx::types::Uuid::from_bytes(row.occurrence).to_string(),
-                effects.imbuement_speed,
-            ))
-        })
-        .collect::<Option<Vec<_>>>()?;
-    Some(WornEquipmentSpeed::new(base, swiftness, availability))
-}
 
 /// Equipment effects and the owner snapshot one admission installs.
 pub(in crate::gameplay_transport) type AdmissionEffects = (

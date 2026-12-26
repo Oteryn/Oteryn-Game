@@ -1,9 +1,7 @@
 //! Advance the character's supply voyage through the live Channel movement owner.
 use super::*;
 use crate::map::floor::{self, BundleDoors};
-
-pub(in crate::gameplay_transport) const CARGO_CRATE_DISGUISE: &str =
-    "oteryn:quest-callback/authored-make-believe/storehouse-crate";
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::make_believe::{CARGO_CRATE_DISGUISE};
 
 const SHIP_HOLD: MovementLocalPosition = MovementLocalPosition {
     x: 34011,

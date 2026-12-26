@@ -10,24 +10,16 @@ use crate::foundation::runtime_actor_spell_types::{
 };
 use crate::foundation::{
     ApplicationFacts, CommandId, CommandRef, ConditionDefinition, ConditionSourceKind,
-    ConditionStore, StagedSpellBatch,
+    ConditionStore,
 };
 use crate::gameplay_transport::actor_spell::{
-    PlayerBatchPreflight, check_committed_owner_batch, install_owner_batch, stage_player_batch,
+    check_committed_owner_batch, install_owner_batch, stage_player_batch,
 };
 use crate::spell::Vocation;
 #[cfg(test)]
 use oteryn_gameplay_progression::condition_potions::ConditionPotion;
 use oteryn_gameplay_progression::condition_potions::{DEFINITION_REVISION, PotionCondition};
-
-#[derive(Debug)]
-pub(in crate::gameplay_transport) struct PendingConditionPotion {
-    fence: CurrentCharacterItemFence,
-    request: ItemUseRequest,
-    application: PreparedConditionPotion,
-    physical: StagedSpellBatch,
-    player: PlayerBatchPreflight,
-}
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::condition_potions::{PendingConditionPotion};
 
 fn park(attempt: PendingConditionPotion) -> Box<dyn std::any::Any + Send> {
     Box::new(crate::gameplay_transport::actor_spell::native_combat_cast::UnresolvedSpellCommit::ConditionPotion(Box::new(attempt)))
