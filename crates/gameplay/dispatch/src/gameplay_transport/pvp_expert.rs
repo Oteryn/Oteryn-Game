@@ -9,15 +9,8 @@ use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
 
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_expert::effective_mode;
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_expert::root_refusal;
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
-
-pub(super) fn root_refusal(error: &DurabilityError) -> RefusalDetail {
-    if error.is_holder_unavailable() || matches!(error, DurabilityError::RootPassDeadlineExceeded) {
-        RefusalDetail::Busy
-    } else {
-        RefusalDetail::Unavailable
-    }
-}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     async fn publish_expert_modes(

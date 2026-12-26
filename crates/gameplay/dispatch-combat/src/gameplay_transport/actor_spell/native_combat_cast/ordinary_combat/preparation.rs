@@ -30,7 +30,6 @@ use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent,
 use oteryn_protocol_oteryn::actor_spell_item_v2::ItemSpellCastIntent;
 use oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastIntent;
 use oteryn_simulation_determinism::SemanticTimeMicros;
-use sha2::Digest;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The tiles and sight lines a cast needs, resolved from the Channel state alone.

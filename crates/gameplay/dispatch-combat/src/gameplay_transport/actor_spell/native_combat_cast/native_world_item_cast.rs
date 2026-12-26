@@ -8,7 +8,6 @@ use crate::durability::spell_item_transaction as item_tx;
 use crate::durability::spell_item_transaction::SpellItemAuthority;
 use crate::foundation::ChannelRuntimeV1;
 use crate::gameplay_transport::actor_spell::native_combat_cast::{cell, reject};
-use crate::map::boot::BundleCollisionIndexExt;
 use crate::spell::{Execution, SpellDefinition};
 use crate::spell::chain::TilePosition;
 use crate::spell::spell_presentations::QualifiedCueTile;

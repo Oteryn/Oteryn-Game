@@ -3,19 +3,9 @@ use super::*;
 use crate::gameplay_transport::owner_copy::{PvpCopy, PvpLocks};
 use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, operation_deadline, within_operation};
 
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::locks::{lock_mut, logout_blocked, logout_deadline, publish_imbuement_fight, pz_blocked, record_hit};
-
-/// Whether this session already carries a cached lock entry (from a PvP hit or a durable refresh).
-pub(in crate::gameplay_transport) fn tracked(
-    states: &ChannelSpellStates,
-    actor: ExactActorRef,
-    session: crate::foundation::GameSessionId,
-) -> bool {
-    states
-        .pvp_locks
-        .iter()
-        .any(|(a, s, _)| *a == actor && *s == session)
-}
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::locks::{lock_mut, logout_blocked, logout_deadline, publish_imbuement_fight, pz_blocked};
+use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::locks::{refresh_refused};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::locks::{PvpBlocker, tracked};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn refresh_pvp_locks(
@@ -299,40 +289,5 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
         }
         Ok(())
-    }
-}
-
-/// Names the check that refused a combat-lock refresh; every caller sees one shared refusal.
-fn refresh_refused(stage: &'static str) -> crate::durability::DurabilityError {
-    crate::gameplay_transport::operator_event(&format!("event=pvp_refresh_refused stage={stage}"));
-    crate::durability::DurabilityError::CommitRejected
-}
-
-pub(in crate::gameplay_transport) struct PvpBlocker<'a> {
-    pub inner: &'a dyn crate::map::floor::CellBlocker,
-    pub cells: &'a crate::content::NativeEntryMovementCells,
-    pub blocked: bool,
-}
-impl crate::map::floor::CellBlocker for PvpBlocker<'_> {
-    fn permits_house_door(&self, cell: crate::content::LogicalCell) -> bool {
-        self.inner.permits_house_door(cell)
-    }
-
-    fn releases_static_blocker(&self, cell: crate::content::LogicalCell) -> bool {
-        self.inner.releases_static_blocker(cell)
-    }
-
-    fn admits_door_entry(&self, requirement: crate::map::door::DoorEntryRequirement) -> bool {
-        self.inner.admits_door_entry(requirement)
-    }
-
-    fn blocks(&self, cell: crate::content::LogicalCell) -> bool {
-        self.inner.blocks(cell)
-            || (self.blocked
-                && self
-                    .cells
-                    .spell_tiles()
-                    .lookup(self.cells.scope(), cell)
-                    .map_or(true, |t| t.flags().protection_zone))
     }
 }

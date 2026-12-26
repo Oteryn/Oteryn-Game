@@ -20,7 +20,7 @@ use crate::spell::combat_batch::{Error, LiveActorBinding, OwnerCombatBatch, lowe
 use crate::spell::delayed_execution::ValidatedTimerInstall;
 use crate::spell::magnitude_owner::PreparedMagnitudeOwner;
 use crate::spell::mana_training::PreparedPlayerTraining;
-use crate::spell::native::{CompiledNativeSpellPlanExt, Facts, Plan};
+use crate::spell::native::{Facts, Plan};
 use crate::spell::native_combat::{
     Direction, Element, NativeCombatFacts, NativeCombatPlan, NativeTargetFact, TargetKind,
 };

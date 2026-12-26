@@ -11,64 +11,28 @@ use super::{
 };
 use crate::content::QualifiedNativeEntryRoom;
 use crate::durability::character_equipment::{self, EquipmentAuthority, EquipmentSnapshot};
-use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_owner_commit::{SpellCommitWindow, SpellLanePermit};
 use crate::durability::{DurabilityError, pvp_live as storage, spell_item_transaction as item_tx};
 use crate::foundation::GameSessionId;
-use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, MovementLocalPosition};
+use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef};
 use crate::spell::combat_batch::OwnerCombatBatch;
 use crate::world_runtime::LocalObjectRuntime;
-use oteryn_gameplay_combat_rules::pvp::WorldPvpType;
 pub use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::PendingPvpHit;
-use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::PvpPairFacts;
+use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::park;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::selected_player;
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::{
+    HitCopies, PvpPairReads, PvpSwingProtection, PvpSwingTarget, PvpSwingWrite, SpellChargeWrite,
+    SpellHarm, SpellPvp, StagedPvpEquipment, black_skull_is_clear, harm_locks, is_player_hit,
+    open_pvp_window, skull_allows_spell, skull_permits_spell,
+};
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::{
     PreparedPvpTarget, PvpRefusal,
 };
 use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
-use std::collections::BTreeSet;
-
-/// Crystal's spell wrapper permits a black-skull caster's aggressive spell
-/// only when it has positive range and the caster already holds an attack target.
-pub(super) async fn skull_allows_spell(
-    tx: &mut Transaction<'_, Postgres>,
-    authority: &item_tx::SpellItemAuthority,
-    spell: &crate::spell::SpellDefinition,
-    has_attacked_creature: bool,
-) -> bool {
-    skull_permits_spell(spell, has_attacked_creature) || black_skull_is_clear(tx, authority).await
-}
-
-/// The part of [`skull_allows_spell`] that needs no database read.
-pub(super) fn skull_permits_spell(
-    spell: &crate::spell::SpellDefinition,
-    has_attacked_creature: bool,
-) -> bool {
-    !spell.aggressive || (spell.range_tiles.is_some_and(|range| range > 0) && has_attacked_creature)
-}
-
-/// Whether the caster has no black skull. A failed read counts as a skull.
-pub(super) async fn black_skull_is_clear(
-    tx: &mut Transaction<'_, Postgres>,
-    authority: &item_tx::SpellItemAuthority,
-) -> bool {
-    matches!(
-        storage::read_current_black_skull_in_transaction(tx, authority).await,
-        Ok(false)
-    )
-}
-
-pub(super) const POISON_ARROW_CONDITION: &str = "oteryn:weapon.poison_arrow";
-
-/// Damage over time that a weapon or a creature of a player left on another player.
-pub(super) fn is_player_hit(
-    provenance: &oteryn_gameplay_foundation::foundation::condition::ConditionProvenance<String>,
-) -> bool {
-    provenance.source_kind == crate::foundation::ConditionSourceKind::Player
-        && [POISON_ARROW_CONDITION, SUMMON_HIT_CONDITION]
-            .contains(&provenance.definition_key.as_str())
-}
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn legal_player(
@@ -102,206 +66,6 @@ pub(super) async fn legal_player(
         },
     }
     .map_err(|_| SpellCastDisposition::TargetIllegal)
-}
-
-/// The caster's fight modes, and the players its transaction has already read.
-#[derive(Clone, Copy)]
-pub(super) struct SpellPvp<'a> {
-    pub(super) modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
-    pub(super) reads: &'a PvpPairReads,
-}
-
-/// ARCH-SPELL-LOCK-2 §1.5: pairs read in the cast's own transaction before it took the Channel
-/// guards. A pair whose players changed since is noted for another round, else read in place.
-#[derive(Default)]
-pub(super) struct PvpPairReads(Vec<(PreparedPvpTarget, PvpPairFacts)>);
-
-impl PvpPairReads {
-    /// The players other than the source that stand where the cast can hit.
-    pub(super) fn plan(
-        runtime: &ChannelRuntimeV1,
-        states: &ChannelSpellStates,
-        room: &QualifiedNativeEntryRoom,
-        objects: &LocalObjectRuntime,
-        source: (ExactActorRef, GameSessionId),
-        hits: impl Fn(MovementLocalPosition) -> bool,
-    ) -> Vec<PreparedPvpTarget> {
-        states
-            .actors
-            .iter()
-            .filter(|(actor, _, _)| {
-                runtime
-                    .read_actor_position(*actor)
-                    .is_ok_and(|at| hits(at.position()))
-            })
-            .filter_map(|(actor, _, _)| {
-                PreparedPvpTarget::capture(runtime, states, room, objects, source, *actor)
-            })
-            .collect()
-    }
-
-    pub(super) async fn read(
-        tx: &mut Transaction<'_, Postgres>,
-        root: &crate::durability::DurabilityRoot,
-        authority: &item_tx::SpellItemAuthority,
-        room: &QualifiedNativeEntryRoom,
-        planned: Vec<PreparedPvpTarget>,
-    ) -> Result<Self, DurabilityError> {
-        let mut pairs = Vec::with_capacity(planned.len());
-        for target in planned {
-            match target.read_facts(tx, root, authority, room).await {
-                Ok(facts) => pairs.push((target, facts)),
-                // A failed statement ends the transaction; any other refusal is left to the
-                // guarded read.
-                Err(PvpRefusal::Unavailable(error @ DurabilityError::Database(_))) => {
-                    return Err(error);
-                }
-                Err(_) => {}
-            }
-        }
-        Ok(Self(pairs))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn legal(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        states: &ChannelSpellStates,
-        room: &QualifiedNativeEntryRoom,
-        objects: &LocalObjectRuntime,
-        source: (ExactActorRef, GameSessionId),
-        target: ExactActorRef,
-        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
-    ) -> Option<Result<storage::LivePvpFacts, PvpRefusal>> {
-        let (prepared, facts) = self
-            .0
-            .iter()
-            .find(|(prepared, _)| prepared.source == source && prepared.target.0 == target)?;
-        prepared
-            .current_for(runtime, states, room, objects)
-            .then(|| prepared.judge(facts.clone(), modes))
-    }
-}
-
-pub(super) struct StagedPvpEquipment {
-    actor: ExactActorRef,
-    fence: CurrentCharacterItemFence,
-    equipment: EquipmentSnapshot,
-    charges: Option<CombatCharges>,
-}
-
-impl StagedPvpEquipment {
-    pub(super) fn matches_runtime(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        target: ExactActorRef,
-    ) -> bool {
-        let binding = runtime.binding();
-        self.actor == target
-            && self.fence.runtime_scope == binding.runtime_scope()
-            && self.fence.scope_ownership_generation == binding.scope_generation()
-            && self.equipment.content_digest == runtime.content_pin().server_artifact_digest()
-            && runtime
-                .bound_attacker_lease(target, self.fence.game_session_id)
-                .is_ok_and(|lease| {
-                    lease.generation() == self.fence.character_lease_generation
-                        && lease.character_id().as_bytes() == self.fence.character_id.as_bytes()
-                })
-    }
-}
-
-pub(super) struct PvpSwingTarget<'a> {
-    pub(super) black: bool,
-    /// The attacker's fence of the read. The hit's transaction proves it again.
-    fence: CurrentCharacterItemFence,
-    equipment: &'a StagedPvpEquipment,
-}
-
-impl PvpSwingTarget<'_> {
-    pub(super) fn charges(&self) -> Option<&CombatCharges> {
-        self.equipment.charges.as_ref()
-    }
-}
-
-pub(super) struct PvpSwingProtection<'h, 'a> {
-    pub(super) leech: Option<&'h crate::spell::delayed_execution::SpellLeechTarget>,
-    pub(super) target: PvpSwingTarget<'a>,
-    pub(super) spends: BTreeSet<[u8; 16]>,
-    pub(super) block: Option<super::attack::PvpBlock>,
-}
-
-/// What the transaction of a staged hit reads besides the hit itself.
-pub(super) struct PvpSwingWrite<'a> {
-    target: PvpSwingTarget<'a>,
-    spends: BTreeSet<[u8; 16]>,
-    modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
-    player: (ExactActorRef, GameSessionId),
-    effect_ordinal: u16,
-}
-
-/// See [`ComposedFreshAdmission::pvp_swing_copies`].
-#[must_use]
-pub(super) struct HitCopies<'a> {
-    _written: [super::owner_copy::Writing<'a>; 2],
-    /// The list of the target, which knows the charges of worn items too.
-    carried: Option<(
-        &'a super::channel_journal::ChannelJournal,
-        crate::domain::CharacterId,
-    )>,
-}
-
-impl HitCopies<'_> {
-    fn forget_carried(&self) {
-        if let Some((journal, target)) = self.carried {
-            journal.forget_carried(target);
-        }
-    }
-}
-
-impl Drop for HitCopies<'_> {
-    /// A read that began before the hit was settled may have found the charges as they were.
-    fn drop(&mut self) {
-        self.forget_carried();
-    }
-}
-
-/// The other player that a target selection names, if it names one.
-pub(super) fn selected_player(
-    runtime: &ChannelRuntimeV1,
-    actor: ExactActorRef,
-    named: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
-) -> Option<ExactActorRef> {
-    runtime
-        .visible_players_and_npcs()
-        .players
-        .iter()
-        .find(|player| {
-            player.actor.placement_identity() == named.identity
-                && player.generation == named.generation
-        })
-        .map(|player| player.actor)
-        .filter(|player| *player != actor)
-}
-
-pub(super) fn selection_refusal(
-    error: &DurabilityError,
-) -> oteryn_protocol_oteryn::refusal_detail::RefusalDetail {
-    if retryable_pvp(error) {
-        oteryn_protocol_oteryn::refusal_detail::RefusalDetail::Busy
-    } else {
-        super::pvp_expert::root_refusal(error)
-    }
-}
-
-/// The window owns the hit from here: dropping it parks the hit in the lane.
-pub(super) fn open_pvp_window(
-    permit: &mut SpellLanePermit,
-    hit: PendingPvpHit,
-) -> SpellCommitWindow<'_, PendingPvpHit> {
-    permit.open_commit_window(hit, park)
-}
-fn park(hit: PendingPvpHit) -> Box<dyn std::any::Any + Send> {
-    Box::new(super::actor_spell::native_combat_cast::UnresolvedSpellCommit::Pvp(Box::new(hit)))
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -980,26 +744,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-/// For a legal hit, both actors receive logout locks. A war also PZ-locks
-/// both actors, including when the caster is retaliating.
-pub(super) fn harm_locks(
-    facts: &storage::LivePvpFacts,
-    (source, source_session): (ExactActorRef, GameSessionId),
-    (target, target_session): (ExactActorRef, GameSessionId),
-) -> [(ExactActorRef, GameSessionId, bool); 2] {
-    // legal_player refuses same-party harm before any of these writers.
-    // Guild war and Retro Open harm both lock both sides.
-    let both = facts.relation.war_between || facts.world == WorldPvpType::RetroOpen;
-    [
-        (
-            source,
-            source_session,
-            both || !facts.relation.target_aggressor_of_actor,
-        ),
-        (target, target_session, both),
-    ]
-}
-
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn capture_spell_equipment(
         &self,
@@ -1025,43 +769,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             charges,
         }))
     }
-}
-
-/// A spend is sealed to the defender's equipment owner in this physical
-/// transaction. The native writer uses it only after admitting a new cast.
-pub(super) struct SpellChargeWrite {
-    authority: EquipmentAuthority,
-    charges: CombatCharges,
-    items: BTreeSet<[u8; 16]>,
-    hit: (CommandRef, u16, [u8; 32]),
-    session: GameSessionId,
-}
-
-impl SpellChargeWrite {
-    pub(super) async fn apply(
-        self,
-        tx: &mut crate::durability::item_mint_audit::Type2Transaction<'_>,
-        digest: [u8; 32],
-    ) -> Result<Option<GameSessionId>, DurabilityError> {
-        let retired = self
-            .charges
-            .spend(tx, &self.authority, self.hit, digest, &self.items)
-            .await?;
-        Ok(retired.then_some(self.session))
-    }
-}
-
-/// One harmed player of a cast, decided under the Channel guards. [`write_spell_harm`] writes it.
-pub(super) struct SpellHarm {
-    facts: storage::LivePvpFacts,
-    ordinal: u16,
-    binding: [u8; 32],
-    damage: u32,
-    paralysis: bool,
-    target: ExactActorRef,
-    target_session: GameSessionId,
-    /// RUSE dodged the hit, so the target's gear spends no charge.
-    dodged: bool,
 }
 
 /// Decides the harm of a native spell under the Channel guards and stages its combat locks.
@@ -1277,6 +984,7 @@ pub(super) use locks::lock_mut;
 pub(super) use locks::tracked;
 pub(super) use locks::{PvpBlocker, logout_blocked, logout_deadline, pz_blocked};
 
+#[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::SUMMON_HIT_CONDITION;
 #[cfg(test)]
 #[allow(unused_imports)]

@@ -5,40 +5,11 @@ use crate::durability::spell_item_transaction as storage;
 use crate::durability::spell_items_abi::SpellGroundTarget;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::field_removal::PendingFieldRemoval;
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::field_removal::park;
+use oteryn_gameplay_dispatch_combat::gameplay_transport::field_removal::{
+    FieldUse, is_agent_tool, is_machete,
+};
 use sha2::{Digest, Sha256};
-
-/// Multi-tools retain machete use alongside their primary terrain action.
-fn is_machete(key: &str) -> bool {
-    // Crystal 201189f8 data/scripts/actions/tools/{squeezing_gear_of_girlpower,
-    // whacking_driller_of_fate}.lua fall through scythe/crowbar to onUseMachete.
-    matches!(
-        oteryn_gameplay_world::terrain_tools::TerrainTool::from_production_key(key),
-        Some(oteryn_gameplay_world::terrain_tools::TerrainTool::Machete)
-    ) || is_agent_tool(key)
-}
-
-fn is_agent_tool(key: &str) -> bool {
-    matches!(
-        key,
-        "oteryn:item.tibia.i9594" | "oteryn:item.tibia.i9596" | "oteryn:item.tibia.i9598"
-    )
-}
-
-enum FieldUse {
-    Declined,
-    OutOfReach,
-    Refused,
-    Removed,
-    Jam,
-}
-
-pub(super) fn park(removal: PendingFieldRemoval) -> Box<dyn std::any::Any + Send> {
-    Box::new(
-        super::actor_spell::native_combat_cast::UnresolvedSpellCommit::FieldRemoval(Box::new(
-            removal,
-        )),
-    )
-}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// `None` means a different tool owner; `Some(None)` retains an uncertain

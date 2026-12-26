@@ -4,6 +4,9 @@
 
 pub mod preparation;
 
+pub use oteryn_gameplay_spell_rules::dispatch_plans::ordinary_combat::applicable;
+pub use preparation::planned_reads;
+
 use crate::ability::AbilityOccurrence;
 use crate::content::QualifiedNativeEntryRoom;
 use crate::content::native_gameplay::NativeGameplayState;
@@ -11,7 +14,7 @@ use crate::foundation::{ChannelRuntimeV1, CharacterId, CommandRef, ExactActorRef
 use crate::gameplay_transport::actor_spell::native_combat_cast::{cast_direction, cast_position, cell, delta, direction, nonce, offset, plan_position, reject, source_cast_intent, source_parameter_intent};
 use crate::spell::{Execution, OperationalCastFacts, ResolvedEffect, SpellDefinition};
 use crate::spell::cast::{PaidOrdinaryCast, PlayerSpellState};
-use crate::spell::chain::{ChainWorld, TilePosition};
+use crate::spell::chain::TilePosition;
 use crate::spell::combat_batch::{Error, LiveActorBinding, OwnerCombatBatch, OwnerCombatChange, OwnerCombatEffect, TimedCombatEffect, lower_native};
 use crate::spell::executable_catalog::{AbilityProfile, DefinitionRef};
 use crate::spell::magnitude_owner::PreparedMagnitudeOwner;
