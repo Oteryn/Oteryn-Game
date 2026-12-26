@@ -1,0 +1,14 @@
+{
+  "forms": [
+    "oteryn:creature.goshnar_s_megalomania_purple",
+    "oteryn:creature.goshnar_s_megalomania_green",
+    "oteryn:creature.goshnar_s_megalomania_blue"
+  ],
+  "encounter": "oteryn:encounter.goshnars_megalomania",
+  "remains": "oteryn:item.tibia.i33984",
+  "west": 33701,
+  "east": 33719,
+  "north": 31626,
+  "south": 31642,
+  "floor": 14
+}

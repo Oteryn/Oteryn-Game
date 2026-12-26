@@ -3,7 +3,6 @@ use super::*;
 use crate::foundation::ChannelRuntimeV1;
 use oteryn_gameplay_entities::carrier::soul_war_native_health_events::CommittedCloakBloodEvent;
 
-const BLOOD: &str = "oteryn:item.tibia.i33854";
 #[derive(Debug)]
 pub struct CloakBloodCallback {
     event: CommittedCloakBloodEvent,
@@ -20,7 +19,7 @@ impl CloakBloodCallback {
         event: &CommittedCloakBloodEvent,
     ) -> Result<Self> {
         if !event.current_for(runtime)
-            || event.creature().key != "oteryn:creature.cloak_of_terror"
+            || event.creature().key != BLOOD.creature
             || event.creature().revision != "definition-r1"
             || !native.qualifies_soul_war_callbacks(event.server_digest())
         {
@@ -48,22 +47,18 @@ impl CloakBloodCallback {
                 .map_err(|_| SpellItemError::Rejected("Cloak source tile"))?
         };
         let source_present =
-            tile.ground_source_id() == Some(33854) || tile.top_source_ids().contains(&33854);
+            tile.ground_source_id() == Some(BLOOD.source_id) || tile.top_source_ids().contains(&BLOOD.source_id);
         let target = SpellGroundTarget::for_native_tile_read(room, runtime, position)
             .map_err(SpellItemError::Rejected)?;
         let policy = native
-            .item_policy(BLOOD, "definition-r1")
+            .item_policy(BLOOD.stages[0].0, "definition-r1")
             .ok_or(SpellItemError::Rejected("Cloak blood source Item policy"))?;
         let definition = crate::durability::native_world_items::qualify_source_item_chain(
             native,
             QualifiedItemDefinition::from_native_policy(policy)
                 .map_err(SpellItemError::Rejected)?,
         )?;
-        let expected = [
-            (BLOOD, 600_000),
-            ("oteryn:item.tibia.i34006", 300_000),
-            ("oteryn:item.tibia.i34007", 300_000),
-        ];
+        let expected = BLOOD.stages;
         if definition.movable
             || !definition.ground_destination
             || definition.stack_maximum != 1
@@ -73,7 +68,7 @@ impl CloakBloodCallback {
                 .decay_chain
                 .iter()
                 .zip(expected)
-                .any(|(stage, (key, duration))| {
+                .any(|(stage, (key, duration, _))| {
                     stage.definition.production_key != key
                         || stage.duration_millis != duration
                         || stage.blocks_movement
@@ -99,7 +94,7 @@ impl CloakBloodCallback {
             },
             ability: TypedDefinitionRef {
                 family: "Encounter".into(),
-                production_key: "oteryn:encounter.soul_war_taint_zones".into(),
+                production_key: BLOOD.encounter.into(),
                 revision_ref: "definition-r1".into(),
             },
             event_rule: None,
@@ -166,7 +161,7 @@ async fn execute(
         || current
             .items
             .iter()
-            .any(|item| item.definition.production_key == BLOOD);
+            .any(|item| item.definition.production_key == BLOOD.stages[0].0);
     let operations = if present {
         Vec::new()
     } else {
@@ -247,4 +242,27 @@ impl DurabilityRoot {
             })
             .await?
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BloodRules {
+    // Ordered item key, decay in milliseconds, step percentage.
+    pub(super) stages: [(&'static str, u32, u8); 3],
+    source_id: u32,
+    creature: &'static str,
+    encounter: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(super) static BLOOD: std::sync::LazyLock<BloodRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/encounters/bosses/cloak-blood.json"))
+        .expect("invalid encounters/bosses/cloak-blood.json")
+});
+
+#[test]
+fn loads_blood() {
+    assert!(BLOOD.stages[0].0 == format!("oteryn:item.tibia.i{}", BLOOD.source_id)
+        && BLOOD.stages.iter().all(|&(_, ms, pct)| ms > 0 && (1..=100).contains(&pct)));
 }

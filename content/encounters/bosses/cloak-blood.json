@@ -1,0 +1,22 @@
+{
+  "stages": [
+    [
+      "oteryn:item.tibia.i33854",
+      600000,
+      20
+    ],
+    [
+      "oteryn:item.tibia.i34006",
+      300000,
+      15
+    ],
+    [
+      "oteryn:item.tibia.i34007",
+      300000,
+      10
+    ]
+  ],
+  "source_id": 33854,
+  "creature": "oteryn:creature.cloak_of_terror",
+  "encounter": "oteryn:encounter.soul_war_taint_zones"
+}

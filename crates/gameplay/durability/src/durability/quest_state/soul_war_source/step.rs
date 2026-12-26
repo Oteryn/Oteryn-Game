@@ -18,6 +18,24 @@ pub enum SourceStepKind {
     SpiteFire,
     Energy,
 }
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpiteFire {
+    tiles: [(i32, i32, i16); 4],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static SPITE_FIRE: std::sync::LazyLock<SpiteFire> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../../content/quests/spite-fire.json"))
+        .expect("invalid quests/spite-fire.json")
+});
+
+#[test]
+fn loads_spite_fire() {
+    assert!(SPITE_FIRE.tiles.iter().all(|&(_, _, floor)| (0..=15).contains(&floor)));
+}
+
 impl SourceStepKind {
     pub const fn item_key(self) -> &'static str {
         match self {
@@ -129,13 +147,7 @@ impl SoulWarSourceStep {
         // Crystal soul_war_mechanics.lua:476-478 registers this callback
         // by position; an identical field elsewhere is not a Spite event.
         if kind == SourceStepKind::SpiteFire
-            && ![
-                (33743, 31628, 14),
-                (33736, 31632, 14),
-                (33750, 31632, 14),
-                (33742, 31637, 14),
-            ]
-            .contains(&(at.x, at.y, at.floor))
+            && !SPITE_FIRE.tiles.contains(&(at.x, at.y, at.floor))
         {
             return None;
         }

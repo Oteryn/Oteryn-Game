@@ -6,12 +6,8 @@ use crate::foundation::{
 };
 
 pub fn cloak_blood_percentage(key: &str) -> Option<u8> {
-    match key {
-        "oteryn:item.tibia.i33854" => Some(20),
-        "oteryn:item.tibia.i34006" => Some(15),
-        "oteryn:item.tibia.i34007" => Some(10),
-        _ => None,
-    }
+    super::cloak_blood::BLOOD.stages.iter()
+        .find_map(|&(item, _, percent)| (key == item).then_some(percent))
 }
 
 #[derive(Debug)]
