@@ -1,6 +1,6 @@
 use super::*;
-use crate::gameplay_transport::actor_spell::tests::runtime_with_capacity;
-use crate::gameplay_transport::chat_intent::ChatRuntime;
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::test_runtime::runtime_with_capacity;
+use oteryn_gameplay_dispatch_core::gameplay_transport::chat_intent::ChatRuntime;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::error::Error;
 

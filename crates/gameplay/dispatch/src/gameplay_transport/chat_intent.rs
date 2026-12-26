@@ -1753,9 +1753,6 @@ mod tests {
     }
 }
 
-#[path = "guild_chat/public_channels.rs"]
-pub(super) mod public_channels;
-
 #[cfg(test)]
 #[path = "guild_chat/private_channel.rs"]
 mod private_channel;

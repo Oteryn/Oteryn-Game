@@ -1,16 +1,16 @@
 //! Party uses the existing World relay and the Party owner's durable membership.
-use super::super::chat_intent::host::ComposedFreshAdmission;
 use super::*;
 use crate::chat::{ChatText, relay::RelayDestination};
+use crate::gameplay_transport::host::{SocialHost, SocialOwner};
 use oteryn_protocol_oteryn::{chat::ChatLine, chat::party_room::CAPABILITY_CHAT_PARTY_ROOM_V1};
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in super::super) async fn party_chat_send(
+impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
+    pub async fn party_chat_send(
         &self,
         admitted: AdmittedSession,
         text: String,
     ) -> ChatIntentResult {
-        if !self.states.chat.party.matches(&admitted)
+        if !self.host.chat().party.matches(&admitted)
             || !admitted
                 .continuity
                 .selected_capabilities
@@ -18,26 +18,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return result(ChatDisposition::Rejected);
         }
-        if let Some(wait_seconds) = self.staff_mute_wait(admitted.game_session_id).await {
+        if let Some(wait_seconds) = self.host.staff_mute_wait(admitted.game_session_id).await {
             return ChatIntentResult {
                 disposition: ChatDisposition::Muted,
                 wait_seconds,
             };
         }
-        if let Some(refused) =
-            self.states
-                .chat
-                .pre_gate_relay(admitted.game_session_id, None, &text, self.owner_now())
-        {
+        if let Some(refused) = self.host.chat().pre_gate_relay(
+            admitted.game_session_id,
+            None,
+            &text,
+            self.host.owner_now(),
+        ) {
             if refused.disposition == ChatDisposition::Muted {
-                self.persist_chat_mute(admitted.game_session_id).await;
+                self.host.persist_chat_mute(admitted.game_session_id).await;
             }
             return refused;
         }
         let Ok(text) = ChatText::parse(&text) else {
             return result(ChatDisposition::Rejected);
         };
-        let Some(relay) = self.states.chat.relay() else {
+        let Some(relay) = self.host.chat().relay() else {
             return result(ChatDisposition::ChatUnavailable);
         };
         let accepted = retry_custody(self.root, "party_chat_send", || async {
@@ -77,7 +78,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         candidate: &ChatLine,
         destination: crate::chat::egress::PartyChatDestination,
     ) -> Result<Option<ChatLine>, LineKept> {
-        let accepted = if self.states.chat.party.matches(&admitted)
+        let accepted = if self.host.chat().party.matches(&admitted)
             && admitted
                 .continuity
                 .selected_capabilities
@@ -93,7 +94,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         fence,
                         Some(destination.sent_at_micros),
                         |party, _| {
-                            self.states.chat.accept_party_line(
+                            self.host.chat().accept_party_line(
                                 &admitted,
                                 candidate,
                                 destination,
@@ -114,8 +115,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         if accepted.is_none() {
-            self.states
-                .chat
+            self.host
+                .chat()
                 .accept_party_line(&admitted, candidate, destination, false);
         }
         Ok(accepted)

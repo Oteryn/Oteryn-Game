@@ -1,5 +1,6 @@
 //! Gives `oteryn-gameplay-dispatch-social` the owners it needs.
 use super::ComposedFreshAdmission;
+use super::actor_spell::ChannelSpellStates;
 use super::chat_intent::ChatRuntime;
 use super::connection::AdmittedSession;
 use super::guild_intent::GuildReply;
@@ -8,6 +9,7 @@ use super::raid_notices::ServerMessageHub;
 use super::session_ingress::UseReceipt;
 use super::team_finder_leader::TeamFinderNotice;
 use super::use_receipt_recovery::HouseGuildCommandReceipt;
+use crate::domain::premium::PremiumGate;
 use crate::durability::CheckoutResult;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_owner_commit::SpellLanePermit;
@@ -15,6 +17,8 @@ use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSession
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_social::gameplay_transport::host::{SocialHost, SocialOwner};
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
+use oteryn_simulation_determinism::SemanticTimeMicros;
+use tokio::sync::{Mutex, MutexGuard};
 
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     pub(super) fn social(&self) -> SocialOwner<'_, 'a, 'f, 's, Self> {
@@ -113,5 +117,52 @@ impl SocialHost for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn try_spell_lane_permit(&self) -> CheckoutResult<SpellLanePermit> {
         ComposedFreshAdmission::try_spell_lane_permit(self).await
+    }
+
+    async fn await_current_join_transport(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+    ) -> Option<MutexGuard<'_, ChannelSpellStates>> {
+        ComposedFreshAdmission::await_current_join_transport(self, actor, admitted).await
+    }
+
+    fn command_pending(&self, command: CommandRef) -> bool {
+        self.states.command_ingress.pending(command)
+    }
+
+    fn complete_reconciled(
+        &self,
+        command: CommandRef,
+        rejected: bool,
+        payload: &[u8],
+    ) -> Option<()> {
+        self.states
+            .command_ingress
+            .complete_reconciled(command, rejected, payload)
+    }
+
+    fn owner_now(&self) -> SemanticTimeMicros {
+        ComposedFreshAdmission::owner_now(self)
+    }
+
+    async fn persist_chat_mute(&self, session: GameSessionId) -> bool {
+        ComposedFreshAdmission::persist_chat_mute(self, session).await
+    }
+
+    async fn private_channel_mute_wait(&self, session: GameSessionId) -> Option<u32> {
+        ComposedFreshAdmission::private_channel_mute_wait(self, session).await
+    }
+
+    async fn session_premium_gate(&self, session: GameSessionId) -> PremiumGate {
+        ComposedFreshAdmission::session_premium_gate(self, session).await
+    }
+
+    fn spell_states(&self) -> &Mutex<ChannelSpellStates> {
+        &self.states.spell_states
+    }
+
+    async fn staff_mute_wait(&self, session: GameSessionId) -> Option<u32> {
+        ComposedFreshAdmission::staff_mute_wait(self, session).await
     }
 }

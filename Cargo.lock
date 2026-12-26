@@ -5549,15 +5549,18 @@ dependencies = [
 name = "oteryn-gameplay-dispatch-social"
 version = "0.1.0"
 dependencies = [
+ "oteryn-error-codes",
  "oteryn-gameplay-dispatch-core",
  "oteryn-gameplay-domain",
  "oteryn-gameplay-durability",
  "oteryn-gameplay-entities",
  "oteryn-gameplay-foundation",
+ "oteryn-gameplay-social",
  "oteryn-gameplay-social-rules",
  "oteryn-gameplay-spell",
  "oteryn-protocol-oteryn",
  "oteryn-simulation-determinism",
+ "serde_json",
  "sha2",
  "sqlx",
  "tokio",

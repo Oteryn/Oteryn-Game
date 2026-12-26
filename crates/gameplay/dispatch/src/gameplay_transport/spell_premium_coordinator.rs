@@ -41,6 +41,8 @@ impl RegisteredPremiumClock for SystemTrustedClock {
 #[cfg(test)]
 use crate::durability::premium_activation_latch::PremiumGateOwner;
 
+#[cfg(test)]
+#[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator::DailyRewardPremium;
 
 #[cfg(test)]

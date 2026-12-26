@@ -1,19 +1,19 @@
-use super::super::chat_intent::host::ComposedFreshAdmission;
 use super::*;
 use crate::domain::{
     CharacterId,
     guild::{GuildId, GuildName},
 };
 use crate::durability::guild_chat::{GuildGuestEdit, GuildGuestTarget};
+use crate::gameplay_transport::host::{SocialHost, SocialOwner};
 use oteryn_protocol_oteryn::chat::guild_guest::GuildGuestIntent;
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in super::super) async fn guild_guest_command(
+impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
+    pub async fn guild_guest_command(
         &self,
         admitted: AdmittedSession,
         intent: GuildGuestIntent,
     ) -> Option<ChatIntentResult> {
-        if !self.states.chat.guild.matches(&admitted) {
+        if !self.host.chat().guild.matches(&admitted) {
             return None;
         }
         let accepted = match intent {

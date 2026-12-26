@@ -1,9 +1,11 @@
 use super::*;
 use crate::foundation::{ChannelId, ExactActorRef, WorldId};
-use crate::gameplay_transport::capabilities::{
+use oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
-use crate::gameplay_transport::connection::{FirstEntryOutcome, SessionContinuity};
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
+    FirstEntryOutcome, SessionContinuity,
+};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 fn id(tag: u8) -> [u8; 16] {
@@ -138,7 +140,8 @@ fn private_channel_queue_interest_requires_current_join_epoch_and_timestamp() ->
 
 #[test]
 fn private_channel_legacy_sender_entry_never_creates_a_parallel_local_room() -> TestResult {
-    let chat = crate::gameplay_transport::chat_intent::ChatRuntime::default();
+    let chat =
+        oteryn_gameplay_dispatch_core::gameplay_transport::chat_intent::ChatRuntime::default();
     let session = admitted(1)?.game_session_id;
     let intents = [
         PrivateChannelIntent::Create,
@@ -174,7 +177,9 @@ fn private_channel_send_bypasses_active_spam_mute_and_preserves_the_bucket() -> 
     use crate::chat::relay::{RelayKey, RelayKeyRing};
     use crate::domain::character_name::CharacterName;
     use crate::durability::private_channel::Publication;
-    use crate::gameplay_transport::{chat_intent::ChatRuntime, chat_relay::ChatRelay};
+    use oteryn_gameplay_dispatch_core::gameplay_transport::{
+        chat_intent::ChatRuntime, chat_relay::ChatRelay,
+    };
     use oteryn_gameplay_social_rules::spam::BUCKET_LINES;
     use oteryn_simulation_determinism::SemanticTimeMicros;
     use std::str::FromStr as _;
