@@ -245,7 +245,7 @@ mod tests {
         let map = index.map();
         let mut callback = world_callbacks::load()?
             .into_iter()
-            .find(|callback| callback.key == PAGODAS.waterskin_of_mead)
+            .find(|callback| callback.key == "oteryn:quest-callback/l6/waterskin-of-mead")
             .ok_or("native callback")?;
         callback.effects.passages_reset_after_ms = Some(7000);
         let source = placement_key(
@@ -348,7 +348,6 @@ struct Pagodas<'a> {
     lion_strength: &'a str,
     lion_beauty: &'a str,
     lion_tears: &'a str,
-    waterskin_of_mead: &'a str,
     strength_item: &'a str,
     beauty_item: &'a str,
     tears_item: &'a str,
