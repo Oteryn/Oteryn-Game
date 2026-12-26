@@ -398,7 +398,9 @@ fn check(look: &Look<'_>, turn: &Turn, check: &Check) -> Option<bool> {
         Check::Unlocked { lock, scope } => !look
             .scripts
             .is_locked(&lock_key(lock, *scope, turn), look.now_us),
-        Check::Roll { from, to, of } => (*from..=*to).contains(&roll(look.runtime, turn, *of)?),
+        Check::Roll { from, to, of, die } => {
+            (*from..=*to).contains(&roll(look.runtime, turn, (*die, *of))?)
+        }
         Check::Facing(way) => facing(look.runtime, turn.actor)? == *way,
         Check::Outfit { looks } => look
             .states
@@ -461,10 +463,24 @@ fn transform(map: &BundleMap, position: Position, from: u16, to: u16) -> bool {
 
 fn remove(map: &BundleMap, position: Position, appearance: u16) {
     let entries = tile_entries(map, local(position)).map(|tile| tile.entries);
-    for (key, entry) in entries.unwrap_or_default() {
-        if key >> 62 == 2 && entry.appearance_id == appearance {
+    for (depth, (key, entry)) in entries.unwrap_or_default().into_iter().enumerate() {
+        if entry.appearance_id != appearance {
+            continue;
+        }
+        if key >> 62 == 2 {
             map.facts
                 .remove_movement_item(tile(position), key, appearance);
+        } else if depth != 0 {
+            // An object of the map file is hidden until a restart. The ground always stays.
+            map.facts.apply_quest_callback(
+                key,
+                map.facts.object_revision(key),
+                entry,
+                &[key],
+                &[],
+                false,
+                None,
+            );
         }
     }
 }

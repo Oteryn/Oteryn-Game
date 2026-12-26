@@ -3,7 +3,7 @@ use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
 use crate::foundation::WorldId;
 use crate::gameplay_transport::actor_spell::tests::{FACTS, runtime_with_player};
 use crate::map::boot::BundleCollisionIndexExt;
-use crate::map::boot::tests::door_world;
+use crate::map::boot::tests::{DOOR_AT, door_key, door_world};
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use serde_json::json;
 
@@ -227,5 +227,43 @@ fn a_credit_without_a_player_is_bound_to_each_player() -> TestResult {
     scripts.pass(ROW, &creature, std::iter::once(script()?), 10);
     assert!(scripts.passed.is_empty() && scripts.locks.is_empty());
     assert!(scripts.first_run(ROW, &creature));
+    Ok(())
+}
+
+#[test]
+fn an_object_of_the_map_file_goes_away_and_the_ground_stays() -> TestResult {
+    let world = door_world()?;
+    let mut world_id = [1; 16];
+    (world_id[6], world_id[8]) = (0x70, 0x80);
+    let room = crate::content::qualify_native_entry_room(WorldId::decode(&world_id)?)?;
+    let cells = world.movement_cells(room.movement_cells())?;
+    let NativeMovementCollisionIndex::Bundle(index) = cells.index() else {
+        return Err("bundle cells".into());
+    };
+    let at = Position {
+        x: DOOR_AT.x,
+        y: DOOR_AT.y,
+        floor: DOOR_AT.floor,
+    };
+    let looks = || {
+        tile_entries(index.map(), local(at)).map(|tile| {
+            let entries = tile.entries.into_iter();
+            entries
+                .map(|(key, entry)| (key, entry.appearance_id))
+                .collect::<Vec<_>>()
+        })
+    };
+    let before = looks().ok_or("tile")?;
+    let (_, ground) = *before.first().ok_or("ground")?;
+    let (_, door) = *before
+        .iter()
+        .find(|(key, _)| *key == door_key())
+        .ok_or("door")?;
+    remove(index.map(), at, door);
+    let after = looks().ok_or("tile")?;
+    assert!(!after.iter().any(|(key, _)| *key == door_key()));
+    assert_eq!(after.len() + 1, before.len());
+    remove(index.map(), at, ground);
+    assert_eq!(looks().ok_or("tile")?, after);
     Ok(())
 }

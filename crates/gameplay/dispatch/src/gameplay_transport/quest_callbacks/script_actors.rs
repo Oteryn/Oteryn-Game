@@ -139,12 +139,13 @@ pub(in crate::gameplay_transport) fn note_death(
     }
 }
 
-/// One draw in `1..=of`, fixed by the trigger: every band of it reads the same number.
-pub(super) fn roll(runtime: &ChannelRuntimeV1, turn: &Turn, of: u16) -> Option<u16> {
+/// One draw of this die in `1..=of`, fixed by the trigger: every band of it reads the same number.
+pub(super) fn roll(runtime: &ChannelRuntimeV1, turn: &Turn, (die, of): (u8, u16)) -> Option<u16> {
     let mut digest = Sha256::new()
         .chain_update(b"oteryn:quest-script-roll:v1")
         .chain_update(turn.id.get().to_be_bytes())
-        .chain_update(of.to_be_bytes());
+        .chain_update(of.to_be_bytes())
+        .chain_update([die]);
     match &turn.session {
         Some(session) => digest.update(session.as_bytes()),
         None => digest.update(turn.actor.placement_identity()),

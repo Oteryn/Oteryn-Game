@@ -92,12 +92,14 @@ pub enum Check {
         #[serde(default)]
         scope: LockScope,
     },
-    /// One draw in `1..=of` lies in the band. All bands of one trigger with the same `of` read the
-    /// same draw, so they divide one roll.
+    /// One draw in `1..=of` lies in the band. All bands of one trigger with the same `of` and
+    /// `die` read the same draw, so they divide one roll. Another `die` rolls on its own.
     Roll {
         from: u16,
         to: u16,
         of: u16,
+        #[serde(default)]
+        die: u8,
     },
     /// The player looks this way.
     Facing(Direction),
@@ -179,7 +181,7 @@ pub enum Action {
         #[serde(default)]
         for_ms: Option<u32>,
     },
-    /// Takes away objects that a script or a player's use put there, never those of the map file.
+    /// Takes away every object of this kind, also of the map file, but never the ground.
     Remove {
         #[serde(default)]
         positions: Vec<Position>,
@@ -485,7 +487,7 @@ impl Check {
             } => creature_names(creatures) && area.valid() && *at_least != 0,
             Self::Players { area, at_least } => area.valid() && *at_least != 0,
             Self::Unlocked { lock, .. } => lock_name(lock),
-            Self::Roll { from, to, of } => {
+            Self::Roll { from, to, of, .. } => {
                 *from != 0 && from <= to && to <= of && !(*from == 1 && to == of)
             }
             Self::Facing(_) => true,

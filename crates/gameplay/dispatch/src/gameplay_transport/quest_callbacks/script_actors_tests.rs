@@ -14,15 +14,21 @@ const HERE: Position = Position {
 fn every_band_of_one_trigger_reads_the_same_roll() -> TestResult {
     let (runtime, actor, session) = runtime_with_player(0x75);
     let mut seen = std::collections::BTreeSet::new();
+    let mut pairs = std::collections::BTreeSet::new();
     for command in 1..=200 {
         let id = CommandId::new(command).map_err(|error| format!("{error:?}"))?;
         let turn = Turn::of_player(actor, CommandRef::new(session, id), HERE);
-        let drawn = roll(&runtime, &turn, 4).ok_or("roll")?;
-        assert_eq!(roll(&runtime, &turn, 4), Some(drawn));
+        let drawn = roll(&runtime, &turn, (0, 4)).ok_or("roll")?;
+        assert_eq!(roll(&runtime, &turn, (0, 4)), Some(drawn));
         assert!((1..=4).contains(&drawn));
         seen.insert(drawn);
+        pairs.insert((drawn, roll(&runtime, &turn, (1, 4))));
     }
     assert_eq!(seen.len(), 4, "every number comes up");
+    assert!(
+        pairs.len() > 4,
+        "two dice of one trigger do not follow each other"
+    );
     Ok(())
 }
 
