@@ -1,10 +1,20 @@
 //! Gives `oteryn-gameplay-dispatch-progression` the owners it needs.
+use super::AdmissionRetryBudget;
 use super::ComposedFreshAdmission;
+use super::SessionProgressionBinding;
 use super::actor_spell::ChannelSpellStates;
+use super::actor_spell::TrainingSave;
+use super::attack::ChannelAttackStates;
+use super::connection::FreshAdmissionAuthority;
 use super::connection::{AdmittedSession, UseCommand};
 use super::guild_intent::GuildReply;
 use super::session_ingress::UseReceipt;
+use super::weapon_proficiency::WeaponProficiencyDispatch;
 use crate::domain::premium::PremiumGate;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::item_use::{ItemUseError, ItemUseInventory};
+use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::foundation::ExactActorRef;
 use crate::foundation::{CommandRef, GameSessionId};
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_progression::gameplay_transport::host::{
@@ -12,6 +22,8 @@ use oteryn_gameplay_dispatch_progression::gameplay_transport::host::{
 };
 use oteryn_protocol_oteryn::charm_progression::catalogue::Page;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
+use std::collections::HashMap;
+use std::sync::Arc;
 use tokio::sync::Mutex;
 
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
@@ -71,5 +83,71 @@ impl ProgressionHost for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn echo_warden_bestiary_page(&self, admitted: AdmittedSession, page: Page) -> GuildReply {
         ComposedFreshAdmission::echo_warden_bestiary_page(self, admitted, page).await
+    }
+
+    fn proficiencies(
+        &self,
+    ) -> &std::sync::Mutex<HashMap<GameSessionId, WeaponProficiencyDispatch>> {
+        &self.states.proficiencies
+    }
+
+    fn attack(&self) -> &Mutex<ChannelAttackStates> {
+        &self.states.attack
+    }
+
+    async fn command_controller_current(&self, admitted: AdmittedSession) -> bool {
+        FreshAdmissionAuthority::command_controller_current(self, admitted).await
+    }
+
+    fn mark_use_receipt(&self, command: UseCommand, receipt: Option<UseReceipt>) {
+        ComposedFreshAdmission::mark_use_receipt(self, command, receipt);
+    }
+
+    async fn optional_spell_lane_permit(&self) -> Option<SpellLanePermit> {
+        ComposedFreshAdmission::optional_spell_lane_permit(self).await
+    }
+
+    fn player_trade_physical(&self, session: GameSessionId, item: Option<[u8; 16]>) -> bool {
+        self.states.player_trades.physical(session, item)
+    }
+
+    fn progression_binding(
+        &self,
+        session: GameSessionId,
+    ) -> Option<Arc<SessionProgressionBinding>> {
+        ComposedFreshAdmission::progression_binding(self, session)
+    }
+
+    async fn save_weapon_proficiency(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+    ) -> TrainingSave {
+        ComposedFreshAdmission::save_weapon_proficiency(self, actor, session, force).await
+    }
+
+    async fn save_weapon_proficiency_with_budget(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> TrainingSave {
+        ComposedFreshAdmission::save_weapon_proficiency_with_budget(
+            self, actor, session, force, budget,
+        )
+        .await
+    }
+
+    async fn use_inventory(
+        &self,
+        fence: CurrentCharacterItemFence,
+    ) -> Result<Arc<ItemUseInventory>, ItemUseError> {
+        ComposedFreshAdmission::use_inventory(self, fence).await
+    }
+
+    async fn wheel_removal_permitted(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        super::wheel_allocation::removal_permitted(self, actor, session).await
     }
 }

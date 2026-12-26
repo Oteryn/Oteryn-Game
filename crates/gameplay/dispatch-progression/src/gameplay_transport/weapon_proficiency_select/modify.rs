@@ -80,7 +80,7 @@ fn reply(outcome: &ProficiencyModificationOutcome) -> ModificationReply {
     }
 }
 
-pub(in crate::gameplay_transport) fn modified_slot(
+pub fn modified_slot(
     after: &oteryn_gameplay_domain::domain::weapon_proficiency::ProficiencyModifiedPerk,
 ) -> ModifiedSlot {
     ModifiedSlot {
@@ -94,7 +94,7 @@ pub(in crate::gameplay_transport) fn modified_slot(
 /// PROF-EFFECT-0 applies a committed row at once: the session's live track takes the slot's
 /// row and recomputes its attack effects. A row without a known value grants no effect.
 async fn refresh_live(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &ProgressionOwner<'_, '_, '_, '_, impl ProgressionHost>,
     catalogue: &ProductionProficiencyCatalogue,
     actor: ExactActorRef,
     session: GameSessionId,
@@ -102,7 +102,7 @@ async fn refresh_live(
 ) -> Option<()> {
     if let ProficiencyModificationOutcome::Committed(committed)
     | ProficiencyModificationOutcome::AlreadyCommitted(committed) = outcome
-        && let Ok(mut states) = owner.states.proficiencies.lock()
+        && let Ok(mut states) = owner.host.proficiencies().lock()
         && let Some(track) = states
             .get_mut(&session)
             .and_then(|state| state.tracks.get_mut(&committed.item_key))
@@ -137,7 +137,7 @@ const fn refused(result: ModificationResult) -> Option<ModificationReply> {
 
 /// The burn of the first carried orb not in a trade, or `None` when the Character carries none.
 async fn reserve_orb(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &ProgressionOwner<'_, '_, '_, '_, impl ProgressionHost>,
     actor: ExactActorRef,
     command: UseCommand,
     occurrence: &ProficiencyOccurrence,
@@ -157,9 +157,8 @@ async fn reserve_orb(
         .find(|item| {
             item.definition.production_key == LUNAR_ASCENSION_ORB
                 && owner
-                    .states
-                    .player_trades
-                    .physical(session, Some(item.item_instance_id))
+                    .host
+                    .player_trade_physical(session, Some(item.item_instance_id))
         })?;
     let occurred_at_unix_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -189,8 +188,8 @@ async fn reserve_orb(
 
 /// `None` disconnects: the session is fenced out or the outcome stays unknown.
 #[allow(clippy::too_many_lines)]
-pub(in crate::gameplay_transport) async fn execute(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn execute(
+    owner: &ProgressionOwner<'_, '_, '_, '_, impl ProgressionHost>,
     actor: ExactActorRef,
     command: UseCommand,
     request: ModificationRequest,
@@ -198,7 +197,7 @@ pub(in crate::gameplay_transport) async fn execute(
     let session = command.game_session_id;
     let (Some(catalogue), Some(binding)) = (
         owner.proficiency_catalogue.as_ref(),
-        owner.progression_binding(session),
+        owner.host.progression_binding(session),
     ) else {
         return refused(ModificationResult::NotAdmitted);
     };
@@ -240,7 +239,12 @@ pub(in crate::gameplay_transport) async fn execute(
     .ok()?;
     // A level reached by an uncheckpointed kill unlocks a slot only once it is committed. The
     // saver takes its own revision slot, so it runs before this command acquires one.
-    if owner.save_weapon_proficiency(actor, session, false).await == TrainingSave::FencedOut {
+    if owner
+        .host
+        .save_weapon_proficiency(actor, session, false)
+        .await
+        == TrainingSave::FencedOut
+    {
         return None;
     }
     let current = owner.current_quest_fence(session).await.ok()??;
@@ -267,8 +271,8 @@ pub(in crate::gameplay_transport) async fn execute(
     // §5 check 3: `PROF1B-RL-03`, charged when the new occurrence is reserved.
     let now_ms = u64::try_from(owner.clock_origin.elapsed().as_millis()).ok()?;
     let charged = owner
-        .states
-        .proficiencies
+        .host
+        .proficiencies()
         .lock()
         .ok()?
         .entry(session)
@@ -305,9 +309,9 @@ pub(in crate::gameplay_transport) async fn execute(
         {
             return None;
         }
-        super::super::task_board::host::qualified_protection_zone(
+        crate::gameplay_transport::host::qualified_protection_zone(
             &mut runtime,
-            owner.movement_cells(),
+            &owner.movement_cells,
             actor,
         ) == Some(true)
     };
@@ -357,7 +361,7 @@ pub(in crate::gameplay_transport) async fn execute(
     }
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 #[allow(clippy::expect_used, reason = "unit fixtures construct valid values")]
 mod tests {
     use super::*;
