@@ -1,9 +1,9 @@
 //! Objects that react to a named creature on them, and objects that toggle by themselves: the
 //! `creature_step` and `timed_toggle` rows of the quest mechanic tables.
-use super::special_movement::{TileEntries, tile_entries, tile_position, transform};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition};
-use crate::gameplay_transport::actor_spell::ChannelSpellStates;
-use crate::gameplay_transport::quest_callbacks::vitals::take_life;
+use crate::gameplay_transport::host::{
+    ChannelSpellStates, TileEntries, take_life, tile_entries, tile_position, transform,
+};
 use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
 use crate::map::view::EntryFacts;
@@ -96,7 +96,7 @@ fn reacting<'a>(
 }
 
 /// Runs the rows for one committed step of a creature.
-pub(super) fn creature_entered(
+pub fn creature_entered(
     states: &mut ChannelSpellStates,
     runtime: &mut ChannelRuntimeV1,
     map: &BundleMap,
@@ -257,18 +257,18 @@ fn hurt_creature(
 }
 
 /// The next change of every toggling row of this Channel.
-pub(in crate::gameplay_transport) struct Toggles<'a>(Vec<(&'a TimedToggle, u64)>);
+pub struct Toggles<'a>(Vec<(&'a TimedToggle, u64)>);
 
 impl<'a> Toggles<'a> {
-    pub(in crate::gameplay_transport) fn new(rows: &'a [TimedToggle], now: u64) -> Self {
+    pub fn new(rows: &'a [TimedToggle], now: u64) -> Self {
         Self(rows.iter().map(|row| (row, now)).collect())
     }
 
-    pub(in crate::gameplay_transport) fn next_due(&self) -> Option<u64> {
+    pub fn next_due(&self) -> Option<u64> {
         self.0.iter().map(|(_, due)| *due).min()
     }
 
-    pub(in crate::gameplay_transport) fn tick(&mut self, map: &BundleMap, now: u64) {
+    pub fn tick(&mut self, map: &BundleMap, now: u64) {
         for (row, due) in &mut self.0 {
             if *due > now {
                 continue;

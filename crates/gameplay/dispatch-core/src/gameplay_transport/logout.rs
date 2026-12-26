@@ -6,6 +6,7 @@ use super::operator_event;
 use oteryn_error_codes::FieldValue;
 use oteryn_error_codes::Level;
 use oteryn_error_codes::Line;
+use oteryn_protocol_oteryn::logout::LogoutResult;
 use std::time::Duration;
 
 tokio::task_local! {
@@ -348,4 +349,23 @@ pub fn durability_failure_kind(error: &crate::durability::DurabilityError) -> &'
         | DurabilityError::AdmissionGameSessionLedgerExhausted => "invalid_state",
         DurabilityError::Unavailable | DurabilityError::RootTaskFailed => "unavailable",
     }
+}
+
+/// What the connection does after one logout command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogoutReply {
+    /// NOLOGOUT refuses without releasing the session; capability 92 carries its text.
+    NoLogout,
+    /// Write this result. `Accepted` only once the terminal release has committed and the actor
+    /// has left the Channel; the connection then stops reading and closes.
+    Result(LogoutResult),
+    /// The release outcome is unknown: no result is written and the transport
+    /// closes. The control-loss lifecycle reconciles from the durable row, keeping any release
+    /// fence until the outcome is known (`ControlLossResult::Terminal`).
+    Unknown,
+}
+
+pub struct LogoutZones {
+    pub no_logout: bool,
+    pub protection_zone: Option<bool>,
 }

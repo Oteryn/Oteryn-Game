@@ -123,6 +123,7 @@ pub mod vocation_choice;
 pub mod weapon_proficiency;
 pub mod weapon_proficiency_receipt;
 pub mod weapon_proficiency_select;
+pub mod wire_position;
 pub mod world_map;
 pub mod world_required_capabilities;
 pub mod world_respawns;

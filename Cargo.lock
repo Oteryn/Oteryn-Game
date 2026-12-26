@@ -5222,6 +5222,7 @@ dependencies = [
  "oteryn-gameplay-dispatch-mail",
  "oteryn-gameplay-dispatch-market",
  "oteryn-gameplay-dispatch-monsters",
+ "oteryn-gameplay-dispatch-movement",
  "oteryn-gameplay-dispatch-npc",
  "oteryn-gameplay-dispatch-progression",
  "oteryn-gameplay-dispatch-social",
@@ -5355,6 +5356,28 @@ dependencies = [
  "oteryn-gameplay-world",
  "oteryn-protocol-oteryn",
  "oteryn-simulation-determinism",
+ "sha2",
+ "tokio",
+]
+
+[[package]]
+name = "oteryn-gameplay-dispatch-movement"
+version = "0.1.0"
+dependencies = [
+ "oteryn-gameplay-content",
+ "oteryn-gameplay-dispatch-core",
+ "oteryn-gameplay-domain",
+ "oteryn-gameplay-durability",
+ "oteryn-gameplay-entities",
+ "oteryn-gameplay-foundation",
+ "oteryn-gameplay-quests",
+ "oteryn-gameplay-spell",
+ "oteryn-gameplay-spell-rules",
+ "oteryn-gameplay-world",
+ "oteryn-protocol-oteryn",
+ "oteryn-simulation-determinism",
+ "oteryn-world-bundle",
+ "serde_json",
  "sha2",
  "tokio",
 ]

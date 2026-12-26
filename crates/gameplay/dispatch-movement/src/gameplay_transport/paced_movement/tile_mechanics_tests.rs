@@ -1,10 +1,10 @@
 use super::*;
-use crate::gameplay_transport::actor_spell::tests::runtime_with_player;
 use crate::map::boot::{self, BundleCollisionIndexExt};
 use crate::map::view::MapFacts;
 use oteryn_gameplay_content::content::creature_policy::{
     CompiledCreaturePolicies, CompiledCreaturePolicy, CreatureExactRatio, CreatureFlags,
 };
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::test_runtime::runtime_with_player;
 use std::num::NonZeroU32;
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;

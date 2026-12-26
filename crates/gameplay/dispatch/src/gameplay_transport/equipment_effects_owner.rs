@@ -758,25 +758,7 @@ tokio::task_local! {
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
-/// Speed from the qualified worn read. Resolve the imbuement cutoff when the
-/// recipient uses the read, including after any intervening awaits.
-pub(in crate::gameplay_transport) struct WornEquipmentSpeed {
-    base: i32,
-    swiftness: Vec<(String, i32)>,
-    availability: super::super::imbuement_clock::ImbuementAvailability,
-}
-
-impl WornEquipmentSpeed {
-    pub(in crate::gameplay_transport) fn current(&self) -> i64 {
-        i64::from(self.base)
-            + self
-                .swiftness
-                .iter()
-                .filter(|(occurrence, _)| !self.availability.is_suspended(occurrence))
-                .map(|(_, points)| i64::from(*points))
-                .sum::<i64>()
-    }
-}
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::WornEquipmentSpeed;
 
 pub(in crate::gameplay_transport) fn speed_term_with_imbuements(
     equipment: &EquipmentSnapshot,
@@ -797,11 +779,7 @@ pub(in crate::gameplay_transport) fn speed_term_with_imbuements(
             ))
         })
         .collect::<Option<Vec<_>>>()?;
-    Some(WornEquipmentSpeed {
-        base,
-        swiftness,
-        availability,
-    })
+    Some(WornEquipmentSpeed::new(base, swiftness, availability))
 }
 
 /// Equipment effects and the owner snapshot one admission installs.

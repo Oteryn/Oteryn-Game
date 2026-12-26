@@ -4,6 +4,7 @@ pub mod combat_charges;
 
 use crate::content::ReferenceEquipmentSlot;
 use crate::content::ReferenceItemField;
+use crate::gameplay_transport::imbuement_clock::ImbuementAvailability;
 use oteryn_gameplay_domain::domain::death::EquipmentSlot;
 
 /// Durable slot codes are neither wire discriminants nor death draw indexes.
@@ -34,4 +35,36 @@ pub fn in_own_slot(
                 || matches!((primary, semantic_slot), (ReferenceEquipmentSlot::Weapon, ReferenceEquipmentSlot::Shield) | (ReferenceEquipmentSlot::Shield, ReferenceEquipmentSlot::Weapon)),
             _ => false,
         })))
+}
+
+/// Speed from the qualified worn read. Resolve the imbuement cutoff when the
+/// recipient uses the read, including after any intervening awaits.
+pub struct WornEquipmentSpeed {
+    base: i32,
+    swiftness: Vec<(String, i32)>,
+    availability: ImbuementAvailability,
+}
+
+impl WornEquipmentSpeed {
+    pub fn new(
+        base: i32,
+        swiftness: Vec<(String, i32)>,
+        availability: ImbuementAvailability,
+    ) -> Self {
+        Self {
+            base,
+            swiftness,
+            availability,
+        }
+    }
+
+    pub fn current(&self) -> i64 {
+        i64::from(self.base)
+            + self
+                .swiftness
+                .iter()
+                .filter(|(occurrence, _)| !self.availability.is_suspended(occurrence))
+                .map(|(_, points)| i64::from(*points))
+                .sum::<i64>()
+    }
 }

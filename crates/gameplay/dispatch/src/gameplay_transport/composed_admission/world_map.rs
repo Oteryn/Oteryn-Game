@@ -378,7 +378,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
         .chain(corpses)
         .chain(self.source_volatile_entities(&runtime))
-        .map(|entry| frame.project_entity(entry))
+        .map(|entry| super::super::wire_position::project_entity(frame, entry))
         .collect::<Option<Vec<_>>>()?;
         if let Some(own_session) = own_session
             && let Some(own) = entities

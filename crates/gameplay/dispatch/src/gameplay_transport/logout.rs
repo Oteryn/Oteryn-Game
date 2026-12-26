@@ -47,7 +47,7 @@ use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
 use oteryn_gameplay_dispatch_core::gameplay_transport::logout::{LOGOUT_COMMAND, LOGOUT_STAGE};
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::logout::{
-    LogoutFenceWait, durability_failure_kind,
+    LogoutFenceWait, LogoutReply, LogoutZones, durability_failure_kind,
 };
 
 #[cfg(test)]
@@ -98,25 +98,6 @@ pub(super) async fn settled_logout_reply(
         super::park_command(busy);
     }
     reply
-}
-
-/// What the connection does after one logout command.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LogoutReply {
-    /// NOLOGOUT refuses without releasing the session; capability 92 carries its text.
-    NoLogout,
-    /// Write this result. `Accepted` only once the terminal release has committed and the actor
-    /// has left the Channel; the connection then stops reading and closes.
-    Result(LogoutResult),
-    /// The release outcome is unknown: no result is written and the transport
-    /// closes. The control-loss lifecycle reconciles from the durable row, keeping any release
-    /// fence until the outcome is known (`ControlLossResult::Terminal`).
-    Unknown,
-}
-
-pub(super) struct LogoutZones {
-    pub(super) no_logout: bool,
-    pub(super) protection_zone: Option<bool>,
 }
 
 /// `retry_after_ms` of an in-fight refusal: the time left until `until`, rounded up to whole

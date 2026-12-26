@@ -1,9 +1,8 @@
 use std::num::NonZeroU32;
 
 use super::*;
-use crate::spell::Vocation;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::test_runtime::{
-    runtime_with_capacity, runtime_with_player,
+    FACTS, runtime_with_capacity, runtime_with_player,
 };
 #[cfg(test)]
 use oteryn_gameplay_domain::domain::condition::ConditionGate;
@@ -14,16 +13,6 @@ const fn uuid_v7(tag: u8) -> [u8; 16] {
         0x01, 0x90, 0x00, 0x00, 0x00, tag, 0x70, 0x00, 0x80, 0x00, 0, 0, 0, 0, 0, tag,
     ]
 }
-
-/// Level 8 druid facts, as the Character owner would supply them.
-pub const FACTS: CharacterCastFacts = CharacterCastFacts {
-    vocation: Vocation::Druid,
-    level: 8,
-    magic_level: 0,
-    max_health: 185,
-    max_mana: 90,
-    max_soul: 100,
-};
 
 #[cfg(test)]
 pub(crate) fn install_defense_prey(
