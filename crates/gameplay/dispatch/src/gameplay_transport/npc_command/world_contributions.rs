@@ -148,16 +148,40 @@ fn keyword(text: &str, needle: &str) -> bool {
             .match_indices(needle)
             .any(|(index, _)| index != 0 && lower.as_bytes()[index - 1].is_ascii_alphanumeric())
 }
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CakeBakers {
+    item: String,
+    cities: Vec<(String, String)>,
+}
+
+// Invalid embedded content is a build defect. Refuse the entire catalogue.
+#[allow(clippy::expect_used)]
+static BAKERS: std::sync::LazyLock<CakeBakers> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/cake-bakers.json"
+    ))
+    .expect("invalid embedded npcs/cake-bakers.json")
+});
+
+#[test]
+fn cities_load() {
+    assert!(!BAKERS.cities.is_empty());
+    assert!(
+        BAKERS
+            .cities
+            .iter()
+            .all(|(key, text)| !key.is_empty() && !text.is_empty())
+    );
+}
+
 fn city(key: &str) -> Option<&'static str> {
     // Crystal data-global/scripts/lib/a_piece_of_cake_config.lua:489-495.
-    Some(match key {
-        "oteryn:npc.benny_the_baker" => "Carlin",
-        "oteryn:npc.biff_the_baker" => "Thais",
-        "oteryn:npc.brian_the_baker" => "Edron",
-        "oteryn:npc.balduin_the_baker" => "Darashia",
-        "oteryn:npc.billy_the_baker" => "Liberty Bay",
-        _ => return None,
-    })
+    BAKERS
+        .cities
+        .iter()
+        .find(|(candidate, _)| candidate == key)
+        .map(|(_, text)| text.as_str())
 }
 pub(super) fn prepare(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
@@ -321,7 +345,7 @@ pub(super) async fn apply(
     };
     let (item_key, equipment) = match contribution {
         Some(binding) => (binding.item.as_str(), &[][..]),
-        None => ("oteryn:item.tibia.i12143", inventory.equipment.as_slice()),
+        None => (BAKERS.item.as_str(), inventory.equipment.as_slice()),
     };
     let source = equipment
         .iter()

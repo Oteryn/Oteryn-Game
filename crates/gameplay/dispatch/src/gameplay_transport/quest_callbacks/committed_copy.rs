@@ -2,16 +2,38 @@
 use super::*;
 use crate::durability::quest_state::CommittedQuestTransition;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HoardTreasures {
+    treasures: Vec<(String, String)>,
+}
+
+// Invalid embedded content is a build defect. Refuse the entire catalogue.
+#[allow(clippy::expect_used)]
+static HOARD: std::sync::LazyLock<HoardTreasures> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/hoard-treasures.json"
+    ))
+    .expect("invalid embedded quests/hoard-treasures.json")
+});
+
+#[test]
+fn treasures_load() {
+    assert!(!HOARD.treasures.is_empty());
+    assert!(
+        HOARD
+            .treasures
+            .iter()
+            .all(|(key, text)| !key.is_empty() && !text.is_empty())
+    );
+}
+
 pub(super) fn hoard_message(item: &str) -> Option<String> {
-    let treasure = match item {
-        "oteryn:item.tibia.i3035" => "a platinum coins",
-        "oteryn:item.tibia.i3029" => "some gems",
-        "oteryn:item.tibia.i3089" => "a life ring",
-        "oteryn:item.tibia.i3039" => "a red gem",
-        "oteryn:item.tibia.i237" => "a mana potion",
-        "oteryn:item.tibia.i236" => "a health potion",
-        _ => return None,
-    };
+    let treasure = HOARD
+        .treasures
+        .iter()
+        .find(|(candidate, _)| candidate == item)
+        .map(|(_, text)| text.as_str())?;
     Some(format!(
         "It is impossible to take along all of the treasures here. But you pick out {treasure}"
     ))
