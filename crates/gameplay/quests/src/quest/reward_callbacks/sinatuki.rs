@@ -2,13 +2,14 @@
 use super::{
     InventoryRequirement, ItemAmount, RewardCallback, StateCondition, StateMutation, StateOperation,
 };
+use crate::quest::rule_bindings::REWARDS;
 
-const TROUT: &str = "oteryn:item.tibia.i7158";
-const PERCH: &str = "oteryn:item.tibia.i7159";
-const FIRST: u16 = 99;
-pub(super) const CONTRIBUTION: &str = "oteryn:quest-progress/qc/sinatuki/contribution";
-const NPC: &str = "oteryn:npc.sinatuki";
-const HISTORICAL: &str = "oteryn:quest-reward/qc-sinatuki-";
+const TROUT: &str = REWARDS.trout;
+const PERCH: &str = REWARDS.perch;
+const FIRST: u16 = REWARDS.first;
+pub(super) const CONTRIBUTION: &str = REWARDS.contribution;
+const NPC: &str = REWARDS.npc;
+const HISTORICAL: &str = REWARDS.historical;
 
 pub(super) fn historical(row: &RewardCallback) -> bool {
     row.npc == NPC && row.key.starts_with(HISTORICAL)
@@ -54,18 +55,18 @@ fn carried(item: &str, minimum: u16, maximum: u32) -> InventoryRequirement {
 pub(super) fn feeding_rows(rows: &[RewardCallback]) -> Result<Vec<RewardCallback>, String> {
     let template = rows
         .iter()
-        .find(|row| row.key == "oteryn:quest-reward/qc-sinatuki-trout-99")
+        .find(|row| row.key == REWARDS.template)
         .ok_or("missing Sinatuki reward definition")?;
     let mut result = Vec::new();
-    for (species, item) in [("trout", TROUT), ("perch", PERCH)] {
+    for (species, item) in [(REWARDS.trout_name, TROUT), (REWARDS.perch_name, PERCH)] {
         let mut row = template.clone();
-        row.key = format!("oteryn:quest-reward/sinatuki/final-{species}");
+        row.key = format!("{}{species}", REWARDS.final_prefix);
         row.take = vec![cost(item, 1)];
-        row.inventory = vec![carried(item, 1, 1_000_000)];
+        row.inventory = vec![carried(item, 1, REWARDS.inventory_max)];
         if item == PERCH {
             row.inventory.push(carried(TROUT, 0, 0));
         }
-        for quantity in 1..=100_u16 {
+        for quantity in 1..=REWARDS.stack_max {
             let threshold = i64::from(FIRST.saturating_sub(quantity));
             for finish in [false, true] {
                 if !finish && threshold == 0 {
@@ -73,8 +74,7 @@ pub(super) fn feeding_rows(rows: &[RewardCallback]) -> Result<Vec<RewardCallback
                 }
                 let mut feeding = row.clone();
                 let phase = if finish { "ready" } else { "feed" };
-                feeding.key =
-                    format!("oteryn:quest-reward/sinatuki/stack-{species}-{quantity}-{phase}");
+                feeding.key = format!("{}{species}-{quantity}-{phase}", REWARDS.stack_prefix);
                 feeding.take[0].count = quantity;
                 feeding.inventory = vec![carried(item, quantity, quantity.into())];
                 feeding.storage[0].maximum = 0;
@@ -101,13 +101,13 @@ pub(super) fn feeding_rows(rows: &[RewardCallback]) -> Result<Vec<RewardCallback
                 feeding.give = None;
                 feeding.achievement = None;
                 feeding.completes = false;
-                feeding.reply = vec!["Jinuma, suvituka siq chuqua!! Nguraka, nguraka! <happily takes the food from you>".into()];
+                feeding.reply = vec![REWARDS.feeding_reply.into()];
                 result.push(feeding);
             }
         }
         row.storage[0].minimum = 1;
         row.storage[0].maximum = 1;
-        row.reply = vec!["Jinuma, suvituka siq chuqua!! Nguraka, nguraka! <happily takes the food from you and gives you five glimmering crystals>".into()];
+        row.reply = vec![REWARDS.final_reply.into()];
         result.push(row);
     }
     Ok(result)

@@ -265,6 +265,13 @@
       "source_member": "CONST_ME_CREAM"
     },
     {
+      "client_id": 233,
+      "key": "canary.appearance:effect/dazzling",
+      "kind": "effect",
+      "source": "opentibiabr/canary",
+      "source_member": "CONST_ME_DAZZLING"
+    },
+    {
       "client_id": 321,
       "key": "canary.appearance:effect/death_echo",
       "kind": "effect",
@@ -865,6 +872,13 @@
       "kind": "effect",
       "source": "opentibiabr/canary",
       "source_member": "CONST_ME_SOUND_YELLOW"
+    },
+    {
+      "client_id": 234,
+      "key": "canary.appearance:effect/sparkling",
+      "kind": "effect",
+      "source": "opentibiabr/canary",
+      "source_member": "CONST_ME_SPARKLING"
     },
     {
       "client_id": 294,

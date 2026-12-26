@@ -2,6 +2,414 @@
   "schema": 1,
   "callbacks": [
     {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-1-access",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33013,
+            "y": 31880,
+            "floor": -9
+          },
+          "ordinal": 4,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "minimum": 1440,
+          "maximum": 2147483647,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_access",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_teleport.lua:2,14-38,44-47",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "teleport": {
+        "x": 32996,
+        "y": 31922,
+        "floor": -10
+      },
+      "failure_message": "You are not permitted to enter.",
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank": 0,
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status": 0,
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_access": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-1-crystal",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33013,
+            "y": 31880,
+            "floor": -9
+          },
+          "ordinal": 4,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "minimum": 1440,
+          "maximum": 2147483647,
+          "set": 1440,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_access",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/bigfoot-burden/crystals-spent",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_teleport.lua:2,14-38,44-47",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+      ],
+      "teleport": {
+        "x": 32996,
+        "y": 31922,
+        "floor": -10
+      },
+      "failure_message": "You need a mission crystal or a job done with Gnomission to enter.",
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      },
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i16242",
+        "count": 1,
+        "on_step": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-2-access",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33019,
+            "y": 31886,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "minimum": 1440,
+          "maximum": 2147483647,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_access",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_teleport.lua:3,14-38,44-47",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "teleport": {
+        "x": 33011,
+        "y": 31943,
+        "floor": -11
+      },
+      "failure_message": "You are not permitted to enter.",
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank": 0,
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status": 0,
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_access": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-2-crystal",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33019,
+            "y": 31886,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "minimum": 1440,
+          "maximum": 2147483647,
+          "set": 1440,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_access",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/bigfoot-burden/crystals-spent",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_teleport.lua:3,14-38,44-47",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+      ],
+      "teleport": {
+        "x": 33011,
+        "y": 31943,
+        "floor": -11
+      },
+      "failure_message": "You need a mission crystal or a job done with Gnomission to enter.",
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      },
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i16242",
+        "count": 1,
+        "on_step": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-3-access",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33022,
+            "y": 31902,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "minimum": 1440,
+          "maximum": 2147483647,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone3_access",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_teleport.lua:4,14-38,44-47",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "teleport": {
+        "x": 32989,
+        "y": 31909,
+        "floor": -12
+      },
+      "failure_message": "You are not permitted to enter.",
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank": 0,
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status": 0,
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone3_access": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-3-crystal",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33022,
+            "y": 31902,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "minimum": 1440,
+          "maximum": 2147483647,
+          "set": 1440,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone3_access",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/bigfoot-burden/crystals-spent",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_teleport.lua:4,14-38,44-47",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+      ],
+      "teleport": {
+        "x": 32989,
+        "y": 31909,
+        "floor": -12
+      },
+      "failure_message": "You need a mission crystal or a job done with Gnomission to enter.",
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      },
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i16242",
+        "count": 1,
+        "on_step": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
+      }
+    },
+    {
       "key": "oteryn:quest-callback/bigfoot-daily/crystal-keeper-32977-31807-14",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "trigger": "use",

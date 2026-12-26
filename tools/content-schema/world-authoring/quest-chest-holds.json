@@ -34,10 +34,6 @@
       "reason": "Dawnport is excluded by the owner."
     },
     {
-      "claim": "oteryn:reward-claim.quest.u11_50.hidden_threats.rewards.key_fragment01",
-      "reason": "The native programme gives the Corym valuables from this chest (questpc7-hidden-valuables), so the source key fragment has no chest of its own."
-    },
-    {
       "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.asuras.black_skull",
       "reason": "The source portal in front of this chest first starts a boss fight; the native portal is a plain teleport without the boss."
     },
@@ -47,15 +43,15 @@
     },
     {
       "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.mo_ta.bony_rod",
-      "reason": "The source museum doors, levers and gem checks on the way are not implemented; one native museum teleport is unconditional."
+      "reason": "The museum route still needs Gareth’s questline transitions (Crystal 201189f8 data-global/npc/gareth.lua:131-164). This chest has no native UID (data-global/startup/tables/chest.lua:2950-2970)."
     },
     {
       "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.mo_ta.broken_compass",
-      "reason": "The source museum doors, levers and gem checks on the way are not implemented; one native museum teleport is unconditional."
+      "reason": "The museum route still needs Gareth’s questline transitions (Crystal 201189f8 data-global/npc/gareth.lua:131-164). This chest has no native UID (data-global/startup/tables/chest.lua:2950-2970)."
     },
     {
       "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.mo_ta.sample_blood",
-      "reason": "The source museum doors, levers and gem checks on the way are not implemented; one native museum teleport is unconditional."
+      "reason": "The museum route still needs Gareth’s questline transitions (Crystal 201189f8 data-global/npc/gareth.lua:131-164). This chest has no native UID (data-global/startup/tables/chest.lua:2950-2970)."
     },
     {
       "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.small_islands.parchment",
@@ -75,39 +71,39 @@
     },
     {
       "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_greenhorn_bp",
-      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+      "reason": "Physical chest use must share the arena command’s character and rank receipt. Generic chest MINT uses a different claim key. See content/quests/authoring/svargrond-arena-chests.json."
     },
     {
       "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_greenhorn_present",
-      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+      "reason": "Physical chest use must share the arena command’s character and rank receipt. Generic chest MINT uses a different claim key. See content/quests/authoring/svargrond-arena-chests.json."
     },
     {
       "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_greenhorn_weapons",
-      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+      "reason": "Physical chest use must share the arena command’s character and rank receipt. Generic chest MINT uses a different claim key. See content/quests/authoring/svargrond-arena-chests.json."
     },
     {
       "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_scrapper_bp",
-      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+      "reason": "Physical chest use must share the arena command’s character and rank receipt. Generic chest MINT uses a different claim key. See content/quests/authoring/svargrond-arena-chests.json."
     },
     {
       "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_scrapper_present",
-      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+      "reason": "Physical chest use must share the arena command’s character and rank receipt. Generic chest MINT uses a different claim key. See content/quests/authoring/svargrond-arena-chests.json."
     },
     {
       "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_scrapper_weapons",
-      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+      "reason": "Physical chest use must share the arena command’s character and rank receipt. Generic chest MINT uses a different claim key. See content/quests/authoring/svargrond-arena-chests.json."
     },
     {
       "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_warlord_bp",
-      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+      "reason": "Physical chest use must share the arena command’s character and rank receipt. Generic chest MINT uses a different claim key. See content/quests/authoring/svargrond-arena-chests.json."
     },
     {
       "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_warlord_present",
-      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+      "reason": "Physical chest use must share the arena command’s character and rank receipt. Generic chest MINT uses a different claim key. See content/quests/authoring/svargrond-arena-chests.json."
     },
     {
       "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_warlord_weapons",
-      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+      "reason": "Physical chest use must share the arena command’s character and rank receipt. Generic chest MINT uses a different claim key. See content/quests/authoring/svargrond-arena-chests.json."
     }
   ]
 }

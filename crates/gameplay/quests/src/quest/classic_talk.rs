@@ -6,20 +6,46 @@ use crate::r4_entries::{R4_CLASSIC_TALK, parse_rows};
 use serde::Deserialize;
 use std::{collections::BTreeMap, sync::LazyLock};
 
-pub const MORRIS: &str = "oteryn:npc.mr_morris";
-pub const WOBLIN: &str = "oteryn:npc.woblin";
-pub const JEROM: &str = "oteryn:npc.jerom";
-pub const QUEEN: &str = "oteryn:npc.the_queen_of_the_banshees";
-pub const ROTTIN: &str = "oteryn:npc.rottin_wood";
-const DAWN: &str = "oteryn:quest-progress/quest/u10_55/dawnport/";
-const BANSHEE: &str = "oteryn:quest-progress/quest/u7_2/the_queen_of_the_banshees/";
-pub const TROLL: &str = "oteryn:quest-progress/quest/u8_2/troll_sabotage_quest/questline";
-pub const ROTTIN_STATE: &str =
-    "oteryn:quest-progress/crystalserver/quest/u8_7/rottin_wood_and_the_married_men/";
-const LUCKY_LOOP_COOLDOWN: &str = "oteryn:quest-progress/crystalserver/kv/lucky-loop-task";
-const HANDYMAN_COOLDOWN: &str = "oteryn:quest-progress/crystalserver/kv/handyman-task";
-const REPEAT_TASK_COOLDOWN_SECONDS: i64 = 20 * 60 * 60;
-pub const ROTTIN_WALLCOUNT: &str = "oteryn:quest-progress/crystalserver/kv/rottinwood-wallcount";
+use crate::quest::mechanic_facts::facts;
+
+facts!(
+    "../../../../../content/quests/mechanic-facts/classic-talk.json",
+    pub MORRIS: str = morris,
+    pub WOBLIN: str = woblin,
+    pub JEROM: str = jerom,
+    pub QUEEN: str = queen,
+    pub ROTTIN: str = rottin,
+    DAWN: str = dawn,
+    BANSHEE: str = banshee,
+    pub TROLL: str = troll,
+    pub ROTTIN_STATE: str = rottin_state,
+    LUCKY_LOOP_COOLDOWN: str = lucky_loop_cooldown,
+    HANDYMAN_COOLDOWN: str = handyman_cooldown,
+    REPEAT_TASK_COOLDOWN_SECONDS: i64 = repeat_task_cooldown_seconds,
+    pub ROTTIN_WALLCOUNT: str = rottin_wallcount,
+    FIND_OLD_NASTY_TRANSITION: str = find_old_nasty_transition,
+    START_TRANSITION: str = start_transition,
+    START_DISREPAIR_TRANSITION: str = start_disrepair_transition,
+    THE_STOLEN_LOG_BOOK_TRACK: str = the_stolen_log_book_track,
+    THE_DORM_KEY_TRACK: str = the_dorm_key_track,
+    LAST_SEAL_TRACK: str = last_seal_track,
+    QUESTLINE_TRACK: str = questline_track,
+    TASK01_TRACK: str = task01_track,
+    TASK02_TRACK: str = task02_track,
+    HUNT_TARGET: i64 = hunt_target,
+    WALL_TARGET: i64 = wall_target,
+    STARTED: i64 = started,
+    FETCH_READY: i64 = fetch_ready,
+    DORM_READY: i64 = dorm_ready,
+    NASTY_OFFERED: i64 = nasty_offered,
+    NECKLACE_READY: i64 = necklace_ready,
+    ROTTIN_STARTED: i64 = rottin_started,
+    LUCKY_UNLOCKED: i64 = lucky_unlocked,
+    DISREPAIR: i64 = disrepair,
+    REPAIRS_UNLOCKED: i64 = repairs_unlocked,
+    ROTTIN_DONE: i64 = rottin_done,
+    SEALS: [[str; 3]; 6] = seals,
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Topic {
@@ -230,6 +256,18 @@ struct MorrisRow {
     line: &'static str,
     transition: &'static str,
     hunt: Option<Hunt>,
+    offer: Option<Offer>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Offer {
+    #[serde(deserialize_with = "super::mechanic_tables::leaked")]
+    word: super::mechanic_tables::Key,
+    #[serde(deserialize_with = "super::mechanic_tables::leaked")]
+    track: super::mechanic_tables::Key,
+    #[serde(deserialize_with = "super::mechanic_tables::leaked")]
+    line: super::mechanic_tables::Key,
 }
 
 #[derive(Clone, Copy)]
@@ -250,6 +288,7 @@ struct Row {
     transition: String,
     #[serde(default)]
     hunt: Option<HuntRow>,
+    offer: Option<Offer>,
 }
 
 #[derive(Deserialize)]
@@ -273,7 +312,21 @@ fn parse(documents: &[(&str, &str)]) -> Result<Vec<MorrisRow>, String> {
         if rows.iter().any(|known| known.topic == row.topic) {
             return Err(format!("{name}: duplicate Morris topic {}", row.topic));
         }
+        if row.offer.is_some() == row.hunt.is_some()
+            || row.offer.is_some_and(|offer| {
+                offer.word.is_empty()
+                    || offer.track.is_empty()
+                    || offer.line.is_empty()
+                    || rows
+                        .iter()
+                        .filter_map(|known| known.offer)
+                        .any(|known| known.word == offer.word || known.track == offer.track)
+            })
+        {
+            return Err(format!("{name}: invalid Morris offer {}", row.topic));
+        }
         rows.push(MorrisRow {
+            offer: row.offer,
             topic: row.topic,
             line: leak(row.line),
             transition: leak(row.transition),
@@ -307,25 +360,24 @@ fn morris_row(topic: u8) -> Option<&'static MorrisRow> {
 
 fn morris(text: &str, topic: Option<Topic>, tracks: &BTreeMap<String, i64>) -> Option<Choice> {
     // mr_morris.lua:77-151: branch precedence is amulet, log book, herbs, key, yes.
-    for (word, track, number, line) in [
-        ("amulet", "the_lost_amulet", 1, "line-79"),
-        ("log book", "torn_log_book", 2, "line-98"),
-        ("herbs", "the_rare_herb", 3, "line-120"),
-        ("key", "the_dorm_key", 4, "line-140"),
-    ] {
+    for row in morris_table() {
+        let Some(Offer { word, track, line }) = row.offer else {
+            continue;
+        };
+        let number = row.topic;
         if contains(text, word) {
             let stage = value(tracks, DAWN, track);
-            return if stage < 1 {
+            return if stage < STARTED {
                 Some(choice(Some(Topic::Morris(number)), line, None))
-            } else if (word == "amulet" || word == "herbs") && stage == 2
+            } else if (word == "amulet" || word == "herbs") && stage == FETCH_READY
                 || word == "log book"
-                    && stage == 1
-                    && value(tracks, DAWN, "the_stolen_log_book") == 1
+                    && stage == STARTED
+                    && value(tracks, DAWN, THE_STOLEN_LOG_BOOK_TRACK) == STARTED
             {
                 // mr_morris.lua:85-94,106-115,127-135. A success line or
                 // completion flag must never substitute for the deferred reward.
                 Some(deferred(topic))
-            } else if word == "key" && stage == 4 {
+            } else if word == "key" && stage == DORM_READY {
                 Some(choice(Some(Topic::Morris(5)), "line-149", None))
             } else {
                 None
@@ -358,13 +410,13 @@ fn morris(text: &str, topic: Option<Topic>, tracks: &BTreeMap<String, i64>) -> O
             continue;
         }
         let stage = value(tracks, DAWN, active);
-        return if stage < 1 {
+        return if stage < STARTED {
             Some(choice(Some(Topic::Morris(number)), offer, None))
-        } else if stage == 1 && value(tracks, DAWN, count) < 20 {
+        } else if stage == STARTED && value(tracks, DAWN, count) < HUNT_TARGET {
             Some(choice(topic, unfinished, None))
-        } else if stage == 1 && value(tracks, DAWN, count) >= 20 {
+        } else if stage == STARTED && value(tracks, DAWN, count) >= HUNT_TARGET {
             Some(deferred(topic))
-        } else if word == "minotaur" && stage > 1 {
+        } else if word == "minotaur" && stage > STARTED {
             Some(choice(topic, "line-280", None))
         } else {
             None
@@ -379,15 +431,15 @@ fn woblin(text: &str, topic: Option<Topic>, tracks: &BTreeMap<String, i64>) -> O
     let mut next = topic;
     let mut branches = Vec::new();
     let mut transition = None;
-    let mut stage = value(tracks, DAWN, "the_dorm_key");
+    let mut stage = value(tracks, DAWN, THE_DORM_KEY_TRACK);
     if contains(text, "precious") {
-        if stage < 1 {
+        if stage < STARTED {
             branches.push("line-65");
             next = None;
-        } else if stage == 1 {
+        } else if stage == STARTED {
             branches.push("line-69");
             next = Some(Topic::Woblin(1));
-        } else if stage >= 4 {
+        } else if stage >= DORM_READY {
             branches.push("line-79");
             next = None;
         }
@@ -395,10 +447,10 @@ fn woblin(text: &str, topic: Option<Topic>, tracks: &BTreeMap<String, i64>) -> O
     if contains(text, "reward") && next == Some(Topic::Woblin(1)) {
         branches.push("line-86");
         next = None;
-        stage = 2;
-        transition = Some("oteryn:quest-transition/classic/dawnport/find-old-nasty");
+        stage = NASTY_OFFERED;
+        transition = Some(FIND_OLD_NASTY_TRANSITION);
     }
-    if contains(text, "old nasty") && stage >= 2 {
+    if contains(text, "old nasty") && stage >= NASTY_OFFERED {
         // The item exchange after this question has a separate receipt owner.
         if contains(text, "yes") {
             return Some(deferred(topic));
@@ -421,18 +473,13 @@ fn jerom(text: &str, topic: Option<Topic>, tracks: &BTreeMap<String, i64>) -> Op
     // jerom.lua:67-84; necklace exchange is intentionally not a state-only transition.
     if contains(text, "mission") || contains(text, "quest") {
         return match tracks.get(TROLL).copied().unwrap_or(0) {
-            stage if stage < 1 => Some(choice(Some(Topic::Jerom), "line-69", None)),
-            2 => Some(deferred(topic)),
+            stage if stage < STARTED => Some(choice(Some(Topic::Jerom), "line-69", None)),
+            NECKLACE_READY => Some(deferred(topic)),
             _ => None,
         };
     }
-    (contains(text, "yes") && topic == Some(Topic::Jerom)).then(|| {
-        choice(
-            None,
-            "line-82",
-            Some("oteryn:quest-transition/classic/troll-sabotage/start"),
-        )
-    })
+    (contains(text, "yes") && topic == Some(Topic::Jerom))
+        .then(|| choice(None, "line-82", Some(START_TRANSITION)))
 }
 
 fn queen(text: &str, topic: Option<Topic>, tracks: &BTreeMap<String, i64>) -> Option<Choice> {
@@ -442,7 +489,7 @@ fn queen(text: &str, topic: Option<Topic>, tracks: &BTreeMap<String, i64>) -> Op
         return Some(choice(Some(Topic::Queen(1)), "line-63", None));
     }
     if contains(text, "kiss") && topic == Some(Topic::Queen(7)) {
-        return Some(if value(tracks, BANSHEE, "last_seal") < 1 {
+        return Some(if value(tracks, BANSHEE, LAST_SEAL_TRACK) < STARTED {
             choice(Some(Topic::Queen(8)), "line-67", None)
         } else {
             choice(topic, "line-70", None)
@@ -454,17 +501,9 @@ fn queen(text: &str, topic: Option<Topic>, tracks: &BTreeMap<String, i64>) -> Op
     if contains(text, "yes") && number == 8 {
         return Some(deferred(topic));
     }
-    if contains(text, "yes") && (1..=6).contains(&number) {
-        let (flag, accepted, refused) = match number {
-            1 => ("fourth_seal", "line-91", "line-94"),
-            2 => ("first_seal", "line-99", "line-102"),
-            3 => ("second_seal", "line-107", "line-110"),
-            4 => ("third_seal", "line-115", "line-118"),
-            5 => ("fifth_seal", "line-123", "line-126"),
-            6 => ("sixth_seal", "line-131", "line-134"),
-            _ => return None,
-        };
-        return Some(if value(tracks, BANSHEE, flag) == 1 {
+    if contains(text, "yes") && (1..=SEALS.len()).contains(&usize::from(number)) {
+        let [flag, accepted, refused] = SEALS[usize::from(number - 1)];
+        return Some(if value(tracks, BANSHEE, flag) == STARTED {
             choice(Some(Topic::Queen(number + 1)), accepted, None)
         } else {
             choice(None, refused, None)
@@ -494,13 +533,13 @@ pub fn rottin_keyword(text: &str) -> Option<&'static str> {
 fn rottin(text: &str, topic: Option<Topic>, tracks: &BTreeMap<String, i64>) -> Option<Choice> {
     // The shared reward router runs the value-bearing branches before these replies.
     if contains(text, "mission") {
-        return Some(match value(tracks, ROTTIN_STATE, "questline") {
-            stage if stage < 1 => choice(Some(Topic::Rottin(1)), "line-91", None),
-            1 => choice(Some(Topic::Rottin(3)), "line-94", None),
-            2 => choice(Some(Topic::Rottin(4)), "line-98", None),
-            3 => choice(Some(Topic::Rottin(5)), "line-107", None),
-            4 => choice(Some(Topic::Rottin(6)), "line-111", None),
-            5 => deferred(topic),
+        return Some(match value(tracks, ROTTIN_STATE, QUESTLINE_TRACK) {
+            stage if stage < ROTTIN_STARTED => choice(Some(Topic::Rottin(1)), "line-91", None),
+            ROTTIN_STARTED => choice(Some(Topic::Rottin(3)), "line-94", None),
+            LUCKY_UNLOCKED => choice(Some(Topic::Rottin(4)), "line-98", None),
+            DISREPAIR => choice(Some(Topic::Rottin(5)), "line-107", None),
+            REPAIRS_UNLOCKED => choice(Some(Topic::Rottin(6)), "line-111", None),
+            ROTTIN_DONE => deferred(topic),
             _ => choice(None, "line-141", None),
         });
     }
@@ -510,15 +549,11 @@ fn rottin(text: &str, topic: Option<Topic>, tracks: &BTreeMap<String, i64>) -> O
         };
         return Some(match number {
             1 => choice(Some(Topic::Rottin(2)), "line-149", None),
-            4 => choice(
-                None,
-                "line-175",
-                Some("oteryn:quest-transition/classic/rottin-wood/start-disrepair"),
-            ),
-            5 if tracks.get(ROTTIN_WALLCOUNT).copied().unwrap_or(0) < 6 => {
+            4 => choice(None, "line-175", Some(START_DISREPAIR_TRANSITION)),
+            5 if tracks.get(ROTTIN_WALLCOUNT).copied().unwrap_or(0) < WALL_TARGET => {
                 choice(None, "line-192", None)
             }
-            12 if tracks.get(ROTTIN_WALLCOUNT).copied().unwrap_or(0) < 6 => {
+            12 if tracks.get(ROTTIN_WALLCOUNT).copied().unwrap_or(0) < WALL_TARGET => {
                 choice(None, "line-289", None)
             }
             6 => choice(Some(Topic::Rottin(7)), "line-197", None),
@@ -540,14 +575,14 @@ fn rottin(text: &str, topic: Option<Topic>, tracks: &BTreeMap<String, i64>) -> O
         };
     }
     if contains(text, "task") {
-        return Some(match value(tracks, ROTTIN_STATE, "questline") {
-            stage if stage >= 4 => choice(Some(Topic::Rottin(8)), "line-330", None),
-            stage if stage >= 2 => choice(Some(Topic::Rottin(8)), "line-333", None),
+        return Some(match value(tracks, ROTTIN_STATE, QUESTLINE_TRACK) {
+            stage if stage >= REPAIRS_UNLOCKED => choice(Some(Topic::Rottin(8)), "line-330", None),
+            stage if stage >= LUCKY_UNLOCKED => choice(Some(Topic::Rottin(8)), "line-333", None),
             _ => choice(None, "line-336", None),
         });
     }
     if topic == Some(Topic::Rottin(8)) {
-        let stage = value(tracks, ROTTIN_STATE, "questline");
+        let stage = value(tracks, ROTTIN_STATE, QUESTLINE_TRACK);
         let cooling_down = |track| {
             tracks.get(track).is_some_and(|&last_payout| {
                 let now = std::time::SystemTime::now()
@@ -558,19 +593,19 @@ fn rottin(text: &str, topic: Option<Topic>, tracks: &BTreeMap<String, i64>) -> O
                 last_payout > 0 && now.saturating_sub(last_payout) <= REPEAT_TASK_COOLDOWN_SECONDS
             })
         };
-        if stage >= 2 && contains(text, "lucky charms") {
+        if stage >= LUCKY_UNLOCKED && contains(text, "lucky charms") {
             return Some(if cooling_down(LUCKY_LOOP_COOLDOWN) {
                 deferred(None)
-            } else if value(tracks, ROTTIN_STATE, "task01") == 1 {
+            } else if value(tracks, ROTTIN_STATE, TASK01_TRACK) == STARTED {
                 choice(Some(Topic::Rottin(10)), "line-345", None)
             } else {
                 choice(Some(Topic::Rottin(9)), "line-348", None)
             });
         }
-        if stage >= 4 && contains(text, "repairs") {
+        if stage >= REPAIRS_UNLOCKED && contains(text, "repairs") {
             return Some(if cooling_down(HANDYMAN_COOLDOWN) {
                 deferred(None)
-            } else if value(tracks, ROTTIN_STATE, "task02") == 1 {
+            } else if value(tracks, ROTTIN_STATE, TASK02_TRACK) == STARTED {
                 choice(Some(Topic::Rottin(12)), "line-357", None)
             } else {
                 choice(Some(Topic::Rottin(11)), "line-360", None)
@@ -583,6 +618,25 @@ fn rottin(text: &str, topic: Option<Topic>, tracks: &BTreeMap<String, i64>) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::quest::mechanic_facts::expected;
+
+    #[test]
+    fn morris_rejects_repeated_offer_words_and_tracks() -> Result<(), String> {
+        let (name, source) = R4_CLASSIC_TALK.first().ok_or("missing Morris rows")?;
+        parse(&[(*name, *source)])?;
+        for field in ["word", "track"] {
+            let mut document: serde_json::Value =
+                serde_json::from_str(source).map_err(|e| e.to_string())?;
+            let rows = &mut document["rows"];
+            rows[1]["offer"][field] = rows[0]["offer"][field].clone();
+            let changed = document.to_string();
+            assert!(
+                parse(&[(*name, &changed)])
+                    .is_err_and(|error| error.contains("invalid Morris offer"))
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn rottin_repeat_offers_respect_the_persisted_cooldowns() -> Result<(), String> {
@@ -677,18 +731,12 @@ mod tests {
         for text in ["reward dwarf", "reward dwarves dwarf"] {
             let chosen = choose(WOBLIN, text, Some(Topic::Woblin(1)), &tracks)
                 .ok_or("unordered or incomplete keyword must fall through")?;
-            assert_eq!(
-                chosen.transition,
-                Some("oteryn:quest-transition/classic/dawnport/find-old-nasty")
-            );
+            assert_eq!(chosen.transition, Some(expected::FIND_OLD_NASTY));
         }
         for text in ["yes high", "yes +hi", "yes hi+", "yes hi xhi"] {
             let chosen = choose(ROTTIN, text, Some(Topic::Rottin(4)), &tracks)
                 .ok_or("donor FocusModule boundary veto must fall through")?;
-            assert_eq!(
-                chosen.transition,
-                Some("oteryn:quest-transition/classic/rottin-wood/start-disrepair")
-            );
+            assert_eq!(chosen.transition, Some(expected::START_DISREPAIR));
         }
         Ok(())
     }
@@ -731,10 +779,7 @@ mod tests {
         assert_eq!(offered.topic, Some(Topic::Rottin(4)));
         assert_eq!(offered.branches, ["line-98"]);
         let accepted = choose(ROTTIN, "yes", offered.topic, &tracks).ok_or("disrepair start")?;
-        assert_eq!(
-            accepted.transition,
-            Some("oteryn:quest-transition/classic/rottin-wood/start-disrepair")
-        );
+        assert_eq!(accepted.transition, Some(expected::START_DISREPAIR));
         assert!(!accepted.deferred);
         assert!(choose(ROTTIN, "yes", Some(Topic::Morris(4)), &tracks).is_none());
         let declined = choose(ROTTIN, "no", offered.topic, &tracks).ok_or("decline")?;
@@ -761,10 +806,7 @@ mod tests {
         let step = choose(WOBLIN, "precious reward", None, &tracks).ok_or("Woblin")?;
         assert_eq!(step.branches, ["line-69", "line-86"]);
         assert_eq!(step.topic, None);
-        assert_eq!(
-            step.transition,
-            Some("oteryn:quest-transition/classic/dawnport/find-old-nasty")
-        );
+        assert_eq!(step.transition, Some(expected::FIND_OLD_NASTY));
         Ok(())
     }
 

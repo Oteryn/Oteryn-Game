@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "hive_tasks": 6,
+  "hatchlings_track": "oteryn:quest-progress/hive/hatchlings",
+  "save_event_restart_prefix": "oteryn:quest-transition/save-event-restart/",
+  "personal_server_save_scope": "server_save",
+  "hive_quest": "oteryn:quest.hive_native_shared",
+  "deepling_quest": "oteryn:quest.deeplings_native_shared",
+  "hive_objective_prefix": "oteryn:quest-callback/hive-native-objective-",
+  "fluid_track": "oteryn:quest-progress/hive/fluid-preparation",
+  "quest_dot": "oteryn:quest.",
+  "quest_slash": "oteryn:quest/",
+  "kollos_kill": "oteryn:quest-transition/hive-native-kollos-kill",
+  "hatchlings": "oteryn:quest-callback/hive-native-hatchlings",
+  "fluid": "oteryn:quest-callback/hive-native-fluid-preparation",
+  "canonical": "oteryn:quest-transition/counter-canonical/hive-born",
+  "kollos": "oteryn:creature.kollos",
+  "hive_change": "hive_born",
+  "hatchling_item": "oteryn:item.tibia.i14255",
+  "empty_fluid": "oteryn:item.tibia.i14054",
+  "full_fluid": "oteryn:item.tibia.i14055",
+  "accept_prefix": "oteryn:quest-transition/hive-native-accept-",
+  "hatchling_position": [
+    33447,
+    31311,
+    -7
+  ],
+  "fluid_position": [
+    33451,
+    31311,
+    -7
+  ],
+  "hatchling_appearance": 14255,
+  "fluid_appearance": 14055,
+  "hatchling_count": 8,
+  "access_cost": 50,
+  "tool_count": 1,
+  "chitin_task": 2,
+  "kollos_task": 4,
+  "fluid_task": 5
+}

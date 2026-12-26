@@ -1,3 +1,4 @@
+use super::NPC_RULES;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
@@ -660,7 +661,7 @@ fn plan_inner(
 }
 
 pub(super) fn soul_melody_track(note: u8) -> String {
-    format!("oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone{note}")
+    format!("{}{note}", NPC_RULES.melody)
 }
 
 fn resolve_native<'a>(
@@ -671,19 +672,21 @@ fn resolve_native<'a>(
     let resolved = resolutions
         .get(rule)
         .ok_or_else(|| NpcRuleError::MissingNativeResolution(rule.to_owned()))?;
-    let prefix = "oteryn:quest-progress/quest/u9_60/bigfoots_burden/";
+    let first = i64::from(NPC_RULES.first_crystal);
     // Crystal gnomeral.lua:85 and gnomelvis.lua:75-77. These are the only
     // accepted writes; the server RNG owner cannot inject a different effect.
     let valid = match effect {
         NpcRuleEffect::BigfootMatchmakerTarget => matches!(resolved.as_slice(),
             [NpcRuleEffect::Set { track, value }]
-            if track == &format!("{prefix}matchmaker_id_needed") && (15809..=15815).contains(value)),
+            if track == NPC_RULES.matchmaker && (first..first+i64::from(NPC_RULES.crystals)).contains(value)),
         NpcRuleEffect::BigfootSoulMelody => {
-            resolved.len() == 7
-                && (1..=7).zip(resolved.iter()).all(|(note, effect)| {
-                    matches!(effect, NpcRuleEffect::Set { track, value }
-                if track == &soul_melody_track(note) && (1..=4).contains(value))
-                })
+            resolved.len() == usize::from(NPC_RULES.notes)
+                && (1..=NPC_RULES.notes)
+                    .zip(resolved.iter())
+                    .all(|(note, effect)| {
+                        matches!(effect, NpcRuleEffect::Set { track, value }
+                if track == &soul_melody_track(note) && (1..=NPC_RULES.tones).contains(value))
+                    })
         }
         _ => false,
     };

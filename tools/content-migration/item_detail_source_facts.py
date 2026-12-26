@@ -25,11 +25,49 @@ WEIGHT_FACTS = "tools/content-schema/native-gameplay/item-detail-weight-facts.js
 # Global Cyclopedia captures the defence increase announced in news 8833.
 # Admit the reviewed equipment cohort's base defence only.
 GLOBAL_SHIELD_DEFENCE_IDS = (
-    3417, 3422, 3423, 3427, 3437, 3438, 3444, 3445, 8076, 8090, 9372,
-    9377, 9380, 9401, 11688, 11691, 14769, 16107, 16116, 17810, 20088,
-    20089, 20090, 21401, 22755, 22758, 27650, 28721, 28722, 29420,
-    29426, 29430, 29431, 34153, 34154, 36656, 36672, 36673, 40594,
-    52355, 52356, 52357, 52649,
+    3417,
+    3422,
+    3423,
+    3427,
+    3437,
+    3438,
+    3444,
+    3445,
+    8076,
+    8090,
+    9372,
+    9377,
+    9380,
+    9401,
+    11688,
+    11691,
+    14769,
+    16107,
+    16116,
+    17810,
+    20088,
+    20089,
+    20090,
+    21401,
+    22755,
+    22758,
+    27650,
+    28721,
+    28722,
+    29420,
+    29426,
+    29430,
+    29431,
+    34153,
+    34154,
+    36656,
+    36672,
+    36673,
+    40594,
+    52355,
+    52356,
+    52357,
+    52649,
 )
 GLOBAL_MODIFIER_PROMOTIONS = (
     "docs/agents/evidence/OTV2-20261002-item-mantra-bond-promotion-v1.json"
@@ -128,7 +166,9 @@ GLOBAL_AMMUNITION_ATTACK = {22046: 24, 22050: 16}
 
 
 def _point_modifier(fact):
-    return fact["kind"].startswith("SKILL_") or fact["kind"].endswith("MAGIC_LEVEL_POINTS")
+    return fact["kind"].startswith("SKILL_") or fact["kind"].endswith(
+        "MAGIC_LEVEL_POINTS"
+    )
 
 
 def _merge_modifiers(old, captured):
@@ -171,7 +211,10 @@ def apply_global_item_values(profiles, capture):
             if field == "modifiers":
                 if identifier in KEPT_SKILL_MODIFIERS:
                     continue
-                new = known(_merge_modifiers(old["value"], new["value"]))
+                # Lion claws: Global items.jsonl:5875 lists critical chance only.
+                # Do not restore Crystal items.xml:84661's extra damage.
+                if identifier != 50162:
+                    new = known(_merge_modifiers(old["value"], new["value"]))
             elif field == "resistances":
                 if sorted(map(repr, old["value"])) == sorted(map(repr, new["value"])):
                     continue
@@ -222,7 +265,10 @@ def apply_elemental_bonds(root, *providers):
             modifiers = definition.get("semantics", {}).get("skill_modifiers", {})
             vector = modifiers.get("value", {}).get("modifiers", {}).get("value", [])
             for fact in vector:
-                if fact["kind"] != "ELEMENTAL_BOND" or fact["parameter"]["state"] != "KNOWN":
+                if (
+                    fact["kind"] != "ELEMENTAL_BOND"
+                    or fact["parameter"]["state"] != "KNOWN"
+                ):
                     continue
                 key = (identity["key"], identity["revision"])
                 if key in bonds:

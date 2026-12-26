@@ -1,0 +1,5 @@
+{
+  "main": "oteryn:quest-callback/targuna-main-continent",
+  "east": "oteryn:quest-callback/targuna-main-continent-east",
+  "hint": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/main_continent_hint"
+}

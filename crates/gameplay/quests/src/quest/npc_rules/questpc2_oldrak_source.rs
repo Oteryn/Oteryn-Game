@@ -1,8 +1,9 @@
 //! Exact retained source custody for the Oldrak Demon Oak program.
 use super::NpcRuleDocument;
+use crate::quest::rule_bindings::NPC_RULES;
 
-pub(super) const PROGRAM: &str = "oteryn:quest-npc-program.questpc2-oldrak-demon-oak";
-pub(super) const QUEST: &str = "oteryn:quest.demon_oak";
+pub(super) const PROGRAM: &str = NPC_RULES.oldrak_program;
+pub(super) const QUEST: &str = NPC_RULES.oldrak_quest;
 const REVISION: &str = "9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d";
 const PATH: &str = "data-global/npc/oldrak.lua";
 const SHA: &str = "dc124275de082d9f39bc2f802b31f823646548153fe0e248417dc54f7b0eba40";
@@ -18,7 +19,7 @@ pub(super) fn custody(document: &NpcRuleDocument) -> bool {
         && document
             .rules
             .iter()
-            .all(|rule| rule.npc == "oteryn:npc.oldrak")
+            .all(|rule| rule.npc == NPC_RULES.oldrak)
         && document
             .tracks
             .iter()

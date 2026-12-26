@@ -1,0 +1,7 @@
+{
+  "KEY": "oteryn:quest-callback/srv7-reliable-ram",
+  "QUEST": "oteryn:quest.targuna_quest",
+  "TURNIPS": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/turnips_reward",
+  "MISSION": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/mission",
+  "RAM": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/reliable_ram"
+}

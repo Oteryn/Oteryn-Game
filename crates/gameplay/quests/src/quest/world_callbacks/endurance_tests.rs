@@ -22,7 +22,7 @@ fn row(key: &str, (x, y): (u16, u16)) -> Value {
 /// Crystal movements_tar.lua:4-8,52-60: enter at (32748, 31489), 90 seconds inside.
 fn enter() -> Value {
     let mut enter = row(
-        "oteryn:quest-callback/cults-of-tibia/tar-enter",
+        "oteryn:quest-callback/cults_of_tibia/barkless_tar_enter",
         (32748, 31489),
     );
     enter["step_requirements"] =
@@ -46,7 +46,7 @@ fn enter() -> Value {
 /// Crystal movements_tar.lua:101-104: the first tile takes a passed trial.
 fn first_tile() -> Value {
     let mut tile = row(
-        "oteryn:quest-callback/cults-of-tibia/tar-first",
+        "oteryn:quest-callback/cults_of_tibia/barkless_tar_wash",
         (32750, 31508),
     );
     tile["storage"] = json!([{"track": TRACK, "minimum": 0, "maximum": 1, "set": 2}]);

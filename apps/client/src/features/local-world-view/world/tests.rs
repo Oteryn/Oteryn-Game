@@ -354,6 +354,22 @@ fn a_later_map_window_does_not_read_the_asset_pack_again() -> Result<(), Box<dyn
     let manifest = root.path().join(MANIFEST_PATH);
     std::fs::create_dir_all(manifest.parent().ok_or("manifest directory")?)?;
     std::fs::copy(shipped.join(MANIFEST_PATH), &manifest)?;
+    let supplement = manifest.with_file_name(oteryn_client_assets::world::ITEM_SUPPLEMENT_MANIFEST);
+    std::fs::copy(
+        shipped
+            .join(MANIFEST_PATH)
+            .with_file_name(oteryn_client_assets::world::ITEM_SUPPLEMENT_MANIFEST),
+        &supplement,
+    )?;
+    let inventory: serde_json::Value = serde_json::from_slice(&std::fs::read(&supplement)?)?;
+    for row in inventory["files"].as_array().ok_or("missing item files")? {
+        files.push(
+            row["name"]
+                .as_str()
+                .ok_or("missing item file name")?
+                .to_owned(),
+        );
+    }
     for file in &files {
         std::fs::copy(
             shipped.join("content/assets/files").join(file),
@@ -380,6 +396,7 @@ fn a_later_map_window_does_not_read_the_asset_pack_again() -> Result<(), Box<dyn
     step(0)?;
     std::fs::remove_dir_all(&pack)?;
     std::fs::remove_file(&manifest)?;
+    std::fs::remove_file(supplement)?;
     let moved = step(1)?;
     assert_eq!(moved.tile_count(), 1);
     assert!(moved.atlas().cell_count() as usize > BUILTIN_CELLS);

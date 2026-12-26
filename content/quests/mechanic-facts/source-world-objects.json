@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "uneasy_crystal": "oteryn:quest-callback/uneasy-alliance-crystal",
+  "uneasy_quest": "oteryn:quest.an_uneasy_alliance_quest",
+  "uneasy_track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline",
+  "lions_quest": "oteryn:quest.tibia_tales",
+  "scroll": "oteryn:item.tibia.i21467",
+  "lions_track": "oteryn:quest-progress/quest/u10_70/lions_rock/questline",
+  "flower": "oteryn:item.tibia.i21389",
+  "tales_start": "oteryn:quest-progress/quest/u8_1/tibia_tales/default_start",
+  "amphora_prefix": "oteryn:quest-callback/m44-lions-amphora-",
+  "flower_prefix": "oteryn:quest-callback/m44-lions-flower-",
+  "crystal_position": [
+    33155,
+    31297,
+    -3
+  ],
+  "amphora_position": [
+    33119,
+    32247,
+    -9
+  ],
+  "crystal_used": 10187,
+  "crystal_reset_ms": 10000,
+  "crystal": 10186,
+  "crystal_action": 40030,
+  "regrowth_ready": 21388,
+  "amphora": 21945,
+  "shards": 21946,
+  "amphora_reset_ms": 15000,
+  "flower_picked": 21935,
+  "flower_reset_ms": 60000,
+  "crystal_ordinal": 2,
+  "crystal_stage": 3,
+  "crystal_next": 4,
+  "amphora_stage": 4,
+  "amphora_next": 5,
+  "flower_stage": 1,
+  "reward_count": 1,
+  "amphora_message": "As you pass incautiously, the ancient amphora crumbles to shards and dust. Amidst the debris you discover an old scroll.",
+  "flower_message": "You picked a beautiful lion's mane flower."
+}

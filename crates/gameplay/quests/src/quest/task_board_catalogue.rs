@@ -3,9 +3,15 @@
 //! Delivery ranges: https://tibia.fandom.com/wiki/Delivery_Task (archive 2026-09-04).
 //! The portable grappling hook 35588 is the approved replacement for 5800 (PR #2764).
 //! Item 821 retains its authored fixed amount pending a Global range.
-use std::ops::RangeInclusive;
+use std::{
+    collections::BTreeSet,
+    ops::{Deref, RangeInclusive},
+    sync::LazyLock,
+};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+use serde::Deserialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub enum TaskBoardShopKind {
     Item,
     Mount,
@@ -14,13 +20,15 @@ pub enum TaskBoardShopKind {
     Promotion,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TaskBoardShopOffer {
     pub id: u16,
     pub kind: TaskBoardShopKind,
     pub name: &'static str,
     pub appearance_or_item: u16,
     pub addon: u8,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub second_item: Option<u16>,
     pub points: u32,
 }
@@ -36,731 +44,148 @@ impl TaskBoardShopOffer {
     }
 }
 
-pub const SHOP_OFFERS: &[TaskBoardShopOffer] = &[
-    TaskBoardShopOffer {
-        id: 0,
-        kind: TaskBoardShopKind::Outfit,
-        name: "Feral Trapper (Base Outfit)",
-        appearance_or_item: 1907,
-        addon: 0,
-        second_item: None,
-        points: 100000,
-    },
-    TaskBoardShopOffer {
-        id: 1,
-        kind: TaskBoardShopKind::Outfit,
-        name: "Feral Trapper (Addon 1)",
-        appearance_or_item: 1907,
-        addon: 1,
-        second_item: None,
-        points: 35000,
-    },
-    TaskBoardShopOffer {
-        id: 2,
-        kind: TaskBoardShopKind::Outfit,
-        name: "Feral Trapper (Addon 2)",
-        appearance_or_item: 1907,
-        addon: 2,
-        second_item: None,
-        points: 35000,
-    },
-    TaskBoardShopOffer {
-        id: 3,
-        kind: TaskBoardShopKind::Outfit,
-        name: "Falconer (Base Outfit)",
-        appearance_or_item: 1282,
-        addon: 0,
-        second_item: None,
-        points: 100000,
-    },
-    TaskBoardShopOffer {
-        id: 4,
-        kind: TaskBoardShopKind::Outfit,
-        name: "Falconer (Addon 1)",
-        appearance_or_item: 1282,
-        addon: 1,
-        second_item: None,
-        points: 35000,
-    },
-    TaskBoardShopOffer {
-        id: 5,
-        kind: TaskBoardShopKind::Outfit,
-        name: "Falconer (Addon 2)",
-        appearance_or_item: 1282,
-        addon: 2,
-        second_item: None,
-        points: 35000,
-    },
-    TaskBoardShopOffer {
-        id: 6,
-        kind: TaskBoardShopKind::Mount,
-        name: "Tidal Seawater Predator (Mount)",
-        appearance_or_item: 1908,
-        addon: 0,
-        second_item: None,
-        points: 145000,
-    },
-    TaskBoardShopOffer {
-        id: 7,
-        kind: TaskBoardShopKind::Mount,
-        name: "Ashen Coast Predator (Mount)",
-        appearance_or_item: 1909,
-        addon: 0,
-        second_item: None,
-        points: 145000,
-    },
-    TaskBoardShopOffer {
-        id: 8,
-        kind: TaskBoardShopKind::Mount,
-        name: "Crimson Bay Predator (Mount)",
-        appearance_or_item: 1910,
-        addon: 0,
-        second_item: None,
-        points: 145000,
-    },
-    TaskBoardShopOffer {
-        id: 9,
-        kind: TaskBoardShopKind::Mount,
-        name: "Antelope (Mount)",
-        appearance_or_item: 1281,
-        addon: 0,
-        second_item: None,
-        points: 145000,
-    },
-    TaskBoardShopOffer {
-        id: 10,
-        kind: TaskBoardShopKind::Item,
-        name: "Falcon Pet",
-        appearance_or_item: 36753,
-        addon: 0,
-        second_item: None,
-        points: 135000,
-    },
-    TaskBoardShopOffer {
-        id: 11,
-        kind: TaskBoardShopKind::Item,
-        name: "Cerberus Champion Puppy",
-        appearance_or_item: 31465,
-        addon: 0,
-        second_item: None,
-        points: 75000,
-    },
-    TaskBoardShopOffer {
-        id: 12,
-        kind: TaskBoardShopKind::Item,
-        name: "Hellflayer Trophy",
-        appearance_or_item: 32753,
-        addon: 0,
-        second_item: None,
-        points: 80000,
-    },
-    TaskBoardShopOffer {
-        id: 13,
-        kind: TaskBoardShopKind::Item,
-        name: "Golden Hunter Trophy",
-        appearance_or_item: 32756,
-        addon: 0,
-        second_item: None,
-        points: 80000,
-    },
-    TaskBoardShopOffer {
-        id: 14,
-        kind: TaskBoardShopKind::Item,
-        name: "Brachiodemon Trophy",
-        appearance_or_item: 36748,
-        addon: 0,
-        second_item: None,
-        points: 80000,
-    },
-    TaskBoardShopOffer {
-        id: 15,
-        kind: TaskBoardShopKind::Item,
-        name: "Many Faces Trophy",
-        appearance_or_item: 36749,
-        addon: 0,
-        second_item: None,
-        points: 50000,
-    },
-    TaskBoardShopOffer {
-        id: 16,
-        kind: TaskBoardShopKind::Item,
-        name: "Sea Serpent Trophy",
-        appearance_or_item: 32752,
-        addon: 0,
-        second_item: None,
-        points: 15000,
-    },
-    TaskBoardShopOffer {
-        id: 17,
-        kind: TaskBoardShopKind::Item,
-        name: "Silver Hunter Trophy",
-        appearance_or_item: 32755,
-        addon: 0,
-        second_item: None,
-        points: 15000,
-    },
-    TaskBoardShopOffer {
-        id: 18,
-        kind: TaskBoardShopKind::Item,
-        name: "Bronze Hunter Trophy",
-        appearance_or_item: 32754,
-        addon: 0,
-        second_item: None,
-        points: 3000,
-    },
-    TaskBoardShopOffer {
-        id: 19,
-        kind: TaskBoardShopKind::Item,
-        name: "Gozzler Trophy",
-        appearance_or_item: 32751,
-        addon: 0,
-        second_item: None,
-        points: 3000,
-    },
-    TaskBoardShopOffer {
-        id: 20,
-        kind: TaskBoardShopKind::Item,
-        name: "Demon Doll",
-        appearance_or_item: 32918,
-        addon: 0,
-        second_item: None,
-        points: 37500,
-    },
-    TaskBoardShopOffer {
-        id: 21,
-        kind: TaskBoardShopKind::Item,
-        name: "Vexclaw Doll",
-        appearance_or_item: 32943,
-        addon: 0,
-        second_item: None,
-        points: 37500,
-    },
-    TaskBoardShopOffer {
-        id: 22,
-        kind: TaskBoardShopKind::ItemDouble,
-        name: "Bone Bed",
-        appearance_or_item: 32795,
-        addon: 0,
-        second_item: Some(32796),
-        points: 35000,
-    },
-    TaskBoardShopOffer {
-        id: 23,
-        kind: TaskBoardShopKind::Promotion,
-        name: "Bonus Promotion",
-        appearance_or_item: 0,
-        addon: 0,
-        second_item: None,
-        points: 100,
-    },
-];
-
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WeeklyDeliveryItem {
     pub item_id: u16,
+    #[serde(deserialize_with = "quantity_range")]
     pub quantity: RangeInclusive<u32>,
 }
 
-impl WeeklyDeliveryItem {
-    const fn new(item_id: u16, min: u32, max: u32) -> Self {
-        Self {
-            item_id,
-            quantity: min..=max,
+fn quantity_range<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<RangeInclusive<u32>, D::Error> {
+    let [min, max] = <[u32; 2]>::deserialize(input)?;
+    if min == 0 || min > max {
+        return Err(serde::de::Error::custom("invalid delivery quantity range"));
+    }
+    Ok(min..=max)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "'de: 'static"))]
+struct Catalogue {
+    shop_offers: Vec<TaskBoardShopOffer>,
+    retired_delivery_items: Vec<u16>,
+    delivery_items: Vec<WeeklyDeliveryItem>,
+}
+
+fn parse(input: &'static str) -> Result<Catalogue, String> {
+    let catalogue: Catalogue = serde_json::from_str(input).map_err(|error| error.to_string())?;
+    if catalogue.shop_offers.is_empty() || catalogue.delivery_items.is_empty() {
+        return Err("empty Task Board catalogue".into());
+    }
+    for (index, offer) in catalogue.shop_offers.iter().enumerate() {
+        if usize::from(offer.id) != index {
+            return Err(format!("expected shop offer {index}, found {}", offer.id));
         }
+    }
+    let mut seen = BTreeSet::new();
+    for id in catalogue
+        .delivery_items
+        .iter()
+        .map(|item| item.item_id)
+        .chain(catalogue.retired_delivery_items.iter().copied())
+    {
+        if id == 0 || !seen.insert(id) {
+            return Err(format!("invalid or duplicate delivery item {id}"));
+        }
+    }
+    Ok(catalogue)
+}
+
+const SOURCE: &str = include_str!("../../../../../content/quests/task-board-catalogue.json");
+static CATALOGUE: LazyLock<Catalogue> = LazyLock::new(|| {
+    // The infallible slice interface must never publish a partial embedded catalogue.
+    #[allow(clippy::expect_used)]
+    parse(SOURCE).expect("invalid embedded Task Board catalogue")
+});
+
+/// Preserve both slice access and direct `for row in TABLE` iteration for existing callers.
+pub struct CatalogueRows<T: 'static>(fn() -> &'static [T]);
+
+impl<T> Deref for CatalogueRows<T> {
+    type Target = [T];
+
+    fn deref(&self) -> &Self::Target {
+        (self.0)()
     }
 }
 
-/// Items retired from the weekly pool that saved assignments may still name.
-pub const RETIRED_DELIVERY_ITEMS: &[u16] = &[3509];
+impl<T> IntoIterator for CatalogueRows<T> {
+    type Item = &'static T;
+    type IntoIter = std::slice::Iter<'static, T>;
 
-pub const DELIVERY_ITEMS: &[WeeklyDeliveryItem] = &[
-    WeeklyDeliveryItem::new(811, 10, 20),
-    WeeklyDeliveryItem::new(813, 100, 200),
-    WeeklyDeliveryItem::new(818, 25, 50),
-    WeeklyDeliveryItem::new(819, 25, 50),
-    WeeklyDeliveryItem::new(820, 10, 20),
-    WeeklyDeliveryItem::new(821, 20, 20),
-    WeeklyDeliveryItem::new(824, 10, 20),
-    WeeklyDeliveryItem::new(825, 10, 20),
-    WeeklyDeliveryItem::new(826, 25, 50),
-    WeeklyDeliveryItem::new(827, 10, 20),
-    WeeklyDeliveryItem::new(828, 25, 50),
-    WeeklyDeliveryItem::new(829, 50, 100),
-    WeeklyDeliveryItem::new(830, 100, 200),
-    WeeklyDeliveryItem::new(3234, 10, 20),
-    WeeklyDeliveryItem::new(3269, 50, 100),
-    WeeklyDeliveryItem::new(3275, 25, 50),
-    WeeklyDeliveryItem::new(3291, 50, 100),
-    WeeklyDeliveryItem::new(3292, 10, 20),
-    WeeklyDeliveryItem::new(3301, 10, 20),
-    WeeklyDeliveryItem::new(3306, 50, 100),
-    WeeklyDeliveryItem::new(3307, 25, 50),
-    WeeklyDeliveryItem::new(3316, 25, 50),
-    WeeklyDeliveryItem::new(3318, 25, 50),
-    WeeklyDeliveryItem::new(3320, 10, 20),
-    WeeklyDeliveryItem::new(3322, 10, 20),
-    WeeklyDeliveryItem::new(3330, 10, 20),
-    WeeklyDeliveryItem::new(3333, 10, 20),
-    WeeklyDeliveryItem::new(3337, 25, 50),
-    WeeklyDeliveryItem::new(3342, 10, 20),
-    WeeklyDeliveryItem::new(3346, 10, 20),
-    WeeklyDeliveryItem::new(3364, 5, 10),
-    WeeklyDeliveryItem::new(3371, 25, 50),
-    WeeklyDeliveryItem::new(3373, 10, 20),
-    WeeklyDeliveryItem::new(3413, 25, 50),
-    WeeklyDeliveryItem::new(3415, 50, 100),
-    WeeklyDeliveryItem::new(3421, 25, 50),
-    WeeklyDeliveryItem::new(3429, 10, 20),
-    WeeklyDeliveryItem::new(28568, 250, 500),
-    WeeklyDeliveryItem::new(3557, 100, 200),
-    WeeklyDeliveryItem::new(3575, 10, 20),
-    WeeklyDeliveryItem::new(5479, 10, 20),
-    WeeklyDeliveryItem::new(35588, 50, 100),
-    WeeklyDeliveryItem::new(5888, 10, 20),
-    WeeklyDeliveryItem::new(5889, 10, 20),
-    WeeklyDeliveryItem::new(6558, 250, 500),
-    WeeklyDeliveryItem::new(7381, 10, 20),
-    WeeklyDeliveryItem::new(7383, 10, 20),
-    WeeklyDeliveryItem::new(7386, 10, 20),
-    WeeklyDeliveryItem::new(7387, 50, 100),
-    WeeklyDeliveryItem::new(7388, 10, 20),
-    WeeklyDeliveryItem::new(7402, 10, 20),
-    WeeklyDeliveryItem::new(7413, 25, 50),
-    WeeklyDeliveryItem::new(7425, 10, 20),
-    WeeklyDeliveryItem::new(7427, 10, 20),
-    WeeklyDeliveryItem::new(7428, 10, 20),
-    WeeklyDeliveryItem::new(7436, 10, 20),
-    WeeklyDeliveryItem::new(7449, 25, 50),
-    WeeklyDeliveryItem::new(7454, 25, 50),
-    WeeklyDeliveryItem::new(8043, 10, 20),
-    WeeklyDeliveryItem::new(8045, 10, 20),
-    WeeklyDeliveryItem::new(8050, 10, 20),
-    WeeklyDeliveryItem::new(8061, 10, 20),
-    WeeklyDeliveryItem::new(8074, 10, 20),
-    WeeklyDeliveryItem::new(9054, 50, 100),
-    WeeklyDeliveryItem::new(9055, 50, 100),
-    WeeklyDeliveryItem::new(9631, 50, 100),
-    WeeklyDeliveryItem::new(9632, 100, 200),
-    WeeklyDeliveryItem::new(9637, 100, 200),
-    WeeklyDeliveryItem::new(9643, 100, 200),
-    WeeklyDeliveryItem::new(9649, 50, 100),
-    WeeklyDeliveryItem::new(9652, 50, 100),
-    WeeklyDeliveryItem::new(9656, 10, 20),
-    WeeklyDeliveryItem::new(9659, 25, 50),
-    WeeklyDeliveryItem::new(9662, 25, 50),
-    WeeklyDeliveryItem::new(9667, 50, 50),
-    WeeklyDeliveryItem::new(9668, 25, 50),
-    WeeklyDeliveryItem::new(9688, 100, 200),
-    WeeklyDeliveryItem::new(10276, 50, 100),
-    WeeklyDeliveryItem::new(10277, 25, 50),
-    WeeklyDeliveryItem::new(10278, 50, 100),
-    WeeklyDeliveryItem::new(10282, 25, 50),
-    WeeklyDeliveryItem::new(10291, 100, 200),
-    WeeklyDeliveryItem::new(10293, 100, 200),
-    WeeklyDeliveryItem::new(10301, 25, 50),
-    WeeklyDeliveryItem::new(10303, 25, 50),
-    WeeklyDeliveryItem::new(10305, 250, 500),
-    WeeklyDeliveryItem::new(10306, 268, 402),
-    WeeklyDeliveryItem::new(10308, 50, 100),
-    WeeklyDeliveryItem::new(10310, 50, 100),
-    WeeklyDeliveryItem::new(10312, 25, 50),
-    WeeklyDeliveryItem::new(10313, 10, 20),
-    WeeklyDeliveryItem::new(10315, 50, 100),
-    WeeklyDeliveryItem::new(10316, 266, 408),
-    WeeklyDeliveryItem::new(10317, 50, 100),
-    WeeklyDeliveryItem::new(10320, 50, 100),
-    WeeklyDeliveryItem::new(10321, 50, 100),
-    WeeklyDeliveryItem::new(10384, 10, 20),
-    WeeklyDeliveryItem::new(10386, 10, 20),
-    WeeklyDeliveryItem::new(10397, 50, 100),
-    WeeklyDeliveryItem::new(10404, 50, 100),
-    WeeklyDeliveryItem::new(10407, 50, 100),
-    WeeklyDeliveryItem::new(10408, 25, 50),
-    WeeklyDeliveryItem::new(10410, 25, 50),
-    WeeklyDeliveryItem::new(10411, 50, 100),
-    WeeklyDeliveryItem::new(10413, 25, 50),
-    WeeklyDeliveryItem::new(10414, 50, 100),
-    WeeklyDeliveryItem::new(10415, 25, 50),
-    WeeklyDeliveryItem::new(10416, 50, 100),
-    WeeklyDeliveryItem::new(10418, 50, 100),
-    WeeklyDeliveryItem::new(10438, 10, 20),
-    WeeklyDeliveryItem::new(10439, 10, 20),
-    WeeklyDeliveryItem::new(10444, 25, 50),
-    WeeklyDeliveryItem::new(10449, 25, 50),
-    WeeklyDeliveryItem::new(10454, 50, 100),
-    WeeklyDeliveryItem::new(10455, 50, 100),
-    WeeklyDeliveryItem::new(10456, 10, 20),
-    WeeklyDeliveryItem::new(11443, 25, 50),
-    WeeklyDeliveryItem::new(11449, 10, 20),
-    WeeklyDeliveryItem::new(11450, 10, 20),
-    WeeklyDeliveryItem::new(11454, 10, 20),
-    WeeklyDeliveryItem::new(11456, 25, 50),
-    WeeklyDeliveryItem::new(11457, 50, 100),
-    WeeklyDeliveryItem::new(11465, 304, 471),
-    WeeklyDeliveryItem::new(11471, 100, 200),
-    WeeklyDeliveryItem::new(11477, 50, 100),
-    WeeklyDeliveryItem::new(11482, 10, 20),
-    WeeklyDeliveryItem::new(11487, 100, 200),
-    WeeklyDeliveryItem::new(11488, 100, 200),
-    WeeklyDeliveryItem::new(11490, 100, 200),
-    WeeklyDeliveryItem::new(11491, 25, 50),
-    WeeklyDeliveryItem::new(11510, 25, 50),
-    WeeklyDeliveryItem::new(11511, 10, 20),
-    WeeklyDeliveryItem::new(11512, 25, 50),
-    WeeklyDeliveryItem::new(11514, 10, 20),
-    WeeklyDeliveryItem::new(11659, 50, 100),
-    WeeklyDeliveryItem::new(11660, 50, 100),
-    WeeklyDeliveryItem::new(11661, 100, 200),
-    WeeklyDeliveryItem::new(11671, 50, 100),
-    WeeklyDeliveryItem::new(11672, 25, 50),
-    WeeklyDeliveryItem::new(11673, 25, 50),
-    WeeklyDeliveryItem::new(12313, 25, 50),
-    WeeklyDeliveryItem::new(12683, 10, 20),
-    WeeklyDeliveryItem::new(12730, 100, 200),
-    WeeklyDeliveryItem::new(14008, 50, 100),
-    WeeklyDeliveryItem::new(14009, 25, 50),
-    WeeklyDeliveryItem::new(14010, 25, 50),
-    WeeklyDeliveryItem::new(14011, 50, 100),
-    WeeklyDeliveryItem::new(14013, 100, 200),
-    WeeklyDeliveryItem::new(14017, 25, 50),
-    WeeklyDeliveryItem::new(14041, 100, 200),
-    WeeklyDeliveryItem::new(14044, 25, 50),
-    WeeklyDeliveryItem::new(14076, 50, 100),
-    WeeklyDeliveryItem::new(14078, 50, 100),
-    WeeklyDeliveryItem::new(14080, 25, 50),
-    WeeklyDeliveryItem::new(14083, 50, 100),
-    WeeklyDeliveryItem::new(14225, 50, 100),
-    WeeklyDeliveryItem::new(14247, 10, 20),
-    WeeklyDeliveryItem::new(16130, 100, 200),
-    WeeklyDeliveryItem::new(16132, 25, 50),
-    WeeklyDeliveryItem::new(16133, 50, 100),
-    WeeklyDeliveryItem::new(16135, 250, 500),
-    WeeklyDeliveryItem::new(16138, 100, 200),
-    WeeklyDeliveryItem::new(16139, 25, 50),
-    WeeklyDeliveryItem::new(16140, 25, 50),
-    WeeklyDeliveryItem::new(16160, 10, 20),
-    WeeklyDeliveryItem::new(16163, 10, 20),
-    WeeklyDeliveryItem::new(17463, 50, 100),
-    WeeklyDeliveryItem::new(17809, 50, 100),
-    WeeklyDeliveryItem::new(17812, 25, 50),
-    WeeklyDeliveryItem::new(17817, 50, 100),
-    WeeklyDeliveryItem::new(17818, 50, 100),
-    WeeklyDeliveryItem::new(17819, 50, 100),
-    WeeklyDeliveryItem::new(17824, 25, 50),
-    WeeklyDeliveryItem::new(17826, 25, 50),
-    WeeklyDeliveryItem::new(17829, 10, 20),
-    WeeklyDeliveryItem::new(17830, 25, 50),
-    WeeklyDeliveryItem::new(17831, 50, 100),
-    WeeklyDeliveryItem::new(17847, 50, 100),
-    WeeklyDeliveryItem::new(17850, 100, 200),
-    WeeklyDeliveryItem::new(17851, 25, 50),
-    WeeklyDeliveryItem::new(17853, 25, 50),
-    WeeklyDeliveryItem::new(17854, 50, 100),
-    WeeklyDeliveryItem::new(17855, 50, 100),
-    WeeklyDeliveryItem::new(17856, 50, 100),
-    WeeklyDeliveryItem::new(17857, 50, 100),
-    WeeklyDeliveryItem::new(17859, 10, 20),
-    WeeklyDeliveryItem::new(18924, 10, 20),
-    WeeklyDeliveryItem::new(18925, 25, 50),
-    WeeklyDeliveryItem::new(18926, 25, 50),
-    WeeklyDeliveryItem::new(18927, 25, 50),
-    WeeklyDeliveryItem::new(18928, 25, 50),
-    WeeklyDeliveryItem::new(18995, 50, 100),
-    WeeklyDeliveryItem::new(19110, 50, 100),
-    WeeklyDeliveryItem::new(19111, 50, 100),
-    WeeklyDeliveryItem::new(20198, 100, 100),
-    WeeklyDeliveryItem::new(20201, 50, 100),
-    WeeklyDeliveryItem::new(20202, 50, 100),
-    WeeklyDeliveryItem::new(20203, 100, 200),
-    WeeklyDeliveryItem::new(20204, 50, 100),
-    WeeklyDeliveryItem::new(20206, 50, 100),
-    WeeklyDeliveryItem::new(20207, 50, 100),
-    WeeklyDeliveryItem::new(21103, 100, 200),
-    WeeklyDeliveryItem::new(21164, 10, 20),
-    WeeklyDeliveryItem::new(21165, 10, 20),
-    WeeklyDeliveryItem::new(21168, 10, 20),
-    WeeklyDeliveryItem::new(21169, 10, 20),
-    WeeklyDeliveryItem::new(21171, 10, 20),
-    WeeklyDeliveryItem::new(21174, 10, 20),
-    WeeklyDeliveryItem::new(21175, 100, 200),
-    WeeklyDeliveryItem::new(21178, 10, 20),
-    WeeklyDeliveryItem::new(21179, 10, 20),
-    WeeklyDeliveryItem::new(21180, 10, 20),
-    WeeklyDeliveryItem::new(21182, 50, 100),
-    WeeklyDeliveryItem::new(21193, 50, 100),
-    WeeklyDeliveryItem::new(21195, 100, 200),
-    WeeklyDeliveryItem::new(21196, 100, 200),
-    WeeklyDeliveryItem::new(21197, 100, 200),
-    WeeklyDeliveryItem::new(21199, 25, 50),
-    WeeklyDeliveryItem::new(21201, 25, 50),
-    WeeklyDeliveryItem::new(21204, 50, 100),
-    WeeklyDeliveryItem::new(21974, 50, 100),
-    WeeklyDeliveryItem::new(22051, 100, 200),
-    WeeklyDeliveryItem::new(22054, 100, 200),
-    WeeklyDeliveryItem::new(22055, 100, 200),
-    WeeklyDeliveryItem::new(22056, 100, 200),
-    WeeklyDeliveryItem::new(22057, 100, 200),
-    WeeklyDeliveryItem::new(22085, 10, 20),
-    WeeklyDeliveryItem::new(22086, 10, 20),
-    WeeklyDeliveryItem::new(22087, 10, 20),
-    WeeklyDeliveryItem::new(22184, 25, 50),
-    WeeklyDeliveryItem::new(22186, 100, 200),
-    WeeklyDeliveryItem::new(22188, 100, 200),
-    WeeklyDeliveryItem::new(22191, 50, 100),
-    WeeklyDeliveryItem::new(22729, 50, 100),
-    WeeklyDeliveryItem::new(23502, 50, 100),
-    WeeklyDeliveryItem::new(23503, 50, 100),
-    WeeklyDeliveryItem::new(23504, 50, 100),
-    WeeklyDeliveryItem::new(23505, 50, 100),
-    WeeklyDeliveryItem::new(23506, 50, 100),
-    WeeklyDeliveryItem::new(23510, 50, 100),
-    WeeklyDeliveryItem::new(23511, 50, 100),
-    WeeklyDeliveryItem::new(23514, 50, 100),
-    WeeklyDeliveryItem::new(23515, 50, 100),
-    WeeklyDeliveryItem::new(23516, 50, 100),
-    WeeklyDeliveryItem::new(23518, 50, 100),
-    WeeklyDeliveryItem::new(23519, 50, 100),
-    WeeklyDeliveryItem::new(23520, 50, 100),
-    WeeklyDeliveryItem::new(23521, 25, 50),
-    WeeklyDeliveryItem::new(23523, 50, 100),
-    WeeklyDeliveryItem::new(24380, 50, 100),
-    WeeklyDeliveryItem::new(24384, 50, 100),
-    WeeklyDeliveryItem::new(24385, 50, 100),
-    WeeklyDeliveryItem::new(24938, 50, 100),
-    WeeklyDeliveryItem::new(25691, 50, 100),
-    WeeklyDeliveryItem::new(25693, 100, 200),
-    WeeklyDeliveryItem::new(25695, 50, 100),
-    WeeklyDeliveryItem::new(25696, 50, 100),
-    WeeklyDeliveryItem::new(25697, 25, 50),
-    WeeklyDeliveryItem::new(25699, 10, 20),
-    WeeklyDeliveryItem::new(25701, 50, 100),
-    WeeklyDeliveryItem::new(25742, 25, 50),
-    WeeklyDeliveryItem::new(27369, 250, 500),
-    WeeklyDeliveryItem::new(27462, 100, 200),
-    WeeklyDeliveryItem::new(27463, 100, 200),
-    WeeklyDeliveryItem::new(27592, 25, 50),
-    WeeklyDeliveryItem::new(27593, 100, 200),
-    WeeklyDeliveryItem::new(27594, 50, 100),
-    WeeklyDeliveryItem::new(27595, 100, 200),
-    WeeklyDeliveryItem::new(27596, 100, 200),
-    WeeklyDeliveryItem::new(27597, 50, 100),
-    WeeklyDeliveryItem::new(27598, 50, 100),
-    WeeklyDeliveryItem::new(27599, 100, 200),
-    WeeklyDeliveryItem::new(27600, 100, 200),
-    WeeklyDeliveryItem::new(27601, 100, 200),
-    WeeklyDeliveryItem::new(27602, 250, 500),
-    WeeklyDeliveryItem::new(27603, 50, 100),
-    WeeklyDeliveryItem::new(27604, 250, 500),
-    WeeklyDeliveryItem::new(27606, 100, 200),
-    WeeklyDeliveryItem::new(28566, 250, 500),
-    WeeklyDeliveryItem::new(28569, 250, 500),
-    WeeklyDeliveryItem::new(28570, 250, 500),
-    WeeklyDeliveryItem::new(28822, 10, 20),
-    WeeklyDeliveryItem::new(28823, 10, 20),
-    WeeklyDeliveryItem::new(30005, 50, 100),
-    WeeklyDeliveryItem::new(30058, 250, 500),
-    WeeklyDeliveryItem::new(31331, 10, 20),
-    WeeklyDeliveryItem::new(31438, 25, 50),
-    WeeklyDeliveryItem::new(31439, 50, 100),
-    WeeklyDeliveryItem::new(31440, 25, 50),
-    WeeklyDeliveryItem::new(31441, 100, 200),
-    WeeklyDeliveryItem::new(31442, 50, 100),
-    WeeklyDeliveryItem::new(31443, 25, 50),
-    WeeklyDeliveryItem::new(31558, 50, 100),
-    WeeklyDeliveryItem::new(31559, 25, 50),
-    WeeklyDeliveryItem::new(31560, 100, 200),
-    WeeklyDeliveryItem::new(31561, 10, 20),
-    WeeklyDeliveryItem::new(31678, 50, 100),
-    WeeklyDeliveryItem::new(32698, 25, 50),
-    WeeklyDeliveryItem::new(33934, 10, 20),
-    WeeklyDeliveryItem::new(33938, 25, 50),
-    WeeklyDeliveryItem::new(33943, 50, 100),
-    WeeklyDeliveryItem::new(33944, 10, 20),
-    WeeklyDeliveryItem::new(33945, 50, 100),
-    WeeklyDeliveryItem::new(33982, 10, 20),
-    WeeklyDeliveryItem::new(34141, 10, 20),
-    WeeklyDeliveryItem::new(34160, 25, 50),
-    WeeklyDeliveryItem::new(34162, 50, 100),
-    WeeklyDeliveryItem::new(35571, 10, 20),
-    WeeklyDeliveryItem::new(35572, 250, 500),
-    WeeklyDeliveryItem::new(35573, 50, 100),
-    WeeklyDeliveryItem::new(35574, 50, 100),
-    WeeklyDeliveryItem::new(35596, 50, 100),
-    WeeklyDeliveryItem::new(36769, 50, 100),
-    WeeklyDeliveryItem::new(36770, 25, 50),
-    WeeklyDeliveryItem::new(36771, 10, 20),
-    WeeklyDeliveryItem::new(36772, 50, 100),
-    WeeklyDeliveryItem::new(36773, 100, 200),
-    WeeklyDeliveryItem::new(36774, 25, 50),
-    WeeklyDeliveryItem::new(36775, 50, 100),
-    WeeklyDeliveryItem::new(36776, 25, 50),
-    WeeklyDeliveryItem::new(36777, 10, 20),
-    WeeklyDeliveryItem::new(36778, 25, 50),
-    WeeklyDeliveryItem::new(36779, 50, 100),
-    WeeklyDeliveryItem::new(36780, 10, 20),
-    WeeklyDeliveryItem::new(36785, 25, 50),
-    WeeklyDeliveryItem::new(36786, 100, 200),
-    WeeklyDeliveryItem::new(36789, 10, 20),
-    WeeklyDeliveryItem::new(36790, 25, 50),
-    WeeklyDeliveryItem::new(36805, 250, 500),
-    WeeklyDeliveryItem::new(36806, 250, 500),
-    WeeklyDeliveryItem::new(36807, 10, 20),
-    WeeklyDeliveryItem::new(36820, 10, 20),
-    WeeklyDeliveryItem::new(36821, 25, 50),
-    WeeklyDeliveryItem::new(36822, 10, 20),
-    WeeklyDeliveryItem::new(36823, 25, 50),
-    WeeklyDeliveryItem::new(36971, 10, 20),
-    WeeklyDeliveryItem::new(36972, 25, 50),
-    WeeklyDeliveryItem::new(37109, 50, 100),
-    WeeklyDeliveryItem::new(37110, 5, 10),
-    WeeklyDeliveryItem::new(39375, 100, 200),
-    WeeklyDeliveryItem::new(39376, 250, 500),
-    WeeklyDeliveryItem::new(39377, 50, 100),
-    WeeklyDeliveryItem::new(39378, 50, 100),
-    WeeklyDeliveryItem::new(39379, 50, 100),
-    WeeklyDeliveryItem::new(39380, 100, 200),
-    WeeklyDeliveryItem::new(39381, 250, 500),
-    WeeklyDeliveryItem::new(39382, 25, 50),
-    WeeklyDeliveryItem::new(39383, 50, 100),
-    WeeklyDeliveryItem::new(39384, 100, 200),
-    WeeklyDeliveryItem::new(39386, 25, 50),
-    WeeklyDeliveryItem::new(39387, 25, 50),
-    WeeklyDeliveryItem::new(39388, 50, 100),
-    WeeklyDeliveryItem::new(39389, 25, 50),
-    WeeklyDeliveryItem::new(39391, 25, 50),
-    WeeklyDeliveryItem::new(39392, 25, 50),
-    WeeklyDeliveryItem::new(39393, 25, 50),
-    WeeklyDeliveryItem::new(39394, 25, 50),
-    WeeklyDeliveryItem::new(39395, 50, 100),
-    WeeklyDeliveryItem::new(39401, 25, 50),
-    WeeklyDeliveryItem::new(39402, 25, 50),
-    WeeklyDeliveryItem::new(39406, 25, 50),
-    WeeklyDeliveryItem::new(39407, 50, 100),
-    WeeklyDeliveryItem::new(39408, 10, 20),
-    WeeklyDeliveryItem::new(39409, 25, 50),
-    WeeklyDeliveryItem::new(39410, 100, 200),
-    WeeklyDeliveryItem::new(39411, 25, 50),
-    WeeklyDeliveryItem::new(39412, 50, 100),
-    WeeklyDeliveryItem::new(39413, 250, 500),
-    WeeklyDeliveryItem::new(39414, 250, 500),
-    WeeklyDeliveryItem::new(40582, 50, 100),
-    WeeklyDeliveryItem::new(40583, 25, 50),
-    WeeklyDeliveryItem::new(40584, 25, 50),
-    WeeklyDeliveryItem::new(40585, 25, 50),
-    WeeklyDeliveryItem::new(40586, 25, 50),
-    WeeklyDeliveryItem::new(40587, 25, 50),
-    WeeklyDeliveryItem::new(43729, 100, 200),
-    WeeklyDeliveryItem::new(43730, 100, 200),
-    WeeklyDeliveryItem::new(43731, 50, 100),
-    WeeklyDeliveryItem::new(43732, 10, 20),
-    WeeklyDeliveryItem::new(43734, 10, 20),
-    WeeklyDeliveryItem::new(43859, 5, 10),
-    WeeklyDeliveryItem::new(43846, 10, 20),
-    WeeklyDeliveryItem::new(43848, 10, 20),
-    WeeklyDeliveryItem::new(43849, 25, 50),
-    WeeklyDeliveryItem::new(43850, 25, 50),
-    WeeklyDeliveryItem::new(43851, 10, 20),
-    WeeklyDeliveryItem::new(43852, 25, 50),
-    WeeklyDeliveryItem::new(43853, 25, 50),
-    WeeklyDeliveryItem::new(44743, 50, 100),
-    WeeklyDeliveryItem::new(44744, 25, 50),
-    WeeklyDeliveryItem::new(44745, 10, 20),
-    WeeklyDeliveryItem::new(44746, 50, 100),
-    WeeklyDeliveryItem::new(44747, 50, 100),
-    WeeklyDeliveryItem::new(44748, 50, 100),
-    WeeklyDeliveryItem::new(44749, 50, 100),
-    WeeklyDeliveryItem::new(48252, 10, 20),
-    WeeklyDeliveryItem::new(48255, 10, 20),
-    WeeklyDeliveryItem::new(48508, 25, 50),
-    WeeklyDeliveryItem::new(48509, 10, 20),
-    WeeklyDeliveryItem::new(48510, 10, 20),
-    WeeklyDeliveryItem::new(48511, 10, 20),
-    WeeklyDeliveryItem::new(49894, 10, 20),
-    WeeklyDeliveryItem::new(49908, 10, 20),
-    WeeklyDeliveryItem::new(50056, 100, 200),
-    WeeklyDeliveryItem::new(50057, 10, 20),
-    WeeklyDeliveryItem::new(50058, 10, 20),
-    WeeklyDeliveryItem::new(50059, 10, 20),
-    WeeklyDeliveryItem::new(51419, 50, 100),
-    WeeklyDeliveryItem::new(51420, 25, 50),
-    WeeklyDeliveryItem::new(51422, 25, 50),
-    WeeklyDeliveryItem::new(51423, 25, 50),
-    WeeklyDeliveryItem::new(51425, 10, 20),
-    WeeklyDeliveryItem::new(51426, 25, 50),
-    WeeklyDeliveryItem::new(51427, 50, 100),
-    WeeklyDeliveryItem::new(51472, 25, 50),
-    WeeklyDeliveryItem::new(51473, 25, 50),
-    WeeklyDeliveryItem::new(51474, 29, 42),
-    WeeklyDeliveryItem::new(51475, 25, 50),
-    WeeklyDeliveryItem::new(51476, 25, 50),
-    WeeklyDeliveryItem::new(51477, 25, 50),
-    WeeklyDeliveryItem::new(51478, 25, 50),
-    WeeklyDeliveryItem::new(51479, 25, 50),
-    WeeklyDeliveryItem::new(51480, 25, 50),
-    WeeklyDeliveryItem::new(51482, 25, 50),
-    WeeklyDeliveryItem::new(51484, 27, 45),
-    WeeklyDeliveryItem::new(51485, 25, 50),
-    WeeklyDeliveryItem::new(51486, 25, 50),
-    WeeklyDeliveryItem::new(52633, 25, 50),
-    WeeklyDeliveryItem::new(52662, 10, 20),
-    WeeklyDeliveryItem::new(52663, 50, 100),
-    WeeklyDeliveryItem::new(52664, 25, 50),
-    WeeklyDeliveryItem::new(52705, 25, 50),
-    WeeklyDeliveryItem::new(52706, 25, 50),
-    WeeklyDeliveryItem::new(52707, 50, 100),
-    WeeklyDeliveryItem::new(52718, 50, 100),
-    WeeklyDeliveryItem::new(52719, 50, 100),
-    WeeklyDeliveryItem::new(52720, 10, 20),
-    // Entries from the Fandom Delivery Task archive dated 2026-09-04.
-    WeeklyDeliveryItem::new(33929, 25, 50),
-    WeeklyDeliveryItem::new(33932, 25, 50),
-    WeeklyDeliveryItem::new(33933, 25, 50),
-    WeeklyDeliveryItem::new(33935, 10, 20),
-    WeeklyDeliveryItem::new(33936, 25, 50),
-    WeeklyDeliveryItem::new(33937, 25, 50),
-    WeeklyDeliveryItem::new(34014, 10, 20),
-    WeeklyDeliveryItem::new(34138, 25, 50),
-    WeeklyDeliveryItem::new(34139, 25, 50),
-    WeeklyDeliveryItem::new(34142, 25, 50),
-    WeeklyDeliveryItem::new(34143, 10, 20),
-    WeeklyDeliveryItem::new(34144, 10, 20),
-    WeeklyDeliveryItem::new(34145, 25, 50),
-    WeeklyDeliveryItem::new(34146, 25, 50),
-    WeeklyDeliveryItem::new(34148, 25, 50),
-    WeeklyDeliveryItem::new(34149, 25, 50),
-    WeeklyDeliveryItem::new(36781, 25, 50),
-    WeeklyDeliveryItem::new(36782, 25, 50),
-    WeeklyDeliveryItem::new(36783, 10, 20),
-    WeeklyDeliveryItem::new(36784, 25, 50),
-    WeeklyDeliveryItem::new(36787, 10, 20),
-    WeeklyDeliveryItem::new(36788, 25, 50),
-    WeeklyDeliveryItem::new(40527, 10, 20),
-    WeeklyDeliveryItem::new(40528, 25, 50),
-    WeeklyDeliveryItem::new(43847, 5, 10),
-    WeeklyDeliveryItem::new(43856, 10, 10),
-    WeeklyDeliveryItem::new(43857, 10, 20),
-    WeeklyDeliveryItem::new(43858, 10, 20),
-    WeeklyDeliveryItem::new(44438, 50, 100),
-    WeeklyDeliveryItem::new(44439, 100, 200),
-    WeeklyDeliveryItem::new(44440, 50, 100),
-    WeeklyDeliveryItem::new(44736, 50, 100),
-    WeeklyDeliveryItem::new(44737, 25, 50),
-    WeeklyDeliveryItem::new(44738, 100, 200),
-    WeeklyDeliveryItem::new(44739, 25, 50),
-    WeeklyDeliveryItem::new(44740, 50, 100),
-    WeeklyDeliveryItem::new(44741, 25, 50),
-    WeeklyDeliveryItem::new(44742, 25, 50),
-    WeeklyDeliveryItem::new(51428, 10, 20),
-    WeeklyDeliveryItem::new(53002, 25, 50),
-    WeeklyDeliveryItem::new(53003, 25, 50),
-    WeeklyDeliveryItem::new(53004, 25, 50),
-    WeeklyDeliveryItem::new(54355, 25, 50),
-    WeeklyDeliveryItem::new(54356, 25, 50),
-    WeeklyDeliveryItem::new(54357, 10, 20),
-    WeeklyDeliveryItem::new(54358, 25, 50),
-    WeeklyDeliveryItem::new(54359, 25, 50),
-    WeeklyDeliveryItem::new(54360, 10, 20),
-    WeeklyDeliveryItem::new(54361, 10, 20),
-    WeeklyDeliveryItem::new(54363, 10, 20),
-    WeeklyDeliveryItem::new(54364, 10, 20),
-    WeeklyDeliveryItem::new(54639, 10, 20),
-];
+    fn into_iter(self) -> Self::IntoIter {
+        (self.0)().iter()
+    }
+}
+
+pub const SHOP_OFFERS: CatalogueRows<TaskBoardShopOffer> = CatalogueRows(|| &CATALOGUE.shop_offers);
+/// Items retired from the weekly pool that saved assignments may still name.
+pub const RETIRED_DELIVERY_ITEMS: CatalogueRows<u16> =
+    CatalogueRows(|| &CATALOGUE.retired_delivery_items);
+pub const DELIVERY_ITEMS: CatalogueRows<WeeklyDeliveryItem> =
+    CatalogueRows(|| &CATALOGUE.delivery_items);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sha2::{Digest, Sha256};
+
+    #[test]
+    fn catalogue_matches_pre_move_rows_in_order() {
+        let mut digest = Sha256::new();
+        for offer in SHOP_OFFERS {
+            digest.update(format!("{offer:?}\n"));
+        }
+        for id in RETIRED_DELIVERY_ITEMS {
+            digest.update(format!("{id}\n"));
+        }
+        for item in DELIVERY_ITEMS {
+            digest.update(format!("{}:{:?}\n", item.item_id, item.quantity));
+        }
+        // Captured from task_board_catalogue.rs at 55bc1012, before extraction.
+        assert_eq!(
+            (
+                SHOP_OFFERS.len(),
+                RETIRED_DELIVERY_ITEMS.len(),
+                DELIVERY_ITEMS.len()
+            ),
+            (24, 1, 489)
+        );
+        assert_eq!(
+            digest.finalize().as_slice(),
+            &[
+                97, 65, 242, 226, 173, 20, 9, 30, 240, 235, 84, 193, 246, 181, 213, 19, 61, 212,
+                10, 221, 232, 246, 137, 254, 66, 113, 82, 84, 185, 90, 29, 227
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_duplicate_ids_and_invalid_catalogue_fields() -> Result<(), serde_json::Error> {
+        let data: serde_json::Value = serde_json::from_str(SOURCE)?;
+        for (path, value) in [
+            ("/shop_offers/1/id", data["shop_offers"][0]["id"].clone()),
+            (
+                "/delivery_items/1/item_id",
+                data["delivery_items"][0]["item_id"].clone(),
+            ),
+            (
+                "/retired_delivery_items/0",
+                data["delivery_items"][0]["item_id"].clone(),
+            ),
+            ("/delivery_items/0/quantity", serde_json::json!([2, 1])),
+            ("/delivery_items/0/quantity", serde_json::json!([0, 1])),
+        ] {
+            let mut changed = data.clone();
+            if let Some(field) = changed.pointer_mut(path) {
+                *field = value;
+            }
+            assert!(parse(changed.to_string().leak()).is_err(), "{path}");
+        }
+        assert!(parse(SOURCE.replacen('{', r#"{"unexpected":true,"#, 1).leak()).is_err());
+        Ok(())
+    }
+}

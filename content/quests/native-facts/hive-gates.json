@@ -1,0 +1,674 @@
+[
+  {
+    "appearance": 13290,
+    "position": {
+      "x": 33495,
+      "y": 31197,
+      "floor": -1
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33501,
+      "y": 31197,
+      "floor": -1
+    }
+  },
+  {
+    "appearance": 13291,
+    "position": {
+      "x": 33495,
+      "y": 31198,
+      "floor": -1
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33501,
+      "y": 31197,
+      "floor": -1
+    }
+  },
+  {
+    "appearance": 13292,
+    "position": {
+      "x": 33495,
+      "y": 31199,
+      "floor": -1
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33501,
+      "y": 31197,
+      "floor": -1
+    }
+  },
+  {
+    "appearance": 13290,
+    "position": {
+      "x": 33598,
+      "y": 31227,
+      "floor": -1
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33577,
+      "y": 31235,
+      "floor": -1
+    }
+  },
+  {
+    "appearance": 13291,
+    "position": {
+      "x": 33598,
+      "y": 31228,
+      "floor": -1
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33577,
+      "y": 31235,
+      "floor": -1
+    }
+  },
+  {
+    "appearance": 13292,
+    "position": {
+      "x": 33598,
+      "y": 31229,
+      "floor": -1
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33577,
+      "y": 31235,
+      "floor": -1
+    }
+  },
+  {
+    "appearance": 13290,
+    "position": {
+      "x": 33491,
+      "y": 31192,
+      "floor": -2
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33501,
+      "y": 31197,
+      "floor": -2
+    }
+  },
+  {
+    "appearance": 13291,
+    "position": {
+      "x": 33491,
+      "y": 31193,
+      "floor": -2
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33501,
+      "y": 31197,
+      "floor": -2
+    }
+  },
+  {
+    "appearance": 13292,
+    "position": {
+      "x": 33491,
+      "y": 31194,
+      "floor": -2
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33501,
+      "y": 31197,
+      "floor": -2
+    }
+  },
+  {
+    "appearance": 13290,
+    "position": {
+      "x": 33577,
+      "y": 31220,
+      "floor": -2
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33606,
+      "y": 31229,
+      "floor": -2
+    }
+  },
+  {
+    "appearance": 13291,
+    "position": {
+      "x": 33577,
+      "y": 31221,
+      "floor": -2
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33606,
+      "y": 31229,
+      "floor": -2
+    }
+  },
+  {
+    "appearance": 13292,
+    "position": {
+      "x": 33577,
+      "y": 31222,
+      "floor": -2
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33606,
+      "y": 31229,
+      "floor": -2
+    }
+  },
+  {
+    "appearance": 13290,
+    "position": {
+      "x": 33492,
+      "y": 31198,
+      "floor": -3
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33519,
+      "y": 31206,
+      "floor": -3
+    }
+  },
+  {
+    "appearance": 13291,
+    "position": {
+      "x": 33492,
+      "y": 31199,
+      "floor": -3
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33519,
+      "y": 31206,
+      "floor": -3
+    }
+  },
+  {
+    "appearance": 13292,
+    "position": {
+      "x": 33492,
+      "y": 31200,
+      "floor": -3
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33519,
+      "y": 31206,
+      "floor": -3
+    }
+  },
+  {
+    "appearance": 13278,
+    "position": {
+      "x": 33563,
+      "y": 31225,
+      "floor": -3
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33580,
+      "y": 31231,
+      "floor": -3
+    }
+  },
+  {
+    "appearance": 13279,
+    "position": {
+      "x": 33564,
+      "y": 31225,
+      "floor": -3
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33580,
+      "y": 31231,
+      "floor": -3
+    }
+  },
+  {
+    "appearance": 13280,
+    "position": {
+      "x": 33565,
+      "y": 31225,
+      "floor": -3
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33580,
+      "y": 31231,
+      "floor": -3
+    }
+  },
+  {
+    "appearance": 13290,
+    "position": {
+      "x": 33492,
+      "y": 31200,
+      "floor": -4
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33519,
+      "y": 31206,
+      "floor": -4
+    }
+  },
+  {
+    "appearance": 13291,
+    "position": {
+      "x": 33492,
+      "y": 31201,
+      "floor": -4
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33519,
+      "y": 31206,
+      "floor": -4
+    }
+  },
+  {
+    "appearance": 13292,
+    "position": {
+      "x": 33492,
+      "y": 31202,
+      "floor": -4
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33519,
+      "y": 31206,
+      "floor": -4
+    }
+  },
+  {
+    "appearance": 13278,
+    "position": {
+      "x": 33582,
+      "y": 31220,
+      "floor": -4
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33580,
+      "y": 31231,
+      "floor": -4
+    }
+  },
+  {
+    "appearance": 13279,
+    "position": {
+      "x": 33583,
+      "y": 31220,
+      "floor": -4
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33580,
+      "y": 31231,
+      "floor": -4
+    }
+  },
+  {
+    "appearance": 13280,
+    "position": {
+      "x": 33584,
+      "y": 31220,
+      "floor": -4
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33580,
+      "y": 31231,
+      "floor": -4
+    }
+  },
+  {
+    "appearance": 13290,
+    "position": {
+      "x": 33534,
+      "y": 31204,
+      "floor": -5
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33518,
+      "y": 31193,
+      "floor": -5
+    }
+  },
+  {
+    "appearance": 13291,
+    "position": {
+      "x": 33534,
+      "y": 31205,
+      "floor": -5
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33518,
+      "y": 31193,
+      "floor": -5
+    }
+  },
+  {
+    "appearance": 13292,
+    "position": {
+      "x": 33534,
+      "y": 31206,
+      "floor": -5
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33518,
+      "y": 31193,
+      "floor": -5
+    }
+  },
+  {
+    "appearance": 13290,
+    "position": {
+      "x": 33599,
+      "y": 31226,
+      "floor": -5
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33594,
+      "y": 31230,
+      "floor": -5
+    }
+  },
+  {
+    "appearance": 13291,
+    "position": {
+      "x": 33599,
+      "y": 31227,
+      "floor": -5
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33594,
+      "y": 31230,
+      "floor": -5
+    }
+  },
+  {
+    "appearance": 13292,
+    "position": {
+      "x": 33599,
+      "y": 31228,
+      "floor": -5
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33594,
+      "y": 31230,
+      "floor": -5
+    }
+  },
+  {
+    "appearance": 13278,
+    "position": {
+      "x": 33513,
+      "y": 31183,
+      "floor": -6
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33519,
+      "y": 31209,
+      "floor": -6
+    }
+  },
+  {
+    "appearance": 13279,
+    "position": {
+      "x": 33514,
+      "y": 31183,
+      "floor": -6
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33519,
+      "y": 31209,
+      "floor": -6
+    }
+  },
+  {
+    "appearance": 13280,
+    "position": {
+      "x": 33515,
+      "y": 31183,
+      "floor": -6
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33519,
+      "y": 31209,
+      "floor": -6
+    }
+  },
+  {
+    "appearance": 13278,
+    "position": {
+      "x": 33562,
+      "y": 31228,
+      "floor": -6
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33594,
+      "y": 31230,
+      "floor": -6
+    }
+  },
+  {
+    "appearance": 13279,
+    "position": {
+      "x": 33563,
+      "y": 31228,
+      "floor": -6
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33594,
+      "y": 31230,
+      "floor": -6
+    }
+  },
+  {
+    "appearance": 13280,
+    "position": {
+      "x": 33564,
+      "y": 31228,
+      "floor": -6
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33594,
+      "y": 31230,
+      "floor": -6
+    }
+  },
+  {
+    "appearance": 13290,
+    "position": {
+      "x": 33484,
+      "y": 31204,
+      "floor": -7
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33480,
+      "y": 31203,
+      "floor": -7
+    }
+  },
+  {
+    "appearance": 13291,
+    "position": {
+      "x": 33484,
+      "y": 31205,
+      "floor": -7
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33480,
+      "y": 31203,
+      "floor": -7
+    }
+  },
+  {
+    "appearance": 13292,
+    "position": {
+      "x": 33484,
+      "y": 31206,
+      "floor": -7
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33480,
+      "y": 31203,
+      "floor": -7
+    }
+  },
+  {
+    "appearance": 13278,
+    "position": {
+      "x": 33588,
+      "y": 31238,
+      "floor": -7
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33590,
+      "y": 31268,
+      "floor": -7
+    }
+  },
+  {
+    "appearance": 13279,
+    "position": {
+      "x": 33589,
+      "y": 31238,
+      "floor": -7
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33590,
+      "y": 31268,
+      "floor": -7
+    }
+  },
+  {
+    "appearance": 13280,
+    "position": {
+      "x": 33590,
+      "y": 31238,
+      "floor": -7
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33590,
+      "y": 31268,
+      "floor": -7
+    }
+  },
+  {
+    "appearance": 13278,
+    "position": {
+      "x": 33505,
+      "y": 31209,
+      "floor": -8
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33484,
+      "y": 31314,
+      "floor": -8
+    }
+  },
+  {
+    "appearance": 13279,
+    "position": {
+      "x": 33506,
+      "y": 31209,
+      "floor": -8
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33484,
+      "y": 31314,
+      "floor": -8
+    }
+  },
+  {
+    "appearance": 13280,
+    "position": {
+      "x": 33507,
+      "y": 31209,
+      "floor": -8
+    },
+    "minimum_stage": 3,
+    "outer_route": {
+      "x": 33484,
+      "y": 31314,
+      "floor": -8
+    }
+  },
+  {
+    "appearance": 13290,
+    "position": {
+      "x": 33539,
+      "y": 31198,
+      "floor": -8
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33587,
+      "y": 31261,
+      "floor": -8
+    }
+  },
+  {
+    "appearance": 13291,
+    "position": {
+      "x": 33539,
+      "y": 31199,
+      "floor": -8
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33587,
+      "y": 31261,
+      "floor": -8
+    }
+  },
+  {
+    "appearance": 13292,
+    "position": {
+      "x": 33539,
+      "y": 31200,
+      "floor": -8
+    },
+    "minimum_stage": 2,
+    "outer_route": {
+      "x": 33587,
+      "y": 31261,
+      "floor": -8
+    }
+  }
+]

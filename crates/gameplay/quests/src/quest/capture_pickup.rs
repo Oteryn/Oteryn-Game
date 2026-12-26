@@ -4,10 +4,19 @@ use super::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack, QuestTransition,
 };
 
-pub const OVERHUNTING_TRAP: u16 = 12368;
-pub const OVERHUNTING_CREATURE: &str = "oteryn:creature.starving_wolf";
-pub const OVERHUNTING_CAPTURE: u16 = 12369;
-pub const TRANSITION_PREFIX: &str = "oteryn:quest-transition/capture-pickup/";
+crate::quest::const_profile::profile! { "capture-pickup.json";
+    pub OVERHUNTING_TRAP: u16 = overhunting_trap: word,
+    pub OVERHUNTING_CREATURE: &'static str = overhunting_creature: text,
+    pub OVERHUNTING_CAPTURE: u16 = overhunting_capture: word,
+    pub TRANSITION_PREFIX: &'static str = transition_prefix: text,
+    SOURCE: &'static str = source: text,
+    ITEM: &'static str = item: text,
+    QUEST: &'static str = quest: text,
+    DAY: &'static str = day: text,
+    COUNT: &'static str = count: text,
+    REPORTED: &'static str = reported: text,
+    TARGET: i64 = target: number,
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct CapturePickupRule {
@@ -23,16 +32,16 @@ pub struct CapturePickupRule {
 }
 
 pub const OVERHUNTING: CapturePickupRule = CapturePickupRule {
-    source: "overhunting",
+    source: SOURCE,
     creature: OVERHUNTING_CREATURE,
     appearance: OVERHUNTING_CAPTURE,
-    item: "oteryn:item.tibia.i12369",
-    quest: "oteryn:quest.overhunting_world_change",
-    day: "oteryn:quest-progress/overhunting/save-day",
-    count: "oteryn:quest-progress/overhunting/captured",
-    reported: "oteryn:quest-progress/overhunting/reported",
+    item: ITEM,
+    quest: QUEST,
+    day: DAY,
+    count: COUNT,
+    reported: REPORTED,
     // The pinned chosen recipe specifies five captures per daily run.
-    target: 5,
+    target: TARGET,
 };
 
 pub fn rule(appearance: u16) -> Option<CapturePickupRule> {

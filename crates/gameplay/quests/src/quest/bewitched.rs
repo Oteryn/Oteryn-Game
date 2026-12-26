@@ -1,12 +1,13 @@
 //! Exact bindings for the Bewitched world occurrence.
-pub const QUEST: &str = "oteryn:quest.authored.bewitched";
-pub const FAVOUR: &str = "oteryn:quest-progress/bewitched/favour";
-pub const FIREWOOD: &str = "oteryn:item.tibia.i11982";
-pub const LEGACY_DAILY: &str = "oteryn:quest-callback/qready1-bewitched-contribution";
-pub const SOURCE: &str = "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123";
+use crate::quest::rule_bindings::WORLD;
+pub const QUEST: &str = WORLD.bewitched_quest;
+pub const FAVOUR: &str = WORLD.bewitched_favour;
+pub const FIREWOOD: &str = WORLD.bewitched_firewood;
+pub const LEGACY_DAILY: &str = WORLD.bewitched_legacy_daily;
+pub const SOURCE: &str = WORLD.bewitched_source;
 
-pub(super) const SPIDER_FANGS: &str = "oteryn:quest-progress/authored/bewitched/s2";
-pub(super) const DRY_WOOD: &str = "oteryn:quest-progress/authored/bewitched/s3";
+pub(super) const SPIDER_FANGS: &str = WORLD.bewitched_spider_fangs;
+pub(super) const DRY_WOOD: &str = WORLD.bewitched_dry_wood;
 
 pub(super) fn ingredient_track(key: &str) -> bool {
     matches!(key, SPIDER_FANGS | DRY_WOOD)
@@ -14,20 +15,18 @@ pub(super) fn ingredient_track(key: &str) -> bool {
 
 pub(super) fn ingredient_stage(stage: &super::authored_bindings::Stage) -> bool {
     matches!(&stage.trigger, super::authored_bindings::Trigger::Collect { collection }
-        if matches!(collection.key.as_str(),
-            "oteryn:quest-collection/bewitched/spider-fangs"
-                | "oteryn:quest-collection/bewitched/dry-wood"))
+        if [WORLD.fangs_collection,WORLD.wood_collection].contains(&collection.key.as_str()))
 }
 
 pub fn contribution(key: &str) -> bool {
-    key.starts_with("oteryn:quest-callback/bewitched/offer-")
+    key.starts_with(WORLD.offer_prefix)
 }
 
 pub(super) fn retain_predecessor(catalogue: &mut super::QuestStateCatalogue) -> Result<(), String> {
     if catalogue.track(FAVOUR).is_none() {
         return Ok(());
     }
-    let track_is_new = |track: &str| track.starts_with("oteryn:quest-progress/bewitched/");
+    let track_is_new = |track: &str| track.starts_with(WORLD.track_prefix);
     let prior = super::QuestStateCatalogue::new(
         catalogue.content_revision(),
         catalogue

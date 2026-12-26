@@ -1,0 +1,92 @@
+{
+  "quest": "oteryn:quest.authored.make_believe_quest",
+  "thalassara": "oteryn:quest-progress/make-believe/thalassara",
+  "cult_corpse_use": "oteryn:quest-callback/authored-make-believe/cult-initiate-corpse",
+  "cult_portal": "oteryn:quest-callback/authored-make-believe/recifar-portal",
+  "cult_initiate": "oteryn:creature.cult_initiate",
+  "moonsilver_custodian": "oteryn:creature.moonsilver_custodian",
+  "cult_corpse": "oteryn:item.tibia.i54568",
+  "mimar_fight": "oteryn:quest-callback/authored-make-believe/mimar-fight",
+  "mimar": "oteryn:creature.mimar_haffar",
+  "left_cannon": "oteryn:creature.energy_cannon",
+  "right_cannon": "oteryn:creature.energy_cannon_right",
+  "trapped_soul": "oteryn:creature.trapped_soul",
+  "maior_fight": "oteryn:quest-callback/authored-make-believe/maior-fight",
+  "maior": "oteryn:creature.maior_domus",
+  "maior_guardian": "oteryn:creature.moonsilver_guardian",
+  "phosphorus_fight": "oteryn:quest-callback/authored-make-believe/phosphorus-lever",
+  "cult_look": 1952,
+  "recifar": [
+    34090,
+    34118,
+    32585,
+    32636,
+    7
+  ],
+  "use_range": 1,
+  "portals": [
+    "oteryn:quest-callback/authored-make-believe/mimar-ascend",
+    "oteryn:quest-callback/authored-make-believe/mimar-descend-south",
+    "oteryn:quest-callback/authored-make-believe/mimar-descend-north"
+  ],
+  "mimar_lever": [
+    [
+      33810,
+      32690,
+      -15
+    ],
+    1,
+    8911
+  ],
+  "maior_lever": [
+    [
+      33679,
+      32686,
+      -15
+    ],
+    2,
+    8911
+  ],
+  "phosphorus_lever": [
+    [
+      33679,
+      32749,
+      -15
+    ],
+    2,
+    8911
+  ],
+  "minimum_level": 300,
+  "party_size": 5,
+  "seats": [
+    [
+      33679,
+      32750,
+      -15
+    ],
+    [
+      33677,
+      32751,
+      -15
+    ],
+    [
+      33678,
+      32751,
+      -15
+    ],
+    [
+      33680,
+      32751,
+      -15
+    ],
+    [
+      33681,
+      32751,
+      -15
+    ]
+  ],
+  "phosphorus": "oteryn:creature.phosphorus",
+  "protector": "oteryn:creature.moonsilver_protector",
+  "protectors": 4,
+  "trapped_souls": 2
+}

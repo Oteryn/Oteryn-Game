@@ -1,0 +1,44 @@
+{
+  "quest": "oteryn:quest.authored.demon_s_lullaby",
+  "npc": "oteryn:npc.demon_mother",
+  "track": "oteryn:quest-progress/demon-s-lullaby/care",
+  "item": 12178,
+  "goal": 6,
+  "rest_ms": 72000000,
+  "attention_ms": 15000,
+  "demands": [
+    [
+      3120,
+      1,
+      true,
+      "The infant wants mouldy cheese."
+    ],
+    [
+      3583,
+      1,
+      true,
+      "The infant wants dragon ham."
+    ],
+    [
+      2966,
+      1,
+      false,
+      "The infant wants to hear a war drum."
+    ]
+  ],
+  "rewards": [
+    12575,
+    12576,
+    12577,
+    12578,
+    30362,
+    30363,
+    30364
+  ],
+  "month": 5,
+  "starts": 7,
+  "closes": 14,
+  "bonus_ends": 21,
+  "world_goal": 500,
+  "return_stages": 2
+}

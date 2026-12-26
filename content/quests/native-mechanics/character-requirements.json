@@ -1,0 +1,79 @@
+{
+  "anniversary": "oteryn:quest.25_years_of_tibia_quest",
+  "anniversary_track": "oteryn:quest-progress/chosen-source/25_years_of_tibia_quest/s1",
+  "pits": "oteryn:quest.the_pits_of_inferno_quest",
+  "pits_track": "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s1",
+  "blessings": [
+    "oteryn:blessing.the_spiritual_shielding",
+    "oteryn:blessing.the_embrace_of_tibia",
+    "oteryn:blessing.the_fire_of_the_suns",
+    "oteryn:blessing.the_spark_of_the_phoenix",
+    "oteryn:blessing.the_wisdom_of_solitude"
+  ],
+  "entrances": [
+    {
+      "x": 32429,
+      "y": 32164,
+      "floor": -8
+    },
+    {
+      "x": 32430,
+      "y": 32164,
+      "floor": -8
+    },
+    {
+      "x": 32431,
+      "y": 32164,
+      "floor": -8
+    },
+    {
+      "x": 32429,
+      "y": 32165,
+      "floor": -8
+    },
+    {
+      "x": 32430,
+      "y": 32165,
+      "floor": -8
+    },
+    {
+      "x": 32431,
+      "y": 32165,
+      "floor": -8
+    },
+    {
+      "x": 32429,
+      "y": 32166,
+      "floor": -8
+    },
+    {
+      "x": 32430,
+      "y": 32166,
+      "floor": -8
+    },
+    {
+      "x": 32431,
+      "y": 32166,
+      "floor": -8
+    }
+  ],
+  "destination": {
+    "x": 33453,
+    "y": 31030,
+    "floor": -8
+  },
+  "pits_entry": {
+    "x": 32795,
+    "y": 32335,
+    "floor": -8
+  },
+  "first_appearance": 25091,
+  "default_part": 5,
+  "anniversary_level": 20,
+  "pits_level": 80,
+  "pits_appearance": 354,
+  "anniversary_ordinal": 1,
+  "pits_ordinal": 0,
+  "initial": 0,
+  "entered": 1
+}

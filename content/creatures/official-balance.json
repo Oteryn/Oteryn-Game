@@ -5,7 +5,11 @@
     "8918": "https://www.tibia.com/news/?subtopic=newsarchive&id=8918",
     "8935": "https://www.tibia.com/news/?subtopic=newsarchive&id=8935",
     "9024": "https://www.tibia.com/news/?subtopic=newsarchive&id=9024",
-    "9039": "https://www.tibia.com/news/?subtopic=newsarchive&id=9039"
+    "9039": "https://www.tibia.com/news/?subtopic=newsarchive&id=9039",
+    "fandom:1040235": "https://tibia.fandom.com/wiki/Damned_Soul?oldid=1040235",
+    "fandom:1101123": "https://tibia.fandom.com/wiki/Deep_Terror?oldid=1101123",
+    "fandom:1140918": "https://tibia.fandom.com/wiki/Realityquake?oldid=1140918",
+    "fandom:929262": "https://tibia.fandom.com/wiki/Thorn_Steed?oldid=929262"
   },
   "provenance": "Field overrides from owner-supplied official news text; existing source bindings retain base creature identity provenance. before is the Oteryn baseline, which can already include a news change. Sensitivity is damage taken %, encoded as resistance = 100 - sensitivity. Percentage XP changes use nearest integer, half up.",
   "overrides": [
@@ -239,9 +243,65 @@
       "before": 125,
       "after": 115,
       "news_id": 9039
+    },
+    {
+      "creature": "damned_soul",
+      "field": "experience",
+      "before": 0,
+      "after": 1,
+      "news_id": "fandom:1040235",
+      "note": "TibiaWiki exp, line 7, overrides Canary (300)."
+    },
+    {
+      "creature": "deep_terror",
+      "field": "experience",
+      "before": 30000,
+      "after": 35000,
+      "news_id": "fandom:1101123",
+      "note": "Owner-approved XP, also recorded in Canary 47dfd51f data-otservbr-global/monster/quests/hero_of_rathleton/deep_terror.lua:5."
+    },
+    {
+      "creature": "realityquake",
+      "field": "experience",
+      "before": 32000,
+      "after": 20000,
+      "news_id": "fandom:1140918",
+      "note": "Owner-approved XP, also recorded in Canary 47dfd51f data-otservbr-global/monster/quests/heart_of_destruction/realityquake.lua:5."
+    },
+    {
+      "creature": "thorn_steed",
+      "field": "experience",
+      "before": 15000,
+      "after": 0,
+      "news_id": "fandom:929262",
+      "note": "Owner-approved XP, also recorded in Canary 47dfd51f data-otservbr-global/monster/quests/forgotten_knowledge/bosses/thorn_steed.lua:5."
     }
   ],
   "reference_overrides": [
+    {
+      "creature": "desperate_white_deer",
+      "field": "health",
+      "before": 255,
+      "after": 55,
+      "source": "https://tibia.fandom.com/wiki/Desperate_White_Deer?oldid=1070447",
+      "note": "Owner-approved HP, also recorded in Canary 47dfd51f data-otservbr-global/monster/mammals/desperate_white_deer.lua:16."
+    },
+    {
+      "creature": "fetter",
+      "field": "health",
+      "before": 5800,
+      "after": 5500,
+      "source": "https://tibia.fandom.com/wiki/Fetter?oldid=1083419",
+      "note": "TibiaWiki hp, line 5, overrides Canary (13500)."
+    },
+    {
+      "creature": "gaffir",
+      "field": "health",
+      "before": 48000,
+      "after": 48500,
+      "source": "https://tibia.fandom.com/wiki/Gaffir?oldid=1116558",
+      "note": "Owner-approved HP, also recorded in Canary 47dfd51f data-otservbr-global/monster/bosses/gaffir.lua:21."
+    },
     {
       "creature": "ichgahal",
       "field": "health",
@@ -249,6 +309,30 @@
       "after": 600000,
       "source": "https://tibia.fandom.com/wiki/Ichgahal?oldid=1208394",
       "note": "TibiaWiki hp; the sibling Rotten Blood bosses Chagorz, Murcion and Vemiath already carry 600000 (PAR-W11)."
+    },
+    {
+      "creature": "omrafir",
+      "field": "health",
+      "before": 200000,
+      "after": 322000,
+      "source": "https://tibia.fandom.com/wiki/Omrafir?oldid=1077955",
+      "note": "Owner-approved HP, also recorded in Canary 47dfd51f data-otservbr-global/monster/quests/roshamuul/omrafir.lua:21."
+    },
+    {
+      "creature": "risen_soldier",
+      "field": "health",
+      "before": 7000,
+      "after": 6000,
+      "source": "https://tibia.fandom.com/wiki/Risen_Soldier?oldid=1083418",
+      "note": "Owner-approved HP, also recorded in Canary 47dfd51f data-otservbr-global/monster/quests/grave_danger/risen_soldier.lua:16."
+    },
+    {
+      "creature": "the_false_god",
+      "field": "health",
+      "before": 290000,
+      "after": 300000,
+      "source": "https://tibia.fandom.com/wiki/The_False_God?oldid=1140937",
+      "note": "Owner-approved HP, also recorded in Canary 47dfd51f data-otservbr-global/monster/quests/cults_of_tibia/bosses/the_false_god.lua:25."
     }
   ],
   "gold_gain": [

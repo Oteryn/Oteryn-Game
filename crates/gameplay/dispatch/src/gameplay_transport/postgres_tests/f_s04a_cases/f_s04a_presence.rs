@@ -222,16 +222,27 @@ async fn exercise(h: &Harness) -> TestResult {
                     (107, &[1][..], Status::Online),
                 ] {
                     for (offset, visibility) in preferences.iter().copied().enumerate() {
-                        let bytes = target
-                            .vip_command(
-                                privacy_session,
-                                first_id + u64::try_from(offset)?,
-                                49,
-                                &[8, 11, 16, visibility],
-                            )
-                            .await
-                            .ok_or("privacy command result")?;
-                        assert_eq!(vip::decode_result(&bytes).map_err(debug)?.code, 1);
+                        // This direct call bypasses the live loop, which repeats a command that
+                        // met a busy holder (9 before the write, 10 at its checkout). The same
+                        // command is repeated for 5 s; a lasting refusal still fails the case.
+                        let until = tokio::time::Instant::now() + Duration::from_secs(5);
+                        let code = loop {
+                            let bytes = target
+                                .vip_command(
+                                    privacy_session,
+                                    first_id + u64::try_from(offset)?,
+                                    49,
+                                    &[8, 11, 16, visibility],
+                                )
+                                .await
+                                .ok_or("privacy command result")?;
+                            let code = vip::decode_result(&bytes).map_err(debug)?.code;
+                            if !matches!(code, 9 | 10) || tokio::time::Instant::now() >= until {
+                                break code;
+                            }
+                            tokio::time::sleep(Duration::from_millis(20)).await;
+                        };
+                        assert_eq!(code, 1);
                     }
                     // The expired, authenticated online envelope precedes a fresh notification
                     // on the same PostgreSQL channel. The fresh envelope forces a fenced read.

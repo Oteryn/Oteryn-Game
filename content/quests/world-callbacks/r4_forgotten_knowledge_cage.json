@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/free-parrot",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32737,
+            "y": 32117,
+            "floor": -10
+          },
+          "appearance": 19773,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/bird_counter",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/bird_counter": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You open the cage and let the cave parrot roam free!",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23813",
+        "count": 1,
+        "replacement": "oteryn:item.tibia.i23812",
+        "target_replacement": null,
+        "selected_instance": true
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_bird_cage.lua:12-28",
+        "content/world/placements/region-z10-x127-y125.b3:1"
+      ]
+    }
+  ]
+}

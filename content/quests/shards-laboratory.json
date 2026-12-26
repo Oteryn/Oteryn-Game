@@ -1,0 +1,122 @@
+{
+  "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+  "magnolia_rope": "oteryn:quest-callback/authored-shards/magnolia-rope",
+  "story": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+  "day": "oteryn:quest-progress/authored/shards-of-a-broken-moon/crystal-day",
+  "input": "oteryn:quest-progress/authored/shards-of-a-broken-moon/crystal-input",
+  "entered": "oteryn:quest-progress/authored/shards-of-a-broken-moon/laboratory-entered",
+  "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm",
+  "shaft": [
+    33929,
+    32745,
+    -9
+  ],
+  "shaft_appearance": 12935,
+  "runes": [
+    [
+      54572,
+      [
+        33868,
+        32676,
+        -9
+      ]
+    ],
+    [
+      54573,
+      [
+        33868,
+        32664,
+        -9
+      ]
+    ],
+    [
+      54574,
+      [
+        33880,
+        32664,
+        -9
+      ]
+    ],
+    [
+      54575,
+      [
+        33880,
+        32676,
+        -9
+      ]
+    ]
+  ],
+  "plate": 54637,
+  "plate_ordinal": 0,
+  "flask": "oteryn:item.tibia.i54566",
+  "north_hall": [
+    33874,
+    32685,
+    -9
+  ],
+  "prefix": "oteryn:quest-callback/authored-shards/",
+  "ordinal": 1,
+  "ranges": [
+    [
+      10,
+      17
+    ],
+    [
+      -1,
+      2147483647
+    ],
+    [
+      0,
+      3
+    ],
+    [
+      0,
+      1
+    ]
+  ],
+  "read": [
+    "crystal-plinth",
+    [
+      33881,
+      32685,
+      -9
+    ],
+    54515
+  ],
+  "red": [
+    "red-crystal",
+    [
+      33878,
+      32685,
+      -9
+    ],
+    54481
+  ],
+  "turquoise": [
+    "turquoise-crystal",
+    [
+      33880,
+      32685,
+      -9
+    ],
+    54626
+  ],
+  "violet": [
+    "violet-crystal",
+    [
+      33877,
+      32687,
+      -9
+    ],
+    54627
+  ],
+  "enter": [
+    "sealed-laboratory-door",
+    [
+      33874,
+      32686,
+      -9
+    ],
+    54613
+  ]
+}

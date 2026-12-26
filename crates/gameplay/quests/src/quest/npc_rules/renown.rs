@@ -2,15 +2,52 @@
 //! inventory planner resolves payment and promotion together on confirmation.
 use super::*;
 use crate::quest::npc_rules::RenownAction;
+use crate::quest::rule_bindings::NPC_RULES;
 
-const RANK: &str = "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank";
-const LINE: &str = "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line";
-const TOKEN: &str = "oteryn:item.tibia.i16128";
-const QUOTED: i32 = 1_000;
+const RANK: &str = NPC_RULES.rank;
+const LINE: &str = NPC_RULES.line;
+const TOKEN: &str = NPC_RULES.token;
+const QUOTED: i32 = NPC_RULES.quoted;
 // A paid NPC hand-in can read up to 500 stacks of 100.
-const MAX_PAYABLE: i32 = 50_000;
+const MAX_PAYABLE: i32 = NPC_RULES.max_payable;
 // Larger quotes all lead to the same insufficient-inventory reply.
 const UNPAYABLE_TOPIC: i32 = QUOTED + MAX_PAYABLE + 1;
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Promotion {
+    renown: i64,
+    stage: i64,
+    achievement: &'static str,
+}
+
+fn promotions() -> Result<&'static [Promotion], NpcRuleError> {
+    static DATA: std::sync::OnceLock<Result<[Promotion; 4], NpcRuleError>> =
+        std::sync::OnceLock::new();
+    DATA.get_or_init(|| {
+        let rows: [Promotion; 4] = serde_json::from_str(include_str!(
+            "../../../../../../content/quests/gnomally-promotions.json"
+        ))
+        .map_err(|e| NpcRuleError::Json(e.to_string()))?;
+        let mut achievements = std::collections::BTreeSet::new();
+        if rows
+            .windows(2)
+            .any(|pair| pair[0].renown >= pair[1].renown || pair[0].stage >= pair[1].stage)
+            || rows.iter().any(|row| {
+                row.renown <= 0
+                    || row.stage <= NPC_RULES.initial_rank
+                    || row.achievement.is_empty()
+                    || !achievements.insert(row.achievement)
+            })
+        {
+            return Err(NpcRuleError::Invalid("Gnomally promotion order".into()));
+        }
+        Ok(rows)
+    })
+    .as_ref()
+    .map(|rows| rows.as_slice())
+    .map_err(Clone::clone)
+}
+
 type Response = (Vec<NpcRuleEffect>, Vec<String>);
 
 pub(super) fn resolve(
@@ -29,9 +66,9 @@ pub(super) fn resolve(
             for line in &mut reply {
                 *line = line.replace("$renown", &renown);
             }
-            121
+            NPC_RULES.relations
         }
-        RenownAction::Ask => 122,
+        RenownAction::Ask => NPC_RULES.ask,
         RenownAction::Quote => {
             let Some(amount) = input
                 .message
@@ -47,7 +84,7 @@ pub(super) fn resolve(
             for line in &mut reply {
                 *line = line
                     .replace("$tokens", &amount.to_string())
-                    .replace("$renown", &(amount * 5).to_string());
+                    .replace("$renown", &(amount * NPC_RULES.per_token).to_string());
             }
             if amount <= i64::from(MAX_PAYABLE) {
                 QUOTED + amount as i32
@@ -67,7 +104,7 @@ pub(super) fn resolve(
             if item_count(&state.inventory, TOKEN, None)? < u64::from(amount) {
                 reply.clone_from(&rule.inventory_failure_reply);
             } else {
-                let next = state.track(RANK)?.max(0) + i64::from(amount) * 5;
+                let next = state.track(RANK)?.max(0) + i64::from(amount) * NPC_RULES.per_token;
                 effects.push(NpcRuleEffect::TakeItem {
                     item: TOKEN.into(),
                     count: amount,
@@ -78,13 +115,11 @@ pub(super) fn resolve(
                     track: RANK.into(),
                     value: next,
                 });
-                let promoted = match next {
-                    1440.. => 30,
-                    480.. => 28,
-                    120.. => 27,
-                    30.. => 26,
-                    _ => 25,
-                };
+                let promoted = promotions()?
+                    .iter()
+                    .rev()
+                    .find(|row| next >= row.renown)
+                    .map_or(NPC_RULES.initial_rank, |row| row.stage);
                 if promoted > state.track(LINE)? {
                     effects.push(NpcRuleEffect::Set {
                         track: LINE.into(),
@@ -93,15 +128,10 @@ pub(super) fn resolve(
                     effects.push(NpcRuleEffect::MagicEffect {
                         effect: "CONST_ME_MAGIC_BLUE".into(),
                     });
-                    for (threshold, name) in [
-                        (26, "Gnome Little Helper"),
-                        (27, "Gnome Friend"),
-                        (28, "Gnomelike"),
-                        (30, "Honorary Gnome"),
-                    ] {
-                        if promoted >= threshold {
-                            effects.push(NpcRuleEffect::Achievement { name: name.into() });
-                        }
+                    for row in promotions()?.iter().take_while(|row| row.stage <= promoted) {
+                        effects.push(NpcRuleEffect::Achievement {
+                            name: row.achievement.into(),
+                        });
                     }
                 }
                 for line in &mut reply {

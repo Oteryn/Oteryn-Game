@@ -5,7 +5,11 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
-pub const TRANSITION_PREFIX: &str = "oteryn:quest-transition/ground-add/";
+crate::quest::native_facts::objects::facts!("world-callbacks-ground-add.json",
+    transition_prefix: &'static str => text,
+);
+
+pub const TRANSITION_PREFIX: &str = FACTS.transition_prefix;
 
 const MAX_ITEMS: usize = 256;
 const MAX_AREA_CELLS: usize = 128;
@@ -108,6 +112,9 @@ pub struct GroundAdd {
     /// More items that the place takes.
     #[serde(default)]
     pub items: Vec<String>,
+    /// The distinct places of one quest take each item once from the same recipient.
+    #[serde(default)]
+    pub distinct: bool,
     /// Only the top creature on this tile can receive the journal and teleport.
     #[serde(default)]
     pub recipient: Option<Position>,
@@ -246,6 +253,14 @@ fn all() -> impl Iterator<Item = &'static GroundAdd> {
 
 pub fn at(position: Position) -> Option<&'static GroundAdd> {
     all().find(|rule| rule.anchor == position)
+}
+
+/// The places that share the taken items of this rule, or nothing for a rule that is not distinct.
+pub fn distinct_keys(rule: &GroundAdd) -> Vec<&'static str> {
+    all()
+        .filter(|other| rule.distinct && other.distinct && other.quest == rule.quest)
+        .map(|other| other.key.as_str())
+        .collect()
 }
 
 pub fn by_key(key: &str) -> Option<&'static GroundAdd> {

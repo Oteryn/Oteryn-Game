@@ -412,7 +412,8 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "I added the legend. Leave the book on the poachers' table where they will see it."
+                "Well then. Here, take the book, I added the story. Oh, just a piece of advice: Not to inflame prejudice but poachers are of rather simple disposition. I doubt they are ardent readers. ...",
+                "So if you want to make sure they read this anytime soon, perhaps don't hide the book in a shelf or chest. Make sure to place it somewhere where they will find it easily, like very obviously on a table or something."
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ahmet.lua:129-176",
@@ -467,9 +468,11 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Take this talisman so you can speak to the wolf. Look for her at night by the weeping stone in southern Cormaya."
+                  "Nature's blessings! You may find the desperate wolf mother in the south of Cormaya. You will know the place because there is a big stone that looks like a grumpy face. ...",
+                  "At night it will weep bloody tears and only at night you will meet the ghost there. Take this talisman so you may be able to talk with animals and even plants and stones. Just don't expect that all of them will answer you."
                 ],
                 "sources": [
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ikassis.lua:79-82",
                   "https://tibia.fandom.com/wiki/Threatened_Dreams_Quest/Spoiler#The_Ghost_of_a_Wolf"
                 ]
               },
@@ -510,19 +513,19 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Here is the fur. Bring it back to the wolf."
+                  "Alright. Here is the fur."
                 ],
                 "sources": [
                   "https://tibia.fandom.com/wiki/Threatened_Dreams_Quest/Spoiler#The_Ghost_of_a_Wolf",
                   "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/irmana.lua:208-215",
-                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/irmana.lua:247-253"
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/irmana.lua:247-255"
                 ],
                 "fee": {
                   "gold": 1000,
                   "include_bank": false
                 },
                 "failure_reply": [
-                  "You need 1,000 gold for the fur."
+                  "Are you trying to mess with me?!"
                 ]
               },
               {
@@ -553,7 +556,13 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "The cloak came apart on my flight to Darashia. Look for feathers along the route from Edron."
+                  "I met this troll when he was hanging around near the town. He carried something I would consider rather uncharacteristic for a troll: a stunningly beautiful cloak entirely made of white feathers. I was curious and asked him if he would sell it. ...",
+                  "He seemed to be more interested in some of my coins and a piece of meat than in this unusual garment. Therefore, we made a trade: He got some meat and coins and I got the cloak. ...",
+                  "I had a clue that it was a magical item but nobody in Edron knew something about it. As I have a very lettered friend in Darashia I took a magical carpet flight to visit him and ask him about the cloak. ...",
+                  "But then something very annoying happened: During the flight the wind blew so strongly that it tattered the cloak. Feather after feather was blown off the carpet but I didn't realise it. ...",
+                  "When I reached Darashia there was no cloak just a handful of feathers. *sighs* I'm not sure whether it makes sense to search for these feathers. There was a small wind gust when we were still above Edron. ...",
+                  "But the actual storm began when we were in the air above the Darama. The feathers are now scattered all over the desert I guess. Rather futile to look out for them but if you really want to try: ...",
+                  "The magic carpet made a beeline from Edron to Darashia. You should search along this line on the ground. Good luck!"
                 ],
                 "sources": [
                   "https://tibia.fandom.com/wiki/Threatened_Dreams_Quest/Spoiler#The_Swan_Maiden",
@@ -623,7 +632,8 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "These feathers will let me mend the cloak. Thank you."
+                  "This is everything that remained of my cloak? That's terrible! However, I guess I can put the feathers together again. Yes, that should be enough feathers. ...",
+                  "Please give them to me so I can restore my cloak. But don't watch me! Swan maidens don't like to be observed. Nature's blessings, human being. I will tell Ikassis that you have been of great assistance."
                 ],
                 "sources": [
                   "https://tibia.fandom.com/wiki/Threatened_Dreams_Quest/Spoiler#The_Swan_Maiden",
@@ -717,7 +727,7 @@
               },
               "return_on_failure": false,
               "failure_message": "You are not on that mission.",
-              "success_message": "You leave the book where the poachers can find it.",
+              "success_message": "You are placing the book on the table, hopefully the poachers will discover it soon.",
               "sources": [
                 "oteryn-authored:threatened-dreams/poacher-book",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_poacher_book.lua:3-19",
@@ -770,7 +780,7 @@
               },
               "return_on_failure": false,
               "failure_message": "You are not on that mission.",
-              "success_message": "You leave the book where the poachers can find it.",
+              "success_message": "You are placing the book on the table, hopefully the poachers will discover it soon.",
               "sources": [
                 "oteryn-authored:threatened-dreams/poacher-book",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_poacher_book.lua:3-19",
@@ -833,7 +843,7 @@
                 "https://tibia.fandom.com/wiki/Threatened_Dreams_Quest/Spoiler#The_Ghost_of_a_Wolf",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_poacher_notes.lua:8-17"
               ],
-              "success_message": "You spot a sleeping wolf in the tent."
+              "success_message": "You discover a sleeping wolf in this tent. Could it be the one you are searching for?"
             }
           }
         },
@@ -887,7 +897,7 @@
                   "count": 1
                 }
               },
-              "success_message": "You find the poacher’s notes."
+              "success_message": "You have found notes of a poacher."
             }
           }
         },
@@ -946,7 +956,7 @@
                 "count": 1,
                 "selected_instance": true
               },
-              "success_message": "You lay the wolf whelp’s fur to rest."
+              "success_message": "You place the whelp fur in the stone's mouth and thus lay it to rest."
             }
           }
         },
@@ -991,7 +1001,7 @@
               "failure_message": null,
               "sources": [
                 "https://tibia.fandom.com/wiki/Threatened_Dreams_Quest/Spoiler#The_Swan_Maiden",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_swan_feathers.lua:25-45"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_swan_feathers.lua:1-45"
               ],
               "effects": {
                 "item_reward": {
@@ -999,7 +1009,7 @@
                   "count": 1
                 }
               },
-              "success_message": "You pick up a tattered feather."
+              "success_message": "You found some more feathers on the grass near the wheat. Now you should have enough for an entire cloak."
             }
           }
         },
@@ -1044,7 +1054,7 @@
               "failure_message": null,
               "sources": [
                 "https://tibia.fandom.com/wiki/Threatened_Dreams_Quest/Spoiler#The_Swan_Maiden",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_swan_feathers.lua:25-45"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_swan_feathers.lua:1-45"
               ],
               "effects": {
                 "item_reward": {
@@ -1052,7 +1062,7 @@
                   "count": 1
                 }
               },
-              "success_message": "You pick up a tattered feather."
+              "success_message": "You found some beautiful swan feathers in the dustbin."
             }
           }
         },
@@ -1097,7 +1107,7 @@
               "failure_message": null,
               "sources": [
                 "https://tibia.fandom.com/wiki/Threatened_Dreams_Quest/Spoiler#The_Swan_Maiden",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_swan_feathers.lua:25-45"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_swan_feathers.lua:1-45"
               ],
               "effects": {
                 "item_reward": {
@@ -1105,7 +1115,7 @@
                   "count": 1
                 }
               },
-              "success_message": "You pick up a tattered feather."
+              "success_message": "You found some beautiful swan feathers entangled in the cactus stings."
             }
           }
         },
@@ -1150,7 +1160,7 @@
               "failure_message": null,
               "sources": [
                 "https://tibia.fandom.com/wiki/Threatened_Dreams_Quest/Spoiler#The_Swan_Maiden",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_swan_feathers.lua:25-45"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_swan_feathers.lua:1-45"
               ],
               "effects": {
                 "item_reward": {
@@ -1158,7 +1168,7 @@
                   "count": 1
                 }
               },
-              "success_message": "You pick up a tattered feather."
+              "success_message": "You found some beautiful swan feathers beneath the dragon skull."
             }
           }
         },
@@ -1203,7 +1213,7 @@
               "failure_message": null,
               "sources": [
                 "https://tibia.fandom.com/wiki/Threatened_Dreams_Quest/Spoiler#The_Swan_Maiden",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_swan_feathers.lua:25-45"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_swan_feathers.lua:1-45"
               ],
               "effects": {
                 "item_reward": {
@@ -1211,7 +1221,7 @@
                   "count": 1
                 }
               },
-              "success_message": "You pick up a tattered feather."
+              "success_message": "You found some more feaathers under the dead tree. Now you should have enough for an entire cloak."
             }
           }
         },
@@ -1455,8 +1465,11 @@
               ],
               "offerings": [],
               "return_on_failure": false,
-              "success_message": "You found the dark moon mirror.",
+              "success_message": "You have found a dark moon mirror.",
               "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/chest.lua:1354-1359",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/system/quest_reward_common.lua:217,336-363",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:49051",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/maelyrra.lua:108-125",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33594,32214,9",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
@@ -2203,7 +2216,7 @@
               },
               "return_on_failure": false,
               "failure_message": null,
-              "success_message": "Mysteriously some colourful music notes fall off the panpipes. - Hurry, they will fade away quickly.",
+              "success_message": "Mysteriously some colourful music notes fall of the panpipes. - Hurry, they will fade away quickly.",
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/music.lua:50-66",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#An_Unlikely_Couple"
@@ -5348,7 +5361,8 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Take these three presents to Quero’s daughter in Thais, Allen’s son in Venore and Rowenna’s daughter in Carlin. Bring me back the milk teeth."
+                "Thank you very much, human being! You have to find three children: Quero's daughter in Thais, Allen's son in Venore and Rowenna's daughter in Carlin. Go to their bedrooms and find their milk teeth. ...",
+                "Usually they put them on their bed stands. Then you have to put the gifts on their beds. Please take these presents and go to Thais, Carlin and Venore. Come back with the milk teeth."
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:69-105",
@@ -5415,7 +5429,7 @@
                   "count": 1
                 }
               },
-              "success_message": "You leave a present on the pillow and take the milk tooth."
+              "success_message": "You carefully place a present on the bed and grab a milk tooth from under the pillow."
             }
           }
         },
@@ -5475,7 +5489,7 @@
                   "count": 1
                 }
               },
-              "success_message": "You leave a present on the pillow and take the milk tooth."
+              "success_message": "You carefully place a present on the bed and grab a milk tooth from under the pillow."
             }
           }
         },
@@ -5535,7 +5549,7 @@
                   "count": 1
                 }
               },
-              "success_message": "You leave a present on the pillow and take the milk tooth."
+              "success_message": "You carefully place a present on the bed and grab a milk tooth from under the pillow."
             }
           }
         },
@@ -5574,7 +5588,8 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Thank you for bringing me the milk teeth. Take my piece of the treasure map."
+                "You're bringing the milk teeth! Thank you, human being; you were of great assistance to me! Please take this in return. It's the part of a map. If you find the other parts, it will show you the way to a hidden fairy treasure. ...",
+                "Oh, and if you're interested, there's still another {cause} you could help me with."
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:69-105",
@@ -5583,7 +5598,7 @@
               "minimum_level": 30,
               "msg_contains": true,
               "failure_reply": [
-                "You need to bring me three milk teeth."
+                "You need to bring me 3 milk teeth."
               ]
             }
           }
@@ -5618,9 +5633,9 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "As I am the tooth fairy, it should not surprise you to hear that I have a tooth collection. But I am still lacking some special specimens.",
-                "I would give you a little reward if you bring me an orc tooth, shark teeth, vampire teeth, a perfect behemoth fang, a carrion worm fang and werewolf fangs.",
-                "Have you brought all the teeth for my collection?"
+                "As I'm the tooth fairy it should not surprise you to hear that I have a small collection. Yes, a tooth collection, of course. But I'm still lacking some special specimens. ...",
+                "I would give you a little reward if you bring me all of the following: an orc tooth, a shark tooth, a vampire tooth, a behemoth fang, a carrion worm fang or a werewolf fangs.",
+                "Did you brought all the teeth for my collection?"
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:107-118",
@@ -5697,7 +5712,7 @@
               "outfit": null,
               "achievement": "oteryn:achievement/toothfairy_assistant",
               "reply": [
-                "You found all six specimens. These pearls are for you."
+                "Oh, I see! You really found all the teeth for me! Thank you, human being! Please take this in return."
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
@@ -5712,7 +5727,7 @@
               ],
               "msg_contains": true,
               "failure_reply": [
-                "I still need all six specimens."
+                "You don't have all of the teeth I need for my collection."
               ],
               "failure_topic": 0,
               "clear_topic_on_refusal": true
@@ -5746,7 +5761,7 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Perhaps a bedtime story would help. We would like to hear something about the dryads."
+                "Thank you very much, human being! Perhaps a bedtime story would help. We'd like to hear something about the dryads."
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tired_tree.lua:64-79",
@@ -5793,7 +5808,8 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "What a lovely story. Take my part of the map. My siblings in the mountains north of Kazordoon have another piece."
+                "Oh what a beautiful story. ... *yawn* Here, take this map part. We have no need for it when we are slumbering. *yawn* Some of our siblings have the third part. They took over a couple of stones in the north of some high mountains. ...",
+                "There are ... dwarves I guess. ... Zzzzzz ..."
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tired_tree.lua:64-87",
@@ -5830,7 +5846,7 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Find a tool to scratch their backs. Do not use metal."
+                "No, this won't work. Your hands are too smooth. I guess you have to search for an apropiate tool. But no metal please! The sound of metal on stone is gruesome!"
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/grumpy_stone.lua:64-97",
@@ -5892,7 +5908,7 @@
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/rake.lua:16-47",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Grumpy_Stone"
               ],
-              "success_message": "The stone sighs in relief.",
+              "success_message": "*scratch* *scratch*",
               "item_on_target": {
                 "item": "oteryn:item.tibia.i3452",
                 "count": 1,
@@ -5947,7 +5963,7 @@
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/rake.lua:16-47",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Grumpy_Stone"
               ],
-              "success_message": "The stone sighs in relief.",
+              "success_message": "*scratch* *scratch*",
               "item_on_target": {
                 "item": "oteryn:item.tibia.i3452",
                 "count": 1,
@@ -6002,7 +6018,7 @@
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/rake.lua:16-47",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Grumpy_Stone"
               ],
-              "success_message": "The stone sighs in relief.",
+              "success_message": "*scratch* *scratch*",
               "item_on_target": {
                 "item": "oteryn:item.tibia.i3452",
                 "count": 1,
@@ -6057,7 +6073,7 @@
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/rake.lua:16-47",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Grumpy_Stone"
               ],
-              "success_message": "The stone sighs in relief.",
+              "success_message": "*scratch* *scratch*",
               "item_on_target": {
                 "item": "oteryn:item.tibia.i3452",
                 "count": 1,
@@ -6112,7 +6128,7 @@
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/rake.lua:16-47",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Grumpy_Stone"
               ],
-              "success_message": "The stone sighs in relief.",
+              "success_message": "*scratch* *scratch*",
               "item_on_target": {
                 "item": "oteryn:item.tibia.i3452",
                 "count": 1,
@@ -6152,7 +6168,8 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "You brought my siblings some relief. Here is my map piece. Look for a big fly agaric in the Fields of Glory for the last piece."
+                "Thank You! Their lamentation lapsed into silence. Thus, I assume you brought them some relief. Here, take this map part in return. I'm not interested in this treasure anymore. I just want to return to our hidden realm. ...",
+                "Search for the last part somewhere in the Fields of Glory. It's hidden in a big fly agaric."
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/grumpy_stone.lua:75-97",
@@ -6227,7 +6244,7 @@
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_big_fly_agaric.lua:3-14",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Last_Part"
               ],
-              "success_message": "You find the final piece of the map under the fly agaric.",
+              "success_message": "You discovered the fourth map part between the big fly agaric's gills.",
               "effects": {
                 "item_reward": {
                   "item": "oteryn:item.tibia.i24946",
@@ -6285,7 +6302,7 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "The assembled map points to a sun mosaic south of Thais."
+                "The old map is artfully drawn. It tells you to search for a stone sun mosaic in the very south of Thais."
               ],
               "sources": [
                 "crystalserver:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_map.lua:3-23",
@@ -6342,7 +6359,7 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "The assembled map points to a sun mosaic south of Thais."
+                "The old map is artfully drawn. It tells you to search for a stone sun mosaic in the very south of Thais."
               ],
               "sources": [
                 "crystalserver:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_map.lua:3-23",
@@ -6399,7 +6416,7 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "The assembled map points to a sun mosaic south of Thais."
+                "The old map is artfully drawn. It tells you to search for a stone sun mosaic in the very south of Thais."
               ],
               "sources": [
                 "crystalserver:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_map.lua:3-23",
@@ -6456,7 +6473,7 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "The assembled map points to a sun mosaic south of Thais."
+                "The old map is artfully drawn. It tells you to search for a stone sun mosaic in the very south of Thais."
               ],
               "sources": [
                 "crystalserver:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_map.lua:3-23",
@@ -7339,7 +7356,7 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "I can make you a Swan Feather Cloak. Have you brought one hundred feathers?"
+                "You did us a great favour, mortal being! Well, as I promised I will craft you a feathery cloak. Bring me one hundred swan feathers and I will make them into a beautiful robe. Do you have enough feathers yet?"
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/valindara.lua:74-84",
@@ -7386,7 +7403,7 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Your cloak is ready. Thank you for bringing the feathers."
+                "Very good. I will craft the cloak for you. ... Here, take the cloak I crafted for you. Thanks again for helping us, mortal being."
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/valindara.lua:85-94",
@@ -7443,7 +7460,7 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Your cloak is ready. Thank you for bringing the feathers."
+                "Very good. I will craft the cloak for you. ... Here, take the cloak I crafted for you. Thanks again for helping us, mortal being."
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/valindara.lua:85-94",
@@ -7467,6 +7484,12 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ahmet.lua:129-176",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/grumpy_stone.lua:68-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ikassis.lua:64-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/irmana.lua:211-213",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tired_tree.lua:70-78",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:71-80,116",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/valindara.lua:79",
         "https://tibia.fandom.com/index.php?curid=81363&oldid=1202454",
         "crystalserver:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_map.lua:3-23",
         "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Last_Part"

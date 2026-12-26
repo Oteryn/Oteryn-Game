@@ -7,16 +7,36 @@ use crate::quest::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub const ATTEMPT: &str = "oteryn:quest-progress/make-believe/gong-attempt";
-pub const STARTED: &str = "oteryn:quest-progress/make-believe/gong-started";
-pub const PATTERN: &str = "oteryn:quest-progress/make-believe/gong-pattern";
-pub const INPUT: &str = "oteryn:quest-progress/make-believe/gong-input";
+crate::quest::const_facts::facts!(include_str!("../../../../../../content/quests/make-believe-gong.json"),
+    attempt: Key,
+    started: Key,
+    pattern: Key,
+    input: Key,
+    length: usize,
+    pulse_interval_us: u64,
+    max_attempt: i64,
+    max_clock: i64,
+    phase: i64,
+    completed: i64,
+    wait_seconds: i64,
+    prefix: Key,
+    ordinal: u8,
+    gong: (Key,Position,u16),
+    red: (Key,Position,u16),
+    blue: (Key,Position,u16),
+    green: (Key,Position,u16),
+);
+
+pub const ATTEMPT: &str = DATA.attempt;
+pub const STARTED: &str = DATA.started;
+pub const PATTERN: &str = DATA.pattern;
+pub const INPUT: &str = DATA.input;
 pub const TRACKS: [&str; 5] = [THALASSARA, ATTEMPT, STARTED, PATTERN, INPUT];
-pub const LENGTH: usize = 5;
-pub const PULSE_INTERVAL_US: u64 = 1_000_000;
-const MAX_ATTEMPT: i64 = 1_000_000_000;
-const MAX_CLOCK: i64 = 9_999_999_999;
-const PATTERN_COUNT: i64 = 243;
+pub const LENGTH: usize = DATA.length;
+pub const PULSE_INTERVAL_US: u64 = DATA.pulse_interval_us;
+const MAX_ATTEMPT: i64 = DATA.max_attempt;
+const MAX_CLOCK: i64 = DATA.max_clock;
+const PATTERN_COUNT: i64 = 3_i64.pow(LENGTH as u32);
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -36,15 +56,10 @@ pub enum Colour {
 
 impl Colour {
     pub const fn position(self) -> Position {
-        let x = match self {
-            Self::Red => 34091,
-            Self::Blue => 34094,
-            Self::Green => 34088,
-        };
-        Position {
-            x,
-            y: 32365,
-            floor: -8,
+        match self {
+            Self::Red => DATA.red.1,
+            Self::Blue => DATA.blue.1,
+            Self::Green => DATA.green.1,
         }
     }
 
@@ -70,40 +85,29 @@ impl Interaction {
 
     fn binding(self) -> (&'static str, Position, u16) {
         match self {
-            Self::Ring => (
-                "recifar-gong",
-                Position {
-                    x: 34091,
-                    y: 32367,
-                    floor: -8,
-                },
-                53781,
-            ),
-            Self::Red => ("recifar-red", Colour::Red.position(), 8646),
-            Self::Blue => ("recifar-blue", Colour::Blue.position(), 8647),
-            Self::Green => ("recifar-green", Colour::Green.position(), 8649),
+            Self::Ring => DATA.gong,
+            Self::Red => DATA.red,
+            Self::Blue => DATA.blue,
+            Self::Green => DATA.green,
         }
     }
 
     pub fn accepts(self, callback: &Callback) -> bool {
         let (key, position, appearance) = self.binding();
         let bounds = [
-            (5, 6),
+            (DATA.phase, DATA.completed),
             (0, MAX_ATTEMPT),
             (0, MAX_CLOCK),
             (0, PATTERN_COUNT - 1),
             (0, LENGTH as i64),
         ];
         callback.quest == QUEST
-            && callback
-                .key
-                .strip_prefix("oteryn:quest-callback/authored-make-believe/")
-                == Some(key)
+            && callback.key.strip_prefix(DATA.prefix) == Some(key)
             && callback.trigger == Trigger::Use
             && callback.selector.position == Some(position)
             && callback.selector.native.as_ref().is_some_and(|source| {
                 source.position == position
-                    && source.ordinal == 1
+                    && source.ordinal == DATA.ordinal
                     && source.appearance == appearance
             })
             && callback.requires_world_admission
@@ -153,7 +157,7 @@ impl Interaction {
         }
         if changes
             .iter()
-            .any(|change| change.track == THALASSARA && change.after == 6)
+            .any(|change| change.track == THALASSARA && change.after == DATA.completed)
         {
             Some("The sequence opens the way into the excavations.")
         } else if changes
@@ -172,11 +176,11 @@ impl Interaction {
         now: i64,
     ) -> Result<[i64; 5], QuestRefusal> {
         let [phase, attempt, started, pattern, entered] = values;
-        if phase != 5 || !(1..=MAX_CLOCK).contains(&now) {
+        if phase != DATA.phase || !(1..=MAX_CLOCK).contains(&now) {
             return Err(QuestRefusal::StageMismatch);
         }
         if self == Self::Ring {
-            if started > 0 && now.saturating_sub(started) <= 5 {
+            if started > 0 && now.saturating_sub(started) <= DATA.wait_seconds {
                 return Err(QuestRefusal::StageMismatch);
             }
             let attempt = attempt
@@ -193,7 +197,7 @@ impl Interaction {
             return Ok([phase, attempt, now, pattern, 0]);
         }
         let step = usize::try_from(entered).map_err(|_| QuestRefusal::OutOfRange)?;
-        if started <= 0 || now.saturating_sub(started) <= 5 || step >= LENGTH {
+        if started <= 0 || now.saturating_sub(started) <= DATA.wait_seconds || step >= LENGTH {
             return Err(QuestRefusal::StageMismatch);
         }
         let pressed = match self {
@@ -208,7 +212,11 @@ impl Interaction {
         }
         let entered = entered + 1;
         Ok([
-            if entered == LENGTH as i64 { 6 } else { phase },
+            if entered == LENGTH as i64 {
+                DATA.completed
+            } else {
+                phase
+            },
             attempt,
             started,
             pattern,

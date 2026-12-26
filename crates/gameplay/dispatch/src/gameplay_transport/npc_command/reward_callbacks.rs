@@ -437,6 +437,12 @@ pub(super) fn prepare(
         RASHID_NPC_KEY, server_save_weekday_index, trade_available,
     };
 
+    // Resolve sex-specific replies before testing for ambiguity. The writer
+    // independently verifies the character's creation sex under its lock.
+    let female = admission
+        .states
+        .chat
+        .female_npc_speaker(command.game_session_id);
     let scheduled_now = if context.2 == RASHID_NPC_KEY {
         admission
             .states
@@ -827,6 +833,7 @@ pub(super) fn prepare(
                     };
                     let matching_stage = callbacks.clone().filter(|c| {
                         matches_reward_request(c, &context.2, topic, &text)
+                            && matches_speaker(c, female)
                             && (c.quest != TWENTY_MILES || placement)
                             && skip_opening != Some(c.key.as_str())
                             // Hairycles continues a saved source journey before
@@ -1667,6 +1674,31 @@ fn matches_menu_or_exact_keyword(npc: &str, keywords: &[String], text: &str) -> 
     })
 }
 
+#[cfg(test)]
+#[test]
+fn toothless_tim_confirms_one_kiss_for_each_speaker() -> Result<(), String> {
+    let state = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let rows = reward_callbacks::offered_rows(state.catalogue())?;
+    for (female, suffix) in [(false, "tim-kiss-male"), (true, "tim-kiss-female")] {
+        let mut matches = rows.iter().filter(|row| {
+            matches_reward_request(row, "oteryn:npc.toothless_tim", 3482, "yes")
+                && matches_speaker(row, female)
+        });
+        let answer = matches.next().ok_or("missing kiss confirmation")?;
+        assert!(answer.accepts_npc_match(matches.next().is_some()));
+        assert!(answer.key.ends_with(suffix));
+        assert!(!answer.requires_actor_conditions.is_empty());
+    }
+    Ok(())
+}
+
+fn matches_speaker(callback: &reward_callbacks::RewardCallback, female: bool) -> bool {
+    callback
+        .creation_sex
+        .is_none_or(|sex| female == (sex == reward_callbacks::CreationSex::Female))
+}
+
 fn matches_reward_request(
     callback: &reward_callbacks::RewardCallback,
     npc: &str,
@@ -1941,16 +1973,16 @@ fn jorge_matches_souvenir_and_all_replica_names_in_messages() -> Result<(), Stri
             .clone()
             .filter(|callback| callback.topic == 1)
             .count(),
-        78
+        102
     );
     assert_eq!(
         exchanges
             .clone()
             .filter(|callback| callback.topic == 101)
             .count(),
-        39
+        51
     );
-    assert_eq!(exchanges.clone().count(), 117);
+    assert_eq!(exchanges.clone().count(), 153);
     for callback in exchanges {
         for word in &callback.keywords {
             assert!(

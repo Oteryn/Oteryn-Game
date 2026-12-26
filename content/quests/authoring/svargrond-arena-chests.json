@@ -1,0 +1,130 @@
+{
+  "quest": "oteryn:quest.barbarian_arena_quest",
+  "source_revision": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8",
+  "action": "ClaimReward",
+  "groups": [
+    {
+      "grade": "greenhorn",
+      "rank": 1,
+      "chests": [
+        {
+          "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_greenhorn_present",
+          "unique_id": 6220,
+          "category": 1,
+          "choice": 1,
+          "source": "data-global/startup/tables/chest.lua:2308-2315"
+        },
+        {
+          "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_greenhorn_bp",
+          "unique_id": 6221,
+          "category": 2,
+          "choice": 1,
+          "source": "data-global/startup/tables/chest.lua:2316-2323"
+        },
+        {
+          "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_greenhorn_weapons",
+          "unique_id": 6222,
+          "category": 3,
+          "choice": 1,
+          "source": "data-global/startup/tables/chest.lua:2324-2330"
+        },
+        {
+          "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_greenhorn_weapons",
+          "unique_id": 6223,
+          "category": 3,
+          "choice": 2,
+          "source": "data-global/startup/tables/chest.lua:2331-2337"
+        },
+        {
+          "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_greenhorn_weapons",
+          "unique_id": 6224,
+          "category": 3,
+          "choice": 3,
+          "source": "data-global/startup/tables/chest.lua:2338-2344"
+        }
+      ]
+    },
+    {
+      "grade": "scrapper",
+      "rank": 2,
+      "chests": [
+        {
+          "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_scrapper_present",
+          "unique_id": 6225,
+          "category": 1,
+          "choice": 1,
+          "source": "data-global/startup/tables/chest.lua:2346-2353"
+        },
+        {
+          "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_scrapper_bp",
+          "unique_id": 6226,
+          "category": 2,
+          "choice": 1,
+          "source": "data-global/startup/tables/chest.lua:2354-2361"
+        },
+        {
+          "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_scrapper_weapons",
+          "unique_id": 6227,
+          "category": 3,
+          "choice": 1,
+          "source": "data-global/startup/tables/chest.lua:2362-2368"
+        },
+        {
+          "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_scrapper_weapons",
+          "unique_id": 6228,
+          "category": 3,
+          "choice": 2,
+          "source": "data-global/startup/tables/chest.lua:2369-2375"
+        },
+        {
+          "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_scrapper_weapons",
+          "unique_id": 6229,
+          "category": 3,
+          "choice": 3,
+          "source": "data-global/startup/tables/chest.lua:2376-2382"
+        }
+      ]
+    },
+    {
+      "grade": "warlord",
+      "rank": 3,
+      "chests": [
+        {
+          "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_warlord_present",
+          "unique_id": 6230,
+          "category": 1,
+          "choice": 1,
+          "source": "data-global/startup/tables/chest.lua:2384-2391"
+        },
+        {
+          "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_warlord_bp",
+          "unique_id": 6231,
+          "category": 2,
+          "choice": 1,
+          "source": "data-global/startup/tables/chest.lua:2392-2399"
+        },
+        {
+          "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_warlord_weapons",
+          "unique_id": 6232,
+          "category": 3,
+          "choice": 1,
+          "source": "data-global/startup/tables/chest.lua:2400-2406"
+        },
+        {
+          "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_warlord_weapons",
+          "unique_id": 6233,
+          "category": 3,
+          "choice": 2,
+          "source": "data-global/startup/tables/chest.lua:2407-2413"
+        },
+        {
+          "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_warlord_weapons",
+          "unique_id": 6234,
+          "category": 3,
+          "choice": 3,
+          "source": "data-global/startup/tables/chest.lua:2414-2420"
+        }
+      ]
+    }
+  ]
+}

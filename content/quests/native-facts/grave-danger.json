@@ -1,0 +1,21 @@
+{
+  "NPC": "oteryn:npc.jack_springer",
+  "QUESTLINE": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+  "DOOR": "oteryn:quest-progress/crystalserver/quest/u12_20/grave_danger/bosses/king_zelos_door",
+  "OUTFIT": "oteryn:quest-progress/crystalserver/quest/u12_20/grave_danger/bosses/inquisition_outfit_received",
+  "START": "oteryn:quest-transition/grave-danger/start",
+  "ZELOS_DEATH": "oteryn:quest-death/questpc7-grave-king_zelos",
+  "ACCESS": "oteryn:quest-transition/grave-danger/zelos-access",
+  "FINISH": "oteryn:quest-transition/grave-danger/final-report",
+  "FINISH_HELD": "oteryn:quest-transition/grave-danger/final-report-outfit-held",
+  "ACHIEVEMENT": "Inquisition's Hand",
+  "DIALOGUE_NPC": "oteryn:dialogue.npc.jack_springer",
+  "SOURCE_FIELD": "oteryn:source.quest.grave_danger.dialogue",
+  "GREETING_FIELD": "oteryn:source.quest.grave_danger.started_greeting",
+  "STARTED": 1,
+  "READY": 2,
+  "ADMITTED": 3,
+  "FINAL_REPORT": 4,
+  "KEYWORDS": 33,
+  "MAX_REPLY_LINES": 6
+}

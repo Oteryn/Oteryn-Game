@@ -1,0 +1,17 @@
+[
+  {
+    "transition": "oteryn:quest-transition/native-kills/spike-lower-kill",
+    "task": "Drillworms",
+    "npc": "Gnomargery"
+  },
+  {
+    "transition": "oteryn:quest-transition/native-kills/spike-middle-kill",
+    "task": "Crystalcrushers",
+    "npc": "Gnombold"
+  },
+  {
+    "transition": "oteryn:quest-transition/native-kills/spike-upper-kill",
+    "task": "Demon Skeletons",
+    "npc": "Gnomilly"
+  }
+]

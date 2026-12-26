@@ -1,15 +1,30 @@
 //! The shared Timira run owns room gates and chest claims for its enrolled party.
 use super::{
-    ActorKind, Callback, Position, Trigger,
+    ActorKind, Callback, Trigger,
     timira_chest::{self, Room},
 };
 use crate::quest::{QuestComparison, QuestEffectKind, QuestTransition};
 
-pub const QUEST: &str = "oteryn:quest.within_the_tides_quest";
-pub const STORY: &str = "oteryn:quest-progress/authored/within-the-tides/story";
-const LEVER: &str = "oteryn:quest-callback/authored-within-the-tides/timira-lever";
-const PREFIX: &str = "oteryn:quest-callback/authored-within-the-tides/";
-const PROGRESS: &str = "oteryn:quest-progress/authored/within-the-tides/";
+crate::quest::const_profile::profile! { "timira-group.json";
+    pub QUEST: &'static str = quest: text,
+    pub STORY: &'static str = story: text,
+    LEVER: &'static str = lever: text,
+    SHARED_TRACKS: [&'static str; 5] = shared_tracks: text[5],
+    pub(super) SHORE_SPARKLES: &'static str = shore_sparkles: text,
+    pub(super) SHORE_DIRTY: &'static str = shore_dirty: text,
+    pub(super) SHORE_EMPTY: &'static str = shore_empty: text,
+    pub(super) FIRST_WATER: &'static str = first_water: text,
+    pub(super) SECOND_WATER: &'static str = second_water: text,
+    pub(super) SHATTERED: &'static str = shattered: text,
+    CORRUPTED: &'static str = corrupted: text,
+    pub(super) SHATTERED_OPEN: &'static str = shattered_open: text,
+    pub(super) CORRUPTED_OPEN: &'static str = corrupted_open: text,
+    CORRUPTION_ROOM: &'static str = corruption_room: text,
+    FIGHT: &'static str = fight: text,
+    FIRST_EXIT: &'static str = first_exit: text,
+    SECOND_EXIT: &'static str = second_exit: text,
+    BOSS_EXIT: &'static str = boss_exit: text,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operation {
@@ -33,42 +48,26 @@ pub fn route(callback: &Callback) -> Option<Route> {
     if let Some(room) = timira_chest::room(callback) {
         return Some(Route::Shared(Operation::Claim(room)));
     }
-    let key = callback.key.strip_prefix(PREFIX)?;
+    let key = callback.key.as_str();
     let action = match (callback.trigger, key) {
-        (
-            Trigger::Use,
-            "timira-shore-sparkles"
-            | "timira-shore-dirty"
-            | "timira-shore-empty"
-            | "timira-sparkling-water-1722"
-            | "timira-sparkling-water-1723",
-        ) => Operation::Bucket,
-        (Trigger::Use, "timira-shattered-water") => Operation::Charge(Room::Water),
-        (Trigger::Use, "timira-corrupted-water") => Operation::Charge(Room::Corruption),
-        (Trigger::Use, "timira-shattered-water-open" | "timira-corrupted-water-open") => {
+        (Trigger::Use, SHORE_SPARKLES | SHORE_DIRTY | SHORE_EMPTY | FIRST_WATER | SECOND_WATER) => {
+            Operation::Bucket
+        }
+        (Trigger::Use, SHATTERED) => Operation::Charge(Room::Water),
+        (Trigger::Use, CORRUPTED) => Operation::Charge(Room::Corruption),
+        (Trigger::Use, SHATTERED_OPEN | CORRUPTED_OPEN) => {
             return Some(Route::SoloOpens);
         }
-        (Trigger::StepIn, "timira-corruption-room") => Operation::Passage(Room::Water),
-        (Trigger::StepIn, "timira-fight") => Operation::Passage(Room::Corruption),
-        (Trigger::StepIn, "timira-first-exit" | "timira-second-exit" | "timira-boss-exit") => {
-            Operation::Exit
-        }
+        (Trigger::StepIn, CORRUPTION_ROOM) => Operation::Passage(Room::Water),
+        (Trigger::StepIn, FIGHT) => Operation::Passage(Room::Corruption),
+        (Trigger::StepIn, FIRST_EXIT | SECOND_EXIT | BOSS_EXIT) => Operation::Exit,
         _ => return None,
     };
     Some(Route::Shared(action))
 }
 
 pub fn shared_track(key: &str) -> bool {
-    matches!(
-        key.strip_prefix(PROGRESS),
-        Some(
-            "timira-water"
-                | "timira-corruption"
-                | "timira-water-chest"
-                | "timira-corruption-chest"
-                | "timira-room"
-        )
-    )
+    SHARED_TRACKS.contains(&key)
 }
 
 /// The World owner admits the shared gates. The Character owner still checks the
@@ -95,6 +94,12 @@ pub fn shared_transition(
 }
 
 pub fn native_lever(callback: &Callback) -> bool {
+    let Some(row) = super::witness::TIDES.get(LEVER) else {
+        return false;
+    };
+    let Some(expected) = row.effects.encounter.as_ref() else {
+        return false;
+    };
     callback.key == LEVER
         && callback.quest == QUEST
         && callback.trigger == Trigger::Use
@@ -106,57 +111,21 @@ pub fn native_lever(callback: &Callback) -> bool {
         && callback.item_on_target.is_none()
         && callback.offerings.is_empty()
         && callback.requires_world_admission
-        && callback.selector.native.as_ref().is_some_and(|source| {
-            source.position
-                == Position {
-                    x: 33810,
-                    y: 32702,
-                    floor: -8,
-                }
-                && source.ordinal == 1
-                && source.appearance == 39271
-        })
+        && callback.selector.native == row.selector.native
         && callback
             .effects
             .encounter
             .as_ref()
             .is_some_and(|encounter| {
-                encounter.minimum_level == 250
+                encounter.minimum_level == expected.minimum_level
                     && encounter.phase.is_none()
                     && encounter.timing.is_none()
-                    && encounter.return_after_ms == Some(1_200_000)
+                    && encounter.return_after_ms == expected.return_after_ms
                     && encounter
                         .monsters
                         .iter()
-                        .map(|monster| monster.creature.as_str())
-                        .eq([
-                            "oteryn:creature.rogue_naga",
-                            "oteryn:creature.corrupt_naga",
-                            "oteryn:creature.rogue_naga",
-                            "oteryn:creature.corrupt_naga",
-                            "oteryn:creature.rogue_naga",
-                            "oteryn:creature.corrupt_naga",
-                        ])
-                    && encounter
-                        .players
-                        .iter()
-                        .map(|player| (player.from, player.to))
-                        .eq((33805..=33809)
-                            .rev()
-                            .zip([33787, 33788, 33789, 33786, 33785])
-                            .map(|(from, to)| {
-                                (
-                                    Position {
-                                        x: from,
-                                        y: 32702,
-                                        floor: -8,
-                                    },
-                                    Position {
-                                        x: to,
-                                        y: 32680,
-                                        floor: -10,
-                                    },
-                                )
-                            }))
+                        .map(|m| &m.creature)
+                        .eq(expected.monsters.iter().map(|m| &m.creature))
+                    && encounter.players == expected.players
             })
 }

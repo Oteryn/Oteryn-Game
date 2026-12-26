@@ -6,14 +6,15 @@ use super::world_callbacks::{
 use super::{QuestRefusal, QuestStateCatalogue, QuestTrack};
 use serde::Deserialize;
 
-pub const QUEST: &str = "oteryn:quest.tibia_tales";
-pub const QUESTLINE: &str = "oteryn:quest-progress/quest/u10_70/lions_rock/questline";
-pub(super) const FOUNTAIN_CLOCK: &str =
-    "oteryn:quest-progress/quest/u10_70/lions_rock/fountain_last_use";
-pub(super) const FOUNTAIN_TRANSITIONS: [&str; 2] = [
-    "oteryn:quest-callback/lions-rock/fountain",
-    "oteryn:quest-callback/lions-rock/ritual",
-];
+crate::quest::const_profile::profile! { "lions-rock.json";
+    pub QUEST: &'static str = quest: text,
+    pub QUESTLINE: &'static str = questline: text,
+    pub(super) FOUNTAIN_CLOCK: &'static str = fountain_clock: text,
+    pub(super) FOUNTAIN_TRANSITIONS: [&'static str; 2] = fountain_transitions: text[2],
+    PAGODA: u16 = pagoda: word,
+    LIT_PAGODA: u16 = lit_pagoda: word,
+    OFFERING_COUNT: u16 = offering_count: word,
+}
 /// One trial: its flag, the offering at a statue and the pagoda that it lights.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -71,8 +72,8 @@ pub(crate) fn callbacks() -> Vec<Callback> {
             track:track.into(),minimum:0,maximum:if i==0 {i64::from(i32::MAX)-1} else {0},
             set:0,preserve:true,increment:false,at_least:false,
         }).collect();
-        callback.passages = vec![Passage {require_state: false, position:pagoda,appearance:2074,replacement:Some(2075),replacement_passable: None,create_on_close:None,if_present:false}];
-        callback.item_on_target = Some(ItemOnTarget { source_fluid_subtype: None, on_step: false,item:trial.item.into(),alternatives:vec![],count:1,replacement:None,target_replacement:None,target_remove:false,reusable:false,selected_instance:false,ingredients:vec![]});
+        callback.passages = vec![Passage {require_state: false, position:pagoda,appearance:PAGODA,replacement:Some(LIT_PAGODA),replacement_passable: None,create_on_close:None,if_present:false}];
+        callback.item_on_target = Some(ItemOnTarget { source_fluid_subtype: None, on_step: false,item:trial.item.into(),alternatives:vec![],count:OFFERING_COUNT,replacement:None,target_replacement:None,target_remove:false,reusable:false,selected_instance:false,ingredients:vec![]});
         callback.success_message = Some(trial.message.into());
         callback.sources = vec!["crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/lions_rock/actions_lions_rock.lua:13-79".into()];
         callback

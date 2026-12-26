@@ -1,6 +1,13 @@
 //! Monster StepIn settlement rules. Only the movement owner can capture an occurrence.
 use super::{Deserialize, OnceLock, Position, QuestStateCatalogue, QuestTransition};
 
+crate::quest::native_facts::objects::facts!("world-callbacks-escort.json",
+    progress_prefix: &'static str => text,
+    transition_prefix: &'static str => text,
+    movement_suffix: &'static str => text,
+    increment: i64 => i64,
+);
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EscortRule {
@@ -80,12 +87,13 @@ impl EscortRule {
             && transition.effects[0].track != self.stage_track
             && transition.effects[0]
                 .track
-                .strip_prefix("oteryn:quest-progress/")
+                .strip_prefix(FACTS.progress_prefix)
                 .is_some_and(|counter| {
-                    self.transition == format!("oteryn:quest-transition/{counter}/movement_1")
+                    self.transition.strip_prefix(FACTS.transition_prefix)
+                        .and_then(|key| key.strip_suffix(FACTS.movement_suffix)) == Some(counter)
                 })
             && matches!(transition.effects[0].from, super::QuestComparison::Lt(cap) if cap > 0)
-            && matches!(transition.effects[0].effect, super::QuestEffectKind::Add(1)))
+            && matches!(transition.effects[0].effect, super::QuestEffectKind::Add(amount) if amount == FACTS.increment))
         .then_some(transition)
     }
 }

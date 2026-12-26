@@ -1,0 +1,36 @@
+{
+  "reset": "oteryn:quest-callback/dreamers-challenge-death-ring-reset",
+  "journey_reset": "oteryn:quest-callback/dreamers-challenge/entrance",
+  "entrance_track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
+  "order_ranks": [
+    "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+    "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits"
+  ],
+  "trees": [
+    [
+      32857,
+      32231,
+      -11
+    ],
+    [
+      32857,
+      32232,
+      -11
+    ],
+    [
+      32857,
+      32233,
+      -11
+    ]
+  ],
+  "destination": [
+    32819,
+    32347,
+    -9
+  ],
+  "blocked_track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4",
+  "unique": 9234,
+  "effect": 11,
+  "appearance": 3636,
+  "entrance_stage": 1
+}

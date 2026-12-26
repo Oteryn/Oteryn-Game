@@ -1,6 +1,7 @@
 //! Source death counters, consumed by the existing lethal queue and quest writer.
 //! Engine reused from questpc3 5e72a3f0b; the selected trial bindings stay in this lane.
 use super::{QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTransition};
+use crate::quest::rule_bindings::KILLS;
 use std::collections::BTreeMap;
 
 mod registry;
@@ -22,21 +23,41 @@ pub fn death_position_matches(
 }
 
 pub fn spike_task(transition: &str) -> Option<(&'static str, &'static str)> {
-    match transition.strip_prefix(PREFIX)? {
-        "spike-lower-kill" => Some(("Drillworms", "Gnomargery")),
-        "spike-middle-kill" => Some(("Crystalcrushers", "Gnombold")),
-        "spike-upper-kill" => Some(("Demon Skeletons", "Gnomilly")),
-        _ => None,
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Hunt {
+        transition: &'static str,
+        task: &'static str,
+        npc: &'static str,
     }
+
+    static HUNTS: std::sync::LazyLock<[Hunt; 3]> = std::sync::LazyLock::new(|| {
+        // The infallible lookup must never publish a partial table.
+        #[allow(clippy::expect_used)]
+        let rows: [Hunt; 3] = serde_json::from_str(include_str!(
+            "../../../../../content/quests/spike-hunts.json"
+        ))
+        .expect("invalid Spike hunts");
+        let mut keys = std::collections::BTreeSet::new();
+        assert!(rows.iter().all(|row| row.transition.starts_with(PREFIX)
+            && keys.insert(row.transition)
+            && !row.task.is_empty()
+            && !row.npc.is_empty()));
+        rows
+    });
+    HUNTS
+        .iter()
+        .find(|row| row.transition == transition)
+        .map(|row| (row.task, row.npc))
 }
 
-pub const ORGANISMS: &str = "oteryn:quest-progress/quest/u11_50/dangerous_depths/dwarves/organisms";
+pub const ORGANISMS: &str = KILLS.organisms;
 
 pub fn organisms_task(transition: &str) -> bool {
     table::get().organisms_tasks.contains(&transition)
 }
 
-pub const PREFIX: &str = "oteryn:quest-transition/native-kills/";
+pub const PREFIX: &str = KILLS.prefix;
 
 /// Crystal awards these hunts to the eligible roster at the moment of death.
 #[must_use]
@@ -66,10 +87,10 @@ impl Counter {
     #[must_use]
     pub fn gate_bounds(self) -> (i64, i64) {
         if fugue::matches(&self) {
-            (2, 2)
+            (KILLS.fugue_from, KILLS.fugue_from)
         } else if great_dragon_hunt::owns(self.transition) {
             // Crystal credits the party even before the explorer is searched.
-            (0, 2)
+            (0, KILLS.hunt_gate_max)
         } else {
             phase_settlements::gate_bounds(&self).unwrap_or((self.gate_value(), self.gate_value()))
         }
@@ -78,8 +99,8 @@ impl Counter {
     /// The selected First Dragon recipe requires both s4 exploration occurrences.
     #[must_use]
     pub fn gate_value(&self) -> i64 {
-        if self.transition == "oteryn:quest-transition/native-kills/first-dragon-selected" {
-            2
+        if self.transition == KILLS.selected {
+            KILLS.explorations
         } else {
             1
         }
@@ -88,8 +109,7 @@ impl Counter {
     /// Its selected access reward is the canonical quest completion, not an Item MINT.
     #[must_use]
     pub fn completion_track(&self) -> Option<&'static str> {
-        (self.transition == "oteryn:quest-transition/native-kills/first-dragon-selected")
-            .then_some("oteryn:quest-progress/chosen-source/the_first_dragon_quest/s6")
+        (self.transition == KILLS.selected).then_some(KILLS.completion)
     }
 
     pub(crate) fn transition(self) -> QuestTransition {
@@ -148,7 +168,7 @@ impl Counter {
             effects.push(QuestEffect {
                 track: track.into(),
                 from: QuestComparison::Eq(0),
-                effect: QuestEffectKind::Set(1),
+                effect: QuestEffectKind::Set(KILLS.completed),
             });
         }
         QuestTransition {
@@ -277,20 +297,11 @@ pub(super) fn registered_counters() -> Result<impl Iterator<Item = &'static Coun
 
 pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
     let mut tracks = catalogue.tracks.clone();
-    let quest = "oteryn:quest.the_first_dragon_quest";
+    let quest = KILLS.first_dragon;
     for (key, maximum) in [
-        (
-            "oteryn:quest-progress/chosen-source/the_first_dragon_quest/s4",
-            2,
-        ),
-        (
-            "oteryn:quest-progress/chosen-source/the_first_dragon_quest/s5",
-            1,
-        ),
-        (
-            "oteryn:quest-progress/chosen-source/the_first_dragon_quest/s6",
-            1,
-        ),
+        (KILLS.explore, KILLS.explorations),
+        (KILLS.kill, KILLS.kills),
+        (KILLS.completion, KILLS.completed),
     ] {
         let expected = super::QuestTrack {
             key: key.into(),
@@ -371,119 +382,8 @@ pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalog
     Ok(extended)
 }
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn eligibility_requires_an_active_trial_and_an_unsaturated_counter() {
-        let counter = &COUNTERS[0];
-        let mut tracks = BTreeMap::new();
-        let unconditional = [
-            "oteryn:quest-transition/native-kills/great-dragon-hunt/dragon",
-            "oteryn:quest-transition/native-kills/great-dragon-hunt/dragon_lord",
-        ];
-        assert_eq!(active(&tracks), unconditional);
-        tracks.insert(counter.gate.into(), 1);
-        assert!(active(&tracks).contains(&counter.transition));
-        tracks.insert(counter.track.into(), counter.maximum);
-        assert!(!active(&tracks).contains(&counter.transition));
-        tracks.insert(counter.track.into(), -1);
-        assert!(!active(&tracks).contains(&counter.transition));
-        tracks.insert(counter.track.into(), 0);
-        tracks.insert(counter.gate.into(), 2);
-        assert_eq!(active(&tracks), unconditional);
-        assert!(!tracks_creature("oteryn:creature.rat"));
-    }
-    #[test]
-    fn m18_first_dragon_death_requires_both_trials_and_completes_selected_access_once()
-    -> Result<(), String> {
-        let lowered = crate::quest::loader::load_embedded_quest_state("content-1")
-            .map_err(|error| format!("{error:?}"))?;
-        let catalogue = lowered.catalogue();
-        let counter = counter("oteryn:quest-transition/native-kills/first-dragon-selected")
-            .ok_or("selected counter")?;
-        assert_eq!(
-            counter_for(catalogue, counter.transition)
-                .ok_or("runtime counter view")?
-                .gate_value,
-            2
-        );
-        let transition = catalogue
-            .transition(counter.transition)
-            .ok_or("selected transition")?;
-        assert!(transition.completes);
-        let mut stored = BTreeMap::new();
-        for value in [0, 1] {
-            stored.insert(counter.gate.into(), value);
-            assert!(!active(&stored).contains(&counter.transition));
-            assert!(catalogue.evaluate(transition, &stored, 0).is_err());
-        }
-        stored.insert(counter.gate.into(), 2);
-        assert!(active(&stored).contains(&counter.transition));
-        for change in catalogue
-            .evaluate(transition, &stored, 0)
-            .map_err(|error| format!("{error:?}"))?
-        {
-            stored.insert(change.track, change.after);
-        }
-        assert_eq!(stored.get(counter.track), Some(&1));
-        assert_eq!(
-            stored.get(counter.completion_track().ok_or("completion track")?),
-            Some(&1)
-        );
-        assert!(!active(&stored).contains(&counter.transition));
-        assert!(catalogue.evaluate(transition, &stored, 0).is_err());
-        Ok(())
-    }
-    #[test]
-    fn selected_galthen_deaths_require_their_authored_predecessor_and_never_complete_report()
-    -> Result<(), String> {
-        for (stage, prerequisite, creature) in [
-            ("s5", "s4", "oteryn:creature.ahau"),
-            ("s8", "s7", "oteryn:creature.mitmah_vanguard"),
-        ] {
-            let key = format!(
-                "oteryn:quest-transition/chosen-source/adventures_of_galthen_quest/{stage}"
-            );
-            let counter = counter(&key).ok_or("selected authored death")?;
-            assert_eq!(counter.creature, creature);
-            assert_eq!(
-                counter.gate,
-                format!(
-                    "oteryn:quest-progress/chosen-source/adventures_of_galthen_quest/{prerequisite}"
-                )
-            );
-            assert_eq!(counter.maximum, 1);
-            assert_eq!(counter.world_change, None);
-            let transition = counter.transition();
-            assert!(!transition.completes);
-            assert_eq!(transition.effects[0].from, QuestComparison::Eq(1));
-            assert_eq!(transition.effects[0].effect, QuestEffectKind::Set(1));
-            assert_eq!(transition.effects[1].from, QuestComparison::Lt(1));
-            let mut tracks = BTreeMap::new();
-            assert!(!active(&tracks).contains(&counter.transition));
-            tracks.insert(counter.gate.into(), 0);
-            assert!(!active(&tracks).contains(&counter.transition));
-            tracks.insert(counter.gate.into(), 1);
-            assert!(active(&tracks).contains(&counter.transition));
-            tracks.insert(counter.track.into(), 1);
-            assert!(!active(&tracks).contains(&counter.transition));
-            tracks.insert(counter.track.into(), 0);
-            tracks.insert(counter.gate.into(), 2);
-            assert!(!active(&tracks).contains(&counter.transition));
-        }
-        assert!(
-            counter("oteryn:quest-transition/chosen-source/adventures_of_galthen_quest/s9")
-                .is_none()
-        );
-        assert!(
-            COUNTERS
-                .iter()
-                .filter(|counter| !counter.authored_stage)
-                .all(|counter| counter.transition().effects[0].effect == QuestEffectKind::Add(0))
-        );
-        Ok(())
-    }
-}
+#[path = "native_kills_tests.rs"]
+mod tests;
 
 #[cfg(test)]
 mod qworld_tests {
@@ -509,115 +409,5 @@ mod qworld_tests {
 }
 
 #[cfg(test)]
-#[test]
-fn great_dragon_hunt_loads_both_species_and_only_credits_source_areas() -> Result<(), String> {
-    let loaded = super::loader::load_embedded_quest_state("great-dragon-hunt")
-        .map_err(|error| format!("{error:?}"))?;
-    for species in ["dragon", "dragon_lord"] {
-        let key = format!("oteryn:quest-transition/native-kills/great-dragon-hunt/{species}");
-        let counter = counter_for(loaded.catalogue(), &key).ok_or("native hunt counter")?;
-        assert_eq!(counter.creature, format!("oteryn:creature.{species}"));
-        assert_eq!(
-            counter.track,
-            "oteryn:quest-progress/quest/u10_80/the_great_dragon_hunt/dragon_counter"
-        );
-        assert_eq!(
-            counter_for(loaded.catalogue(), &key).map(|c| c.maximum),
-            Some(i64::from(i32::MAX))
-        );
-        assert!(
-            active_for(loaded.catalogue(), &BTreeMap::new()).contains(&key),
-            "Crystal credits kills before the explorer resets the count"
-        );
-        for position in [
-            (33061, 32646, -6),
-            (33027, 32634, -7),
-            (32983, 32616, -7),
-            (33007, 32612, -6),
-            (32987, 32621, -6),
-            (33002, 32614, -5),
-            (32993, 32632, -7),
-        ] {
-            assert!(super::world_change_journals::admits_position(
-                &key,
-                Some(position)
-            ));
-        }
-        for position in [
-            None,
-            Some((33085, 32589, -4)),
-            Some((33069, 32674, -5)),
-            Some((33031, 32713, -4)),
-            Some((33061, 32646, -8)),
-            Some((32982, 32616, -7)),
-            Some((33061, 32627, -6)),
-        ] {
-            assert!(!super::world_change_journals::admits_position(
-                &key, position
-            ));
-        }
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-#[test]
-fn demon_wars_trial_requires_briefing_and_twenty_one_one_before_report() -> Result<(), String> {
-    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
-        .map_err(|error| format!("{error:?}"))?;
-    let catalogue = loaded.catalogue();
-    let mut tracks = BTreeMap::new();
-    let callbacks = super::reward_callbacks::load_for(catalogue)?;
-    let find_callback = |key| {
-        callbacks
-            .iter()
-            .find(|callback| callback.key == key && callback.npc == "oteryn:npc.a_dark_priestess")
-            .ok_or("Dark Priestess callback")
-    };
-    let briefing = find_callback("oteryn:quest-reward/demon-wars/briefing")?;
-    let report = find_callback("oteryn:quest-reward/demon-wars/report")?;
-    let briefing = catalogue
-        .transition(&briefing.key)
-        .ok_or("briefing transition")?;
-    let report = catalogue
-        .transition(&report.key)
-        .ok_or("report transition")?;
-    let kills = [("demon", 20), ("lord", 1), ("prince", 1)];
-    let key = |creature| format!("oteryn:quest-transition/native-kills/demon-wars/{creature}");
-    let evaluate = |transition, tracks: &mut BTreeMap<String, i64>| {
-        for change in catalogue
-            .evaluate(transition, tracks, 0)
-            .map_err(|error| format!("{error:?}"))?
-        {
-            tracks.insert(change.track, change.after);
-        }
-        Ok::<_, String>(())
-    };
-    assert!(catalogue.evaluate(report, &tracks, 0).is_err());
-    assert!(!active_for(catalogue, &tracks).contains(&key("demon")));
-    evaluate(briefing, &mut tracks)?;
-    for (creature, count) in kills {
-        let transition_key = key(creature);
-        let transition = catalogue
-            .transition(&transition_key)
-            .ok_or("kill transition")?;
-        let counter = counter_for(catalogue, &transition_key).ok_or("native counter")?;
-        assert_eq!(
-            counter.creature,
-            format!("oteryn:creature.shaburak_{creature}")
-        );
-        let area = counter.death_area.ok_or("Demonwar Dungeon bounds")?;
-        assert!(area.contains([33260, 31930, 13]));
-        assert!(!area.contains([33260, 31930, 7]));
-        for _ in 0..count {
-            assert!(catalogue.evaluate(report, &tracks, 0).is_err());
-            assert!(active_for(catalogue, &tracks).contains(&transition_key));
-            evaluate(transition, &mut tracks)?;
-        }
-        assert!(!active_for(catalogue, &tracks).contains(&transition_key));
-    }
-    assert!(report.completes);
-    evaluate(report, &mut tracks)?;
-    assert!(catalogue.evaluate(report, &tracks, 0).is_err());
-    Ok(())
-}
+#[path = "native_kills_hunt_tests.rs"]
+mod hunt_tests;

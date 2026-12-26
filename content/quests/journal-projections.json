@@ -1,0 +1,78 @@
+{
+  "quest_prefix": "oteryn:quest.",
+  "progress_prefix": "oteryn:quest-progress/",
+  "bloody_tusks_source": "crystalserver:quest-progress/quest/u15_10/bloody_tusks/",
+  "bloody_tusks_prefix": "oteryn:quest-progress/crystalserver/",
+  "grizzly_start": 0,
+  "addon_quest": "oteryn:quest.outfit_and_addon_quests",
+  "addon_mission": "assassin_addon_the_red_death",
+  "addon_progress": "canary:quest-progress/quest/u7_8/assassin_outfits/assassin_second_addon",
+  "sword_stage": "oteryn:quest-progress/chosen/magic_sword/stage",
+  "sword_credit": 1,
+  "sword_thresholds": [
+    [
+      "oteryn:quest-progress/chosen/magic_sword/entry",
+      1
+    ],
+    [
+      "oteryn:quest-progress/chosen/magic_sword/passage",
+      2
+    ],
+    [
+      "oteryn:quest-progress/authored/magic_sword_quest/s5",
+      3
+    ],
+    [
+      "oteryn:quest-progress/authored/magic_sword_quest/s6",
+      4
+    ]
+  ],
+  "trader_stage": "oteryn:quest-progress/chosen/travelling-trader/stage",
+  "trader_prefix": "oteryn:quest-progress/quest/u8_1/the_travelling_trader/mission",
+  "trader_first": 1,
+  "trader_last": 13,
+  "trader_missions": [
+    {
+      "mission": "01",
+      "offset": 0,
+      "minimum": 2,
+      "maximum": 2
+    },
+    {
+      "mission": "02",
+      "offset": 0,
+      "minimum": 0,
+      "maximum": 5
+    },
+    {
+      "mission": "03",
+      "offset": 4,
+      "minimum": 0,
+      "maximum": 3
+    },
+    {
+      "mission": "04",
+      "offset": 6,
+      "minimum": 0,
+      "maximum": 3
+    },
+    {
+      "mission": "05",
+      "offset": 8,
+      "minimum": 0,
+      "maximum": 3
+    },
+    {
+      "mission": "06",
+      "offset": 10,
+      "minimum": 0,
+      "maximum": 2
+    },
+    {
+      "mission": "07",
+      "offset": 12,
+      "minimum": 0,
+      "maximum": 1
+    }
+  ]
+}

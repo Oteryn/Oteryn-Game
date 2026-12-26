@@ -117,6 +117,14 @@ fn a_crlf_checkout_of_the_manifest_still_matches_the_pin() -> Result<(), String>
     let manifest = dir.join("manifest.json");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     std::fs::write(&manifest, crlf).map_err(|e| e.to_string())?;
+    let supplement = manifest.with_file_name(ITEM_SUPPLEMENT_MANIFEST);
+    std::fs::copy(
+        repo()
+            .join(MANIFEST_PATH)
+            .with_file_name(ITEM_SUPPLEMENT_MANIFEST),
+        supplement,
+    )
+    .map_err(|e| e.to_string())?;
     let result = AssetStore::open_pinned(
         &repo().join("content/assets/files"),
         &manifest,

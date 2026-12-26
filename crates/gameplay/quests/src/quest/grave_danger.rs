@@ -5,17 +5,31 @@ use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-pub const NPC: &str = "oteryn:npc.jack_springer";
-pub const QUESTLINE: &str = "oteryn:quest-progress/quest/u12_20/grave_danger/questline";
-pub const DOOR: &str =
-    "oteryn:quest-progress/crystalserver/quest/u12_20/grave_danger/bosses/king_zelos_door";
-pub const OUTFIT: &str = "oteryn:quest-progress/crystalserver/quest/u12_20/grave_danger/bosses/inquisition_outfit_received";
-pub const START: &str = "oteryn:quest-transition/grave-danger/start";
-pub const ZELOS_DEATH: &str = "oteryn:quest-death/questpc7-grave-king_zelos";
-pub const ACCESS: &str = "oteryn:quest-transition/grave-danger/zelos-access";
-pub const FINISH: &str = "oteryn:quest-transition/grave-danger/final-report";
-pub const FINISH_HELD: &str = "oteryn:quest-transition/grave-danger/final-report-outfit-held";
-pub const ACHIEVEMENT: &str = "Inquisition's Hand";
+use crate::quest::native_facts::facts;
+
+facts! {
+    "../../../../../content/quests/native-facts/grave-danger.json",
+    pub NPC: text,
+    pub QUESTLINE: text,
+    pub DOOR: text,
+    pub OUTFIT: text,
+    pub START: text,
+    pub ZELOS_DEATH: text,
+    pub ACCESS: text,
+    pub FINISH: text,
+    pub FINISH_HELD: text,
+    pub ACHIEVEMENT: text,
+    DIALOGUE_NPC: text,
+    SOURCE_FIELD: text,
+    GREETING_FIELD: text,
+    STARTED: i64,
+    READY: i64,
+    ADMITTED: i64,
+    FINAL_REPORT: i64,
+    KEYWORDS: usize,
+    MAX_REPLY_LINES: usize,
+}
+
 const DIALOGUE: &str = include_str!("../../../../../content/dialogues/grave-danger.json");
 const STATE: &str = include_str!("../../../../../content/quests/grave-danger-npc-state.json");
 const PIN: &str = "201189f871d23597b82caf88fd611454a2ddefb8";
@@ -73,38 +87,6 @@ pub struct Choice {
     pub deferred: bool,
 }
 
-// npc/jack_springer.lua:155-230, in registration order. The keyword handler
-// runs before the default callback (npc_system/npc_handler.lua:448-451) and
-// uses string.find, not MsgContains (keyword_handler.lua:58-67).
-const BASIC: &[(&str, Reply)] = &[
-    ("discuss", Reply::BasicDiscuss),
-    ("urgency", Reply::BasicUrgency),
-    ("start", Reply::BasicStart),
-    ("source", Reply::BasicSource),
-    ("events", Reply::BasicEvents),
-    ("more", Reply::BasicMore),
-    ("many", Reply::BasicMany),
-    ("iceberg", Reply::BasicIceberg),
-    ("hand", Reply::BasicHand),
-    ("predates", Reply::BasicPredates),
-    ("language", Reply::BasicLanguage),
-    ("legion", Reply::BasicLegion),
-    ("goal", Reply::BasicGoal),
-    ("stopped", Reply::BasicStopped),
-    ("clashes", Reply::BasicClashes),
-    ("hurry", Reply::BasicHurry),
-    ("problem", Reply::BasicProblem),
-    ("knights", Reply::BasicKnights),
-    ("lich", Reply::BasicLich),
-    ("scheme", Reply::BasicScheme),
-    ("threats", Reply::BasicThreats),
-    ("rituals", Reply::BasicRituals),
-    ("purge", Reply::BasicPurge),
-    ("locations", Reply::BasicLocations),
-    ("name", Reply::BasicName),
-    ("job", Reply::BasicJob),
-];
-
 fn contains(message: &str, keyword: &str) -> bool {
     message == keyword
         || (message.contains(keyword)
@@ -113,10 +95,21 @@ fn contains(message: &str, keyword: &str) -> bool {
             }))
 }
 
+// Crystal npc/jack_springer.lua:155-230, in registration order. Basic
+// keywords use string.find before the default callback uses MsgContains.
 fn basic_reply(message: &str) -> Option<Reply> {
-    BASIC
-        .iter()
-        .find_map(|(keyword, reply)| message.contains(keyword).then_some(*reply))
+    dialogue()?.keywords.iter().find_map(|entry| {
+        (entry.key >= Reply::BasicDiscuss && message.contains(&entry.triggers[0]))
+            .then_some(entry.key)
+    })
+}
+
+fn triggered(message: &str, reply: Reply) -> bool {
+    dialogue().is_some_and(|data| {
+        data.keywords
+            .iter()
+            .any(|entry| entry.key == reply && contains(message, &entry.triggers[0]))
+    })
 }
 
 #[must_use]
@@ -124,7 +117,7 @@ pub fn matches_report(message: &str) -> bool {
     let message = message.to_ascii_lowercase();
     basic_reply(&message).is_none()
         && !super::quests_2_focus::intercepts(&message)
-        && contains(&message, "report")
+        && triggered(&message, Reply::FinalReport)
 }
 
 #[must_use]
@@ -145,26 +138,26 @@ pub fn choose(message: &str, topic: Option<Topic>, questline: i64, _outfit: i64)
         return None;
     }
     // Crystal npc/jack_springer.lua:79-123 returns immediately in these branches.
-    if contains(&message, "report") {
+    if triggered(&message, Reply::FinalReport) {
         match questline {
             // No completion or OutfitReceived flag without the admitted reward.
             // https://github.com/Oteryn/Oteryn-Game/pull/2844#issuecomment-6589624980
-            4 => Some(Choice {
+            FINAL_REPORT => Some(Choice {
                 reply: None,
                 transition: None,
                 topic,
                 deferred: true,
             }),
-            2 => choice(Reply::ReportReady, None, Some(Topic::Ultimate)),
-            3.. => choice(Reply::ReportGoodLuck, None, topic),
-            1 => choice(Reply::ReportMissing, None, topic),
+            READY => choice(Reply::ReportReady, None, Some(Topic::Ultimate)),
+            ADMITTED.. => choice(Reply::ReportGoodLuck, None, topic),
+            STARTED => choice(Reply::ReportMissing, None, topic),
             _ => None,
         }
-    } else if contains(&message, "ultimate") && topic == Some(Topic::Ultimate) {
+    } else if triggered(&message, Reply::Ultimate) && topic == Some(Topic::Ultimate) {
         choice(Reply::Ultimate, None, Some(Topic::Threat))
-    } else if contains(&message, "threat") && topic == Some(Topic::Threat) {
-        choice(Reply::Threat, (questline == 2).then_some(ACCESS), None)
-    } else if contains(&message, "late") && questline < 1 {
+    } else if triggered(&message, Reply::Threat) && topic == Some(Topic::Threat) {
+        choice(Reply::Threat, (questline == READY).then_some(ACCESS), None)
+    } else if triggered(&message, Reply::Start) && questline < STARTED {
         choice(Reply::Start, Some(START), topic)
     } else {
         None
@@ -194,6 +187,7 @@ struct Identity {
 }
 #[derive(Deserialize)]
 struct Keyword {
+    triggers: [String; 1],
     key: Reply,
     reply: Vec<String>,
 }
@@ -232,13 +226,13 @@ fn parse_dialogue(text: &str) -> Result<Dialogue, String> {
         .pop()
         .ok_or("Grave Danger dialogue record")?
         .declaration;
-    if declaration.identity.key != "oteryn:dialogue.npc.jack_springer" {
+    if declaration.identity.key != DIALOGUE_NPC {
         return Err("Grave Danger dialogue NPC".into());
     }
     let source = declaration
         .fields
         .iter()
-        .find(|field| field.field_path == "oteryn:source.quest.grave_danger.dialogue")
+        .find(|field| field.field_path == SOURCE_FIELD)
         .ok_or("Grave Danger dialogue source")?;
     let source: Source =
         serde_json::from_str(&source.value.value).map_err(|error| error.to_string())?;
@@ -249,11 +243,12 @@ fn parse_dialogue(text: &str) -> Result<Dialogue, String> {
         return Err("Grave Danger dialogue pin".into());
     }
     let keys: BTreeSet<_> = declaration.keywords.iter().map(|entry| entry.key).collect();
-    if declaration.keywords.len() != 33
-        || keys.len() != 33
+    if declaration.keywords.len() != KEYWORDS
+        || keys.len() != KEYWORDS
         || declaration.keywords.iter().any(|entry| {
-            entry.reply.is_empty()
-                || entry.reply.len() > 6
+            entry.triggers[0].is_empty()
+                || entry.reply.is_empty()
+                || entry.reply.len() > MAX_REPLY_LINES
                 || entry
                     .reply
                     .iter()
@@ -265,7 +260,7 @@ fn parse_dialogue(text: &str) -> Result<Dialogue, String> {
     let started = declaration
         .fields
         .iter()
-        .find(|field| field.field_path == "oteryn:source.quest.grave_danger.started_greeting")
+        .find(|field| field.field_path == GREETING_FIELD)
         .ok_or("Grave Danger started greeting")?
         .value
         .value
@@ -303,7 +298,7 @@ fn dialogue() -> Option<&'static Dialogue> {
 #[must_use]
 pub fn greeting(questline: i64) -> Option<&'static [String]> {
     let data = dialogue()?;
-    Some(if questline < 1 {
+    Some(if questline < STARTED {
         &data.greeting
     } else {
         &data.started_greeting

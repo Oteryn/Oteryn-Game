@@ -1,0 +1,2099 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/fountain-32805-32319",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32805,
+          "y": 32319,
+          "floor": -11
+        },
+        "native": {
+          "position": {
+            "x": 32805,
+            "y": 32319,
+            "floor": -11
+          },
+          "appearance": 1924,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/fountain_of_life",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_fountain.lua:1-16",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1617-1625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "vitals": {
+          "refill": true
+        },
+        "player_speech": "You feel very refreshed and relaxed."
+      },
+      "requires_world_admission": true,
+      "achievements": [
+        "oteryn:achievement/fountain_of_life"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/fountain-32806-32319",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32806,
+          "y": 32319,
+          "floor": -11
+        },
+        "native": {
+          "position": {
+            "x": 32806,
+            "y": 32319,
+            "floor": -11
+          },
+          "appearance": 1925,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/fountain_of_life",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_fountain.lua:1-16",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1617-1625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "vitals": {
+          "refill": true
+        },
+        "player_speech": "You feel very refreshed and relaxed."
+      },
+      "requires_world_admission": true,
+      "achievements": [
+        "oteryn:achievement/fountain_of_life"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/fountain-32806-32318",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32806,
+          "y": 32318,
+          "floor": -11
+        },
+        "native": {
+          "position": {
+            "x": 32806,
+            "y": 32318,
+            "floor": -11
+          },
+          "appearance": 1923,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/fountain_of_life",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_fountain.lua:1-16",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1617-1625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "vitals": {
+          "refill": true
+        },
+        "player_speech": "You feel very refreshed and relaxed."
+      },
+      "requires_world_admission": true,
+      "achievements": [
+        "oteryn:achievement/fountain_of_life"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/fountain-32805-32318",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32805,
+          "y": 32318,
+          "floor": -11
+        },
+        "native": {
+          "position": {
+            "x": 32805,
+            "y": 32318,
+            "floor": -11
+          },
+          "appearance": 1922,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/fountain_of_life",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_fountain.lua:1-16",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1617-1625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "vitals": {
+          "refill": true
+        },
+        "player_speech": "You feel very refreshed and relaxed."
+      },
+      "requires_world_admission": true,
+      "achievements": [
+        "oteryn:achievement/fountain_of_life"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/fire-throne-lever-50106",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32915,
+          "y": 32215,
+          "floor": -15
+        },
+        "native": {
+          "position": {
+            "x": 32915,
+            "y": 32215,
+            "floor": -15
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [
+        {
+          "position": {
+            "x": 32912,
+            "y": 32209,
+            "floor": -15
+          },
+          "appearance": 21477,
+          "replacement": 410
+        },
+        {
+          "position": {
+            "x": 32913,
+            "y": 32209,
+            "floor": -15
+          },
+          "appearance": 21477,
+          "replacement": 410
+        },
+        {
+          "position": {
+            "x": 32912,
+            "y": 32210,
+            "floor": -15
+          },
+          "appearance": 21477,
+          "replacement": 410
+        },
+        {
+          "position": {
+            "x": 32913,
+            "y": 32210,
+            "floor": -15
+          },
+          "appearance": 21477,
+          "replacement": 410
+        }
+      ],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_fire_throne_lever.lua:1-24",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1091-1094",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": [
+        {
+          "position": {
+            "x": 32912,
+            "y": 32209,
+            "floor": -15
+          },
+          "effect": 68
+        },
+        {
+          "position": {
+            "x": 32913,
+            "y": 32209,
+            "floor": -15
+          },
+          "effect": 68
+        },
+        {
+          "position": {
+            "x": 32912,
+            "y": 32210,
+            "floor": -15
+          },
+          "effect": 68
+        },
+        {
+          "position": {
+            "x": 32913,
+            "y": 32210,
+            "floor": -15
+          },
+          "effect": 68
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/maze-stone-50160",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32853,
+          "y": 32318,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32853,
+            "y": 32318,
+            "floor": -9
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [
+        {
+          "position": {
+            "x": 32852,
+            "y": 32319,
+            "floor": -9
+          },
+          "appearance": 1791,
+          "replacement": null
+        }
+      ],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_maze_stone.lua:1-20",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:343-346",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/stone-lever-3300",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32850,
+          "y": 32268,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32850,
+            "y": 32268,
+            "floor": -10
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [
+        {
+          "position": {
+            "x": 32849,
+            "y": 32282,
+            "floor": -10
+          },
+          "appearance": 1791,
+          "replacement": null
+        }
+      ],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_stone_lever.lua:1-16",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:737-740",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32849,
+            "y": 32282,
+            "floor": -10
+          },
+          "effect": 5
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/walls-2025",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32820,
+          "y": 32321,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32820,
+            "y": 32321,
+            "floor": -10
+          },
+          "appearance": 2772,
+          "ordinal": 2
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [
+        {
+          "position": {
+            "x": 32831,
+            "y": 32333,
+            "floor": -11
+          },
+          "appearance": 6288,
+          "replacement": null
+        }
+      ],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_walls.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:593-596",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32831,
+            "y": 32333,
+            "floor": -11
+          },
+          "effect": 7
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/walls-2026",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32820,
+          "y": 32345,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32820,
+            "y": 32345,
+            "floor": -10
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [
+        {
+          "position": {
+            "x": 32833,
+            "y": 32333,
+            "floor": -11
+          },
+          "appearance": 6288,
+          "replacement": null
+        }
+      ],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_walls.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:597-600",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32833,
+            "y": 32333,
+            "floor": -11
+          },
+          "effect": 7
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/walls-2027",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32847,
+          "y": 32339,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32847,
+            "y": 32339,
+            "floor": -10
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [
+        {
+          "position": {
+            "x": 32835,
+            "y": 32333,
+            "floor": -11
+          },
+          "appearance": 6288,
+          "replacement": null
+        }
+      ],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_walls.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:601-604",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32835,
+            "y": 32333,
+            "floor": -11
+          },
+          "effect": 7
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/walls-2028",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32847,
+          "y": 32327,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32847,
+            "y": 32327,
+            "floor": -10
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [
+        {
+          "position": {
+            "x": 32837,
+            "y": 32333,
+            "floor": -11
+          },
+          "appearance": 6288,
+          "replacement": null
+        }
+      ],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_walls.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:605-608",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32837,
+            "y": 32333,
+            "floor": -11
+          },
+          "effect": 7
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/walls-48887",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32813,
+          "y": 32329,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32813,
+            "y": 32329,
+            "floor": -10
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [
+        {
+          "position": {
+            "x": 32839,
+            "y": 32333,
+            "floor": -11
+          },
+          "appearance": 6288,
+          "replacement": null
+        }
+      ],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/actions_walls.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1036-1039",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32839,
+            "y": 32333,
+            "floor": -11
+          },
+          "effect": 7
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28810",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32858,
+          "y": 32285,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32858,
+            "y": 32285,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32838,
+        "y": 32304,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2102-2107",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28811",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32836,
+          "y": 32289,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32836,
+            "y": 32289,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32839,
+        "y": 32320,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2108-2113",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28812",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32851,
+          "y": 32290,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32851,
+            "y": 32290,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32844,
+        "y": 32310,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2114-2119",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28813",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32839,
+          "y": 32292,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32839,
+            "y": 32292,
+            "floor": -9
+          },
+          "appearance": 354,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32847,
+        "y": 32307,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2120-2125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28814",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32857,
+          "y": 32292,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32857,
+            "y": 32292,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32856,
+        "y": 32306,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2126-2131",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28815",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32844,
+          "y": 32294,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32844,
+            "y": 32294,
+            "floor": -9
+          },
+          "appearance": 351,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32827,
+        "y": 32308,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2132-2137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28816",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32852,
+          "y": 32297,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32852,
+            "y": 32297,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32840,
+        "y": 32317,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2138-2143",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28817",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32832,
+          "y": 32299,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32832,
+            "y": 32299,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32855,
+        "y": 32296,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2144-2149",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28818",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32862,
+          "y": 32300,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32862,
+            "y": 32300,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32857,
+        "y": 32307,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2150-2155",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28819",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32855,
+          "y": 32301,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32855,
+            "y": 32301,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32856,
+        "y": 32289,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2156-2161",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28820",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32843,
+          "y": 32303,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32843,
+            "y": 32303,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32843,
+        "y": 32313,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2162-2167",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28821",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32834,
+          "y": 32307,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32834,
+            "y": 32307,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32861,
+        "y": 32320,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2168-2173",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28822",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32834,
+          "y": 32310,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32834,
+            "y": 32310,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32841,
+        "y": 32323,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2174-2179",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28823",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32862,
+          "y": 32311,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32862,
+            "y": 32311,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32847,
+        "y": 32287,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2180-2185",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28824",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32839,
+          "y": 32312,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32839,
+            "y": 32312,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32854,
+        "y": 32323,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2186-2191",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28825",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32862,
+          "y": 32313,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32862,
+            "y": 32313,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32855,
+        "y": 32304,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2192-2197",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28826",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32837,
+          "y": 32315,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32837,
+            "y": 32315,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32841,
+        "y": 32323,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2198-2203",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28827",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32843,
+          "y": 32319,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32843,
+            "y": 32319,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32861,
+        "y": 32317,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2204-2209",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28828",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32850,
+          "y": 32319,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32850,
+            "y": 32319,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32827,
+        "y": 32314,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2210-2215",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28829",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32858,
+          "y": 32324,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32858,
+            "y": 32324,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32858,
+        "y": 32296,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2216-2221",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28830",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32848,
+          "y": 32325,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32848,
+            "y": 32325,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32861,
+        "y": 32301,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2222-2227",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28831",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32858,
+          "y": 32289,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32858,
+            "y": 32289,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32855,
+        "y": 32321,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2228-2233",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28832",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32854,
+          "y": 32307,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32854,
+            "y": 32307,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32855,
+        "y": 32320,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2234-2239",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28833",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32830,
+          "y": 32308,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32830,
+            "y": 32308,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32855,
+        "y": 32318,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2240-2245",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-28834",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32858,
+          "y": 32321,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32858,
+            "y": 32321,
+            "floor": -9
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32855,
+        "y": 32319,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_tile_teleport.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2246-2251",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-16772",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32767,
+          "y": 32358,
+          "floor": -15
+        },
+        "native": {
+          "position": {
+            "x": 32767,
+            "y": 32358,
+            "floor": -15
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32754,
+        "y": 32365,
+        "floor": -15
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_bazir_tile.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1842-1847"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-16773",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32749,
+          "y": 32382,
+          "floor": -15
+        },
+        "native": {
+          "position": {
+            "x": 32749,
+            "y": 32382,
+            "floor": -15
+          },
+          "appearance": 2576,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32725,
+        "y": 32381,
+        "floor": -15
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_bazir_tile.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:678-681"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-16774",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32741,
+          "y": 32382,
+          "floor": -15
+        },
+        "native": {
+          "position": {
+            "x": 32741,
+            "y": 32382,
+            "floor": -15
+          },
+          "appearance": 2576,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32827,
+        "y": 32241,
+        "floor": -12
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_bazir_tile.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1848-1853"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-50082",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32745,
+          "y": 32383,
+          "floor": -15
+        },
+        "native": {
+          "position": {
+            "x": 32745,
+            "y": 32383,
+            "floor": -15
+          },
+          "appearance": 2576,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32745,
+        "y": 32394,
+        "floor": -14
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_bazir_tile.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3129-3134"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/tile-50083",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32745,
+          "y": 32392,
+          "floor": -15
+        },
+        "native": {
+          "position": {
+            "x": 32745,
+            "y": 32392,
+            "floor": -15
+          },
+          "appearance": 2576,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32745,
+        "y": 32394,
+        "floor": -14
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_bazir_tile.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3135-3140"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/trap-32274",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32842,
+          "y": 32274,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32842,
+            "y": 32274,
+            "floor": -9
+          },
+          "appearance": 431,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32842,
+        "y": 32274,
+        "floor": -10
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_trap.lua:1-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:85-92",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 37
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/trap-32275",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32842,
+          "y": 32275,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32842,
+            "y": 32275,
+            "floor": -9
+          },
+          "appearance": 431,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32842,
+        "y": 32275,
+        "floor": -10
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_trap.lua:1-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:85-92",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 37
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/trap-32276",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32842,
+          "y": 32276,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 32842,
+            "y": 32276,
+            "floor": -9
+          },
+          "appearance": 431,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32842,
+        "y": 32276,
+        "floor": -10
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_trap.lua:1-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:85-92",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 37
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/drawbridge-step-in",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32854,
+          "y": 32326,
+          "floor": -11
+        },
+        "native": {
+          "position": {
+            "x": 32854,
+            "y": 32326,
+            "floor": -11
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [
+        {
+          "position": {
+            "x": 32851,
+            "y": 32309,
+            "floor": -11
+          },
+          "appearance": 21477,
+          "replacement": 1771
+        }
+      ],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_drawbridge.lua:1-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:402-407",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/pits-of-inferno/drawbridge-step-out",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 32854,
+          "y": 32326,
+          "floor": -11
+        },
+        "native": {
+          "position": {
+            "x": 32854,
+            "y": 32326,
+            "floor": -11
+          },
+          "appearance": 353,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [
+        {
+          "position": {
+            "x": 32851,
+            "y": 32309,
+            "floor": -11
+          },
+          "appearance": 21477,
+          "replacement": 1771
+        }
+      ],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_drawbridge.lua:1-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:402-407",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "eject_players": {
+          "minimum": {
+            "x": 32851,
+            "y": 32309,
+            "floor": -11
+          },
+          "maximum": {
+            "x": 32851,
+            "y": 32309,
+            "floor": -11
+          },
+          "destination": {
+            "x": 32852,
+            "y": 32310,
+            "floor": -11
+          }
+        }
+      }
+    }
+  ]
+}

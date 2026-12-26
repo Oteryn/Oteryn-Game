@@ -15,6 +15,337 @@
   ],
   "callbacks": [
     {
+      "key": "oteryn:quest-reward/bigfoot-burden/beer",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "npc": "oteryn:npc.gnomerik",
+      "keywords": [
+        "beer"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "carried_item": "oteryn:item.tibia.i15794",
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/needs_beer",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i15794",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your mind feels refreshed!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_beer.lua:1-14",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomerik.lua:1,68-70,289-292"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bigfoot-burden/extractor",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "npc": "oteryn:npc.commander_stone",
+      "keywords": [
+        "spark"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "carried_item": "oteryn:item.tibia.i15696",
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_raiders_of_the_lost_spark",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You gathered a spark."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_extractor.lua:2-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/commander_stone.lua:1,108-114",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/magicals/crystalcrusher.lua:1,36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:34913-34922,34928-34932",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:67"
+      ],
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i15696",
+          "count": 1
+        }
+      ],
+      "creature_target": "oteryn:creature.crystalcrusher",
+      "corpse_target": {
+        "appearance": 16194,
+        "maximum_age_ms": 310000,
+        "transform": {
+          "replacement": 16195,
+          "magic_effect": 12,
+          "outcomes": [
+            {
+              "chance": 100,
+              "message": "You gathered a spark.",
+              "effect": {
+                "kind": "none"
+              }
+            }
+          ]
+        }
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/extracted_count",
+          "effect": {
+            "kind": "add",
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 6
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bigfoot-burden/repair-1",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "npc": "oteryn:npc.gnomeral",
+      "keywords": [
+        "repair"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "carried_item": "oteryn:item.tibia.i15832",
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_tinkers_bell",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/golem_count",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i15832",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i15832",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The golem has been returned to the gnomish workshop."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_repair.lua:2-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:1,117-128",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/constructs/damaged_crystal_golem.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:67"
+      ],
+      "creature_target": "oteryn:creature.damaged_crystal_golem",
+      "capture_creature": true,
+      "per_occurrence_mint": true,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_ENERGYHIT"
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bigfoot-burden/repair-2",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "npc": "oteryn:npc.gnomeral",
+      "keywords": [
+        "repair"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "carried_item": "oteryn:item.tibia.i15832",
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_tinkers_bell",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/golem_count",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i15832",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i15832",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The golem has been returned to the gnomish workshop."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_repair.lua:2-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:1,117-128",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/constructs/damaged_crystal_golem.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:67"
+      ],
+      "creature_target": "oteryn:creature.damaged_crystal_golem",
+      "capture_creature": true,
+      "per_occurrence_mint": true,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_ENERGYHIT"
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bigfoot-burden/repair-3",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "npc": "oteryn:npc.gnomeral",
+      "keywords": [
+        "repair"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "carried_item": "oteryn:item.tibia.i15832",
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_tinkers_bell",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/golem_count",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i15832",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i15832",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The golem has been returned to the gnomish workshop."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_repair.lua:2-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:1,117-128",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/constructs/damaged_crystal_golem.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:67"
+      ],
+      "creature_target": "oteryn:creature.damaged_crystal_golem",
+      "capture_creature": true,
+      "per_occurrence_mint": true,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_ENERGYHIT"
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bigfoot-burden/repair-4",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "npc": "oteryn:npc.gnomeral",
+      "keywords": [
+        "repair"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "carried_item": "oteryn:item.tibia.i15832",
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_tinkers_bell",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/golem_count",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i15832",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i15832",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The golem has been returned to the gnomish workshop."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_repair.lua:2-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomeral.lua:1,117-128",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/constructs/damaged_crystal_golem.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:67"
+      ],
+      "creature_target": "oteryn:creature.damaged_crystal_golem",
+      "capture_creature": true,
+      "per_occurrence_mint": true,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_ENERGYHIT"
+        }
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/bigfoot-daily/unpack-crystal",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "npc": "oteryn:npc.gnomeral",

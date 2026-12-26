@@ -25,8 +25,10 @@ SCHEMA = "OTERYN_NATIVE_INVENTORY_GRANT_PROFILES/v1"
 # have native profiles from their owners (52759: Crystal equipment slice 4).
 # 18933-19158: the Gravedigger of Drefia rewards.
 # 9042: the magical torch, a quest Item worn in the Extra slot.
-MAGICAL_TORCH = 9042
-IDS = frozenset({8822, 9042, 9171, 12669, 12672, 12724, 12784, 16277, 18933, 18934, 19077, 19078, 19086, 19148, 19158, 28483, 31306})
+# Dangerous Depths pesticides, Secret Library fire stone and Kilmaresh masks.
+# 31372: the mirror mask, a quest Item its appearance places in the Head slot.
+UNSCRIPTED_WEAR = {9042: "EXTRA", 31372: "HEAD"}
+IDS = frozenset({8822, 9042, 9171, 12669, 12672, 12724, 12784, 16277, 18933, 18934, 19077, 19078, 19086, 19148, 19158, 27498, 28483, 28709, 31306, 31370, 31372})
 
 
 def read_pinned(path, expected):
@@ -68,18 +70,18 @@ def capture(root, crystal_xml, appearances):
             raise ValueError(f"Inventory grant has no exact binding: {item}")
         row = native.profile(item, xml[item], objects[item], physical[item], bindings, None)
         row["semantics"] = accepted_first(definition.get("semantics", {}), row["semantics"])
-        if item == MAGICAL_TORCH:
-            # The Extra slot takes any carried Item without an equip script; Crystal
-            # items.xml gives the torch none, so it equips at any level and vocation
-            # (the same rule as the Crystal lamp 16094 in qengine_reward_item_profiles).
+        if item in UNSCRIPTED_WEAR:
+            # The slot comes from the appearance and Crystal items.xml gives these no
+            # equip script, so they equip at any level and vocation (the same rule as
+            # the Crystal lamp 16094 in qengine_reward_item_profiles).
             patterns = row["semantics"]["equipment"]["value"]["patterns"]["value"]
-            if len(patterns) != 1 or patterns[0]["primary_slot"] != native.K("EXTRA"):
-                raise ValueError("Magical torch equip source drift")
+            if len(patterns) != 1 or patterns[0]["primary_slot"] != native.K(UNSCRIPTED_WEAR[item]):
+                raise ValueError(f"Unscripted equip source drift: {item}")
             for field, value in (("level", 0), ("vocations", [])):
                 if patterns[0][field]["state"] == "UNKNOWN":
                     patterns[0][field] = native.K(value)
                 elif patterns[0][field] != native.K(value):
-                    raise ValueError(f"Magical torch equip conflict: {field}")
+                    raise ValueError(f"Unscripted equip conflict: {item} {field}")
         facts = row["semantics"]["physical"]["value"]
         if (not inventory_admissible(row)
                 or any(facts[field] != native.K(True) for field in ("movable", "pickupable"))

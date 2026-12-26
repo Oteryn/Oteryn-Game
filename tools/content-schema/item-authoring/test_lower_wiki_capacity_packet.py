@@ -78,9 +78,8 @@ class Qualification(unittest.TestCase):
             + "\n"
         ).encode()
         self.assertEqual(data, lower.OUTPUT.read_bytes())
-        # 34 holds: the E06 marketable item re-key bound Bursa Obscura
-        # (oteryn:item.tibia.i49160) as an item key with a wiki volume but
-        # no capacity source binding, so it is held (NO_SOURCE_BINDING).
+        # 33 holds: 26 capacity conflicts, 4 missing affirmative client
+        # container flags and 3 existing map owners.
         self.assertEqual(packet["counts"], {"promotions": 18, "holds": 33})
 
 

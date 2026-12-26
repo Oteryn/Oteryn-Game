@@ -1,0 +1,23 @@
+[
+  {
+    "quest": "oteryn:quest.targuna_quest",
+    "transition": "oteryn:quest-transition/crystalserver/quest/u15_24/targuna/secondary_tasks/daily_reward/event_callback_1",
+    "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/daily_reward",
+    "before": 1,
+    "after": 2
+  },
+  {
+    "quest": "oteryn:quest.targuna_quest",
+    "transition": "oteryn:quest-transition/crystalserver/quest/u15_24/targuna/secondary_tasks/stash_item/event_callback_1",
+    "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/stash_item",
+    "before": 1,
+    "after": 2
+  },
+  {
+    "quest": "oteryn:quest.targuna_quest",
+    "transition": "oteryn:quest-transition/crystalserver/quest/u15_24/targuna/secondary_tasks/take_from_stash/event_callback_1",
+    "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/take_from_stash",
+    "before": 1,
+    "after": 2
+  }
+]

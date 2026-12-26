@@ -2,6 +2,7 @@
 use super::reward_callbacks::StateOperation;
 use super::world_callbacks::Position;
 use super::{QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTransition};
+use crate::quest::rule_bindings::KILLS;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -88,8 +89,8 @@ impl GuardianSpawn {
                 None => true,
                 Some(GuardianPhase::Ferumbras) => {
                     self.additional_positions.is_empty()
-                        && objective.creature == "oteryn:creature.ferumbras_mortal_shell"
-                        && objective.required == 1
+                        && objective.creature == KILLS.ferumbras
+                        && objective.required == KILLS.ferumbras_required
                 }
             }
             && (60_000..=3_600_000).contains(&self.respawn_ms)
@@ -203,12 +204,12 @@ impl DeathObjective {
 }
 
 pub fn is_grave_boss(transition: &str) -> bool {
-    transition.starts_with("oteryn:quest-death/questpc7-grave-")
+    transition.starts_with(KILLS.grave_prefix)
 }
 
 /// Crystal 201189f sir_nictros.lua: only Baeloc has a reward chest. Nictros is
 /// the other half of the passage, whose guard also requires Baeloc's credit.
-pub const GRAVE_NICTROS: &str = "oteryn:creature.sir_nictros";
+pub const GRAVE_NICTROS: &str = KILLS.grave_nictros;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -294,7 +295,7 @@ pub fn load() -> Result<&'static [DeathObjective], String> {
                     let mut after = objective.clone();
                     before.sources.clear();
                     after.sources.clear();
-                    if objective.key != "oteryn:quest-death/authored-smith-guardian"
+                    if objective.key != KILLS.smith
                         || before != after
                         || !objective.sources.iter().any(|source| {
                             source.starts_with(
@@ -349,7 +350,7 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
             return Err("foreign objective stage".into());
         }
         // This source approach predates the authored objective and owns only its stage.
-        if objective.key == "oteryn:quest-death/berserker-treasure"
+        if objective.key == KILLS.treasure
             && !tracks.iter().any(|track| track.key == objective.counter)
         {
             tracks.push(super::QuestTrack {
@@ -390,7 +391,7 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
     }
     // Derive the deployed definition before Zelos also advanced the questline.
     // Existing saves retain their pin and all of their original track defaults.
-    let quest = "oteryn:quest.grave_danger_quest";
+    let quest = KILLS.grave;
     let previous = QuestStateCatalogue::new(
         &catalogue.content_revision,
         tracks
@@ -434,10 +435,10 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
         });
     // The old Energy callback only initialized a fresh attempt. An existing
     // character with Lloyd still uncleared can now return via the Replica gate.
-    let forgotten = "oteryn:quest.forgotten_knowledge_quest";
+    let forgotten = KILLS.forgotten;
     let lloyd = load()?
         .iter()
-        .find(|objective| objective.key == "oteryn:quest-death/questpc7-forgotten-lloyd")
+        .find(|objective| objective.key == KILLS.lloyd)
         .ok_or("Lloyd objective")?;
     let current_lloyd_plan = plan_key(lloyd)?;
     let mut previous_lloyd = lloyd.clone();
@@ -447,13 +448,13 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
         .ok_or("Lloyd predecessor centre")?
         .position;
     previous_lloyd.minimum = Some(Position {
-        x: centre.x - 8,
-        y: centre.y - 8,
+        x: centre.x - KILLS.lloyd_radius,
+        y: centre.y - KILLS.lloyd_radius,
         ..centre
     });
     previous_lloyd.maximum = Some(Position {
-        x: centre.x + 8,
-        y: centre.y + 8,
+        x: centre.x + KILLS.lloyd_radius,
+        y: centre.y + KILLS.lloyd_radius,
         ..centre
     });
     let previous_lloyd_plan = plan_key(&previous_lloyd)?;
@@ -474,10 +475,11 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
                 if transition.key == current_lloyd_plan {
                     transition.key.clone_from(&previous_lloyd_plan);
                 }
-                if transition.key == "oteryn:quest-callback/questpc7-forgotten-energy-entry"
-                    && let Some(effect) = transition.effects.iter_mut().find(|effect| {
-                        effect.track == "oteryn:quest-progress/questpc7/forgotten/boss_0"
-                    })
+                if transition.key == KILLS.entry
+                    && let Some(effect) = transition
+                        .effects
+                        .iter_mut()
+                        .find(|effect| effect.track == KILLS.boss)
                 {
                     effect.from = QuestComparison::Between(-1, -1);
                 }
@@ -505,149 +507,12 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn merged_catalogue_retains_both_authored_and_questpc7_guardians() -> Result<(), String> {
-        let objectives = load()?;
-        for key in [
-            "oteryn:quest-death/authored-anniversary-cyclops",
-            "oteryn:quest-death/questpc7-hydra-guardian",
-        ] {
-            assert!(
-                objectives
-                    .iter()
-                    .any(|row| row.key == key && row.guardian.is_some())
-            );
-        }
-        // Wrath of the Emperor Payback adds the Zalamon terminal objective.
-        assert_eq!(objectives.len(), 112);
-        assert_eq!(
-            objectives
-                .iter()
-                .filter(|row| row.key == "oteryn:quest-death/authored-smith-guardian")
-                .count(),
-            1
-        );
-        Ok(())
-    }
-    fn fixture(count: usize) -> Result<serde_json::Value, String> {
-        let source: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../../content/quests/questpc7-death-objectives.json"
-        ))
-        .map_err(|error| error.to_string())?;
-        let rows: Vec<_> = (0..count)
-            .map(|i| {
-                let mut row = source["objectives"][0].clone();
-                row["key"] = format!("oteryn:quest-death/catalogue-test-{i}").into();
-                row
-            })
-            .collect();
-        Ok(serde_json::json!({"schema":1,"objectives":rows}))
-    }
-    #[test]
-    fn static_catalogue_has_its_own_closed_bound() -> Result<(), String> {
-        assert_eq!(
-            parse(&fixture(MAX_OBJECTIVES)?.to_string())?.len(),
-            MAX_OBJECTIVES
-        );
-        assert!(parse(&fixture(MAX_OBJECTIVES + 1)?.to_string()).is_err());
-        Ok(())
-    }
-    #[test]
-    fn expanded_catalogue_preserves_every_spatial_credit_and_source_guard() -> Result<(), String> {
-        for case in 0..9 {
-            let mut document = fixture(2)?;
-            match case {
-                0 => document["schema"] = 2.into(),
-                1 => document["objectives"][1]["key"] = document["objectives"][0]["key"].clone(),
-                2 => document["objectives"][0]["required"] = 0.into(),
-                3 => {
-                    document["objectives"][0]["counter"] =
-                        document["objectives"][0]["stage"].clone()
-                }
-                4 => document["objectives"][0]["guardian"]["respawn_ms"] = 59_999.into(),
-                5 => document["objectives"][0]["guardian"]["respawn_ms"] = 3_600_001.into(),
-                6 => {
-                    document["objectives"][0]["maximum"]["x"] =
-                        (document["objectives"][0]["minimum"]["x"]
-                            .as_u64()
-                            .ok_or("coordinate")?
-                            + 65)
-                            .into()
-                }
-                7 => document["objectives"][0]["sources"] = serde_json::json!([]),
-                _ => document["objectives"][0]["maximum"]["floor"] = 1.into(),
-            }
-            assert!(parse(&document.to_string()).is_err(), "case {case}");
-        }
-        Ok(())
-    }
-}
+#[path = "death_objectives_tests.rs"]
+mod tests;
 
 #[cfg(test)]
-mod guardian_tests {
-    use super::*;
-
-    #[test]
-    fn bounded_guardian_groups_reject_duplicate_foreign_and_outside_cells() -> Result<(), String> {
-        let objective: DeathObjective = serde_json::from_value(serde_json::json!({
-            "key":"oteryn:quest-death/test", "quest":"oteryn:quest.test",
-            "creature":"oteryn:creature.demon", "stage":"oteryn:stage",
-            "stage_value":1,"counter":"oteryn:counter","required":8,
-            "minimum":{"x":0,"y":0,"floor":-1},"maximum":{"x":10,"y":10,"floor":-1},
-            "sources":["oteryn-authored:test"],
-            "guardian":{"position":{"x":1,"y":1,"floor":-1},
-                "additional_positions":[{"x":2,"y":1,"floor":-1}],"respawn_ms":90000}
-        }))
-        .map_err(|e| e.to_string())?;
-        let mut guardian = objective.guardian.clone().ok_or("guardian")?;
-        assert!(guardian.valid_for(&objective));
-        guardian.additional_positions = (2..=8).map(|x| Position { x, y: 1, floor: -1 }).collect();
-        assert!(guardian.valid_for(&objective));
-        guardian.additional_positions.push(Position {
-            x: 9,
-            y: 1,
-            floor: -1,
-        });
-        assert!(!guardian.valid_for(&objective));
-        for position in [
-            guardian.position,
-            Position {
-                x: 11,
-                y: 1,
-                floor: -1,
-            },
-            Position {
-                x: 2,
-                y: 1,
-                floor: -2,
-            },
-        ] {
-            guardian.additional_positions = vec![position];
-            assert!(!guardian.valid_for(&objective));
-        }
-        guardian.additional_positions = vec![
-            Position {
-                x: 2,
-                y: 1,
-                floor: -1
-            };
-            2
-        ];
-        assert!(!guardian.valid_for(&objective));
-        guardian.additional_positions.clear();
-        assert!(guardian.valid_for(&objective));
-        assert!(
-            serde_json::to_value(&guardian)
-                .map_err(|e| e.to_string())?
-                .get("additional_positions")
-                .is_none(),
-            "old single-guardian definition hashes remain stable"
-        );
-        Ok(())
-    }
-}
+#[path = "death_objectives_guardian_tests.rs"]
+mod guardian_tests;
 
 /// A pair of channel-wide death counters opened by separate source mechanisms.
 /// The portal additionally requires the same two tallies from the entering character.

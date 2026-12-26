@@ -283,15 +283,37 @@ pub fn validate_for_catalogue(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SharedRoute {
+    #[serde(default)]
     transitions: Vec<String>,
+    #[serde(default)]
+    transition_prefixes: Vec<String>,
     tracks: Vec<String>,
 }
 
 static SHARED_ROUTES: LazyLock<Result<Vec<SharedRoute>, String>> = LazyLock::new(|| {
-    Ok(parse_rows(R4_SHARED_WORLD_TRACKS)?
-        .into_iter()
-        .map(|(_, row)| row)
-        .collect())
+    let mut routes = Vec::new();
+    let mut seen = BTreeSet::new();
+    for (name, row) in parse_rows::<SharedRoute>(R4_SHARED_WORLD_TRACKS)? {
+        if row.transitions.is_empty() == row.transition_prefixes.is_empty() || row.tracks.is_empty()
+        {
+            return Err(format!(
+                "{name}: expected exact transitions or prefixes and tracks"
+            ));
+        }
+        let prefixes = !row.transition_prefixes.is_empty();
+        for key in row.transitions.iter().chain(&row.transition_prefixes) {
+            for track in &row.tracks {
+                if key.is_empty()
+                    || track.is_empty()
+                    || !seen.insert((prefixes, key.clone(), track.clone()))
+                {
+                    return Err(format!("{name}: empty or repeated shared route"));
+                }
+            }
+        }
+        routes.push(row);
+    }
+    Ok(routes)
 });
 
 /// The lookup cannot report an invalid document, so the loader refuses it first.
@@ -302,41 +324,17 @@ pub(super) fn check_shared_routes() -> Result<(), String> {
 fn shares_published_world_track(transition: &str, track: &str) -> bool {
     // These authored routes share progress with registered source programmes.
     // The caller still verifies the exact authored operation and its context.
-    if SHARED_ROUTES.as_ref().is_ok_and(|routes| {
-        routes.iter().any(|route| {
-            route.transitions.iter().any(|key| key == transition)
-                && route.tracks.iter().any(|key| key == track)
+    (transition == super::koshei_amulet::TOMB_SEAL && track == super::koshei_amulet::TRACK)
+        || SHARED_ROUTES.as_ref().is_ok_and(|routes| {
+            routes.iter().any(|route| {
+                (route.transitions.iter().any(|key| key == transition)
+                    || route
+                        .transition_prefixes
+                        .iter()
+                        .any(|prefix| transition.starts_with(prefix)))
+                    && route.tracks.iter().any(|key| key == track)
+            })
         })
-    }) {
-        return true;
-    }
-    match transition {
-        super::koshei_amulet::TOMB_SEAL => track == super::koshei_amulet::TRACK,
-        // Gunther's published acceptance opens the journey the authored stages advance.
-        key if key.starts_with("oteryn:quest-reward/podzilla/")
-            || key.starts_with("oteryn:quest-callback/podzilla/")
-            || key.starts_with("oteryn:quest-transition/native-kills/podzilla-") =>
-        {
-            track == super::podzilla::TRACK
-        }
-        key if key.starts_with("oteryn:quest-reward/explorer-society/")
-            || key.starts_with("oteryn:quest-callback/explorer-society/") =>
-        {
-            matches!(
-                track.strip_prefix("oteryn:quest-progress/quest/u7_6/explorer_society/"),
-                Some(
-                    "quest_line"
-                        | "joining_the_explorers"
-                        | "the_ice_delivery"
-                        | "the_butterfly_hunt"
-                        | "the_plant_collection"
-                        | "the_lizard_urn"
-                        | "the_elven_poetry"
-                )
-            )
-        }
-        _ => false,
-    }
 }
 
 #[cfg(test)]

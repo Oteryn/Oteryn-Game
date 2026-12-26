@@ -29,6 +29,7 @@ fn invalid_mechanic_documents_are_refused_with_their_file_name() -> Result<(), S
     parse(&[(NAME, &document(&[ready(), npcs.clone()]))])?;
     for rows in [
         vec![],
+        vec![ready(), changed("appearance", 1950.into())],
         vec![changed("kind", "unknown".into())],
         vec![changed("area", "tower".into())],
         vec![changed("callback", "oteryn:quest-reward/test".into())],
@@ -90,4 +91,11 @@ fn numbered_rows_keep_their_order() -> Result<(), String> {
         ]
     );
     Ok(())
+}
+
+#[test]
+fn mechanic_keys_are_unique_across_documents() {
+    let text = document(&[ready()]);
+    let error = parse(&[(NAME, &text), ("second.json", &text)]).err();
+    assert!(error.is_some_and(|e| e.contains("second.json") && e.contains("duplicate")));
 }

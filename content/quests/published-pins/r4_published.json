@@ -1808,6 +1808,204 @@
       "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
     },
     {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+      "current": "0943594678456b031f78996f727a44cf17c096c5c1ac511bc68d6bb6e8c71e6d",
+      "previous": [
+        "e1cc2a31796d57a6d1d4b5baabbff4061ada08f148d300673efbc860849cd035"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.authored.bewitched",
+      "current": "71a51e124d0919535617b2dd51cc1fc27bb2a8273f0eb58b417d37a1f6e3a17f",
+      "previous": [
+        "3da83c49f390bddae7a870949427247fa39a6451229fe11cedcdd1662ec5f9c7"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.authored.nomads_mini_world_change",
+      "current": "f6bfe8ab1b8544286544e7151d250780b00ec25eee0ca7591522f0dc48027814",
+      "previous": [
+        "9dd47c8d64750e0c2fb4c556cd0b1fe43a2369895afd56ae33d8924efb2cba81"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "current": "843046f2213171891a909857b018c211063547dbf871b25852838260e13ca934",
+      "previous": [
+        "df8620ae335fac321af2ba24877b93a4dd7ba4b410285246f243446e96d1baaf"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "current": "21c0a577a9ad4e906dab2f1a81ca60127c3c37cb8c031df4fafeeaa9a72cd184",
+      "previous": [
+        "c298cddb7a619c8b51be6e6df8a4ffa2e23fee4950aa2a7cfe46b5a0a83d776c"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "current": "8b29789b585c8defe4aa7e0a890a1c0cdccd8cc723a1b1529fd2f8f4d5893510",
+      "previous": [
+        "7223be0b04bcd846a2976f7f562fb8abceb9b22ca05c059fd01c7abcad9a6070"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.dead_archer_quest",
+      "current": "1937c69890390a265af7d9eb6f84a5e6e563c2af2b3aca3718868f71383f839d",
+      "previous": [
+        "58dbff618590b125d85836dba82b687301668f9b0759bc8fb02e61533ce80264"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "current": "877946b16940e19396575ff1f159a3b832c7f013f86d54c88a93ebd44c8cc9f2",
+      "previous": [
+        "15a6b5335ae3ef9e3f5248e9d5e4bce552b2c47677a639de42020b535723f640"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "current": "f8af03dc54dafba9eabf82270507f9950e1d228aa7f4a3d8a030493f8f8419d6",
+      "previous": [
+        "e7b93071256675e0761e1f327fdedbd5aa17626185b4c01dec3d8dfe505cb6a9"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "current": "39800538b3c20a790038acdaa408a97c5a082006d8a7aad33e5dff54720024bb",
+      "previous": [
+        "6fab101ececa5d8f2672f1cb05dcf595c9d56d2795e6fcd12f10205ad09a7395"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "current": "8dc1362c42fd61b07819e00936f2d43e87fc64c44b7a7f379c2557d7612832d5",
+      "previous": [
+        "2deb412a6f973a5c88e2915f18ca00b092cefb50ca825ac4fc3169759e19ef21"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.in_service_of_yalahar_quest",
+      "current": "12af76ffa470d1299471c5e1aed0f57bba87b6190432ffe88b0e939106b08bf0",
+      "previous": [
+        "f9a20365d15bb67d04499035fdb559c0081d9b553aaa1dd4bab3090cfa8720cc"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.killing_in_the_name_of_quest",
+      "current": "66678632f0ba219244548bb81eb467bb72c2a40750be9d2642541f3165554cba",
+      "previous": [
+        "8258efcb98b85612008651c44718c938f2f441eaaebd30ec4ce8883ee8de0f99"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "current": "ae5a120b1f9c6ebdcb52d61e82ded4a03c7c796d2c60c86d5db5323ecacfaa9e",
+      "previous": [
+        "9b32359565c4a24f3174c4529cd98898e1cdda5105ed24000da3b236d2f7ab2d"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.present_quest",
+      "current": "8186d9c838087308619c1769d4fb73e103a5fa3e4a7ffa702e1dd24312378dc8",
+      "previous": [
+        "50822b5d22b5c9763a4892271213c5f15a332bd9bf56d30ee5e8e750dd5dbd11"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "current": "9b3ceab7affc7d990a0cee19c8b7d32af276d397b377e03eabdbb87d58ec67c6",
+      "previous": [
+        "98c56662279e833a7eb8ac51c9b7f50617da843296f61af6b8d3a69d306464b5"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_dream_courts_quest.labyrinth_supplies",
+      "current": "5fbba9f110284fffddfdcc61725bf128da6afb506897ff54b07dc597926eb4d4",
+      "previous": [
+        "36255d495c2cda895c700fc0e05459e9f62ae1d87a08c982c0c10de5341e82b2"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "current": "9081c8d12d1fcc2c88fd99b3fedc4b41d09e74c668c68420b9766b69aedefe80",
+      "previous": [
+        "dccbf948a4fa569c1ebf800f210ceb78815add1cac9b7ce728bb0dd4b6070001"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "current": "066113b1d9de04a9356f96e1b3bd107c39ec8dfece29fd1721cc1ec38f21bf59",
+      "previous": [
+        "35328c473d439745f7ca3c139c55427797ba7e21f6323ceba1f819c6ab681584"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.threatened_dreams_quest",
+      "current": "05d7526d45e4a1994f1d5f42f2e9f1c864e87e058b424b2df3af2c40d724e22a",
+      "previous": [
+        "76158cbe5243c93cfad4168c3760527c5936f294848e3583af1f74e27a2598ad"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.too_hot_to_handle_quest",
+      "current": "14c9bb6975c626fdaf29e2df63ebf14b6361197767e6adf1790c8e3cdc15bd29",
+      "previous": [
+        "c627413423f62a744b8e64eb1b46b4789b123683cb7247e3c1689157c0002be0"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "current": "bdf1bc374f63e51c8a7f32e462a09405b45d425755e3d119da5e4df5977ad58c",
+      "previous": [
+        "94d55a22bc0ef6116c81a4bfb86cab5a1d8e69c11f0a81eec0464bf2702f78ab"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
       "kind": "native_gameplay",
       "quest": "oteryn:quest.the_new_frontier_quest",
       "current": "61034f9e3365c8817d659f8ffa59a0f21e404d2a41dfc6099a48a5cedd71018f",
@@ -2490,6 +2688,237 @@
       "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
     },
     {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+      "unit": "e1cc2a31796d57a6d1d4b5baabbff4061ada08f148d300673efbc860849cd035",
+      "train": "0943594678456b031f78996f727a44cf17c096c5c1ac511bc68d6bb6e8c71e6d",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.authored.bewitched",
+      "unit": "3da83c49f390bddae7a870949427247fa39a6451229fe11cedcdd1662ec5f9c7",
+      "train": "71a51e124d0919535617b2dd51cc1fc27bb2a8273f0eb58b417d37a1f6e3a17f",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.authored.nomads_mini_world_change",
+      "unit": "9dd47c8d64750e0c2fb4c556cd0b1fe43a2369895afd56ae33d8924efb2cba81",
+      "train": "f6bfe8ab1b8544286544e7151d250780b00ec25eee0ca7591522f0dc48027814",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "unit": "df8620ae335fac321af2ba24877b93a4dd7ba4b410285246f243446e96d1baaf",
+      "train": "843046f2213171891a909857b018c211063547dbf871b25852838260e13ca934",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "unit": "c298cddb7a619c8b51be6e6df8a4ffa2e23fee4950aa2a7cfe46b5a0a83d776c",
+      "train": "21c0a577a9ad4e906dab2f1a81ca60127c3c37cb8c031df4fafeeaa9a72cd184",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "unit": "7223be0b04bcd846a2976f7f562fb8abceb9b22ca05c059fd01c7abcad9a6070",
+      "train": "8b29789b585c8defe4aa7e0a890a1c0cdccd8cc723a1b1529fd2f8f4d5893510",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.dead_archer_quest",
+      "unit": "58dbff618590b125d85836dba82b687301668f9b0759bc8fb02e61533ce80264",
+      "train": "1937c69890390a265af7d9eb6f84a5e6e563c2af2b3aca3718868f71383f839d",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "unit": "15a6b5335ae3ef9e3f5248e9d5e4bce552b2c47677a639de42020b535723f640",
+      "train": "877946b16940e19396575ff1f159a3b832c7f013f86d54c88a93ebd44c8cc9f2",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "2c5453b476d04277fef5fcb9a0816805c039d3361eea70bf28ffda1846693c8f",
+      "train": "f8af03dc54dafba9eabf82270507f9950e1d228aa7f4a3d8a030493f8f8419d6",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "69a1b3cfaa0d7f3b921da0ea7bb3bafd1de62a22e484e4c333541ba29c9b2a79",
+      "train": "f8af03dc54dafba9eabf82270507f9950e1d228aa7f4a3d8a030493f8f8419d6",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620",
+      "train": "f8af03dc54dafba9eabf82270507f9950e1d228aa7f4a3d8a030493f8f8419d6",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "e7b93071256675e0761e1f327fdedbd5aa17626185b4c01dec3d8dfe505cb6a9",
+      "train": "f8af03dc54dafba9eabf82270507f9950e1d228aa7f4a3d8a030493f8f8419d6",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "unit": "2c3b037dd13d724ea7b0371afc5756318c94d91285bfc6620aa710bb3005899f",
+      "train": "39800538b3c20a790038acdaa408a97c5a082006d8a7aad33e5dff54720024bb",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "unit": "4c96930f43d73c762b1f0e546c0f71aa11a24a504fbde760e03327b4e0db74ce",
+      "train": "39800538b3c20a790038acdaa408a97c5a082006d8a7aad33e5dff54720024bb",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "unit": "574ac9da5dbd660644de67c2c22bd2c21e4314612322b3b2c1c4e942878bbd3d",
+      "train": "39800538b3c20a790038acdaa408a97c5a082006d8a7aad33e5dff54720024bb",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "unit": "6fab101ececa5d8f2672f1cb05dcf595c9d56d2795e6fcd12f10205ad09a7395",
+      "train": "39800538b3c20a790038acdaa408a97c5a082006d8a7aad33e5dff54720024bb",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "unit": "cbc0d3c2dfe847aa97daad45f4d322331ea90416ed774d5dddfc4cc7b4567281",
+      "train": "39800538b3c20a790038acdaa408a97c5a082006d8a7aad33e5dff54720024bb",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "unit": "2d9c2d53f7ad233d907fd87905dd9686aa5ba0c7b170e9a365b9ec056cec4a4a",
+      "train": "8dc1362c42fd61b07819e00936f2d43e87fc64c44b7a7f379c2557d7612832d5",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "unit": "2deb412a6f973a5c88e2915f18ca00b092cefb50ca825ac4fc3169759e19ef21",
+      "train": "8dc1362c42fd61b07819e00936f2d43e87fc64c44b7a7f379c2557d7612832d5",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.in_service_of_yalahar_quest",
+      "unit": "f9a20365d15bb67d04499035fdb559c0081d9b553aaa1dd4bab3090cfa8720cc",
+      "train": "12af76ffa470d1299471c5e1aed0f57bba87b6190432ffe88b0e939106b08bf0",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.killing_in_the_name_of_quest",
+      "unit": "8258efcb98b85612008651c44718c938f2f441eaaebd30ec4ce8883ee8de0f99",
+      "train": "66678632f0ba219244548bb81eb467bb72c2a40750be9d2642541f3165554cba",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "unit": "9b32359565c4a24f3174c4529cd98898e1cdda5105ed24000da3b236d2f7ab2d",
+      "train": "ae5a120b1f9c6ebdcb52d61e82ded4a03c7c796d2c60c86d5db5323ecacfaa9e",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.present_quest",
+      "unit": "50822b5d22b5c9763a4892271213c5f15a332bd9bf56d30ee5e8e750dd5dbd11",
+      "train": "8186d9c838087308619c1769d4fb73e103a5fa3e4a7ffa702e1dd24312378dc8",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "unit": "98c56662279e833a7eb8ac51c9b7f50617da843296f61af6b8d3a69d306464b5",
+      "train": "9b3ceab7affc7d990a0cee19c8b7d32af276d397b377e03eabdbb87d58ec67c6",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_dream_courts_quest.labyrinth_supplies",
+      "unit": "36255d495c2cda895c700fc0e05459e9f62ae1d87a08c982c0c10de5341e82b2",
+      "train": "5fbba9f110284fffddfdcc61725bf128da6afb506897ff54b07dc597926eb4d4",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "unit": "dccbf948a4fa569c1ebf800f210ceb78815add1cac9b7ce728bb0dd4b6070001",
+      "train": "9081c8d12d1fcc2c88fd99b3fedc4b41d09e74c668c68420b9766b69aedefe80",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "unit": "22db0b0b39a6a299def5ea0466fd0def68f98d9ccba6e209ae2108ecefec0a6b",
+      "train": "066113b1d9de04a9356f96e1b3bd107c39ec8dfece29fd1721cc1ec38f21bf59",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "unit": "35328c473d439745f7ca3c139c55427797ba7e21f6323ceba1f819c6ab681584",
+      "train": "066113b1d9de04a9356f96e1b3bd107c39ec8dfece29fd1721cc1ec38f21bf59",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "unit": "e5f4033817cca4c9f267379f185fa7c6ed2f2ec755544abc132221dc9b49b0a2",
+      "train": "066113b1d9de04a9356f96e1b3bd107c39ec8dfece29fd1721cc1ec38f21bf59",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "unit": "fccf411202ebb611755a2198fd560bcf4aab2f25d70ab874d7403373e20714ac",
+      "train": "066113b1d9de04a9356f96e1b3bd107c39ec8dfece29fd1721cc1ec38f21bf59",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.threatened_dreams_quest",
+      "unit": "76158cbe5243c93cfad4168c3760527c5936f294848e3583af1f74e27a2598ad",
+      "train": "05d7526d45e4a1994f1d5f42f2e9f1c864e87e058b424b2df3af2c40d724e22a",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.too_hot_to_handle_quest",
+      "unit": "c627413423f62a744b8e64eb1b46b4789b123683cb7247e3c1689157c0002be0",
+      "train": "14c9bb6975c626fdaf29e2df63ebf14b6361197767e6adf1790c8e3cdc15bd29",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "unit": "94d55a22bc0ef6116c81a4bfb86cab5a1d8e69c11f0a81eec0464bf2702f78ab",
+      "train": "bdf1bc374f63e51c8a7f32e462a09405b45d425755e3d119da5e4df5977ad58c",
+      "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
+    },
+    {
       "kind": "authored_gameplay",
       "quest": "oteryn:quest.bored_mini_world_change",
       "current": "fdd442fa935b131c13ee941c9f04b7fcf879c8a3f9c401e41e33832351a72dcf",
@@ -2999,6 +3428,108 @@
       "quest": "oteryn:quest.wrath_of_the_emperor_quest",
       "active": "94d55a22bc0ef6116c81a4bfb86cab5a1d8e69c11f0a81eec0464bf2702f78ab",
       "current_npc": "23f754285625228422afc6e6465e7d68adde04fa1c91e2ab47037586e6719b8a",
+      "previous": "6eaae3ce74eaedd8e8bd32d9714a148691090c7db9ba5be350f4f7bf6584c7b6",
+      "added_tracks": [
+        "oteryn:quest-progress/1150",
+        "oteryn:quest-progress/chosen/wrath/crystals",
+        "oteryn:quest-progress/chosen/wrath/magistrati",
+        "oteryn:quest-progress/chosen/wrath/nobles",
+        "oteryn:quest-progress/chosen/wrath/stage",
+        "oteryn:quest-progress/wrath-city/completed",
+        "oteryn:quest-progress/wrath-city/crate",
+        "oteryn:quest-progress/wrath-city/crate-collected-at",
+        "oteryn:quest-progress/wrath-city/fish",
+        "oteryn:quest-progress/wrath-city/fish-collected-at",
+        "oteryn:quest-progress/wrath-city/last-report",
+        "oteryn:quest-progress/wrath-city/prisoners",
+        "oteryn:quest-progress/wrath-city/supplies"
+      ]
+    },
+    {
+      "kind": "daily_npc",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "active": "843046f2213171891a909857b018c211063547dbf871b25852838260e13ca934",
+      "current_npc": "63beaf6f57a3fba40662bfa7fdbda505469f7fa5e292df5ebf56a0492bf4584b",
+      "previous": "f4aea058bd9f28e4c1f12b44413cc4f37ad6ad8488246bc66626f8d7b497ddc8",
+      "added_tracks": [
+        "oteryn:quest-progress/bigfoot-daily/crystal-packages-opened"
+      ]
+    },
+    {
+      "kind": "daily_npc",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "active": "843046f2213171891a909857b018c211063547dbf871b25852838260e13ca934",
+      "current_npc": "63beaf6f57a3fba40662bfa7fdbda505469f7fa5e292df5ebf56a0492bf4584b",
+      "previous": "dfe6bb5c8b930d54b72eec6ac8092638ec142437e0e9277984770e617641bf6e",
+      "added_tracks": []
+    },
+    {
+      "kind": "daily_npc",
+      "quest": "oteryn:quest.killing_in_the_name_of_quest",
+      "active": "66678632f0ba219244548bb81eb467bb72c2a40750be9d2642541f3165554cba",
+      "current_npc": "024652de8e847d8ac0f046bae8f79099f578a2ea4f543ca627a00c734d6d6f16",
+      "previous": "0e8dbe9c22d927f578ce13cc34422aca2ba6c26d115e16ec5f4efc0559858e3e",
+      "added_tracks": []
+    },
+    {
+      "kind": "daily_npc",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "active": "8b29789b585c8defe4aa7e0a890a1c0cdccd8cc723a1b1529fd2f8f4d5893510",
+      "current_npc": "cc22a9ae1e3469d8fb7c2f3fcae8a9e1ef362989d6ed4f6a7092e33ba9b323c7",
+      "previous": "b40749d3d6b71955c959b55b17a6041183beb23d80ac97e6ce96a5997ea25722",
+      "added_tracks": []
+    },
+    {
+      "kind": "daily_npc",
+      "quest": "oteryn:quest.killing_in_the_name_of_quest",
+      "active": "66678632f0ba219244548bb81eb467bb72c2a40750be9d2642541f3165554cba",
+      "current_npc": "024652de8e847d8ac0f046bae8f79099f578a2ea4f543ca627a00c734d6d6f16",
+      "previous": "a93a877941b43d3bd8af8164f1703f9be75d069267f9d507f016097a869494a8",
+      "added_tracks": [
+        "oteryn:quest-progress/hunting-tasks/blue-djinns/phase",
+        "oteryn:quest-progress/hunting-tasks/green-djinns/phase",
+        "oteryn:quest-progress/hunting-tasks/minotaurs/phase",
+        "oteryn:quest-progress/hunting-tasks/necromancers/phase",
+        "oteryn:quest-progress/hunting-tasks/pirates/boss-visits",
+        "oteryn:quest-progress/hunting-tasks/pirates/phase"
+      ]
+    },
+    {
+      "kind": "daily_npc",
+      "quest": "oteryn:quest.killing_in_the_name_of_quest",
+      "active": "66678632f0ba219244548bb81eb467bb72c2a40750be9d2642541f3165554cba",
+      "current_npc": "024652de8e847d8ac0f046bae8f79099f578a2ea4f543ca627a00c734d6d6f16",
+      "previous": "3ab25e379c74158e9a2f9a093fd6684084de2e257e6d179ac39f426268768ff1",
+      "added_tracks": [
+        "oteryn:quest-progress/chosen/killing_in_the_name_of/count",
+        "oteryn:quest-progress/chosen/killing_in_the_name_of/phase",
+        "oteryn:quest-progress/chosen/killing_in_the_name_of/reported",
+        "oteryn:quest-progress/hunting-tasks/blue-djinns/phase",
+        "oteryn:quest-progress/hunting-tasks/green-djinns/phase",
+        "oteryn:quest-progress/hunting-tasks/minotaurs/phase",
+        "oteryn:quest-progress/hunting-tasks/necromancers/phase",
+        "oteryn:quest-progress/hunting-tasks/pirates/boss-visits",
+        "oteryn:quest-progress/hunting-tasks/pirates/phase"
+      ]
+    },
+    {
+      "kind": "daily_npc",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "active": "bdf1bc374f63e51c8a7f32e462a09405b45d425755e3d119da5e4df5977ad58c",
+      "current_npc": "24d9706392a6ee02eccb9c56f72cf5e9153a14644bafedc23db799f2525be1fa",
+      "previous": "f3d60b1ad2225008433ceaea7e987126f6303e627da3a332c4ef54d4dedd3adb",
+      "added_tracks": [
+        "oteryn:quest-progress/wrath-city/completed",
+        "oteryn:quest-progress/wrath-city/crate-collected-at",
+        "oteryn:quest-progress/wrath-city/fish-collected-at",
+        "oteryn:quest-progress/wrath-city/last-report"
+      ]
+    },
+    {
+      "kind": "daily_npc",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "active": "bdf1bc374f63e51c8a7f32e462a09405b45d425755e3d119da5e4df5977ad58c",
+      "current_npc": "24d9706392a6ee02eccb9c56f72cf5e9153a14644bafedc23db799f2525be1fa",
       "previous": "6eaae3ce74eaedd8e8bd32d9714a148691090c7db9ba5be350f4f7bf6584c7b6",
       "added_tracks": [
         "oteryn:quest-progress/1150",

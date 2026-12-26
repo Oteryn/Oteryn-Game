@@ -1,0 +1,36 @@
+{
+  "key": "oteryn:quest-callback/srv6-schrodinger-island",
+  "quest": "oteryn:quest.schrodingers_island_visit",
+  "trigger": "step_in",
+  "selector": {
+    "position": null,
+    "unique": null,
+    "action": 15998,
+    "appearance": null
+  },
+  "lever": null,
+  "reversible": false,
+  "passages": [],
+  "teleport": {
+    "x": 32832,
+    "y": 32435,
+    "floor": -7
+  },
+  "storage": [
+    {
+      "track": "oteryn:quest-progress/schrodingers_island/visited",
+      "minimum": -1,
+      "maximum": 1,
+      "set": 1
+    }
+  ],
+  "minimum_level": 999,
+  "offerings": [],
+  "item_on_target": null,
+  "return_on_failure": true,
+  "failure_message": "You need level 999 to enter here.",
+  "success_message": "Congratulations!",
+  "sources": [
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/schrodingers_island_teleport_lvl_999.lua:3-27"
+  ]
+}

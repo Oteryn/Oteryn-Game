@@ -1,19 +1,25 @@
 //! Literal persistent Character KV rules; Crystal201189f mechanics.lua672-765,869-986.
-pub const SPITE_FIRE_COOLDOWN_SECONDS: u64 = 56;
-pub const SOURCE_USE_COOLDOWN_SECONDS: u64 = 30;
-pub const TRANSITION_PREFIX: &str = "oteryn:quest-transition/soul-war/source-items/";
-pub const QUEST: &str = "oteryn:quest/soul-war/source-items";
-pub const REMORSE: &str = "oteryn:quest-progress/soul-war/condensed-remorse";
-pub const SPITE_FIRE: &str = "oteryn:quest-progress/soul-war/goshnar-spite-fire";
-pub const MAW: &str = "oteryn:quest-progress/soul-war/furious-crater/greedy-maw-action";
-pub const SANITY: &str = "oteryn:quest-progress/soul-war/furious-crater/cleansed-sanity-action";
 // The donor's furius/furious distinction is intentional source data.
-pub const ENERGY_TRACKS: [&str; 4] = [
-    "oteryn:quest-progress/soul-war/furius-crater/pulsating-energy/access-counter",
-    "oteryn:quest-progress/soul-war/furius-crater/pulsating-energy/first-floor-access",
-    "oteryn:quest-progress/soul-war/furius-crater/pulsating-energy/second-floor-access",
-    "oteryn:quest-progress/soul-war/furius-crater/pulsating-energy/third-floor-access",
-];
+use crate::quest::mechanic_facts::facts;
+
+facts!(
+    "../../../../../../content/quests/mechanic-facts/soul-war-source-items.json",
+    pub SPITE_FIRE_COOLDOWN_SECONDS: u64 = spite_fire_cooldown_seconds,
+    pub SOURCE_USE_COOLDOWN_SECONDS: u64 = source_use_cooldown_seconds,
+    pub TRANSITION_PREFIX: str = transition_prefix,
+    pub QUEST: str = quest,
+    pub REMORSE: str = remorse,
+    pub SPITE_FIRE: str = spite_fire,
+    pub MAW: str = maw,
+    pub SANITY: str = sanity,
+    pub ENERGY_TRACKS: [str; 4] = energy_tracks,
+    FLOOR_THRESHOLDS: [i64; 3] = floor_thresholds,
+    REMORSE_ACTION: str = remorse_action,
+    ENERGY_ACTION: str = energy_action,
+    SPITE_FIRE_ACTION: str = spite_fire_action,
+    GREEDY_MAW_ACTION: str = greedy_maw_action,
+    CLEANSED_SANITY_ACTION: str = cleansed_sanity_action,
+);
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SourceItemState {
     pub spite_fire_second: u64,
@@ -65,7 +71,7 @@ impl SourceItemState {
                 if self.floors & 4 != 0 {
                     return Some(plan);
                 }
-                for (threshold, bit) in [(40, 1), (55, 2), (70, 4)] {
+                for (threshold, bit) in FLOOR_THRESHOLDS.into_iter().zip([1, 2, 4]) {
                     if count >= threshold && self.floors & bit == 0 {
                         plan.after.energy = 0;
                         plan.after.floors |= bit;
@@ -124,8 +130,8 @@ pub(crate) fn extend(
         });
     }
     for (name, rule) in [
-        ("remorse", NativeRule::SoulWarRemorse),
-        ("energy", NativeRule::SoulWarEnergy),
+        (REMORSE_ACTION, NativeRule::SoulWarRemorse),
+        (ENERGY_ACTION, NativeRule::SoulWarEnergy),
     ] {
         transitions.push(QuestTransition {
             world_change: None,
@@ -152,9 +158,9 @@ pub(crate) fn extend(
         });
     }
     for (name, track, seconds) in [
-        ("spite-fire", SPITE_FIRE, SPITE_FIRE_COOLDOWN_SECONDS),
-        ("greedy-maw", MAW, SOURCE_USE_COOLDOWN_SECONDS),
-        ("cleansed-sanity", SANITY, SOURCE_USE_COOLDOWN_SECONDS),
+        (SPITE_FIRE_ACTION, SPITE_FIRE, SPITE_FIRE_COOLDOWN_SECONDS),
+        (GREEDY_MAW_ACTION, MAW, SOURCE_USE_COOLDOWN_SECONDS),
+        (CLEANSED_SANITY_ACTION, SANITY, SOURCE_USE_COOLDOWN_SECONDS),
     ] {
         transitions.push(QuestTransition {
             world_change: None,
@@ -172,9 +178,11 @@ pub(crate) fn extend(
     QuestStateCatalogue::new(catalogue.content_revision, tracks, transitions)
         .map_err(|error| format!("{error:?}"))
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::quest::mechanic_facts::expected;
     #[test]
     fn srx3_source_items_remorse_is_persistent_two_pickup_counter() -> Result<(), &'static str> {
         let first = SourceItemState::default()
@@ -307,7 +315,7 @@ mod tests {
             );
         }
         let transition = catalogue
-            .transition("oteryn:quest-transition/soul-war/source-items/spite-fire")
+            .transition(expected::SPITE_FIRE)
             .ok_or("missing source transition")?;
         assert_eq!(
             transition.effects[0].from,

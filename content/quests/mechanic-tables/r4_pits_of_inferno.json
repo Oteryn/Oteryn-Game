@@ -1,0 +1,1105 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/sorcerer-300",
+      "positions": [
+        {
+          "x": 32830,
+          "y": 32338,
+          "floor": -11
+        },
+        {
+          "x": 32830,
+          "y": 32339,
+          "floor": -11
+        },
+        {
+          "x": 32830,
+          "y": 32340,
+          "floor": -11
+        },
+        {
+          "x": 32830,
+          "y": 32341,
+          "floor": -11
+        },
+        {
+          "x": 32830,
+          "y": 32342,
+          "floor": -11
+        },
+        {
+          "x": 32830,
+          "y": 32343,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "fire",
+        "minimum": 300,
+        "maximum": 300,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "sorcerer",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:2",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:10-20",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/sorcerer-600",
+      "positions": [
+        {
+          "x": 32830,
+          "y": 32344,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 600,
+        "maximum": 600,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "sorcerer",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:3",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:22-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/sorcerer-1200",
+      "positions": [
+        {
+          "x": 32830,
+          "y": 32345,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 1200,
+        "maximum": 1200,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "sorcerer",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:4",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:27-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/sorcerer-2400",
+      "positions": [
+        {
+          "x": 32829,
+          "y": 32345,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 2400,
+        "maximum": 2400,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "sorcerer",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:32-35",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/sorcerer-3600",
+      "positions": [
+        {
+          "x": 32828,
+          "y": 32345,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 3600,
+        "maximum": 3600,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "sorcerer",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:6",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:37-40",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/sorcerer-7200",
+      "positions": [
+        {
+          "x": 32827,
+          "y": 32345,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 7200,
+        "maximum": 7200,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "sorcerer",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:7",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:42-45",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/druid-300",
+      "positions": [
+        {
+          "x": 32831,
+          "y": 32329,
+          "floor": -11
+        },
+        {
+          "x": 32832,
+          "y": 32329,
+          "floor": -11
+        },
+        {
+          "x": 32833,
+          "y": 32329,
+          "floor": -11
+        },
+        {
+          "x": 32834,
+          "y": 32329,
+          "floor": -11
+        },
+        {
+          "x": 32835,
+          "y": 32329,
+          "floor": -11
+        },
+        {
+          "x": 32836,
+          "y": 32329,
+          "floor": -11
+        },
+        {
+          "x": 32837,
+          "y": 32329,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "fire",
+        "minimum": 300,
+        "maximum": 300,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "druid",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:8",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:47-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/druid-600",
+      "positions": [
+        {
+          "x": 32838,
+          "y": 32329,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 600,
+        "maximum": 600,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "druid",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:9",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:60-63",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/druid-1200",
+      "positions": [
+        {
+          "x": 32838,
+          "y": 32328,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 1200,
+        "maximum": 1200,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "druid",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:10",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:65-68",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/druid-2400",
+      "positions": [
+        {
+          "x": 32838,
+          "y": 32327,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 2400,
+        "maximum": 2400,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "druid",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:11",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:70-73",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/druid-3600",
+      "positions": [
+        {
+          "x": 32839,
+          "y": 32327,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 3600,
+        "maximum": 3600,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "druid",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:12",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:75-78",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/druid-7200",
+      "positions": [
+        {
+          "x": 32840,
+          "y": 32327,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 7200,
+        "maximum": 7200,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "druid",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:13",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:80-83",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/paladin-300",
+      "positions": [
+        {
+          "x": 32831,
+          "y": 32337,
+          "floor": -11
+        },
+        {
+          "x": 32832,
+          "y": 32337,
+          "floor": -11
+        },
+        {
+          "x": 32833,
+          "y": 32337,
+          "floor": -11
+        },
+        {
+          "x": 32834,
+          "y": 32337,
+          "floor": -11
+        },
+        {
+          "x": 32835,
+          "y": 32337,
+          "floor": -11
+        },
+        {
+          "x": 32836,
+          "y": 32337,
+          "floor": -11
+        },
+        {
+          "x": 32837,
+          "y": 32337,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "fire",
+        "minimum": 300,
+        "maximum": 300,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "paladin",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:14",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:85-96",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/paladin-600",
+      "positions": [
+        {
+          "x": 32838,
+          "y": 32337,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 600,
+        "maximum": 600,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "paladin",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:15",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:98-101",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/paladin-1200",
+      "positions": [
+        {
+          "x": 32838,
+          "y": 32338,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 1200,
+        "maximum": 1200,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "paladin",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:16",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:103-106",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/paladin-2400",
+      "positions": [
+        {
+          "x": 32838,
+          "y": 32339,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 2400,
+        "maximum": 2400,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "paladin",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:108-111",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/paladin-3600",
+      "positions": [
+        {
+          "x": 32839,
+          "y": 32339,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 3600,
+        "maximum": 3600,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "paladin",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:113-116",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/paladin-7200",
+      "positions": [
+        {
+          "x": 32840,
+          "y": 32339,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 7200,
+        "maximum": 7200,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "paladin",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:19",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:118-121",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/knight-300",
+      "positions": [
+        {
+          "x": 32830,
+          "y": 32323,
+          "floor": -11
+        },
+        {
+          "x": 32830,
+          "y": 32324,
+          "floor": -11
+        },
+        {
+          "x": 32830,
+          "y": 32325,
+          "floor": -11
+        },
+        {
+          "x": 32830,
+          "y": 32326,
+          "floor": -11
+        },
+        {
+          "x": 32830,
+          "y": 32327,
+          "floor": -11
+        },
+        {
+          "x": 32830,
+          "y": 32328,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "fire",
+        "minimum": 300,
+        "maximum": 300,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "knight",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:20",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:123-133",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/knight-600",
+      "positions": [
+        {
+          "x": 32830,
+          "y": 32322,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 600,
+        "maximum": 600,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "knight",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:21",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:135-138",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/knight-1200",
+      "positions": [
+        {
+          "x": 32830,
+          "y": 32321,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 1200,
+        "maximum": 1200,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "knight",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:22",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:140-143",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/knight-2400",
+      "positions": [
+        {
+          "x": 32829,
+          "y": 32321,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 2400,
+        "maximum": 2400,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "knight",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:23",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:145-148",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/knight-3600",
+      "positions": [
+        {
+          "x": 32828,
+          "y": 32321,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 3600,
+        "maximum": 3600,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "knight",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:24",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:150-153",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/knight-7200",
+      "positions": [
+        {
+          "x": 32827,
+          "y": 32321,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 7200,
+        "maximum": 7200,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "knight",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:155-158",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/monk-300",
+      "positions": [
+        {
+          "x": 32823,
+          "y": 32327,
+          "floor": -11
+        },
+        {
+          "x": 32827,
+          "y": 32328,
+          "floor": -11
+        },
+        {
+          "x": 32824,
+          "y": 32327,
+          "floor": -11
+        },
+        {
+          "x": 32826,
+          "y": 32327,
+          "floor": -11
+        },
+        {
+          "x": 32825,
+          "y": 32327,
+          "floor": -11
+        },
+        {
+          "x": 32827,
+          "y": 32329,
+          "floor": -11
+        },
+        {
+          "x": 32827,
+          "y": 32327,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "fire",
+        "minimum": 300,
+        "maximum": 300,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "monk",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:26",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:160-183",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/monk-600",
+      "positions": [
+        {
+          "x": 32822,
+          "y": 32327,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 600,
+        "maximum": 600,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "monk",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:27",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:185-188",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/monk-1200",
+      "positions": [
+        {
+          "x": 32821,
+          "y": 32327,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 1200,
+        "maximum": 1200,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "monk",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:190-193",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/monk-2400",
+      "positions": [
+        {
+          "x": 32820,
+          "y": 32327,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 2400,
+        "maximum": 2400,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "monk",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:195-198",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/monk-3600",
+      "positions": [
+        {
+          "x": 32819,
+          "y": 32327,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 3600,
+        "maximum": 3600,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "monk",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:200-203",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    },
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/pits-of-inferno/monk-7200",
+      "positions": [
+        {
+          "x": 32819,
+          "y": 32328,
+          "floor": -11
+        }
+      ],
+      "harm": {
+        "element": "physical",
+        "minimum": 7200,
+        "maximum": 7200,
+        "effect": 37
+      },
+      "vocation": {
+        "vocation": "monk",
+        "harm": {
+          "element": "fire",
+          "minimum": 300,
+          "maximum": 300,
+          "effect": 16
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_fire_tile.lua:42-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:205-208",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    }
+  ]
+}

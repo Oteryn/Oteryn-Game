@@ -1,4 +1,5 @@
 use crate::error::AssetError;
+use crate::world::{ITEM_SUPPLEMENT_MANIFEST, ITEM_SUPPLEMENT_SHA256};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -64,31 +65,55 @@ impl AssetStore {
         manifest_path: &Path,
         pinned: Option<&str>,
     ) -> Result<Self, AssetError> {
-        let label = manifest_path.display().to_string();
-        let bytes = read_bounded(manifest_path, MAX_MANIFEST_BYTES, &label)?;
-        if pinned.is_some_and(|expected| !text_sha256(&bytes).eq_ignore_ascii_case(expected)) {
-            return Err(AssetError::HashMismatch { file: label });
+        let mut raw = Self::read_manifest(manifest_path, pinned)?;
+        // Metadata-only stores (for example sound) have no graphics catalogue.
+        if raw
+            .files
+            .iter()
+            .any(|file| file.name == crate::catalog::CATALOG_FILE)
+        {
+            let path = manifest_path.with_file_name(ITEM_SUPPLEMENT_MANIFEST);
+            let supplement = Self::read_manifest(&path, Some(ITEM_SUPPLEMENT_SHA256))?;
+            raw.files.extend(supplement.files);
         }
-        let raw: RawManifest =
-            serde_json::from_slice(&bytes).map_err(|error| AssetError::Malformed {
-                file: label.clone(),
-                reason: error.to_string(),
-            })?;
+        let label = manifest_path.display().to_string();
         let effects = crate::EffectCatalog::from_ids(raw.boss_area_effects).map_err(|reason| {
             AssetError::Malformed {
                 file: label.clone(),
                 reason: reason.into(),
             }
         })?;
-        let manifest = raw
-            .files
-            .into_iter()
-            .map(|file| (file.name, file.sha256.to_ascii_lowercase()))
-            .collect();
+        let mut manifest = HashMap::with_capacity(raw.files.len());
+        for file in raw.files {
+            if manifest
+                .insert(file.name, file.sha256.to_ascii_lowercase())
+                .is_some()
+            {
+                return Err(AssetError::Malformed {
+                    file: label,
+                    reason: "duplicate asset name".into(),
+                });
+            }
+        }
         Ok(Self {
             effects,
             dir: dir.to_path_buf(),
             manifest,
+        })
+    }
+
+    fn read_manifest(
+        manifest_path: &Path,
+        pinned: Option<&str>,
+    ) -> Result<RawManifest, AssetError> {
+        let label = manifest_path.display().to_string();
+        let bytes = read_bounded(manifest_path, MAX_MANIFEST_BYTES, &label)?;
+        if pinned.is_some_and(|expected| !text_sha256(&bytes).eq_ignore_ascii_case(expected)) {
+            return Err(AssetError::HashMismatch { file: label });
+        }
+        serde_json::from_slice(&bytes).map_err(|error| AssetError::Malformed {
+            file: label.clone(),
+            reason: error.to_string(),
         })
     }
 

@@ -1,0 +1,20 @@
+{
+  "statue_prefix": "oteryn:quest-callback/qc-twenty-miles-statue-",
+  "song_prefix": "oteryn:quest-progress/qc/twenty_miles/song",
+  "nest_prefix": "oteryn:quest-callback/spike/nest-",
+  "nest_progress": "oteryn:quest-progress/spike/nests/progress",
+  "song_wait": 0,
+  "nest_before": 5,
+  "nest_after": 6,
+  "symbol_action": 5535,
+  "symbol_limit": 7,
+  "symbol_target": 10,
+  "mission_limit": 3,
+  "questline_limit": 15,
+  "water_effect_position": {
+    "x": 31933,
+    "y": 31037,
+    "floor": -7
+  },
+  "water_effect": 34
+}

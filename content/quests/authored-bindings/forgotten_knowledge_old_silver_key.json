@@ -11,7 +11,9 @@
       "sources": [
         "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/actions_girl_picture.lua:2-13",
         "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/actions_old_desk.lua:2-12",
-        "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/startup/tables/item.lua:1999-2005"
+        "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/startup/tables/item.lua:1999-2005",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_old_desk.lua:2-24",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1999-2005"
       ],
       "tracks": [
         {
@@ -19,6 +21,12 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 2
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/old_desk",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
         }
       ],
       "stages": [
@@ -62,6 +70,65 @@
           }
         },
         {
+          "key": "old-note",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/forgotten-knowledge/old-note",
+              "quest": "oteryn:quest.forgotten_knowledge_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 32860,
+                    "y": 31644,
+                    "floor": -10
+                  },
+                  "ordinal": 2,
+                  "appearance": 23730
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/forgotten-knowledge/old-silver-key",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/old_desk",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_old_desk.lua:2-24",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1999-2005"
+              ],
+              "requires_world_admission": true,
+              "success_message": "As you open the drower a ghostly apparition shortly appears hovering over the desk. You find an old note inside of the drower.",
+              "effects": {
+                "storage_branch": true,
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i23731",
+                  "count": 1,
+                  "contents": []
+                }
+              }
+            }
+          }
+        },
+        {
           "key": "old-desk",
           "completes": false,
           "trigger": {
@@ -100,14 +167,330 @@
               "success_message": "You find an old silver key inside of the drower.",
               "sources": [
                 "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/actions_old_desk.lua:2-12",
-                "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/startup/tables/item.lua:1999-2005"
+                "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/startup/tables/item.lua:1999-2005",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_old_desk.lua:2-12"
               ],
               "effects": {
                 "item_reward": {
                   "item": "oteryn:item.tibia.i23733",
                   "count": 1,
                   "contents": []
+                },
+                "storage_branch": true
+              }
+            }
+          }
+        },
+        {
+          "key": "repeat-key",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/forgotten-knowledge/repeat-key",
+              "quest": "oteryn:quest.forgotten_knowledge_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 32860,
+                    "y": 31644,
+                    "floor": -10
+                  },
+                  "ordinal": 2,
+                  "appearance": 23730
                 }
+              },
+              "lever": null,
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/forgotten-knowledge/old-silver-key",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "success_message": "You already get an old silver key.",
+              "sources": [
+                "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/actions_old_desk.lua:2-12",
+                "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/startup/tables/item.lua:1999-2005",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_old_desk.lua:2-12"
+              ],
+              "effects": {
+                "storage_branch": true
+              }
+            }
+          }
+        },
+        {
+          "key": "repeat-note",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/forgotten-knowledge/repeat-note",
+              "quest": "oteryn:quest.forgotten_knowledge_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 32860,
+                    "y": 31644,
+                    "floor": -10
+                  },
+                  "ordinal": 2,
+                  "appearance": 23730
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/forgotten-knowledge/old-silver-key",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/old_desk",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_old_desk.lua:2-24",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1999-2005"
+              ],
+              "requires_world_admission": true,
+              "success_message": "You already get an old note.",
+              "effects": {
+                "storage_branch": true
+              }
+            }
+          }
+        },
+        {
+          "key": "side-old-note",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/forgotten-knowledge/side-old-note",
+              "quest": "oteryn:quest.forgotten_knowledge_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 32859,
+                    "y": 31644,
+                    "floor": -10
+                  },
+                  "ordinal": 3,
+                  "appearance": 2187
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/forgotten-knowledge/old-silver-key",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/old_desk",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_old_desk.lua:2-24",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1999-2005"
+              ],
+              "requires_world_admission": true,
+              "success_message": "As you open the drower a ghostly apparition shortly appears hovering over the desk. You find an old note inside of the drower.",
+              "effects": {
+                "storage_branch": true,
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i23731",
+                  "count": 1,
+                  "contents": []
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "side-old-desk",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/forgotten-knowledge/side-old-silver-key",
+              "quest": "oteryn:quest.forgotten_knowledge_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 32859,
+                    "y": 31644,
+                    "floor": -10
+                  },
+                  "ordinal": 3,
+                  "appearance": 2187
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/forgotten-knowledge/old-silver-key",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "success_message": "You find an old silver key inside of the drower.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_old_desk.lua:2-24",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1999-2005"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i23733",
+                  "count": 1,
+                  "contents": []
+                },
+                "storage_branch": true
+              }
+            }
+          }
+        },
+        {
+          "key": "side-repeat-key",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/forgotten-knowledge/side-repeat-key",
+              "quest": "oteryn:quest.forgotten_knowledge_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 32859,
+                    "y": 31644,
+                    "floor": -10
+                  },
+                  "ordinal": 3,
+                  "appearance": 2187
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/forgotten-knowledge/old-silver-key",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "success_message": "You already get an old silver key.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_old_desk.lua:2-24",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1999-2005"
+              ],
+              "effects": {
+                "storage_branch": true
+              }
+            }
+          }
+        },
+        {
+          "key": "side-repeat-note",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/forgotten-knowledge/side-repeat-note",
+              "quest": "oteryn:quest.forgotten_knowledge_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 32859,
+                    "y": 31644,
+                    "floor": -10
+                  },
+                  "ordinal": 3,
+                  "appearance": 2187
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/forgotten-knowledge/old-silver-key",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/old_desk",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_old_desk.lua:2-24",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1999-2005"
+              ],
+              "requires_world_admission": true,
+              "success_message": "You already get an old note.",
+              "effects": {
+                "storage_branch": true
               }
             }
           }
