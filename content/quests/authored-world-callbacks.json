@@ -758,140 +758,6 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/authored-dark-trails-ritual-site-33418",
-      "quest": "oteryn:quest.dark_trails_quest",
-      "trigger": "step_in",
-      "actor_kind": "player",
-      "selector": {
-        "position": null,
-        "unique": null,
-        "action": null,
-        "appearance": null,
-        "native": {
-          "position": {
-            "x": 33418,
-            "y": 32108,
-            "floor": -10
-          },
-          "appearance": 599,
-          "ordinal": 0
-        }
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission04",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission05",
-          "minimum": -1,
-          "maximum": 0,
-          "set": 1
-        }
-      ],
-      "requires_world_admission": true,
-      "offerings": [],
-      "return_on_failure": false,
-      "success_message": "A strange ritual has taken place here. Report about it to the Gloot Brothers.",
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dark_trails/movements_necrometer_tile_access.lua:9-11",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:736-742",
-        "oteryn-authored:dark-trails:ritual-tiles:region-z10-x130-y125.b3"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/authored-dark-trails-ritual-site-33419",
-      "quest": "oteryn:quest.dark_trails_quest",
-      "trigger": "step_in",
-      "actor_kind": "player",
-      "selector": {
-        "position": null,
-        "unique": null,
-        "action": null,
-        "appearance": null,
-        "native": {
-          "position": {
-            "x": 33419,
-            "y": 32108,
-            "floor": -10
-          },
-          "appearance": 599,
-          "ordinal": 0
-        }
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission04",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission05",
-          "minimum": -1,
-          "maximum": 0,
-          "set": 1
-        }
-      ],
-      "requires_world_admission": true,
-      "offerings": [],
-      "return_on_failure": false,
-      "success_message": "A strange ritual has taken place here. Report about it to the Gloot Brothers.",
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dark_trails/movements_necrometer_tile_access.lua:9-11",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:736-742",
-        "oteryn-authored:dark-trails:ritual-tiles:region-z10-x130-y125.b3"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/authored-dark-trails-quandon-corpse",
-      "quest": "oteryn:quest.dark_trails_quest",
-      "trigger": "use",
-      "actor_kind": "player",
-      "selector": {
-        "position": null,
-        "unique": null,
-        "action": null,
-        "appearance": null,
-        "native": {
-          "position": {
-            "x": 33574,
-            "y": 31952,
-            "floor": -6
-          },
-          "appearance": 21123,
-          "ordinal": 5
-        }
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission14",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 2
-        }
-      ],
-      "requires_world_admission": true,
-      "offerings": [],
-      "return_on_failure": false,
-      "success_message": "Quandon has been murdered! You should report to Sholley about it!.",
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dark_trails/actions_corpse.lua:3-6",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/corpse.lua:76-79",
-        "oteryn-authored:dark-trails:quandon-corpse:region-z06-x131-y124.b3"
-      ]
-    },
-    {
       "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-08-32727-32212",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "trigger": "use",
@@ -4586,6 +4452,140 @@
       "track_initials": {
         "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
       }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-dark-trails-ritual-site-33418",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "trigger": "step_in",
+      "actor_kind": "player",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33418,
+            "y": 32108,
+            "floor": -10
+          },
+          "appearance": 599,
+          "ordinal": 0
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission04",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission05",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requires_world_admission": true,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "A strange ritual has taken place here. Report about it to the Gloot Brothers.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dark_trails/movements_necrometer_tile_access.lua:9-11",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:736-742",
+        "oteryn-authored:dark-trails:ritual-tiles:region-z10-x130-y125.b3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-dark-trails-ritual-site-33419",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "trigger": "step_in",
+      "actor_kind": "player",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33419,
+            "y": 32108,
+            "floor": -10
+          },
+          "appearance": 599,
+          "ordinal": 0
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission04",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission05",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requires_world_admission": true,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "A strange ritual has taken place here. Report about it to the Gloot Brothers.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dark_trails/movements_necrometer_tile_access.lua:9-11",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:736-742",
+        "oteryn-authored:dark-trails:ritual-tiles:region-z10-x130-y125.b3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-dark-trails-quandon-corpse",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "trigger": "use",
+      "actor_kind": "player",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33574,
+            "y": 31952,
+            "floor": -6
+          },
+          "appearance": 21123,
+          "ordinal": 5
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission14",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "requires_world_admission": true,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Quandon has been murdered! You should report to Sholley about it!.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dark_trails/actions_corpse.lua:3-6",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/corpse.lua:76-79",
+        "oteryn-authored:dark-trails:quandon-corpse:region-z06-x131-y124.b3"
+      ]
     },
     {
       "key": "oteryn:quest-callback/authored-machinery-war-plans",
@@ -14147,7 +14147,7 @@
       },
       "sources": [
         "oteryn-authored:nomads/northeast_ancient_ruins_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
-        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:9b6900d1cf67af6826f1de2085f1eb18ac3f356b124ec36267e498e852c333bd",
         "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
       ],
       "track_initials": {
@@ -14195,7 +14195,7 @@
       },
       "sources": [
         "oteryn-authored:nomads/northeast_ancient_ruins_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
-        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:9b6900d1cf67af6826f1de2085f1eb18ac3f356b124ec36267e498e852c333bd",
         "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
       ],
       "track_initials": {
@@ -14248,7 +14248,7 @@
       },
       "sources": [
         "oteryn-authored:nomads/northeast_shadow_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
-        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:9b6900d1cf67af6826f1de2085f1eb18ac3f356b124ec36267e498e852c333bd",
         "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
       ],
       "track_initials": {
@@ -14296,7 +14296,7 @@
       },
       "sources": [
         "oteryn-authored:nomads/northeast_shadow_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
-        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:9b6900d1cf67af6826f1de2085f1eb18ac3f356b124ec36267e498e852c333bd",
         "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
       ],
       "track_initials": {
@@ -14349,7 +14349,7 @@
       },
       "sources": [
         "oteryn-authored:nomads/south_ancient_ruins_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
-        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:9b6900d1cf67af6826f1de2085f1eb18ac3f356b124ec36267e498e852c333bd",
         "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
       ],
       "track_initials": {
@@ -14397,7 +14397,7 @@
       },
       "sources": [
         "oteryn-authored:nomads/south_ancient_ruins_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
-        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:9b6900d1cf67af6826f1de2085f1eb18ac3f356b124ec36267e498e852c333bd",
         "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
       ],
       "track_initials": {

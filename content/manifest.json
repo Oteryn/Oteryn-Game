@@ -48,7 +48,7 @@
     },
     "Item": {
       "index": "content/items/index.json",
-      "records": 34145
+      "records": 34242
     },
     "Loot": {
       "index": "content/loot/index.json",
@@ -92,7 +92,7 @@
     },
     "Service.Trade": {
       "index": "content/services/trade/index.json",
-      "records": 342
+      "records": 345
     },
     "Service.Travel": {
       "index": "content/services/travel/index.json",
@@ -625,7 +625,7 @@
       "path": "content/items/definitions/items-33500-33999.json"
     },
     {
-      "path": "content/items/definitions/items-34000-34144.json"
+      "path": "content/items/definitions/items-34000-34241.json"
     },
     {
       "path": "content/items/definitions/spell-native-profiles.json"
@@ -775,7 +775,7 @@
       "path": "content/services/trade/trade-00000-00323.json"
     },
     {
-      "path": "content/services/trade/trade-00324-00341.json"
+      "path": "content/services/trade/trade-00324-00344.json"
     },
     {
       "path": "content/services/travel/index.json"
@@ -935,11 +935,11 @@
   "rulesets": {
     "Imbuements": {
       "counts": {
-        "bound_equipment_profiles": 628,
+        "bound_equipment_profiles": 629,
         "families": 24,
-        "held_equipment_observations": 35,
+        "held_equipment_observations": 34,
         "tiers": 72,
-        "unregistered_equipment_items": 1
+        "unregistered_equipment_items": 0
       },
       "index": "rulesets/items/imbuements/index.json",
       "runtime_admission": "BLOCKED"
@@ -960,10 +960,10 @@
             "dependencies": "tools/content-schema/spell-authoring/spell-dependencies.schema.json",
             "manifest": "tools/content-schema/monster-authoring/monster-import-readiness.schema.json"
           },
-          "sha256": "b450ab0df3160dd404c50a5e8692427f16613cbf5939f302d8223714f2e7363d",
+          "sha256": "c1d31234e9e8db69ed5bfbd75e5ab4c076e0e41a50075365434e8443439cc043",
           "source_selection": {
             "path": "content/abilities/definitions/player-spell-selection.json",
-            "sha256": "d98da7bf6763fbace5bf43c83ab3506abe6b36d4157b1545540696e5321f54fb"
+            "sha256": "538bde3ad923aa2bed31d1709b47c404dfc9d9a6d0c49e0cba47f54b8e58834b"
           }
         },
         {
@@ -1014,7 +1014,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "eecd869aa08c58918325680783ac1cf3fabe1fb4461d0fef37feaa64ac33a2eb"
+          "sha256": "f8ec84d46226c87281327ceda2cae997a295a8e787f13eee27e01f07c4e294f2"
         },
         {
           "creates_canonical_identities": false,
@@ -1078,14 +1078,14 @@
             "collection": "tools/content-schema/spell-authoring/spell-family-import.schema.json",
             "records": "tools/content-schema/spell-authoring/spell-dependencies.schema.json#/properties/formulas/items"
           },
-          "sha256": "08d6f7d5b7d33d0fe015cf270484e72472479762f3da29727bad00d337829456"
+          "sha256": "d5224d54071463a56c37d461beb4b13327b9199aeeb2853c07c9fa7106324a02"
         }
       ],
       "Item": [
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 12508,
+          "record_count": 12607,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -1093,7 +1093,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "f0fa517068a1c23d6351b1cbd1c30a92207c019cd1a25a9d6863c7a300575017"
+          "sha256": "b511c8abc0a0ae2ba7d5b39bc8300317006b93a774cd8f290370ad5169853690"
         },
         {
           "creates_canonical_identities": false,
@@ -1152,7 +1152,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/presentations/bindings/client-ids.json",
-          "record_count": 426,
+          "record_count": 428,
           "representation": "client_id_bindings",
           "runtime_activation": false,
           "schema": "OTERYN_PRESENTATION_CLIENT_IDS/v1",
@@ -1160,7 +1160,7 @@
             "kind": "source_validator",
             "path": "tools/content-schema/native-gameplay/test_presentation_bindings.py"
           },
-          "sha256": "166086a37fc6d1baab4c032ef711734c10e401427e93143d2405315edff31a17"
+          "sha256": "0cb9d7732e8943bf4c7c838b80b481906cfec488f0d972ad6731f6301a84ff27"
         },
         {
           "creates_canonical_identities": false,
