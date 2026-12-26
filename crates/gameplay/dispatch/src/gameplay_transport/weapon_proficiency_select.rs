@@ -11,24 +11,10 @@ pub(super) mod modify;
 
 use sha2::{Digest, Sha256};
 
-<<<<<<< ours
 use super::task_board::host::ComposedFreshAdmission;
 use super::task_board::host::TrainingSave;
 use super::task_board::host::UseCommand;
 use super::task_board::host::pinned_index;
-use super::weapon_proficiency::{LiveProficiencyTrack, WeaponProficiencyDispatch};
-||||||| base
-use super::ComposedFreshAdmission;
-use super::actor_spell::TrainingSave;
-use super::connection::UseCommand;
-use super::item_ref_admission::pinned_index;
-use super::weapon_proficiency::{LiveProficiencyTrack, WeaponProficiencyDispatch};
-=======
-use super::ComposedFreshAdmission;
-use super::actor_spell::TrainingSave;
-use super::connection::UseCommand;
-use super::item_ref_admission::pinned_index;
->>>>>>> incoming
 use crate::durability::character_proficiency::{
     CommittedProficiencyChange, DurableProficiencyState, ProficiencyCause,
     ProficiencyChangeRequest, ProficiencyCommitOutcome, ProficiencyDefinitions,
