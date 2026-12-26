@@ -2426,6 +2426,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             amount,
                             now.get(),
                         ) {
+                            if child.committed_health_loss().is_some() {
+                                runtime.record_tibiadrome_source_hit(entry.actor, target);
+                            }
                             if child.applied {
                                 states.analyser.charm_impact(
                                     &runtime,
@@ -2536,6 +2539,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             ) else {
                                 continue;
                             };
+                            if child.committed_health_loss().is_some() {
+                                runtime.record_tibiadrome_source_hit(entry.actor, neighbour);
+                            }
                             if child.applied {
                                 kills.boss_damage_dealt(
                                     &runtime,
