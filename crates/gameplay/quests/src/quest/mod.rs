@@ -60,6 +60,7 @@ pub mod elvenbane;
 mod embedded_catalogues;
 pub mod falcon;
 pub mod fire_feathered_native;
+pub mod first_pull;
 pub mod goblin_merchant;
 pub mod grave_danger;
 pub mod grizzly_adams;

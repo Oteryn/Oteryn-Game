@@ -34,6 +34,8 @@ pub(super) use encounter::room_contains;
 pub(super) mod erayo;
 mod execute;
 mod fireworks;
+#[cfg(test)]
+mod first_pull_tests;
 mod fuses;
 mod gathering;
 mod goblin_elevator;
@@ -105,6 +107,7 @@ use crate::map::{
     view::{EntryFacts, MapFacts, placement_key},
 };
 use admission::{character_fence_required, stateless_observation_required};
+use oteryn_gameplay_quests::quest::first_pull;
 use oteryn_gameplay_quests::quest::source_world_objects::source_is_ready;
 use oteryn_gameplay_quests::quest::world_callbacks::{
     self, Callback, Position, Trigger, VampireCoffinKind,
@@ -514,6 +517,9 @@ fn unique_eligible_at<'a>(
         {
             return Some(native);
         }
+    }
+    if let Some(step) = first_pull::step(selected, alternative) {
+        return Some(step);
     }
     // The original east door also serves the earlier palace route. An admitted
     // Tides hunter on the Aster staging side may enter the current fight.
@@ -2902,6 +2908,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let today = self.boss_of_the_day(callback);
         let callback = today.as_ref().unwrap_or(callback);
+        let freed = first_pull::frees_lever(callback, selected.iter().copied()).then(|| {
+            let mut step = callback.clone();
+            step.reversible = true;
+            step
+        });
+        let callback = freed.as_ref().unwrap_or(callback);
         if !self.calendar_admits(callback) {
             self.states.chat.push_quest_feedback(
                 command.game_session_id,
