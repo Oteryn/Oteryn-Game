@@ -1,10 +1,14 @@
 //! E2EF4: real-world economy/social probes, with fail-closed full-row evidence.
 //! No clock overrides or invented wire handles. Declared fixtures (`declare_seeded`): Premium, the
-//! S03 opposing guild and the S18 speakers.
+//! E03 coins, converters and last charge, the S01 meeting place, the S03 opposing guild, the S09
+//! idle place and the S18 speakers.
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityRef};
 
 use verdict::Row;
+
+#[path = "full_e2ef4_idle.rs"]
+mod idle;
 
 // Detail stays on the GAP lines, separate from the report's single-token evidence field.
 // A failure is never turned into MISSING-SERVER merely because this journey is unfinished.
@@ -210,14 +214,18 @@ pub(super) async fn run(
         };
         finish_row(client, &mut previous_session, row, result).await;
     }
+    // S09's idle character waits out the real 15 and 16 minutes beside the other rows.
+    let idle = idle::start(clients, world).await;
     row!("E03", E03, coins, clients);
     row!(travel town, "E04", E04, trade, clients, world, spawns);
     row!(travel locker, "E05", E05, market, clients, world, npcs, spawns);
     row!(travel stocked_locker, "E07", E07, storage, clients, world, npcs, spawns);
     row!(travel town, "S01", S01, party, clients, world, spawns, rat_xp);
     row!(travel locker, "S03", S03, guild, clients, world, npcs);
-    row!("S09", S09, logout, clients, world, spawns);
     row!("S18", S18, speech, clients, world);
+    // Last, so that the rows above fill the idle time.
+    let idle = idle::settled(client, &mut previous_session, idle).await;
+    row!("S09", S09, logout, clients, world, spawns, idle);
     recover_primary(client, clients, world, &mut previous_session, "lifecycle")
         .await
         .map_err(|error| format!("lifecycle recovery admission: {error}"))?;
@@ -361,11 +369,24 @@ async fn wait_inventory(
 ) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        if &inventory_units(client)? == expected {
+        let observed = inventory_units(client)?;
+        if &observed == expected {
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("native-inventory-quantity-deadline".into());
+            let differs = |a: &BTreeMap<u32, u64>, b: &BTreeMap<u32, u64>| -> Vec<(u32, u64)> {
+                a.iter()
+                    .filter(|(id, count)| b.get(id) != Some(count))
+                    .map(|(id, count)| (*id, *count))
+                    .collect()
+            };
+            return Err(format!(
+                "native-inventory-quantity-deadline: session={:?} expected={:?} observed={:?}",
+                client.join_snapshot().game_session_id,
+                differs(expected, &observed),
+                differs(&observed, expected),
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(20)).await?;
         client.take_events();
@@ -529,14 +550,14 @@ async fn shop_row(
                 return (banker.map(|_| ()), false);
             }
             match banker {
-                Ok(banker) => {
+                Ok(_) => {
                     let mut completed = false;
                     let result = watch
                         .bound(
                             Duration::from_secs(90),
                             "native-journey-deadline;remaining-assertions-unproven",
                             async {
-                                let result = bank(row, client, clients, banker).await;
+                                let result = bank(row, client, clients, world, npcs).await;
                                 completed = true;
                                 result
                             },
@@ -780,17 +801,43 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
 }
 
 /// The Thais banker Naji is the authored Bank service a starter character can walk to.
+fn naji(npcs: &oteryn_world_bundle::npc::Table) -> TestResult<&oteryn_world_bundle::npc::Npc> {
+    Ok(npcs
+        .npcs
+        .iter()
+        .find(|npc| npc.key == "oteryn:npc.naji")
+        .ok_or("content:oteryn:npc.naji absent")?)
+}
+
 async fn approach_banker(
     client: &mut DevClientSession,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult<EntityRef> {
-    let banker = npcs
-        .npcs
-        .iter()
-        .find(|npc| npc.key == "oteryn:npc.naji")
-        .ok_or("content:oteryn:npc.naji absent")?;
-    super::client_row_e02::approach(client, world, banker).await
+    super::client_row_e02::approach(client, world, naji(npcs)?).await
+}
+
+/// Greets the banker where he is now. He walks about and can leave the talking range after the
+/// last step or during another command, so only that refusal leads to a new approach.
+async fn greet_banker(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    banker: &oteryn_world_bundle::npc::Npc,
+) -> TestResult<EntityRef> {
+    let mut attempt = 1;
+    loop {
+        let actor = super::client_row_e02::approach(client, world, banker).await?;
+        match super::client_row_e01::talk(client, actor, "hi", None).await {
+            Ok(_) => return Ok(actor),
+            Err(error) if attempt < 3 && error.to_string().contains("NotInRange") => {
+                evidence(&format!(
+                    "E2EF4_OBSERVATION banker approach={attempt} repeated after={error}"
+                ));
+                attempt += 1;
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 /// Asks the banker for one operation, checks his exact prompt and answer, and confirms it.
@@ -819,7 +866,8 @@ async fn bank(
     row: &mut Row,
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
-    banker: EntityRef,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult {
     use super::full_row_e06::bank_balance;
     use sqlx::Connection as _;
@@ -835,7 +883,10 @@ async fn bank(
     let own_before = bank_balance(clients, 1).await?;
     let friend_before = bank_balance(clients, 0).await?;
     let purse = inventory_units(client)?;
-    super::client_row_e01::talk(client, banker, "hi", None).await?;
+    let naji = naji(npcs)?;
+    let banker = greet_banker(client, world, naji)
+        .await
+        .map_err(|error| format!("deposit: {error}"))?;
     bank_dialogue(
         client,
         banker,
@@ -894,7 +945,9 @@ async fn bank(
         .await
         .map_err(|error| format!("relog-inventory-bank: {error}"))?;
     // The banker, not only the store, must report the balance to the new session.
-    super::client_row_e01::talk(client, banker, "hi", None).await?;
+    let banker = greet_banker(client, world, naji)
+        .await
+        .map_err(|error| format!("relog-inventory-bank: {error}"))?;
     let reply = super::client_row_e01::talk(client, banker, "balance", None).await?;
     let expected = format!("Your account balance is {} gold.", own_before + 2);
     if reply.lines != [expected.as_str()] {
@@ -980,10 +1033,19 @@ async fn coins(
     let held = backpack_coins(client, refs)?;
     character_prep::declare_seeded(
         "E03",
-        "100-gold-coins,100-platinum-coins",
-        "rat loot pays a few gold coins a kill; every exchange is played",
+        "100-gold-coins,100-platinum-coins,gold-converter-23722,magic-gold-converter-28525",
+        "rat loot pays a few gold coins a kill and only the Store sells the converters; every exchange is played",
     );
-    character_prep::grant_items(client, &[(3031, 100), (3035, 100)]).await?;
+    character_prep::grant_items(
+        client,
+        &[
+            (3031, 100),
+            (3035, 100),
+            (GOLD_CONVERTER, 1),
+            (MAGIC_CONVERTER, 1),
+        ],
+    )
+    .await?;
     // A fixture item shows in the next admission, not in the open session.
     relog(client, clients).await?;
     wait_coins(
@@ -1015,22 +1077,325 @@ async fn coins(
         ))?;
         let expected = exchange_counts(before, plan)
             .ok_or("coin use denomination delta exceeds observed backpack counts")?;
-        let result = client.use_item(item.handle).await?;
-        if result.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
-            return Err(format!("{step}: use refused {:?}", result.disposition).into());
-        }
+        coin_use(
+            client,
+            step,
+            &oteryn_protocol_oteryn::world_object::encode_use_item_intent(item.handle),
+        )
+        .await?;
         wait_coins(client, refs, expected, step).await?;
         row.pass(step, "exact-backpack-coin-delta");
         before = expected;
     }
     relog(client, clients).await?;
     wait_coins(client, refs, before, "relog-coins").await?;
-    evidence(
-        "E2EF4_OBSERVATION E03 fresh session retained the exact coin counts; converter charges unproven",
+    let before = gold_converter(row, client, clients, refs, before).await?;
+    magic_converter(row, client, clients, refs, before).await
+}
+
+const GOLD_CONVERTER: u32 = 23722;
+const MAGIC_CONVERTER: u32 = 28525;
+const MAGIC_CONVERTER_ACTIVE: u32 = 28526;
+/// What a converter holds that was never used (gold_converter.lua, magic_gold_converter.lua).
+const CONVERTER_CHARGES: i64 = 500;
+
+/// One coin or converter USE that must commit; only a busy answer is repeated.
+async fn coin_use(client: &mut DevClientSession, step: &str, payload: &[u8]) -> TestResult {
+    let (reply, disposition) = super::full_e2ef3::use_unless_busy(client, payload)
+        .await
+        .map_err(|error| format!("{step}: {error}"))?;
+    if reply.status != oteryn_protocol_oteryn::CommandStatus::Accepted
+        || disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+    {
+        return Err(format!(
+            "{step}: use refused {disposition:?} status={:?} payload={:?}",
+            reply.status, reply.payload
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// The one carried backpack stack of `id` that `admits` its count.
+fn carried_entry(
+    client: &DevClientSession,
+    id: u32,
+    admits: impl Fn(u32) -> bool,
+) -> TestResult<Option<oteryn_protocol_oteryn::item_view::ItemEntry>> {
+    let reference = provisioning::item_reference(&provisioning::item_index()?, id)?;
+    Ok(client.inventory().and_then(|inventory| {
+        inventory
+            .entries
+            .iter()
+            .find(|entry| entry.item_definition_ref == reference && admits(entry.count.get()))
+            .copied()
+    }))
+}
+
+/// Uses the gold converter on a carried coin stack.
+async fn convert(
+    client: &mut DevClientSession,
+    step: &str,
+    coin: u32,
+    admits: impl Fn(u32) -> bool,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_object::{
+        MapUseTarget, UseIntent, UseTarget, encode_item_use_intent,
+    };
+    let converter = carried_entry(client, GOLD_CONVERTER, |_| true)?
+        .ok_or_else(|| format!("{step}: gold converter absent from the backpack"))?;
+    let stack = carried_entry(client, coin, admits)?
+        .ok_or_else(|| format!("{step}: no eligible stack of coin {coin}"))?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(converter.handle),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Item(stack.handle)),
+        use_with_position: None,
+    })
+    .map_err(|error| format!("{step}: USE intent: {error:?}"))?;
+    coin_use(client, step, &payload).await
+}
+
+/// The instance and charges of the backpack Item `id`, from the database: no frame carries a
+/// converter's charges. An Item without a charge row was never used and is full.
+async fn converter_charges(
+    clients: &SeamClients<'_>,
+    id: u32,
+) -> TestResult<Option<(Vec<u8>, i64)>> {
+    use sqlx::Connection as _;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let held = sqlx::query_as(
+        "SELECT decode(replace(i.item_instance_id::text,'-',''),'hex'),
+                COALESCE(t.charges::bigint,$4)
+         FROM game_item_container_slots s
+         JOIN game_item_container_entries e ON e.parent_item_instance_id=s.item_instance_id
+         JOIN game_item_instances i ON i.item_instance_id=e.item_instance_id
+         LEFT JOIN game_item_timed_states t ON t.item_instance_id=i.item_instance_id
+         WHERE s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid
+           AND i.definition_production_key=$3 AND i.lifecycle=1",
+    )
+    .bind(clients.characters[1].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(format!("oteryn:item.tibia.i{id}"))
+    .bind(CONVERTER_CHARGES)
+    .fetch_optional(&mut database)
+    .await?;
+    database.close().await?;
+    Ok(held)
+}
+
+/// Leaves one charge in the converter of the released row character. Playing the other 498
+/// conversions costs more than any row budget.
+async fn seed_last_charge(clients: &SeamClients<'_>, converter: &[u8]) -> TestResult {
+    use sqlx::Connection as _;
+    wait_character_released(clients, 1).await?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = database.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let seeded = sqlx::query(
+        "UPDATE game_item_timed_states SET charges=1
+         WHERE item_instance_id=encode($1,'hex')::uuid AND charges>1",
+    )
+    .bind(converter)
+    .execute(&mut *tx)
+    .await?;
+    if seeded.rows_affected() != 1 {
+        return Err(format!(
+            "last charge seeded on {} converters",
+            seeded.rows_affected()
+        )
+        .into());
+    }
+    tx.commit().await?;
+    database.close().await?;
+    Ok(())
+}
+
+/// One conversion spends one charge; the conversion of the last charge burns the converter.
+async fn gold_converter(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    refs: [std::num::NonZeroU32; 3],
+    before: CoinCounts,
+) -> TestResult<CoinCounts> {
+    use super::client_row_e02::wait_coins;
+    let (converter, charges) = converter_charges(clients, GOLD_CONVERTER)
+        .await?
+        .ok_or("converter-charge: granted gold converter absent from custody")?;
+    if charges != CONVERTER_CHARGES {
+        return Err(format!("converter-charge: unused converter holds {charges} charges").into());
+    }
+    let expected = exchange_counts(before, COIN_STEPS[0])
+        .ok_or("converter-charge: no 100 gold coins to convert")?;
+    convert(client, "converter-charge", 3031, |count| count == 100).await?;
+    wait_coins(client, refs, expected, "converter-charge").await?;
+    let spent = converter_charges(clients, GOLD_CONVERTER).await?;
+    if spent != Some((converter.clone(), CONVERTER_CHARGES - 1)) {
+        return Err(format!(
+            "converter-charge: expected {} charges on {converter:02x?}, observed={spent:02x?}",
+            CONVERTER_CHARGES - 1
+        )
+        .into());
+    }
+    row.pass(
+        "converter-charge",
+        "exact-coin-delta-and-one-of-500-charges-spent",
     );
-    // Both converters are sold only by the Store, for Tibia Coins. Node boot configures no Store,
-    // so no player there can own one, charge it, retire it or toggle it.
-    Err("converter-charge/converter-retirement/magic-toggle/magic-tick/relog-coins-charges: the Store is the only source of a gold converter (i23722) or magic gold converter (i28525) and node boot configures no Store; source:rulesets/economy/store/catalogue.json:267,436;tools/qualification/node_boot/README.md:83".into())
+
+    character_prep::declare_seeded(
+        "E03",
+        "one-charge-left-on-the-used-gold-converter",
+        "498 more conversions exceed the row budget; the last one is played",
+    );
+    let (result, logout, attempts, _) = super::logout_once(client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(
+            format!("converter-retirement: logout refused: {logout}; attempts={attempts}").into(),
+        );
+    }
+    seed_last_charge(clients, &converter).await?;
+    *client = connect_character(clients, 0x85, 1).await?;
+    wait_coins(client, refs, expected, "converter-retirement-relog").await?;
+    let after = exchange_counts(expected, COIN_STEPS[1])
+        .ok_or("converter-retirement: no platinum coin to convert")?;
+    // A stack of 100 platinum would become one crystal coin; any other gives 100 gold.
+    convert(client, "converter-retirement", 3035, |count| count < 100).await?;
+    wait_coins(client, refs, after, "converter-retirement").await?;
+    let kept = converter_charges(clients, GOLD_CONVERTER).await?;
+    if kept.is_some() || carried_entry(client, GOLD_CONVERTER, |_| true)?.is_some() {
+        return Err(
+            format!("converter-retirement: spent converter still carried: {kept:02x?}").into(),
+        );
+    }
+    row.pass(
+        "converter-retirement",
+        "last-charge-converted-and-burned-the-converter",
+    );
+    Ok(after)
+}
+
+/// Waits until the backpack shows `id`, the other state of a switched magic converter.
+async fn wait_carried(client: &mut DevClientSession, id: u32, step: &str) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+    while carried_entry(client, id, |_| true)?.is_none() {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("{step}: committed switch never showed item {id}").into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+        client.take_events();
+    }
+    Ok(())
+}
+
+async fn switch_magic(client: &mut DevClientSession, from: u32, to: u32, step: &str) -> TestResult {
+    let converter = carried_entry(client, from, |_| true)?
+        .ok_or_else(|| format!("{step}: magic gold converter {from} absent"))?;
+    coin_use(
+        client,
+        step,
+        &oteryn_protocol_oteryn::world_object::encode_use_item_intent(converter.handle),
+    )
+    .await?;
+    wait_carried(client, to, step).await
+}
+
+/// The upgrades `(gold, platinum)` that lead from `before` to `after`, if only upgrades did.
+fn magic_upgrades(before: CoinCounts, after: CoinCounts) -> Option<(u64, u64)> {
+    let gold = before[0].checked_sub(after[0])?;
+    let platinum = after[2].checked_sub(before[2])?;
+    let upgrades = gold / 100;
+    (gold % 100 == 0 && before[1] + upgrades == after[1] + 100 * platinum)
+        .then_some((upgrades, platinum))
+}
+
+/// The switched-on converter upgrades each carried stack of 100 by itself, one charge each.
+async fn magic_converter(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    refs: [std::num::NonZeroU32; 3],
+    before: CoinCounts,
+) -> TestResult {
+    use super::client_row_e02::{backpack_coins, wait_coins};
+    let (converter, _) = converter_charges(clients, MAGIC_CONVERTER)
+        .await?
+        .ok_or("magic-toggle: granted magic gold converter absent from custody")?;
+    switch_magic(
+        client,
+        MAGIC_CONVERTER,
+        MAGIC_CONVERTER_ACTIVE,
+        "magic-toggle",
+    )
+    .await?;
+    // The server's item clock runs once a second and upgrades one stack a pass.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let settled = loop {
+        let coins = backpack_coins(client, refs)?;
+        let pending = [3031, 3035]
+            .into_iter()
+            .map(|coin| carried_entry(client, coin, |count| count == 100))
+            .collect::<TestResult<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .count();
+        if pending == 0 {
+            break coins;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            // Charges already spent mean the upgrade committed and this client was not told.
+            let stored = converter_charges(clients, MAGIC_CONVERTER_ACTIVE).await?;
+            return Err(format!("magic-tick: {pending} stacks of 100 still shown: before={before:?} shown={coins:?} stored-converter={stored:02x?}; source:crates/gameplay/dispatch/src/gameplay_transport/coin_use.rs:230").into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+        client.take_events();
+    };
+    let (gold, platinum) = magic_upgrades(before, settled)
+        .filter(|&(gold, _)| gold > 0)
+        .ok_or_else(|| {
+            format!("magic-tick: coins are no upgrade: before={before:?} after={settled:?}")
+        })?;
+    let left = CONVERTER_CHARGES - i64::try_from(gold + platinum)?;
+    let expected = Some((converter, left));
+    let active = converter_charges(clients, MAGIC_CONVERTER_ACTIVE).await?;
+    if active != expected {
+        return Err(format!("magic-tick: upgrades gold={gold} platinum={platinum}: expected={expected:02x?} observed={active:02x?}").into());
+    }
+    row.pass("magic-tick", "one-charge-per-upgraded-stack");
+    switch_magic(
+        client,
+        MAGIC_CONVERTER_ACTIVE,
+        MAGIC_CONVERTER,
+        "magic-toggle-off",
+    )
+    .await?;
+    let idle = converter_charges(clients, MAGIC_CONVERTER).await?;
+    if idle != expected {
+        return Err(
+            format!("magic-toggle-off: expected={expected:02x?} observed={idle:02x?}").into(),
+        );
+    }
+    row.pass("magic-toggle", "switched-on-and-off-with-charges-kept");
+    relog(client, clients).await?;
+    wait_coins(client, refs, settled, "relog-coins-charges").await?;
+    let reloaded = converter_charges(clients, MAGIC_CONVERTER).await?;
+    if reloaded != expected
+        || carried_entry(client, MAGIC_CONVERTER, |_| true)?.is_none()
+        || carried_entry(client, GOLD_CONVERTER, |_| true)?.is_some()
+    {
+        return Err(format!(
+            "relog-coins-charges: expected={expected:02x?} stored={reloaded:02x?} inventory={:?}",
+            client.inventory()
+        )
+        .into());
+    }
+    row.pass(
+        "relog-coins-charges",
+        "fresh-session-kept-coins-charges-and-the-burned-converter",
+    );
+    Ok(())
 }
 
 async fn inventory_after_trade(
@@ -1360,7 +1725,7 @@ async fn fund_market(
     npcs: &oteryn_world_bundle::npc::Table,
     required: u64,
 ) -> TestResult {
-    use super::client_row_e02::{approach, backpack_coins, coin_refs, wait_coins};
+    use super::client_row_e02::{backpack_coins, coin_refs, wait_coins};
     use super::full_row_e06::bank_balance;
 
     let before = bank_balance(clients, 1).await?;
@@ -1403,21 +1768,7 @@ async fn fund_market(
     town(client, world)
         .await
         .map_err(|error| format!("market-funding: {error}"))?;
-    let mut attempt = 1;
-    let actor = loop {
-        let actor = approach(client, world, banker).await?;
-        match super::client_row_e01::talk(client, actor, "hi", None).await {
-            Ok(_) => break actor,
-            // The banker walks about and can leave the talking range after the last step.
-            Err(error) if attempt < 3 && error.to_string().contains("NotInRange") => {
-                evidence(&format!(
-                    "E2EF4_OBSERVATION market-funding approach={attempt} repeated after={error}"
-                ));
-                attempt += 1;
-            }
-            Err(error) => return Err(error),
-        }
-    };
+    let actor = greet_banker(client, world, banker).await?;
     let text = format!("deposit {needed} gold");
     let quote = super::client_row_e01::talk(client, actor, &text, None).await?;
     if !quote
@@ -1769,6 +2120,29 @@ fn settled_offer(
         })
 }
 
+/// Browses the stash. Browsing only reads, and a busy server answers Rejected: browse again.
+/// A row handle is good only from a browse that opened.
+async fn browse_stash(
+    client: &mut DevClientSession,
+    panel: &mut oteryn_dev_client::client_ui::stash::StashPanel,
+    step: &str,
+) -> TestResult {
+    use oteryn_dev_client::{client_runtime::stash as runtime, client_ui::stash as ui};
+    let until = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let command = ui::request(panel, ui::Intent::Refresh).ok_or("stash browse input")?;
+        let reply = runtime::send(client.session_mut(), &command).await?;
+        ui::apply_result(panel, &reply);
+        match reply.reply.outcome {
+            ui::stash::StashOutcome::Opened => return Ok(()),
+            ui::stash::StashOutcome::Rejected if tokio::time::Instant::now() < until => {
+                client.service_liveness(Duration::from_millis(250)).await?;
+            }
+            outcome => return Err(format!("stash browse {step}: {outcome:?}").into()),
+        }
+    }
+}
+
 async fn storage(
     row: &mut Row,
     client: &mut DevClientSession,
@@ -1861,22 +2235,7 @@ async fn storage(
         selected: true,
         ..Default::default()
     };
-    // Opening the stash only reads, and a busy server answers Rejected: open it again.
-    let until = tokio::time::Instant::now() + Duration::from_secs(10);
-    let reply = loop {
-        let command = ui::request(&mut panel, ui::Intent::Refresh).ok_or("stash browse input")?;
-        let reply = runtime::send(client.session_mut(), &command).await?;
-        ui::apply_result(&mut panel, &reply);
-        if reply.reply.outcome != ui::stash::StashOutcome::Rejected
-            || tokio::time::Instant::now() >= until
-        {
-            break reply;
-        }
-        client.service_liveness(Duration::from_millis(250)).await?;
-    };
-    if reply.reply.outcome != ui::stash::StashOutcome::Opened {
-        return Err(format!("stash open: {:?}", reply.reply.outcome).into());
-    }
+    browse_stash(client, &mut panel, "open").await?;
     let ware = provisioning::item_reference(&provisioning::item_index()?, STASH_WARE)?;
     let item = stash_stack(client, ware)
         .ok_or("no carried stack of at least two units for chosen-count withdrawal")?;
@@ -1891,11 +2250,17 @@ async fn storage(
     if reply.reply.outcome != ui::stash::StashOutcome::Committed
         || reply.reply.stowed_quantity != item.count.get()
     {
-        return Err(format!("stash stow: {:?}", reply.reply).into());
+        // The reply names no cause: a busy server answers Rejected as a real refusal does.
+        return Err(format!(
+            "stash stow: status={:?} {:?} item={item:?} panel-units={before} panel-rows={} carried-changed={}",
+            reply.status,
+            reply.reply,
+            panel.rows.len(),
+            inventory_units(client)? != carried
+        )
+        .into());
     }
-    let command = ui::request(&mut panel, ui::Intent::Refresh).ok_or("stash refresh after stow")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
-    ui::apply_result(&mut panel, &reply);
+    browse_stash(client, &mut panel, "after stow").await?;
     let after: u64 = panel.rows.iter().map(|r| u64::from(r.quantity)).sum();
     if after != before + u64::from(item.count.get()) {
         return Err("stash count delta differs from stowed quantity".into());
@@ -1921,12 +2286,9 @@ async fn storage(
     let reply = runtime::send(client.session_mut(), &command).await?;
     ui::apply_result(&mut panel, &reply);
     if reply.reply.outcome != ui::stash::StashOutcome::Committed {
-        return Err(format!("withdraw refused: {:?}", reply.reply.outcome).into());
+        return Err(format!("withdraw refused: {reply:?}").into());
     }
-    let command =
-        ui::request(&mut panel, ui::Intent::Refresh).ok_or("stash refresh after withdraw")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
-    ui::apply_result(&mut panel, &reply);
+    browse_stash(client, &mut panel, "after withdraw").await?;
     if panel
         .rows
         .iter()
@@ -1963,16 +2325,13 @@ async fn storage(
     if inventory_units(client)? != expected {
         return Err("stash relog inventory changed".into());
     }
-    let command =
-        ui::request(&mut panel, ui::Intent::Refresh).ok_or("fresh-session stash browse")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
-    ui::apply_result(&mut panel, &reply);
+    browse_stash(client, &mut panel, "in a fresh session").await?;
     let stash_after: BTreeMap<_, _> = panel
         .rows
         .iter()
         .map(|r| (r.definition_key.clone(), r.quantity))
         .collect();
-    if reply.reply.outcome != ui::stash::StashOutcome::Opened || stash_after != stash_before {
+    if stash_after != stash_before {
         return Err("fresh-session stash differs from committed withdrawal".into());
     }
     let custody = super::full_row_e09::depot_search(client, retrieved).await?;
@@ -2184,7 +2543,59 @@ async fn sellable_item(
     Ok(None)
 }
 
-/// Leads both members to a place beside an authored spawn where nothing narrows the cave, so
+/// Where the S01 party forms: a protection zone a few steps from a sewer grate whose rats are
+/// next to its return ladder. A creature that reaches a member anywhere else puts him in a
+/// fight, and the server then refuses `/sharedxp` and a leave (`party_xp_command.rs`
+/// `shared_xp_refused_in_fight`).
+const PARTY_PLACE: TilePos = TilePos {
+    x: 32342,
+    y: 32223,
+    floor: -7,
+};
+
+/// Starts both members beside each other at the meeting place and returns the peer.
+async fn start_at_meeting_place(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+) -> TestResult<DevClientSession> {
+    let spot = PARTY_PLACE;
+    let beside = town_actions::offset(spot, 1, 0).ok_or("S01 fixture: no tile beside the place")?;
+    if ![spot, beside]
+        .into_iter()
+        .all(|at| super::is_logout_rest_tile(world, at))
+    {
+        return Err(format!("S01 fixture: {spot:?} is no protection zone for two").into());
+    }
+    character_prep::declare_seeded(
+        "S01",
+        "placement",
+        "the way to the rats leads through a corridor of them that outlasts the row for two starting characters",
+    );
+    let basis = spatial_basis::current(client)?;
+    keep_alive(
+        client,
+        reset_fixture_position(clients, 0, basis.position(spot)),
+    )
+    .await?;
+    full_e2ef5::player_logout(client).await?;
+    reset_fixture_position(clients, 1, basis.position(beside)).await?;
+    *client = connect_world(clients, 0x8d).await?;
+    let peer = keep_alive(client, connect_character(clients, 0x82, 0)).await?;
+    for (who, session, at) in [("leader", &*client, beside), ("peer", &peer, spot)] {
+        let entered = tile(session.world_spatial().actor_position)?;
+        // A creature on the tile moves the entry to a neighbour of it.
+        if entered.floor != at.floor || town_actions::apart_from(entered, at) > 2 {
+            return Err(
+                format!("S01 fixture: {who} entered at {entered:?} instead of {at:?}").into(),
+            );
+        }
+    }
+    evidence(&format!("E2EF4_OBSERVATION S01 meeting-place={spot:?}"));
+    Ok(peer)
+}
+
+/// Leads both members to a place beside an authored spawn that is at least two tiles wide, so
 /// neither bars the other's way to the creature that comes to them.
 async fn meet_in_the_open(
     client: &mut DevClientSession,
@@ -2200,17 +2611,23 @@ async fn meet_in_the_open(
             .tile(at.x, at.y, at.floor)
             .is_some_and(|tile| tile.walkable() && !tile.protection_zone())
     };
-    let open = |at: TilePos| {
-        points.iter().any(|(point, _)| {
-            at.floor == point.floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 3
-        }) && (-1..=1)
-            .all(|dy| (-1..=1).all(|dx| town_actions::offset(at, dx, dy).is_some_and(&free)))
-    };
     let from = tile(peer.world_spatial().actor_position)?;
-    let path = town_actions::town_action_route(world, from, open, true)
-        .ok_or("shared-xp-split: no open place beside an authored spawn")?;
-    keep_alive(client, walk_town_actions(peer, world, &path)).await?;
-    let spot = tile(peer.world_spatial().actor_position)?;
+    let (spot, peer_path) = town_actions::nearest_town_goal(world, from, |at| {
+        (points
+            .iter()
+            .any(|(point, _)| at.floor == point.floor && town_actions::apart_from(at, *point) <= 3)
+            && [(-1, -1), (-1, 0), (0, -1), (0, 0)]
+                .into_iter()
+                .any(|(left, up)| {
+                    [(0, 0), (1, 0), (0, 1), (1, 1)]
+                        .into_iter()
+                        .all(|(dx, dy)| {
+                            town_actions::offset(at, left + dx, up + dy).is_some_and(free)
+                        })
+                }))
+        .then_some(at)
+    })
+    .ok_or("shared-xp-split: no open place beside an authored spawn")?;
     let from = tile(client.world_spatial().actor_position)?;
     let beside = |at: TilePos| {
         at != spot
@@ -2220,7 +2637,13 @@ async fn meet_in_the_open(
     };
     let path = town_actions::town_action_route_avoiding(world, from, beside, true, |at| at != spot)
         .ok_or("shared-xp-split: no way to the peer's open place")?;
-    keep_alive(peer, walk_town_actions(client, world, &path)).await
+    // Both go at once, as a party does: one after the other costs the row a second long walk.
+    let (peer_there, client_there) = tokio::join!(
+        walk_town_actions(peer, world, &peer_path),
+        walk_town_actions(client, world, &path)
+    );
+    peer_there?;
+    client_there
 }
 
 /// Brings both members beside one live creature and names it; nobody has attacked it yet.
@@ -2231,8 +2654,36 @@ async fn surround_live_rat(
     spawns: &oteryn_world_bundle::spawn::Table,
     creature: &str,
 ) -> TestResult<EntityRef> {
+    let started = tokio::time::Instant::now();
     meet_in_the_open(client, peer, world, spawns, creature).await?;
-    keep_alive(peer, travel_to_spawn(client, world, spawns, creature)).await?;
+    let met = started.elapsed();
+    // A live creature in view comes to the members. Walking on to the authored point leaves it,
+    // and an emptied point fills again only after its minute.
+    let name = super::creature_sweep::display_name(creature)?;
+    let comes = tokio::time::Instant::now() + Duration::from_secs(10);
+    let mut nearby = adjacent_creature(client).is_some();
+    while !nearby
+        && tokio::time::Instant::now() < comes
+        && client.world_entities().is_some_and(|view| {
+            view.iter()
+                .any(|entry| super::creature_sweep::creature_named(entry, name))
+        })
+    {
+        keep_alive(peer, async {
+            client.service_liveness(Duration::from_millis(100)).await?;
+            Ok(())
+        })
+        .await?;
+        client.take_events();
+        nearby = adjacent_creature(client).is_some();
+    }
+    if !nearby {
+        keep_alive(peer, travel_to_spawn(client, world, spawns, creature)).await?;
+    }
+    evidence(&format!(
+        "E2EF4_OBSERVATION S01 meet={met:?} find-creature={:?} came-by-itself={nearby}",
+        started.elapsed().saturating_sub(met)
+    ));
     let target = adjacent_creature(client)
         .ok_or("shared-xp-split: authored rat route produced no adjacent live creature")?;
     let at = client
@@ -2286,8 +2737,7 @@ async fn party(
         let started = tokio::time::Instant::now();
         let reply = loop {
             let reply = runtime::send(client.session_mut(), &command).await?;
-            let busy = reply.status == CommandStatus::Rejected
-                && reply.operation == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+            let busy = character_prep::is_busy_refusal(reply.status, &reply.operation);
             if !busy || started.elapsed() >= Duration::from_secs(15) {
                 let operation = runtime::party::decode_party_result(&reply.operation)
                     .map_err(|e| format!("party operation: {:?} {e:?}", reply.status))?;
@@ -2306,7 +2756,9 @@ async fn party(
         )
         .map_err(|e| format!("party view: {e:?}").into())
     }
-    let mut peer = keep_alive(client, connect_character(clients, 0x82, 0)).await?;
+    let journey = tokio::time::Instant::now();
+    const RAT: &str = "oteryn:creature.rat";
+    let mut peer = start_at_meeting_place(client, clients, world).await?;
     let result: TestResult = async {
         let position = tile(peer.world_spatial().actor_position)?;
         keep_alive(&mut peer, approach_position(client, position, world)).await?;
@@ -2332,7 +2784,9 @@ async fn party(
         if result.disposition != oteryn_dev_client::ChatDisposition::Ok
             || !send(client, None).await?.shared_xp_enabled
         {
-            return Err("shared XP toggle not reflected by party owner".into());
+            return Err(
+                format!("shared XP toggle not reflected by party owner: {result:?}").into(),
+            );
         }
         row.pass(
             "shared-xp-toggle",
@@ -2355,15 +2809,22 @@ async fn party(
         }
         row.pass("leadership", "current-query-selected-member-is-leader");
         let split: TestResult = async {
-            const RAT: &str = "oteryn:creature.rat";
-            let own_level = keep_alive(&mut peer, party_level(client)).await?;
-            let peer_level = keep_alive(client, party_level(&mut peer)).await?;
+            evidence(&format!("E2EF4_OBSERVATION S01 party-formed={:?}", journey.elapsed()));
+            // Each member asks for his own facts at the same time.
+            let (mine, theirs) = tokio::join!(
+                async { TestResult::Ok((party_level(client).await?, party_base_vocation(client).await?)) },
+                async {
+                    TestResult::Ok((
+                        party_level(&mut peer).await?,
+                        party_base_vocation(&mut peer).await?,
+                    ))
+                }
+            );
+            let ((own_level, first_vocation), (peer_level, second_vocation)) = (mine?, theirs?);
             // A party shares experience only while its lowest level is two thirds of its highest.
             if own_level.min(peer_level) * 3 < own_level.max(peer_level) * 2 {
                 return Err(format!("shared-xp-split: levels {own_level} and {peer_level} are too far apart to share experience").into());
             }
-            let first_vocation = keep_alive(&mut peer, party_base_vocation(client)).await?;
-            let second_vocation = keep_alive(client, party_base_vocation(&mut peer)).await?;
             let boost = keep_alive(&mut peer, client_daily_boost::reward_selection(client)).await?;
             let base = i64::try_from(client_daily_boost::boosted_xp(u64::try_from(rat_xp)?, RAT, &boost)?)?;
             let expected = two_member_share(base, [first_vocation, second_vocation])?;
@@ -2380,6 +2841,7 @@ async fn party(
                     Err(error) => return Err(error),
                 }
             };
+            evidence(&format!("E2EF4_OBSERVATION S01 surrounded={:?}", journey.elapsed()));
             let attack = peer.session_mut().attack_target(Some(&target)).await?;
             if attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
                 return Err(format!("shared-xp-split: peer contribution refused: {attack:?}").into());
@@ -2412,11 +2874,35 @@ async fn party(
             row.pass("shared-xp-split", format!("exact-rat-death-receipt-base={base}-both-raw-shares={expected}"));
             Ok(())
         }.await;
+        // The leave below can still reach the journey's deadline, which would hide this error.
+        evidence(&format!(
+            "E2EF4_OBSERVATION S01 split-ended={:?} result={split:?}",
+            journey.elapsed()
+        ));
         let left: TestResult = async {
-            // Wait out the combat lock where no monster renews it.
-            keep_alive(client, return_to_pz(&mut peer, world)).await?;
-            keep_alive(&mut peer, return_to_pz(client, world)).await?;
+            // The leaver waits out his combat lock where no monster renews it, so he walks home
+            // first. The other member walks home at the same time: a member who stands in the
+            // cave meanwhile is hit again, and his own lock starts anew.
+            let started = tokio::time::Instant::now();
+            let leader = own(client)?.identity;
+            evidence(&format!(
+                "E2EF4_OBSERVATION S01 walk-home-start leader={:?} peer={:?}",
+                client.actor_vitals(),
+                peer.actor_vitals()
+            ));
+            let (home, peer_home) = tokio::join!(
+                return_to_pz(client, world),
+                follow_to_pz(&mut peer, leader, world)
+            );
+            let walked = started.elapsed();
+            evidence(&format!("E2EF4_OBSERVATION S01 walk-home={walked:?}"));
+            home?;
             keep_alive(&mut peer, send(client, Some(PartyIntent::Leave))).await?;
+            peer_home?;
+            evidence(&format!(
+                "E2EF4_OBSERVATION S01 lock-wait={:?}",
+                started.elapsed().saturating_sub(walked)
+            ));
             if !send(client, None).await?.members.is_empty() {
                 return Err("party leave retained membership".into());
             }
@@ -2428,7 +2914,14 @@ async fn party(
         left
     }
     .await;
-    if result.is_err() {
+    if let Err(error) = &result {
+        // The leave and the way back can reach the journey's deadline, which would hide this.
+        evidence(&format!(
+            "E2EF4_OBSERVATION S01 journey-error={error} after={:?} leader={:?} peer={:?}",
+            journey.elapsed(),
+            client.actor_vitals(),
+            peer.actor_vitals()
+        ));
         let _ = keep_alive(&mut peer, send(client, Some(PartyIntent::Leave))).await;
     }
     // Log the peer out even when it could not get back; that error is reported after.
@@ -2442,8 +2935,45 @@ async fn party(
     if cleanup_result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("party peer cleanup logout refused: {cleanup}; attempts={attempts}; busy_timed_out={busy_timed_out}; journey={result:?}").into());
     }
-    returned?;
-    result
+    // The journey's own error comes first: a failed way back is mostly its consequence.
+    result?;
+    returned
+}
+
+/// Walks home behind the other member. The cave has one-tile corridors, and the first in one
+/// fights the monster that bars it for longer than a walk waits for an occupied tile. The second
+/// then walks on once the way is free; giving up would leave him in the cave until he dies.
+/// Every other failure of the walk is returned at once.
+async fn follow_to_pz(
+    peer: &mut DevClientSession,
+    leader: [u8; 16],
+    world: &BundleWorld,
+) -> TestResult {
+    // As long as `fight_blocking_creature` lets one fight last.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        let Err(error) = return_to_pz(peer, world).await else {
+            return Ok(());
+        };
+        let at = tile(peer.world_spatial().actor_position)?;
+        let behind_leader = peer.world_entities().is_some_and(|view| {
+            view.others().any(|entry| {
+                entry.entity.identity == leader
+                    && tile(entry.position).is_ok_and(|ahead| {
+                        ahead.floor == at.floor && town_actions::apart_from(ahead, at) <= 2
+                    })
+            })
+        });
+        let alive = peer.actor_vitals().is_none_or(|vitals| vitals.health > 0);
+        if !behind_leader || !alive || tokio::time::Instant::now() >= deadline {
+            return Err(error);
+        }
+        evidence(&format!(
+            "E2EF4_OBSERVATION S01 peer waits behind the leader at={at:?} vitals={:?} after={error}",
+            peer.actor_vitals()
+        ));
+        peer.service_liveness(Duration::from_millis(500)).await?;
+    }
 }
 
 /// The name of the guild the S03 row founds.
@@ -2662,7 +3192,7 @@ async fn war_act(
             Ok(Some(result.war))
         }
         CommandStatus::Rejected
-            if reply.payload != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL =>
+            if !character_prep::is_busy_refusal(reply.status, &reply.payload) =>
         {
             Ok(None)
         }
@@ -3161,12 +3691,19 @@ async fn guild_bank_command(
     payload: &[u8],
 ) -> TestResult<oteryn_protocol_oteryn::guild_bank::GuildBankReply> {
     use oteryn_protocol_oteryn::guild_bank as wire;
-    let reply = client
-        .session_mut()
-        .gated_command(wire::CAPABILITY_GUILD_BANK_V1, kind, payload)
-        .await?;
+    let reply = character_prep::command_unless_busy(
+        client,
+        wire::CAPABILITY_GUILD_BANK_V1,
+        kind,
+        payload,
+    )
+    .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(format!("bank: command status {:?}", reply.status).into());
+        return Err(format!(
+            "bank: command status {:?} payload={:?}",
+            reply.status, reply.payload
+        )
+        .into());
     }
     wire::decode_guild_bank_reply(&reply.payload)
         .map_err(|error| format!("bank: reply decode: {error:?}").into())
@@ -3226,11 +3763,13 @@ async fn logout(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
+    idle: TestResult<idle::Removal>,
 ) -> TestResult {
     // A death in an earlier row leaves this peer in its hometown, far from the Thais rats.
     let entry = spatial_basis::current(client)?.position(TOWN);
     keep_alive(client, reset_fixture_position(clients, 0, entry)).await?;
-    keep_alive(client, logout_peer(row, clients, world, spawns)).await
+    keep_alive(client, logout_peer(row, clients, world, spawns)).await?;
+    keep_alive(client, idle::report(row, clients, idle?)).await
 }
 
 async fn logout_peer(
@@ -3347,10 +3886,7 @@ async fn logout_peer(
         )
         .into());
     }
-    // The idle clock is the monotonic process clock and node boot sets no `[gameplay_idle]`, so
-    // the warning needs 15 real minutes and the removal 16. The qualification clock file moves
-    // only the game date, and the journey budget is 240 s.
-    Err("idle-warning/idle-removal/gameplay-resets-idle: need 15 and 16 real minutes of inactivity and the journey budget is 240 s; source:crates/gameplay/dispatch/src/gameplay_transport/connection/gameplay_idle.rs:15;crates/gameplay/dispatch/src/gameplay_transport/connection/authority.rs:356".into())
+    Ok(())
 }
 
 fn adjacent_creature(client: &DevClientSession) -> Option<EntityRef> {
@@ -3396,7 +3932,7 @@ async fn speech(
     world: &BundleWorld,
 ) -> TestResult {
     use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatSpeechMode};
-    // S09 leaves this peer at a NOLOGOUT tile of another town, where no town route leads.
+    // An earlier row can leave this peer in another town, where no town route leads.
     let entry = spatial_basis::current(client)?.position(TOWN);
     keep_alive(client, reset_fixture_position(clients, 0, entry)).await?;
     let mut peer = keep_alive(client, connect_character(clients, 0x86, 0)).await?;
@@ -3583,7 +4119,15 @@ async fn yell_levels(
             Some("yell-level-premium"),
         ),
     ] {
-        let mut speaker = keep_alive(client, prepared_speaker(&scope, profile, at)).await?;
+        // These seeded accounts have no Platform login; the row proves speech, not admission.
+        evidence(&format!(
+            "E2EF4_SEEDED S18 speaker admitted with the local signer: {text}"
+        ));
+        let mut speaker = keep_alive(
+            client,
+            with_local_admission(prepared_speaker(&scope, profile, at)),
+        )
+        .await?;
         let journey: TestResult = async {
             let observed = general_stats::query(&mut speaker, 1).await?.0.level;
             if observed != level {
@@ -3756,6 +4300,16 @@ mod tests {
         assert!(!row.complete());
         row.pass("sell-all", "observed");
         assert!(row.complete());
+    }
+
+    #[test]
+    fn magic_upgrades_admit_only_upgrades_of_full_stacks() {
+        assert_eq!(magic_upgrades([103, 100, 0], [3, 1, 1]), Some((1, 1)));
+        assert_eq!(magic_upgrades([103, 100, 0], [3, 101, 0]), Some((1, 0)));
+        // Lost, created and downgraded coins.
+        assert_eq!(magic_upgrades([103, 100, 0], [3, 100, 0]), None);
+        assert_eq!(magic_upgrades([103, 100, 0], [53, 100, 1]), None);
+        assert_eq!(magic_upgrades([3, 100, 1], [3, 200, 0]), None);
     }
 
     #[test]
