@@ -18,6 +18,7 @@ pub mod cosmetic_item_use;
 pub mod depot;
 pub mod equipment_move;
 pub mod fresh_evidence;
+pub mod hosted;
 pub mod imbuement_clock;
 pub mod item_craft;
 pub mod item_look;

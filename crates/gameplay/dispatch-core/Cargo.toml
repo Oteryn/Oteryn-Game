@@ -12,7 +12,7 @@ category = "gameplay"
 release-role = "production"
 
 [features]
-test-support = []
+test-support = ["oteryn-gameplay-durability/test-support"]
 
 [dependencies]
 base64.workspace = true
