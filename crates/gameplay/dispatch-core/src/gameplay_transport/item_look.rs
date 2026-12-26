@@ -52,7 +52,7 @@ pub struct LookReply {
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct LookGrants {
-    pub(super) near_description: Option<[u8; 32]>,
+    pub near_description: Option<[u8; 32]>,
     pub private_text: Option<[u8; 32]>,
 }
 
