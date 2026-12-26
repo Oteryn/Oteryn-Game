@@ -3097,11 +3097,13 @@ pub(super) mod dialogue {
 
     pub struct Template<const N: usize> {
         parts: [&'static str; N],
+        capacity: usize,
         tail: &'static str,
     }
 
     impl<const N: usize> Template<N> {
         fn parse(mut text: &'static str, slots: [&str; N]) -> Option<Self> {
+            let capacity = text.len() + 16;
             let mut parts = [""; N];
             for (part, slot) in parts.iter_mut().zip(slots) {
                 let (before, after) = text.split_once(slot)?;
@@ -3111,19 +3113,25 @@ pub(super) mod dialogue {
                 *part = before;
                 text = after;
             }
-            (!text.contains(['{', '}'])).then_some(Self { parts, tail: text })
+            (!text.contains(['{', '}'])).then_some(Self {
+                parts,
+                capacity,
+                tail: text,
+            })
         }
 
         pub fn render(&self, values: [&dyn Display; N]) -> String {
-            let mut line = String::with_capacity(
-                self.tail.len() + self.parts.iter().map(|part| part.len()).sum::<usize>() + 16,
-            );
+            let mut line = String::with_capacity(self.capacity);
+            self.append(&mut line, values);
+            line
+        }
+
+        pub fn append(&self, line: &mut String, values: [&dyn Display; N]) {
             for (part, value) in self.parts.iter().zip(values) {
                 line.push_str(part);
                 let _ = write!(line, "{value}");
             }
             line.push_str(self.tail);
-            line
         }
     }
 
@@ -3262,5 +3270,25 @@ pub(super) mod dialogue {
         rathleton_confirm: 2 => ["{amount}", "{choice}"],
         vintage_success: 1 => ["{}"],
         vintage_progress: 3 => ["{}", "{}", "{instruction}"],
+    });
+
+    catalogue!(banking, "../../../../../content/npcs/banking-dialogue.json", [
+        coin_exchange_cancel, coin_exchange_buy_platinum, coin_exchange_sell_platinum,
+        coin_exchange_buy_crystal, coin_exchange_sell_crystal, coin_exchange_destination,
+        bank_balance_fortune_top, bank_balance_fortune_large, bank_balance_million,
+        bank_balance_tidy, bank_robbery_thais, bank_robbery_carlin, bank_robbery_venore,
+        bank_robbery_ab_dendriel, bank_robbery_unavailable, bank_robbery_recognition,
+        bank_robbery_reopened, bank_robbery_paid, guild_bank_amount, guild_bank_complete,
+        guild_bank_funds, guild_bank_declined, bank_dialogue_deposit, bank_dialogue_withdraw,
+    ], {
+        coin_exchange_gold_to_platinum: 2 => ["{}", "{amount}"],
+        coin_exchange_platinum_to_gold: 2 => ["{amount}", "{}"],
+        coin_exchange_platinum_to_crystal: 2 => ["{}", "{amount}"],
+        coin_exchange_crystal_to_platinum: 2 => ["{amount}", "{}"],
+        bank_balance_balance: 2 => ["{prefix}", "{balance}"],
+        bank_balance_reserved: 1 => ["{reserved}"],
+        guild_bank_guild: 1 => ["{amount}"],
+        guild_bank_confirm: 2 => ["{amount}", "{name}"],
+        guild_bank_receipt: 1 => ["{line}"],
     });
 }

@@ -1,22 +1,18 @@
-use std::fmt::Write as _;
-
 use super::{NpcConversations, NpcTalkIntent, NpcTalkOutcome};
+use crate::gameplay_transport::npc_command::dialogue::banking::TEXT as LINES;
 
 pub(super) fn reply(intent: &NpcTalkIntent, balance: u64, reserved: u64) -> NpcTalkOutcome {
     // Inclusive cutoffs from Crystal 201189f8, data/npclib/npc_system/bank_system.lua:48-94.
     let prefix = match balance {
-        100_000_000.. => "Few customers have saved as much as you. ",
-        10_000_000.. => "You've built a considerable fortune. ",
-        1_000_000.. => "You've reached the million-gold mark! ",
-        100_000.. => "That is a tidy sum. ",
+        100_000_000.. => LINES.bank_balance_fortune_top,
+        10_000_000.. => LINES.bank_balance_fortune_large,
+        1_000_000.. => LINES.bank_balance_million,
+        100_000.. => LINES.bank_balance_tidy,
         _ => "",
     };
-    let mut line = format!("{prefix}Your account balance is {balance} gold.");
+    let mut line = LINES.bank_balance_balance.render([&prefix, &balance]);
     if reserved > 0 {
-        let _ = write!(
-            line,
-            " {reserved} gold is reserved for your house bid and first rent."
-        );
+        LINES.bank_balance_reserved.append(&mut line, [&reserved]);
     }
     NpcConversations::bank_reply(intent, line)
 }

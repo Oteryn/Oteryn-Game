@@ -5,6 +5,7 @@ use crate::durability::world_event::bank_robbery::{
     Conversation, HandIn, Phase, RecognizedBag, banker_city,
 };
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::npc_command::dialogue::banking::TEXT as LINES;
 
 #[cfg(test)]
 impl NpcConversations {
@@ -29,27 +30,13 @@ pub(super) fn interested(key: &str) -> bool {
 // Hideouts follow the Bank Robbery walkthrough in the Tibia Fandom archive.
 pub(super) fn clue(key: &str) -> &'static str {
     match banker_city(key) {
-        Some("thais") => {
-            "The bank has closed until we get the gold back. The thieves were last seen heading for the Ancient Temple."
-        }
-        Some("carlin") => {
-            "The robber emptied our vault and fled toward the Ghostlands. I can't take care of any banking until we recover the gold."
-        }
-        Some("venore") => {
-            "The Shadowthorn elves raided the bank. Look for them in Shadowthorn if you can help. Our counters are closed until the gold comes back."
-        }
-        Some("ab_dendriel") => {
-            "The dwarves took our gold into the mines near Kazordoon. We need it back before I can reopen the bank."
-        }
-        _ => "Sorry, not possible.",
+        Some("thais") => LINES.bank_robbery_thais,
+        Some("carlin") => LINES.bank_robbery_carlin,
+        Some("venore") => LINES.bank_robbery_venore,
+        Some("ab_dendriel") => LINES.bank_robbery_ab_dendriel,
+        _ => LINES.bank_robbery_unavailable,
     }
 }
-
-const RECOGNITION: &str = "Wait, what's that bag? Did you recover the stolen gold?";
-const REOPENED: &str =
-    "We've recovered the stolen gold, and the bank is back in business. How can I help?";
-const PAID: &str =
-    "Good job tracking down the thieves. Please take this reward. The bank can reopen now.";
 
 fn take(
     admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
@@ -102,7 +89,7 @@ pub(super) async fn talk(
             CommandId::new(command.command_id).ok()?,
         );
         let (Some(native), Some(permit)) = (native, permit) else {
-            return reply("Sorry, not possible.");
+            return reply(LINES.bank_robbery_unavailable);
         };
         let weights =
             super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
@@ -143,7 +130,7 @@ pub(super) async fn talk(
                 }
                 Some(completion(intent))
             }
-            Ok(None) => reply("Sorry, not possible."),
+            Ok(None) => reply(LINES.bank_robbery_unavailable),
             // The bag was not handed in, so the banker still recognises it.
             Err(CharacterProgressionError::Unavailable(error)) if error.is_holder_unavailable() => {
                 Some(super::busy(
@@ -199,16 +186,16 @@ pub(super) async fn talk(
             && let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock()
         {
             sessions.entry(command.game_session_id).or_default().robbery = Some(bag);
-            return reply(RECOGNITION);
+            return reply(LINES.bank_robbery_recognition);
         }
         return reply(clue(&key));
     }
     (greeting && state.phase == Phase::Returned)
-        .then(|| NpcConversations::bank_reply(intent, REOPENED.into()))
+        .then(|| NpcConversations::bank_reply(intent, LINES.bank_robbery_reopened.into()))
 }
 
 fn completion(intent: &NpcTalkIntent) -> NpcTalkOutcome {
-    let mut outcome = NpcConversations::bank_reply(intent, PAID.into());
+    let mut outcome = NpcConversations::bank_reply(intent, LINES.bank_robbery_paid.into());
     outcome.inventory_changed = true;
     outcome
 }
