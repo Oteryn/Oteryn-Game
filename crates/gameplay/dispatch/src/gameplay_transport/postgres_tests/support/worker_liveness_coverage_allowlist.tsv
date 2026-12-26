@@ -3,7 +3,7 @@ activity room lifecycle pass	crates/gameplay/dispatch/src/gameplay_transport/act
 bazaar transport snapshot	crates/gameplay/durability/src/durability/bazaar/publication.rs:205	Needs mixed retained Bazaar decisions with a scripted transport acknowledgement.
 boss respawn claims	crates/gameplay/dispatch/src/gameplay_transport/world_respawns.rs:183	Needs two registered boss timers under the same World fence.
 Channel list saver	crates/gameplay/dispatch/src/gameplay_transport/list_saver.rs:67	Owns the Channel save worker of a served Channel and reports it. Needs a served Channel with background_save on and a save that is refused.
-Channel save worker	crates/gameplay/dispatch/src/gameplay_transport/channel_journal/saver.rs:149	Saves the action list of one Channel. The journal tests cover a refused entry against a store in memory. Needs a refused and a valid entry in one served Channel on PostgreSQL.
+Channel save worker	crates/gameplay/dispatch-core/src/gameplay_transport/channel_journal/saver.rs:149	Saves the action list of one Channel. The journal tests cover a refused entry against a store in memory. Needs a refused and a valid entry in one served Channel on PostgreSQL.
 checkpoint native source publication	crates/gameplay/durability/src/durability/native_admission_source.rs:729	Needs independently fenced publication slots and a committed successor checkpoint.
 departed activity ground	crates/gameplay/dispatch/src/gameplay_transport/activity_departed.rs:210	Needs two departed Instances with independently verified Ground custody.
 departed activity participants	crates/gameplay/dispatch/src/gameplay_transport/activity_departed.rs:57	Needs two departed Instances with retained participant return proofs.
