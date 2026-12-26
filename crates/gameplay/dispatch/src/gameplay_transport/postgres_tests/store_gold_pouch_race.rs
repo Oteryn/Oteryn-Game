@@ -71,6 +71,7 @@ async fn attempt(
 }
 
 async fn exercise(harness: &Harness) -> TestResult {
+    use sqlx::ConnectOptions as _;
     prepare_current_session(harness).await?;
     let options = harness
         .root

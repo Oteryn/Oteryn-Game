@@ -1383,7 +1383,7 @@ fn start_test_authority_ready<A: FreshAdmissionAuthority>(
     authority: &A,
 ) -> std::pin::Pin<Box<impl Future<Output = ()>>> {
     // Construct the readiness coroutine outside the serving future's stack frame.
-    Box::pin(super::monk_save::postgres_tests::maintain_authority_ready(
+    Box::pin(super::monk_save::test_hooks::maintain_authority_ready(
         authority,
     ))
 }
