@@ -159,7 +159,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return GraceExpiryResult::Unknown;
         };
         let token = {
-            if !self.settle_paid_quest_callbacks(session).await {
+            if !self.settle_paid_quest_callbacks(session).await
+                || !self.end_door_calls(session).await
+            {
                 return GraceExpiryResult::Unknown;
             }
             let mut runtime = self.runtime.lock().await;
