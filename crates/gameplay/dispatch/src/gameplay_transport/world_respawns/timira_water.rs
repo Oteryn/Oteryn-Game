@@ -2,52 +2,11 @@
 use crate::foundation::ChannelRuntimeV1;
 use crate::map::boot::BundleMap;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
-use oteryn_gameplay_quests::quest::world_callbacks::timira_water::{
-    FIRST_SPARKLE, SECOND_SPARKLE, SHORE, ShoreUse, WATER, shore_use,
-};
-pub(in crate::gameplay_transport) use oteryn_gameplay_quests::quest::world_callbacks::timira_water::{
-    is_dump_tool, is_shore_callback, is_sparkle_callback, matches_source,
-};
+use oteryn_gameplay_quests::quest::world_callbacks::timira_water::{FIRST_SPARKLE, SECOND_SPARKLE, ShoreUse, WATER, shore_use};
+pub(in crate::gameplay_transport) use oteryn_gameplay_quests::quest::world_callbacks::timira_water::{is_dump_tool, is_shore_callback, is_sparkle_callback};
 
 const PERIOD_MS: u64 = 8_000;
 const VISIBLE_MS: u64 = 2_000;
-
-pub(in crate::gameplay_transport) fn matches_shore(
-    map: &BundleMap,
-    callback: &Callback,
-    key: u64,
-) -> Option<bool> {
-    use crate::map::view::MapFacts;
-    let action = shore_use(callback)?;
-    let Some((at, ordinal)) = crate::map::view::placement_of(key) else {
-        return Some(false);
-    };
-    if at.floor != -10
-        || !(33777..=33801).contains(&at.x)
-        || !(32673..=32700).contains(&at.y)
-        || map.facts.base_hidden(key)
-        || map.facts.house_tile(at)
-    {
-        return Some(false);
-    }
-    let appearance = map
-        .overlay
-        .base()
-        .tile(at.x, at.y, at.floor)
-        .and_then(|tile| {
-            tile.ids()
-                .iter()
-                .zip(tile.depths())
-                .filter(|(_, depth)| **depth == 0)
-                .nth(usize::from(ordinal))
-        })
-        .and_then(|(id, _)| map.facts.base_entry(at, ordinal, *id))
-        .map(|facts| facts.appearance_id);
-    Some(appearance.is_some_and(|appearance| match action {
-        ShoreUse::Fill { .. } => ordinal == 1 && SHORE.contains(&(at.x, at.y, appearance)),
-        ShoreUse::Empty => appearance != 39269,
-    }))
-}
 
 pub(in crate::gameplay_transport) fn shore_available(map: &BundleMap, callback: &Callback) -> bool {
     use crate::map::view::{EntrySource, MapFacts};

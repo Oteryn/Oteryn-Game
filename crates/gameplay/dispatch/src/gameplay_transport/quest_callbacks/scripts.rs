@@ -4,8 +4,7 @@
 //! file shows it, so a change that a later step would have undone is gone as well. Nothing that a
 //! player keeps waits here except a due credit, which is tried again while the Channel runs.
 use super::script_actors::{
-    Killer, chosen, creature_event, facing, first_health, heal_creature, move_creature, roll,
-    send_back,
+    chosen, creature_event, facing, first_health, heal_creature, move_creature, roll, send_back,
 };
 use super::script_players::{carried_keys, held};
 use super::*;
@@ -23,6 +22,8 @@ use oteryn_protocol_oteryn::world_object::UseIntent;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Turn;
+
 const MAX_LOCKS: usize = 4_096;
 const MAX_RUNNING: usize = 1_024;
 const MAX_OWED: usize = 1_024;
@@ -30,64 +31,6 @@ const MAX_PASSED: usize = 4_096;
 /// A credit that meets a busy Character or holder is tried again this often.
 const CREDIT_TRIES: u8 = 30;
 const SECOND_US: u64 = 1_000_000;
-
-/// Who started a script, and where.
-#[derive(Clone, Debug)]
-pub(super) struct Turn {
-    pub(super) actor: ExactActorRef,
-    /// Nobody when a creature or the clock started it.
-    pub(super) session: Option<GameSessionId>,
-    pub(super) id: CommandId,
-    pub(super) at: Position,
-    /// The tile that a creature came from.
-    pub(super) from: Option<Position>,
-    /// The players who hurt the creature that died, when the script asks for them.
-    pub(super) killers: Arc<[Killer]>,
-    /// The creature that the item was used on, or that started the script.
-    pub(super) target: Option<ExactActorRef>,
-    /// The items that the player had when the script started, when it asks for them.
-    pub(super) carried: Option<Arc<BTreeSet<String>>>,
-}
-
-impl Turn {
-    pub(super) fn of_player(actor: ExactActorRef, command: CommandRef, at: Position) -> Self {
-        Self {
-            actor,
-            session: Some(command.game_session_id()),
-            id: command.command_id(),
-            at,
-            from: None,
-            killers: Arc::default(),
-            target: None,
-            carried: None,
-        }
-    }
-
-    /// Started by this creature, which is at `at`.
-    pub(super) fn of_creature(actor: ExactActorRef, id: CommandId, at: Position) -> Self {
-        Self {
-            actor,
-            session: None,
-            id,
-            at,
-            from: None,
-            killers: Arc::default(),
-            target: Some(actor),
-            carried: None,
-        }
-    }
-
-    fn command(&self) -> Option<CommandRef> {
-        self.session
-            .map(|session| CommandRef::new(session, self.id))
-    }
-
-    /// The command that a credit of this player is bound to: the one of the trigger, or the
-    /// player's own when no player started the script.
-    fn command_for(&self, session: GameSessionId) -> CommandRef {
-        CommandRef::new(self.session.unwrap_or(session), self.id)
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum LockOwner {

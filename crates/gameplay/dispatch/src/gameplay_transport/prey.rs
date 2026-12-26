@@ -27,7 +27,7 @@ pub(super) fn refusal_detail(reason: PreyRefusal) -> Reason {
 mod kill;
 #[path = "prey/live.rs"]
 mod live;
-pub(super) use live::{LivePrey, PreyActivity};
+pub(super) use live::PreyActivity;
 
 pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {
     let mut offers: Vec<_> = base
@@ -560,10 +560,10 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-/// PREY-0 §7: the typed positive damage contribution rounds up.
-pub(super) fn damage(amount: i64, percent: u8) -> i64 {
-    amount.saturating_add(amount.saturating_mul(i64::from(percent)).saturating_add(99) / 100)
-}
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::prey::damage;
+
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #[test]

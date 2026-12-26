@@ -17,93 +17,12 @@ use {
         cast::PlayerSpellState,
         chain::{ChainCreature, TilePosition},
         harmony::SereneWorld,
-        party::PartyWorld,
     },
     oteryn_gameplay_spell_rules::native_actor_states::PartyMemberFacts,
 };
 
-#[derive(Debug)]
-pub struct SourcePartyWorld {
-    source: PartySnapshot,
-    caster: ChainCreature,
-    party: Option<Vec<ChainCreature>>,
-    physical: Vec<(
-        ExactActorRef,
-        GameSessionId,
-        MovementPositionSnapshot,
-        PlayerSpellState,
-    )>,
-    caster_facts: PartyMemberFacts,
-    member_facts: Vec<PartyMemberFacts>,
-    adjacent_masterless_monsters: u32,
-}
-impl SourcePartyWorld {
-    pub fn caster_facts(&self) -> PartyMemberFacts {
-        self.caster_facts
-    }
-    pub fn member_facts(&self) -> &[PartyMemberFacts] {
-        &self.member_facts
-    }
-    pub fn source(&self) -> &PartySnapshot {
-        &self.source
-    }
-    pub fn matches_current_world(&self, current: &PartySnapshot) -> bool {
-        self.source.world == current.world
-            && self.source.character == current.character
-            && self.source.party_id == current.party_id
-            && self.source.revision == current.revision
-            && self.source.leader == current.leader
-            && self.source.members == current.members
-    }
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::party_spell_owner::SourcePartyWorld;
 
-    pub fn player_predecessors(&self) -> Vec<(ExactActorRef, GameSessionId, PlayerSpellState)> {
-        self.physical
-            .iter()
-            .map(|(a, s, _, state)| (*a, *s, state.clone()))
-            .collect()
-    }
-    pub fn actor_for_id(&self, id: u64) -> Option<(ExactActorRef, GameSessionId)> {
-        self.physical
-            .iter()
-            .find(|(actor, _, _, _)| u64::from(actor.actor_local_id()) == id)
-            .map(|(a, s, _, _)| (*a, *s))
-    }
-    pub fn validate_physical(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        states: &ChannelSpellStates,
-    ) -> Result<(), SpellItemError> {
-        for (actor, session, position, state) in &self.physical {
-            if runtime.read_actor_position(*actor) != Ok(*position)
-                || states.get(runtime, *actor, *session) != Some(state)
-            {
-                return Err(SpellItemError::Rejected(
-                    "source party physical predecessor changed",
-                ));
-            }
-        }
-        Ok(())
-    }
-}
-impl PartyWorld for SourcePartyWorld {
-    fn caster(&self) -> &ChainCreature {
-        &self.caster
-    }
-    fn party(&self) -> Option<&[ChainCreature]> {
-        self.party.as_deref()
-    }
-}
-impl SereneWorld for SourcePartyWorld {
-    fn monk(&self) -> &ChainCreature {
-        &self.caster
-    }
-    fn party(&self) -> Option<&[ChainCreature]> {
-        self.party.as_deref()
-    }
-    fn adjacent_creatures(&self) -> u32 {
-        self.adjacent_masterless_monsters
-    }
-}
 fn creature(actor: ExactActorRef, position: MovementPositionSnapshot) -> ChainCreature {
     let p = position.position();
     ChainCreature {

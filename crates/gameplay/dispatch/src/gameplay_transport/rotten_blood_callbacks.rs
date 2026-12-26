@@ -6,34 +6,27 @@ use crate::foundation::{
 };
 use crate::movement::monster_map::CurrentMonsterMap;
 use oteryn_gameplay_encounters::bosses::rotten_blood::{
-    RoomPosition, area_icons, elder_bloodjaw_think as elder, ichgahal_think as ich,
-    murcion_think as mur,
+    RoomPosition, elder_bloodjaw_think as elder, ichgahal_think as ich, murcion_think as mur,
 };
 use oteryn_gameplay_entities::carrier::rotten_blood::RottenBloodSpawnSource;
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 use sha2::{Digest, Sha256};
-use std::{collections::VecDeque, sync::Arc};
+use std::sync::Arc;
 mod advanced;
 pub(super) use advanced::bak_preparation::before_drive as prepare_bak_first_think;
 pub(super) use advanced::step::step_in;
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::RottenBloodCallbacks;
+use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::{
+    Boss, Effect, SourceDue, SourceDueKind, at, context, pos,
+};
+
 mod mushroom;
 
 type BossSpawnPlan = (&'static str, RoomPosition, u8, bool);
 type BossSummonChange = (Option<BossSpawnPlan>, Option<u64>);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct SourceDue {
-    at: u64,
-    kind: SourceDueKind,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SourceDueKind {
-    Effects,
-    Mushroom,
-    Advanced(advanced::DueKind),
-}
 
 #[derive(Debug, Clone)]
 enum SourcePrefixBoundary {
@@ -239,289 +232,6 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
-pub(super) struct MassiveStateForTest {
-    pub(super) deadlines: Vec<(u8, u64)>,
-    pub(super) paused: bool,
-    pub(super) commits: usize,
-}
-
-#[cfg(test)]
-pub(super) struct MushroomProgressForTest {
-    pub(super) actor: ExactActorRef,
-    pub(super) original_due: u64,
-    pub(super) cursor: usize,
-    pub(super) total: usize,
-    pub(super) players: Vec<(ExactActorRef, GameSessionId)>,
-}
-
-#[cfg(test)]
-pub(super) struct PortalClockForTest {
-    pub(super) cycle_due: Option<u64>,
-    pub(super) think_sequence: Option<u64>,
-    pub(super) callbacks: Vec<(u64, u64, bool)>,
-}
-
-#[derive(Debug)]
-struct Boss {
-    actor: ExactActorRef,
-    source: Arc<RottenBloodSpawnSource>,
-    key: String,
-    last: Option<ThinkOccurrence>,
-    murcion: mur::MurcionThinkOwner,
-    ichgahal: ich::IchgahalThinkOwner,
-    wave: Vec<(u64, ExactActorRef)>,
-    next_id: u64,
-}
-#[derive(Debug, Clone)]
-enum Effect {
-    Spawn {
-        source: Arc<RottenBloodSpawnSource>,
-        parent: ExactActorRef,
-        sequence: u64,
-        ordinal: u64,
-        key: &'static str,
-        around: RoomPosition,
-        offset: u8,
-        close: bool,
-        wave: bool,
-    },
-    Remove {
-        actor: ExactActorRef,
-    },
-}
-#[derive(Debug, Default)]
-pub(super) struct RottenBloodCallbacks {
-    pub(super) advanced: advanced::AdvancedCallbacks,
-    mushrooms: mushroom::Mushrooms,
-    bosses: Vec<Boss>,
-    pending: VecDeque<(u64, Effect)>,
-    pending_due: Option<u64>,
-    current_taints: Vec<crate::durability::quest_state::rotten_blood::CurrentRottenBloodTaintFacts>,
-    prepared_bak: Option<crate::durability::quest_state::rotten_flame::PreparedBakEssences>,
-    source_loot: Option<crate::durability::item_mint::BakragoreDeathLoot>,
-    read_stamp: Option<crate::foundation::RuntimeWorkStamp>,
-    read_context: Option<ReadContext>,
-}
-type ReadContext = (
-    crate::foundation::RuntimeScopeRefV1,
-    crate::foundation::ScopeOwnershipGeneration,
-    u64,
-    [u8; 32],
-    [u8; 32],
-    [u8; 32],
-    [u8; 32],
-);
-fn context(runtime: &ChannelRuntimeV1) -> ReadContext {
-    (
-        runtime.binding().runtime_scope(),
-        runtime.binding().scope_generation(),
-        runtime.content_pin().activation_sequence(),
-        runtime.content_pin().server_artifact_digest(),
-        runtime.content_pin().client_artifact_digest(),
-        runtime.content_pin().frame_binding_digest(),
-        runtime.map_revision_digest(),
-    )
-}
-impl RottenBloodCallbacks {
-    fn next_source_due(&self, runtime: &ChannelRuntimeV1) -> Result<Option<SourceDue>, ()> {
-        Ok(self
-            .pending
-            .front()
-            .map(|(due, _)| SourceDue {
-                at: *due,
-                kind: SourceDueKind::Effects,
-            })
-            .into_iter()
-            .chain(self.mushrooms.next_due_time().map(|due| SourceDue {
-                at: due,
-                kind: SourceDueKind::Mushroom,
-            }))
-            .chain(
-                self.advanced
-                    .next_source_due(runtime)?
-                    .map(|(at, kind)| SourceDue {
-                        at,
-                        kind: SourceDueKind::Advanced(kind),
-                    }),
-            )
-            .min_by_key(|work| work.at))
-    }
-    /// Original source occurrence time, including committed onMove records not
-    /// yet wrapped by the Item consumer. Retry wakes are scheduling hints only.
-    pub(super) fn next_source_due_time(
-        &self,
-        runtime: &ChannelRuntimeV1,
-    ) -> Result<Option<u64>, ()> {
-        Ok(self.next_source_due(runtime)?.map(|work| work.at))
-    }
-    #[cfg(test)]
-    pub(super) fn pause_mushroom_after_player_commit_for_test(&mut self) {
-        self.mushrooms.pause_after_player_commit_for_test();
-    }
-    #[cfg(test)]
-    pub(super) fn mushroom_progress_for_test(&self) -> Option<MushroomProgressForTest> {
-        self.mushrooms.progress_for_test()
-    }
-    #[cfg(test)]
-    pub(super) fn portal_clock_for_test(&self, actor: ExactActorRef) -> Option<PortalClockForTest> {
-        self.advanced.portal_clock_for_test(actor)
-    }
-    pub(super) fn critical_scope_pending(&self) -> bool {
-        self.advanced.critical_scope_pending()
-    }
-    pub(super) fn pending_for_player(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
-        self.advanced.pending_for_player(actor, session)
-    }
-    #[cfg(test)]
-    pub(super) fn actual_massive_commit_for_test(
-        &self,
-        actor: ExactActorRef,
-        phase: u8,
-    ) -> Option<(u32, u32, u32)> {
-        self.advanced.massive_commit_for_test(actor, phase)
-    }
-    #[cfg(test)]
-    pub(super) fn massive_state_for_test(
-        &self,
-        centre: MovementLocalPosition,
-        actor: ExactActorRef,
-    ) -> MassiveStateForTest {
-        self.advanced.massive_state_for_test(pos(centre), actor)
-    }
-    #[cfg(test)]
-    pub(super) fn actual_agony_commit_for_test(
-        &self,
-        actor: ExactActorRef,
-    ) -> Option<(u32, u32, u32)> {
-        self.advanced
-            .agony_commit(actor)
-            .map(|commit| (commit.before, commit.after, commit.amount))
-    }
-    fn accepts_source_death(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        begin: &oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal,
-    ) -> bool {
-        let Ok(owner) = runtime.owner_fence() else {
-            return false;
-        };
-        begin.current_for(runtime)
-            && self
-                .read_context
-                .is_none_or(|previous| previous == context(runtime))
-            && self
-                .read_stamp
-                .is_none_or(|stamp| owner.accepts_stamp(stamp))
-            && runtime.source_creature_is_registered(begin.actor()) == Ok(true)
-            && runtime
-                .companion_snapshot_including_dead(begin.actor())
-                .is_ok_and(|snapshot| {
-                    snapshot.health == 0
-                        && snapshot.state.master.is_none()
-                        && snapshot.state.policy.definition_key == begin.definition_key()
-                        && snapshot.state.policy.definition_revision == begin.definition_revision()
-                })
-            && runtime.native_summon_master(begin.actor()).is_none()
-    }
-
-    pub(super) fn capture_bakragore_death_essences(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        begin: &oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal,
-    ) -> Result<u8, ()> {
-        if begin.definition_key() != "oteryn:creature.bakragore"
-            || !self.accepts_source_death(runtime, begin)
-        {
-            return Err(());
-        }
-        self.advanced.actual_bakragore_essence_count(begin.actor())
-    }
-
-    pub(super) fn retain_bakragore_death_loot(
-        &mut self,
-        runtime: &ChannelRuntimeV1,
-        native: &NativeGameplayState,
-        begin: &oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal,
-        loot: &crate::durability::item_mint::BakragoreDeathLoot,
-    ) -> Result<(), ()> {
-        if begin.has_reward_damage_credit()
-            || !self.accepts_source_death(runtime, begin)
-            || !loot.matches_source(begin)
-            || !loot.current_for(runtime, native)
-            || self
-                .source_loot
-                .as_ref()
-                .is_some_and(|retained| retained != loot)
-        {
-            return Err(());
-        }
-        self.source_loot = Some(loot.clone());
-        Ok(())
-    }
-
-    pub(super) fn pending_bakragore_death_loot(
-        &self,
-        begin: &oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal,
-    ) -> Result<Option<crate::durability::item_mint::BakragoreDeathLoot>, ()> {
-        if self
-            .source_loot
-            .as_ref()
-            .is_some_and(|retained| !retained.matches_source(begin))
-        {
-            return Err(());
-        }
-        Ok(self.source_loot.clone())
-    }
-
-    pub(super) fn clear_bakragore_death_loot(
-        &mut self,
-        begin: &oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal,
-    ) -> Result<(), ()> {
-        if self
-            .source_loot
-            .as_ref()
-            .is_some_and(|retained| !retained.matches_source(begin))
-        {
-            return Err(());
-        }
-        self.source_loot = None;
-        Ok(())
-    }
-
-    pub(super) fn publish_mechanics_death(
-        &mut self,
-        runtime: &ChannelRuntimeV1,
-        begin: &oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal,
-    ) -> Result<(), ()> {
-        if !self.accepts_source_death(runtime, begin) {
-            return Err(());
-        }
-        self.advanced
-            .reset_mechanics_death_flags(begin.definition_key())
-    }
-    pub(super) fn next_due_time(&self) -> Option<u64> {
-        self.pending_due
-            .into_iter()
-            .chain(self.advanced.next_due_time())
-            .chain(self.mushrooms.next_due_time())
-            .min()
-    }
-    pub(super) fn has_native_work(&self) -> bool {
-        !self.pending.is_empty()
-            || self.advanced.next_due_time().is_some()
-            || self.mushrooms.next_due_time().is_some()
-    }
-    pub(super) fn has_native_due(&self, now: u64) -> bool {
-        self.next_due_time().is_some_and(|due| due <= now)
-    }
-    pub(super) fn taint(&self, actor: ExactActorRef, session: GameSessionId) -> Option<u8> {
-        self.current_taints
-            .iter()
-            .find(|f| f.actor == actor && f.session == session)
-            .map(|f| area_icons::donor_taint_level(&f.state))
-    }
-}
 pub(super) async fn refresh_taints(
     root: &crate::durability::DurabilityRoot,
     runtime: &mut ChannelRuntimeV1,
@@ -551,20 +261,6 @@ pub(super) async fn refresh_taints(
     states.rotten_blood_callbacks.current_taints = facts;
     states.rotten_blood_callbacks.read_stamp = Some(stamp);
     Ok(())
-}
-fn at(p: RoomPosition) -> MovementLocalPosition {
-    MovementLocalPosition {
-        x: p.x,
-        y: p.y,
-        floor: p.floor,
-    }
-}
-fn pos(p: MovementLocalPosition) -> RoomPosition {
-    RoomPosition {
-        x: p.x,
-        y: p.y,
-        floor: p.floor,
-    }
 }
 fn near(a: RoomPosition, b: RoomPosition, r: u32) -> bool {
     a.floor == b.floor && a.x.abs_diff(b.x) <= r && a.y.abs_diff(b.y) <= r

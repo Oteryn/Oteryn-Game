@@ -3,24 +3,13 @@ use crate::durability::spell_items_abi::SpellItemCell;
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, MovementLocalPosition};
 use oteryn_gameplay_domain::domain::condition::{ConditionValues, DotElement};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
-use oteryn_gameplay_foundation::foundation::condition::{
-    ApplicationFacts, ConditionDefinition, ConditionProvenance, ConditionSourceKind,
-};
+use oteryn_gameplay_foundation::foundation::condition::{ApplicationFacts, ConditionDefinition};
 use oteryn_gameplay_quests::quest::world_callbacks::{CorpseOutcomeEffect, CorpseTransform};
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 use sha2::{Digest, Sha256};
 
-const SOURCE: &str = "environment:quest-corpse";
-const DEFINITION: &str = "environment.quest-corpse-energy";
-
-pub(in crate::gameplay_transport) fn is_corpse_damage(
-    provenance: &ConditionProvenance<String>,
-) -> bool {
-    provenance.source_kind == ConditionSourceKind::Field
-        && provenance.source.as_deref() == Some(SOURCE)
-        && provenance.definition_key == DEFINITION
-        && provenance.lineage.is_none()
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_tool_use::corpse_transform::{DEFINITION, SOURCE};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_tool_use::corpse_transform::is_corpse_damage;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn project_corpse_outcome(

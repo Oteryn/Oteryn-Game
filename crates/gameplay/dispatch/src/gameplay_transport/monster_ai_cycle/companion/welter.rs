@@ -7,14 +7,13 @@ use oteryn_gameplay_encounters::bosses::the_welter::native_owner::{
     WelterCarrierExt, WelterConsumeLedger, WelterPrey,
 };
 
-const WELTER: &str = "oteryn:creature.the_welter";
-const EGG: &str = "oteryn:creature.egg";
+use oteryn_gameplay_dispatch_core::gameplay_transport::monster_ai_cycle::companion::welter::{EGG, WELTER};
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::monster_ai_cycle::companion::welter::{HATCH_RETRY_US, HATCH_US};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_ai_cycle::companion::welter::WelterBrood;
+
 const SPAWN: &str = "oteryn:creature.spawn_of_the_welter";
-/// Its defences are due every two seconds.
-const DEFENCE_US: u64 = 2_000_000;
-const HATCH_US: u64 = 10_000_000;
-/// How long an egg waits that found no room for its spawn.
-const HATCH_RETRY_US: u64 = 1_000_000;
 const LAY_PERCENT: u64 = 9;
 const DEVOUR_PERCENT: u64 = 8;
 /// It lays no egg where ten eggs or spawns are this near, on its floor.
@@ -27,65 +26,6 @@ const TELEPORT: u16 = 11;
 const MAGIC_BLUE: u16 = 13;
 const HIT_BY_POISON: u16 = 17;
 const POISON_AREA: u16 = 21;
-
-/// When each Welter defends itself next and when each egg hatches. Only these have an entry.
-#[derive(Debug, Default)]
-pub(in crate::gameplay_transport) struct WelterBrood {
-    welters: BTreeMap<u32, (ExactActorRef, u64)>,
-    eggs: BTreeMap<u32, (ExactActorRef, u64)>,
-    devoured: WelterConsumeLedger,
-}
-
-impl WelterBrood {
-    /// Notes the thinks of this turn; the Welters whose defences are due.
-    fn due(
-        &mut self,
-        runtime: &ChannelRuntimeV1,
-        thought: &[ExactActorRef],
-        now: u64,
-    ) -> Vec<ExactActorRef> {
-        for held in [&mut self.welters, &mut self.eggs] {
-            held.retain(|_, (actor, _)| runtime.contains_live_creature(*actor));
-        }
-        let mut due = Vec::new();
-        for actor in thought {
-            if runtime.matches_live_creature_identity(*actor, WELTER.as_bytes()) {
-                let (_, next) = self
-                    .welters
-                    .entry(actor.actor_local_id())
-                    .or_insert((*actor, now.saturating_add(DEFENCE_US)));
-                if now >= *next {
-                    *next = now.saturating_add(DEFENCE_US);
-                    due.push(*actor);
-                }
-            } else if runtime.matches_live_creature_identity(*actor, EGG.as_bytes()) {
-                self.eggs
-                    .entry(actor.actor_local_id())
-                    .or_insert((*actor, now.saturating_add(HATCH_US)));
-            }
-        }
-        due
-    }
-
-    fn take_hatching(&mut self, now: u64) -> Vec<ExactActorRef> {
-        let hatching = self
-            .eggs
-            .values()
-            .filter(|(_, at)| now >= *at)
-            .map(|(actor, _)| *actor)
-            .collect::<Vec<_>>();
-        self.eggs.retain(|_, (_, at)| now < *at);
-        hatching
-    }
-
-    /// Keeps an egg whose spawn found no room.
-    fn hatch_later(&mut self, egg: ExactActorRef, now: u64) {
-        self.eggs.insert(
-            egg.actor_local_id(),
-            (egg, now.saturating_add(HATCH_RETRY_US)),
-        );
-    }
-}
 
 impl CompanionTurn<'_> {
     /// Runs the brood of each Welter that thought this turn, and hatches the due eggs.

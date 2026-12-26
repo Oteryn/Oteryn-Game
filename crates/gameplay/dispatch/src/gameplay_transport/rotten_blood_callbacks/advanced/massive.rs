@@ -6,49 +6,16 @@ use crate::creature_damage_spell::native_event::rotten_massive::RottenMassiveSou
 use crate::durability::creature_source_items::RottenPortalCallback;
 use crate::foundation::owner_timer::SemanticTimeMicros;
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::advanced::massive::Stage;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::advanced::massive::{Pending, set_paused};
+
 pub(super) const MAX_PENDING: usize = 16;
-
-#[derive(Debug, Clone)]
-enum Stage {
-    Attack,
-    Respawn {
-        source: Arc<RottenBloodSpawnSource>,
-        parent: ExactActorRef,
-        count: u8,
-        next: u8,
-    },
-}
-
-#[derive(Debug, Clone)]
-pub(super) struct Pending {
-    callback: Arc<RottenPortalCallback>,
-    pub(super) centre: RoomPosition,
-    key: &'static str,
-    pub(super) due_us: u64,
-    pub(super) phase: u8,
-    stage: Stage,
-}
 
 pub(super) fn deadlines(step_us: u64) -> Result<[u64; 2], ()> {
     Ok([
         step_us.checked_add(5_000_000).ok_or(())?,
         step_us.checked_add(15_000_000).ok_or(())?,
     ])
-}
-
-pub(super) fn set_paused(advanced: &mut AdvancedCallbacks, centre: RoomPosition, paused: bool) {
-    if paused {
-        if !advanced.paused_centres.contains(&centre) {
-            advanced.paused_centres.push(centre);
-        }
-    } else {
-        advanced.paused_centres.retain(|current| *current != centre);
-    }
-    for boss in &mut advanced.bosses {
-        if center(&boss.key) == centre {
-            boss.paused = paused;
-        }
-    }
 }
 
 fn named_boss(

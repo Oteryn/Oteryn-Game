@@ -1,80 +1,26 @@
 //! PrepareDeath rewards ride the source death cursor ahead of ordinary death work.
 use super::*;
 use crate::content::prepare_death_reward::prepare_death_reward;
-use crate::domain::appearance::{AppearanceContent, EarnedCosmetic, UnlockFact};
-use crate::durability::character_progression::{
-    CharacterProgressionError, ExperienceRewardOccurrence,
-};
+use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::quest_state::{
     QuestCause, QuestTransitionOutcome,
     native_kills::{NativeDeathSource, NativeQuestDeath},
 };
-use oteryn_gameplay_entities::carrier::native_source_death::{
-    PrepareDeathPlayer, SourceCreatureDeathSeal,
-};
 use std::sync::Arc;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct PrepareReward {
-    players: Vec<(PrepareDeathPlayer, ExperienceRewardOccurrence)>,
-    actors: Vec<ExactActorRef>,
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::source_death::prepare_reward::PrepareReward;
+
+/// The settlement of a prepared reward, which reaches the admission.
+pub(super) trait PrepareRewardSettlement {
+    async fn execute(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        action: &PreparedSourceDeathAction,
+    ) -> Result<(), super::KillDrainError>;
 }
 
-impl PrepareReward {
-    pub(super) fn capture(
-        runtime: &mut ChannelRuntimeV1,
-        native: &crate::content::native_gameplay::NativeGameplayState,
-        begin: &SourceCreatureDeathSeal,
-        event: &crate::content::QualifiedNativeDeathEvent,
-    ) -> Result<Option<Self>, ()> {
-        let Some(rule) = prepare_death_reward(begin.definition_key()).filter(|rule| {
-            rule.event == event.name() && rule.source_sha256 == event.source_sha256()
-        }) else {
-            return Ok(None);
-        };
-        let mut players = Vec::new();
-        let mut actors = Vec::new();
-        if !begin.prepare_players().is_empty() {
-            if native.cosmetics().is_none_or(|cosmetics| {
-                cosmetics.earned_unlock(
-                    rule.outfit_grant,
-                    rule.outfit_provenance,
-                    EarnedCosmetic::Outfit(rule.outfit),
-                ) != UnlockFact::Compatible
-            }) {
-                return Err(());
-            }
-            crate::combat::project_fixed_one_creature_death(
-                &mut runtime.borrow_combat_death(),
-                begin.actor(),
-            )
-            .map_err(|_| ())?;
-            for player in begin.prepare_players() {
-                let (occurrence, _) = runtime
-                    .borrow_combat_death()
-                    .party_reward_occurrence(begin.actor(), player.lease.character_id())
-                    .map_err(|_| ())?;
-                players.push((
-                    *player,
-                    ExperienceRewardOccurrence::from_bytes(occurrence).map_err(|_| ())?,
-                ));
-                // An already departed player still exists in the immutable cohort,
-                // but cannot take a physical action reservation.
-                if runtime.present_player_lease(player.actor).ok()
-                    == Some((player.session, player.lease))
-                {
-                    actors.push(player.actor);
-                }
-            }
-        }
-        Ok(Some(Self { players, actors }))
-    }
-
-    pub(super) fn actors(&self) -> &[ExactActorRef] {
-        &self.actors
-    }
-
-    pub(super) async fn execute(
+impl PrepareRewardSettlement for PrepareReward {
+    async fn execute(
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         action: &PreparedSourceDeathAction,

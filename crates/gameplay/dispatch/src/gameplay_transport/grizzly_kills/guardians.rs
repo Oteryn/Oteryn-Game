@@ -1,35 +1,14 @@
 //! Bounded native world guardian groups, one stable slot per authored position.
 use super::*;
-use crate::content::{CollisionClass, LogicalCell, NativeEntryMovementCells};
+use crate::content::{CollisionClass, LogicalCell};
 use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::encounter_phases::placement;
 use crate::map::{overlay::TilePos, view::MapFacts};
 use oteryn_gameplay_encounters::bosses::phase_controller::ferumbras::FerumbrasEncounter;
 use oteryn_gameplay_quests::quest::death_objectives::{self, GuardianPhase};
 
-#[derive(Debug)]
-pub(super) struct GuardianSlot {
-    key: String,
-    ordinal: u8,
-    actor: Option<ExactActorRef>,
-    phase: Option<LinkedGuardian>,
-    retry_at: u64,
-}
-
-#[derive(Debug)]
-struct LinkedGuardian {
-    fight: FerumbrasEncounter,
-    cells: NativeEntryMovementCells,
-}
-
-impl LinkedGuardian {
-    fn advance(&mut self, runtime: &mut ChannelRuntimeV1) {
-        // Failed placement is retried on the existing guardian refresh.
-        let _ = self
-            .fight
-            .advance(runtime, |runtime, at| placement(&self.cells, runtime, at));
-    }
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::grizzly_kills::guardians::GuardianSlot;
+use oteryn_gameplay_dispatch_core::gameplay_transport::grizzly_kills::guardians::LinkedGuardian;
 
 pub(in crate::gameplay_transport) fn note_projected_death(
     queue: &KillSettlementQueue,
@@ -47,19 +26,6 @@ pub(in crate::gameplay_transport) fn note_projected_death(
         && phase.fight.projected_death(runtime, target) == Ok(true)
     {
         phase.advance(runtime);
-    }
-}
-
-impl GuardianSlot {
-    pub(super) fn terminal_credit(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        actor: ExactActorRef,
-    ) -> Option<&str> {
-        self.phase
-            .as_ref()
-            .filter(|phase| phase.fight.terminal() == Some(actor) && phase.fight.completed(runtime))
-            .map(|_| self.key.as_str())
     }
 }
 

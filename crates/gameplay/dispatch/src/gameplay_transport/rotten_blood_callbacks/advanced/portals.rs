@@ -1,20 +1,8 @@
 //! Retained addEvent work uses the same scoped physical Item owner as Pods.
 use super::*;
-#[derive(Debug, Clone)]
-pub(super) struct Pending {
-    pub(super) original_due: u64,
-    pub(super) callback: Arc<crate::durability::creature_source_items::RottenPortalCallback>,
-}
-impl Pending {
-    pub(super) fn from_callback(
-        callback: Arc<crate::durability::creature_source_items::RottenPortalCallback>,
-    ) -> Self {
-        Self {
-            original_due: callback.due_us(),
-            callback,
-        }
-    }
-}
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::advanced::portals::Pending;
+
 pub(super) fn plan(
     runtime: &ChannelRuntimeV1,
     states: &mut ChannelSpellStates,

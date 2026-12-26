@@ -23,6 +23,8 @@ use crate::movement::{CardinalStep, MovementError};
 use crate::spell::cast::PlayerSpellState;
 use oteryn_gameplay_durability::durability::native_world_items::SpellGroundTarget;
 
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::field_step_ingress::destination;
+
 const ENVIRONMENT_ENERGY_FIELD: &str = "oteryn:item.tibia.i2126";
 const ATRAD_FIRE: MovementLocalPosition = MovementLocalPosition {
     x: 32075,
@@ -409,40 +411,6 @@ impl StepIngressRead<'_, '_> {
         }
         Ok((non_player_contact, player_contact))
     }
-}
-#[allow(clippy::too_many_arguments)]
-pub(in crate::gameplay_transport) fn destination(
-    runtime: &ChannelRuntimeV1,
-    cells: &crate::content::NativeEntryMovementCells,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    origin: MovementPositionSnapshot,
-    direction: CardinalStep,
-    blocking: &dyn crate::map::floor::CellBlocker,
-) -> Result<MovementLocalPosition, MovementError> {
-    if crate::map::floor::table_of(cells).is_some() {
-        return Ok(crate::map::floor::prepare_bundle_step(
-            runtime, cells, actor, session, origin, direction, false, blocking,
-        )?
-        .destination());
-    }
-    if crate::movement::source_floor_change::is_source_profile(cells) {
-        return Ok(crate::movement::source_floor_change::prepare_source_step(
-            runtime, cells, actor, session, origin, direction,
-        )?
-        .destination());
-    }
-    let p = origin.position();
-    let (dx, dy) = direction.delta();
-    Ok(MovementLocalPosition {
-        x: p.x
-            .checked_add(dx)
-            .ok_or(MovementError::CoordinateOverflow)?,
-        y: p.y
-            .checked_add(dy)
-            .ok_or(MovementError::CoordinateOverflow)?,
-        floor: p.floor,
-    })
 }
 pub(in crate::gameplay_transport) struct FieldStepTurn<'owner> {
     pub permit: crate::durability::spell_owner_commit::SpellLanePermit,

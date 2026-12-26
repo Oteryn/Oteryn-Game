@@ -171,6 +171,10 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::hazard::{
+    HazardDeathDrop, HazardDrop,
+};
+
 /// Resolve current zone membership and source creature eligibility through the combat owner.
 pub(super) fn effects(
     runtime: &crate::foundation::ChannelRuntimeV1,
@@ -208,23 +212,6 @@ pub(super) fn outgoing_damage(
     } else {
         damage
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum HazardDrop {
-    PrimalPod,
-    PlunderPatriarch,
-}
-
-/// One drop of hazard_primal.lua:99-135, drawn at the death and realized by the Channel's
-/// next creature think turn.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct HazardDeathDrop {
-    pub(super) drop: HazardDrop,
-    pub(super) target: crate::foundation::ExactActorRef,
-    /// The dead creature's position, and the position of the player the donor searches near.
-    pub(super) at: crate::foundation::MovementLocalPosition,
-    pub(super) near: crate::foundation::MovementLocalPosition,
 }
 
 /// The death event of hazard_primal.lua:99-135 for a masterless creature that is no reward

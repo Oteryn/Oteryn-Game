@@ -21,43 +21,14 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_actors::{Trigger, WornCopies};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_actors::Killer;
+
 const MAX_TRIGGERS: usize = 1_024;
 /// The hits on one creature that one owner cycle answers.
 const MAX_HITS: usize = 16;
 /// How often the scripts of worn items look.
 const LOOK_US: u64 = 1_000_000;
-
-/// A script that a creature started. It runs in the next owner cycle.
-#[derive(Clone, Debug)]
-pub(in crate::gameplay_transport) struct Trigger {
-    script: &'static Script,
-    turn: Turn,
-}
-
-/// A player who hurt the creature that died, or belongs to the party of the first of them.
-#[derive(Clone, Debug)]
-pub(super) struct Killer {
-    pub(super) actor: ExactActorRef,
-    pub(super) session: GameSessionId,
-    pub(super) hurt: bool,
-    pub(super) top: bool,
-    pub(super) party: bool,
-    /// What the player wore when the creature died, when it was known.
-    pub(super) worn: Option<Arc<[String]>>,
-}
-
-/// The equipment copies of the Channel, for a death that the monster owner settles. Nothing
-/// before the first owner cycle.
-#[derive(Default)]
-pub(in crate::gameplay_transport) struct WornCopies(Option<Arc<OwnerCopies>>);
-
-impl std::fmt::Debug for WornCopies {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("WornCopies")
-            .field(&self.0.is_some())
-            .finish()
-    }
-}
 
 /// The keys of what this player wears, from the memory of the Channel.
 pub(super) fn worn_keys(copies: &OwnerCopies, session: GameSessionId) -> Option<Arc<[String]>> {

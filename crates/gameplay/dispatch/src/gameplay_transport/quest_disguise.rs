@@ -1,8 +1,10 @@
 //! Cosmetic projection consumes only a fenced Quest copy and this generation's Creature policy.
 use super::{ComposedFreshAdmission, GameSessionId};
 use crate::content::native_gameplay::NativeGameplayState;
-use crate::domain::appearance::{AppearanceContent, AppearanceSelection};
+use crate::domain::appearance::AppearanceSelection;
 use oteryn_gameplay_items::novelty_items;
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_disguise::carried_disguise_selection;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn refresh_quest_disguise(&self, session: GameSessionId) -> bool {
@@ -117,30 +119,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => true,
         }
     }
-}
-
-/// Resolve the kit's authored colours against the Creature and palette in the active generation.
-pub(super) fn carried_disguise_selection(
-    native: &NativeGameplayState,
-    monster: &str,
-    look_type: u32,
-    colours: [u16; 4],
-) -> Option<AppearanceSelection<String>> {
-    let palette_size = native.cosmetics()?.palette_size();
-    if colours.iter().any(|colour| *colour >= palette_size) {
-        return None;
-    }
-    let appearances = native.spell_appearances()?;
-    let creature = format!("oteryn:creature.{monster}");
-    let member = appearances.for_creature(&creature, "definition-r1")?;
-    if member.source_digest() != native.source_digest() || member.look_type() != look_type {
-        return None;
-    }
-    let mut selection = member.selection();
-    selection.colours = colours;
-    selection.addons = 0;
-    selection.mount_key = None;
-    Some(selection)
 }
 
 pub(super) fn qualified_carried_disguise(

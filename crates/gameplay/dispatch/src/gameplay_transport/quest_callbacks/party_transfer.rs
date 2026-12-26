@@ -1,7 +1,8 @@
 //! A bounded source party rite reuses native group movement and altar receipts.
 use super::*;
-use crate::content::spell_data::Vocation;
 use crate::durability::quest_world_callback::QuestWorldPartyMember;
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::party_transfer::base_vocation;
 
 pub(super) struct Member {
     actor: ExactActorRef,
@@ -281,15 +282,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
             })
     }
-}
-
-pub(super) fn base_vocation(vocation: Vocation) -> Option<&'static str> {
-    Some(match vocation {
-        Vocation::Druid | Vocation::ElderDruid => "druid",
-        Vocation::Sorcerer | Vocation::MasterSorcerer => "sorcerer",
-        Vocation::Paladin | Vocation::RoyalPaladin => "paladin",
-        Vocation::Knight | Vocation::EliteKnight => "knight",
-        Vocation::Monk | Vocation::ExaltedMonk => "monk",
-        Vocation::None => return None,
-    })
 }

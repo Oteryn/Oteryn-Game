@@ -1,6 +1,6 @@
 //! A live Timira attempt owns its two shared chest placements and eligible players.
 use super::*;
-use oteryn_gameplay_quests::quest::world_callbacks::timira_chest::{self, APPEARANCE, Room};
+use oteryn_gameplay_quests::quest::world_callbacks::timira_chest::{APPEARANCE, Room};
 use oteryn_gameplay_quests::quest::world_callbacks::timira_group::{Operation, Route, route};
 use std::sync::Mutex;
 
@@ -25,11 +25,6 @@ impl Attempt {
             && self.party.contains(&player)
             && self.opened[room.index()]
     }
-}
-
-pub(super) fn matches_source(callback: &Callback, pos: TilePos, appearance: u16) -> bool {
-    appearance == APPEARANCE
-        && timira_chest::room(callback).is_some_and(|room| tile(room.position()) == pos)
 }
 
 pub(super) fn start(

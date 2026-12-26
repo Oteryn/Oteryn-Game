@@ -34,33 +34,9 @@ use oteryn_gameplay_quests::quest::{soul_war, source_deaths};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// Where the experience of a death goes. Chosen once.
-#[derive(Debug)]
-pub(super) enum ExperienceRoute {
-    /// A transaction of the settle writes it, as without the list. It may have done so already.
-    Commit,
-    /// It is in the list.
-    Listed(ListedExperience),
-}
-
-/// What the rest of the settle needs to know of experience that is in the list.
-#[derive(Debug, Clone, Default)]
-pub(super) struct ListedExperience {
-    leveled: Vec<CharacterId>,
-    shared_loot: Option<SharedLootRecipients>,
-    /// The Bestiary kill is in the same entry.
-    bestiary: bool,
-}
-
-impl PendingKillSettlement {
-    /// The Bestiary kill of this death is in the list, so the settle writes none.
-    pub(super) fn lists_bestiary(&self) -> bool {
-        matches!(
-            self.experience_route.get(),
-            Some(ExperienceRoute::Listed(listed)) if listed.bestiary
-        )
-    }
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::list_experience::{
+    ExperienceRoute, ListedExperience,
+};
 
 impl From<&ListedExperience> for SettledPartyXp {
     fn from(listed: &ListedExperience) -> Self {
@@ -447,20 +423,4 @@ fn shared_loot(plan: &PartyXpPlan, principal: CharacterId) -> Option<SharedLootR
             .map(|member| (member.actor, member.session))
             .collect(),
     })
-}
-
-#[cfg(test)]
-impl PendingKillSettlement {
-    /// The same death as a process meets it that has settled nothing of it.
-    pub(in crate::gameplay_transport) fn unsettled(&self) -> Self {
-        Self {
-            prepared_experience: Arc::default(),
-            experience_route: Arc::default(),
-            prepared_loot: Arc::default(),
-            recorded_corpse: Arc::default(),
-            task_board_recipients: Arc::default(),
-            talisman: Arc::default(),
-            ..self.clone()
-        }
-    }
 }

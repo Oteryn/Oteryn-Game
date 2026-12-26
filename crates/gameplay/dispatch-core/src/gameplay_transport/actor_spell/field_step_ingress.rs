@@ -1,0 +1,44 @@
+//! Core part of `gameplay_transport::actor_spell::field_step_ingress`, moved unchanged from `oteryn-gameplay-dispatch`.
+
+use crate::foundation::ChannelRuntimeV1;
+use crate::foundation::ExactActorRef;
+use crate::foundation::GameSessionId;
+use crate::foundation::MovementLocalPosition;
+use crate::foundation::MovementPositionSnapshot;
+use crate::movement::CardinalStep;
+use crate::movement::MovementError;
+
+#[allow(clippy::too_many_arguments)]
+pub fn destination(
+    runtime: &ChannelRuntimeV1,
+    cells: &crate::content::NativeEntryMovementCells,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    origin: MovementPositionSnapshot,
+    direction: CardinalStep,
+    blocking: &dyn crate::map::floor::CellBlocker,
+) -> Result<MovementLocalPosition, MovementError> {
+    if crate::map::floor::table_of(cells).is_some() {
+        return Ok(crate::map::floor::prepare_bundle_step(
+            runtime, cells, actor, session, origin, direction, false, blocking,
+        )?
+        .destination());
+    }
+    if crate::movement::source_floor_change::is_source_profile(cells) {
+        return Ok(crate::movement::source_floor_change::prepare_source_step(
+            runtime, cells, actor, session, origin, direction,
+        )?
+        .destination());
+    }
+    let p = origin.position();
+    let (dx, dy) = direction.delta();
+    Ok(MovementLocalPosition {
+        x: p.x
+            .checked_add(dx)
+            .ok_or(MovementError::CoordinateOverflow)?,
+        y: p.y
+            .checked_add(dy)
+            .ok_or(MovementError::CoordinateOverflow)?,
+        floor: p.floor,
+    })
+}

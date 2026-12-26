@@ -1,5 +1,7 @@
 //! Core part of `gameplay_transport::equipment_move`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod equipment_effects_owner;
+
 use super::item_ref_admission::{NativeItemWeights, pinned_index};
 use super::timed_item_clock::ClockCheckpointError;
 use crate::content::native_gameplay::NativeGameplayState;

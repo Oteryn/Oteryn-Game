@@ -34,11 +34,16 @@ use oteryn_protocol_oteryn::actor_spell::{
 };
 use oteryn_protocol_oteryn::actor_spell_item_v2::ItemSpellCastIntent;
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_protocol_oteryn::world_object::encode_item_use_intent;
 use oteryn_protocol_oteryn::world_object::{
-    CAPABILITY_RUNE_USE_V1, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
+    CAPABILITY_RUNE_USE_V1, UseDisposition, UseIntent, UseTarget,
 };
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::num::NonZeroU32;
+
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::rune_use_bridge::LegacyRuneUse;
 
 // Deterministic cancellation points on the real native writer. No alternate
 // payment/installation implementation exists in the fixture.
@@ -183,63 +188,6 @@ pub(super) mod test_faults {
 
 /// More columns and rows than the view rule of [`super::attack::sees`] reaches.
 const RUNE_VIEW_REACH: u16 = 32;
-
-/// The exact original USE and resolved creature survive native pending/replay handling.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LegacyRuneUse {
-    pub(super) original: UseIntent,
-    pub(super) creature: Option<EntityRef>,
-    pub(super) fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-}
-
-impl LegacyRuneUse {
-    pub(super) fn targets_player(&self, runtime: &ChannelRuntimeV1, selected: u64) -> bool {
-        self.creature.is_some_and(|resolved| {
-            let matches_request = match self.original.use_with {
-                Some(wanted) => wanted == resolved,
-                None => self.original.use_with_position.is_some(),
-            };
-            matches_request
-                && runtime
-                    .visible_players_and_npcs()
-                    .players
-                    .iter()
-                    .any(|player| {
-                        u64::from(player.actor.actor_local_id()) == selected
-                            && player.actor.placement_identity() == resolved.identity
-                            && player.generation == resolved.generation
-                    })
-        })
-    }
-
-    pub(super) fn targets_protected_actor(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        selected: u64,
-    ) -> bool {
-        self.original
-            .use_with
-            .zip(self.creature)
-            .is_some_and(|(wanted, resolved)| {
-                wanted == resolved
-                    && runtime
-                        .placed_actor_named(resolved.identity)
-                        .is_some_and(|actor| {
-                            u64::from(actor.actor_local_id()) == selected
-                                && actor.actor_local_generation() == resolved.generation
-                                && runtime.contains_live_creature(actor)
-                                && runtime.is_protected_boss_actor(actor)
-                        })
-            })
-    }
-
-    pub(super) fn binding(
-        &self,
-    ) -> Result<Vec<u8>, oteryn_protocol_oteryn::world_object::WorldObjectError> {
-        // The original was decoded by the same bounded codec at ingress.
-        encode_item_use_intent(&self.original)
-    }
-}
 
 pub(super) async fn routes(
     authority: &impl FreshAdmissionAuthority,

@@ -13,6 +13,9 @@ use crate::map::{
 };
 use oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal;
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::source_death::heart::HeartAction;
+use oteryn_gameplay_dispatch_core::gameplay_transport::source_death::heart::{Player, Vortex};
+
 const TRANSITION: &str = "oteryn:quest-transition/heart-destruction/outburst-room-death";
 
 pub(super) fn progression_error_class(
@@ -42,32 +45,25 @@ pub(super) fn progression_error_class(
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Player {
-    recipient: super::super::quest_kills::Recipient,
-    occurrence: ExperienceRewardOccurrence,
+/// The settlement of a heart boss death, which reaches the admission.
+pub(super) trait HeartActionSettlement: Sized {
+    fn capture(
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        runtime: &mut ChannelRuntimeV1,
+        begin: &SourceCreatureDeathSeal,
+    ) -> Result<Self, SourceDeathHold>;
+    /// Replay accepts only the same retained placement at its exact published revision.
+    fn publish_vortex(&self, owner: &ComposedFreshAdmission<'_, '_, '_>) -> Result<(), ()>;
+    async fn execute(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        action: &PreparedSourceDeathAction,
+    ) -> Result<(), super::KillDrainError>;
+    async fn refresh_after_release(&self, owner: &ComposedFreshAdmission<'_, '_, '_>);
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Vortex {
-    tile: TilePos,
-    placement: u64,
-    revision: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct HeartAction {
-    vortex: Option<Vortex>,
-    players: Vec<Player>,
-    actors: Vec<ExactActorRef>,
-}
-
-impl HeartAction {
-    pub(super) fn actors(&self) -> &[ExactActorRef] {
-        &self.actors
-    }
-
-    pub(super) fn capture(
+impl HeartActionSettlement for HeartAction {
+    fn capture(
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         runtime: &mut ChannelRuntimeV1,
         begin: &SourceCreatureDeathSeal,
@@ -195,10 +191,7 @@ impl HeartAction {
     }
 
     /// Replay accepts only the same retained placement at its exact published revision.
-    pub(super) fn publish_vortex(
-        &self,
-        owner: &ComposedFreshAdmission<'_, '_, '_>,
-    ) -> Result<(), ()> {
+    fn publish_vortex(&self, owner: &ComposedFreshAdmission<'_, '_, '_>) -> Result<(), ()> {
         let Some(vortex) = &self.vortex else {
             return Ok(());
         };
@@ -232,7 +225,7 @@ impl HeartAction {
         }
     }
 
-    pub(super) async fn execute(
+    async fn execute(
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         action: &PreparedSourceDeathAction,
@@ -312,7 +305,7 @@ impl HeartAction {
         Ok(())
     }
 
-    pub(super) async fn refresh_after_release(&self, owner: &ComposedFreshAdmission<'_, '_, '_>) {
+    async fn refresh_after_release(&self, owner: &ComposedFreshAdmission<'_, '_, '_>) {
         // Retain the normal refresh retry before the first await, including
         // recipients not yet reached if this detached turn is cancelled.
         for player in &self.players {

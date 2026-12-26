@@ -3,7 +3,9 @@
 //! selects it using the notice's actual committed enqueue owner clock.
 use super::actor_spell;
 use super::attack;
+use super::monster_profile_cycle::native_callbacks::NativeCallbacksSettlement as _;
 use super::soul_war_callbacks::megalomania::phases::CopiedDeath as MegalomaniaDeath;
+use super::soul_war_callbacks::megalomania::phases::CopiedDeathSettlement as _;
 use super::soul_war_malice;
 use super::*;
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
@@ -19,9 +21,22 @@ mod prepare_reward;
 mod rotten;
 mod soul_war;
 mod uncredited;
-pub(super) use death_scripts::{DeathScripts, ScriptBirth};
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use death_scripts::DeathScripts;
+use heart::HeartActionSettlement as _;
+use prepare_reward::PrepareRewardSettlement as _;
+use rotten::RottenDeathActionSettlement as _;
 pub(super) use soul_war::SoulWarAction;
+use soul_war::SoulWarActionSettlement as _;
 pub(super) use uncredited::PendingSourceCorpse;
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::source_death::{
+    PreparedSourceDeathAction, SourceDeathPreparation,
+};
+use oteryn_gameplay_dispatch_core::gameplay_transport::source_death::{
+    SourceDeathHold, kill_settlement_ended,
+};
 
 // Static diagnostic tokens only; never include identities, payloads or raw errors.
 /// Source death work crosses the spell lane and durable holder independently.
@@ -193,16 +208,6 @@ fn source_death_corpse_unported(creature: &str, credited: bool) {
     ));
 }
 
-/// Why a capture cannot run its event now. Only a named reason is reported.
-#[derive(Debug, PartialEq, Eq)]
-struct SourceDeathHold(Option<&'static str>);
-
-impl From<()> for SourceDeathHold {
-    fn from((): ()) -> Self {
-        Self(None)
-    }
-}
-
 /// Report a hold of the queue head once per death, not per tick, and return whether this
 /// call did. A lethal reflection is recorded by a later pass, so its death only waits.
 fn source_death_held(
@@ -225,26 +230,6 @@ fn source_death_held(
         begin.definition_key()
     ));
     true
-}
-
-/// Whether the kill of a credited death, which has no queued drop and no refusal, was
-/// recorded and ended without either. `record_creature_kill` projects the death before it
-/// admits a reward, so no entry can follow. Two copied handlers project their own death,
-/// where a projection proves nothing.
-fn kill_settlement_ended(runtime: &ChannelRuntimeV1, begin: &SourceCreatureDeathSeal) -> bool {
-    begin.definition_key() != "oteryn:creature.outburst"
-        && begin.prepare_players().is_empty()
-        && runtime.retains_corpse_projection(begin.actor())
-}
-
-/// Whether a native callback can run its copied death event.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum SourceDeathPreparation {
-    /// The callback owner is busy: the event waits for the next turn.
-    Busy,
-    Ready,
-    /// This Channel or the death's own static tile can never run it.
-    Unported,
 }
 
 type FinishSourceDeath =
@@ -393,20 +378,21 @@ pub(super) fn source_work_cutoff(
         .min())
 }
 
-/// One retained action payload for the canonical head's current copied event.
-/// This carries no independent ordering: only the carrier's FIFO/cursor selects it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct PreparedSourceDeathAction {
-    begin: oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal,
-    index: usize,
-    now_us: u64,
-    heart: Option<heart::HeartAction>,
-    prepare_reward: Option<prepare_reward::PrepareReward>,
-    soul_war: Option<SoulWarAction>,
-    megalomania: Option<MegalomaniaDeath>,
-    rotten: Option<rotten::RottenDeathAction>,
+/// The capture of a source death action, which reaches the admission.
+trait PreparedSourceDeathActionCapture: Sized {
+    #[allow(clippy::too_many_arguments)]
+    fn capture(
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        runtime: &mut ChannelRuntimeV1,
+        states: &actor_spell::ChannelSpellStates,
+        attack: &attack::ChannelAttackStates,
+        native: &crate::content::native_gameplay::NativeGameplayState,
+        begin: &oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal,
+        now_us: u64,
+    ) -> Result<Self, SourceDeathHold>;
 }
-impl PreparedSourceDeathAction {
+
+impl PreparedSourceDeathActionCapture for PreparedSourceDeathAction {
     #[allow(clippy::too_many_arguments)]
     fn capture(
         owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -446,21 +432,6 @@ impl PreparedSourceDeathAction {
             megalomania,
             rotten,
         })
-    }
-    pub(super) fn begin(
-        &self,
-    ) -> &oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal {
-        &self.begin
-    }
-    pub(super) fn event(&self) -> &crate::content::QualifiedNativeDeathEvent {
-        &self.begin.events()[self.index]
-    }
-    pub(super) fn now_us(&self) -> u64 {
-        self.now_us
-    }
-    pub(super) fn current_for(&self, runtime: &ChannelRuntimeV1) -> bool {
-        self.begin.current_for(runtime)
-            && runtime.source_creature_death_event_index(&self.begin).ok() == Some(Some(self.index))
     }
 }
 

@@ -2,20 +2,12 @@
 //! tile. Crystal `data/scripts/creaturescripts/monster/` `horse_death.lua`,
 //! `white_deer_death.lua` and `white_deer_scouts.lua`.
 use crate::content::{ProjectV2SpeechMode, ProjectV2Voice};
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 
-/// What the players around the place of a death still have to see and hear.
-#[derive(Debug)]
-pub(super) struct DeathFollowup {
-    pub(super) dead: ExactActorRef,
-    pub(super) name: String,
-    pub(super) at: MovementLocalPosition,
-    pub(super) line: ProjectV2Voice,
-    pub(super) born: Vec<ExactActorRef>,
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::death_followups::DeathFollowup;
 
 type Outcome = (&'static str, &'static [&'static str]);
 

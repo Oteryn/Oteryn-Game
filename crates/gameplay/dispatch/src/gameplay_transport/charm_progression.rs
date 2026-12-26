@@ -9,20 +9,15 @@ mod charm_details;
 mod catalogue;
 #[path = "charm_progression/metadata.rs"]
 mod metadata;
-use std::sync::LazyLock;
 
 use super::charm::native::{CharmConnectionContent, NativeCharmProgressionPort, receipt_outcome};
 use super::task_board::host::GuildReply;
 use super::task_board::host::{
     AdmissionRetryBudget, AdmittedSession, ComposedFreshAdmission, OfferedCapability,
 };
-use crate::content::ProjectEvidenceLimits;
 use crate::domain::bestiary::BestiaryRace;
 use crate::durability::DurabilityError;
-use crate::durability::charm_state::{
-    BestiaryCharmEntry, BestiaryCharmFacts, CharacterCharmState, CharmCommandOccurrence,
-    CharmRemoveFee, CharmStateError,
-};
+use crate::durability::charm_state::{CharacterCharmState, CharmCommandOccurrence, CharmRemoveFee, CharmStateError};
 use crate::durability::item_fee_burn::FeeChangeFacts;
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::charm::{
@@ -47,69 +42,9 @@ pub(super) async fn observe_guard<T>(
     }
 }
 
-/// The canonical Bestiary races and the charm facts over them; `None` when the source does not
-/// decode, and the capability is then not offered.
-struct Bestiary {
-    races: Vec<BestiaryRace>,
-    facts: BestiaryCharmFacts,
-    bosses: Vec<crate::domain::bosstiary::BosstiaryBoss>,
-}
-
 /// W18: the finished Bestiary entry required to select a Tenacity display.
 pub(super) fn bestiary_race_completion_threshold(key: &str) -> Option<u32> {
     bestiary()?.races.iter().find(|race| race.key() == key).map(BestiaryRace::final_kill_threshold)
-}
-
-fn bestiary() -> Option<&'static Bestiary> {
-    static BESTIARY: LazyLock<Option<Bestiary>> = LazyLock::new(|| {
-        // The creature reward table's evidence limits for the same source.
-        let rows = crate::content::canonical_bestiary_rows(ProjectEvidenceLimits {
-            max_documents: 6,
-            max_document_bytes: 2_500_000,
-            max_total_bytes: 8_000_000,
-            max_json_depth: 10,
-            max_decoded_fields: 65_000,
-            max_string_bytes: 1_000_000,
-            max_locator_bytes: 128,
-            max_locator_segments: 5,
-            max_reference_records: 4096,
-            max_import_records: 1,
-            max_reimport_states: 1,
-        })
-        .ok()?;
-        let facts =
-            BestiaryCharmFacts::new(rows.iter().map(|(race, charm_points)| BestiaryCharmEntry {
-                race: race.clone(),
-                charm_points: *charm_points,
-            }))
-            .ok()?;
-        let bosses = crate::content::canonical_title_catalogue(ProjectEvidenceLimits {
-            max_documents: 6,
-            max_document_bytes: 2_500_000,
-            max_total_bytes: 8_000_000,
-            max_json_depth: 10,
-            max_decoded_fields: 65_000,
-            max_string_bytes: 1_000_000,
-            max_locator_bytes: 128,
-            max_locator_segments: 5,
-            max_reference_records: 4096,
-            max_import_records: 1,
-            max_reimport_states: 1,
-        })
-        .ok()?
-        .bosstiary;
-        Some(Bestiary {
-            bosses,
-            races: rows.into_iter().map(|(race, _)| race).collect(),
-            facts,
-        })
-    });
-    BESTIARY.as_ref()
-}
-
-/// The canonical Bestiary races in wire index order (index = position + 1).
-pub(super) fn canonical_races() -> Option<&'static [BestiaryRace]> {
-    bestiary().map(|b| b.races.as_slice())
 }
 
 #[cfg(test)]
@@ -671,6 +606,9 @@ macro_rules! composed_methods {
 pub(super) use composed_methods;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::GUARD_STAGE;
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::{Bestiary, bestiary};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::canonical_races;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "charm_progression_tests.rs"]

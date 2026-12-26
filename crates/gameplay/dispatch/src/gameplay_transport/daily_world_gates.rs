@@ -11,6 +11,10 @@ use crate::map::{
 };
 use oteryn_gameplay_world_change::owner::encounters::{Encounter, Passage, passage_at};
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::daily_world_gates::{
+    NIGHTMARE_EXITS, selected_exit,
+};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Gate {
     FuryEntry,
@@ -35,11 +39,6 @@ const FURY_EXITS: [(&str, u16, u16); 10] = [
     ("thais", 32265, 32164),
     ("venore", 32834, 32082),
 ];
-const NIGHTMARE_EXITS: [(&str, u16, u16); 3] = [
-    ("ankrahmun-north", 33255, 32678),
-    ("darashia-north", 33215, 32273),
-    ("darashia-west", 33032, 32400),
-];
 // Crystal nightmare_isles.lua:75–92, keyed by the actual placed action id.
 const LADDERS: [(u16, u16, u16, i16); 16] = [
     (64103, 33475, 32641, 10),
@@ -59,30 +58,6 @@ const LADDERS: [(u16, u16, u16, i16); 16] = [
     (64127, 33452, 32617, 11),
     (64128, 33419, 32589, 10),
 ];
-
-fn selected_exit<const N: usize>(
-    layers: &[String],
-    prefix: &str,
-    exits: &[(&str, u16, u16); N],
-) -> Option<(u16, u16)> {
-    let mut selected = layers.iter().filter_map(|key| {
-        let suffix = key.strip_prefix(prefix)?;
-        exits
-            .iter()
-            .find(|(name, _, _)| *name == suffix)
-            .map(|(_, x, y)| (*x, *y))
-    });
-    let one = selected.next()?;
-    selected.next().is_none().then_some(one)
-}
-
-pub(super) fn nightmare_entry_active(map: &BundleMap, variant: &str) -> bool {
-    let layers = map.overlay.base().active_layers();
-    selected_exit(layers, "nightmare_isle/", &NIGHTMARE_EXITS).is_some()
-        && layers
-            .iter()
-            .any(|layer| layer.strip_prefix("nightmare_isle/") == Some(variant))
-}
 
 fn gate(map: &BundleMap, at: MovementLocalPosition) -> Option<Gate> {
     let pos = TilePos {

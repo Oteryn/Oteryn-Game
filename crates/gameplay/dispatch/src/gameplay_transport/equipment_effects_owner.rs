@@ -26,6 +26,9 @@ use super::super::imbuement_clock::{FightSource, ImbuementClock, LiveImbuements}
 use crate::durability::imbuement::EquippedImbuement;
 use crate::spell::cast::{TimedEquipment, TimedEquipmentSource, TimedEquipmentValues};
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::in_own_slot;
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::canonical_slot;
+
 struct ImbuementProjection {
     live: Arc<LiveImbuements>,
     equipment: EquipmentSnapshot,
@@ -94,25 +97,6 @@ fn timed_values(effects: EquipmentEffects, offence: EquippedOffence) -> TimedEqu
         protections: effects.protections,
         offence,
     }
-}
-
-/// Durable slot codes are neither wire discriminants nor death draw indexes.
-pub(in crate::gameplay_transport) fn canonical_slot(
-    slot: u8,
-) -> Option<(EquipmentSlot, ReferenceEquipmentSlot)> {
-    Some(match slot {
-        1 => (EquipmentSlot::Head, ReferenceEquipmentSlot::Head),
-        7 => (EquipmentSlot::Necklace, ReferenceEquipmentSlot::Amulet),
-        9 => (EquipmentSlot::Container, ReferenceEquipmentSlot::Container),
-        2 => (EquipmentSlot::Armor, ReferenceEquipmentSlot::Torso),
-        5 => (EquipmentSlot::RightHand, ReferenceEquipmentSlot::Weapon),
-        6 => (EquipmentSlot::LeftHand, ReferenceEquipmentSlot::Shield),
-        3 => (EquipmentSlot::Legs, ReferenceEquipmentSlot::Legs),
-        4 => (EquipmentSlot::Feet, ReferenceEquipmentSlot::Feet),
-        8 => (EquipmentSlot::Ring, ReferenceEquipmentSlot::Ring),
-        10 => (EquipmentSlot::Ammo, ReferenceEquipmentSlot::Extra),
-        _ => return None,
-    })
 }
 
 /// Crystal201189f player.cpp:12772-12787 sums positive item Mantra on six body slots.
@@ -286,19 +270,6 @@ fn equipment_effects_inner(
     effects.imbuement_skills = imbuement_skills;
     effects.imbuement_speed = imbuement_speed;
     Some(effects)
-}
-
-fn in_own_slot(
-    semantics: &crate::content::ReferenceItemSemantics,
-    semantic_slot: ReferenceEquipmentSlot,
-) -> bool {
-    matches!(&semantics.equipment, ReferenceItemField::Known(group)
-    if matches!(&group.patterns, ReferenceItemField::Known(patterns)
-        if patterns.iter().any(|pattern| match pattern.primary_slot {
-            ReferenceItemField::Known(primary) => primary == semantic_slot
-                || matches!((primary, semantic_slot), (ReferenceEquipmentSlot::Weapon, ReferenceEquipmentSlot::Shield) | (ReferenceEquipmentSlot::Shield, ReferenceEquipmentSlot::Weapon)),
-            _ => false,
-        })))
 }
 
 /// ENERGY-RING-1: only a mana-shield marker on the active form of a worn ring counts.

@@ -20,37 +20,13 @@ use crate::durability::quest_state::{
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementPositionSnapshot,
-    SourceActorReservation, SourceActorReservationProof,
+    SourceActorReservationProof,
 };
 use oteryn_gameplay_quests::quest::soul_war::source_items as rule;
 use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 use std::sync::Arc;
 
-#[derive(Debug, Default)]
-pub(super) struct SpiteStepState {
-    pub(super) creatures: Arc<crate::movement::monster_map::SourceCreatureStepQueue>,
-    pending: Vec<PendingStep>,
-    completed: Vec<(ExactActorRef, GameSessionId, u64)>,
-    recovery: Vec<(ExactActorRef, GameSessionId, u64)>,
-}
-
-#[derive(Debug, Clone)]
-struct PendingStep {
-    movement: PreparedSpiteStep,
-    reservation: SourceActorReservation,
-    selected: Option<(SoulWarSourceStep, CurrentCharacterGameplayFence)>,
-    completed_items: Vec<[u8; 16]>,
-    fire_finished: bool,
-    quest_finished: bool,
-    weeping: Option<weeping::PendingWeeping>,
-    megalomania: Option<megalomania::PendingMegalomania>,
-}
-
-impl SpiteStepState {
-    pub(super) fn next_due_us(&self) -> Option<u64> {
-        self.recovery.iter().map(|(_, _, due)| *due).min()
-    }
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::spite_step::PendingStep;
 
 /// Called synchronously at the physical movement commit, before field cleanup
 /// awaits. The paced caller also covers the synchronous entry-room fallback;

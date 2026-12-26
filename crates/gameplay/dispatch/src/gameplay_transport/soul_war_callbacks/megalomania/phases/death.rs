@@ -2,48 +2,21 @@ use super::*;
 use crate::gameplay_transport::source_death::KillDrainError;
 use crate::gameplay_transport::{ComposedFreshAdmission, source_death::PreparedSourceDeathAction};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    Aspect,
-    Focus,
-}
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::gameplay_transport) struct CopiedDeath {
-    kind: Kind,
-    unmastered: bool,
-    source_room: bool,
-}
-impl CopiedDeath {
-    pub(in crate::gameplay_transport) fn capture(
-        runtime: &ChannelRuntimeV1,
-        room: &QualifiedNativeEntryRoom,
-        begin: &SourceCreatureDeathSeal,
-        event: &crate::content::QualifiedNativeDeathEvent,
-    ) -> Result<Option<Self>, ()> {
-        let (kind, expected) = match event.name() {
-            "SoulWarAspectOfPowerDeath" => (Kind::Aspect, ASPECT),
-            "NecromanticFocusDeath" => (Kind::Focus, "oteryn:creature.necromantic_focus"),
-            _ => return Ok(None),
-        };
-        if begin.definition_key() != expected
-            || !begin.current_for(runtime)
-            || !begin.events().contains(event)
-        {
-            return Err(());
-        }
-        let current = runtime
-            .companion_snapshot_including_dead(begin.actor())
-            .map_err(|_| ())?;
-        Ok(Some(Self {
-            kind,
-            source_room: room.pinned_activity_source_room()
-                == Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::GoshnarsMegalomania),
-            unmastered: current.state.master.is_none()
-                && runtime.native_summon_master(begin.actor()).is_none(),
-        }))
-    }
+use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::megalomania::phases::death::Kind;
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::megalomania::phases::death::CopiedDeath;
 
-    pub(in crate::gameplay_transport) async fn execute(
+/// The settlement of a copied Megalomania death, which reaches the admission.
+pub(in crate::gameplay_transport) trait CopiedDeathSettlement {
+    async fn execute(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+        action: &PreparedSourceDeathAction,
+    ) -> Result<(), KillDrainError>;
+}
+
+impl CopiedDeathSettlement for CopiedDeath {
+    async fn execute(
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
@@ -106,24 +79,5 @@ impl CopiedDeath {
         );
         states.soul_war_callbacks.megalomania = Some(mego);
         Ok(result?)
-    }
-
-    pub(in crate::gameplay_transport) fn completed(
-        &self,
-        states: &ChannelSpellStates,
-        runtime: &ChannelRuntimeV1,
-        action: &PreparedSourceDeathAction,
-    ) -> bool {
-        action.current_for(runtime)
-            && (!self.source_room
-                || !self.unmastered
-                || self.kind == Kind::Focus
-                || states
-                    .soul_war_callbacks
-                    .megalomania
-                    .as_ref()
-                    .is_some_and(|owner| {
-                        owner.phases.completed_aspect.as_ref() == Some(action.begin())
-                    }))
     }
 }

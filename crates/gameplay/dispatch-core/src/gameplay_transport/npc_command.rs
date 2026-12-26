@@ -1,5 +1,7 @@
 //! Core part of `gameplay_transport::npc_command`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod host;
+
 use super::AdmissionOwners;
 use super::item_ref_admission::pinned_index;
 use crate::foundation::ChannelRuntimeV1;

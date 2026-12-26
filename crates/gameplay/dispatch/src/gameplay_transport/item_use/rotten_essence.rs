@@ -2,17 +2,9 @@
 use super::*;
 use crate::durability::quest_state::{QuestTransitionOutcome, rotten_essence::RottenEssenceUse};
 
-#[derive(Debug, Clone)]
-pub(super) struct PendingEssenceUse {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    fence: CurrentCharacterItemFence,
-    native: [u8; 32],
-    wire: [u8; 32],
-    input: RottenEssenceUse,
-    issued: std::sync::Arc<std::sync::OnceLock<()>>,
-    definitive: std::sync::Arc<std::sync::OnceLock<UseDisposition>>,
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::rotten_essence::{
+    PendingEssenceUse, current,
+};
 
 fn binding(source: &UseSource) -> Option<[u8; 32]> {
     let mut hash = Sha256::new();
@@ -29,29 +21,6 @@ fn binding(source: &UseSource) -> Option<[u8; 32]> {
         _ => return None,
     }
     Some(hash.finalize().into())
-}
-
-pub(super) fn current(
-    runtime: &ChannelRuntimeV1,
-    actor: ExactActorRef,
-    command: UseCommand,
-) -> bool {
-    let Some(fence) = command.item_fence else {
-        return false;
-    };
-    if let Ok(house) = runtime.house_actor_state(actor, command.game_session_id) {
-        return house.scope == fence.runtime_scope
-            && house.generation == fence.scope_ownership_generation
-            && runtime
-                .house_player_control_facts(actor, command.game_session_id)
-                .is_ok_and(|facts| facts.control_loss.is_none());
-    }
-    runtime.owner_fence().is_ok()
-        && runtime.binding().runtime_scope() == fence.runtime_scope
-        && runtime.binding().scope_generation() == fence.scope_ownership_generation
-        && runtime
-            .player_control_facts(actor, command.game_session_id)
-            .is_ok_and(|facts| facts.control_loss.is_none())
 }
 
 pub(super) fn gate<'a>(

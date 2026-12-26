@@ -17,6 +17,9 @@ use oteryn_gameplay_quests::quest::world_callbacks::boss_room::BossBegin;
 use oteryn_gameplay_quests::quest::world_callbacks::{ClearedEncounterWave, EncounterDeployment};
 use std::sync::Arc;
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::encounter::bounds_contain;
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::encounter::room_contains;
+
 mod cannon_window;
 pub(in crate::gameplay_transport) mod escape_sources;
 mod fight_item;
@@ -102,25 +105,6 @@ pub(super) fn koshei_defender(
 pub(super) struct ReservedSourceBoss {
     pub(super) native: ReservedQuestEncounter,
     pub(super) players: Vec<EncounterPlayer>,
-}
-
-pub(in crate::gameplay_transport) fn room_contains(
-    encounter: &oteryn_gameplay_quests::quest::world_callbacks::Encounter,
-    at: MovementLocalPosition,
-) -> bool {
-    encounter
-        .areas()
-        .any(|[min, max]| bounds_contain(min, max, at))
-}
-
-fn bounds_contain(
-    min: oteryn_gameplay_quests::quest::world_callbacks::Position,
-    max: oteryn_gameplay_quests::quest::world_callbacks::Position,
-    at: MovementLocalPosition,
-) -> bool {
-    at.floor == -i16::from(min.floor)
-        && (i32::from(min.x)..=i32::from(max.x)).contains(&at.x)
-        && (i32::from(min.y)..=i32::from(max.y)).contains(&at.y)
 }
 
 tokio::task_local! {
