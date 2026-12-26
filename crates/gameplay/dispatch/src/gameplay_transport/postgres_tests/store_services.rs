@@ -284,6 +284,7 @@ const PACK_FIVE: &str = "store:prey-wildcards-5";
 const PACK_TWENTY: &str = "store:prey-wildcards-20";
 const PREMIUM: &str = "store:premium-30d";
 const ACCESS: &str = "store:instant-reward-access";
+const ACCESS_PACK: &str = "store:instant-reward-access-30";
 const WEEKLY: &str = "store:permanent-weekly-task-expansion";
 const ALL_BLESSINGS: &str = "store:all-blessings-5";
 
@@ -303,6 +304,10 @@ fn catalogue() -> TestResult<RuntimeCatalogue> {
             "key":ACCESS, "category":"extras.useful-things", "title":"Instant Reward Access",
             "price":100, "currency":"TIBIA_COIN", "source_line":6546,
             "service":{"kind":"instant_reward_access"}
+        }, {
+            "key":ACCESS_PACK, "category":"extras.useful-things", "title":"Instant Reward Access",
+            "price":3000, "currency":"TIBIA_COIN", "source_line":6546,
+            "service":{"kind":"instant_reward_access","count":30}
         }, {
             "key":PREMIUM, "category":"premium-time", "title":"30 Days of Premium Time",
             "price":250, "currency":"TIBIA_COIN", "source_line":65,
@@ -771,6 +776,44 @@ async fn reward_access(
         .fetch_one(&h.pool)
         .await?;
     assert_eq!(uses, 1);
+    // A pack fills up to ninety owned accesses; one more pack is refused before debit.
+    for (command, seed, code) in [
+        (3, 61, wire::StorePurchaseCode::Accepted),
+        (4, 62, wire::StorePurchaseCode::Accepted),
+        (5, 63, wire::StorePurchaseCode::Accepted),
+        (6, 64, wire::StorePurchaseCode::OfferUnavailable),
+    ] {
+        let pack = buy(owner, admitted, &catalogue, command, seed, (ACCESS_PACK, 3000)).await?;
+        assert_eq!(pack.code, code, "pack {seed}");
+    }
+    // Two later days each burn their own access of the same pack.
+    for day in 2_i64..=3 {
+        sqlx::query(
+            "INSERT INTO game_world_reset_history(world_id,reset_epoch,reset_day,reset_at_unix_ms,committed_at_unix_ms)
+             SELECT world_id,$1,$1,$2,$2 FROM game_character_roots",
+        )
+        .bind(day)
+        .bind(118_800_000 + (day - 1) * 86_400_000)
+        .execute(&h.pool)
+        .await?;
+        let command = crate::gameplay_transport::connection::UseCommand {
+            command_id: 10 + u64::try_from(day)?,
+            ..command
+        };
+        let claim = owner
+            .daily_command(actor, command, daily::COMMAND_TYPE_DAILY_REWARD_REMOTE_CLAIM, &[])
+            .await
+            .ok_or("claim from a pack")?;
+        assert!(claim.starts_with(&[8, 1]), "day {day}: {claim:?}");
+    }
+    let burned: Vec<(i64, i16)> = sqlx::query_as(
+        "SELECT count(*),max(u.ordinal) FROM game_store_reward_access_uses u
+         JOIN game_store_service_purchases p USING(purchase_id)
+         GROUP BY p.purchase_id ORDER BY 1",
+    )
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(burned, [(1, 1), (2, 2)]);
     Ok(())
 }
 
