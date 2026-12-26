@@ -9,6 +9,8 @@ use std::time::Instant;
 mod persistence;
 mod refusal;
 pub use refusal::error_text;
+mod test_server;
+pub(crate) use test_server::trust_root;
 #[cfg(test)]
 mod tests;
 

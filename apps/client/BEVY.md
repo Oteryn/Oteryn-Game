@@ -64,8 +64,11 @@ $env:OTERYN_ASSET_DIR = 'C:\explicit\world-asset-root'
 .\target\debug\oteryn-client.exe --ui-assets 'C:\explicit\ui-art-root'
 ```
 
-The paths above are placeholders, not defaults. Obtain the actual roots and the
-approved connection-environment handoff from the test-server coordinator. The
+The paths above are placeholders, not defaults. Without saved or supplied
+connection settings the client signs in to the hosted test server
+(`https://test.oteryn.com`); a build for the `stable` channel has no such default.
+For any other server obtain the approved connection-environment handoff from the
+test-server coordinator. The
 executable does not load a file merely because it is named `client.env`; use the
 existing environment-loading procedure for that handoff. Keep its contents out
 of logs and the repository.

@@ -68,6 +68,18 @@ impl LoginState {
         self.path = path;
         self.revision = self.revision.saturating_add(1);
     }
+    /// A client without a saved or supplied server signs in to the test server.
+    pub(super) fn use_test_server_when_unconfigured(&mut self) {
+        // A file that could not be read keeps its error, and is never replaced by defaults.
+        if self.form.settings != LoginSettings::default() || self.form.alert().is_some() {
+            return;
+        }
+        if let Some(settings) = LoginSettings::test_server() {
+            self.shown_settings = settings.clone();
+            self.form.settings = settings;
+            self.revision = self.revision.saturating_add(1);
+        }
+    }
     fn record_edits(&mut self) {
         // Once edited, a field belongs to this form until reload, even after a revert or failed save.
         for ((edited, shown), current) in self

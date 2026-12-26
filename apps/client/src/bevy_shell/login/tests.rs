@@ -575,3 +575,30 @@ fn c2a_sign_out_disarms_contended_login_save() -> TestResult {
 }
 
 mod resubmit;
+#[test]
+fn only_an_unconfigured_client_uses_the_test_server() -> TestResult {
+    let temp = Temp::new()?;
+    let path = temp.join("login.json");
+    let test = LoginSettings::test_server().ok_or("no test server in this build")?;
+
+    let mut state = LoginState::default();
+    state.load(Some(path.clone()), |_| None);
+    state.use_test_server_when_unconfigured();
+    assert!(state.form.settings == test);
+    assert_eq!(state.submit()?.platform_url, test.platform_url);
+    assert!(LoginSettings::load(&path)? == test);
+
+    let own = settings(&temp)?;
+    own.save(&path)?;
+    let mut state = LoginState::default();
+    state.load(Some(path.clone()), |_| None);
+    state.use_test_server_when_unconfigured();
+    assert!(state.form.settings == own);
+
+    std::fs::write(&path, b"not-json")?;
+    let mut state = LoginState::default();
+    state.load(Some(path.clone()), |_| None);
+    state.use_test_server_when_unconfigured();
+    assert!(state.form.settings == LoginSettings::default());
+    Ok(())
+}

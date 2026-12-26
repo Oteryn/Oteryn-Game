@@ -146,6 +146,7 @@ fn run_host(
     owner.configure_login(options.login_settings.clone(), |name| {
         std::env::var(name).ok()
     });
+    owner.login.use_test_server_when_unconfigured();
     let no_gui = options.no_gui;
     let plugins = if no_gui {
         render_settings::no_gui_plugins()

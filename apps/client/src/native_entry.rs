@@ -43,7 +43,6 @@ use oteryn_platform_client::native_login::{
 use oteryn_session::premium_refusal::PremiumTriggerKind;
 use oteryn_session::{Admission, AdmissionPublicClass, CharacterId};
 use oteryn_session_tcp::connection::CONNECT_DEADLINE;
-use oteryn_session_tcp::load_root_certificate;
 use rustls::pki_types::CertificateDer;
 use std::time::Instant;
 
@@ -153,7 +152,7 @@ pub(crate) async fn enter_observed(
     };
 
     // Gameplay TLS applies only after the Gateway has issued a grant.
-    let root = load_root_certificate(&config.dev_root)
+    let root = crate::native_login::trust_root(&config.dev_root, &config.gateway_url)
         .map_err(|_error| GameplayEntryError::InvalidConfiguration)?;
 
     if let Some(world_info) = world_info

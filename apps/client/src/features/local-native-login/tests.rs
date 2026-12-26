@@ -171,3 +171,18 @@ fn a_busy_login_settings_file_is_not_reported_as_a_permission_problem()
     );
     Ok(())
 }
+
+#[test]
+fn the_built_in_test_server_is_complete_and_its_root_serves_no_other_server()
+-> Result<(), Box<dyn std::error::Error>> {
+    let settings = LoginSettings::test_server().ok_or("no test server in this build")?;
+    let config = settings.config()?;
+    assert_eq!(config.platform_url, "https://test.oteryn.com");
+    assert_eq!(config.gateway_url, "https://test-gateway.oteryn.com");
+    let none = Path::new("");
+    assert!(trust_root(none, &config.gateway_url).is_ok());
+    assert!(trust_root(none, "https://gateway.example.com").is_err());
+    assert!(trust_root(none, "https://test-gateway.oteryn.com.example.com").is_err());
+    assert!(trust_root(Path::new("absent.pem"), &config.gateway_url).is_err());
+    Ok(())
+}
