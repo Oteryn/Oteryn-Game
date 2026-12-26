@@ -180,7 +180,9 @@ pub(super) async fn apply(
     drop(permit);
     match result {
         Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => {
-            admission.refresh_quest_session(command.game_session_id, false).await;
+            admission
+                .refresh_quest_session(command.game_session_id, false)
+                .await;
             let line = match action {
                 Action::Join => LINES.vintage_joined.into(),
                 Action::Claim => LINES.vintage_claimed.into(),
@@ -202,7 +204,9 @@ pub(super) async fn apply(
             }
             .into(),
         ),
-        Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(_)) => {
+        Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
+            _,
+        )) => {
             let mut outcome = rejected();
             outcome.unknown = true;
             outcome

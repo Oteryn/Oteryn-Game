@@ -16,6 +16,59 @@ use oteryn_protocol_oteryn::npc_service::{
 };
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lines<'a> {
+    deposit: &'a str,
+    withdraw: &'a str,
+    transfer: &'a str,
+    deposited: &'a str,
+    withdrawn: &'a str,
+    transferred: &'a str,
+    unknown_recipient: &'a str,
+    cannot_transfer: &'a str,
+    same_account: &'a str,
+    insufficient_balance: &'a str,
+    junior_account: &'a str,
+    balance_limit: &'a str,
+    insufficient_coins: &'a str,
+    no_room: &'a str,
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
+    let source = include_str!("../../../../content/npcs/bank-dialogue.json");
+    assert!(source.trim_start().starts_with('{'));
+    let lines: Lines = serde_json::from_str(source).expect("invalid bank-dialogue text");
+    assert!(
+        [
+            lines.deposit,
+            lines.withdraw,
+            lines.transfer,
+            lines.deposited,
+            lines.withdrawn,
+            lines.transferred
+        ]
+        .iter()
+        .all(|line| line.contains("{amount}"))
+    );
+    assert!([lines.transfer, lines.transferred].iter().all(|line| {
+        line.split_once("{amount}")
+            .is_some_and(|(_, tail)| tail.contains("{}"))
+    }));
+    assert_eq!(source.matches('{').count(), 9);
+    assert_eq!(source.matches('}').count(), 9);
+    lines
+});
+
+#[test]
+fn embedded_bank_dialogue_loads() {
+    std::sync::LazyLock::force(&LINES);
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BankNpcError {
     InvalidInput,
@@ -67,12 +120,11 @@ pub enum BankNpcOperation {
 impl BankNpcOperation {
     pub fn prompt(&self) -> String {
         match self {
-            Self::Deposit(amount) => format!("Do you want to deposit {amount} gold?"),
-            Self::Withdraw(amount) => format!("Do you want to withdraw {amount} gold?"),
-            Self::Transfer { amount, name, .. } => format!(
-                "Do you want to transfer {amount} gold to {}?",
-                name.as_str()
-            ),
+            Self::Deposit(amount) => amount_line(LINES.deposit, *amount),
+            Self::Withdraw(amount) => amount_line(LINES.withdraw, *amount),
+            Self::Transfer { amount, name, .. } => {
+                transfer_line(LINES.transfer, *amount, name.as_str())
+            }
         }
     }
 }
@@ -192,26 +244,23 @@ fn gold_unit(unit: &[&str]) -> bool {
 pub fn reply(operation: &BankNpcOperation, result: BankResult) -> String {
     match result {
         BankResult::Ok => match operation {
-            BankNpcOperation::Deposit(amount) => format!("You have deposited {amount} gold."),
-            BankNpcOperation::Withdraw(amount) => format!("You have withdrawn {amount} gold."),
-            BankNpcOperation::Transfer { amount, name, .. } => format!(
-                "Very well. You have transferred {amount} gold to {}.",
-                name.as_str()
-            ),
+            BankNpcOperation::Deposit(amount) => amount_line(LINES.deposited, *amount),
+            BankNpcOperation::Withdraw(amount) => amount_line(LINES.withdrawn, *amount),
+            BankNpcOperation::Transfer { amount, name, .. } => {
+                transfer_line(LINES.transferred, *amount, name.as_str())
+            }
         },
-        BankResult::UnknownRecipient => "This player does not exist.".into(),
-        BankResult::RecipientCannotReceiveTransfers => {
-            "You cannot transfer money to this account.".into()
-        }
-        BankResult::SameAccount => "This character already shares your bank balance.".into(),
-        BankResult::InsufficientBalance => "There is not enough gold on your account.".into(),
-        BankResult::JuniorAccount => "You can use the bank once you have left the island.".into(),
+        BankResult::UnknownRecipient => LINES.unknown_recipient.into(),
+        BankResult::RecipientCannotReceiveTransfers => LINES.cannot_transfer.into(),
+        BankResult::SameAccount => LINES.same_account.into(),
+        BankResult::InsufficientBalance => LINES.insufficient_balance.into(),
+        BankResult::JuniorAccount => LINES.junior_account.into(),
         BankResult::BalanceLimit if matches!(operation, BankNpcOperation::Transfer { .. }) => {
-            "You cannot transfer money to this account.".into()
+            LINES.cannot_transfer.into()
         }
-        BankResult::BalanceLimit => "Your bank balance cannot receive that amount.".into(),
-        BankResult::InsufficientCoins => "You do not have enough gold in your backpack.".into(),
-        BankResult::NoRoom => "There is not enough room in your backpack.".into(),
+        BankResult::BalanceLimit => LINES.balance_limit.into(),
+        BankResult::InsufficientCoins => LINES.insufficient_coins.into(),
+        BankResult::NoRoom => LINES.no_room.into(),
     }
 }
 
@@ -232,9 +281,22 @@ pub fn valid_amount(
 /// Privacy-safe refusals before a transfer prompt; no unresolved recipient identity is made up.
 pub fn refusal_reply(result: BankResult) -> &'static str {
     match result {
-        BankResult::UnknownRecipient => "This player does not exist.",
-        BankResult::SameAccount => "This character already shares your bank balance.",
-        BankResult::JuniorAccount => "You can use the bank once you have left the island.",
-        _ => "You cannot transfer money to this account.",
+        BankResult::UnknownRecipient => LINES.unknown_recipient,
+        BankResult::SameAccount => LINES.same_account,
+        BankResult::JuniorAccount => LINES.junior_account,
+        _ => LINES.cannot_transfer,
     }
+}
+
+#[allow(clippy::expect_used, reason = "amount markers checked on load")]
+fn amount_line(template: &str, amount: u64) -> String {
+    let (before, after) = template.split_once("{amount}").expect("bank amount");
+    format!("{before}{amount}{after}")
+}
+
+#[allow(clippy::expect_used, reason = "transfer markers checked on load")]
+fn transfer_line(template: &str, amount: u64, name: &str) -> String {
+    let (before, tail) = template.split_once("{amount}").expect("bank amount");
+    let (middle, after) = tail.split_once("{}").expect("bank recipient");
+    format!("{before}{amount}{middle}{name}{after}")
 }

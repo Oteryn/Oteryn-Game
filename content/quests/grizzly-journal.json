@@ -1,0 +1,15 @@
+{
+  "points": "Paw and Fur points: ",
+  "boss_points": ". Boss points: ",
+  "ask": ". Ask Grizzly Adams about tasks, promotions and bosses.",
+  "rank": "Grizzly Adams has confirmed this Paw and Fur rank.",
+  "hunted": "Hunted {}: ",
+  "required": "/{}. Return to Grizzly Adams when the hunt is complete.",
+  "creature": " {}: ",
+  "reported": "You reported this hunt and received its rewards.",
+  "complete": "You completed the available repetitions of this hunt.",
+  "enter": "You may enter the lair of {}.",
+  "entered": "You entered the lair of {}. Boss kills: ",
+  "report": ". Report to Grizzly Adams after the encounter.",
+  "defeated": "You defeated {} and reported the result."
+}

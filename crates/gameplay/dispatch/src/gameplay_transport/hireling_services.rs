@@ -178,9 +178,15 @@ pub(super) async fn talk(
         }
         Action::Services => reply(LINES.hireling_services_services.into()),
         Action::OpenStash => reply(LINES.hireling_services_stash.into()),
-        Action::Trade { category, page } => Some(trade::open(admission, actor, command, intent, context, category, page).await),
-        Action::Cook(plan) => Some(purchase::cook(admission, actor, command, intent, context, snapshot, plan).await),
-        Action::Package(index) => Some(purchase::package(admission, actor, command, intent, context, snapshot, index).await),
+        Action::Trade { category, page } => {
+            Some(trade::open(admission, actor, command, intent, context, category, page).await)
+        }
+        Action::Cook(plan) => {
+            Some(purchase::cook(admission, actor, command, intent, context, snapshot, plan).await)
+        }
+        Action::Package(index) => Some(
+            purchase::package(admission, actor, command, intent, context, snapshot, index).await,
+        ),
         Action::ReturnLamp => {
             if let Ok(id) = crate::foundation::CommandId::new(command.command_id) {
                 admission.mark_house_command(
@@ -189,18 +195,19 @@ pub(super) async fn talk(
                     crate::gameplay_transport::use_receipt_recovery::HouseCommandReceipt::HirelingReturnLamp(snapshot.id),
                 );
             }
-            match super::super::hireling::return_to_lamp(admission, actor, command, snapshot.id).await {
-            Some(oteryn_protocol_oteryn::hireling::management::Reply::Committed)=>{
-                let mut outcome = NpcConversations::bank_reply(
-                    intent,
-                    LINES.hireling_services_wish.into(),
-                );
-                outcome.inventory_changed = true;
-                Some(outcome)
+            match super::super::hireling::return_to_lamp(admission, actor, command, snapshot.id)
+                .await
+            {
+                Some(oteryn_protocol_oteryn::hireling::management::Reply::Committed) => {
+                    let mut outcome =
+                        NpcConversations::bank_reply(intent, LINES.hireling_services_wish.into());
+                    outcome.inventory_changed = true;
+                    Some(outcome)
+                }
+                Some(_) => Some(rejected()),
+                None => Some(unknown()),
             }
-            Some(_)=>Some(rejected()),None=>Some(unknown()),
-            }
-        },
+        }
         Action::Outfit => reply(LINES.hireling_services_outfit.into()),
         Action::Close => Some(NpcTalkOutcome {
             unknown: false,

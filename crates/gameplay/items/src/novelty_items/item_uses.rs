@@ -11,6 +11,43 @@ use super::{
 use oteryn_gameplay_content::content::ReferenceItemField;
 use std::sync::OnceLock;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lines<'a> {
+    dragon_hiss: &'a str,
+    dragon_snort: &'a str,
+    dragon_cough: &'a str,
+    dragon_sneeze: &'a str,
+    dragon_burn: &'a str,
+    clay_failure: &'a str,
+    keg_fill: &'a str,
+    keg_wait: &'a str,
+    gulp: &'a str,
+    drink: &'a str,
+    drink_wait: &'a str,
+    amulet_wait: &'a str,
+    amulet_equip: &'a str,
+    amulet_health: &'a str,
+    amulet_mana: &'a str,
+    curse: &'a str,
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/items/novelty-speech.json"
+    ))
+    .expect("invalid novelty-speech text")
+});
+
+#[test]
+fn embedded_novelty_speech_loads() {
+    std::sync::LazyLock::force(&LINES);
+}
+
 pub(super) type Cue = (&'static str, u16);
 
 const LOSE_ENERGY: Cue = ("canary.appearance:effect/loseenergy", 2);
@@ -146,11 +183,11 @@ fn burning_dragon() -> ItemUse {
     };
     ItemUse {
         outcomes: vec![
-            line("Fchhhhhh!", None, None),
-            line("Zchhhhhh!", None, None),
-            line("Grooaaaaar*cough*", Some(POFF), None),
-            line("Aaa... CHOO!", Some(FIRE_AREA), None),
-            line("You... will.... burn!!", Some(EXPLOSION_HIT), Some(1)),
+            line(LINES.dragon_hiss, None, None),
+            line(LINES.dragon_snort, None, None),
+            line(LINES.dragon_cough, Some(POFF), None),
+            line(LINES.dragon_sneeze, Some(FIRE_AREA), None),
+            line(LINES.dragon_burn, Some(EXPLOSION_HIT), Some(1)),
         ],
         ..doll(6566, None, None, &[])
     }
@@ -191,7 +228,7 @@ fn clay_lump() -> ItemUse {
                 weight: 6462,
                 fate: Fate::Removed,
                 cue: Some(POFF),
-                speech: Some("Aw man. That did not work out too well."),
+                speech: Some(LINES.clay_failure),
                 ..NOTHING
             },
         ],
@@ -238,18 +275,14 @@ fn mana_keg() -> [ItemUse; 2] {
                 fate: Fate::Becomes(CATALOGUE.kegs[1]),
                 gift: Some((23_373, 10)),
                 cue: Some(MAGIC_RED),
-                speech: Some(
-                    "Magical sparks whirl around the keg as you open the spigot and you fill ten empty vials with mana fluid.",
-                ),
+                speech: Some(LINES.keg_fill),
                 ..NOTHING
             },
         ),
         keg(
             CATALOGUE.kegs[1],
             Outcome {
-                speech: Some(
-                    "You are tired of the last use of the mana keg, rest your arms for a moment.",
-                ),
+                speech: Some(LINES.keg_wait),
                 ..NOTHING
             },
         ),
@@ -286,14 +319,10 @@ fn pot_of_blackjack() -> ItemUse {
         outcomes: vec![Outcome {
             fate: Fate::Removed,
             cue: Some(MAGIC_RED),
-            speech: Some("Gulp."),
-            notice: Some("You take a gulp from the large bowl."),
+            speech: Some(LINES.gulp),
+            notice: Some(LINES.drink),
             change: Some(PersonalChange::Health(5000)),
-            cooldown: Some((
-                "special-foods",
-                600_000,
-                Some("You need to wait before using it again."),
-            )),
+            cooldown: Some(("special-foods", 600_000, Some(LINES.drink_wait))),
             ..NOTHING
         }],
     }
@@ -306,12 +335,8 @@ fn ferumbras_amulet() -> ItemUse {
         cue: Some(MAGIC_BLUE),
         speech: Some(speech),
         change: Some(change),
-        cooldown: Some((
-            "ferumbras-amulet",
-            DAY_MS,
-            Some("You are tired of the last use of the amulet, you must wait for the recharge."),
-        )),
-        worn: Some((2, Some("You need to equip the amulet to try use it."))),
+        cooldown: Some(("ferumbras-amulet", DAY_MS, Some(LINES.amulet_wait))),
+        worn: Some((2, Some(LINES.amulet_equip))),
         ..NOTHING
     };
     ItemUse {
@@ -319,14 +344,8 @@ fn ferumbras_amulet() -> ItemUse {
         donor: "data/scripts/actions/items/ferumbras_amulet.lua:3-26",
         private: true,
         outcomes: vec![
-            spark(
-                PersonalChange::Health(1000),
-                "Magical sparks whirl around the amulet as you use it and you was healed.",
-            ),
-            spark(
-                PersonalChange::Mana(1000),
-                "Magical sparks whirl around the amulet as you use it and you was restored.",
-            ),
+            spark(PersonalChange::Health(1000), LINES.amulet_health),
+            spark(PersonalChange::Mana(1000), LINES.amulet_mana),
         ],
     }
 }
@@ -348,7 +367,7 @@ fn claw_of_the_noxious_spawn() -> ItemUse {
         private: true,
         outcomes: vec![
             Outcome {
-                speech: Some("You are cursed by The Noxious Spawn!"),
+                speech: Some(LINES.curse),
                 achievement: Some("oteryn:achievement/cursed"),
                 ..claw(5, PersonalChange::Curse, MAGIC_RED, DAY_MS)
             },
@@ -647,6 +666,35 @@ pub(super) fn plan_kit(
 fn novelty_catalogue_invariants() {
     assert_eq!(CATALOGUE.kits.len(), 12);
     assert_eq!(CATALOGUE.dolls.len(), 17);
+    // Only these rolls address the player. Keep the token for the speech renderer.
+    let addressed: Vec<_> = CATALOGUE
+        .dolls
+        .iter()
+        .flat_map(|doll| {
+            doll.phrases
+                .iter()
+                .enumerate()
+                .filter(|(_, line)| line.contains('|'))
+                .map(move |(roll, line)| {
+                    assert_eq!(line.matches('|').count(), 2);
+                    assert!(line.contains("|PLAYERNAME|"));
+                    (doll.id, roll)
+                })
+        })
+        .collect();
+    assert_eq!(
+        addressed,
+        [
+            (6387, 0),
+            (9144, 0),
+            (12_043, 2),
+            (12_904, 1),
+            (21_435, 1),
+            (21_947, 2),
+            (21_962, 1),
+            (22_120, 1)
+        ]
+    );
     assert_eq!(CATALOGUE.blessing_charms.len(), 7);
     assert_eq!(CATALOGUE.water_pipes.len(), 3);
     assert_eq!(CATALOGUE.statues.len(), 3);
