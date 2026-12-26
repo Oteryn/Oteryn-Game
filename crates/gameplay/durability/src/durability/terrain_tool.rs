@@ -471,6 +471,7 @@ struct FungusArea {
 
 /// The part of the terrain tool catalogue that the store checks itself.
 #[derive(serde::Deserialize)]
+#[serde(bound(deserialize = "'de: 'static"))]
 struct ToolCatalogue {
     tools: Vec<(&'static str, serde_json::Value)>,
     bindings: Vec<ToolBinding>,
