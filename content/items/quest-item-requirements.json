@@ -1,4 +1,6 @@
 {
+  "timed_trade": "oteryn:item.tibia.i169",
+  "soul_orb": "oteryn:item.tibia.i5944",
   "renown": "oteryn:quest-npc/gnomally-renown/confirm",
   "bones": "oteryn:quest-npc/postman/kevin/bones_complete",
   "frosty": "oteryn:npc.frosty",
@@ -27,5 +29,15 @@
     "oteryn:quest.forgotten_knowledge_quest"
   ],
   "holy_icon": 9388,
-  "renown_limit": 50000
+  "renown_limit": 50000,
+  "carrot": "oteryn:item.tibia.i3595",
+  "koshei_corpse": "oteryn:item.tibia.i7535",
+  "fire_bug_source": [
+    32849,
+    32233,
+    9,
+    1
+  ],
+  "bigfoot": "oteryn:quest.bigfoot_s_burden_quest",
+  "elemental_spheres": "oteryn:quest.elemental_spheres_quest"
 }

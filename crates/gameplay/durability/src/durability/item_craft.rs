@@ -44,8 +44,13 @@ pub mod soulpit;
 mod twisted_waters;
 pub use crusher::CRUSHER_KEY;
 
-const COOKIE_TRAY: &str = "oteryn:item.tibia.i3464";
-const CAKE_DOUGH: &str = "oteryn:item.tibia.i6276";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/cake-crafting.json"),
+    cookie_tray: Key,
+    cake_dough: Key,
+);
+
+const COOKIE_TRAY: &str = PROFILE.cookie_tray;
+const CAKE_DOUGH: &str = PROFILE.cake_dough;
 pub use enchanting::EnchantingCraft;
 pub use event_containers::{BLUE_PRESENT, EventContainerReplaySource, RED_CHRISTMAS_BUNDLE, REWARD_BAG_INSTANCE_INTENT_TAG};
 pub use harvest::{MapHarvestOperand, MapHarvestRequest, MapHarvestResult};
@@ -1105,7 +1110,7 @@ async fn write<C: ItemLoopContent>(
             output["scope_generation"] = json!(fence.scope_ownership_generation.get());
         }
         if conversion.recipe == thornfire::REFILL {
-            output["decay"] = json!({"duration_millis":3600000,"target":{"family":"Item","key":"oteryn:item.tibia.i12819","revision":"definition-r1"}});
+            output["decay"] = json!({"duration_millis":thornfire::DECAY_MS,"target":{"family":"Item","key":thornfire::DECAY_ITEM,"revision":"definition-r1"}});
         }
         outputs.push(output);
     }

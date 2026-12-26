@@ -196,7 +196,7 @@ async fn execute(
             generation: integer(row.try_get("creature_actor_generation")?)?,
             creature: TypedDefinitionRef {
                 family: "Creature".into(),
-                production_key: "oteryn:creature.cloak_of_terror".into(),
+                production_key: super::SOURCE_ITEMS.cloak.into(),
                 revision_ref: "definition-r1".into(),
             },
             ability: TypedDefinitionRef {

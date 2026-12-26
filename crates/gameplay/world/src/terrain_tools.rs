@@ -9,6 +9,7 @@ use std::time::Duration;
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Catalogue<'a> {
+    mage: &'a str,
     #[serde(rename = "source")]
     _source: &'a str,
     tools: Vec<(&'a str, TerrainTool)>,
@@ -232,7 +233,7 @@ pub fn voice_servants(mut draw: impl FnMut(u8) -> u64) -> [VoiceSpawn; 25] {
 /// This quest's three source choices exclude the independent legacy startup spawn.
 pub fn voice_mage(draw: u64) -> VoiceSpawn {
     let ordinal = ((u128::from(draw) * 3) >> 64) as usize;
-    ("oteryn:creature.mad_mage", VOICE_MAGE_HOMES[ordinal])
+    (CATALOGUE.mage, VOICE_MAGE_HOMES[ordinal])
 }
 
 #[cfg(test)]

@@ -30,6 +30,9 @@ struct Recipe {
 struct NpcItemExchangesContent {
     #[serde(rename = "source")]
     _source: &'static str,
+    confirm: &'static str,
+    decline: &'static str,
+    sinatuki_keyword: &'static str,
     pick: Recipe,
     knife: Recipe,
     present: Recipe,
@@ -68,7 +71,7 @@ fn recipe(npc: &str) -> Option<&'static Recipe> {
 }
 
 pub(super) fn sinatuki_default_keyword(chat: &ChatRuntime, text: &str) -> bool {
-    super::reward_callbacks::crystal_keyword(&text.to_ascii_lowercase(), "nupi")
+    super::reward_callbacks::crystal_keyword(&text.to_ascii_lowercase(), EXCHANGES.sinatuki_keyword)
         && chat
             .npc_talk()
             .and_then(|book| book.get(sinatuki_exchange::NPC))
@@ -95,13 +98,13 @@ pub(super) async fn talk(
         command.command_id,
         intent.npc_actor,
     );
-    let yes = intent.text.trim().eq_ignore_ascii_case("yes");
+    let yes = intent.text.trim().eq_ignore_ascii_case(EXCHANGES.confirm);
     let chat = &admission.states.chat;
-    // The fixed-exchange writer accepted a standalone "nupi" anywhere in the
+    // The fixed-exchange writer accepted a standalone keyword anywhere in the
     // message. Its exact command/actor receipt survives changes to fresh dialogue.
     let fish_replay = oteryn_gameplay_npc::greeting::words(&intent.text)
         .iter()
-        .any(|word| word == "nupi")
+        .any(|word| word == EXCHANGES.sinatuki_keyword)
         || sinatuki_default_keyword(chat, &intent.text);
     // Exact durable replay precedes the live NPC, inventory and conversation. A removed
     // source or ended dialogue cannot make a committed exchange run a second time.
@@ -154,7 +157,7 @@ pub(super) async fn talk(
     let npc =
         service_context::live_npc(&runtime, actor, command.game_session_id, intent.npc_actor)?;
     let recipe = recipe(&npc.key);
-    if recipe.is_none() && npc.key != "oteryn:npc.yasir" {
+    if recipe.is_none() && npc.key != crate::durability::npc_trade::yasir() {
         return None;
     }
     // An NPC may also own unrelated quest dialogue. Select our exact recipe
@@ -193,7 +196,7 @@ pub(super) async fn talk(
                 } else if !fresh
                     && topic.number == 1
                     && topic.value.as_deref() == Some(recipe.output)
-                    && words.iter().any(|w| w == "no")
+                    && words.iter().any(|w| w == EXCHANGES.decline)
                 {
                     (recipe.cancel, 0)
                 } else {

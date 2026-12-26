@@ -955,7 +955,7 @@ impl QualifiedCrystalDeaths {
             || !self
                 .entries
                 .iter()
-                .any(|entry| entry.target == "oteryn:creature.herald_of_fire")
+                .any(|entry| entry.target == super::crystal_callbacks::HERALD)
             || runtime
                 .native_summon_role(actor)
                 .map_err(CrystalDeathCompositionError::Owner)?
@@ -969,7 +969,7 @@ impl QualifiedCrystalDeaths {
         if owner
             .creature_target_identity(actor)
             .map_err(CrystalDeathCompositionError::Owner)?
-            != b"oteryn:creature.herald_of_fire"
+            != super::crystal_callbacks::HERALD.as_bytes()
         {
             return Err(CrystalDeathCompositionError::Source(
                 "Herald actual physical source mismatch",

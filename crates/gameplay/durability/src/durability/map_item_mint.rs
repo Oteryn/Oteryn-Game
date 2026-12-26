@@ -107,8 +107,12 @@ const EVENT_TYPE_ID: i64 = mint_audit::EVENT_TYPE_ID as i64;
 /// The only definition family a map entry mints.
 const ITEM_FAMILY: &str = "Item";
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/map-dispenser-use.json"),
+    map_dispenser_key: Key,
+);
+
 /// The Ground-only strong health cask admitted by map-base Flask USE-WITH.
-pub const MAP_DISPENSER_KEY: &str = "oteryn:item.tibia.i25880";
+pub const MAP_DISPENSER_KEY: &str = PROFILE.map_dispenser_key;
 
 /// The native tile and top-level ordinal a `placement_key` names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -9,7 +9,11 @@ use crate::durability::db::commit_semantic_read;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use oteryn_gameplay_quests::quest::{QuestComparison, QuestEffect, QuestEffectKind, QuestTransition};
 
-pub const STONE_KEY: &str = "oteryn:item.tibia.i16277";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/items/adventurers-stone-use.json"),
+    stone_key: Key,
+);
+
+pub const STONE_KEY: &str = PROFILE.stone_key;
 const PIN: &str = "guild-stone-v1";
 
 #[derive(Clone, Copy)]

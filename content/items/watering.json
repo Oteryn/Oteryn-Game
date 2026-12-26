@@ -3,5 +3,91 @@
   "grown": "Your plant has grown to the next stage!",
   "watered": "You watered your plant.",
   "no_water": "Your plant doesn't need water.",
-  "recovered": "You finally remembered to water your plant and it recovered."
+  "recovered": "You finally remembered to water your plant and it recovered.",
+  "plants": [
+    {
+      "stages": [
+        [
+          331,
+          332
+        ],
+        [
+          339,
+          340
+        ]
+      ],
+      "done": 14033,
+      "withered": 325
+    },
+    {
+      "stages": [
+        [
+          333,
+          334
+        ],
+        [
+          341,
+          342
+        ]
+      ],
+      "done": 14034,
+      "withered": 326
+    },
+    {
+      "stages": [
+        [
+          335,
+          336
+        ],
+        [
+          343,
+          344
+        ]
+      ],
+      "done": 14036,
+      "withered": 327
+    },
+    {
+      "stages": [
+        [
+          337,
+          338
+        ],
+        [
+          345,
+          346
+        ]
+      ],
+      "done": 14035,
+      "withered": 328
+    },
+    {
+      "stages": [
+        [
+          9069,
+          9070
+        ],
+        [
+          9077,
+          9078
+        ]
+      ],
+      "done": 14038,
+      "withered": 9071
+    },
+    {
+      "stages": [
+        [
+          9073,
+          9074
+        ],
+        [
+          9075,
+          9076
+        ]
+      ],
+      "done": 14037,
+      "withered": 9072
+    }
+  ]
 }

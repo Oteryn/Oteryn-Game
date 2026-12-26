@@ -431,13 +431,14 @@ pub(super) async fn evaluate<G: GrizzlyPremiumGate, const N: usize>(
              WHERE character_id=encode($1,'hex')::uuid \
                AND committed_character_revision > $3::text::numeric \
                AND cause_kind='command' \
-               AND quest_key='oteryn:quest.killing_in_the_name_of_quest' \
+               AND quest_key=$4 \
                AND transition_key LIKE 'oteryn:quest-transition/grizzly/%' \
                AND values_after[array_position(track_keys,$2)] = 0)",
         )
         .bind(character.as_bytes().as_slice())
         .bind(rules::storage_track(boss.kill_storage))
         .bind(observed_revision.to_string())
+        .bind(super::writer::WRITER.grizzly)
         .fetch_one(&mut **tx)
         .await?;
         if reset {

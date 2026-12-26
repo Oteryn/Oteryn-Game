@@ -536,12 +536,14 @@ pub(super) async fn apply(
     else {
         return rejected();
     };
-    let Some(default_backpack_revision) = index.revision("oteryn:item.tibia.i2854") else {
+    let Some(default_backpack_revision) =
+        index.revision(crate::gameplay_transport::npc_command::DEFAULT_BACKPACK)
+    else {
         return rejected();
     };
     let default_backpack = crate::durability::item_mint::TypedDefinitionRef {
         family: "Item".into(),
-        production_key: "oteryn:item.tibia.i2854".into(),
+        production_key: crate::gameplay_transport::npc_command::DEFAULT_BACKPACK.into(),
         revision_ref: default_backpack_revision.into(),
     };
     drop(runtime);

@@ -379,7 +379,7 @@ fn lower_loot_entries(
     let mut lowered = Vec::with_capacity(entries.len());
     for entry in entries {
         // A shared native Item profile grants this drop only to source-bound tables.
-        if !admits_tusk_shield && entry.item.key == "oteryn:item.tibia.i3443" {
+        if !admits_tusk_shield && entry.item.key == DATA.tusk_shield_item {
             continue;
         }
         let Some(facts) = items.get(&entry.item).filter(|facts| facts.materializable) else {
@@ -696,7 +696,7 @@ impl CreatureRewardTable {
         let forge_sliver = section
             .items
             .iter()
-            .find(|facts| facts.item.key == "oteryn:item.tibia.i37109" && facts.materializable)
+            .find(|facts| facts.item.key == DATA.forge_sliver && facts.materializable)
             .map(|facts| LootTableEntry {
                 item: facts.item.lower(),
                 min_count: 1,
@@ -783,6 +783,16 @@ impl CreatureRewardTable {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Catalogue<'a> {
+    tusk_shield_item: &'a str,
+    forge_sliver: &'a str,
+    seacrest_body: &'a str,
+    seacrest_capacity: u32,
+    soul_war_capacity: u16,
+    shared_private_capacity: u32,
+    scenery_creature: &'a str,
+    scenery_loot: &'a str,
+    scenery_item: &'a str,
+
     #[serde(borrow)]
     exact_capacity: [(&'a str, &'a str, u32); 19],
     #[serde(rename = "source")]
@@ -1002,12 +1012,12 @@ fn verified_source_corpses(
             && record.admission.legal_destinations.contains(&NativeItemDestination::Ground)
             && matches!(&record.semantics.stack, F::Known(value) if value.stackable == F::Known(false));
         if !common { return false; }
-        let source_48 = SOUL_WAR_BODIES.binary_search(&definition.production_key.as_str()).is_ok()
+        let source_soul_war = SOUL_WAR_BODIES.binary_search(&definition.production_key.as_str()).is_ok()
             && record.admission.legal_destinations == [NativeItemDestination::Ground]
             && matches!(&record.semantics.classification, F::Known(value) if value.item_type == F::Known(ReferenceItemType::Container))
             && matches!(&record.semantics.physical, F::Known(value)
                 if value.weight == F::Known(0) && value.movable == F::Known(false) && value.pickupable == F::Known(false))
-            && matches!(&record.semantics.container, F::Known(value) if value.capacity == F::Known(48));
+            && matches!(&record.semantics.container, F::Known(value) if value.capacity == F::Known(DATA.soul_war_capacity));
         let ordinary_plain = crystal_plain_body_id(&definition.production_key)
             .is_some_and(|id| crystal_plain_corpses().iter().any(|(_, body)| *body == id));
         let source_plain = (ordinary_plain
@@ -1036,7 +1046,7 @@ fn verified_source_corpses(
             && matches!(&record.semantics.physical, F::Known(value)
                 if value.weight == F::Known(0) && value.movable == F::Known(movable) && value.pickupable == F::Known(false))
             && matches!(&record.semantics.container, F::Known(value) if value.capacity == F::Known(capacity)));
-        source_48 || source_plain || source_quarter_plain || source_questpc7 || source_ordinary
+        source_soul_war || source_plain || source_quarter_plain || source_questpc7 || source_ordinary
     }).map(|record| record.production_definition.production_key.clone()).collect()
 }
 
@@ -1126,7 +1136,8 @@ fn row(
                 facts.materializable
                     && (!private_reward
                         || !facts.ordinary_corpse_only
-                        || (shared_private_body && facts.container_capacity == Some(48)))
+                        || (shared_private_body
+                            && facts.container_capacity == Some(DATA.shared_private_capacity)))
             })
             .and_then(|facts| facts.container_capacity)
             .filter(|capacity| {
@@ -1136,10 +1147,10 @@ fn row(
                     || (1..=maximum_corpse_capacity).contains(capacity)
                     // Source capacity36 belongs only to this exact Seacrest
                     // body; the independent runtime loot-entry limit stays30.
-                    || (*capacity == 36
-                        && corpse.key == "oteryn:item.tibia.i21893"
+                    || (*capacity == DATA.seacrest_capacity
+                        && corpse.key == DATA.seacrest_body
                         && corpse.revision == "definition-r1")
-                    || (*capacity == 48
+                    || (*capacity == u32::from(DATA.soul_war_capacity)
                         && verified_source_corpses.contains(&corpse.key)
                         && source_soul_war_corpse_pair(creature, profile, &corpse))
                     || (verified_source_corpses.contains(&corpse.key)
@@ -1177,15 +1188,15 @@ fn row(
             // fixed scenery from Zamulosh's private Item settlement.
             let carried_entries;
             let entries = if private_reward
-                && creature == "oteryn:creature.zamulosh"
-                && reference.key == "oteryn:loot.creature.zamulosh"
+                && creature == DATA.scenery_creature
+                && reference.key == DATA.scenery_loot
                 && reference.revision == "definition-r1"
             {
                 carried_entries = table
                     .entries
                     .iter()
                     .filter(|entry| {
-                        entry.item.key != "oteryn:item.tibia.i22555"
+                        entry.item.key != DATA.scenery_item
                             || entry.item.revision != "definition-r1"
                     })
                     .cloned()

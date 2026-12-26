@@ -2,6 +2,7 @@
 use super::*;
 use crate::durability::item_loop_move::ItemLoopContent;
 use crate::durability::item_mint_audit::Type2Transaction;
+use crate::durability::quest_state::npc_program::HANDOFFS;
 
 pub(in crate::durability) async fn claim<C: ItemLoopContent>(
     tx: &mut Type2Transaction<'_>,
@@ -10,8 +11,8 @@ pub(in crate::durability) async fn claim<C: ItemLoopContent>(
     command: CommandRef,
     content: &C,
 ) -> Pass<()> {
-    let context: Option<(String, String)> = sqlx::query_as("SELECT ruleset_revision,simulation_revision FROM game_character_progression_state s WHERE s.character_id=encode($1,'hex')::uuid AND coalesce((SELECT value FROM game_character_quest_tracks WHERE character_id=s.character_id AND track_key='oteryn:quest-progress/quest/u7_8/marlin_trophy'),-1)<1")
-        .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut ***tx).await?;
+    let context: Option<(String, String)> = sqlx::query_as("SELECT ruleset_revision,simulation_revision FROM game_character_progression_state s WHERE s.character_id=encode($1,'hex')::uuid AND coalesce((SELECT value FROM game_character_quest_tracks WHERE character_id=s.character_id AND track_key=$2),-1)<1")
+        .bind(fence.character_id.as_bytes().as_slice()).bind(HANDOFFS.track).fetch_optional(&mut ***tx).await?;
     let Some((ruleset_revision, sim_revision)) = context else {
         return Ok(Err(RewardClaimMintError::InvalidInput));
     };
@@ -22,9 +23,7 @@ pub(in crate::durability) async fn claim<C: ItemLoopContent>(
     };
     let definition = TypedDefinitionRef {
         family: "Item".into(),
-        production_key: crate::durability::quest_state::npc_program::HANDOFFS
-            .trophy
-            .into(),
+        production_key: HANDOFFS.trophy.into(),
         revision_ref: "definition-r1".into(),
     };
     let (Some(item), Some(backpack)) = (
@@ -42,10 +41,10 @@ pub(in crate::durability) async fn claim<C: ItemLoopContent>(
         command,
         claim: TypedDefinitionRef {
             family: "RewardClaim".into(),
-            production_key: "oteryn:reward-claim.npc.pemaret.marlin_trophy".into(),
+            production_key: HANDOFFS.trophy_claim.into(),
             revision_ref: "marlin-trophy-r1".into(),
         },
-        source_placement: "oteryn:npc.pemaret/deliver".into(),
+        source_placement: format!("{}/deliver", HANDOFFS.pemaret),
         item,
         quantity: 1,
         contents: Vec::new(),

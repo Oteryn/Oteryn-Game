@@ -7,5 +7,12 @@
   "escaped": [
     [[32456, 32193, 7], [32491, 32261, 7], [["oteryn:creature.wild_horse", 3], ["oteryn:creature.horse", 3], ["oteryn:creature.grey_horse", 3], ["oteryn:creature.brown_horse", 3]]],
     [[32431, 32240, 7], [32464, 32280, 7], [["oteryn:creature.wild_horse", 3], ["oteryn:creature.horse", 3], ["oteryn:creature.grey_horse", 3], ["oteryn:creature.brown_horse", 3]]]
-  ]
+  ],
+  "duration_hours": 24,
+  "wave_hours": 3,
+  "start_roll": 3,
+  "start_outcomes": 10,
+  "return_roll": 1,
+  "return_outcomes": 30,
+  "return_appearance": 31159
 }

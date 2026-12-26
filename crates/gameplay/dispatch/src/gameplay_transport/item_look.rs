@@ -768,7 +768,7 @@ async fn observe_look_item(
         }
         return Ok(ordinary);
     }
-    if definition.production_key == "oteryn:item.tibia.i9585"
+    if definition.production_key == crate::durability::npc_marriage::ENGRAVED
         && distance <= 4
         && let ItemKey::Instance(instance) = key
     {

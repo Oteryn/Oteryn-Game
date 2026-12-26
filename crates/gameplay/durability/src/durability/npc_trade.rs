@@ -332,6 +332,10 @@ pub(in crate::durability) static PURCHASE_RULES: std::sync::LazyLock<PurchaseRul
         .expect("invalid services/trade/purchase-rules.json")
     });
 
+pub fn yasir() -> &'static str {
+    PURCHASE_RULES.yasir
+}
+
 #[test]
 fn loads_purchase_rules() {
     assert!(
@@ -1367,7 +1371,7 @@ impl DurabilityRoot {
                     }
                     let plan = if let Some(currency) = &currency {
                         item_currency::plan(&request, currency, priced, capacity, (&entries, &stock))
-                    } else if let Some(plan) = fish_plan { Ok(plan) } else if yeo_position.is_some() {yeo::plan(&request,capacity,&entries,tx.tuple().tuple()).map(|plan|(plan,0,1))} else if hireling_sell {sell_hireling::plan(&request,priced,capacity,&entries,&stock)} else {match (priced, request.cause.side) {
+                    } else if let Some(plan) = fish_plan { Ok(plan) } else if yeo_position.is_some() {yeo::plan(&request,capacity,&entries,tx.tuple().tuple()).map(|plan|(plan,yeo::UNIT_PRICE,yeo::GLOO_COUNT))} else if hireling_sell {sell_hireling::plan(&request,priced,capacity,&entries,&stock)} else {match (priced, request.cause.side) {
                         (None, _) => plan_sell_all(&request, capacity, &entries, &stock),
                         (Some((total, units)), NpcTradeSide::Buy) => {
                             let total = match shop_options::total(shop.bag_ids.len(), total) {

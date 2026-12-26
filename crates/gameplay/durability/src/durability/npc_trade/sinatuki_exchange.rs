@@ -2,9 +2,15 @@
 use super::EXCHANGES;
 use super::*;
 
-pub const NPC: &str = "oteryn:npc.sinatuki";
-pub const SHARD: &str = "oteryn:item.tibia.i7290";
-pub const REWARD: u32 = 5;
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/services/trade/sinatuki.json"),
+    npc: Key,
+    shard: Key,
+    reward: u32,
+);
+
+pub const NPC: &str = PROFILE.npc;
+pub const SHARD: &str = PROFILE.shard;
+pub const REWARD: u32 = PROFILE.reward;
 // The fixed NPC exchange contract allows three input burn lines.
 const MAX_INPUT_STACKS: usize = 3;
 

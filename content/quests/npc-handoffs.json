@@ -17,5 +17,9 @@
   "track": "oteryn:quest-progress/quest/u7_8/marlin_trophy",
   "delivery": "oteryn:quest-npc/marlin_trophy_quest/pemaret/deliver",
   "delivery_xp": 2500,
-  "completion_xp": 8000
+  "completion_xp": 8000,
+  "cape_status": "oteryn:quest-progress/quest/u8_6/afathers_burden/status",
+  "cape_progress": "oteryn:quest-progress/quest/u8_6/afathers_burden/progress",
+  "cape_claim": "oteryn:reward-claim.npc.tereban.old_cape",
+  "trophy_claim": "oteryn:reward-claim.npc.pemaret.marlin_trophy"
 }

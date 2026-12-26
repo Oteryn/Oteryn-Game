@@ -1,7 +1,9 @@
+type Key = &'static str;
 oteryn_gameplay_world::map::content_constants! {
     "../../../../../../content/encounters/bosses/rum-barrel.json",
     damage: (i64,i64),
     radius: i64,
+    creature: Key,
 }
 
 use oteryn_gameplay_entities::carrier::Slot;
@@ -45,7 +47,7 @@ impl RumBarrelCarrierExt for ChannelRuntimeV1 {
             return Err(CarrierError::InvalidDamage);
         }
         let owner = self.borrow_combat_death();
-        if owner.creature_target_identity(barrel)? != b"oteryn:creature.rum_barrel" {
+        if owner.creature_target_identity(barrel)? != FACTS.creature.as_bytes() {
             return Err(CarrierError::CreatureTargetMismatch);
         }
         let (death, center) = owner.projected_death(barrel)?;

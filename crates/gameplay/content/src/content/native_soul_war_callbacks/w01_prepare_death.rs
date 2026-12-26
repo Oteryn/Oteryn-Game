@@ -89,7 +89,7 @@ pub(super) fn policies(
             {
                 return None;
             }
-            let data = PREPARE_HEALS.as_ref().ok()?;
+            let data = super::PREPARE_HEALS.as_ref().ok()?;
             let (_, name, heal, external) = data
                 .events
                 .iter()
@@ -103,8 +103,8 @@ pub(super) fn policies(
             if event.event != *name
                 || event.heal != *heal
                 || !event.cancel_incoming
-                || event.marker_sub_id != data.marker_sub_id
-                || event.marker_duration_ms != data.marker_duration_ms
+                || event.marker_sub_id != data._marker_sub_id
+                || event.marker_duration_ms != data._marker_duration_ms
                 || event.marker_health_gain != 0
                 || binding.target != *reference
                 || binding.source_revision != PIN
@@ -130,38 +130,4 @@ pub(super) fn policies(
             })
         })
         .collect()
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PrepareHeals {
-    events: [(String, String, u32, String); 2],
-    marker_sub_id: u32,
-    marker_duration_ms: u32,
-}
-
-static PREPARE_HEALS: std::sync::LazyLock<Result<PrepareHeals, serde_json::Error>> =
-    std::sync::LazyLock::new(|| {
-        serde_json::from_str(include_str!(
-            "../../../../../../content/encounters/prepare-death-heals.json"
-        ))
-    });
-
-#[test]
-fn prepare_heals_loads() -> Result<(), &'static serde_json::Error> {
-    let data = PREPARE_HEALS.as_ref()?;
-    assert!(data.events.iter().all(|(_, _, heal, _)| *heal > 0));
-    Ok(())
-}
-
-impl QualifiedSoulWarHealthPolicy {
-    pub fn prepare_death_heal(&self) -> Option<i64> {
-        PREPARE_HEALS
-            .as_ref()
-            .ok()?
-            .events
-            .iter()
-            .find(|(key, _, _, _)| key == &self.key)
-            .map(|(_, _, heal, _)| i64::from(*heal))
-    }
 }

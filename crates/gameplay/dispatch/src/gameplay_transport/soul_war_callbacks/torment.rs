@@ -6,6 +6,13 @@ use crate::gameplay_transport::npc_command::dialogue::encounters::TEXT as LINES;
 use crate::gameplay_transport::raid_notices::ServerMessageHub;
 use oteryn_gameplay_encounters::bosses::soul_war_torment::{Cadence, Warning};
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/encounters/bosses/torment-pulses.json"),
+    symbol: Key,
+    hatred_pulse: (u8,i32,i32,i16,u64),
+    forms: [Key; 3],
+    megalomania_pulse: (u8,i32,i32,i16,u64),
+);
+
 type Binding = (
     RuntimeScopeRefV1,
     ScopeOwnershipGeneration,
@@ -58,7 +65,7 @@ impl PreparedPulse {
         let key = source_actor(runtime, native, source)?;
         let (maximum, center, _) = source_parameters(&key)?;
         // Each source names its own boss (Crystal e4b2ee1f `lib/quests/soul_war.lua:1418`).
-        let boss_present = if key == "oteryn:creature.symbol_of_hatred" {
+        let boss_present = if key == PROFILE.symbol {
             runtime.soul_war_hatred_name_present()
         } else {
             runtime.soul_war_megalomania_name_present()
@@ -117,14 +124,14 @@ impl PreparedPulse {
 }
 
 fn source_parameters(key: &str) -> Option<(u8, MovementLocalPosition, u64)> {
-    let (maximum, x, y, interval) = match key {
-        "oteryn:creature.symbol_of_hatred" => (30, 33744, 31599, 3_000),
-        "oteryn:creature.goshnar_s_megalomania_purple"
-        | "oteryn:creature.goshnar_s_megalomania_green"
-        | "oteryn:creature.goshnar_s_megalomania_blue" => (36, 33710, 31634, 10_000),
-        _ => return None,
+    let (maximum, x, y, floor, interval) = if key == PROFILE.symbol {
+        PROFILE.hatred_pulse
+    } else if PROFILE.forms.contains(&key) {
+        PROFILE.megalomania_pulse
+    } else {
+        return None;
     };
-    Some((maximum, MovementLocalPosition { x, y, floor: 14 }, interval))
+    Some((maximum, MovementLocalPosition { x, y, floor }, interval))
 }
 #[derive(Debug)]
 struct PendingPulse {

@@ -94,8 +94,8 @@ pub(super) async fn create(
         .bind(&transaction).bind(&event).bind(&item).bind(parent)
         .bind(fence.scope_ownership_generation.get().to_string()).bind(&envelope)
         .execute(&mut ***tx).await?;
-    sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) SELECT item_instance_id,world_id,'Item','oteryn:item.tibia.i2126','definition-r1',1,1,transaction_id FROM game_elemental_energy_field_receipts WHERE transaction_id=$1::uuid")
-        .bind(&transaction).execute(&mut ***tx).await?;
+    sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) SELECT item_instance_id,world_id,'Item',$2,'definition-r1',1,1,transaction_id FROM game_elemental_energy_field_receipts WHERE transaction_id=$1::uuid")
+        .bind(&transaction).bind(CRAFT_ITEMS.soil).execute(&mut ***tx).await?;
     sqlx::query("INSERT INTO game_item_ground_locations(item_instance_id,world_id,channel_id,runtime_scope_ownership_generation,spatial_position,corpse_ref,map_revision,content_revision,native_room_placement_context) SELECT item_instance_id,world_id,channel_id,scope_generation,spatial_position,convert_to('elemental-energy-soil','UTF8'),map_revision,content_revision,placement_context FROM game_elemental_energy_field_receipts WHERE transaction_id=$1::uuid")
         .bind(&transaction).execute(&mut ***tx).await?;
     sqlx::query("INSERT INTO game_item_audit_outbox(event_id,transaction_id,transaction_ordinal,transaction_count,event_type_id,schema_revision,retention_profile_id,item_instance_id,occurred_at,expires_at,envelope,envelope_sha256,publication_state) VALUES($1::uuid,$2::uuid,1,1,2,$3,$4,$5::uuid,$6,$6+$7,$8,sha256($8),1)")

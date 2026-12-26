@@ -1,0 +1,5 @@
+{
+  "base": "oteryn:creature.the_time_guardian",
+  "blazing": "oteryn:creature.the_blazing_time_guardian",
+  "freezing": "oteryn:creature.the_freezing_time_guardian"
+}

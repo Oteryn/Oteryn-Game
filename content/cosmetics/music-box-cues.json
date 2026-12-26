@@ -9,5 +9,7 @@
     "oteryn:creature.panda": "Rrrrr... Grrrr",
     "oteryn:creature.wailing_widow": "Sssssssss",
     "oteryn:creature.wild_horse": "*snort*"
-  }
+  },
+  "item": "oteryn:item.tibia.i16244",
+  "effect": 20
 }

@@ -25,9 +25,9 @@ pub(crate) async fn prepare<C: ItemLoopContent>(
         return Ok(Ok(None));
     }
     let keys = [
-        "oteryn:item.tibia.i3004",
-        "oteryn:item.tibia.i9586",
-        "oteryn:item.tibia.i9585",
+        crate::durability::npc_marriage::RING,
+        crate::durability::npc_marriage::OUTFIT_BOX,
+        crate::durability::npc_marriage::ENGRAVED,
     ];
     for (definition, key) in request.definitions.iter().zip(keys) {
         if definition.family != "Item"

@@ -1200,7 +1200,7 @@ fn npc_answer<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
     use oteryn_gameplay_quests::quest::reward_callbacks as rewards;
     if prior != Some(reply.id)
         && speaking.engaged == Some(reply.id)
-        && runtime.npc_key(reply.id) == Some("oteryn:npc.gnome_trooper")
+        && runtime.npc_key(reply.id) == Some(crate::gameplay_transport::npc_command::GNOME_TROOPER)
         && let Some((_, _, p, _)) = spots.iter().find(|(actor, ..)| *actor == reply.id)
         && let Some(site) = rewards::parcel_outpost(p.x, p.y, i16::from(p.floor))
     {
@@ -1225,7 +1225,7 @@ fn npc_answer<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
         && let Some(speaking) = sessions.get_mut(&session)
         && speaking.engaged == Some(reply.id)
     {
-        if runtime.npc_key(reply.id) == Some("oteryn:npc.jimmy")
+        if runtime.npc_key(reply.id) == Some(crate::gameplay_transport::npc_command::jimmy::npc())
             && let Some(result) = jimmy_greeting(runtime)
         {
             let Ok(line) = result else {
@@ -1250,7 +1250,7 @@ fn npc_answer<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
         && prior != Some(reply.id)
         && let Some(speaking) = sessions.get(&session)
         && speaking.engaged == Some(reply.id)
-        && runtime.npc_key(reply.id) == Some("oteryn:npc.iriana")
+        && runtime.npc_key(reply.id) == Some(super::npc_command::reward_callbacks::iriana_npc())
     {
         *iriana = Some(IrianaGreeting {
             joined: speaking.joined,

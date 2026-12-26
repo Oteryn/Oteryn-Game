@@ -97,6 +97,7 @@ pub mod moonsnow;
 pub mod native_source_death;
 pub mod native_translation_events;
 mod phosphorus;
+pub use phosphorus::PHOSPHORUS_FINAL;
 mod primal;
 pub mod rotten_blood;
 mod rotten_blood_presentation;

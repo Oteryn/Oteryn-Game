@@ -40,13 +40,14 @@ pub(super) async fn restore_spike_visits(
          FROM game_character_quest_receipts r
          CROSS JOIN LATERAL unnest(r.track_keys, r.values_after) AS visit(site, marker)
          WHERE r.character_id = encode($1,'hex')::uuid
-           AND r.quest_key = 'oteryn:quest.spike_task'
+           AND r.quest_key = $4
            AND $3 = ANY(r.values_after)
            AND visit.site = ANY($2::text[]) AND visit.marker = $3",
     )
     .bind(character.as_bytes().as_slice())
     .bind(candidates)
     .bind(marker)
+    .bind(super::writer::WRITER.spike)
     .fetch_all(&mut **tx)
     .await?;
     for key in visited {
@@ -506,8 +507,8 @@ impl DurabilityRoot {
                     .await?;
                     let pirate_repeat_reported = sqlx::query_scalar::<_, bool>(
                         "SELECT EXISTS(SELECT 1 FROM game_character_quest_receipts WHERE character_id=encode($1,'hex')::uuid
-                         AND quest_key='oteryn:quest.killing_in_the_name_of_quest' AND transition_key=$2)",
-                    ).bind(id).bind(PIRATE_REPEAT_REPORT).fetch_one(&mut *tx).await?;
+                         AND quest_key=$3 AND transition_key=$2)",
+                    ).bind(id).bind(PIRATE_REPEAT_REPORT).bind(super::writer::WRITER.grizzly).fetch_one(&mut *tx).await?;
                     let bound = |limit: usize| i64::try_from(limit + 1).unwrap_or(i64::MAX);
                     let over = |rows: &[sqlx::postgres::PgRow], limit: usize| rows.len() > limit;
                     let tracks = sqlx::query(

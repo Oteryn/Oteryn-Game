@@ -52,7 +52,18 @@ fn embedded_lynda_marriage_loads() {
     std::sync::LazyLock::force(&LINES);
 }
 
-pub const NPC_KEY: &str = "oteryn:npc.lynda";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/npcs/marriage-items.json"),
+    npc_key: Key,
+    ring: Key,
+    outfit_box: Key,
+    engraved: Key,
+    honeymoon_window_ms: i64,
+);
+
+pub const RING: &str = PROFILE.ring;
+pub const OUTFIT_BOX: &str = PROFILE.outfit_box;
+pub const ENGRAVED: &str = PROFILE.engraved;
+pub const NPC_KEY: &str = PROFILE.npc_key;
 pub const GRANT_KEY: &str = oteryn_gameplay_content::content::native_gameplay::MARRIAGE_GRANT_KEY;
 pub const PROVENANCE: &str = oteryn_gameplay_content::content::native_gameplay::MARRIAGE_PROVENANCE;
 
@@ -357,10 +368,10 @@ impl DurabilityRoot {
             let items=match super::item_craft::marriage::prepare(&mut tx,fence.item_fence(),&request,effect.operation,occurred,*content).await? {
                 Ok(items)=>items,Err(line)=>return Ok(Ok(MarriageOutcome::Refused(line.into()))),
             };
-            sqlx::query("INSERT INTO game_character_marriage_receipts(purchase_occurrence_id,character_id,account_id,command_session_id,command_id,request_binding,npc_key,npc_identity,npc_generation,original_character_revision,committed_character_revision,level_before,level_after,experience_before,experience_after,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision,committed_at,partner_id,operation,wire_binding,actor_before,actor_after,partner_before,partner_after,consent_receipt,reply,world_id) SELECT $1,s.character_id,r.account_id,encode($2,'hex')::uuid,$3::text::numeric,$4,'oteryn:npc.lynda',$5,$6::text::numeric,s.character_revision,s.character_revision+1,s.level,s.level,s.total_experience,s.total_experience,s.profile_revision,s.ruleset_revision,s.content_revision,s.simulation_revision,s.evidence_revision,s.declaration_revision,s.policy_revision,s.reward_revision,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,r.world_id FROM game_character_progression_state s JOIN game_character_roots r USING(character_id) WHERE s.character_id=$17")
+            sqlx::query("INSERT INTO game_character_marriage_receipts(purchase_occurrence_id,character_id,account_id,command_session_id,command_id,request_binding,npc_key,npc_identity,npc_generation,original_character_revision,committed_character_revision,level_before,level_after,experience_before,experience_after,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision,committed_at,partner_id,operation,wire_binding,actor_before,actor_after,partner_before,partner_after,consent_receipt,reply,world_id) SELECT $1,s.character_id,r.account_id,encode($2,'hex')::uuid,$3::text::numeric,$4,$18,$5,$6::text::numeric,s.character_revision,s.character_revision+1,s.level,s.level,s.total_experience,s.total_experience,s.profile_revision,s.ruleset_revision,s.content_revision,s.simulation_revision,s.evidence_revision,s.declaration_revision,s.policy_revision,s.reward_revision,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,r.world_id FROM game_character_progression_state s JOIN game_character_roots r USING(character_id) WHERE s.character_id=$17")
                 .bind(occurrence).bind(request.command.game_session_id().as_bytes().as_slice()).bind(request.command.command_id().get().to_string()).bind(binding)
                 .bind(request.npc_identity.as_slice()).bind(request.npc_generation.to_string()).bind(occurred).bind(target).bind(effect.operation).bind(request.wire_binding.as_slice())
-                .bind(&a).bind(&effect.actor).bind(&b).bind(&effect.partner).bind(effect.consent).bind(effect.reply).bind(actor).execute(&mut **tx).await?;
+                .bind(&a).bind(&effect.actor).bind(&b).bind(&effect.partner).bind(effect.consent).bind(effect.reply).bind(actor).bind(NPC_KEY).execute(&mut **tx).await?;
             if let Some(items)=items {super::item_craft::marriage::apply(&mut tx,fence.item_fence(),&request,items,occurred).await?;}
             if effect.operation==2 {super::character_appearance::grant_marriage_outfits(&mut tx,&participants,request.occurrence).await?;}
             // TibiaWiki Commitment Phobic credits the spouse who files the divorce.
@@ -386,7 +397,7 @@ pub(super) async fn eligible_for_honeymoon(
     connection: &mut PgConnection,
     fence: CurrentCharacterGameplayFence,
 ) -> Result<bool, DurabilityError> {
-    const HONEYMOON_WINDOW_MS: i64 = 24 * 60 * 60 * 1_000;
+    const HONEYMOON_WINDOW_MS: i64 = PROFILE.honeymoon_window_ms;
     let eligible = sqlx::query_scalar(
         "WITH db_time AS (
             SELECT floor(extract(epoch FROM statement_timestamp()) * 1000)::bigint AS now_ms

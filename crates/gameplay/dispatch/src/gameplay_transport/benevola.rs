@@ -4,7 +4,7 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::quest_state::QuestTransitionOutcome;
 use crate::durability::quest_world_callback::QuestWorldContext;
 use crate::durability::world_event::changes::counters::benevola::{
-    BenevolaHandover, BenevolaSource, NPC,
+    BenevolaHandover, BenevolaSource, NPC, POSITION,
 };
 use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::npc_command::dialogue::quests::TEXT as LINES;
@@ -40,7 +40,12 @@ fn observed(
     )?;
     let npc = service_context::live_npc(runtime, actor, command.game_session_id, intent.npc_actor)?;
     if context.2 != NPC
-        || (npc.position.x, npc.position.y, npc.position.floor) != (32596, 31745, 7)
+        || (npc.position.x, npc.position.y, npc.position.floor)
+            != (
+                i32::from(POSITION[0]),
+                i32::from(POSITION[1]),
+                POSITION[2] as i16,
+            )
         || !runtime
             .player_control_facts(actor, command.game_session_id)
             .is_ok_and(|f| f.control_loss.is_none())
@@ -53,7 +58,7 @@ fn observed(
         npc_generation: intent.npc_actor.generation,
         catalogue_revision: context.0,
         conversation_revision: context.1,
-        position: [32596, 31745, 7],
+        position: POSITION,
         world: QuestWorldContext {
             party: Vec::new(),
             map_revision: format!(

@@ -2,13 +2,13 @@ use crate::content::native_gameplay::mount_taming::TamingRule;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
 use crate::map::facts::{BundleFacts, MovementSpeech};
 
-const MUSIC_BOX: &str = "oteryn:item.tibia.i16244";
-const SOUND_RED: u16 = 20;
 const MONSTER_SAY: u8 = 36;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MusicBoxCues {
+    item: &'static str,
+    effect: u16,
     utterances: std::collections::HashMap<String, String>,
 }
 
@@ -37,7 +37,7 @@ pub(super) fn capture(
     target: ExactActorRef,
     rule: &TamingRule,
 ) -> Option<MovementSpeech> {
-    if rule.item_key != MUSIC_BOX {
+    if rule.item_key != MUSIC_BOX_CUES.item {
         return None;
     }
     // Crystal 201189f8, data/scripts/actions/items/music_box.lua:2–10.
@@ -46,6 +46,6 @@ pub(super) fn capture(
 }
 
 pub(super) fn publish(facts: &BundleFacts, speech: MovementSpeech) {
-    facts.emit_movement_effect(speech.position, SOUND_RED);
+    facts.emit_movement_effect(speech.position, MUSIC_BOX_CUES.effect);
     facts.emit_movement_speech(speech);
 }

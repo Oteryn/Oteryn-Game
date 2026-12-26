@@ -10,6 +10,10 @@ use oteryn_gameplay_entities::carrier::OwnerDamageCommand;
 use oteryn_gameplay_entities::carrier::encounter_damage::EncounterDamageRule;
 use oteryn_gameplay_quests::quest::world_callbacks::{GraveDanger, GraveFight, Position};
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/encounters/bosses/grave-danger-items.json"),
+    cleansed_splinter: u16,
+);
+
 const POFF: u16 = 3;
 const FIRE_AREA: u16 = 7;
 const TELEPORT: u16 = 11;
@@ -24,7 +28,7 @@ const ICE_TORNADO: u16 = 43;
 const HOLY_AREA: u16 = 50;
 const THUNDER: u16 = 73;
 /// Crystal's Cleansed Soul Splinter, left where a Tainted Soul Splinter died.
-const CLEANSED_SPLINTER: u16 = 31160;
+const CLEANSED_SPLINTER: u16 = PROFILE.cleansed_splinter;
 
 const FREE: EncounterDamageRule = EncounterDamageRule::Reduction { percent: 0 };
 

@@ -10,7 +10,11 @@ use crate::foundation::{
 };
 use oteryn_gameplay_world_change::recipes::Position;
 
-pub const SPIDER_BOSS: &str = "oteryn:creature.mamma_longlegs";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../../content/creatures/spider-event.json"),
+    spider_boss: Key,
+);
+
+pub const SPIDER_BOSS: &str = PROFILE.spider_boss;
 
 #[derive(Clone, Copy)]
 pub struct PassageStep {

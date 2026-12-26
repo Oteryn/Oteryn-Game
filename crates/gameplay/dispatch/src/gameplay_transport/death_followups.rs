@@ -8,6 +8,16 @@ use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/creatures/death-followups.json"),
+    white_deer: Key,
+    enraged: Key,
+    desperate: Key,
+    fight_chance: u64,
+    avenge_chance: u64,
+    scouts: [Key; 2],
+    horses: [Key; 2],
+);
+
 /// What the players around the place of a death still have to see and hear.
 #[derive(Debug)]
 pub(super) struct DeathFollowup {
@@ -22,22 +32,19 @@ type Outcome = (&'static str, &'static [&'static str]);
 
 /// The line and the new creatures of a death, from a roll of 1 to 100.
 fn outcome(creature: &str, name: &str, roll: u64) -> Option<Outcome> {
-    match creature {
-        "oteryn:creature.white_deer" if roll <= 30 => Some((
-            LINES.death_followups_fight,
-            &["oteryn:creature.enraged_white_deer"],
-        )),
-        "oteryn:creature.white_deer" => Some((
-            LINES.death_followups_escape,
-            &["oteryn:creature.desperate_white_deer"],
-        )),
-        "oteryn:creature.enraged_white_deer" if roll <= 10 => Some((
-            LINES.death_followups_avenge,
-            &["oteryn:creature.elf_scout", "oteryn:creature.elf_scout"],
-        )),
+    if creature == PROFILE.white_deer {
+        if roll <= PROFILE.fight_chance {
+            Some((LINES.death_followups_fight, &[PROFILE.enraged]))
+        } else {
+            Some((LINES.death_followups_escape, &[PROFILE.desperate]))
+        }
+    } else if creature == PROFILE.enraged && roll <= PROFILE.avenge_chance {
+        Some((LINES.death_followups_avenge, &PROFILE.scouts))
+    } else if PROFILE.horses.contains(&name) {
         // The donor compares names; several horses share these two.
-        _ if matches!(name, "Horse" | "Wild Horse") => Some((LINES.death_followups_horse, &[])),
-        _ => None,
+        Some((LINES.death_followups_horse, &[]))
+    } else {
+        None
     }
 }
 
@@ -69,7 +76,7 @@ pub(super) fn after_death(
         })
         .collect::<Vec<_>>();
     // Crystal says the line of a white deer only when the next one is there.
-    if born.is_empty() && creature == "oteryn:creature.white_deer" {
+    if born.is_empty() && creature == PROFILE.white_deer {
         return None;
     }
     Some(DeathFollowup {

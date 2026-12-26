@@ -4,7 +4,7 @@ use super::super::npc_trade_command::{derived, occurrence};
 use super::*;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::durability::npc_trade::yeo::{GLOO, NPC, POSITION};
+use crate::durability::npc_trade::yeo::{GLOO, GLOO_COUNT, NPC, POSITION, UNIT_PRICE};
 use crate::durability::npc_trade::{
     self, NpcTradeCause, NpcTradeCoins, NpcTradeOutcome, NpcTradeRequest, NpcTradeSide,
 };
@@ -113,7 +113,7 @@ pub(super) async fn resume(
             if receipt.npc_key == NPC
                 && receipt.side == NpcTradeSide::Buy
                 && receipt.quantity == 1
-                && receipt.unit_price == 0
+                && receipt.unit_price == UNIT_PRICE
                 && receipt.catalogue_revision == request.cause.catalogue_revision
                 && receipt.offer_index == 0
                 && !receipt.sell_all =>
@@ -320,8 +320,8 @@ pub(super) async fn apply(
             },
             command: CommandRef::new(command.game_session_id, id),
             quantity: 1,
-            unit_price: 0,
-            offer_count: 1,
+            unit_price: UNIT_PRICE,
+            offer_count: GLOO_COUNT,
             item,
             coins,
             backpack,

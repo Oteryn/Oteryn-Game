@@ -7,5 +7,6 @@
   "player_greeting": "Greetings, |PLAYERNAME|.",
   "player_farewell": "Good bye, |PLAYERNAME|.",
   "goodbye": "Good bye.",
-  "no_offer": "{} has nothing to offer right now."
+  "no_offer": "{} has nothing to offer right now.",
+  "arito": "oteryn:npc.arito"
 }

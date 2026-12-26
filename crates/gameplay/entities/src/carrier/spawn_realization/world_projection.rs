@@ -1,6 +1,10 @@
 //! Current World projections use the existing home-spawn owner and its budgets.
 use super::*;
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/creatures/corpse-wake.json"),
+    koshei: Key,
+);
+
 /// A source-owner projection, never client-selected. None suppresses the point.
 #[derive(Debug, Clone)]
 pub struct WorldSpawnProjection {
@@ -43,9 +47,7 @@ impl ChannelRuntimeV1 {
             .ok_or(CarrierError::UnknownSpawnSource)?;
         let definition = &self.carrier.spawns[index].definition;
         let point = definition.point(ordinal)?;
-        if !point.enabled
-            || point.creature_target_identity != "oteryn:creature.koshei_the_deathless"
-        {
+        if !point.enabled || point.creature_target_identity != PROFILE.koshei {
             return Ok(false);
         }
         let home = definition.placement_cells[ordinal];

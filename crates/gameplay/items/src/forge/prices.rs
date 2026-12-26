@@ -11,6 +11,9 @@ oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/it
     normal_transfer_dust: u32,
     convergence_transfer_dust: u32,
     normal_fusion_success_percent: u8,
+    boosted_success_percent: u8,
+    protection_percent: u8,
+    action_delay_ms: i64,
     prices: [(u8,u8,u64,u8,u64,u64);16],
 );
 
@@ -30,12 +33,18 @@ fn loads_forge_prices() -> Result<(), serde_json::Error> {
             "normal_transfer_dust": PROFILE.normal_transfer_dust,
             "convergence_transfer_dust": PROFILE.convergence_transfer_dust,
             "normal_fusion_success_percent": PROFILE.normal_fusion_success_percent,
+            "boosted_success_percent": PROFILE.boosted_success_percent,
+            "protection_percent": PROFILE.protection_percent,
+            "action_delay_ms": PROFILE.action_delay_ms,
             "prices": PROFILE.prices,
         })
     );
     Ok(())
 }
 
+pub(super) const BOOSTED_SUCCESS_PERCENT: u8 = PROFILE.boosted_success_percent;
+pub(super) const PROTECTION_PERCENT: u8 = PROFILE.protection_percent;
+pub const ACTION_DELAY_MS: i64 = PROFILE.action_delay_ms;
 pub const FORGE_CLASS_CAPS: [u8; 5] = PROFILE.forge_class_caps;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

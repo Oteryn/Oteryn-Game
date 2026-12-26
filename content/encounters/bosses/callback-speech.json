@@ -13,5 +13,29 @@
   "fiend_revived": "The shadow fiend revives!",
   "generator_warning": "THE GLOOTH GENERATOR CHARGES UP FOR A LETHAL EXPLOSION!",
   "lisa_healed": "Lisa healed up!",
-  "lisa_healing": "Lisa takes a final breath before she's healing up!"
+  "lisa_healing": "Lisa takes a final breath before she's healing up!",
+  "gaz_haragoth": [
+    "oteryn:creature.gaz_haragoth",
+    "Gaz'haragoth"
+  ],
+  "omrafir": [
+    "oteryn:creature.omrafir",
+    "Omrafir"
+  ],
+  "lady_tenebris": [
+    "oteryn:creature.lady_tenebris",
+    "Lady Tenebris"
+  ],
+  "glooth_generator": [
+    "oteryn:creature.glooth_generator",
+    "Glooth Generator"
+  ],
+  "shadow_fiend": [
+    "oteryn:creature.shadow_fiend",
+    "Shadow Fiend"
+  ],
+  "lisa": [
+    "oteryn:creature.lisa",
+    "Lisa"
+  ]
 }

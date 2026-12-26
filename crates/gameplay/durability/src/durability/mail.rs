@@ -241,8 +241,8 @@ impl crate::durability::DurabilityRoot {
             let (address_text, stamp) = match key.as_str() {
                 key if key == MAIL_SUPPLIES.letter => (row.try_get::<Option<String>,_>("text")?, MAIL_SUPPLIES.stamped_letter),
                 key if key == MAIL_SUPPLIES.parcel => {
-                    let text = sqlx::query_scalar::<_, String>("SELECT t.text FROM game_item_nested_entries e JOIN game_item_instances i USING(item_instance_id) JOIN game_item_texts t USING(item_instance_id) WHERE e.parent_item_instance_id=encode($1,'hex')::uuid AND i.definition_production_key='oteryn:item.tibia.i3507' AND t.text<>'' ORDER BY e.placement_ordinal LIMIT 1")
-                        .bind(item.as_slice()).fetch_optional(&mut *tx).await?;
+                    let text = sqlx::query_scalar::<_, String>("SELECT t.text FROM game_item_nested_entries e JOIN game_item_instances i USING(item_instance_id) JOIN game_item_texts t USING(item_instance_id) WHERE e.parent_item_instance_id=encode($1,'hex')::uuid AND i.definition_production_key=$2 AND t.text<>'' ORDER BY e.placement_ordinal LIMIT 1")
+                        .bind(item.as_slice()).bind(MAIL_SUPPLIES.label).fetch_optional(&mut *tx).await?;
                     (text, MAIL_SUPPLIES.stamped_parcel)
                 }
                 _ => return Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable)),
@@ -263,11 +263,11 @@ impl crate::durability::DurabilityRoot {
                 let completed: bool = sqlx::query_scalar(
                     "SELECT EXISTS(SELECT 1 FROM game_character_quest_states
                      WHERE character_id=encode($1,'hex')::uuid
-                     AND quest_key='oteryn:quest.the_postman_missions_quest'
+                     AND quest_key=$2
                      AND completed_character_revision IS NOT NULL)",
                 )
                 .bind(fence.character_id.as_bytes().as_slice())
-                .fetch_one(&mut *tx)
+                .bind(MAIL_SUPPLIES.postman).fetch_one(&mut *tx)
                 .await?;
                 if !completed {
                     return Ok(MailPostOutcome::Refused(MailPostRefusal::PostmanRequired));
@@ -275,8 +275,8 @@ impl crate::durability::DurabilityRoot {
             }
             // The address was a hint read before the ordered root locks. Recheck it
             // under the sender lock before using the derived recipient and stamp.
-            let current: Option<(String, Option<String>)> = sqlx::query_as("SELECT i.definition_production_key, CASE WHEN i.definition_production_key='oteryn:item.tibia.i3503' THEN (SELECT t.text FROM game_item_nested_entries e JOIN game_item_instances label USING(item_instance_id) JOIN game_item_texts t USING(item_instance_id) WHERE e.parent_item_instance_id=i.item_instance_id AND label.definition_production_key='oteryn:item.tibia.i3507' AND t.text<>'' ORDER BY e.placement_ordinal LIMIT 1) ELSE t.text END FROM game_item_instances i LEFT JOIN game_item_texts t USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1")
-                .bind(item.as_slice()).bind(world.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
+            let current: Option<(String, Option<String>)> = sqlx::query_as("SELECT i.definition_production_key, CASE WHEN i.definition_production_key=$3 THEN (SELECT t.text FROM game_item_nested_entries e JOIN game_item_instances label USING(item_instance_id) JOIN game_item_texts t USING(item_instance_id) WHERE e.parent_item_instance_id=i.item_instance_id AND label.definition_production_key=$4 AND t.text<>'' ORDER BY e.placement_ordinal LIMIT 1) ELSE t.text END FROM game_item_instances i LEFT JOIN game_item_texts t USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1")
+                .bind(item.as_slice()).bind(world.as_bytes().as_slice()).bind(MAIL_SUPPLIES.parcel).bind(MAIL_SUPPLIES.label).fetch_optional(&mut *tx).await?;
             if current != Some((key.clone(), address_text)) {
                 return Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable));
             }

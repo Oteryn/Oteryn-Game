@@ -22,9 +22,15 @@ use {
     },
 };
 
-pub const BASE: &str = "oteryn:creature.the_time_guardian";
-pub const BLAZING: &str = "oteryn:creature.the_blazing_time_guardian";
-pub const FREEZING: &str = "oteryn:creature.the_freezing_time_guardian";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/encounters/bosses/time-guardian-forms.json"),
+    base: Key,
+    blazing: Key,
+    freezing: Key,
+);
+
+pub const BASE: &str = PROFILE.base;
+pub const BLAZING: &str = PROFILE.blazing;
+pub const FREEZING: &str = PROFILE.freezing;
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SevenAbilities {

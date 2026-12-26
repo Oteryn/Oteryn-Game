@@ -3,7 +3,7 @@
 use super::super::{ComposedFreshAdmission, connection::UseCommand};
 use super::*;
 use crate::durability::item_mint::TypedDefinitionRef;
-use crate::durability::reward_claim_mint::{RewardClaimMintError, RewardClaimMintRequest};
+use crate::durability::reward_claim_mint::{BRUTUS, RewardClaimMintError, RewardClaimMintRequest};
 use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::npc_command::dialogue::events::TEXT as LINES;
 
@@ -21,7 +21,7 @@ pub(super) fn prepare(
         command.game_session_id,
         intent,
     )?;
-    (context.2 == "oteryn:npc.brutus_the_baker").then_some(context)
+    (context.2 == BRUTUS.npc).then_some(context)
 }
 
 pub(super) async fn apply(
@@ -36,19 +36,19 @@ pub(super) async fn apply(
     let selected = if keyword("help") || keyword("reward") || keyword("yes") || keyword("one") {
         None
     } else if keyword("cabinet") {
-        Some((1_i16, 14756))
+        Some((1_i16, BRUTUS.items[0]))
     } else if keyword("backpack") {
-        Some((1, 20347))
+        Some((1, BRUTUS.items[1]))
     } else if keyword("tapestry") {
-        Some((1, 20350))
+        Some((1, BRUTUS.items[2]))
     } else if keyword("cupcake") {
         None
     } else if keyword("blueberry") {
-        Some((2, 28484))
+        Some((2, BRUTUS.cupcakes[0]))
     } else if keyword("strawberry") {
-        Some((2, 28485))
+        Some((2, BRUTUS.cupcakes[1]))
     } else if keyword("lemon") {
-        Some((2, 28486))
+        Some((2, BRUTUS.cupcakes[2]))
     } else {
         return NpcConversations::bank_reply(&intent, LINES.cake_brutus_help.into());
     };
@@ -147,7 +147,7 @@ pub(super) async fn apply(
             production_key: format!("oteryn:reward-claim.cake-brutus-{name}.{year}"),
             revision_ref: "oteryn:cake-brutus.v1".into(),
         },
-        source_placement: "oteryn:npc.brutus_the_baker".into(),
+        source_placement: BRUTUS.npc.into(),
         item,
         backpack,
         quantity: 1,

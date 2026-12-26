@@ -698,8 +698,13 @@ impl DurabilityRoot {
     }
 }
 
-pub const MAGIC_CONVERTER_INACTIVE: &str = "oteryn:item.tibia.i28525";
-pub const MAGIC_CONVERTER_ACTIVE: &str = "oteryn:item.tibia.i28526";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/converter-keys.json"),
+    magic_converter_inactive: Key,
+    magic_converter_active: Key,
+);
+
+pub const MAGIC_CONVERTER_INACTIVE: &str = PROFILE.magic_converter_inactive;
+pub const MAGIC_CONVERTER_ACTIVE: &str = PROFILE.magic_converter_active;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod magic_toggle_fault {

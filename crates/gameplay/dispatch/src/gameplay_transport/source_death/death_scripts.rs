@@ -19,6 +19,7 @@ struct DeathScriptsContent {
     anomaly_transform_tiles: [[i32; 3]; 5],
     events: [&'static str; 6],
     outburst_tile: [[i32; 3]; 1],
+    capsule_heal: [i64; 2],
     ragiaz_tiles: [[i32; 3]; 2],
     summons: [&'static str; 4],
     mounted_forms: [&'static str; 2],
@@ -423,7 +424,14 @@ fn move_and_heal_ragiaz(
             "event=source_bone_capsule_teleport_refused reason={error:?}"
         ));
     }
-    let amount = u64::try_from(draw(runtime, dead, "capsule", 25_000, 35_000)).unwrap_or(0);
+    let amount = u64::try_from(draw(
+        runtime,
+        dead,
+        "capsule",
+        SCRIPTS.capsule_heal[0],
+        SCRIPTS.capsule_heal[1],
+    ))
+    .unwrap_or(0);
     let healed = runtime.companion_policy(ragiaz_key).and_then(|policy| {
         let maximum = u64::try_from(policy.maximum_health).unwrap_or(0);
         runtime.commit_source_creature_heal_batch(

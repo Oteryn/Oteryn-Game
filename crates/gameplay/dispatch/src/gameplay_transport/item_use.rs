@@ -93,14 +93,25 @@ use oteryn_protocol_oteryn::world_object::UseDisposition;
 pub(super) mod condition_potions;
 pub(super) use condition_potions::utterance as condition_potion_utterance;
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/use-cooldowns.json"),
+    potion_cooldown_ms: u64,
+    food_cooldown_ms: u64,
+    world_action_ms: u64,
+    world_use_with_seconds: u64,
+    wheel_action_ms: u64,
+);
+pub(super) const WORLD_ACTION_MS: u64 = PROFILE.world_action_ms;
+pub(super) const WORLD_USE_WITH_SECONDS: u64 = PROFILE.world_use_with_seconds;
+pub(super) const WHEEL_ACTION_MS: u64 = PROFILE.wheel_action_ms;
+
 /// `ITEMUSE0-RL-01`: item uses per actor per second.
 pub(super) const ITEMUSE0_RL_01_USES_PER_SECOND: usize = 5;
 /// `ITEMUSE0-RL-04`: the ambiguous-commit bound before the in-flight slot is freed.
 pub(super) const ITEMUSE0_RL_04_AMBIGUOUS_MS: u64 = 2_000;
 /// Crystal 201189f config.lua.dist:455 / src/lua/creature/actions.cpp:624-627: shared potion delay.
-const POTION_COOLDOWN_MS: u64 = 1_000;
+const POTION_COOLDOWN_MS: u64 = PROFILE.potion_cooldown_ms;
 /// The `food` cooldown. `PARITY_PENDING`: no official value.
-const FOOD_COOLDOWN_MS: u64 = 200;
+const FOOD_COOLDOWN_MS: u64 = PROFILE.food_cooldown_ms;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]

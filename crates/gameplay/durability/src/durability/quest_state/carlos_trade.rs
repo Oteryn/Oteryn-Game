@@ -6,10 +6,15 @@ use crate::durability::npc_trade::{NpcTradeRequest, NpcTradeSide};
 use oteryn_gameplay_quests::quest::{QuestComparison, QuestEffect, QuestEffectKind, QuestTrackChange, QuestTransition};
 use sqlx::Row;
 
-pub const NPC: &str = "oteryn:npc.carlos";
-pub const GREETING: &str =
-    "oteryn:quest-progress/quest/u8_2/the_beginning_quest/carlos_npc_greet_storage";
-const TRANSITION: &str = "oteryn:quest-transition/beginning/carlos-food-sale";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/npcs/carlos-trade.json"),
+    npc: Key,
+    greeting: Key,
+    transition: Key,
+);
+
+pub const NPC: &str = PROFILE.npc;
+pub const GREETING: &str = PROFILE.greeting;
+const TRANSITION: &str = PROFILE.transition;
 
 pub fn is_food_sale(request: &NpcTradeRequest) -> bool {
     let item = &request.item.definition;

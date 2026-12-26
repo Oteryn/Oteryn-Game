@@ -71,6 +71,9 @@ type Result<T> = std::result::Result<T, SpellItemError>;
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SourceItems {
+    gaz_action: u32,
+    portal_action: u32,
+    cloak: &'static str,
     herald: String,
     gaz: String,
     soul: String,
@@ -183,13 +186,13 @@ impl CreatureEventRule {
     }
     fn action_id(self) -> Option<u32> {
         if self == Self::GazMinionCreate {
-            return Some(33542);
+            return Some(SOURCE_ITEMS.gaz_action);
         }
         matches!(
             self,
             Self::RottenPortalCreate | Self::RottenPortalExpire | Self::RottenPortalStep
         )
-        .then_some(50001)
+        .then_some(SOURCE_ITEMS.portal_action)
     }
     fn permits_items(self, items: &[TypedDefinitionRef]) -> bool {
         if items

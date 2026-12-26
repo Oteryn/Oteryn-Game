@@ -545,7 +545,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::durability::activity_handoff::boss_room::BossRoomDefeatDecision::Recorded {
                     ..
                 },
-            ) if captured.creature == "oteryn:creature.herald_of_fire" => self
+            ) if captured.creature == crate::content::bosses::activity_template::herald::HeraldFireFieldAttack::CREATURE => self
                 .publish_source_death_portal(&captured.creature)
                 .await
                 .then_some(())

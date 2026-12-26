@@ -85,5 +85,6 @@
     "oteryn:creature.diamond_servant",
     "oteryn:creature.golden_servant",
     "oteryn:creature.iron_servant"
-  ]
+  ],
+  "mage": "oteryn:creature.mad_mage"
 }
