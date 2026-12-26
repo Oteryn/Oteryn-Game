@@ -7,6 +7,7 @@ use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
 use oteryn_simulation_determinism::GameplayDecisionRoot;
 
 pub mod bloodjaw_targeting;
+pub mod physical_spell;
 pub mod rotten_waves;
 pub mod source_heals;
 
