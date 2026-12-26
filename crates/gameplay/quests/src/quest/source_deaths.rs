@@ -86,6 +86,10 @@ pub struct Rule {
     pub base_outfit: Option<String>,
     #[serde(default)]
     pub achievement: Option<String>,
+    /// Account mount of a damage-credit death. The rule's achievement goes only with a mount
+    /// this death unlocked. Crystal 201189f creaturescripts_tentugly_death.lua:12-19.
+    #[serde(default)]
+    pub mount_reward: Option<String>,
     /// A qualified room death credits only a room player who dealt damage.
     #[serde(default)]
     pub requires_damage: bool,
@@ -448,8 +452,18 @@ fn validate_rule(rule: &Rule) -> Result<(), String> {
                     && rule.base_outfit.is_none()
                     && !rule.requires_damage
                     && !rule.top_damage_only
-                    && !rule.top_damage_party))
+                    && !rule.top_damage_party)
+                && rule.mount_reward.is_none())
                 || !key.starts_with("oteryn:achievement/")
+                || !super::valid_quest_key(key)
+        })
+        || rule.mount_reward.as_ref().is_some_and(|key| {
+            rule.encounter_source.is_some()
+                || rule.encounter_only
+                || rule.room.is_some()
+                || rule.top_damage_only
+                || rule.top_damage_party
+                || !key.starts_with("oteryn:content.mount.")
                 || !super::valid_quest_key(key)
         })
         || (rule.define_transition && rule.refine_computed)
@@ -1135,6 +1149,55 @@ fn achievement_without_encounter_source_is_only_an_arena_sequence_death() -> Res
         widened[field] = value;
         let rule = parse(widened)?;
         assert!(validate_rule(&rule).is_err(), "{field}");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn a_mount_reward_belongs_to_every_damaging_player_once() -> Result<(), String> {
+    let track = "oteryn:quest-progress/quest/u12_60/apirates_tail/tentugly_killed";
+    let tentugly = serde_json::json!({
+        "creature": "oteryn:creature.tentugly_s_head",
+        "transition":
+            "oteryn:quest-transition/quest/u12_60/apirates_tail/tentugly_killed/creature_event_3",
+        "define_transition": false,
+        "mount_reward": "oteryn:content.mount.krakoloss",
+        "achievement": "oteryn:achievement/release_the_kraken",
+        "effects": [{
+            "track": track,
+            "default": 0,
+            "from": {"kind": "lt", "value": 1},
+            "set": 1
+        }]
+    });
+    let parse = |value: serde_json::Value| -> Result<Rule, String> {
+        let mut rule: Rule = serde_json::from_value(value).map_err(|error| error.to_string())?;
+        rule.quest = "oteryn:quest.a_pirates_tail".into();
+        Ok(rule)
+    };
+    let rule = parse(tentugly.clone())?;
+    validate_rule(&rule)?;
+    // The row a content file needs is the transition the catalogue already carries.
+    let loaded = super::loader::load_embedded_quest_state("tentugly-test")
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        loaded.catalogue().transition(&rule.transition),
+        Some(&rule.transition()?)
+    );
+    assert!(rule.recipient([0, 0, -7], true));
+    assert!(!rule.recipient([0, 0, -7], false));
+    assert!(rule.active(&BTreeMap::new()));
+    assert!(!rule.active(&BTreeMap::from([(track.into(), 1)])));
+    for (field, value) in [
+        ("mount_reward", serde_json::json!("oteryn:outfit.x")),
+        ("top_damage_only", serde_json::json!(true)),
+        ("encounter_only", serde_json::json!(true)),
+        ("room", serde_json::json!([1, 1, 2, 2, -7])),
+    ] {
+        let mut widened = tentugly.clone();
+        widened[field] = value;
+        assert!(validate_rule(&parse(widened)?).is_err(), "{field}");
     }
     Ok(())
 }
