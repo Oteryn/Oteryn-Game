@@ -2552,7 +2552,7 @@ mod postgres_target_aggregation;
 #[path = "../../../crates/gameplay/social/src/premium/test_producer.rs"]
 mod premium_test_producer;
 mod premium {
-    pub use crate::premium_test_producer as test_producer;
+    pub(crate) use crate::premium_test_producer as test_producer;
     pub use oteryn_gameplay_social::premium::*;
 }
 // PREM-WIRE-1 Premium activation latch (migration 0085) on the same harness.
