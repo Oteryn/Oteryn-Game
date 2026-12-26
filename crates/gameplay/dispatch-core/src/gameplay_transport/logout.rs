@@ -394,7 +394,7 @@ impl AdmissionOwners<'_, '_, '_> {
         }
         match self.movement_cells().index() {
             crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(_) => {
-                let at = super::bundle_map_position(runtime, self.movement_cells(), actor)?;
+                let at = super::bundle_map_position::bundle_map_position(runtime, self.movement_cells(), actor)?;
                 let flags = at.map.zone_flags(crate::map::overlay::TilePos {
                     x: u16::try_from(at.at.x).ok()?,
                     y: u16::try_from(at.at.y).ok()?,
