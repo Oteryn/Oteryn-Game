@@ -863,6 +863,7 @@ mod tests {
         let expected = EventRates {
             loot: 200,
             fast_exercise: true,
+            forge_chance: 120,
             ..EventRates::default()
         };
         assert_eq!(schedule.rates_at(start), expected);
