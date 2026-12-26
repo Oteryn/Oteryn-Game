@@ -532,7 +532,7 @@ fn scenario_with_lost_ack(
                     },
                 );
             }
-            let ingress = &owner.states.command_ingress;
+            let ingress = &owner.owners.states.command_ingress;
             assert!(ingress.pending_reconciliation(reference));
             let (pending, original, receipt) = ingress.pending_use_receipt(lost.game_session_id, lost.item_fence).flatten().ok_or("timed receipt")?;
             assert_eq!(pending, reference);
