@@ -46,7 +46,6 @@ fn inventory_revision(inventory: &ItemUseInventory) -> [u8; 16] {
 /// and the admitted native profiles record the same count. The converters carry no temporal
 /// or transform semantics, so their charge-only facts are formed here and the durable owner
 /// pins them in the timed definitions on first write.
-
 fn converter_facts(definition: &TypedDefinitionRef) -> Option<TimedDefinitionFacts> {
     (is_coin_converter(definition) && definition.family == "Item").then_some(())?;
     Some(TimedDefinitionFacts {

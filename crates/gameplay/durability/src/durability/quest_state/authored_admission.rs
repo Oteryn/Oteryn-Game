@@ -32,8 +32,7 @@ pub(in super::super) fn requires_premium(
     if npc_reward
         && QUEST_ITEMS
             .premium_routes
-            .iter()
-            .any(|route| *route == transition.quest)
+            .contains(&transition.quest.as_str())
         && !bindings
             .reward_callbacks()
             .any(|callback| callback.key == transition.key)

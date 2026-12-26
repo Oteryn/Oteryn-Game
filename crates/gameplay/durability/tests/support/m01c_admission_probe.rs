@@ -6,9 +6,11 @@ type StoredResult<T> = Result<T, DurabilityError>;
 /// The requirement that the included admission source reads from its parent module.
 #[derive(serde::Deserialize)]
 struct QuestItems {
-    premium_routes: [String; 2],
+    premium_routes: [&'static str; 2],
 }
 
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
 static QUEST_ITEMS: std::sync::LazyLock<QuestItems> = std::sync::LazyLock::new(|| {
     serde_json::from_str(include_str!(
         "../../../../../content/items/quest-item-requirements.json"

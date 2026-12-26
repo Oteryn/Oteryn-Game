@@ -1475,7 +1475,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Debt::Exchange(from, to) => {
                     self.exchange_worn(player, owed.command, (*from, *to)).await
                 }
-                Debt::Drop(items) => self.drop_worn(player, owed.command, *items).await,
+                Debt::Drop(items) => self.drop_worn(player, owed.command, items).await,
             };
             let Ok(mut scripts) = self.states.quest_callbacks.scripts.lock() else {
                 return;
