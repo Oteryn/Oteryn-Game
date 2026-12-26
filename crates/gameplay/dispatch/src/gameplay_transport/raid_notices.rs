@@ -74,17 +74,24 @@ impl NoticeState {
 #[derive(Default)]
 pub(super) struct ServerMessageHub {
     /// A recipient is a player who plays here now, never an unbounded historical session.
-    recipients: ChannelPlayerLimit,
+    /// The drain makes the hub before the configured number is known; without one the default.
+    recipients: std::sync::OnceLock<ChannelPlayerLimit>,
     state: Mutex<NoticeState>,
     changed: tokio::sync::Notify,
 }
 
 impl ServerMessageHub {
-    pub(super) fn for_players(recipients: ChannelPlayerLimit) -> Self {
-        Self {
-            recipients,
-            ..Self::default()
-        }
+    pub(super) fn limit_players(&self, players: ChannelPlayerLimit) {
+        // One owner serves a Channel, and it names the number once.
+        let _ = self.recipients.set(players);
+    }
+
+    fn player_limit(&self) -> usize {
+        self.recipients
+            .get()
+            .copied()
+            .unwrap_or(ChannelPlayerLimit::DEFAULT)
+            .get()
     }
 
     pub(super) fn connection_root(
@@ -123,7 +130,7 @@ impl ServerMessageHub {
             }
         }
         if !state.recipients.contains_key(&session)
-            && state.recipients.len() >= self.recipients.get()
+            && state.recipients.len() >= self.player_limit()
         {
             return false;
         }
@@ -746,6 +753,12 @@ pub struct ChannelMessages(Arc<ServerMessageHub>);
 impl ChannelMessages {
     pub(super) fn hub(&self) -> Arc<ServerMessageHub> {
         Arc::clone(&self.0)
+    }
+
+    /// The hub of the served Channel, sized for its players.
+    pub(super) fn hub_for_players(&self, players: ChannelPlayerLimit) -> Arc<ServerMessageHub> {
+        self.0.limit_players(players);
+        self.hub()
     }
 
     // Both ADM wrappers share this publication namespace. In-game staff

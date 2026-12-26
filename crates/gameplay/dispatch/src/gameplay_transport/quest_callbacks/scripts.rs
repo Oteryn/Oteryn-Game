@@ -378,7 +378,7 @@ fn reached(
     turn: &Turn,
     area: Option<&Area>,
 ) -> Vec<(ExactActorRef, GameSessionId)> {
-    let mut players = match area {
+    let mut players: Vec<_> = match area {
         Some(area) => inside(runtime, area)
             .into_iter()
             .filter_map(|(actor, _, session)| Some((actor, session?)))
@@ -501,7 +501,7 @@ fn check(look: &Look<'_>, turn: &Turn, check: &Check) -> Option<bool> {
             .is_some_and(|worn| looks.contains(&worn)),
         Check::BossReady { boss, .. } => *look.waits.get(boss.as_str())? == 0,
         Check::Any(checks) => {
-            let answers: Vec<_> = checks.iter().map(|one| check(look, turn, one)).collect();
+            let answers: Vec<_> = checks.iter().map(|one| self::check(look, turn, one)).collect();
             if !answers.contains(&Some(true)) && answers.contains(&None) {
                 return None;
             }
