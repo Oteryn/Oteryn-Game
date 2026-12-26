@@ -13,7 +13,7 @@ use crate::durability::item_mint::TypedDefinitionRef;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use oteryn_error_codes::{FieldValue, Level, Line};
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::hotkey_equip::RejectionStage;
-use oteryn_gameplay_dispatch_core::gameplay_transport::hotkey_equip::condition_allows_equip;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::hotkey_equip::condition_allows_equip;
 use oteryn_protocol_oteryn::hotkey_equip::Request;
 use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome, wire_slot};
 
