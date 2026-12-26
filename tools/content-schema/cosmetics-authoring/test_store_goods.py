@@ -1,5 +1,6 @@
 """Check Store mount identity and the two non-Store outfit sources."""
 
+import hashlib
 import unittest
 
 import s06_population as audit
@@ -7,7 +8,8 @@ import s06_population as audit
 
 class StoreGoods(unittest.TestCase):
     def test_djinntaur_matches_the_archived_store_mount_and_client(self):
-        document = audit.read(audit.AUTHORING)["document"]
+        authoring = audit.read(audit.AUTHORING)
+        document = authoring["document"]
         (mount,) = [
             row
             for row in document["mounts"]
@@ -19,12 +21,27 @@ class StoreGoods(unittest.TestCase):
             if row["title"] == "Djinntaur"
         ]
         self.assertEqual([mount["look"]["id"]], page["looks"])
+        client = audit.ROOT / "imports/cipsoft-appearances/outfits"
+        manifest = audit.read(client / "manifest.json")
+        self.assertEqual(manifest["client_version"], authoring["client_version"])
+        (record,) = [
+            row
+            for shard in manifest["files"]
+            for row in audit.read(client / shard["path"])["records"]
+            if row["source_id"] == mount["look"]["id"]
+        ]
         self.assertEqual(
-            mount["speed_bonus"],
-            audit.read(audit.AUTHORING)["profile"]["mount_speed_bonus"],
+            mount["look"]["source_record_sha256"], record["source_record_sha256"]
+        )
+        self.assertEqual(
+            mount["speed_bonus"], authoring["profile"]["mount_speed_bonus"]
         )
         self.assertFalse(mount["premium"])
-        self.assertIn(str(page["page"]), mount["source"]["reference"])
+        self.assertEqual(
+            mount["source"]["reference"],
+            f"https://tibia.fandom.com/?curid={page['page']}",
+        )
+        self.assertEqual(mount["source"]["revision"], page["revised"])
 
     def test_unlock_citations_resolve_to_the_confirmed_acquisitions(self):
         document = audit.read(audit.AUTHORING)["document"]
@@ -37,11 +54,15 @@ class StoreGoods(unittest.TestCase):
             path, pointer = source["reference"].split("#/records/")
             index, field = pointer.split("/", 1)
             self.assertEqual(field, "facts/base_acquisition")
-            record = audit.read(path)["records"][int(index)]
-            self.assertEqual(record["key"], f"oteryn:content.outfit.{slug}_outfits")
             self.assertEqual(
-                record["facts"]["base_acquisition"]["value"]["method"], method
+                source["sha256"],
+                hashlib.sha256((audit.ROOT / path).read_bytes()).hexdigest(),
             )
+            record = audit.read(path)["records"][int(index)]
+            acquisition = record["facts"]["base_acquisition"]
+            self.assertEqual(source["revision"], acquisition["sources"][0]["source"])
+            self.assertEqual(record["key"], f"oteryn:content.outfit.{slug}_outfits")
+            self.assertEqual(acquisition["value"]["method"], method)
 
     def test_non_store_sources_cover_the_base_and_both_addons(self):
         rows = audit.generate()["rows"]
