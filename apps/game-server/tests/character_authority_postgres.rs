@@ -2547,13 +2547,14 @@ mod npc_travel_postgres_cases;
 // no CI-run PostgreSQL target includes. Runs without a database.
 #[path = "support/postgres_target_aggregation.rs"]
 mod postgres_target_aggregation;
-// The Premium sources below name this module, so both share one client error type.
+// The crate builds its Premium test producer only for its own tests, so it is mounted beside it.
 #[allow(dead_code, unused_imports)]
-#[path = "../../../crates/gameplay/social/src/platform_streams.rs"]
-mod platform_streams;
-#[allow(dead_code, unused_imports)]
-#[path = "../../../crates/gameplay/social/src/premium/mod.rs"]
-mod premium;
+#[path = "../../../crates/gameplay/social/src/premium/test_producer.rs"]
+mod premium_test_producer;
+mod premium {
+    pub use crate::premium_test_producer as test_producer;
+    pub use oteryn_gameplay_social::premium::*;
+}
 // PREM-WIRE-1 Premium activation latch (migration 0085) on the same harness.
 #[path = "support/premium_activation_latch_postgres_cases.rs"]
 mod premium_activation_latch_postgres_cases;

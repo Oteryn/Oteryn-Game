@@ -2595,8 +2595,8 @@ fn appearance_only_items(
         }
     }
     for id in APPEARANCE_ONLY_ITEM_IDS.iter() {
-        let key = tibia_item_key(id).ok_or("appearance-only id has no Tibia key")?;
-        if !current.contains(&id) || known_source_ids.contains(&id) {
+        let key = tibia_item_key(*id).ok_or("appearance-only id has no Tibia key")?;
+        if !current.contains(id) || known_source_ids.contains(id) {
             return Err(format!("appearance-only id {id} is not a new current CipSoft id").into());
         }
         records.push(ProjectReferenceRecord::Item {
