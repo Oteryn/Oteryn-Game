@@ -1,14 +1,14 @@
 //! Why a due swing was not made: one line for each attacker, at most once a second.
 
-use super::ActorAttack;
 use crate::foundation::{CommandRef, ExactActorRef};
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ActorAttack;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::sync::Arc;
 
-pub(in super::super) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::drain::swing_skip::SwingSkips;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::attack::drain::swing_skip::SwingSkips;
 
 #[derive(Debug)]
-pub(super) enum Reason {
+pub enum Reason {
     NoTarget,
     AttackerUnavailable,
     HiddenTarget,
@@ -23,7 +23,7 @@ pub(super) enum Reason {
     Cooldown,
     Cleared(oteryn_gameplay_combat_rules::attack::target::TargetCleared),
     Waiting(oteryn_gameplay_combat_rules::attack::target::SwingWait),
-    Ranged(super::super::ranged::ShotRefusal),
+    Ranged(oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::ShotRefusal),
     /// The step of the pass that left the swing without a hit, a miss or a refusal.
     Left(&'static str),
 }
@@ -53,7 +53,7 @@ impl Held {
 
 /// One due swing on its way through the pass. Every exit that does not settle it names the last
 /// step it reached, once the attacker has gone without a swing for a whole attack interval.
-pub(super) struct DueSwing {
+pub struct DueSwing {
     skips: Arc<SwingSkips>,
     held: Option<Held>,
     whole_pass: bool,
@@ -63,7 +63,7 @@ pub(super) struct DueSwing {
 }
 
 impl DueSwing {
-    pub(super) fn of(
+    pub fn of(
         skips: &Arc<SwingSkips>,
         entry: &ActorAttack,
         now: SemanticTimeMicros,
@@ -83,7 +83,7 @@ impl DueSwing {
     }
 
     /// The pass itself. The line names the first attacker that waits for it.
-    pub(super) fn of_pass<'a>(
+    pub fn of_pass<'a>(
         skips: &Arc<SwingSkips>,
         entries: impl IntoIterator<Item = &'a ActorAttack>,
         now: SemanticTimeMicros,
@@ -106,24 +106,24 @@ impl DueSwing {
     }
 
     /// Names the step that the swing goes through now.
-    pub(super) fn at(&mut self, step: &'static str) {
+    pub fn at(&mut self, step: &'static str) {
         self.step = step;
     }
 
     /// The swing hit, missed or was blocked, or its target is gone.
-    pub(super) fn settled(&mut self) {
+    pub fn settled(&mut self) {
         if let Some(held) = self.held.take() {
             self.skips.settled(self.key(held));
         }
     }
 
     /// The selection has no swing now: the timer still runs.
-    pub(super) fn waits(&mut self) {
+    pub fn waits(&mut self) {
         self.held = None;
     }
 
     /// Reports a typed refusal at once.
-    pub(super) fn refused(&mut self, reason: Reason) {
+    pub fn refused(&mut self, reason: Reason) {
         if let Some(held) = self.held.take()
             && self.skips.left(self.key(held), self.now, 0)
         {
@@ -147,13 +147,10 @@ impl Drop for DueSwing {
     }
 }
 
-pub(super) fn report(
-    attacker: ExactActorRef,
-    target: ExactActorRef,
-    command: CommandRef,
-    reason: Reason,
-) {
-    use crate::gameplay_transport::{format_connection_trace, operator_event};
+pub fn report(attacker: ExactActorRef, target: ExactActorRef, command: CommandRef, reason: Reason) {
+    use oteryn_gameplay_dispatch_core::gameplay_transport::{
+        format_connection_trace, operator_event,
+    };
     let reason = match reason {
         Reason::Cleared(detail) => format!("Cleared.{detail:?}"),
         Reason::Waiting(detail) => format!("Waiting.{detail:?}"),
@@ -173,7 +170,7 @@ pub(super) fn report(
 mod tests {
     use super::*;
     use crate::foundation::{ChannelId, CommandId, GameSessionId, WorldId};
-    use crate::gameplay_transport::format_connection_trace;
+    use oteryn_gameplay_dispatch_core::gameplay_transport::format_connection_trace;
 
     fn held() -> Result<Held, &'static str> {
         let uuid = |tag| {

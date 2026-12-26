@@ -1,12 +1,12 @@
 //! RESTING-AREA-0: session-local resting projection and owner cadence. Since Winter Update
 //! 2026 the projected daily streak no longer selects the bonus tier.
 
-use super::actor_spell::ChannelSpellStates;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::{collections::BTreeMap, sync::Mutex};
 
-pub(super) fn soul_interval(vocation: crate::spell::Vocation, premium: bool) -> u16 {
+pub fn soul_interval(vocation: crate::spell::Vocation, premium: bool) -> u16 {
     use crate::domain::premium::PremiumStatus;
     use crate::spell::Vocation;
     let promoted = matches!(
@@ -30,7 +30,7 @@ pub(super) fn soul_interval(vocation: crate::spell::Vocation, premium: bool) -> 
 /// reward streak. Inside an area every Character gets the full tier its account allows:
 /// Free HP and mana regeneration, Premium doubled HP and mana plus stamina and soul (the
 /// spell owner caps a Free account at tier 3).
-pub(super) const RESTING_TIER: u32 = 7;
+pub const RESTING_TIER: u32 = 7;
 
 /// The most seconds that one pass credits. A pass comes every second, and later when the server
 /// is busy; a longer gap is not a busy server.
@@ -48,12 +48,12 @@ struct Projection {
 }
 
 #[derive(Default)]
-pub(super) struct RestingAreaSessions(Mutex<BTreeMap<GameSessionId, Projection>>);
+pub struct RestingAreaSessions(Mutex<BTreeMap<GameSessionId, Projection>>);
 
 impl RestingAreaSessions {
     /// A retained actor reloads only the durable streak. Its partial cadence
     /// belongs to the existing owner and is not restarted by a House resume.
-    pub(super) fn refresh(&self, session: GameSessionId, actor: ExactActorRef, streak: u32) {
+    pub fn refresh(&self, session: GameSessionId, actor: ExactActorRef, streak: u32) {
         if let Ok(mut sessions) = self.0.lock() {
             match sessions.get_mut(&session) {
                 Some(held) if held.actor == actor => held.streak = streak,
@@ -76,7 +76,8 @@ impl RestingAreaSessions {
 
     /// Called only after the same native actor's actual committed handoff.
     /// Missing data grants no cadence; a conflicting actor fails closed.
-    pub(super) fn transfer_session(
+    #[allow(clippy::result_unit_err)]
+    pub fn transfer_session(
         &self,
         source: GameSessionId,
         destination: GameSessionId,
@@ -103,7 +104,8 @@ impl RestingAreaSessions {
     }
 
     /// Move the admitted projection once under the activity transition guard.
-    pub(super) fn transfer_activity(
+    #[allow(clippy::result_unit_err)]
+    pub fn transfer_activity(
         &self,
         destination: &Self,
         old: GameSessionId,
@@ -133,7 +135,7 @@ impl RestingAreaSessions {
         Ok(())
     }
 
-    pub(super) fn install(&self, session: GameSessionId, actor: ExactActorRef, streak: u32) {
+    pub fn install(&self, session: GameSessionId, actor: ExactActorRef, streak: u32) {
         if let Ok(mut sessions) = self.0.lock() {
             sessions.insert(
                 session,
@@ -148,7 +150,7 @@ impl RestingAreaSessions {
             );
         }
     }
-    pub(super) fn streak(&self, session: GameSessionId, actor: ExactActorRef) -> Option<u32> {
+    pub fn streak(&self, session: GameSessionId, actor: ExactActorRef) -> Option<u32> {
         self.0
             .lock()
             .ok()?
@@ -158,15 +160,15 @@ impl RestingAreaSessions {
     }
     /// The regeneration tier credited this second; a session without its admitted
     /// projection gets none.
-    pub(super) fn tier(&self, session: GameSessionId, actor: ExactActorRef, inside: bool) -> u32 {
+    pub fn tier(&self, session: GameSessionId, actor: ExactActorRef, inside: bool) -> u32 {
         if inside && self.streak(session, actor).is_some() {
             RESTING_TIER
         } else {
             0
         }
     }
-    #[cfg(test)]
-    pub(super) fn cadence(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn cadence(
         &self,
         session: GameSessionId,
         actor: ExactActorRef,
@@ -188,7 +190,7 @@ impl RestingAreaSessions {
         )
     }
 
-    pub(super) fn cadence_at(
+    pub fn cadence_at(
         &self,
         session: GameSessionId,
         actor: ExactActorRef,
@@ -261,15 +263,15 @@ impl RestingAreaSessions {
     }
 }
 
-pub(super) struct RestingTick {
-    pub(super) now: Option<SemanticTimeMicros>,
-    pub(super) inside: bool,
-    pub(super) premium: bool,
-    pub(super) stamina: u16,
-    pub(super) soul_interval: u16,
+pub struct RestingTick {
+    pub now: Option<SemanticTimeMicros>,
+    pub inside: bool,
+    pub premium: bool,
+    pub stamina: u16,
+    pub soul_interval: u16,
 }
 
-pub(super) fn current_vitals_owner(
+pub fn current_vitals_owner(
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
     actor: ExactActorRef,
@@ -285,7 +287,7 @@ pub(super) fn current_vitals_owner(
         && states.current_cooldown_transport(actor, session, generation)
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used)]
     use super::*;

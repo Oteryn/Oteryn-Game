@@ -33,9 +33,8 @@ use tokio::sync::MutexGuard;
 
 #[path = "world_item_cast/from_memory.rs"]
 mod from_memory;
-#[path = "world_item_cast/grant_reads.rs"]
-mod grant_reads;
 use grant_reads::GrantReads;
+use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::world_item_cast::grant_reads;
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::world_item_cast::PreparedWorldItemCast;
 

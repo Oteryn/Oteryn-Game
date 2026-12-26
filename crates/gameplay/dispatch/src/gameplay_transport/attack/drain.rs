@@ -1,9 +1,8 @@
 //! Ordered phases of the Channel owner's auto-attack pass.
 
-mod melee_damage;
+use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::drain::melee_damage;
 
-#[path = "swing_skip.rs"]
-mod swing_skip;
+use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::drain::swing_skip;
 
 use super::super::pvp_live::StagedPvpEquipment;
 use super::entries::SwingCaller;

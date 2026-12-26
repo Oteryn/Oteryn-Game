@@ -1,36 +1,36 @@
 //! Own-actor cooldowns captured at the state installation boundary.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[allow(unused_imports)]
-use super::connection::AdmittedSession;
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession;
 use oteryn_protocol_oteryn::presentation as wire;
 use std::collections::{BTreeMap, BTreeSet};
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[allow(unused_imports)]
 use std::sync::{Arc, Mutex};
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[allow(unused_imports)]
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::spell_cooldowns::PausedTransportViews;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::spell_cooldowns::PausedTransportViews;
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::spell_cooldowns::CooldownCommit;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::spell_cooldowns::CooldownCommit;
 use oteryn_gameplay_dispatch_core::gameplay_transport::spell_cooldowns::Key;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[allow(unused_imports)]
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::spell_cooldowns::{
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::spell_cooldowns::{
     CommittedCooldowns, RecoveringTransportViews,
 };
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::spell_cooldowns::{
     CooldownFeed, JoinSnapshotFence, Vitals,
 };
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
-    pub(super) static TEST_PUBLICATION_DELAY_US: Arc<std::sync::atomic::AtomicU64>;
+    pub static TEST_PUBLICATION_DELAY_US: Arc<std::sync::atomic::AtomicU64>;
 }
 
 pub type JoinVitals = (Option<Vitals>, Option<CooldownFeed>);
 
-pub(super) fn payload(
+pub fn payload(
     deadlines: &BTreeMap<Key, u64>,
     now_us: u64,
     complete: bool,
@@ -72,14 +72,14 @@ pub(super) fn payload(
     })
 }
 
-#[cfg(test)]
-pub(super) struct TestReceipt {
+#[cfg(any(test, feature = "test-support"))]
+pub struct TestReceipt {
     recovery: Arc<RecoveringTransportViews>,
     pending: Arc<Mutex<Option<CommittedCooldowns>>>,
     rescued: std::cell::Cell<Option<Vitals>>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Default for TestReceipt {
     fn default() -> Self {
         Self {
@@ -90,9 +90,9 @@ impl Default for TestReceipt {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl TestReceipt {
-    pub(super) fn feed(&self, admitted: AdmittedSession) -> CooldownFeed {
+    pub fn feed(&self, admitted: AdmittedSession) -> CooldownFeed {
         CooldownFeed {
             snapshot: BTreeMap::new(),
             pending: Arc::clone(&self.pending),
@@ -102,7 +102,7 @@ impl TestReceipt {
         }
     }
 
-    pub(super) fn set_paused(&self, generation: u64, paused: bool) {
+    pub fn set_paused(&self, generation: u64, paused: bool) {
         let mut recovery = self.recovery.state();
         recovery.paused.clear();
         if paused {
@@ -113,7 +113,7 @@ impl TestReceipt {
         self.recovery.changed.notify_waiters();
     }
 
-    pub(super) fn rescue(&self, vitals: Vitals) -> Option<()> {
+    pub fn rescue(&self, vitals: Vitals) -> Option<()> {
         self.rescued.set(Some(vitals));
         let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         let pending = pending.as_mut()?;
@@ -125,7 +125,7 @@ impl TestReceipt {
         Some(())
     }
 
-    pub(super) fn rescued(&self) -> Option<Vitals> {
+    pub fn rescued(&self) -> Option<Vitals> {
         self.rescued.get()
     }
 }
