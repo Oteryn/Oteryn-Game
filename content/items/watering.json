@@ -1,0 +1,7 @@
+{
+  "empty": "You should plant some seeds first.",
+  "grown": "Your plant has grown to the next stage!",
+  "watered": "You watered your plant.",
+  "no_water": "Your plant doesn't need water.",
+  "recovered": "You finally remembered to water your plant and it recovered."
+}

@@ -8,6 +8,32 @@ use super::{
     TypedDefinitionRef,
 };
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lines<'a> {
+    empty: &'a str,
+    grown: &'a str,
+    watered: &'a str,
+    no_water: &'a str,
+    recovered: &'a str,
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
+    let source = include_str!("../../../../../content/items/watering.json");
+    assert!(source.trim_start().starts_with('{'));
+    let lines: Lines = serde_json::from_str(source).expect("invalid watering text");
+    lines
+});
+
+#[test]
+fn embedded_watering_loads() {
+    std::sync::LazyLock::force(&LINES);
+}
+
 pub const WATERING_CAN: &str = "oteryn:item.tibia.i650";
 pub const WATERING_RECIPE: &str = "oteryn:novelty-item.i650.v1";
 
@@ -18,11 +44,6 @@ const PLANT_DRAW: u8 = 6;
 const ADVANCE_PERCENT: u64 = 25;
 
 const SEED_POT: u32 = 316;
-const EMPTY_TEXT: &str = "You should plant some seeds first.";
-const GROWN_TEXT: &str = "Your plant has grown to the next stage!";
-const WATERED_TEXT: &str = "You watered your plant.";
-const NO_WATER_TEXT: &str = "Your plant doesn't need water.";
-const RECOVERED_TEXT: &str = "You finally remembered to water your plant and it recovered.";
 
 struct Plant {
     /// Growing and thirsty form of both stages.
@@ -89,43 +110,43 @@ fn water(id: u32, advance: bool, seedling: usize) -> Option<Watered> {
     let seedling = PLANTS.get(seedling)?.stages[0].0;
     let grow = |after, fail| {
         if advance {
-            pot(after, GROWN_TEXT)
+            pot(after, LINES.grown)
         } else {
-            pot(fail, WATERED_TEXT)
+            pot(fail, LINES.watered)
         }
     };
     Some(match id {
-        306 => Watered::Text(EMPTY_TEXT),
-        SEED_POT if advance => pot(seedling, GROWN_TEXT),
-        SEED_POT => pot(321, NO_WATER_TEXT),
-        321 | 14_029 | 14_030 => Watered::Text(NO_WATER_TEXT),
+        306 => Watered::Text(LINES.empty),
+        SEED_POT if advance => pot(seedling, LINES.grown),
+        SEED_POT => pot(321, LINES.no_water),
+        321 | 14_029 | 14_030 => Watered::Text(LINES.no_water),
         324 => grow(329, SEED_POT),
         329 => grow(seedling, 321),
         330 => grow(seedling, SEED_POT),
         14_031 if advance => Watered::Pot {
             after: 14_029,
-            text: GROWN_TEXT,
+            text: LINES.grown,
             done: true,
         },
-        14_031 => pot(14_030, WATERED_TEXT),
-        14_032 => pot(14_030, RECOVERED_TEXT),
+        14_031 => pot(14_030, LINES.watered),
+        14_032 => pot(14_030, LINES.recovered),
         _ => PLANTS.iter().find_map(|plant| {
             let [first, second] = plant.stages;
             if id == plant.done || id == first.0 || id == second.0 {
-                Some(Watered::Text(NO_WATER_TEXT))
+                Some(Watered::Text(LINES.no_water))
             } else if id == plant.withered {
-                Some(pot(first.0, RECOVERED_TEXT))
+                Some(pot(first.0, LINES.recovered))
             } else if id == first.1 {
                 Some(grow(second.0, first.0))
             } else if id == second.1 {
                 Some(if advance {
                     Watered::Pot {
                         after: plant.done,
-                        text: GROWN_TEXT,
+                        text: LINES.grown,
                         done: true,
                     }
                 } else {
-                    pot(second.0, WATERED_TEXT)
+                    pot(second.0, LINES.watered)
                 })
             } else {
                 None
@@ -195,6 +216,17 @@ pub fn plan_watering(
         effects: serde_json::to_value(effects).ok()?,
     }))
 }
+
+#[cfg(test)]
+const EMPTY_TEXT: &str = "You should plant some seeds first.";
+#[cfg(test)]
+const GROWN_TEXT: &str = "Your plant has grown to the next stage!";
+#[cfg(test)]
+const WATERED_TEXT: &str = "You watered your plant.";
+#[cfg(test)]
+const NO_WATER_TEXT: &str = "Your plant doesn't need water.";
+#[cfg(test)]
+const RECOVERED_TEXT: &str = "You finally remembered to water your plant and it recovered.";
 
 #[cfg(test)]
 mod tests {

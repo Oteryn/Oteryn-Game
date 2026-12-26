@@ -11,6 +11,97 @@ use super::{
 use oteryn_gameplay_content::content::ReferenceItemField;
 use std::sync::OnceLock;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lines<'a> {
+    dragon_hiss: &'a str,
+    dragon_snort: &'a str,
+    dragon_cough: &'a str,
+    dragon_sneeze: &'a str,
+    dragon_burn: &'a str,
+    #[serde(borrow)]
+    doll_6387: [&'a str; 1],
+    #[serde(borrow)]
+    doll_5080: [&'a str; 1],
+    #[serde(borrow)]
+    doll_5668: [&'a str; 10],
+    #[serde(borrow)]
+    doll_6511: [&'a str; 6],
+    #[serde(borrow)]
+    doll_8146: [&'a str; 1],
+    #[serde(borrow)]
+    doll_8149: [&'a str; 5],
+    #[serde(borrow)]
+    doll_8153: [&'a str; 4],
+    #[serde(borrow)]
+    doll_8154: [&'a str; 3],
+    #[serde(borrow)]
+    doll_9144: [&'a str; 4],
+    #[serde(borrow)]
+    doll_12043: [&'a str; 3],
+    #[serde(borrow)]
+    doll_12904: [&'a str; 4],
+    #[serde(borrow)]
+    doll_14764: [&'a str; 2],
+    #[serde(borrow)]
+    doll_18343: [&'a str; 3],
+    #[serde(borrow)]
+    doll_21435: [&'a str; 6],
+    #[serde(borrow)]
+    doll_21947: [&'a str; 4],
+    #[serde(borrow)]
+    doll_21962: [&'a str; 5],
+    #[serde(borrow)]
+    doll_22120: [&'a str; 4],
+    clay_failure: &'a str,
+    keg_fill: &'a str,
+    keg_wait: &'a str,
+    phoenix: &'a str,
+    embrace: &'a str,
+    shielding: &'a str,
+    suns: &'a str,
+    wisdom: &'a str,
+    heart: &'a str,
+    blood: &'a str,
+    gulp: &'a str,
+    drink: &'a str,
+    drink_wait: &'a str,
+    amulet_wait: &'a str,
+    amulet_equip: &'a str,
+    amulet_health: &'a str,
+    amulet_mana: &'a str,
+    curse: &'a str,
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
+    let source = include_str!("../../../../../content/items/novelty-speech.json");
+    assert!(source.trim_start().starts_with('{'));
+    let lines: Lines = serde_json::from_str(source).expect("invalid novelty-speech text");
+    // Only these rolls address the player. Keep the token for the speech renderer.
+    let addressed = [
+        lines.doll_6387[0],
+        lines.doll_9144[0],
+        lines.doll_12043[2],
+        lines.doll_12904[1],
+        lines.doll_21435[1],
+        lines.doll_21947[2],
+        lines.doll_21962[1],
+        lines.doll_22120[1],
+    ];
+    assert_eq!(source.matches('|').count(), addressed.len() * 2);
+    assert!(addressed.iter().all(|line| line.contains("|PLAYERNAME|")));
+    lines
+});
+
+#[test]
+fn embedded_novelty_speech_loads() {
+    std::sync::LazyLock::force(&LINES);
+}
+
 pub(super) type Cue = (&'static str, u16);
 
 const LOSE_ENERGY: Cue = ("canary.appearance:effect/loseenergy", 2);
@@ -146,11 +237,11 @@ fn burning_dragon() -> ItemUse {
     };
     ItemUse {
         outcomes: vec![
-            line("Fchhhhhh!", None, None),
-            line("Zchhhhhh!", None, None),
-            line("Grooaaaaar*cough*", Some(POFF), None),
-            line("Aaa... CHOO!", Some(FIRE_AREA), None),
-            line("You... will.... burn!!", Some(EXPLOSION_HIT), Some(1)),
+            line(LINES.dragon_hiss, None, None),
+            line(LINES.dragon_snort, None, None),
+            line(LINES.dragon_cough, Some(POFF), None),
+            line(LINES.dragon_sneeze, Some(FIRE_AREA), None),
+            line(LINES.dragon_burn, Some(EXPLOSION_HIT), Some(1)),
         ],
         ..doll(6566, None, None, &[])
     }
@@ -159,164 +250,23 @@ fn burning_dragon() -> ItemUse {
 fn dolls() -> Vec<ItemUse> {
     vec![
         burning_dragon(),
-        doll(
-            6387,
-            None,
-            Some(SOUND_YELLOW),
-            &["Merry Christmas |PLAYERNAME|."],
-        ),
-        doll(5080, None, None, &["Hug me!"]),
-        doll(
-            5668,
-            Some(5669),
-            Some(MAGIC_RED),
-            &[
-                "It's not winning that matters, but winning in style.",
-                "Today's your lucky day. Probably.",
-                "Do not meddle in the affairs of dragons, for you are crunchy and taste good with ketchup.",
-                "That is one stupid question.",
-                "You'll need more rum for that.",
-                "Do or do not. There is no try.",
-                "You should do something you always wanted to.",
-                "If you walk under a ladder and it falls down on you it probably means bad luck.",
-                "Never say 'oops'. Always say 'Ah, interesting!'",
-                "Five steps east, fourteen steps south, two steps north and seventeen steps west!",
-            ],
-        ),
-        doll(
-            6511,
-            None,
-            None,
-            &[
-                "Ho ho ho",
-                "Jingle bells, jingle bells...",
-                "Have you been naughty?",
-                "Have you been nice?",
-                "Merry Christmas!",
-                "Can you stop squeezing me now... I'm starting to feel a little sick.",
-            ],
-        ),
-        doll(
-            8146,
-            None,
-            None,
-            &["ARE YOU PREPARED TO FACE YOUR DESTINY?"],
-        ),
-        doll(
-            8149,
-            None,
-            None,
-            &[
-                "Weirdo, you're a weirdo! Actually all of you are!",
-                "Pie for breakfast, pie for lunch and pie for dinner!",
-                "All hail the control panel!",
-                "I own, god owns, perfect match!",
-                "Hug me! Feed me! Hail me!",
-            ],
-        ),
-        doll(
-            8153,
-            None,
-            None,
-            &[
-                "It's news to me.",
-                "News, updated as infrequently as possible!",
-                "Extra! Extra! Read all about it!",
-                "Fresh off the press!",
-            ],
-        ),
-        doll(8154, None, None, &["Hail!", "So cold.", "Run, mammoth!"]),
-        doll(
-            9144,
-            Some(9145),
-            None,
-            &[
-                "Hail |PLAYERNAME|! Hail!",
-                "Hauopa!",
-                "WHERE IS MY HYDROMEL?!",
-                "Yala Boom",
-            ],
-        ),
-        doll(
-            12_043,
-            None,
-            None,
-            &["For zze emperor!", "Hail!", "Hail |PLAYERNAME|!"],
-        ),
-        doll(
-            12_904,
-            Some(12_905),
-            None,
-            &[
-                "Mhausheausheu! What a FAIL! Mwahaha!",
-                "Hail |PLAYERNAME|! You are wearing old socks!",
-                "You are so unpopular even your own shadow refuses to follow you.",
-                "Have fun!",
-            ],
-        ),
-        doll(
-            14_764,
-            Some(14_765),
-            None,
-            &["My powers are limitless!", "Hail!"],
-        ),
-        doll(
-            18_343,
-            None,
-            None,
-            &[
-                "Hail!",
-                "Shhhhhh, please be quiet!",
-                "Books are great!! Aren't they?",
-            ],
-        ),
-        doll(
-            21_435,
-            Some(21_436),
-            None,
-            &[
-                "I can hear their whisperings... Revenge!",
-                "You shall feel pain and terror, |PLAYERNAME|",
-                "I do not need a sword to slaughter you",
-                "My sword is broken, but my spirit is not dead",
-                "I can say 469 and more...",
-                "My dark magic lies on the world",
-            ],
-        ),
-        doll(
-            21_947,
-            None,
-            None,
-            &[
-                "Hail!",
-                "Don't be afraid of the darkness!",
-                "Feel lucky, |PLAYERNAME|!",
-                "Purrrrrrr!",
-            ],
-        ),
-        doll(
-            21_962,
-            None,
-            None,
-            &[
-                "Hail! (União&Força)",
-                "Hail |PLAYERNAME|! (União&Força)",
-                "Only the real killers can touch me!",
-                "The path of assassin is found in death, DIE!",
-                "<FART...> Ahhh... silent and deadly...",
-            ],
-        ),
-        doll(
-            22_120,
-            Some(22_121),
-            None,
-            &[
-                "Silence! I smell something!",
-                "Let me guide you, |PLAYERNAME|!",
-                "I have a bad feeling about this.",
-                "Watch your steps - we found the pit latrine.",
-            ],
-        ),
+        doll(6387, None, Some(SOUND_YELLOW), &LINES.doll_6387),
+        doll(5080, None, None, &LINES.doll_5080),
+        doll(5668, Some(5669), Some(MAGIC_RED), &LINES.doll_5668),
+        doll(6511, None, None, &LINES.doll_6511),
+        doll(8146, None, None, &LINES.doll_8146),
+        doll(8149, None, None, &LINES.doll_8149),
+        doll(8153, None, None, &LINES.doll_8153),
+        doll(8154, None, None, &LINES.doll_8154),
+        doll(9144, Some(9145), None, &LINES.doll_9144),
+        doll(12_043, None, None, &LINES.doll_12043),
+        doll(12_904, Some(12_905), None, &LINES.doll_12904),
+        doll(14_764, Some(14_765), None, &LINES.doll_14764),
+        doll(18_343, None, None, &LINES.doll_18343),
+        doll(21_435, Some(21_436), None, &LINES.doll_21435),
+        doll(21_947, None, None, &LINES.doll_21947),
+        doll(21_962, None, None, &LINES.doll_21962),
+        doll(22_120, Some(22_121), None, &LINES.doll_22120),
     ]
 }
 
@@ -344,7 +294,7 @@ fn clay_lump() -> ItemUse {
                 weight: 6462,
                 fate: Fate::Removed,
                 cue: Some(POFF),
-                speech: Some("Aw man. That did not work out too well."),
+                speech: Some(LINES.clay_failure),
                 ..NOTHING
             },
         ],
@@ -391,18 +341,14 @@ fn mana_keg() -> [ItemUse; 2] {
                 fate: Fate::Becomes(22_770),
                 gift: Some((23_373, 10)),
                 cue: Some(MAGIC_RED),
-                speech: Some(
-                    "Magical sparks whirl around the keg as you open the spigot and you fill ten empty vials with mana fluid.",
-                ),
+                speech: Some(LINES.keg_fill),
                 ..NOTHING
             },
         ),
         keg(
             22_770,
             Outcome {
-                speech: Some(
-                    "You are tired of the last use of the mana keg, rest your arms for a moment.",
-                ),
+                speech: Some(LINES.keg_wait),
                 ..NOTHING
             },
         ),
@@ -416,38 +362,26 @@ fn blessing_charms() -> impl Iterator<Item = ItemUse> {
         (
             10_341,
             "oteryn:blessing.the_spark_of_the_phoenix",
-            "The Spark of the Phoenix protects you.",
+            LINES.phoenix,
         ),
         (
             10_342,
             "oteryn:blessing.the_embrace_of_tibia",
-            "The Embrace of Tibia protects you.",
+            LINES.embrace,
         ),
         (
             10_343,
             "oteryn:blessing.the_spiritual_shielding",
-            "The Spiritual Shielding protects you.",
+            LINES.shielding,
         ),
-        (
-            10_344,
-            "oteryn:blessing.the_fire_of_the_suns",
-            "The Fire of the Suns protects you.",
-        ),
+        (10_344, "oteryn:blessing.the_fire_of_the_suns", LINES.suns),
         (
             10_345,
             "oteryn:blessing.the_wisdom_of_solitude",
-            "The Wisdom of Solitude protects you.",
+            LINES.wisdom,
         ),
-        (
-            25_360,
-            "oteryn:blessing.heart_of_the_mountain",
-            "Heart of the Mountain protects you.",
-        ),
-        (
-            25_361,
-            "oteryn:blessing.blood_of_the_mountain",
-            "Blood of the Mountain protects you.",
-        ),
+        (25_360, "oteryn:blessing.heart_of_the_mountain", LINES.heart),
+        (25_361, "oteryn:blessing.blood_of_the_mountain", LINES.blood),
     ]
     .into_iter()
     .map(|(id, blessing, speech)| ItemUse {
@@ -474,14 +408,10 @@ fn pot_of_blackjack() -> ItemUse {
         outcomes: vec![Outcome {
             fate: Fate::Removed,
             cue: Some(MAGIC_RED),
-            speech: Some("Gulp."),
-            notice: Some("You take a gulp from the large bowl."),
+            speech: Some(LINES.gulp),
+            notice: Some(LINES.drink),
             change: Some(PersonalChange::Health(5000)),
-            cooldown: Some((
-                "special-foods",
-                600_000,
-                Some("You need to wait before using it again."),
-            )),
+            cooldown: Some(("special-foods", 600_000, Some(LINES.drink_wait))),
             ..NOTHING
         }],
     }
@@ -494,12 +424,8 @@ fn ferumbras_amulet() -> ItemUse {
         cue: Some(MAGIC_BLUE),
         speech: Some(speech),
         change: Some(change),
-        cooldown: Some((
-            "ferumbras-amulet",
-            DAY_MS,
-            Some("You are tired of the last use of the amulet, you must wait for the recharge."),
-        )),
-        worn: Some((2, Some("You need to equip the amulet to try use it."))),
+        cooldown: Some(("ferumbras-amulet", DAY_MS, Some(LINES.amulet_wait))),
+        worn: Some((2, Some(LINES.amulet_equip))),
         ..NOTHING
     };
     ItemUse {
@@ -507,14 +433,8 @@ fn ferumbras_amulet() -> ItemUse {
         donor: "data/scripts/actions/items/ferumbras_amulet.lua:3-26",
         private: true,
         outcomes: vec![
-            spark(
-                PersonalChange::Health(1000),
-                "Magical sparks whirl around the amulet as you use it and you was healed.",
-            ),
-            spark(
-                PersonalChange::Mana(1000),
-                "Magical sparks whirl around the amulet as you use it and you was restored.",
-            ),
+            spark(PersonalChange::Health(1000), LINES.amulet_health),
+            spark(PersonalChange::Mana(1000), LINES.amulet_mana),
         ],
     }
 }
@@ -536,7 +456,7 @@ fn claw_of_the_noxious_spawn() -> ItemUse {
         private: true,
         outcomes: vec![
             Outcome {
-                speech: Some("You are cursed by The Noxious Spawn!"),
+                speech: Some(LINES.curse),
                 achievement: Some("oteryn:achievement/cursed"),
                 ..claw(5, PersonalChange::Curse, MAGIC_RED, DAY_MS)
             },

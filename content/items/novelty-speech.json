@@ -1,0 +1,125 @@
+{
+  "dragon_hiss": "Fchhhhhh!",
+  "dragon_snort": "Zchhhhhh!",
+  "dragon_cough": "Grooaaaaar*cough*",
+  "dragon_sneeze": "Aaa... CHOO!",
+  "dragon_burn": "You... will.... burn!!",
+  "doll_6387": [
+    "Merry Christmas |PLAYERNAME|."
+  ],
+  "doll_5080": [
+    "Hug me!"
+  ],
+  "doll_5668": [
+    "It's not winning that matters, but winning in style.",
+    "Today's your lucky day. Probably.",
+    "Do not meddle in the affairs of dragons, for you are crunchy and taste good with ketchup.",
+    "That is one stupid question.",
+    "You'll need more rum for that.",
+    "Do or do not. There is no try.",
+    "You should do something you always wanted to.",
+    "If you walk under a ladder and it falls down on you it probably means bad luck.",
+    "Never say 'oops'. Always say 'Ah, interesting!'",
+    "Five steps east, fourteen steps south, two steps north and seventeen steps west!"
+  ],
+  "doll_6511": [
+    "Ho ho ho",
+    "Jingle bells, jingle bells...",
+    "Have you been naughty?",
+    "Have you been nice?",
+    "Merry Christmas!",
+    "Can you stop squeezing me now... I'm starting to feel a little sick."
+  ],
+  "doll_8146": [
+    "ARE YOU PREPARED TO FACE YOUR DESTINY?"
+  ],
+  "doll_8149": [
+    "Weirdo, you're a weirdo! Actually all of you are!",
+    "Pie for breakfast, pie for lunch and pie for dinner!",
+    "All hail the control panel!",
+    "I own, god owns, perfect match!",
+    "Hug me! Feed me! Hail me!"
+  ],
+  "doll_8153": [
+    "It's news to me.",
+    "News, updated as infrequently as possible!",
+    "Extra! Extra! Read all about it!",
+    "Fresh off the press!"
+  ],
+  "doll_8154": [
+    "Hail!",
+    "So cold.",
+    "Run, mammoth!"
+  ],
+  "doll_9144": [
+    "Hail |PLAYERNAME|! Hail!",
+    "Hauopa!",
+    "WHERE IS MY HYDROMEL?!",
+    "Yala Boom"
+  ],
+  "doll_12043": [
+    "For zze emperor!",
+    "Hail!",
+    "Hail |PLAYERNAME|!"
+  ],
+  "doll_12904": [
+    "Mhausheausheu! What a FAIL! Mwahaha!",
+    "Hail |PLAYERNAME|! You are wearing old socks!",
+    "You are so unpopular even your own shadow refuses to follow you.",
+    "Have fun!"
+  ],
+  "doll_14764": [
+    "My powers are limitless!",
+    "Hail!"
+  ],
+  "doll_18343": [
+    "Hail!",
+    "Shhhhhh, please be quiet!",
+    "Books are great!! Aren't they?"
+  ],
+  "doll_21435": [
+    "I can hear their whisperings... Revenge!",
+    "You shall feel pain and terror, |PLAYERNAME|",
+    "I do not need a sword to slaughter you",
+    "My sword is broken, but my spirit is not dead",
+    "I can say 469 and more...",
+    "My dark magic lies on the world"
+  ],
+  "doll_21947": [
+    "Hail!",
+    "Don't be afraid of the darkness!",
+    "Feel lucky, |PLAYERNAME|!",
+    "Purrrrrrr!"
+  ],
+  "doll_21962": [
+    "Hail! (União&Força)",
+    "Hail |PLAYERNAME|! (União&Força)",
+    "Only the real killers can touch me!",
+    "The path of assassin is found in death, DIE!",
+    "<FART...> Ahhh... silent and deadly..."
+  ],
+  "doll_22120": [
+    "Silence! I smell something!",
+    "Let me guide you, |PLAYERNAME|!",
+    "I have a bad feeling about this.",
+    "Watch your steps - we found the pit latrine."
+  ],
+  "clay_failure": "Aw man. That did not work out too well.",
+  "keg_fill": "Magical sparks whirl around the keg as you open the spigot and you fill ten empty vials with mana fluid.",
+  "keg_wait": "You are tired of the last use of the mana keg, rest your arms for a moment.",
+  "phoenix": "The Spark of the Phoenix protects you.",
+  "embrace": "The Embrace of Tibia protects you.",
+  "shielding": "The Spiritual Shielding protects you.",
+  "suns": "The Fire of the Suns protects you.",
+  "wisdom": "The Wisdom of Solitude protects you.",
+  "heart": "Heart of the Mountain protects you.",
+  "blood": "Blood of the Mountain protects you.",
+  "gulp": "Gulp.",
+  "drink": "You take a gulp from the large bowl.",
+  "drink_wait": "You need to wait before using it again.",
+  "amulet_wait": "You are tired of the last use of the amulet, you must wait for the recharge.",
+  "amulet_equip": "You need to equip the amulet to try use it.",
+  "amulet_health": "Magical sparks whirl around the amulet as you use it and you was healed.",
+  "amulet_mana": "Magical sparks whirl around the amulet as you use it and you was restored.",
+  "curse": "You are cursed by The Noxious Spawn!"
+}
