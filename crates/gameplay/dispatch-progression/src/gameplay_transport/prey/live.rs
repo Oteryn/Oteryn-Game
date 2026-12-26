@@ -1,8 +1,8 @@
-use super::super::task_board::host::AdmissionRetryBudget;
-use super::super::task_board::host::AdmittedSession;
 use super::*;
 use crate::durability::prey::PreyCheckpointBatch;
 use crate::foundation::GameSessionId;
+use crate::gameplay_transport::host::AdmissionRetryBudget;
+use crate::gameplay_transport::host::AdmittedSession;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_progression::prey::difficulty::{PreyActivityKind, PreyDefenseMode};
@@ -10,23 +10,23 @@ use oteryn_gameplay_progression::prey::difficulty::{PreyActivityKind, PreyDefens
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::prey::live::SlotActivity;
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::prey::live::{LivePrey, PreyActivity};
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::prey::live::{LivePrey, PreyActivity};
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    #[cfg(test)]
-    pub(in crate::gameplay_transport) async fn flush_prey(&self, session: GameSessionId) -> bool {
+impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn flush_prey(&self, session: GameSessionId) -> bool {
         let budget = AdmissionRetryBudget::for_command(self.root);
         self.flush_prey_with_budget(session, &budget).await
     }
 
-    pub(in crate::gameplay_transport) async fn flush_prey_with_budget(
+    pub async fn flush_prey_with_budget(
         &self,
         session: GameSessionId,
         budget: &AdmissionRetryBudget<'_>,
     ) -> bool {
         if !self
-            .states
-            .spell_states
+            .host
+            .spell_states()
             .lock()
             .await
             .prey
@@ -35,15 +35,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return true;
         }
-        if self.drain_kill_rewards(session).await
-            != super::super::task_board::host::DrainOutcome::Drained
+        if self.host.drain_kill_rewards(session).await
+            != crate::gameplay_transport::host::DrainOutcome::Drained
         {
             return false;
         }
-        let Some(permit) = self.optional_spell_lane_permit().await else {
+        let Some(permit) = self.host.optional_spell_lane_permit().await else {
             return false;
         };
-        self.flush_prey_under_lane_with_budget(session, &permit, budget).await
+        self.flush_prey_under_lane_with_budget(session, &permit, budget)
+            .await
     }
 
     pub(super) async fn prey_request_checkpoint(
@@ -55,7 +56,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.prey_checkpoint_ready(session, permit, &budget).await {
             return None;
         }
-        self.states.spell_states.lock().await.prey.iter()
+        self.host
+            .spell_states()
+            .lock()
+            .await
+            .prey
+            .iter()
             .find(|prey| prey.session == session)
             .map_or_else(|| Some(Vec::new()), LivePrey::request_checkpoints)
     }
@@ -65,7 +71,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         checkpoints: Vec<PreyCheckpointBatch>,
     ) {
-        if let Some(prey) = self.states.spell_states.lock().await.prey.iter_mut()
+        if let Some(prey) = self
+            .host
+            .spell_states()
+            .lock()
+            .await
+            .prey
+            .iter_mut()
             .find(|prey| prey.session == session)
         {
             prey.pending = checkpoints;
@@ -79,7 +91,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         reply: wire::Reply,
         permanent: [bool; 3],
     ) -> bool {
-        let mut states = self.states.spell_states.lock().await;
+        let mut states = self.host.spell_states().lock().await;
         let Some(prey) = states.prey.iter_mut().find(|prey| prey.session == session) else {
             return false;
         };
@@ -87,7 +99,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         true
     }
 
-    pub(in crate::gameplay_transport) async fn flush_prey_under_lane_with_budget(
+    pub async fn flush_prey_under_lane_with_budget(
         &self,
         session: GameSessionId,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
@@ -102,8 +114,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return false;
             }
             if !self
-                .states
-                .spell_states
+                .host
+                .spell_states()
                 .lock()
                 .await
                 .prey
@@ -138,8 +150,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // A bonus mutation must not reprice an already captured party reward. The lane
         // prevents new deaths until the mutation and its live projection are installed.
         !self
-            .states
-            .attack
+            .host
+            .attack()
             .lock()
             .await
             .kills()
@@ -152,7 +164,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         budget: &AdmissionRetryBudget<'_>,
     ) -> bool {
         let pending = {
-            let mut states = self.states.spell_states.lock().await;
+            let mut states = self.host.spell_states().lock().await;
             let Some(p) = states.prey.iter_mut().find(|p| p.session == session) else {
                 return true;
             };
@@ -170,12 +182,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let store =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone());
         let Ok(current) = budget
-            .retry_durability("prey_checkpoint_session", || store.try_current_session(session))
+            .retry_durability("prey_checkpoint_session", || {
+                store.try_current_session(session)
+            })
             .await
         else {
             return false;
         };
-        let Some(item) = super::super::task_board::host::item_fence_of(current) else {
+        let Some(item) = crate::gameplay_transport::host::item_fence_of(current) else {
             return false;
         };
         let admitted = AdmittedSession {
@@ -183,13 +197,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             world_id: item.runtime_scope.world_id(),
             channel_id: self.channel_id,
             runtime_actor: None,
-            first_entry: super::super::task_board::host::FirstEntryOutcome::NotApplicable,
+            first_entry: crate::gameplay_transport::host::FirstEntryOutcome::NotApplicable,
             controller: None,
-            continuity: super::super::task_board::host::SessionContinuity::FRESH,
+            continuity: crate::gameplay_transport::host::SessionContinuity::FRESH,
             item_fence: Some(item),
         };
         let Ok((reply, permanent)) = self
-            .prey_commit(admitted, occurrence, PreyMutation::Checkpoint(checkpoints.clone()))
+            .prey_commit(
+                admitted,
+                occurrence,
+                PreyMutation::Checkpoint(checkpoints.clone()),
+            )
             .await
         else {
             return false;
@@ -198,11 +216,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if reply.status != 0 {
             return false;
         }
-        self.settle_prey_checkpoint(session, &[(occurrence, checkpoints)], reply, permanent).await;
+        self.settle_prey_checkpoint(session, &[(occurrence, checkpoints)], reply, permanent)
+            .await;
         true
     }
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 #[path = "live_tests.rs"]
 mod tests;
