@@ -4847,6 +4847,16 @@ mod tests {
         let callbacks = load()?;
         let lowered = super::super::loader::load_embedded_quest_state("content-1")
             .map_err(|e| format!("{e:?}"))?;
+        #[derive(Deserialize)]
+        struct Witness {
+            quest: String,
+            tracks: BTreeMap<String, Option<String>>,
+        }
+        let witnesses: BTreeMap<String, Witness> = serde_json::from_str(include_str!(
+            "../../tests/fixtures/authored_item_tracks.json"
+        ))
+        .map_err(|e| e.to_string())?;
+        let mut witnessed = BTreeSet::new();
         for callback in callbacks.iter().filter(|c| {
             c.item_on_target.is_some()
                 || c.key.ends_with("outlaw-camp-door")
@@ -4854,36 +4864,43 @@ mod tests {
         }) {
             for storage in &callback.storage {
                 if callback.key.starts_with("oteryn:quest-callback/authored-") {
-                    let namespace = if callback.key
-                        == "oteryn:quest-callback/authored-wrath-city-feed-prisoners"
-                    {
-                        assert_eq!(callback.quest, "oteryn:quest.wrath_of_the_emperor_quest");
-                        "oteryn:quest-progress/wrath-city/"
-                    } else if callback
-                        .key
-                        .starts_with("oteryn:quest-callback/authored-q115-face-")
-                    {
-                        assert_eq!(callback.quest, "oteryn:quest.roshamuul_quest");
-                        "oteryn:quest-progress/roshamuul/dream-warden/"
-                    } else if callback
-                        .key
-                        .starts_with("oteryn:quest-callback/authored-ferumbras-well/")
-                    {
-                        assert_eq!(callback.quest, "oteryn:quest.ferumbras_ascension_quest");
-                        "oteryn:quest-progress/fa/well/"
+                    let (group, _) = callback.key.rsplit_once('/').ok_or("callback group")?;
+                    let expected_source = if let Some(witness) = witnesses.get(group) {
+                        assert_eq!(callback.quest, witness.quest);
+                        let source = witness.tracks.get(&storage.track).ok_or_else(|| {
+                            format!("{}: unexpected track {}", callback.key, storage.track)
+                        })?;
+                        witnessed.insert((group, storage.track.as_str()));
+                        source.as_deref()
                     } else {
-                        "oteryn:quest-progress/chosen/"
+                        let namespace = if callback.key
+                            == "oteryn:quest-callback/authored-wrath-city-feed-prisoners"
+                        {
+                            assert_eq!(callback.quest, "oteryn:quest.wrath_of_the_emperor_quest");
+                            "oteryn:quest-progress/wrath-city/"
+                        } else if callback
+                            .key
+                            .starts_with("oteryn:quest-callback/authored-q115-face-")
+                        {
+                            assert_eq!(callback.quest, "oteryn:quest.roshamuul_quest");
+                            "oteryn:quest-progress/roshamuul/dream-warden/"
+                        } else {
+                            "oteryn:quest-progress/chosen/"
+                        };
+                        assert!(storage.track.starts_with(namespace));
+                        None
                     };
-                    assert!(storage.track.starts_with(namespace));
                     assert!(
                         callback
                             .sources
                             .iter()
                             .any(|s| s.starts_with("oteryn-authored:"))
                     );
-                    assert!(
-                        lowered.source_track(&storage.track).is_none(),
-                        "authored state cannot invent a donor source"
+                    assert_eq!(
+                        lowered.source_track(&storage.track),
+                        expected_source,
+                        "donor source for {}",
+                        storage.track
                     );
                 } else {
                     assert!(
@@ -4902,6 +4919,10 @@ mod tests {
                 );
             }
         }
+        assert_eq!(
+            witnessed.len(),
+            witnesses.values().map(|w| w.tracks.len()).sum::<usize>()
+        );
         let outlaw = callbacks
             .iter()
             .find(|callback| callback.key.ends_with("outlaw-camp-door"))

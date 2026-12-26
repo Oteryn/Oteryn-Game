@@ -1,0 +1,39 @@
+{
+  "oteryn:quest-callback/authored-ferumbras-basin": {
+    "quest": "oteryn:quest.ferumbras_ascension_quest",
+    "tracks": {
+      "oteryn:quest-progress/fa/basins": null,
+      "oteryn:quest-progress/fa/spirit-animal": null,
+      "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/monster_door": null
+    }
+  },
+  "oteryn:quest-callback/authored-ferumbras-piece": {
+    "quest": "oteryn:quest.ferumbras_ascension_quest",
+    "tracks": {
+      "oteryn:quest-progress/fa/piece/mazoran": null,
+      "oteryn:quest-progress/fa/piece/plagirath": null,
+      "oteryn:quest-progress/fa/piece/ragiaz": null,
+      "oteryn:quest-progress/fa/piece/razzagorn": null,
+      "oteryn:quest-progress/fa/piece/shulgrax": null,
+      "oteryn:quest-progress/fa/piece/tarbaz": null,
+      "oteryn:quest-progress/fa/piece/zamulosh": null
+    }
+  },
+  "oteryn:quest-callback/authored-ferumbras-well": {
+    "quest": "oteryn:quest.ferumbras_ascension_quest",
+    "tracks": {
+      "oteryn:quest-progress/fa/well/bones": null,
+      "oteryn:quest-progress/fa/well/count": null,
+      "oteryn:quest-progress/fa/well/flower": null,
+      "oteryn:quest-progress/fa/well/ring": null,
+      "oteryn:quest-progress/fa/well/signet": null,
+      "oteryn:quest-progress/fa/well/teeth": null
+    }
+  },
+  "oteryn:quest-callback/authored-forgotten-knowledge": {
+    "quest": "oteryn:quest.forgotten_knowledge_quest",
+    "tracks": {
+      "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": "canary:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter"
+    }
+  }
+}
