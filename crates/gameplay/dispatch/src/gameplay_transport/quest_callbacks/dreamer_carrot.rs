@@ -41,7 +41,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) else {
             return;
         };
-        let raw = crate::spell::uniform_draw(draw, 10, 20);
+        let raw = crate::spell::uniform_draw(draw, CARROT_REFUSAL.minimum, CARROT_REFUSAL.maximum);
         let damage = states
             .get(runtime, actor, session)
             .and_then(|state| {
@@ -70,7 +70,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && let Some(position) = native(returned.position())
             && let Some(map) = self.bundle_map()
         {
-            map.facts.emit_movement_effect(position, 16);
+            map.facts
+                .emit_movement_effect(position, CARROT_REFUSAL.effect);
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CarrotRefusal {
+    minimum: i64,
+    maximum: i64,
+    effect: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static CARROT_REFUSAL: std::sync::LazyLock<CarrotRefusal> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/dreamer-carrot.json"
+    ))
+    .expect("invalid dreamer-carrot content")
+});
+
+#[test]
+fn loads_carrot_refusal() {
+    assert!(CARROT_REFUSAL.minimum <= CARROT_REFUSAL.maximum);
 }

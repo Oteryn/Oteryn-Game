@@ -10,7 +10,6 @@ use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::map::view::MapFacts;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
-
 fn outcome(disposition: UseDisposition) -> UseOutcome {
     UseOutcome {
         disposition,

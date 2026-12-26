@@ -440,7 +440,8 @@ fn soul_damage(root: [u8; 32], actor: ExactActorRef, sequence: u64, ordinal: u64
     let occurrence = DecisionOccurrenceId::from_bytes(occurrence);
     // Rejection sampling preserves uniform 500..=1000; modulo alone biases the
     // source's inclusive integer draw. A failed derivation refuses the callback.
-    let limit = u64::MAX - u64::MAX % 501;
+    let width = u64::from(SOUL_ROOMS.damage_span.get());
+    let limit = u64::MAX - u64::MAX % width;
     for draw in 0..64 {
         let Ok(value) =
             deterministic_decision_u64(&root, occurrence, "soul_war_soulsnatcher", draw)
@@ -448,7 +449,7 @@ fn soul_damage(root: [u8; 32], actor: ExactActorRef, sequence: u64, ordinal: u64
             return 0;
         };
         if value < limit {
-            return 500 + (value % 501) as u32;
+            return SOUL_ROOMS.minimum_damage + (value % width) as u32;
         }
     }
     0
@@ -807,6 +808,12 @@ mod tests {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SoulRooms<'a> {
+    minimum_damage: u32,
+    damage_span: std::num::NonZeroU32,
+    widths: [i32; 13],
+    telegraph_effect: u16,
+    cross_y: i32,
+    cross_x: i32,
     greed: (i32, i32, i32, i32, i16),
     malice: (i32, i32, i32, i32, i16),
     spite: (i32, i32, i32, i32, i16),

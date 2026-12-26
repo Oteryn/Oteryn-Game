@@ -292,7 +292,10 @@ pub(in crate::gameplay_transport) fn create(
         } else {
             owner.restores.push(ground);
         }
-        if !map.facts.transform_movement_item(ground.key, 409) {
+        if !map
+            .facts
+            .transform_movement_item(ground.key, SOUL_ROOMS.white)
+        {
             return Err(());
         }
     }

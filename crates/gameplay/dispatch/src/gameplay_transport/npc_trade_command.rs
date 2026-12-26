@@ -507,7 +507,7 @@ pub(super) async fn trade(
             yasir_position,
         )
     };
-    // Crystal npc.cpp590-595: sourceTRADE_EXCEPTIONS.pouch invokes the actual LootPouch sweep.
+    // Crystal npc.cpp590-595: source23721 invokes the actual LootPouch sweep.
     // It remains visible/lookable, but may never enter the physical single-item SELL owner.
     if offer.side == NpcTradeSide::Sell
         && hireling.as_ref().is_some_and(|selection| {

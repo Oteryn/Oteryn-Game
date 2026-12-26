@@ -2,7 +2,6 @@
 use super::{ComposedFreshAdmission, gameplay_fence, uuid_bytes, wire};
 use crate::gameplay_transport::connection::AdmittedSession;
 
-
 pub(super) async fn project(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,

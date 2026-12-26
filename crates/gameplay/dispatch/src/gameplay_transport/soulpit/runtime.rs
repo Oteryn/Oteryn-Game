@@ -679,7 +679,7 @@ fn emit_prepared_cues(
             .encounter
             .snapshot()
             .wave_started_at_micros
-            .checked_add((u64::from(cue) / 7 + 1) * 1_000_000)
+            .checked_add((u64::from(cue) / 7 + 1) * WAVE_EFFECTS.cue_us)
             .ok_or(SoulpitRuntimeError::InvalidState)?;
         if now < deadline {
             break;
@@ -688,10 +688,10 @@ fn emit_prepared_cues(
         if let Some(at) = plan.positions[slot] {
             let stacks = wave_stacks(plan.wave).map_err(|_| SoulpitRuntimeError::InvalidState)?;
             let effect = match stacks[slot].get() {
-                1 => 11,
-                5 => 224,
-                15 => 223,
-                40 => 222,
+                1 => WAVE_EFFECTS.stack_1,
+                5 => WAVE_EFFECTS.stack_5,
+                15 => WAVE_EFFECTS.stack_15,
+                40 => WAVE_EFFECTS.stack_40,
                 _ => return Err(SoulpitRuntimeError::InvalidState),
             };
             if !kernel.scene.emit_spawn_effect(at, effect) {
@@ -734,7 +734,7 @@ pub fn next_soulpit_deadline(
             due = due.min(
                 snapshot
                     .wave_started_at_micros
-                    .checked_add((u64::from(cue) / 7 + 1) * 1_000_000)
+                    .checked_add((u64::from(cue) / 7 + 1) * WAVE_EFFECTS.cue_us)
                     .ok_or(SoulpitRuntimeError::InvalidState)?,
             );
         }
@@ -768,3 +768,27 @@ pub fn next_soulpit_deadline(
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "runtime/tests.rs"]
 mod tests;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WaveEffects {
+    cue_us: u64,
+    stack_1: u16,
+    stack_5: u16,
+    stack_15: u16,
+    stack_40: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static WAVE_EFFECTS: std::sync::LazyLock<WaveEffects> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/soulpit-waves.json"
+    ))
+    .expect("invalid soulpit-waves content")
+});
+
+#[test]
+fn loads_wave_effects() {
+    assert!(WAVE_EFFECTS.stack_1 > 0);
+}

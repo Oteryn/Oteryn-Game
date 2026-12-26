@@ -189,6 +189,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ElementalCorpses<'a> {
+    #[serde(borrow)]
     keys: [&'a str; 4],
 }
 

@@ -48,7 +48,7 @@ impl Hazards {
         // the existing Plant Attack effect where its native effect is unavailable.
         map.facts
             .emit_movement_effect(tile, TRIAL_RULES.root_cloud_effect);
-        for seconds in [1, 2, 3, 4, 5] {
+        for seconds in TRIAL_RULES.cloud_pulses_s {
             map.facts.schedule_movement_effect(
                 now.saturating_add(seconds * 1_000_000),
                 tile,

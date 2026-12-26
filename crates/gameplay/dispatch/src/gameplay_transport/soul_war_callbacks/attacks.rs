@@ -93,15 +93,21 @@ fn in_zone(kind: Kind, p: MovementLocalPosition) -> bool {
 fn shape(blue: bool) -> Vec<(i32, i32)> {
     if blue {
         // Lua spell-megalomania_blue.lua:1-17 has centre3 at(row7,col8).
-        (-7..=7)
-            .flat_map(|y| (-8..=8).filter_map(move |x| (x == 0 || y == 0).then_some((x, y))))
+        (-SOUL_ROOMS.cross_y..=SOUL_ROOMS.cross_y)
+            .flat_map(|y| {
+                (-SOUL_ROOMS.cross_x..=SOUL_ROOMS.cross_x)
+                    .filter_map(move |x| (x == 0 || y == 0).then_some((x, y)))
+            })
             .collect()
     } else {
-        const WIDTHS: [i32; 13] = [0, 2, 3, 4, 5, 5, 6, 5, 5, 4, 3, 2, 0];
-        WIDTHS
+        SOUL_ROOMS
+            .widths
             .into_iter()
             .enumerate()
-            .flat_map(|(row, width)| (-width..=width).map(move |x| (x, row as i32 - 6)))
+            .flat_map(|(row, width)| {
+                (-width..=width)
+                    .map(move |x| (x, row as i32 - (SOUL_ROOMS.widths.len() / 2) as i32))
+            })
             .collect()
     }
 }
@@ -399,7 +405,7 @@ fn accept_retained(
             .map_err(|_| ())?;
         native
             .spell_appearances()
-            .and_then(|a| a.for_look_type(242))
+            .and_then(|a| a.for_look_type(SOUL_ROOMS.outfit))
             .ok_or(())?;
         selected = Some((actor, session));
         telegraph = Some(at);
@@ -468,7 +474,7 @@ async fn drive_one_due(
         return Err(());
     }
     if let Some(at) = task.telegraph {
-        if !scene::emit_effect(room, at, 13) {
+        if !scene::emit_effect(room, at, SOUL_ROOMS.telegraph_effect) {
             return Err(());
         }
         states.soul_war_callbacks.attacks.scheduled[index].telegraph = None;
@@ -552,7 +558,7 @@ fn apply_outfit(
 ) -> bool {
     let Some(appearance) = native
         .spell_appearances()
-        .and_then(|a| a.for_look_type(242))
+        .and_then(|a| a.for_look_type(SOUL_ROOMS.outfit))
     else {
         return false;
     };

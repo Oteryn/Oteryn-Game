@@ -870,6 +870,7 @@ pub(in crate::gameplay_transport) fn root_contact(
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TrialRules<'a> {
+    cloud_pulses_s: [u64; 5],
     high_extra: usize,
     mid_extra: usize,
     high_level: u8,

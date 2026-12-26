@@ -6,5 +6,12 @@
   "floor": 15,
   "radius": 15,
   "delay_draw": 1001,
-  "delay_ms": 8000
+  "delay_ms": 8000,
+  "murcion_range": 16,
+  "other_range": 14,
+  "vemiath_range": 17,
+  "bakragore_range": 20,
+  "pillar_range": 16,
+  "mushroom_effect": 15,
+  "elder_bloodjaw": "oteryn:creature.elder_bloodjaw"
 }

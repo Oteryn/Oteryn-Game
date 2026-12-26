@@ -30,7 +30,11 @@ pub(super) fn walls_open(map: &BundleMap, content: &[Callback]) -> bool {
         .filter(|c| c.key.starts_with(RIDDLE_CONTROLS.lever))
         .collect();
     puzzle::WALL_CONTROLS.iter().all(|&(x, y)| {
-        let pos = TilePos { x, y, floor: -14 };
+        let pos = TilePos {
+            x,
+            y,
+            floor: RIDDLE_CONTROLS.floor,
+        };
         // The walls can return a second before their levers. Require the
         // actual source walls to be hidden independently of lever appearance.
         callbacks.iter().any(|lever| {
@@ -66,6 +70,7 @@ pub(super) fn walls_open(map: &BundleMap, content: &[Callback]) -> bool {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RiddleControls<'a> {
+    floor: i8,
     exit: &'a str,
     row: &'a str,
     column: &'a str,

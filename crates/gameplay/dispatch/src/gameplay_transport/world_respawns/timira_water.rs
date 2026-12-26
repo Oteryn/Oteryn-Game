@@ -9,7 +9,6 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_quests::quest::world_callb
     is_dump_tool, is_shore_callback, is_sparkle_callback, matches_source,
 };
 
-
 pub(in crate::gameplay_transport) fn matches_shore(
     map: &BundleMap,
     callback: &Callback,

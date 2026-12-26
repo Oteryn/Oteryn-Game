@@ -108,8 +108,8 @@ pub(super) fn blessing_storage_key(entitlement: &str) -> Option<&str> {
 
 fn character_service_order(key: &str) -> Option<u16> {
     match key {
-        crate::durability::store::CHARACTER_SEX_CHANGE_OFFER => Some(733),
-        super::wire::CHARACTER_NAME_CHANGE_OFFER => Some(740),
+        crate::durability::store::CHARACTER_SEX_CHANGE_OFFER => Some(HIRELING_IDS.sex_change_order),
+        super::wire::CHARACTER_NAME_CHANGE_OFFER => Some(HIRELING_IDS.rename_order),
         _ => None,
     }
 }
@@ -580,6 +580,8 @@ mod tests {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HirelingIds {
+    sex_change_order: u16,
+    rename_order: u16,
     hire: u16,
     rename: u16,
     sex_change: u16,

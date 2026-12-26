@@ -14,5 +14,6 @@
   "locked": "The lantern reveals a hidden door. You need its key to open it.",
   "x": 32891,
   "y": 31619,
-  "floor": 10
+  "floor": 10,
+  "lantern": "oteryn:item.tibia.i23734"
 }

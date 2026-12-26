@@ -78,15 +78,15 @@ pub(super) async fn read(
     // or any spell-specific vitals. The quest writer rechecks it under Root.
     let progression = read_npc_progression(admission, fence.character_id, &budget).await?;
     let commander = if let Some(npc) = admission.states.chat.engaged(command.game_session_id) {
-        admission.runtime.lock().await.npc_key(npc) == Some("oteryn:npc.gnommander")
+        admission.runtime.lock().await.npc_key(npc) == Some(CAVE_EXPLORER.commander)
     } else {
         false
     };
     let cave_explorer_addons = if commander {
         let (outfits, sex) = super::catalogue::read_appearance(admission, command, &budget).await?;
         let look = match sex {
-            crate::domain::appearance::Sex::Female => 575,
-            crate::domain::appearance::Sex::Male => 574,
+            crate::domain::appearance::Sex::Female => CAVE_EXPLORER.female,
+            crate::domain::appearance::Sex::Male => CAVE_EXPLORER.male,
         };
         outfits.get(&look).copied()
     } else {
@@ -98,4 +98,26 @@ pub(super) async fn read(
         first_fish,
         level: progression.level,
     })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CaveExplorer<'a> {
+    commander: &'a str,
+    female: u16,
+    male: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static CAVE_EXPLORER: std::sync::LazyLock<CaveExplorer<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/cave-explorer.json"
+    ))
+    .expect("invalid cave-explorer content")
+});
+
+#[test]
+fn loads_cave_explorer() {
+    assert!(CAVE_EXPLORER.female != CAVE_EXPLORER.male);
 }

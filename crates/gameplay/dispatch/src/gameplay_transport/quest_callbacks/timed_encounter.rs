@@ -362,7 +362,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         {
             if let Some((pos, _)) = crate::map::view::placement_of(key) {
-                map.facts.emit_movement_effect(pos, 14);
+                map.facts
+                    .emit_movement_effect(pos, MERCHANT_CLEANUP.offering_effect);
             }
             wake.notify_one();
         }
@@ -912,7 +913,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .ok()
                         .and_then(|snapshot| native(snapshot.position()))
                     {
-                        map.facts.emit_movement_effect(pos, 45);
+                        map.facts
+                            .emit_movement_effect(pos, MERCHANT_CLEANUP.release_effect);
                     }
                 }
                 super::personal_trial::cleanup(&mut runtime, &mut memo.spawned);
@@ -1106,6 +1108,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MerchantCleanup {
+    release_effect: u16,
+    offering_effect: u16,
     loot: u16,
     barricade: u16,
     captive: u16,

@@ -294,8 +294,22 @@ pub(super) async fn drive(
         for effect in effects {
             match effect {
                 rule::MushroomEffect::Primed { .. } => {
-                    let a = cue(runtime, stamp, tracked.actor, own, 15).ok_or(())?;
-                    let b = cue(runtime, stamp, tracked.actor, own, 15).ok_or(())?;
+                    let a = cue(
+                        runtime,
+                        stamp,
+                        tracked.actor,
+                        own,
+                        ROTTEN_ROOMS.mushroom_effect,
+                    )
+                    .ok_or(())?;
+                    let b = cue(
+                        runtime,
+                        stamp,
+                        tracked.actor,
+                        own,
+                        ROTTEN_ROOMS.mushroom_effect,
+                    )
+                    .ok_or(())?;
                     emit(runtime, room, vec![a, b])?;
                 }
                 rule::MushroomEffect::Despawn { .. } => remove(runtime, native, tracked.actor)?,

@@ -203,10 +203,10 @@ fn emit_sparkle(room: &QualifiedNativeEntryRoom, position: MovementLocalPosition
             i8::try_from(position.floor).ok().and_then(i8::checked_neg),
         )
     {
-        collision
-            .map()
-            .facts
-            .emit_movement_effect(crate::map::overlay::TilePos { x, y, floor }, 11);
+        collision.map().facts.emit_movement_effect(
+            crate::map::overlay::TilePos { x, y, floor },
+            PRIMAL_ROOM.sparkle,
+        );
     }
 }
 
@@ -945,7 +945,10 @@ fn emit_pod_damage_effects(room: &QualifiedNativeEntryRoom, position: MovementLo
         )
     {
         let at = crate::map::overlay::TilePos { x, y, floor };
-        collision.map().facts.emit_movement_effect(at, 12);
+        collision
+            .map()
+            .facts
+            .emit_movement_effect(at, PRIMAL_ROOM.hit);
         collision.map().facts.emit_movement_effect(at, 1);
     }
 }
@@ -1555,6 +1558,8 @@ fn primal_parent_registered(runtime: &ChannelRuntimeV1, boss: ExactActorRef) -> 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PrimalRoom<'a> {
+    sparkle: u16,
+    hit: u16,
     emerge: &'a str,
     explode: &'a str,
     x: (i32, i32),

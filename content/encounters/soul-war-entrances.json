@@ -64,5 +64,6 @@
   "low_level": "You need level 250 to enter here.",
   "denied": "Your soul does not yet resonate with the frequency required to enter here.",
   "reward": "Defeat Goshnar's Megalomania before entering the reward room.",
-  "level": 250
+  "level": 250,
+  "effect": 11
 }

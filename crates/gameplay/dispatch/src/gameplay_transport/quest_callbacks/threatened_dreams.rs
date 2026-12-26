@@ -8,7 +8,6 @@ use crate::world_clock::{
 pub(in crate::gameplay_transport) use oteryn_gameplay_quests::quest::threatened_dreams::is_light_use;
 use oteryn_gameplay_quests::quest::threatened_dreams::light_needs_night;
 
-
 #[cfg(test)]
 tokio::task_local! {
     pub(in crate::gameplay_transport) static LIGHT_TEST_TIME: u64;

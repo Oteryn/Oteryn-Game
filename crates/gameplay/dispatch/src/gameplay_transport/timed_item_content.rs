@@ -146,6 +146,7 @@ mod crystal_parity_tests;
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TimedAdmission<'a> {
+    #[serde(borrow)]
     required: [&'a str; 2],
 }
 

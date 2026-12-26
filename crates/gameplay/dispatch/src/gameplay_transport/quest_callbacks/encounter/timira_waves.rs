@@ -2,7 +2,6 @@
 use super::*;
 use crate::content::NativeEntryMovementCells;
 
-
 pub(super) struct Wave {
     next_due: u64,
 }

@@ -10,5 +10,7 @@
   "floor": 15,
   "pod_expiry_us": 4000000,
   "emerge": "The primal pod explode and wild emerges from it.",
-  "explode": "You stepped too late on the primal pod and it explodes."
+  "explode": "You stepped too late on the primal pod and it explodes.",
+  "sparkle": 11,
+  "hit": 12
 }

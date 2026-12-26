@@ -6,5 +6,7 @@
   "second_stack": "oteryn:item.tibia.i3599",
   "refusal": "You can't get other present.",
   "quantity": 10,
-  "container": 6510
+  "container": 6510,
+  "chance_upper": 100,
+  "group_upper": 10
 }

@@ -53,7 +53,7 @@ impl MaliceCallbacks {
                     }
             })
             || scene::source_map(room)
-                .and_then(|map| map.facts.movement_item_facts(409))
+                .and_then(|map| map.facts.movement_item_facts(MALICE_RULES.white))
                 .is_none()
         {
             return Err(());
@@ -246,8 +246,8 @@ async fn apply(
                         runtime,
                         boss,
                         SoulWarCreatureChange::Buff {
-                            defense: 10,
-                            reflection: 10,
+                            defense: MALICE_RULES.defense,
+                            reflection: MALICE_RULES.reflection,
                             maximum_health: 0,
                             health: 0,
                         },
@@ -371,8 +371,8 @@ pub(super) fn publish_due_timer(
                         runtime,
                         actor.actor,
                         SoulWarCreatureChange::Buff {
-                            defense: 10,
-                            reflection: 10,
+                            defense: MALICE_RULES.defense,
+                            reflection: MALICE_RULES.reflection,
                             maximum_health: 0,
                             health: 0,
                         },
@@ -392,6 +392,9 @@ pub(super) fn publish_due_timer(
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MaliceRules<'a> {
+    defense: u32,
+    reflection: u32,
+    white: u16,
     boss: &'a str,
     cage: &'a str,
     center: (i32, i32, i16),

@@ -4,7 +4,6 @@ use crate::durability::{DurabilityError, reward_claim_mint::RewardClaimMintError
 use crate::foundation::{CharacterLease, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use crate::gameplay_transport::AdmissionRetryBudget;
 
-
 // Tibia Fandom's The Annihilator Quest/Spoiler specifies ten minutes and the
 // reward room. The native map's clear tile two squares east of its arena door
 // provides a shared landing. Crystal's daily lever stays spent.

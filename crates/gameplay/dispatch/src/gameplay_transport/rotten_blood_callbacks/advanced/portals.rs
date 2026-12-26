@@ -69,8 +69,8 @@ pub(super) fn plan_through(
         let current = census.iter().find_map(|(actor, at)| {
             let at = at.position();
             if at.floor != centre.floor
-                || at.x.abs_diff(centre.x) > 15
-                || at.y.abs_diff(centre.y) > 15
+                || at.x.abs_diff(centre.x) > ROTTEN_ROOMS.radius
+                || at.y.abs_diff(centre.y) > ROTTEN_ROOMS.radius
             {
                 return None;
             }
@@ -80,13 +80,11 @@ pub(super) fn plan_through(
         let jaw = census.iter().any(|(actor, at)| {
             let at = at.position();
             at.floor == centre.floor
-                && at.x.abs_diff(centre.x) <= 15
-                && at.y.abs_diff(centre.y) <= 15
+                && at.x.abs_diff(centre.x) <= ROTTEN_ROOMS.radius
+                && at.y.abs_diff(centre.y) <= ROTTEN_ROOMS.radius
                 && runtime
                     .companion_snapshot_including_dead(*actor)
-                    .is_ok_and(|s| {
-                        s.state.policy.definition_key == "oteryn:creature.elder_bloodjaw"
-                    })
+                    .is_ok_and(|s| s.state.policy.definition_key == ROTTEN_ROOMS.elder_bloodjaw)
         });
         let mut preview = boss.teleport;
         if preview

@@ -333,8 +333,10 @@ async fn hunt_entry(
             && let Some(z) = z.checked_neg()
             && let (Ok(x), Ok(y), Ok(floor)) = (x.try_into(), y.try_into(), z.try_into())
         {
-            map.facts
-                .emit_movement_effect(crate::map::overlay::TilePos { x, y, floor }, 11);
+            map.facts.emit_movement_effect(
+                crate::map::overlay::TilePos { x, y, floor },
+                HUNT_GATES.effect,
+            );
         }
     };
     if message.is_none() && !reward {
@@ -347,6 +349,7 @@ async fn hunt_entry(
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HuntGates<'a> {
+    effect: u16,
     gates: [([i32; 3], [i32; 3]); 5],
     low_level: &'a str,
     denied: &'a str,

@@ -109,5 +109,25 @@
   "outfit": 242,
   "duration_ms": 7000,
   "telegraph_us": 7000000,
-  "taint_check_us": 2000000
+  "taint_check_us": 2000000,
+  "minimum_damage": 500,
+  "damage_span": 501,
+  "widths": [
+    0,
+    2,
+    3,
+    4,
+    5,
+    5,
+    6,
+    5,
+    5,
+    4,
+    3,
+    2,
+    0
+  ],
+  "telegraph_effect": 13,
+  "cross_y": 7,
+  "cross_x": 8
 }

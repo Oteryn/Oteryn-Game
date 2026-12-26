@@ -791,9 +791,13 @@ pub(super) async fn drive(
         let mushrooms = nearby(
             mur::MUSHROOM_KEY,
             boss_position,
-            if key == mur::MURCION_KEY { 16 } else { 14 },
+            if key == mur::MURCION_KEY {
+                ROTTEN_ROOMS.murcion_range
+            } else {
+                ROTTEN_ROOMS.other_range
+            },
         );
-        let jaws = nearby(mur::ELDER_BLOODJAW_KEY, boss_position, 15);
+        let jaws = nearby(mur::ELDER_BLOODJAW_KEY, boss_position, ROTTEN_ROOMS.radius);
         let owner = &mut states.rotten_blood_callbacks;
         let boss = owner
             .bosses
@@ -1114,6 +1118,13 @@ pub(super) async fn spawn_child(
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RottenRooms<'a> {
+    murcion_range: u32,
+    other_range: u32,
+    vemiath_range: u32,
+    bakragore_range: u32,
+    pillar_range: u32,
+    mushroom_effect: u16,
+    elder_bloodjaw: &'a str,
     bakragore: &'a str,
     center_x: i32,
     murcion_y: i32,

@@ -169,8 +169,18 @@ pub(super) async fn apply(
         occurrence_bytes.copy_from_slice(&digest[..16]);
         let occurrence = DecisionOccurrenceId::from_bytes(occurrence_bytes);
         let (Some(chance), Some(group)) = (
-            draw(&root, occurrence, "santa.present.chance", 100),
-            draw(&root, occurrence, "santa.present.group", 10),
+            draw(
+                &root,
+                occurrence,
+                "santa.present.chance",
+                u64::from(SANTA_DIALOGUE.chance_upper.get()),
+            ),
+            draw(
+                &root,
+                occurrence,
+                "santa.present.group",
+                u64::from(SANTA_DIALOGUE.group_upper.get()),
+            ),
         ) else {
             return rejected();
         };
@@ -476,6 +486,8 @@ mod tests {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SantaDialogue<'a> {
+    chance_upper: std::num::NonZeroU8,
+    group_upper: std::num::NonZeroU8,
     greeting: &'a str,
     topic: &'a str,
     npc: &'a str,

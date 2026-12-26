@@ -87,5 +87,12 @@
   "mid_extra": 1,
   "high_level": 15,
   "mid_level": 10,
-  "portal_floor": -15
+  "portal_floor": -15,
+  "cloud_pulses_s": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ]
 }
