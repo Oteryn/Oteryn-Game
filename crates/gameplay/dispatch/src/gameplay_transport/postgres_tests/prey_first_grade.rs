@@ -115,7 +115,7 @@ async fn busy_entry_keeps_the_stored_bonus(
         assert!(states.prey_is_late(session));
     }
     assert_eq!(live().await, (true, 0, false));
-    let held = hold_holder(&h.root, Duration::from_secs(3))?;
+    let held = hold_holder(&h.root, Duration::from_millis(1_500))?;
     owner.run_deferred_prey_load().await;
     assert_eq!(live().await, (true, 13, true));
     held.await?.map_err(debug)?;

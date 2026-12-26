@@ -73,7 +73,9 @@ impl ChannelSpellStates {
 
     /// Whether combat has no slots of this session and a later attempt of the load gives them.
     pub(in crate::gameplay_transport) fn prey_is_late(&self, session: GameSessionId) -> bool {
-        self.prey_deferred.iter().any(|entry| entry.game_session_id == session)
+        self.prey_deferred
+            .iter()
+            .any(|entry| entry.game_session_id == session)
             && !self.prey.iter().any(|prey| prey.session == session)
     }
 
