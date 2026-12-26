@@ -1046,8 +1046,8 @@ fn scenario_with_answer(case: Case) -> TestResult {
         if matches!(case, Case::LegacyUnpaidFullInbox) {
             ledger.lock().expect("ledger").balance = 2_000;
             retained_purchase(&owner, admitted, include_bytes!(
-                "../../../../../../rulesets/economy/store/predecessors/charged-catalogue.json"
-            ), "store:ultimate-health-keg", RetainedAnswer::Unsent).await?;
+                "support/store_retired_catalogue.json"
+            ), "store:retired-health-keg", RetainedAnswer::Unsent).await?;
             assert!(ledger.lock().expect("ledger").debits.is_empty());
             for seed in 60..80 {
                 assert_eq!(
@@ -1077,8 +1077,8 @@ fn scenario_with_answer(case: Case) -> TestResult {
             let below_capacity = matches!(case, Case::RemovedOfferBelowCapacity);
             ledger.lock().expect("ledger").balance = 2_000;
             let request = retained_purchase(&owner, admitted, include_bytes!(
-                "../../../../../../rulesets/economy/store/predecessors/charged-catalogue.json"
-            ), "store:ultimate-health-keg", if history {
+                "support/store_retired_catalogue.json"
+            ), "store:retired-health-keg", if history {
                 RetainedAnswer::History
             } else if below_capacity {
                 // Legacy Sent first-debit finding: bypass capacity only with a retained Platform answer.
@@ -1767,18 +1767,19 @@ async fn verify_crystal_charge_purchases(
         let page = wire::decode_catalogue_page(&rows[0].1).map_err(debug)?;
         for &(slug, item_id, price) in offers {
             let key = format!("store:{slug}");
-            let card = page
-                .offers
-                .iter()
-                .find(|card| card.offer_key == key)
-                .ok_or_else(|| format!("missing card {key}"))?;
-            assert_eq!((card.price, card.currency.as_str()), (price, "TIBIA_COIN"));
+            // The list hides a keg from a vocation that cannot drink it; a gift stays buyable.
+            let card = page.offers.iter().find(|card| card.offer_key == key);
+            if let Some(card) = card {
+                assert_eq!((card.price, card.currency.as_str()), (price, "TIBIA_COIN"));
+            } else {
+                assert_eq!(category, "consumables.kegs", "missing card {key}");
+            }
             let request = wire::StorePurchaseRequest {
                 purchase_request_id: id(seed),
                 offer_key: key.clone(),
                 catalog_revision: page.catalog_revision.clone(),
                 price,
-                currency: card.currency.clone(),
+                currency: "TIBIA_COIN".into(),
                 requested_name: None,
             };
             seed += 1;

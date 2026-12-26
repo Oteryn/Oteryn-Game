@@ -274,6 +274,10 @@ static PREDECESSOR_CATALOGUES: LazyLock<Vec<Option<RuntimeCatalogue>>> = LazyLoc
         )),
         RuntimeCatalogue::from_json(COSMETIC_CATALOGUE_JSON),
         RuntimeCatalogue::from_json(HIRELING_CATALOGUE_JSON),
+        #[cfg(test)]
+        RuntimeCatalogue::from_json(include_bytes!(
+            "postgres_tests/support/store_retired_catalogue.json"
+        )),
     ]
     .into_iter()
     .chain(
