@@ -1,0 +1,63 @@
+{
+  "rotations": [
+    {
+      "item_id": 9040,
+      "target": 9035,
+      "donor": "data/items/items.xml:24109-24129",
+      "kind": "ROTATE"
+    },
+    {
+      "item_id": 17358,
+      "target": 17356,
+      "donor": "data/items/items.xml:35424-35427",
+      "kind": "ROTATE"
+    },
+    {
+      "item_id": 26096,
+      "target": 23398,
+      "donor": "data/items/items.xml:51333-51342",
+      "kind": "ROTATE"
+    }
+  ],
+  "aqueduct_pairs": [
+    [
+      "oteryn:item.tibia.i35949",
+      "oteryn:item.tibia.i35969"
+    ],
+    [
+      "oteryn:item.tibia.i35969",
+      "oteryn:item.tibia.i35949"
+    ],
+    [
+      "oteryn:item.tibia.i35951",
+      "oteryn:item.tibia.i35971"
+    ],
+    [
+      "oteryn:item.tibia.i35971",
+      "oteryn:item.tibia.i35951"
+    ]
+  ],
+  "south": [
+    2491,
+    5501,
+    15506
+  ],
+  "east": [
+    2489,
+    5499,
+    15508
+  ],
+  "harps": [
+    2963,
+    2964
+  ],
+  "green_notes": 19,
+  "binding": "canary.appearance:effect/sound_green",
+  "escape_odds": 1000,
+  "drawer": [
+    17358,
+    17356,
+    8,
+    10
+  ]
+}

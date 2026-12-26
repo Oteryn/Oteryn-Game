@@ -28,13 +28,8 @@ pub(super) async fn prepare(
         before.production_key.as_str(),
         after.production_key.as_str(),
     );
-    if !matches!(
-        pair,
-        ("oteryn:item.tibia.i35949", "oteryn:item.tibia.i35969")
-            | ("oteryn:item.tibia.i35969", "oteryn:item.tibia.i35949")
-            | ("oteryn:item.tibia.i35951", "oteryn:item.tibia.i35971")
-            | ("oteryn:item.tibia.i35971", "oteryn:item.tibia.i35951")
-    ) || before.family != "Item"
+    if !super::decorations::PLACED.aqueduct_pairs.contains(&pair)
+        || before.family != "Item"
         || after.family != "Item"
         || before.revision_ref != after.revision_ref
     {

@@ -29,21 +29,10 @@ impl HirelingSnapshot {
     pub fn allows_outfit(&self, look: u16) -> bool {
         // Crystal201189f data/libs/systems/hireling.lua:30-41,205-227.
         let female = self.sex == 2;
-        if look == if female { 1107 } else { 1108 } {
+        if look == if female { OUTFITS.base.0 } else { OUTFITS.base.1 } {
             return true;
         }
-        [
-            (2001, 1109, 1110),
-            (2002, 1113, 1114),
-            (2003, 1115, 1116),
-            (2004, 1111, 1112),
-            (2005, 1117, 1118),
-            (2006, 1129, 1130),
-            (2007, 1131, 1132),
-            (2008, 1123, 1124),
-            (2009, 1125, 1126),
-        ]
-        .iter()
+        OUTFITS.professions.iter()
         .any(|(id, f, m)| look == if female { *f } else { *m } && self.outfits.contains(id))
     }
     pub fn npc_key(&self) -> String {
@@ -179,4 +168,23 @@ mod tests {
         assert!(h.allows_outfit(1110));
         assert!(!h.allows_outfit(1109));
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HirelingOutfits {
+    base: (u16, u16),
+    professions: [(u16, u16, u16); 9],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static OUTFITS: std::sync::LazyLock<HirelingOutfits> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/houses/hireling-outfits.json"))
+        .expect("invalid houses/hireling-outfits.json")
+});
+
+#[test]
+fn loads_outfits() {
+    assert!(OUTFITS.professions.iter().all(|&(id, f, m)| (2001..=2009).contains(&id) && f != m));
 }

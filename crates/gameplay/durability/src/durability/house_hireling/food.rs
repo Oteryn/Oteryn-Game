@@ -97,11 +97,9 @@ pub(crate) async fn service_in_transaction(
 }
 
 fn valid_food(plan: FoodPlan) -> bool {
-    match plan.gold {
-        15_000 => matches!(plan.item_id, 29408..=29416),
-        90_000 => (29408..=29415).contains(&plan.item_id),
-        _ => false,
-    }
+    FOOD_OFFERS.offers.iter().any(|&(price, low, high)| {
+        plan.gold == price && (low..=high).contains(&plan.item_id)
+    })
 }
 
 fn source_binding(request: &HirelingFoodRequest) -> [u8; 32] {
@@ -302,4 +300,22 @@ mod tests {
             gold: 1
         }));
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FoodOffers {
+    offers: [(u64, u32, u32); 2],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static FOOD_OFFERS: std::sync::LazyLock<FoodOffers> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/houses/hireling-food.json"))
+        .expect("invalid houses/hireling-food.json")
+});
+
+#[test]
+fn loads_food_offers() {
+    assert!(FOOD_OFFERS.offers.iter().all(|&(price, low, high)| price > 0 && low <= high));
 }
