@@ -397,7 +397,7 @@ use super::item_view::{
     CloseTrigger, InventoryItems, ItemKey, ItemTargetObservation, ItemViewDelta, OpenDecision,
     SessionItemView, ViewItem,
 };
-pub use super::logout::LogoutReply;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::logout::LogoutReply;
 use super::npc_command::{NpcContinuity, NpcTalkOutcome, NpcUpdate};
 use super::npc_trade_command::NpcTradeStep;
 use super::tcp_tls::{FrameReader, read_frame, write_frame, write_frame_with_progress};
