@@ -354,6 +354,18 @@ pub enum Action {
         #[serde(default)]
         killers: Option<Killers>,
     },
+    /// The item `from` that the player, a player in the area or a killer wears becomes `to` in its
+    /// place. Durable, once for each trigger. Who does not wear it is left out.
+    ExchangeWorn {
+        from: String,
+        to: String,
+        #[serde(default)]
+        area: Option<Area>,
+        #[serde(default)]
+        killers: Option<Killers>,
+    },
+    /// One of these items that the player wears falls to the tile under the player.
+    DropWorn { items: Vec<String> },
     /// Takes the player, or every player in the area, to another tile on any floor.
     Move {
         to: Landing,
@@ -578,6 +590,17 @@ pub struct UsedItem {
 #[serde(deny_unknown_fields)]
 pub struct WornItem {
     pub items: Vec<String>,
+    /// Not when the item is put on, but each time after so long while it stays on.
+    #[serde(default)]
+    pub every_ms: Option<u32>,
+}
+
+/// `exchange_worn` just made `to` of `from` for a player.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Exchange {
+    pub from: String,
+    pub to: String,
 }
 
 /// Again and again while a player is in the area.
@@ -599,6 +622,7 @@ pub enum On {
     Use(UsedItem),
     /// This callback row was just credited to a player by a script.
     Credited(String),
+    Exchanged(Exchange),
     /// A step that belongs to no callback row.
     Step(StepOn),
     CreatureStep(CreatureOn),
@@ -635,6 +659,13 @@ fn creature_names(names: &[String]) -> bool {
 
 fn item_names(names: &[String]) -> bool {
     names.len() <= MAX_NAMES && names.iter().all(|key| name(key, "oteryn:item.tibia.i"))
+}
+
+fn exchange(from: &str, to: &str) -> bool {
+    from != to
+        && [from, to]
+            .iter()
+            .all(|key| name(key, "oteryn:item.tibia.i"))
 }
 
 /// Tiles by position, or by an area and what they show.
@@ -904,6 +935,13 @@ impl Action {
                     && area_or_none(area)
                     && (area.is_none() || killers.is_none())
             }
+            Self::ExchangeWorn {
+                from,
+                to,
+                area,
+                killers,
+            } => exchange(from, to) && area_or_none(area) && (area.is_none() || killers.is_none()),
+            Self::DropWorn { items } => !items.is_empty() && item_names(items),
             Self::Move { to, area, effect } => to.valid() && area_or_none(area) && magic(*effect),
             Self::SendBack { effect } => magic(*effect),
             Self::Become {
@@ -973,9 +1011,11 @@ impl Action {
                 killers,
                 ..
             } => area.is_none() && !behind && killers.is_none(),
-            Self::Cooldown { area, killers, .. } => area.is_none() && killers.is_none(),
+            Self::Cooldown { area, killers, .. } | Self::ExchangeWorn { area, killers, .. } => {
+                area.is_none() && killers.is_none()
+            }
             Self::Lock { scope, .. } => *scope == LockScope::Player,
-            Self::FeignDeath { .. } => true,
+            Self::FeignDeath { .. } | Self::DropWorn { .. } => true,
             _ => false,
         }
     }
@@ -1047,6 +1087,7 @@ impl On {
             Self::Reward(key) => name(key, "oteryn:quest-reward/"),
             Self::Use(on) => !on.items.is_empty() && item_names(&on.items),
             Self::Credited(key) => name(key, "oteryn:quest-callback/"),
+            Self::Exchanged(on) => exchange(&on.from, &on.to),
             Self::CreatureStep(on) => {
                 creature_names(&on.creatures) && tiles_of(&on.positions, &on.area, on.appearance)
             }
@@ -1059,7 +1100,13 @@ impl On {
                     && on.area.valid()
                     && on.at_most_health != Some(0)
             }
-            Self::Worn(on) => !on.items.is_empty() && item_names(&on.items),
+            Self::Worn(on) => {
+                !on.items.is_empty()
+                    && item_names(&on.items)
+                    && on
+                        .every_ms
+                        .is_none_or(|ms| (1_000..=MAX_DELAY_MS).contains(&ms))
+            }
             Self::Every(on) => (1_000..=MAX_DELAY_MS).contains(&on.every_ms) && on.near.valid(),
         }
     }
@@ -1121,7 +1168,9 @@ impl Script {
             return false;
         }
         // The bags are read before the trigger, which nobody waits for here.
-        if self.asks_carried() && matches!(self.on, On::Worn(_) | On::Credited(_)) {
+        if self.asks_carried()
+            && matches!(self.on, On::Worn(_) | On::Credited(_) | On::Exchanged(_))
+        {
             return false;
         }
         // These need the tile that a creature came from.
@@ -1144,7 +1193,9 @@ impl Script {
                     && (!matches!(self.on, On::Every(_)) || !self.uses_trigger_tile())
             }
             // The retry times are read before the trigger, and nobody waits for them here.
-            On::Worn(_) | On::Credited(_) => !behind && self.bosses().next().is_none(),
+            On::Worn(_) | On::Credited(_) | On::Exchanged(_) => {
+                !behind && self.bosses().next().is_none()
+            }
             _ => !behind,
         }
     }
@@ -1159,6 +1210,9 @@ impl Script {
                     killers: Some(_),
                     ..
                 } | Action::Cooldown {
+                    killers: Some(_),
+                    ..
+                } | Action::ExchangeWorn {
                     killers: Some(_),
                     ..
                 }
@@ -1284,6 +1338,7 @@ struct Index {
     tools: Vec<(&'static ToolOnOther, &'static Script)>,
     uses: Vec<(&'static UsedItem, &'static Script)>,
     paid: BTreeMap<&'static str, Vec<&'static Script>>,
+    exchanges: BTreeMap<(&'static str, &'static str), Vec<&'static Script>>,
     credited: BTreeSet<String>,
 }
 
@@ -1298,6 +1353,10 @@ fn index_of(scripts: &'static [Script]) -> Index {
             On::Tool(tool) => index.tools.push((tool, script)),
             On::Use(on) => index.uses.push((on, script)),
             On::Credited(key) => index.paid.entry(key).or_default().push(script),
+            On::Exchanged(on) => {
+                let scripts = index.exchanges.entry((&on.from, &on.to)).or_default();
+                scripts.push(script);
+            }
             On::Step(step) => {
                 if step.area.is_some() {
                     index.step_areas.push((step, script));
@@ -1421,6 +1480,16 @@ pub fn after_credit(callback: &str) -> &'static [&'static Script] {
     index()
         .paid
         .get(callback)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+/// The scripts after `exchange_worn` made `to` of `from`.
+#[must_use]
+pub fn after_exchange(from: &'static str, to: &'static str) -> &'static [&'static Script] {
+    index()
+        .exchanges
+        .get(&(from, to))
         .map(Vec::as_slice)
         .unwrap_or_default()
 }

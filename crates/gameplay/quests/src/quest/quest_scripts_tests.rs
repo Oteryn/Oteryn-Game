@@ -511,6 +511,42 @@ fn a_used_or_paid_row_starts_a_script_that_knows_its_player() {
 }
 
 #[test]
+fn a_worn_item_is_exchanged_and_dropped() {
+    const OLD: &str = "oteryn:item.tibia.i1";
+    const NEW: &str = "oteryn:item.tibia.i2";
+    let with = |on: Value, action: Value| {
+        let mut row = row();
+        row["on"] = on;
+        row["require"] = json!([]);
+        row["then"] = json!([{"do": [action]}]);
+        read(row)
+    };
+    let exchange = |from: &str, to: &str| json!({"exchange_worn": {"from": from, "to": to}});
+    let lever = json!({"callback": "oteryn:quest-callback/test/lever"});
+    let death = json!({"death": {"creatures": ["oteryn:creature.lloyd"]}});
+    assert!(with(lever.clone(), exchange(OLD, NEW)).is_ok());
+    assert!(with(lever.clone(), exchange(OLD, OLD)).is_err());
+    assert!(with(lever.clone(), exchange("i1", NEW)).is_err());
+    assert!(
+        with(death.clone(), exchange(OLD, NEW)).is_err(),
+        "no player"
+    );
+    let mut killers = exchange(OLD, NEW);
+    killers["exchange_worn"]["killers"] = json!("top_party");
+    assert!(with(death, killers.clone()).is_ok_and(|script| script.asks_killers()));
+    assert!(with(lever.clone(), killers).is_err());
+
+    let after = json!({"exchanged": {"from": OLD, "to": NEW}});
+    let drop = json!({"drop_worn": {"items": [NEW]}});
+    assert!(with(after, drop.clone()).is_ok());
+    assert!(with(lever, json!({"drop_worn": {"items": []}})).is_err());
+    for (every_ms, valid) in [(999, false), (1_000, true), (10_000, true)] {
+        let on = json!({"worn": {"items": [NEW], "every_ms": every_ms}});
+        assert_eq!(with(on, drop.clone()).is_ok(), valid, "{every_ms}");
+    }
+}
+
+#[test]
 fn a_retry_time_reaches_a_player_an_area_or_the_killers() {
     let with = |on: Value, field: &str, value: Value| {
         let mut row = row();

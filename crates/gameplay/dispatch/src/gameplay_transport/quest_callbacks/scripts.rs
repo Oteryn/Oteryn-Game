@@ -4,7 +4,8 @@
 //! file shows it, so a change that a later step would have undone is gone as well. Nothing that a
 //! player keeps waits here except a due credit, which is tried again while the Channel runs.
 use super::script_actors::{
-    Killer, chosen, facing, first_health, heal_creature, move_creature, roll, send_back,
+    Killer, chosen, creature_event, facing, first_health, heal_creature, move_creature, roll,
+    send_back,
 };
 use super::script_players::{carried_keys, held};
 use super::*;
@@ -116,13 +117,25 @@ struct Running {
     due_us: u64,
 }
 
+/// What a script owes a player.
+#[derive(Clone, Debug)]
+enum Debt {
+    Credit {
+        callback: String,
+        /// The player has to wear one of these, or nothing is asked.
+        wearing: &'static [String],
+    },
+    /// The first of these worn items becomes the second.
+    Exchange(&'static str, &'static str),
+    /// One of these worn items falls to the ground.
+    Drop(&'static [String]),
+}
+
 #[derive(Clone)]
 struct Owed {
-    callback: String,
+    debt: Debt,
     actor: ExactActorRef,
     session: GameSessionId,
-    /// The player has to wear one of these, or nothing is asked.
-    wearing: &'static [String],
     command: CommandRef,
     tries: u8,
     due_us: u64,
@@ -149,6 +162,8 @@ pub(super) struct Scripts {
     pub(super) hits: Vec<(usize, ExactActorRef, u64)>,
     /// The items that players wore when the `on.worn` scripts looked last.
     pub(super) worn: BTreeSet<(GameSessionId, [u8; 16])>,
+    /// When the scripts that repeat while an item is worn run next, with the number of the row.
+    pub(super) worn_due: BTreeMap<(GameSessionId, [u8; 16], usize), u64>,
     pub(super) look_due_us: u64,
     /// The rows that nothing provides were written to the log.
     pub(super) rows_checked: bool,
@@ -1139,15 +1154,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         continue;
                     }
                     let kept = scripts.owe(Owed {
-                        callback: callback.clone(),
+                        debt: Debt::Credit {
+                            callback: callback.clone(),
+                            // Only what was not known is asked again at the payment.
+                            wearing: if wears.is_some() {
+                                &[]
+                            } else {
+                                wearing.as_slice()
+                            },
+                        },
                         actor,
                         session,
-                        // Only what was not known is asked again at the payment.
-                        wearing: if wears.is_some() {
-                            &[]
-                        } else {
-                            wearing.as_slice()
-                        },
                         command: turn.command_for(session),
                         tries: CREDIT_TRIES,
                         due_us: now,
@@ -1178,6 +1195,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         replaces: true,
                         death: turn.id.get(),
                     });
+                }
+                states.owner_wake.notify_one();
+            }
+            Action::ExchangeWorn {
+                from,
+                to,
+                area,
+                killers,
+            } => {
+                for (actor, session, worn) in
+                    self.paid((&*runtime, &*states), turn, *killers, area.as_ref())
+                {
+                    if worn.is_some_and(|worn| !worn.contains(from)) {
+                        continue;
+                    }
+                    self.owe_items(turn, (actor, session), Debt::Exchange(from, to), place);
+                }
+                states.owner_wake.notify_one();
+            }
+            Action::DropWorn { items } => {
+                for player in reached(runtime, states, turn, None) {
+                    self.owe_items(turn, player, Debt::Drop(items), place);
                 }
                 states.owner_wake.notify_one();
             }
@@ -1301,6 +1340,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
+    /// A write of worn items. The same action of the same trigger always gives the same command.
+    fn owe_items(
+        &self,
+        turn: &Turn,
+        (actor, session): (ExactActorRef, GameSessionId),
+        debt: Debt,
+        (step, action): (usize, usize),
+    ) {
+        let part = format!("items/{step}/{action}/{debt:?}");
+        let kept = creature_event(actor, part.as_bytes(), turn.id.get()).is_some_and(|id| {
+            self.states
+                .quest_callbacks
+                .scripts
+                .lock()
+                .is_ok_and(|mut scripts| {
+                    scripts.owe(Owed {
+                        debt,
+                        actor,
+                        session,
+                        command: CommandRef::new(session, id),
+                        tries: CREDIT_TRIES,
+                        due_us: self.owner_now().get(),
+                    })
+                })
+        });
+        if !kept {
+            super::super::operator_event("event=quest_script_items_lost reason=full");
+        }
+    }
+
     /// Called by the source owner cycle, bounded by the waiting scripts and credits.
     pub(super) async fn run_due_scripts(&self) {
         self.report_missing_rows();
@@ -1335,10 +1404,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         for (id, owed) in credits {
-            let done = self.pay_script_credit(&owed).await;
+            let player = (owed.actor, owed.session);
+            let done = match &owed.debt {
+                Debt::Credit { callback, wearing } => {
+                    self.pay_script_credit(&owed, callback, wearing).await
+                }
+                Debt::Exchange(from, to) => {
+                    self.exchange_worn(player, owed.command, (*from, *to)).await
+                }
+                Debt::Drop(items) => self.drop_worn(player, owed.command, *items).await,
+            };
             let Ok(mut scripts) = self.states.quest_callbacks.scripts.lock() else {
                 return;
             };
+            if !done && owed.tries == 0 {
+                super::super::operator_event("event=quest_script_debt_lost reason=tries");
+            }
             if done || owed.tries == 0 {
                 scripts.owed.remove(&id);
             } else if let Some(owed) = scripts.owed.get_mut(&id) {
@@ -1349,11 +1430,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// The player's own fenced transaction. A repeat for the same trigger writes nothing.
-    async fn pay_script_credit(&self, owed: &Owed) -> bool {
+    async fn pay_script_credit(&self, owed: &Owed, key: &str, wearing: &[String]) -> bool {
         let Some(callback) = self
             .callback_content()
             .iter()
-            .find(|callback| callback.key == owed.callback)
+            .find(|callback| callback.key == key)
         else {
             super::super::operator_event("event=quest_script_credit_lost reason=row");
             return true;
@@ -1361,14 +1442,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.meets_storage(callback, owed.session) {
             return true;
         }
-        if !owed.wearing.is_empty() {
+        if !wearing.is_empty() {
             let Some(worn) = self.worn_equipment(owed.actor, owed.session).await else {
                 return false;
             };
             let wears = worn
                 .items
                 .iter()
-                .any(|item| owed.wearing.contains(&item.definition.production_key));
+                .any(|item| wearing.contains(&item.definition.production_key));
             if !wears {
                 return true;
             }
@@ -1381,14 +1462,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(slot) = self.revision_sequencer.try_acquire(fence.character_id) else {
             return false;
         };
-        let occurrence = SourceStepOccurrence::nearby_use(owed.command, &owed.callback);
+        let occurrence = SourceStepOccurrence::nearby_use(owed.command, key);
         if !self.credit_player(callback, fence, slot, occurrence).await {
             return false;
         }
         if let Some(message) = &callback.success_message {
             self.states.chat.push_quest_feedback(owed.session, message);
         }
-        self.run_credited_scripts((owed.actor, owed.session), owed.command, &owed.callback)
+        self.run_credited_scripts((owed.actor, owed.session), owed.command, key)
             .await;
         true
     }

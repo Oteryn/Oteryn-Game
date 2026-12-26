@@ -18,7 +18,7 @@ use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 const MAX_TRIGGERS: usize = 1_024;
@@ -137,7 +137,7 @@ fn on_map(at: MovementLocalPosition) -> Option<Position> {
 }
 
 /// A number for this event of this creature. The identity already names the run of the Channel.
-fn creature_event(actor: ExactActorRef, kind: &[u8], number: u64) -> Option<CommandId> {
+pub(super) fn creature_event(actor: ExactActorRef, kind: &[u8], number: u64) -> Option<CommandId> {
     let digest = Sha256::new()
         .chain_update(b"oteryn:quest-script-creature:v1")
         .chain_update(actor.placement_identity())
@@ -734,8 +734,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
-    /// The players who put on an item with a script since the last look. A player who comes in
-    /// with the item on counts as well.
+    /// The players who put on an item with a script since the last look, and those who wear one
+    /// long enough for a script that repeats. A player who comes in with the item on counts.
     pub(super) async fn run_worn_scripts(&self) {
         let rows = quest_scripts::of_worn();
         let Some(map) = self.bundle_map().filter(|_| !rows.is_empty()) else {
@@ -759,7 +759,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let (mut runtime, mut states) = self.lock_callback_guards().await;
         let mut worn = BTreeSet::new();
-        let mut put_on = Vec::new();
+        let mut worn_due = BTreeMap::new();
+        let mut started = Vec::new();
         for (actor, _, session) in runtime.positioned_player_census().unwrap_or_default() {
             if states.is_dead(actor) {
                 continue;
@@ -770,40 +771,56 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(copy) = self.states.owner_copies.worn(session) else {
                 // Not known now: what was worn stays known.
                 worn.extend(known_of(&scripts, session));
+                let due = scripts.worn_due.iter();
+                worn_due.extend(
+                    due.filter(|((known, ..), _)| *known == session)
+                        .map(|(key, at)| (*key, *at)),
+                );
                 continue;
             };
             for item in &copy.equipment().items {
                 let key = &item.definition.production_key;
-                if !rows.iter().any(|(on, _)| on.items.contains(key)) {
-                    continue;
-                }
                 let one = (session, item.item_instance_id);
-                worn.insert(one);
-                if !scripts.worn.contains(&one) {
-                    let event = [b"worn".as_slice(), &item.item_instance_id].concat();
-                    let id = creature_event(actor, &event, copy.equipment().revision);
-                    put_on.push((actor, session, key.clone(), id));
+                let rows = rows.iter().enumerate();
+                for (number, (on, script)) in rows.filter(|(_, (on, _))| on.items.contains(key)) {
+                    worn.insert(one);
+                    let (kind, event) = if let Some(ms) = on.every_ms {
+                        let one = (session, item.item_instance_id, number);
+                        let next = now.saturating_add(u64::from(ms) * 1_000);
+                        let at = scripts.worn_due.get(&one).copied().unwrap_or(next);
+                        worn_due.insert(one, if at <= now { next } else { at });
+                        if at > now {
+                            continue;
+                        }
+                        (b"wearing".as_slice(), now)
+                    } else if scripts.worn.contains(&one) {
+                        continue;
+                    } else {
+                        (b"worn".as_slice(), copy.equipment().revision)
+                    };
+                    let kind = [kind, item.item_instance_id.as_slice()].concat();
+                    let id = creature_event(actor, &kind, event);
+                    started.push((actor, session, id, *script));
                 }
             }
         }
         if let Ok(mut scripts) = self.states.quest_callbacks.scripts.lock() {
             scripts.worn = worn;
+            scripts.worn_due = worn_due;
         }
-        for (actor, session, item, id) in put_on {
-            for (_, script) in rows.iter().filter(|(on, _)| on.items.contains(&item)) {
-                let (Some(id), Some(at)) = (id, place_of(&runtime, actor)) else {
-                    continue;
-                };
-                let turn = Turn::of_player(actor, CommandRef::new(session, id), at);
-                if self.admits(
-                    map,
-                    (&mut runtime, &mut states),
-                    &turn,
-                    script,
-                    &BossWaits::new(),
-                ) {
-                    self.start_script((&mut runtime, &mut states), map, script, turn);
-                }
+        for (actor, session, id, script) in started {
+            let (Some(id), Some(at)) = (id, place_of(&runtime, actor)) else {
+                continue;
+            };
+            let turn = Turn::of_player(actor, CommandRef::new(session, id), at);
+            if self.admits(
+                map,
+                (&mut runtime, &mut states),
+                &turn,
+                script,
+                &BossWaits::new(),
+            ) {
+                self.start_script((&mut runtime, &mut states), map, script, turn);
             }
         }
     }

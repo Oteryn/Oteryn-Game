@@ -222,6 +222,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         callback: &str,
     ) {
         let scripts = quest_scripts::after_credit(callback);
+        self.run_own_scripts((actor, session), command, scripts)
+            .await;
+    }
+
+    /// The scripts that follow a write for this player, under the player's own command.
+    pub(super) async fn run_own_scripts(
+        &self,
+        (actor, session): (ExactActorRef, GameSessionId),
+        command: CommandRef,
+        scripts: &[&'static Script],
+    ) {
         let Some(map) = self.bundle_map().filter(|_| !scripts.is_empty()) else {
             return;
         };

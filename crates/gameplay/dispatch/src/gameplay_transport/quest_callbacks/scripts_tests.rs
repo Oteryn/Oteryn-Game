@@ -106,9 +106,11 @@ fn a_waiting_step_and_a_credit_give_the_next_wake() -> TestResult {
     assert_eq!(scripts.take_due(500).len(), 1);
     assert!(scripts.running.is_empty());
     let owed = Owed {
-        callback: ROW.to_owned(),
+        debt: Debt::Credit {
+            callback: ROW.to_owned(),
+            wearing: &[],
+        },
         actor: first.actor,
-        wearing: &[],
         session: first.session.ok_or("session")?,
         command: first.command().ok_or("command")?,
         tries: 1,
