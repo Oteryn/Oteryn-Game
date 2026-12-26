@@ -28,7 +28,7 @@ pub enum UseReceipt {
     HouseDestroy(std::sync::Arc<crate::durability::house_furniture_destroy::HouseDestroyCommand>),
     HouseCommand(
         CurrentCharacterItemFence,
-        std::sync::Arc<super::super::use_receipt_recovery::HouseCommandReceipt>,
+        std::sync::Arc<super::super::use_receipt_recovery::house_command::HouseCommandReceipt>,
     ),
     HousePodiumSet(CurrentCharacterItemFence),
     HouseTransfer {
@@ -52,7 +52,7 @@ pub enum UseReceipt {
     },
     Mail(
         CurrentCharacterItemFence,
-        std::sync::Arc<super::super::mail::Receipt>,
+        std::sync::Arc<super::super::mail::receipt::Receipt>,
     ),
     MountTaming(std::sync::Arc<super::super::mount_taming::Receipt>),
     NpcTrade(
@@ -69,7 +69,9 @@ pub enum UseReceipt {
     PromotionScroll(PromotionScrollReceiptKey),
     HouseGuildCommand(
         CurrentCharacterItemFence,
-        std::sync::Arc<super::super::use_receipt_recovery::HouseGuildCommandReceipt>,
+        std::sync::Arc<
+            super::super::use_receipt_recovery::house_guild_command::HouseGuildCommandReceipt,
+        >,
     ),
     QuickLoot {
         command_type: u32,
@@ -84,11 +86,11 @@ pub enum UseReceipt {
     Skinning(Vec<u8>),
     StoreClaim(
         CurrentCharacterItemFence,
-        super::super::store::ClaimRecovery,
+        super::super::store::claim::Recovery,
     ),
     StorePurchase(
         CurrentCharacterItemFence,
-        super::super::store::PurchaseRecovery,
+        super::super::store::purchase_recovery::Recovery,
     ),
     TaskBoard,
     Terrain,
