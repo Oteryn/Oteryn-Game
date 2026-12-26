@@ -616,7 +616,7 @@ pub(super) fn timed_npc_spawns(
             seasonal,
             |position| {
                 bundle.is_some_and(|world| {
-                    if (position.x, position.y, position.floor) == (33303, 32064, -7) {
+                    if bundle_npcs::is_brutus_tile(position) {
                         // Crystal data-global/scripts/lib/a_piece_of_cake_config.lua:470 force=true bypasses collision on
                         // this exact source tile. A plain captured tile needs no
                         // floor/teleport redirection; unresolved redirects refuse

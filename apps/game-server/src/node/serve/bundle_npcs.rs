@@ -36,6 +36,7 @@ mod day_night;
 #[path = "bundle_npcs/event_contacts.rs"]
 mod event_contacts;
 mod seasonal;
+pub(super) use seasonal::is_brutus_tile;
 #[path = "bundle_npcs/weekday.rs"]
 mod weekday;
 
