@@ -167,7 +167,7 @@ impl TradeHost for ComposedFreshAdmission<'_, '_, '_> {
     async fn runtime_with_spell_states(
         &self,
     ) -> (impl Deref<Target = ChannelRuntimeV1>, impl TradeSpellStates) {
-        let (runtime, states) = ComposedFreshAdmission::runtime_with_spell_states(self).await;
+        let (runtime, states) = self.owners.runtime_with_spell_states().await;
         (runtime, LockedSpellStates(states))
     }
 

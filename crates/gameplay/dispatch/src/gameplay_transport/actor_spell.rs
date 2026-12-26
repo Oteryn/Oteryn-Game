@@ -101,8 +101,12 @@ use crate::spell::cast::CharacterCastFacts;
 #[cfg(test)]
 use crate::spell::cast::PlayerSpellState;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::cast_condition_gate;
+#[cfg(test)]
+pub use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::SPELL_RL_01_CAST_INPUTS_PER_WORK_CYCLE;
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::parameter_cast::is_find_fiend;
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::world_item_cast::grants_items;
 pub use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::{
-    SPELL_RL_01_CAST_INPUTS_PER_WORK_CYCLE, cast_in_channel, condition_gated_cast, observe_vitals,
+    cast_in_channel, condition_gated_cast, observe_vitals,
 };
 
 /// Whether a fresh cast must stop at the Channel owner's gates: a staff mute, a chat mute or a
