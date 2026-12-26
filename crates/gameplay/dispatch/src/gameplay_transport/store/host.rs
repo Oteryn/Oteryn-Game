@@ -11,7 +11,7 @@ pub(super) use super::super::item_ref_admission::{
 };
 pub(super) use super::super::item_use::from_memory::StoredItems;
 pub(super) use super::super::item_use::usable_by_vocation;
-pub(super) use super::super::server_modal::store::Completion;
+pub(super) use super::super::server_modal::store::{Completion, settle as settle_completion};
 pub(super) use super::super::session_ingress::UseReceipt;
 pub(super) use super::super::{
     AdmissionRetryBudget, ComposedFreshAdmission, FreshAdmissionStore, GameSessionState,

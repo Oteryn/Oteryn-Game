@@ -85,7 +85,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .ok()?;
-        opening.settle(self, committed.is_some())?;
+        super::quest_door_uses::settle(opening, self, committed.is_some())?;
         let disposition = if committed.is_some() {
             self.schedule_quest_refresh(reference.game_session_id());
             UseDisposition::Committed

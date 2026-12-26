@@ -1,4 +1,6 @@
 //! Bind a native door opening and settle it with its quest transition.
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_door_uses::Receipt;
+
 use super::{ComposedFreshAdmission, connection::UseCommand};
 use crate::durability::DurabilityError;
 use crate::durability::character_progression::{
@@ -12,25 +14,18 @@ use crate::map::door::KeyDoorOpening;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use std::sync::Arc;
 
-pub(super) struct Receipt {
-    pub(super) durable: NativeQuestDoorOpening,
-    opening: KeyDoorOpening,
-}
-
-impl Receipt {
-    pub(super) fn settle(
-        &self,
-        owner: &ComposedFreshAdmission<'_, '_, '_>,
-        committed: bool,
-    ) -> Option<()> {
-        let map = owner.bundle_map()?;
-        if &self.durable.placement[..32] == map.overlay.base().digest().as_slice() {
-            map.facts
-                .doors()
-                .settle_key_opening(self.opening, committed);
-        }
-        Some(())
+pub(super) fn settle(
+    receipt: &Receipt,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    committed: bool,
+) -> Option<()> {
+    let map = owner.bundle_map()?;
+    if &receipt.durable.placement[..32] == map.overlay.base().digest().as_slice() {
+        map.facts
+            .doors()
+            .settle_key_opening(receipt.opening, committed);
     }
+    Some(())
 }
 
 pub(super) fn prepare(
@@ -101,7 +96,7 @@ pub(super) async fn after_opening(
         owner.quest_catalogue.as_ref(),
         CommandId::new(command.command_id),
     ) else {
-        captured.settle(owner, false);
+        settle(captured, owner, false);
         return UseDisposition::Rejected;
     };
     let reference = CommandRef::new(command.game_session_id, ordinal);
@@ -120,7 +115,7 @@ pub(super) async fn after_opening(
     drop(slot);
     match outcome {
         Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => {
-            captured.settle(owner, true);
+            settle(captured, owner, true);
             owner
                 .refresh_quest_session(command.game_session_id, false)
                 .await;
@@ -140,7 +135,7 @@ pub(super) async fn after_opening(
             UseDisposition::Rejected
         }
         refused => {
-            captured.settle(owner, false);
+            settle(captured, owner, false);
             super::operator_event(&format!(
                 "quest_door_observation_refused reason={refused:?}"
             ));

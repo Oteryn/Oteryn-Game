@@ -20,20 +20,14 @@ use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 use sha2::{Digest, Sha256};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::{Arc, atomic::Ordering};
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::FishingTry;
 
 #[derive(Default)]
 struct CraftAttempt {
     busy: Option<HolderBusy>,
     fishing_try: Option<Arc<FishingTry>>,
-}
-
-pub(super) struct FishingTry {
-    at: u64,
-    credited: AtomicBool,
 }
 
 enum CraftInventoryError {

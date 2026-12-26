@@ -10,6 +10,7 @@
 //! the session's Character item fence. Packed buys report retryable refusals before mutation
 //! and reconcile a possibly committed write before sequencing its result.
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_trade_command::Mode;
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTradeIntent, NpcTradeSide};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use sha2::{Digest, Sha256};
@@ -224,13 +225,6 @@ pub(super) async fn npc_trade(
         Ok(_) => NpcTradeStep::Traded,
         Err(step) => *step,
     }
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum Mode {
-    Direct,
-    Packed,
-    SellAll { include_equipped: bool },
 }
 
 /// Read the exact original trade before any shop, equipment or placement check.
