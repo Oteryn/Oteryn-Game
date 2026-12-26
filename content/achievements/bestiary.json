@@ -1,0 +1,18 @@
+{
+  "source": "TibiaWiki achievements 430-436 (2026-09-29), 62850/845107, 62456/845032, 62459/845061; Crystal 201189f8 terrified_elephant_death.lua:15-25",
+  "completions": [
+    [null, 1, "oteryn:achievement/hunting_permit"],
+    ["easy", 10, "oteryn:achievement/little_adventure"],
+    ["easy", 100, "oteryn:achievement/little_big_adventure"],
+    ["medium", 10, "oteryn:achievement/contender"],
+    ["medium", 100, "oteryn:achievement/serious_contender"],
+    ["hard", 10, "oteryn:achievement/skilled_hunter"],
+    ["hard", 100, "oteryn:achievement/master_hunter"]
+  ],
+  "kills": [["oteryn:creature.terrified_elephant", 5, "oteryn:achievement/trail_of_the_ape_god"]],
+  "deepling_defeats": [
+    ["oteryn:creature.deepling_guard", "oteryn:achievement/guardian_downfall"],
+    ["oteryn:creature.deepling_spellsinger", "oteryn:achievement/death_song"],
+    ["oteryn:creature.deepling_warrior", "oteryn:achievement/depth_dwellers"]
+  ]
+}

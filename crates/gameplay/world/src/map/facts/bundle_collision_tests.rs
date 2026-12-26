@@ -71,7 +71,7 @@
         ))
         .expect("WorldObject catalogue");
         let records = source["records"].as_array().expect("WorldObject records");
-        for key in KAZORDOON_ARCHWAY {
+        for key in ARCHWAYS.kazordoon_archway {
             let object = key.replace(":item.", ":world-object.");
             let record = records
                 .iter()
@@ -167,7 +167,7 @@
     /// A solid floor-change object keeps blocking; a plain item without the fact blocks too.
     #[test]
     fn solid_floor_change_objects_without_a_solidity_fact_block() {
-        for key in SOLID_FLOOR_CHANGE {
+        for key in SOLID_FLOOR_CHANGE.iter() {
             assert!(item_solid(&format!("oteryn:item.tibia.i{key}")), "{key}");
         }
         assert!(item_solid("oteryn:item.tibia.i100"));
@@ -372,7 +372,7 @@
         }
         found.sort_unstable();
         assert!(borders > found.len(), "borders {borders}");
-        assert_eq!(found.as_slice(), UNWALKABLE_BORDERS);
+        assert_eq!(found.as_slice(), UNWALKABLE_BORDERS.as_slice());
     }
 
     /// The solid list equals the JSON catalogue's `blocks_movement` floor-change objects.
@@ -410,7 +410,7 @@
             }
         }
         found.sort_unstable();
-        assert_eq!(found.as_slice(), SOLID_FLOOR_CHANGE);
+        assert_eq!(found.as_slice(), SOLID_FLOOR_CHANGE.as_slice());
     }
 
     /// Production item definitions carry no solidity fact: a stair routed to an Item entry is

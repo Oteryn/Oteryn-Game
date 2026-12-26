@@ -4,6 +4,55 @@ use oteryn_gameplay_domain::domain::condition::ConditionValues;
 
 use crate::item_use_achievement::Counted;
 
+const SOURCE: &str = include_str!("../../../../content/items/condition-potions.json");
+
+// The public key accessor is const. Read the ordered array of unescaped
+// production keys at compile time and check it against Serde below.
+const KEYS: [&str; 6] = {
+    let mut rest = SOURCE;
+    while rest.as_bytes()[0] != b'[' {
+        rest = rest.split_at(1).1;
+    }
+    let mut keys = [""; 6];
+    let mut i = 0;
+    while i < keys.len() {
+        while rest.as_bytes()[0] != b'"' {
+            rest = rest.split_at(1).1;
+        }
+        rest = rest.split_at(1).1;
+        let mut end = 0;
+        while rest.as_bytes()[end] != b'"' {
+            end += 1;
+        }
+        keys[i] = rest.split_at(end).0;
+        rest = rest.split_at(end + 1).1;
+        i += 1;
+    }
+    keys
+};
+
+#[cfg(test)]
+#[test]
+fn item_key_catalogue_invariants() -> Result<(), serde_json::Error> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Catalogue<'a> {
+        #[serde(rename = "source")]
+        _source: &'a str,
+        keys: [&'a str; 6],
+    }
+
+    let parsed: Catalogue = serde_json::from_str(SOURCE)?;
+    assert_eq!(KEYS, parsed.keys);
+    assert_eq!(
+        KEYS.into_iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        6
+    );
+    Ok(())
+}
+
 pub const DURATION_MS: u32 = 10 * 60 * 1_000;
 /// The donor passes undefined bare JeanPierre* globals to lua_tonumber: nil becomes zero.
 /// lua_enums.cpp:479-483 exports only AttrSubId_*; lua_functions_loader.hpp:74-88 is unchecked.
@@ -22,20 +71,20 @@ pub enum ConditionPotion {
 impl ConditionPotion {
     pub fn from_key(key: &str) -> Option<Self> {
         match key {
-            "oteryn:item.tibia.i7439" => Some(Self::Berserk),
-            "oteryn:item.tibia.i7440" => Some(Self::Mastermind),
-            "oteryn:item.tibia.i7443" => Some(Self::Bullseye),
-            "oteryn:item.tibia.i49271" => Some(Self::Transcendence),
+            _ if key == Self::Berserk.key() => Some(Self::Berserk),
+            _ if key == Self::Mastermind.key() => Some(Self::Mastermind),
+            _ if key == Self::Bullseye.key() => Some(Self::Bullseye),
+            _ if key == Self::Transcendence.key() => Some(Self::Transcendence),
             _ => None,
         }
     }
 
     pub const fn key(self) -> &'static str {
         match self {
-            Self::Berserk => "oteryn:item.tibia.i7439",
-            Self::Mastermind => "oteryn:item.tibia.i7440",
-            Self::Bullseye => "oteryn:item.tibia.i7443",
-            Self::Transcendence => "oteryn:item.tibia.i49271",
+            Self::Berserk => KEYS[0],
+            Self::Mastermind => KEYS[1],
+            Self::Bullseye => KEYS[2],
+            Self::Transcendence => KEYS[3],
         }
     }
 
@@ -101,8 +150,8 @@ impl From<ConditionPotion> for PotionCondition {
 impl PotionCondition {
     pub fn from_key(key: &str) -> Option<Self> {
         match key {
-            "oteryn:item.tibia.i7644" => Some(Self::Antidote),
-            "oteryn:item.tibia.i35563" => Some(Self::MagicShield),
+            _ if key == Self::Antidote.key() => Some(Self::Antidote),
+            _ if key == Self::MagicShield.key() => Some(Self::MagicShield),
             _ => ConditionPotion::from_key(key).map(Self::Skill),
         }
     }
@@ -110,8 +159,8 @@ impl PotionCondition {
     pub const fn key(self) -> &'static str {
         match self {
             Self::Skill(potion) => potion.key(),
-            Self::Antidote => "oteryn:item.tibia.i7644",
-            Self::MagicShield => "oteryn:item.tibia.i35563",
+            Self::Antidote => KEYS[4],
+            Self::MagicShield => KEYS[5],
         }
     }
 

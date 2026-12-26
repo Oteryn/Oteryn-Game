@@ -2,13 +2,28 @@
 use super::*;
 
 // canary:data/global.lua:83-84 and data/libs/functions/tile.lua:96.
-const ROPE_GROUND: &[u32] = &[
-    386, 421, 7762, 12202, 12936, 14238, 17238, 21965, 21966, 21967, 21968, 23363,
-];
+#[allow(clippy::expect_used)] // Embedded player spell data is required at build time.
+static ROPE_GROUND: std::sync::LazyLock<Vec<u32>> = std::sync::LazyLock::new(|| {
+    let spells: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/abilities/definitions/player-spells.json"
+    ))
+    .expect("player spells");
+    let parameters = spells["bundles"]
+        .as_array()
+        .expect("spell bundles")
+        .iter()
+        .filter_map(|row| row.pointer("/bundle/spell/execution/native_behavior/parameters"))
+        .find(|p| p["mode"] == "rope_up")
+        .expect("rope spell");
+    let mut ids: Vec<u32> =
+        serde_json::from_value(parameters["rope_ground_items"].clone()).expect("rope ground items");
+    ids.sort_unstable();
+    ids
+});
 /// Whether an authored ground or top-level item marks a rope spot.
 pub fn is_rope_spot_item(source_id: u32, ground: bool) -> bool {
     if ground {
-        ROPE_GROUND.contains(&source_id)
+        ROPE_GROUND.binary_search(&source_id).is_ok()
     } else {
         source_id == ROPE_OVERLAY
     }
@@ -259,4 +274,11 @@ impl crate::foundation::SourceStepCommitProof for RopeProof<'_> {
             self.expected.facing().unwrap_or(MovementFacing::South),
         )
     }
+}
+
+#[cfg(test)]
+#[test]
+fn rope_catalogue_invariants() {
+    assert_eq!(ROPE_GROUND.len(), 12);
+    assert!(ROPE_GROUND.windows(2).all(|w| w[0] < w[1]));
 }

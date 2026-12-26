@@ -37,30 +37,137 @@ const FLOWER_MONTH: crate::owner::SeasonalWindow = crate::owner::SeasonalWindow 
     start: (6, 1),
     end: (7, 1),
 };
-/// `raids/world_changes/flower_month.lua:3,64`.
-const ROSEMARIE: (&str, (u16, u16, i8)) = ("oteryn:npc.rosemarie", (32_534, 32_827, 7));
+
+// These small ordered records feed public constants used by value in other crates.
+// As in quest::const_facts, consume every field and delimiter at compile time.
+pub(crate) struct Facts(pub(crate) &'static str);
+impl Facts {
+    const fn space(&mut self) {
+        while !self.0.is_empty() && self.0.as_bytes()[0].is_ascii_whitespace() {
+            self.0 = self.0.split_at(1).1;
+        }
+    }
+    pub(crate) const fn token(&mut self, token: &str) {
+        self.space();
+        let (head, rest) = self.0.split_at(token.len());
+        let mut i = 0;
+        while i < token.len() {
+            assert!(
+                head.as_bytes()[i] == token.as_bytes()[i],
+                "unexpected world-change field"
+            );
+            i += 1;
+        }
+        self.0 = rest;
+    }
+    pub(crate) const fn text(&mut self) -> &'static str {
+        self.token("\"");
+        let mut n = 0;
+        while self.0.as_bytes()[n] != b'"' {
+            assert!(self.0.as_bytes()[n] >= 32 && self.0.as_bytes()[n] != b'\\');
+            n += 1;
+        }
+        assert!(n > 0);
+        let (key, rest) = self.0.split_at(n);
+        self.0 = rest.split_at(1).1;
+        key
+    }
+    pub(crate) const fn start(&mut self) {
+        self.token("{");
+        self.token("\"source\"");
+        self.token(":");
+        self.text();
+    }
+    pub(crate) const fn field(&mut self, name: &str) {
+        self.token(",");
+        self.token("\"");
+        self.token(name);
+        self.token("\"");
+        self.token(":");
+    }
+    pub(crate) const fn number(&mut self) -> u16 {
+        self.space();
+        let mut n = 0;
+        while self.0.as_bytes()[n].is_ascii_digit() {
+            n += 1;
+        }
+        assert!(n == 1 || self.0.as_bytes()[0] != b'0');
+        let (digits, rest) = self.0.split_at(n);
+        self.0 = rest;
+        let Ok(value) = u16::from_str_radix(digits, 10) else {
+            unreachable!()
+        };
+        value
+    }
+    pub(crate) const fn point(&mut self) -> [u16; 3] {
+        self.token("[");
+        let x = self.number();
+        self.token(",");
+        let y = self.number();
+        self.token(",");
+        let z = self.number();
+        self.token("]");
+        [x, y, z]
+    }
+    pub(crate) const fn position(&mut self) -> (u16, u16, i8) {
+        let [x, y, z] = self.point();
+        assert!(z <= i8::MAX as u16);
+        (x, y, z as i8)
+    }
+    pub(crate) const fn positions<const N: usize>(&mut self) -> [(u16, u16, i8); N] {
+        self.token("[");
+        let mut points = [self.position(); N];
+        let mut i = 1;
+        while i < N {
+            self.token(",");
+            points[i] = self.position();
+            i += 1;
+        }
+        self.token("]");
+        points
+    }
+    pub(crate) const fn finish(mut self) {
+        self.token("}");
+        self.space();
+        assert!(self.0.is_empty());
+    }
+}
+
+const DAILY: DailyPositions = {
+    let mut r = Facts(include_str!(
+        "../../../../content/encounters/world-changes/daily-positions.json"
+    ));
+    r.start();
+    r.field("thawing_ice_flowers");
+    let thawing_ice_flowers = r.positions();
+    r.field("yasir");
+    let yasir = r.positions();
+    r.finish();
+    DailyPositions {
+        thawing_ice_flowers,
+        yasir,
+    }
+};
+struct DailyPositions {
+    thawing_ice_flowers: [(u16, u16, i8); 15],
+    yasir: [(u16, u16, i8); 3],
+}
+
+#[allow(clippy::expect_used)] // The existing seasonal owner supplies the same NPC and position.
+static ROSEMARIE: std::sync::LazyLock<(&str, (u16, u16, i8))> = std::sync::LazyLock::new(|| {
+    let event = crate::owner::timed_hatch::events()
+        .iter()
+        .find(|event| event.key == "spring_into_life")
+        .expect("Spring Into Life");
+    (event.hatch.npc.as_str(), event.hatch.npc_at)
+});
+
 /// `thawing.lua:1`: the ice flower Item placed by Thawing.
 pub const ICE_FLOWER: u16 = 13_842;
 /// `thawing.lua:4-19`, in donor order, then the fifteenth flower the donor omits:
 /// TibiaWiki Thawing Mini World Change (rev 890265) lists 15 Ice Flowers, the last
 /// "south of the immovable Mammoth" (Mapper 125.152|121.55). `(x, y, z)`.
-pub const THAWING_ICE_FLOWERS: [(u16, u16, i8); 15] = [
-    (32_255, 31_079, 5),
-    (32_255, 31_066, 5),
-    (32_204, 31_054, 5),
-    (32_192, 31_048, 5),
-    (32_163, 31_030, 5),
-    (32_145, 31_036, 5),
-    (32_136, 31_049, 5),
-    (32_122, 31_060, 5),
-    (32_112, 31_071, 5),
-    (32_120, 31_082, 5),
-    (32_149, 31_061, 5),
-    (32_155, 31_085, 5),
-    (32_183, 31_091, 5),
-    (32_217, 31_091, 5),
-    (32_152, 31_031, 5),
-];
+pub const THAWING_ICE_FLOWERS: [(u16, u16, i8); 15] = DAILY.thawing_ice_flowers;
 
 /// Where Yasir would arrive (`oriental_trader.lua:4-24`, picked at :44).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -73,18 +180,18 @@ pub enum OrientalTraderTown {
 impl OrientalTraderTown {
     pub fn layer(self) -> &'static str {
         match self {
-            Self::Ankrahmun => "oriental_trader/ankrahmun",
-            Self::Carlin => "oriental_trader/carlin",
-            Self::LibertyBay => "oriental_trader/libertybay",
+            Self::Ankrahmun => TRADER_LAYERS[0],
+            Self::Carlin => TRADER_LAYERS[1],
+            Self::LibertyBay => TRADER_LAYERS[2],
         }
     }
 
     /// `oriental_trader.lua:13,17,21`: Yasir's deck position, in source coordinates.
     pub fn yasir_position(self) -> (u16, u16, i8) {
         match self {
-            Self::Ankrahmun => (33102, 32884, 6),
-            Self::Carlin => (32400, 31815, 6),
-            Self::LibertyBay => (32314, 32895, 6),
+            Self::Ankrahmun => DAILY.yasir[0],
+            Self::Carlin => DAILY.yasir[1],
+            Self::LibertyBay => DAILY.yasir[2],
         }
     }
 }
@@ -110,23 +217,38 @@ pub const DRAW_PURPOSES: [&str; 16] = [
 ];
 
 // Crystal `fury_gates.lua:5-16` and `nightmare_isles.lua:5-9` source order.
-pub(crate) const FURY_LAYERS: [&str; 10] = [
-    "fury_gates/abdendriel",
-    "fury_gates/ankrahmun",
-    "fury_gates/carlin",
-    "fury_gates/darashia",
-    "fury_gates/edron",
-    "fury_gates/kazordoon",
-    "fury_gates/libertybay",
-    "fury_gates/porthope",
-    "fury_gates/thais",
-    "fury_gates/venore",
-];
-pub(crate) const NIGHTMARE_LAYERS: [&str; 3] = [
-    "nightmare_isle/ankrahmun-north",
-    "nightmare_isle/darashia-north",
-    "nightmare_isle/darashia-west",
-];
+// Read the keys without materializing tile geometry.
+#[allow(clippy::expect_used)] // A missing embedded layer family is a build defect.
+fn layer_keys<const N: usize>(prefix: &str) -> [&'static str; N] {
+    #[derive(serde::Deserialize)]
+    struct Layer<'a> {
+        key: &'a str,
+    }
+    #[derive(serde::Deserialize)]
+    struct Map<'a> {
+        #[serde(borrow)]
+        layers: Vec<Layer<'a>>,
+    }
+    static MAP: std::sync::LazyLock<Map<'static>> = std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../content/encounters/world-changes/layers.json"
+        ))
+        .expect("world-change layers")
+    });
+    MAP.layers
+        .iter()
+        .map(|l| l.key)
+        .filter(|key| key.starts_with(prefix))
+        .collect::<Vec<_>>()
+        .try_into()
+        .expect("layer family")
+}
+pub(crate) static FURY_LAYERS: std::sync::LazyLock<[&str; 10]> =
+    std::sync::LazyLock::new(|| layer_keys("fury_gates/"));
+pub(crate) static NIGHTMARE_LAYERS: std::sync::LazyLock<[&str; 3]> =
+    std::sync::LazyLock::new(|| layer_keys("nightmare_isle/"));
+static TRADER_LAYERS: std::sync::LazyLock<[&str; 3]> =
+    std::sync::LazyLock::new(|| layer_keys("oriental_trader/"));
 
 // Persist only admitted layer identities; deserialization must not borrow JSON storage.
 fn default_fury_exit() -> &'static str {
@@ -136,9 +258,9 @@ fn default_nightmare() -> &'static str {
     NIGHTMARE_LAYERS[0]
 }
 fn admitted_layer<E: serde::de::Error>(value: &str) -> Result<&'static str, E> {
-    FURY_LAYERS
+    (*FURY_LAYERS)
         .into_iter()
-        .chain(NIGHTMARE_LAYERS)
+        .chain(*NIGHTMARE_LAYERS)
         .find(|layer| *layer == value)
         .ok_or_else(|| E::custom("unknown daily world-change layer"))
 }
@@ -472,7 +594,7 @@ impl DailyWorldChanges {
                         .seasonal_hatch_date
                         .is_some_and(|date| event.active(date))
             }))
-        .then_some(ROSEMARIE)
+        .then_some(*ROSEMARIE)
         .into_iter()
         .chain(
             crate::owner::timed_hatch::events()
@@ -557,6 +679,26 @@ fn draw(
         0,
     )
     .unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+#[test]
+fn daily_catalogue_invariants() {
+    fn distinct<T: Ord>(rows: &[T]) -> usize {
+        rows.iter().collect::<std::collections::BTreeSet<_>>().len()
+    }
+
+    assert_eq!(distinct(&DAILY.thawing_ice_flowers), 15);
+    assert_eq!(distinct(&DAILY.yasir), 3);
+    assert_eq!(
+        FURY_LAYERS
+            .iter()
+            .chain(NIGHTMARE_LAYERS.iter())
+            .chain(TRADER_LAYERS.iter())
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        16
+    );
 }
 
 #[cfg(test)]

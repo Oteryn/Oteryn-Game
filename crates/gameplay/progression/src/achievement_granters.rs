@@ -36,6 +36,32 @@ pub const POLISHER: Counted = Counted {
     total: 1000,
 };
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: &'a str,
+    dough: [&'a str; 2],
+    bundles: [&'a str; 3],
+    shovels: [&'a str; 5],
+    piles: [u32; 5],
+    rods: [&'a str; 2],
+    rare_fish: [u16; 3],
+    knives: [&'a str; 2],
+    dust: [u16; 2],
+    figurines: [u16; 2],
+    fish: u16,
+}
+
+// A malformed embedded catalogue is a build defect.
+#[allow(clippy::expect_used)]
+static CATALOGUE: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../content/achievements/item-granters.json"
+    ))
+    .expect("invalid embedded item-granters catalogue")
+});
+
 /// Only a committed oven recipe counts. TibiaWiki achievement pages
 /// 62798@753222 and 62794@753351 define the plain and chocolate thresholds.
 pub fn baking(recipe: &str) -> Option<Counted> {
@@ -43,8 +69,8 @@ pub fn baking(recipe: &str) -> Option<Counted> {
         .strip_prefix("oteryn:item-conversion.bake-")?
         .split_once('-')?;
     match dough {
-        "6276" => Some(THE_CAKES_THE_TRUTH),
-        "8018" => Some(Counted {
+        _ if dough == CATALOGUE.dough[0] => Some(THE_CAKES_THE_TRUTH),
+        _ if dough == CATALOGUE.dough[1] => Some(Counted {
             key: "oteryn:achievement/sweet_tooth",
             total: 10,
         }),
@@ -122,24 +148,17 @@ pub const THE_SNOWMAN: Counted = Counted {
 
 /// TibiaWiki page 62638, revision 753138: every colour of opened Christmas Bundle counts once.
 pub fn christmas_bundle(key: &str) -> Option<Counted> {
-    matches!(
-        key,
-        "oteryn:item.tibia.i6506" | "oteryn:item.tibia.i6507" | "oteryn:item.tibia.i6508"
-    )
-    .then_some(SANTAS_LIL_HELPER)
+    CATALOGUE
+        .bundles
+        .contains(&key)
+        .then_some(SANTAS_LIL_HELPER)
 }
 
 /// A shovel, or a Secret Agent tool used as one, opened a pile of the donor's `holes` list
 /// (Crystal data-global/scripts/lib/register_actions.lua:6,411-420). A pick does not count.
 pub fn stone_pile(tool_key: &str, before: u32, after: u32) -> Option<Counted> {
-    (matches!(
-        tool_key,
-        "oteryn:item.tibia.i3457"
-            | "oteryn:item.tibia.i5710"
-            | "oteryn:item.tibia.i9594"
-            | "oteryn:item.tibia.i9596"
-            | "oteryn:item.tibia.i9598"
-    ) && matches!(before, 593 | 606 | 608 | 867 | 21341)
+    (CATALOGUE.shovels.contains(&tool_key)
+        && CATALOGUE.piles.contains(&before)
         && before.checked_add(1) == Some(after))
     .then_some(THE_UNDERTAKER)
 }
@@ -149,16 +168,42 @@ pub fn stone_pile(tool_key: &str, before: u32, after: u32) -> Option<Counted> {
 /// admission table. An unsuccessful corpse attempt and an unfinished ice sculpture
 /// have no inventory yield and therefore advance no Achievement.
 pub fn gathering(tool_key: &str, yield_item: Option<u16>) -> Option<Counted> {
-    match (tool_key, yield_item?) {
-        ("oteryn:item.tibia.i3483" | "oteryn:item.tibia.i9306", 3578) => Some(HERE_FISHY_FISHY),
-        ("oteryn:item.tibia.i3483" | "oteryn:item.tibia.i9306", 7158 | 3580 | 7159) => {
-            Some(EXQUISITE_TASTE)
+    let item = yield_item?;
+    if CATALOGUE.rods.contains(&tool_key) {
+        if item == CATALOGUE.fish {
+            return Some(HERE_FISHY_FISHY);
         }
-        ("oteryn:item.tibia.i5908" | "oteryn:item.tibia.i5942", 5905 | 5906) => Some(ASHES_TO_DUST),
-        ("oteryn:item.tibia.i5908" | "oteryn:item.tibia.i5942", 10427..=10429) => None,
-        ("oteryn:item.tibia.i5908" | "oteryn:item.tibia.i5942", _) => Some(SKIN_DEEP),
-        _ => None,
+        return CATALOGUE
+            .rare_fish
+            .contains(&item)
+            .then_some(EXQUISITE_TASTE);
     }
+    if !CATALOGUE.knives.contains(&tool_key) {
+        return None;
+    }
+    if CATALOGUE.dust.contains(&item) {
+        return Some(ASHES_TO_DUST);
+    }
+    let [first, last] = CATALOGUE.figurines;
+    (!(first..=last).contains(&item)).then_some(SKIN_DEEP)
+}
+
+#[cfg(test)]
+#[test]
+fn granter_catalogue_invariants() {
+    fn distinct<T: Ord>(rows: &[T]) -> usize {
+        rows.iter().collect::<std::collections::BTreeSet<_>>().len()
+    }
+
+    assert_eq!(distinct(&CATALOGUE.dough), 2);
+    assert_eq!(distinct(&CATALOGUE.bundles), 3);
+    assert_eq!(distinct(&CATALOGUE.shovels), 5);
+    assert_eq!(distinct(&CATALOGUE.piles), 5);
+    assert_eq!(distinct(&CATALOGUE.rods), 2);
+    assert_eq!(distinct(&CATALOGUE.rare_fish), 3);
+    assert_eq!(distinct(&CATALOGUE.knives), 2);
+    assert_eq!(distinct(&CATALOGUE.dust), 2);
+    assert_eq!(distinct(&CATALOGUE.figurines), 2);
 }
 
 #[cfg(test)]

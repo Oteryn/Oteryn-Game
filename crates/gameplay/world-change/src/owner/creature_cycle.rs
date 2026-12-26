@@ -86,10 +86,71 @@ impl Cycle {
     }
 }
 
-const HORSE: &str = "oteryn:creature.horse";
-const GREY: &str = "oteryn:creature.grey_horse";
-const BROWN: &str = "oteryn:creature.brown_horse";
-const WILD: &str = "oteryn:creature.wild_horse";
+// HORSE_STATION is a public Rule passed by value. Its cohorts borrow the
+// fixed-size arrays parsed at compile time rather than allocating per wave.
+struct Group<const N: usize> {
+    from: [u16; 3],
+    to: [u16; 3],
+    creatures: [(&'static str, u16); N],
+}
+impl<const N: usize> Group<N> {
+    const fn read(r: &mut crate::daily::Facts) -> Self {
+        r.token("[");
+        let from = r.point();
+        r.token(",");
+        let to = r.point();
+        r.token(",");
+        r.token("[");
+        let mut creatures = [("", 0); N];
+        let mut i = 0;
+        while i < N {
+            if i > 0 {
+                r.token(",");
+            }
+            r.token("[");
+            let key = r.text();
+            r.token(",");
+            let count = r.number();
+            r.token("]");
+            creatures[i] = (key, count);
+            i += 1;
+        }
+        r.token("]");
+        r.token("]");
+        Self {
+            from,
+            to,
+            creatures,
+        }
+    }
+    const fn pair(r: &mut crate::daily::Facts) -> [Self; 2] {
+        r.token("[");
+        let a = Self::read(r);
+        r.token(",");
+        let b = Self::read(r);
+        r.token("]");
+        [a, b]
+    }
+    const fn cohort(&'static self) -> Cohort {
+        Cohort {
+            from: self.from,
+            to: self.to,
+            creatures: &self.creatures,
+        }
+    }
+}
+const GROUPS: ([Group<3>; 2], [Group<4>; 2]) = {
+    let mut r = crate::daily::Facts(include_str!(
+        "../../../../../content/encounters/world-changes/horse-station.json"
+    ));
+    r.start();
+    r.field("stable");
+    let stable = Group::pair(&mut r);
+    r.field("escaped");
+    let escaped = Group::pair(&mut r);
+    r.finish();
+    (stable, escaped)
+};
 const HOUR_MS: i64 = 3_600_000;
 
 // Crystal 201189f8: horse_station_world_change.lua:1-55,
@@ -104,34 +165,31 @@ pub const HORSE_STATION: Rule = Rule {
     return_outcomes: 30,
     fallback_at_reset: true,
     return_appearance: 31159,
-    return_creature: HORSE,
-    stable: &[
-        Cohort {
-            from: [32438, 32231, 7],
-            to: [32442, 32238, 7],
-            creatures: &[(HORSE, 3), (GREY, 1), (BROWN, 2)],
-        },
-        Cohort {
-            from: [32846, 32114, 7],
-            to: [32850, 32120, 7],
-            creatures: &[(HORSE, 1), (GREY, 1), (BROWN, 1)],
-        },
-    ],
-    escaped: &[
-        Cohort {
-            from: [32456, 32193, 7],
-            to: [32491, 32261, 7],
-            creatures: &[(WILD, 3), (HORSE, 3), (GREY, 3), (BROWN, 3)],
-        },
-        Cohort {
-            from: [32431, 32240, 7],
-            to: [32464, 32280, 7],
-            creatures: &[(WILD, 3), (HORSE, 3), (GREY, 3), (BROWN, 3)],
-        },
-    ],
+    return_creature: GROUPS.0[0].creatures[0].0,
+    stable: &[GROUPS.0[0].cohort(), GROUPS.0[1].cohort()],
+    escaped: &[GROUPS.1[0].cohort(), GROUPS.1[1].cohort()],
 };
 
 pub const HORSE_STATION_STABLED: &str = "horse_station/stabled";
+
+#[cfg(test)]
+#[test]
+fn horse_station_catalogue_invariants() {
+    let rule = HORSE_STATION;
+    assert_eq!(rule.stable.len() + rule.escaped.len(), 4);
+    for cohort in rule.stable.iter().chain(rule.escaped) {
+        assert!(cohort.from.iter().zip(cohort.to).all(|(lo, hi)| *lo <= hi));
+        assert_eq!(
+            cohort
+                .creatures
+                .iter()
+                .map(|c| c.0)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            cohort.creatures.len()
+        );
+    }
+}
 
 #[cfg(test)]
 mod tests {
