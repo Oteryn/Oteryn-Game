@@ -1163,8 +1163,8 @@ fn load_callbacks() -> OmrafirContent {
 }
 
 static OMRAFIR: std::sync::LazyLock<OmrafirContent> = std::sync::LazyLock::new(load_callbacks);
-static BOSS: std::sync::LazyLock<native_omrafir::CallbackRules> =
-    std::sync::LazyLock::new(|| match native_omrafir::callback_rules() {
+static BOSS: std::sync::LazyLock<crate::content::native_omrafir::CallbackRules> =
+    std::sync::LazyLock::new(|| match crate::content::native_omrafir::callback_rules() {
         Ok(rules) => rules,
         Err(error) => unreachable!("invalid Omrafir boss rules: {error}"),
     });
