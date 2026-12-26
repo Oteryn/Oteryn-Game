@@ -24,9 +24,12 @@ use sha2::{Digest, Sha256};
 
 #[cfg(test)]
 #[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item::ItemClock;
+#[cfg(test)]
+#[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item::SessionClock;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item::{
-    ConverterUpgrade, ItemClock, MagicConverterClock, TimedRuntime,
+    ConverterUpgrade, MagicConverterClock, TimedRuntime,
 };
 
 #[cfg(test)]

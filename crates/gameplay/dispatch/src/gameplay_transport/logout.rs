@@ -47,7 +47,7 @@ use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
 use oteryn_gameplay_dispatch_core::gameplay_transport::logout::{LOGOUT_COMMAND, LOGOUT_STAGE};
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::logout::{
-    LogoutFenceWait, LogoutReply, LogoutZones, durability_failure_kind,
+    LogoutReply, LogoutZones, durability_failure_kind,
 };
 
 #[cfg(test)]
@@ -321,42 +321,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(super) async fn logout_zones(&self, actor: ExactActorRef) -> Option<LogoutZones> {
-        use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
-        let mut runtime = self.runtime.lock().await;
-        // This format has no OTBM zones; retain its existing logout behavior, including
-        // engineering runtimes whose synthetic content pin does not bind a map projection.
-        if matches!(
-            self.movement_cells().index(),
-            NativeMovementCollisionIndex::Entry(_)
-        ) {
-            return Some(LogoutZones {
-                no_logout: false,
-                protection_zone: super::actor_spell::qualified_protection_zone(
-                    &mut runtime,
-                    self.movement_cells(),
-                    actor,
-                ),
-            });
-        }
-        let position = if let Some((_, house)) = runtime.house_observer(actor).ok()? {
-            crate::foundation::MovementLocalPosition {
-                x: house.position.x,
-                y: house.position.y,
-                floor: house.position.floor,
-            }
-        } else {
-            let position = runtime.borrow_movement_position().read(actor).ok()?;
-            if position.context() != runtime.pinned_movement_context() {
-                return None;
-            }
-            position.position()
-        };
-        let cell = crate::content::LogicalCell {
-            x: position.x,
-            y: position.y,
-            z: i32::from(position.floor),
-        };
-        self.logout_zones_for_cell(&runtime, cell)
+        self.owners.logout_zones(actor).await
     }
 
     /// The `retry_after_ms` of a running in-fight deadline (ATTACK-0 §4), or `None`. A dead

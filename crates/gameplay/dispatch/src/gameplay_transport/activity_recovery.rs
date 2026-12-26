@@ -11,14 +11,7 @@ use oteryn_protocol_oteryn::activity_scope::{
     ActivityScope, ActivityScopeSnapshot, encode_activity_scope,
 };
 
-pub(super) fn projection_refusal(
-    error: crate::durability::DurabilityError,
-) -> super::connection::AdmissionRefusal {
-    match error {
-        error if error.is_holder_unavailable() => super::connection::AdmissionRefusal::Unavailable,
-        _ => super::connection::AdmissionRefusal::Rejected,
-    }
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::activity_recovery::projection_refusal;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// After a real ClientResume this is the committed binding projected in the

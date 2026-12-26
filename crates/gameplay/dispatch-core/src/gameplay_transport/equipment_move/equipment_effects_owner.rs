@@ -1,12 +1,21 @@
 //! Core part of `gameplay_transport::equipment_move::equipment_effects_owner`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+use super::super::imbuement_clock::FightSource;
+use super::super::imbuement_clock::ImbuementClock;
+use super::super::imbuement_clock::LiveImbuements;
 use super::super::timed_item_clock::ClockCheckpointError;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::imbuement::EquippedImbuement;
 use crate::gameplay_transport::AdmissionOwners;
 use crate::gameplay_transport::timed_item_content;
+use crate::spell::cast::TimedEquipment;
+use crate::spell::cast::TimedEquipmentSource;
+use crate::spell::cast::TimedEquipmentValues;
+use oteryn_gameplay_combat_rules::attack::AttackConstants;
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
+use oteryn_gameplay_combat_rules::resolution::player_defence::HandDefence;
+use oteryn_gameplay_combat_rules::resolution::player_defence::hand_defence;
 use oteryn_gameplay_content::content::item_abilities::{
     item_ability_profile, item_offence_modifiers,
 };
@@ -14,6 +23,8 @@ use oteryn_gameplay_items::equipment_effects::{
     EquipmentEffectInput, EquipmentEffects, derive_equipment_effects,
 };
 use oteryn_gameplay_items::imbuement::{ImbuementBonus, imbuement_bonus};
+use std::sync::Arc;
+use std::sync::Mutex;
 pub mod combat_charges;
 
 use crate::content::ReferenceEquipmentSlot;
@@ -436,5 +447,271 @@ impl super::super::AdmissionOwners<'_, '_, '_> {
             CheckoutOutcome::Failed(error) => error.report(),
             CheckoutOutcome::Acquired(()) => {}
         }
+    }
+}
+
+pub struct ImbuementProjection {
+    pub live: Arc<LiveImbuements>,
+    pub equipment: EquipmentSnapshot,
+    pub content: Arc<NativeGameplayState>,
+    pub worn: Vec<EquippedImbuement>,
+    pub origin: std::time::Instant,
+    #[cfg(any(test, feature = "test-support"))]
+    test_owner_time: Arc<std::sync::atomic::AtomicU64>,
+    pub base: Arc<TimedEquipmentValues>,
+    cached: Mutex<(Vec<EquippedImbuement>, Arc<TimedEquipmentValues>)>,
+}
+
+impl std::fmt::Debug for ImbuementProjection {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ImbuementProjection")
+            .finish_non_exhaustive()
+    }
+}
+
+impl ImbuementProjection {
+    pub fn now(&self) -> u64 {
+        super::super::monk_save::owner_time(
+            self.origin,
+            #[cfg(any(test, feature = "test-support"))]
+            &self.test_owner_time,
+        )
+        .get()
+    }
+}
+
+impl TimedEquipmentSource for ImbuementProjection {
+    fn values(&self) -> Arc<TimedEquipmentValues> {
+        let mut worn = self.worn.clone();
+        self.live.retain_available(self.now(), &mut worn);
+        let mut cached = self
+            .cached
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if cached.0 != worn {
+            let values = equipment_effects_inner(&self.equipment, &self.content, false, &worn)
+                .zip(equipped_offence_inner(
+                    &self.equipment,
+                    &self.content,
+                    &worn,
+                ))
+                .map(|(effects, offence)| Arc::new(timed_values(effects, offence)));
+            *cached = (worn, values.unwrap_or_else(|| self.base.clone()));
+        }
+        cached.1.clone()
+    }
+
+    fn record_pvp_fight(&self, at_us: u64, until_us: u64) {
+        self.live.transition(at_us, FightSource::Pvp, until_us);
+    }
+
+    fn set_alive(&self, alive: bool) {
+        self.live.set_alive(self.now(), alive);
+    }
+}
+
+fn timed_values(effects: EquipmentEffects, offence: EquippedOffence) -> TimedEquipmentValues {
+    TimedEquipmentValues {
+        skills: effects.imbuement_skills,
+        speed: effects.imbuement_speed,
+        protections: effects.protections,
+        offence,
+    }
+}
+
+pub fn equipment_effects(
+    equipment: &EquipmentSnapshot,
+    content: &NativeGameplayState,
+) -> Option<EquipmentEffects> {
+    equipment_effects_inner(equipment, content, false, &[])
+}
+
+/// ENERGY-RING-1: only a mana-shield marker on the active form of a worn ring counts.
+/// Backpack custody, another slot and inactive forms never grant the contribution.
+pub fn equipped_mana_shield(
+    equipment: &EquipmentSnapshot,
+    content: &NativeGameplayState,
+) -> Option<bool> {
+    use crate::content::{ReferenceModifierParameter, ReferenceSkillModifierKind};
+    if equipment.content_digest != content.source_digest() {
+        return None;
+    }
+    let Some(item) = equipment.items.iter().find(|item| item.slot == 8) else {
+        return Some(false);
+    };
+    if item.definition.family != "Item" {
+        return None;
+    }
+    let active = super::super::timed_item_content::equipped_definition(content, &item.definition)?;
+    let policy = content.item_policy(&active.production_key, &active.revision_ref)?;
+    let semantics = &policy.record().semantics;
+    if !in_own_slot(semantics, ReferenceEquipmentSlot::Ring) {
+        return Some(false);
+    }
+    Some(
+        matches!(&semantics.skill_modifiers, ReferenceItemField::Known(group)
+        if matches!(&group.modifiers, ReferenceItemField::Known(modifiers)
+            if modifiers.iter().any(|modifier| modifier.kind == ReferenceSkillModifierKind::ManaShield
+                && modifier.parameter == ReferenceItemField::Known(ReferenceModifierParameter::Boolean(true))))),
+    )
+}
+
+/// ARMOR-MITIGATION-1 (`Player::getArmor`): the armor of the items worn in their own head,
+/// necklace, torso, legs, feet, ring and ammo slots; the hands and the container never count.
+/// An item whose armor is not known contributes nothing; a negative armor value contributes
+/// nothing. `None` for the same unreadable equipment [`equipment_effects`] refuses.
+pub fn equipped_armor(equipment: &EquipmentSnapshot, content: &NativeGameplayState) -> Option<u32> {
+    if equipment.content_digest != content.source_digest() {
+        return None;
+    }
+    equipment.items.iter().try_fold(0_u32, |total, item| {
+        if item.definition.family != "Item" {
+            return None;
+        }
+        let (slot, semantic_slot) = canonical_slot(item.slot)?;
+        let policy = content.item_policy(
+            &item.definition.production_key,
+            &item.definition.revision_ref,
+        )?;
+        let semantics = &policy.record().semantics;
+        let worn = !matches!(
+            slot,
+            EquipmentSlot::RightHand | EquipmentSlot::LeftHand | EquipmentSlot::Container
+        ) && in_own_slot(semantics, semantic_slot);
+        let armor = match &semantics.protection {
+            ReferenceItemField::Known(protection) if worn => match protection.armor {
+                ReferenceItemField::Known(points) => u32::try_from(points.0).unwrap_or(0),
+                _ => 0,
+            },
+            _ => 0,
+        };
+        Some(total.saturating_add(armor))
+    })
+}
+
+/// SHIELD-DEFENCE-1 (`Player::getShieldAndWeapon`, `Player::getDefense`): what the hands
+/// defend with. `None` for the same unreadable equipment [`equipment_effects`] refuses;
+/// `Some(None)` while a held item's weapon facts are not known, so the hands defend with nothing.
+pub fn equipped_defence(
+    equipment: &EquipmentSnapshot,
+    content: &NativeGameplayState,
+) -> Option<Option<HandDefence>> {
+    if equipment.content_digest != content.source_digest() {
+        return None;
+    }
+    let constants = AttackConstants::checked_in()?;
+    Some(hand_defence(content, constants, |slot| {
+        equipment
+            .items
+            .iter()
+            .find(|item| item.slot == slot && item.definition.family == "Item")
+            .map(|item| {
+                (
+                    item.definition.production_key.as_str(),
+                    item.definition.revision_ref.as_str(),
+                )
+            })
+    }))
+}
+
+/// Equipment effects and the owner snapshot one admission installs.
+pub type AdmissionEffects = (
+    EquipmentEffects,
+    u32,
+    Option<HandDefence>,
+    bool,
+    EquippedOffence,
+    EquipmentSnapshot,
+    Vec<EquippedImbuement>,
+);
+
+/// EQUIP-0 §4: read under the caller's spell lane, before its runtime lock.
+impl super::super::AdmissionOwners<'_, '_, '_> {
+    pub fn project_equipment_effects(
+        &self,
+        session: crate::foundation::GameSessionId,
+        equipment: EquipmentSnapshot,
+        native: &NativeGameplayState,
+        imbuements: Vec<EquippedImbuement>,
+    ) -> Result<AdmissionEffects, ()> {
+        let mut available = imbuements.clone();
+        if let Some(clock) = self.states.timed_items.imbuement_clocks().get(&session) {
+            clock.retain_available_imbuements(self.owner_now().get(), &mut available);
+        }
+        let effects = equipment_effects_inner(&equipment, native, false, &available).ok_or(())?;
+        let armor = equipped_armor(&equipment, native).ok_or(())?;
+        let defence = equipped_defence(&equipment, native).ok_or(())?;
+        let mana_shield = equipped_mana_shield(&equipment, native).ok_or(())?;
+        let offence = equipped_offence_inner(&equipment, native, &available).ok_or(())?;
+        Ok((
+            effects,
+            armor,
+            defence,
+            mana_shield,
+            offence,
+            equipment,
+            imbuements,
+        ))
+    }
+
+    pub fn prepare_live_imbuements(
+        &self,
+        session: crate::foundation::GameSessionId,
+        equipment: &EquipmentSnapshot,
+        worn: Vec<EquippedImbuement>,
+    ) -> Option<(TimedEquipment, Arc<LiveImbuements>)> {
+        let now = self.owner_now().get();
+        let timed = &self.states.timed_items;
+        let live = {
+            let mut clocks = timed.imbuement_clocks();
+            if worn.is_empty() && !clocks.contains_key(&session) {
+                return None;
+            }
+            let revision = timed.next_imbuement_revision();
+            let clock = clocks
+                .entry(session)
+                .or_insert_with(|| ImbuementClock::new(now, revision));
+            clock.observe(now, Some(worn.clone()));
+            clock.refresh_equipment = false;
+            clock.revision = revision;
+            clock.live.clone()
+        };
+        if worn.iter().all(|row| row.category == 8) {
+            return None;
+        }
+        let content = self.active_generation?.shared_native_gameplay()?;
+        let effects = equipment_effects(equipment, &content)?;
+        let offence = equipped_offence(equipment, &content)?;
+        let base = Arc::new(timed_values(effects, offence));
+        let projection = ImbuementProjection {
+            live: live.clone(),
+            worn,
+            equipment: equipment.clone(),
+            content,
+            origin: self.clock_origin,
+            #[cfg(any(test, feature = "test-support"))]
+            test_owner_time: self.states.test_owner_time.clone(),
+            cached: Mutex::new((Vec::new(), base.clone())),
+            base,
+        };
+        Some((TimedEquipment(Arc::new(projection)), live))
+    }
+
+    /// `effects`, or those of the gear that an equip from memory has put on since their read. The
+    /// caller holds the runtime, and such an equip shows its own effects under it.
+    pub fn of_worn_now(
+        &self,
+        session: crate::foundation::GameSessionId,
+        effects: AdmissionEffects,
+    ) -> Option<AdmissionEffects> {
+        let worn = &self.states.owner_copies;
+        let now = worn.wears(session, effects.5.clone());
+        if now == effects.5 {
+            return Some(effects);
+        }
+        let native = self.active_generation?.native_gameplay()?;
+        self.project_equipment_effects(session, now, native, effects.6)
+            .ok()
     }
 }

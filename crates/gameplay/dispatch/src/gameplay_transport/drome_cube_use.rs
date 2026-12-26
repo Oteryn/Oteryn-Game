@@ -6,7 +6,6 @@ use crate::durability::DurabilityError;
 use crate::durability::character_authority::SERVER_BUILD_ID;
 use crate::durability::item_loop_move::ItemLoopContent;
 use crate::durability::item_mint::TypedDefinitionRef;
-use crate::durability::item_use::drome_cube::DromeCubeError;
 use crate::durability::item_use::{ItemUseError, ItemUseFlaskPlan, ItemUseKind, ItemUseRequest};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::connection::{UseCommand, UseOutcome, reject_unavailable_use};
@@ -28,32 +27,14 @@ pub(in crate::gameplay_transport) use ports::{authority_methods, composed_method
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::drome_cube::retry_cube_read;
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::drome_cube::item_use_commit_unknown;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::drome_cube::refusal;
+
 fn outcome(disposition: UseDisposition) -> UseOutcome {
     UseOutcome {
         disposition,
         ..UseOutcome::rejected()
     }
-}
-
-fn refusal(error: &DromeCubeError) -> UseDisposition {
-    match error {
-        DromeCubeError::Capacity => UseDisposition::Full,
-        DromeCubeError::ItemUse(ItemUseError::StaleState) => UseDisposition::StaleState,
-        _ => UseDisposition::Rejected,
-    }
-}
-
-pub(super) fn item_use_commit_unknown(error: &ItemUseError) -> bool {
-    // The holder return can fail after the transaction has acknowledged COMMIT.
-    matches!(
-        error,
-        ItemUseError::Unavailable(
-            DurabilityError::CommitOutcomeUnknown
-                | DurabilityError::RootPassDeadlineExceeded
-                | DurabilityError::RootTaskFailed
-                | DurabilityError::InvalidStoredState
-        )
-    )
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -301,91 +282,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map(|result| Some(outcome(result)))
     }
-
-    /// Called only while holding the existing spell/item lane. A retained request is
-    /// revalidated by the current fenced writer, even after a connection replacement.
-    async fn commit_cube_attempt(
-        &self,
-        actor: ExactActorRef,
-        command: UseCommand,
-        request: &ItemUseRequest,
-        content: &dyn ItemLoopContent,
-        budget: &AdmissionRetryBudget<'_>,
-    ) -> Result<UseDisposition, ()> {
-        let fence = command.item_fence.ok_or(())?;
-        let ItemUseKind::DromeCube { wire_binding } = request.kind else {
-            return Err(());
-        };
-        let index = reward_index(
-            request.source_item_instance_id,
-            request.source_quantity_before,
-        )
-        .ok_or(())?;
-        let command_ref = CommandRef::new(
-            command.game_session_id,
-            CommandId::new(command.command_id).map_err(|_| ())?,
-        );
-        let written = budget
-            .retry_durability("drome_cube_commit", || async {
-                match self
-                    .root
-                    .commit_drome_cube(self.character, self.holder, fence, request.clone(), content)
-                    .await
-                {
-                    Err(DromeCubeError::ItemUse(ItemUseError::Unavailable(error))) => Err(error),
-                    result => Ok(result),
-                }
-            })
-            .await
-            .unwrap_or_else(|error| Err(error.into()));
-        #[cfg(test)]
-        if matches!(
-            &written,
-            Ok(crate::durability::item_use::ItemUseOutcome::Written { .. })
-        ) && test_faults::take_lost_ack()
-        {
-            // The storage acknowledgement is lost: keep the PREPARE and both reservations.
-            self.mark_cube_unknown(actor, command).await;
-            return Err(());
-        }
-        let disposition = match written {
-            Ok(_) => UseDisposition::Committed,
-            Err(error) => {
-                match retry_cube_read(budget, "drome_cube_reconcile", || async {
-                    self.root
-                        .read_drome_cube_receipt(self.character, fence, command_ref, wire_binding)
-                        .await
-                })
-                .await
-                {
-                    Ok(Some(_)) => UseDisposition::Committed,
-                    _ if matches!(error, DromeCubeError::ItemUse(ref error) if item_use_commit_unknown(error)) =>
-                    {
-                        // No visible row after an unknown COMMIT does not prove rollback.
-                        self.mark_cube_unknown(actor, command).await;
-                        return Err(());
-                    }
-                    _ => refusal(&error),
-                }
-            }
-        };
-        if self.finish_cube(actor, command, disposition).await
-            && disposition == UseDisposition::Committed
-        {
-            self.cube_notice(command.game_session_id, index);
-        }
-        Ok(disposition)
-    }
 }
 
 #[cfg(test)]
 pub(in crate::gameplay_transport) mod test_faults {
     use std::cell::Cell;
-    thread_local! { static LOSE_ACK: Cell<bool> = const { Cell::new(false) }; }
+
+    use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::drome_cube::test_faults::LOSE_ACK;
+
     pub(crate) fn lose_next_ack() {
         LOSE_ACK.set(true);
-    }
-    pub(super) fn take_lost_ack() -> bool {
-        LOSE_ACK.replace(false)
     }
 }

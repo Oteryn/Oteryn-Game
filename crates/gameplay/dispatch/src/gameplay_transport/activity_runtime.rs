@@ -9,9 +9,11 @@ use crate::durability::DurabilityError;
 use crate::durability::runtime_scope_assignment::{
     AssignmentError, AssignmentState, RegistrationError, RuntimeScopeAssignment,
 };
-use crate::foundation::{ChannelRuntimeV1, GameSessionId, RuntimeScopeRefV1};
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+#[cfg(test)]
+#[allow(unused_imports)]
+use crate::foundation::GameSessionId;
+use crate::foundation::{ChannelRuntimeV1, RuntimeScopeRefV1};
+use std::sync::Arc;
 
 pub(super) mod source_bundle;
 
@@ -286,30 +288,6 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
 }
 
 include!("activity_runtime/lookup.rs");
-
-fn move_session_entry<T>(
-    source: &Mutex<HashMap<GameSessionId, T>>,
-    destination: &Mutex<HashMap<GameSessionId, T>>,
-    old: GameSessionId,
-    new: GameSessionId,
-) -> Result<(), ()> {
-    let mut source = source.lock().map_err(|_| ())?;
-    let mut destination = destination.lock().map_err(|_| ())?;
-    if destination.contains_key(&new) {
-        // Retry after another post-commit owner was unavailable; an owned entry
-        // already moved is never cloned or overwritten from stale state.
-        return if source.contains_key(&old) {
-            Err(())
-        } else {
-            Ok(())
-        };
-    }
-    destination.try_reserve(1).map_err(|_| ())?;
-    if let Some(value) = source.remove(&old) {
-        destination.insert(new, value);
-    }
-    Ok(())
-}
 
 include!("activity_runtime/refusal_tests.rs");
 

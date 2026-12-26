@@ -1,6 +1,7 @@
 //! Core part of `gameplay_transport::timed_item`, moved unchanged from `oteryn-gameplay-dispatch`.
 
 use super::furniture_catalog::WRAP_TRANSFORMS;
+pub use super::timed_item_content::facts;
 use crate::content::ReferenceItemField as F;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
