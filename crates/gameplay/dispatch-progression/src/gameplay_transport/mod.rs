@@ -11,6 +11,7 @@ pub mod imbuement;
 pub mod imbuement_details;
 pub mod loyalty_skills;
 pub mod prey;
+pub mod task_board;
 pub mod weapon_proficiency;
 pub mod weapon_proficiency_browse;
 pub mod weapon_proficiency_receipt;

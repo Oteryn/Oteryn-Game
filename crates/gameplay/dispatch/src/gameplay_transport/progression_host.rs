@@ -1,5 +1,6 @@
 //! Gives `oteryn-gameplay-dispatch-progression` the owners it needs.
 use super::AdmissionRetryBudget;
+use super::CheckoutOutcome;
 use super::ComposedFreshAdmission;
 use super::SessionProgressionBinding;
 use super::actor_spell::ChannelSpellStates;
@@ -10,8 +11,12 @@ use super::connection::{AdmittedSession, UseCommand};
 use super::daily_reward::DailyRewardSessions;
 use super::guild_intent::GuildReply;
 use super::kill_reward::DrainOutcome;
+use super::owner_copy::OwnerCopies;
+use super::quest_admission::QuestSession;
 use super::session_ingress::UseReceipt;
+use super::task_board::CachedCatalogue;
 use super::weapon_proficiency::WeaponProficiencyDispatch;
+use crate::domain::CharacterId;
 use crate::domain::premium::PremiumGate;
 use crate::durability::DurabilityError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -176,5 +181,47 @@ impl ProgressionHost for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn refresh_quest_session(&self, session: GameSessionId, insert: bool) {
         ComposedFreshAdmission::refresh_quest_session(self, session, insert).await;
+    }
+
+    async fn commit_quest_keys(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        keys: Vec<String>,
+        park_on_busy: bool,
+    ) -> bool {
+        super::quest_stage_events::commit_keys(self, actor, command, keys, park_on_busy).await
+    }
+
+    fn forget_kill_copy(&self, session: GameSessionId) {
+        self.states.kill_copies.forget(session);
+    }
+
+    fn mark_title_refresh(&self, character: CharacterId) {
+        self.states.title_refresh.mark([character]);
+    }
+
+    fn owner_copies(&self) -> &OwnerCopies {
+        &self.states.owner_copies
+    }
+
+    fn quest_sessions(&self) -> &std::sync::Mutex<HashMap<GameSessionId, QuestSession>> {
+        &self.states.quest_sessions
+    }
+
+    async fn reload_quest_copy(&self, session: GameSessionId) {
+        ComposedFreshAdmission::reload_quest_copy(self, session).await;
+    }
+
+    fn schedule_quest_refresh(&self, session: GameSessionId) {
+        ComposedFreshAdmission::schedule_quest_refresh(self, session);
+    }
+
+    fn task_board_catalogue_cache(&self) -> &std::sync::Mutex<Option<CachedCatalogue>> {
+        &self.states.task_board_catalogue
+    }
+
+    async fn task_board_lane_after_kills(&self) -> CheckoutOutcome<Option<SpellLanePermit>> {
+        ComposedFreshAdmission::task_board_lane_after_kills(self).await
     }
 }
