@@ -9,9 +9,10 @@ fn character(tag: u8) -> Result<CharacterId, CarrierError> {
 }
 
 fn counters(character: CharacterId, kills: [u16; 2]) -> [Counter; 2] {
-    kills.map(|count| Counter {
-        credited: BTreeMap::from([(character, count)]),
-        ..Counter::default()
+    kills.map(|count| {
+        let mut counter = Counter::default();
+        counter.credited.insert(character, count);
+        counter
     })
 }
 
