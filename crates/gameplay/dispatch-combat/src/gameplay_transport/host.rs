@@ -17,20 +17,11 @@ use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::task_board::BountyTalismanSnapshot;
 use crate::durability::{CheckoutResult, DurabilityError, HolderBusy, character_equipment};
 use crate::foundation::runtime_actor_spell_types::CombatBatchReceipt;
-use crate::foundation::{
-    ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementPositionSnapshot,
-};
-use crate::gameplay_transport::actor_spell::native_combat_cast::NativeCastDispatch;
-use crate::gameplay_transport::actor_spell::native_combat_cast::from_memory::{
-    CarriedRune, CastGuards, MemoryCast,
-};
-use crate::gameplay_transport::actor_spell::parameter_cast::{
-    ParameterCastDispatch, ParameterCastPass,
-};
-use crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner;
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementPositionSnapshot};
 use crate::map::boot::BundleMap;
 use crate::spell::SpellDefinition;
-use crate::spell::delayed_execution::{Error, FireReport};
+use crate::spell::chain::TilePosition;
+use crate::spell::owned_cast_facts::OwnedCastFacts;
 use crate::world_runtime::LocalObjectRuntime;
 use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::training_save::TrainingSave;
@@ -44,18 +35,16 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::ChannelJ
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_core::gameplay_transport::imbuement_clock::ImbuementAvailability;
-use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::KeptCaster;
 use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::StepDrainError;
-use oteryn_gameplay_dispatch_core::gameplay_transport::rune_use_bridge::LegacyRuneUse;
 use oteryn_gameplay_dispatch_core::gameplay_transport::seam_rooms::SeamRooms;
 use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::UseReceipt;
+use oteryn_gameplay_dispatch_core::gameplay_transport::source_death::KillDrainError;
+use oteryn_gameplay_dispatch_core::gameplay_transport::source_names::{
+    NativeHealthNamesData, PreparedNativeHealthNames, ReadNativeHealthNames,
+};
 use oteryn_gameplay_dispatch_core::gameplay_transport::wire_position::WirePositionFrame;
 use oteryn_gameplay_domain::domain::condition::DotElement;
 use oteryn_protocol_oteryn::actor_spell::SpellCastIntent;
-use oteryn_protocol_oteryn::actor_spell_item_v2::ItemSpellCastIntent;
-use oteryn_protocol_oteryn::actor_spell_v2::{ParameterSpellCastIntent, ParameterSpellCastResult};
-use oteryn_protocol_oteryn::pvp_expert::ExpertFightModes;
-use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::future::Future;
 use std::sync::Arc;
@@ -99,6 +88,11 @@ pub trait CombatHost: Sync {
 
     fn cake_regeneration_deadline(&self) -> Option<std::time::Instant>;
 
+    fn capture_native_health_names(
+        &self,
+        runtime: &ChannelRuntimeV1,
+    ) -> Result<PreparedNativeHealthNames, ()>;
+
     fn carried_copy(
         &self,
         journal: &ChannelJournal,
@@ -114,64 +108,11 @@ pub trait CombatHost: Sync {
         intent: SpellCastIntent,
     ) -> impl Future<Output = SpellCastOutcome>;
 
-    #[allow(clippy::too_many_arguments)]
-    fn cast_native_combat_inner<A: CurrentSpellAccessOwner + Sync>(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        command_id: u64,
-        intent: &SpellCastIntent,
-        rune: Option<ItemSpellCastIntent>,
-        legacy: Option<LegacyRuneUse>,
-        parameter: Option<ParameterSpellCastIntent>,
-        parameter_output: &mut Option<ParameterSpellCastResult>,
-        access: &A,
-        reconcile_only: bool,
-        lane: Option<&mut SpellLanePermit>,
-    ) -> impl Future<Output = NativeCastDispatch>;
-
-    fn cast_new_from_memory<A: CurrentSpellAccessOwner + Sync>(
-        &self,
-        arg1: (
-            ExactActorRef,
-            CommandRef,
-            &SpellDefinition,
-            &SpellCastIntent,
-        ),
-        arg2: (KeptCaster, CurrentCharacterItemFence),
-        access: &A,
-        arg4: CastGuards<'_>,
-        objects: &LocalObjectRuntime,
-        rune: Option<CarriedRune<'_>>,
-    ) -> impl Future<Output = MemoryCast>;
-
-    fn cast_parameters_inner<A: CurrentSpellAccessOwner + Sync>(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        command_id: u64,
-        intent: &ParameterSpellCastIntent,
-        access: &A,
-        cast_pass: ParameterCastPass<'_>,
-    ) -> impl Future<Output = ParameterCastDispatch>;
-
     fn cast_spell_lane_permit(
         &self,
     ) -> std::pin::Pin<
         Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
     >;
-
-    #[allow(clippy::too_many_arguments)]
-    fn cast_world_items_inner<A: CurrentSpellAccessOwner + Sync>(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        command_id: u64,
-        intent: &SpellCastIntent,
-        access: &A,
-        reconcile_only: bool,
-        lane: Option<&mut SpellLanePermit>,
-    ) -> impl Future<Output = NativeCastDispatch>;
 
     fn commit_agent_jam(
         &self,
@@ -181,23 +122,18 @@ pub trait CombatHost: Sync {
         intent: Vec<u8>,
     ) -> impl Future<Output = Result<UseOutcome, Option<HolderBusy>>>;
 
-    fn current_legacy_rune_revision(
-        &self,
-        permit: &SpellLanePermit,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        command_id: u64,
-        rune: &ItemSpellCastIntent,
-        legacy: &LegacyRuneUse,
-    ) -> impl Future<Output = Result<u64, NativeCastDispatch>>;
-
-    fn drain_native_ai_timer_unit(&self) -> impl Future<Output = Result<FireReport, Error>>;
-
     fn drain_step_publication(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> impl Future<Output = Result<Option<MovementPositionSnapshot>, StepDrainError>>;
+
+    fn drome_item_changes_allowed(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        cells: impl Iterator<Item = TilePosition>,
+    ) -> bool;
 
     fn effective_rooms(&self) -> &SeamRooms<'_>;
 
@@ -219,6 +155,8 @@ pub trait CombatHost: Sync {
     ) -> impl Future<Output = bool>;
 
     fn imbuement_availability(&self, session: Option<GameSessionId>) -> ImbuementAvailability;
+
+    fn install_cast_proficiency(&self, spell: &SpellDefinition, owned: &mut OwnedCastFacts);
 
     fn journal_of(
         &self,
@@ -242,7 +180,7 @@ pub trait CombatHost: Sync {
             MutexGuard<'_, ChannelSpellStates>,
             Option<MutexGuard<'_, LocalObjectRuntime>>,
         ),
-    >;
+    > + Send;
 
     fn lock_training_turn(
         &self,
@@ -282,19 +220,21 @@ pub trait CombatHost: Sync {
 
     fn owner_now(&self) -> SemanticTimeMicros;
 
-    fn publish_expert_modes(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        command_id: u64,
-        requested: Option<ExpertFightModes>,
-        permit: &SpellLanePermit,
-    ) -> impl Future<Output = Result<Result<ExpertFightModes, RefusalDetail>, DurabilityError>>;
-
     fn read_current_equipment(
         &self,
         game_session_id: GameSessionId,
     ) -> impl Future<Output = Option<character_equipment::EquipmentSnapshot>>;
+
+    fn read_native_health_names(
+        &self,
+        permit: &SpellLanePermit,
+    ) -> impl Future<Output = Result<ReadNativeHealthNames, KillDrainError>>;
+
+    fn read_prepared_native_health_names(
+        &self,
+        permit: &SpellLanePermit,
+        prepared: PreparedNativeHealthNames,
+    ) -> impl Future<Output = ReadNativeHealthNames>;
 
     fn record_spell_kills<'r>(
         &self,
@@ -347,6 +287,18 @@ pub trait CombatHost: Sync {
     ) -> impl Future<Output = TrainingSave>;
 
     fn schedule_quest_refresh(&self, session: GameSessionId);
+
+    fn seal_native_health_names(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        outcome: ReadNativeHealthNames,
+    ) -> Result<NativeHealthNamesData, ()>;
+
+    fn seal_native_health_observations(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        read: ReadNativeHealthNames,
+    ) -> Result<Vec<oteryn_gameplay_entities::NativeHealthChangeObservation>, ()>;
 
     fn seasonal_regeneration_deadline(&self) -> Option<(std::time::Instant, u32)>;
 

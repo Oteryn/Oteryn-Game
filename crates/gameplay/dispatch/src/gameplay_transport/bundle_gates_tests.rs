@@ -175,13 +175,12 @@ const INVENTORY: &[Entry] = &[
         // Activity registration validates its combat room against the active content pin.
         calls: &[
             ("gameplay_transport/activity_runtime.rs", 1),
-            ("gameplay_transport/native_combat_cast.rs", 2),
+            ("gameplay_transport/actor_spell/native_combat_cast.rs", 2),
             // The casts from the memory of the Channel, with and without a rune, read the room
             // of the stored cast.
-            ("gameplay_transport/native_combat_cast/from_memory.rs", 1),
             (
                 "gameplay_transport/actor_spell/native_combat_cast/from_memory.rs",
-                1,
+                2,
             ),
             ("gameplay_transport/rune_use_bridge/revision.rs", 1),
             // SRX-3: install the same source-qualified combat room and read Soulpit terrain.
@@ -201,7 +200,7 @@ const INVENTORY: &[Entry] = &[
         accessor: "gate_combat_timer_continuation",
         key: "",
         state: COMBAT_ENABLE,
-        calls: &[("gameplay_transport/spell_timer_callbacks.rs", 1)],
+        calls: &[("gameplay_transport/actor_spell/spell_timer_callbacks.rs", 1)],
     },
     Entry {
         gate: "chase step",
@@ -353,7 +352,10 @@ const INVENTORY: &[Entry] = &[
             pr: 2112,
         },
         // The cast and its commit, and the three of `bundle_world_opens_locate_message_and_vertical_move`.
-        calls: &[("gameplay_transport/parameter_cast.rs", 5)],
+        calls: &[
+            ("gameplay_transport/actor_spell/parameter_cast.rs", 2),
+            ("gameplay_transport/parameter_cast.rs", 3),
+        ],
     },
     Entry {
         gate: "parameter cast and its commit: vertical move",
@@ -394,7 +396,7 @@ const INVENTORY: &[Entry] = &[
             task: "MAGIC-ITEMS-1",
         },
         calls: &[
-            ("gameplay_transport/world_item_cast.rs", 2),
+            ("gameplay_transport/actor_spell/world_item_cast.rs", 2),
             // The cast from memory holds its guards from the room to the installation.
             (
                 "gameplay_transport/actor_spell/world_item_cast/from_memory.rs",

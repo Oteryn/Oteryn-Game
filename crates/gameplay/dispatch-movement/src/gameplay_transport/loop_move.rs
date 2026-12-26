@@ -73,15 +73,7 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
     LoopGroundCache, LoopGroundFacts, LoopGroundOverlay,
 };
 
-/// Cancellation after a COMMIT must also discard any pre-commit map projection.
-pub struct GroundChange<'a>(pub Option<&'a LoopGroundCache>);
-impl Drop for GroundChange<'_> {
-    fn drop(&mut self) {
-        if let Some(cache) = self.0 {
-            cache.invalidate();
-        }
-    }
-}
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::GroundChange;
 
 /// [`projection_read`] for a player's view: background passes yield the holder to it while it
 /// waits, as they do for every other foreground owner.

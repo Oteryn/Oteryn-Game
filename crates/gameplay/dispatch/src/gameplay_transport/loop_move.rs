@@ -45,7 +45,7 @@ use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 use std::sync::Arc;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
-    LaneGroundError, SourceRelocationControlLost, retryable_move_error,
+    GroundChange, LaneGroundError, SourceRelocationControlLost, retryable_move_error,
 };
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
     LoopGroundCache, LoopGroundFacts, LoopGroundOverlay,
@@ -60,7 +60,7 @@ pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::loop_move:
     foreground_projection_read, projection_read,
 };
 pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::loop_move::{
-    GroundChange, SourceItemOrigin, checked_source_drop_cell, source_drop_cell,
+    SourceItemOrigin, checked_source_drop_cell, source_drop_cell,
 };
 use oteryn_gameplay_dispatch_movement::gameplay_transport::loop_move::{
     TILE_ITEMS_MAX, dreamer_ring, floor_assembly, ground_add, ground_teleport, in_reach,
