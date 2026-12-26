@@ -1,10 +1,9 @@
 //! Current owner observations. Visibility supplies the exact player identities to read.
 use super::*;
 use crate::domain::carrier_values::CarrierError;
-use crate::gameplay_transport::paced_movement::special_movement::{
-    swimming_look_type, swimming_selection,
-};
+use crate::gameplay_transport::paced_movement::special_movement::swimming_selection;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::appearance_change::Observation;
+use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::swimming_look_type;
 use oteryn_gameplay_foundation::foundation::condition::{
     ConditionStore, TemporaryDisplayedAppearance,
 };
