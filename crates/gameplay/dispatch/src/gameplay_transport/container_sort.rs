@@ -1,26 +1,9 @@
 //! Container reorder composition: the item loop remains the only order writer.
 use super::item_ref_admission::NativeItemWeights;
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
-use crate::durability::item_loop_move::container_sort::ContainerSortContent;
-use crate::durability::item_mint::TypedDefinitionRef;
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::container_sort::Request;
 
-impl ContainerSortContent for NativeItemWeights<'_> {
-    fn sort_name(&self, definition: &TypedDefinitionRef) -> Option<String> {
-        use crate::content::ReferenceItemField::Known;
-        let policy = self
-            .0
-            .item_policy(&definition.production_key, &definition.revision_ref)?;
-        let Known(presentation) = &policy.record().semantics.presentation else {
-            return None;
-        };
-        let Known(name) = &presentation.name else {
-            return None;
-        };
-        Some(name.clone())
-    }
-}
 macro_rules! authority_methods {
     () => {
         fn container_sort_replay(
