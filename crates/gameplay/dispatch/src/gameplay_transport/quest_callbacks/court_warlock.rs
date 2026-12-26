@@ -1145,46 +1145,72 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// their own turns: the scheduled turn of a caller ends after a fixed time, so on a slow
     /// store the write after the fence would be refused in every pass again.
     async fn settle_kill_charge(&self, charge: &KillCharge) -> Result<(), DurabilityError> {
-        let session = charge.session;
         // Without a fence the session no longer owns its character; nothing can be charged.
-        if let Some(fence) = self.debt_fence(session).await? {
-            let admission = SourceBossReservation {
-                id: super::super::npc_trade_command::derived(
-                    format!("boss-room-kill:{}", charge.boss).as_bytes(),
-                    session,
-                    charge.death,
-                ),
-                lever: SourceBossLever::Room(SourceRoom {
-                    boss: charge.boss,
-                    creature: charge.creature,
-                    cooldown_s: charge.cooldown_s,
-                    replaces: charge.replaces,
-                    at_kill: true,
-                    max_party: 1,
-                    gate: None,
-                }),
-                party: vec![fence],
-            };
-            let written = super::super::AdmissionRetryBudget::for_command(self.root)
-                .retry_durability("boss_kill_cooldown", || {
+        if let Some(fence) = self.debt_fence(charge.session).await? {
+            return self.write_kill_charge(charge, fence).await;
+        }
+        self.close_kill_charge(charge).await;
+        Ok(())
+    }
+
+    async fn close_kill_charge(&self, charge: &KillCharge) {
+        let states = self.states.spell_states.lock().await;
+        states.encounter_phases.settle_kill_charge(charge);
+    }
+
+    /// Write the cooldown with this fence. An error leaves it owed, also when the player
+    /// reconnected after the fence was read: the next try reads the new one.
+    pub(in crate::gameplay_transport) async fn write_kill_charge(
+        &self,
+        charge: &KillCharge,
+        fence: CurrentCharacterItemFence,
+    ) -> Result<(), DurabilityError> {
+        let admission = SourceBossReservation {
+            id: super::super::npc_trade_command::derived(
+                format!("boss-room-kill:{}", charge.boss).as_bytes(),
+                charge.session,
+                charge.death,
+            ),
+            lever: SourceBossLever::Room(SourceRoom {
+                boss: charge.boss,
+                creature: charge.creature,
+                cooldown_s: charge.cooldown_s,
+                replaces: charge.replaces,
+                at_kill: true,
+                max_party: 1,
+                gate: None,
+            }),
+            party: vec![fence],
+        };
+        let budget = super::super::AdmissionRetryBudget::for_command(self.root);
+        let mut written = budget
+            .retry_durability("boss_kill_cooldown", || {
+                self.root.with_own_background_operation(
+                    self.source_boss_admission(&admission, SourceBossAdmission::Commit),
+                )
+            })
+            .await;
+        if matches!(written, Ok(false)) {
+            // A written receipt of this death, a running cooldown, or a refused fence. The
+            // look at the receipt tells the last one apart with an error.
+            written = budget
+                .retry_durability("boss_kill_receipt", || {
                     self.root.with_own_background_operation(
-                        self.source_boss_admission(&admission, SourceBossAdmission::Commit),
+                        self.source_boss_admission(&admission, SourceBossAdmission::Reconcile),
                     )
                 })
                 .await;
-            match written {
-                // `false` is an already written receipt of this same death.
-                Ok(_) => {}
-                Err(DurabilityError::InvalidStoredState) => {
-                    super::super::operator_event(
-                        "source_boss_admission_deferred reason=kill_cooldown_invalid",
-                    );
-                }
-                Err(error) => return Err(error),
-            }
         }
-        let states = self.states.spell_states.lock().await;
-        states.encounter_phases.settle_kill_charge(charge);
+        match written {
+            Ok(_) => {}
+            Err(DurabilityError::InvalidStoredState) => {
+                super::super::operator_event(
+                    "source_boss_admission_deferred reason=kill_cooldown_invalid",
+                );
+            }
+            Err(error) => return Err(error),
+        }
+        self.close_kill_charge(charge).await;
         Ok(())
     }
 
@@ -1387,10 +1413,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Bring the player in or back. A player who went in owes nothing more, so the same turn
-    /// closes the call: a later look at it must not give the cooldown back.
+    /// closes the call: a later look at it must not give the cooldown back. A payment that comes
+    /// back after the planned stop began lets nobody in any more.
     async fn answer_door(&self, call: &DoorCall, admitted: bool) -> Option<Option<&'static str>> {
         let mut runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
+        if admitted && self.states.input_gate.stands_still() {
+            return None;
+        }
         let answer = Registry::answer_door(&states, &mut runtime, call, admitted);
         if answer.is_some() {
             states.encounter_phases.close_door_call(call);

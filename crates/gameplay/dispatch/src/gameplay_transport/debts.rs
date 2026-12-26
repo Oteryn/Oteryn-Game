@@ -102,11 +102,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     async fn settle_owner_at_stop(&self) -> usize {
         // A swing that began before the stop ends first; its charge and its kill count too.
-        drop(self.optional_spell_lane_permit().await);
+        // Without the lane one may still run, so the owner looks again.
+        let swinging = usize::from(self.optional_spell_lane_permit().await.is_none());
         self.settle_debts().await;
         // Rewards that waited for a cooldown. A death in this queue may bring a new debt.
-        Box::pin(self.drain_held_rewards()).await;
-        self.settle_debts().await
+        let rewards = Box::pin(self.drain_held_rewards()).await;
+        let debts = self.settle_debts().await;
+        swinging.saturating_add(rewards).saturating_add(debts)
     }
 
     /// The node's planned stop: the debts, then the end of the list, then the positions. The

@@ -4061,8 +4061,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
-    /// Drain once what the kill queue still holds, for whichever session it is.
-    pub(super) async fn drain_held_rewards(&self) {
+    /// Drain once what the kill queue still holds, for whichever session it is. How many
+    /// players still wait for a reward.
+    pub(super) async fn drain_held_rewards(&self) -> usize {
         let held = {
             let attack = self.states.attack.lock().await;
             attack.kills().pending_principals()
@@ -4070,6 +4071,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Some(session) = held.and_then(|held| held.into_iter().next()) {
             let _ = self.drain_kill_rewards(session).await;
         }
+        let attack = self.states.attack.lock().await;
+        attack
+            .kills()
+            .pending_principals()
+            .map_or(1, |held| held.len())
     }
 
     /// The kill queue's turn in one combat refresh. Every step of a settlement takes the holder

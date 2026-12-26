@@ -552,6 +552,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             *starved |= refused.is_some();
             return;
         };
+        // The Channel may have begun to stand still while this turn waited for the lane.
+        if self.stands_still() {
+            return;
+        }
         // A failed native health callback retains its original occurrence.
         // Resolve it under this same physical lane before spending another
         // attacker's canonical clock or ordinal.

@@ -409,6 +409,10 @@ async fn leave_with_an_empty_sword(
 ) -> TestResult {
     let (actor, session) = (fight.actor, fight.session);
     assert!(!is_known(owner, session), "nobody read the row");
+    // The store refuses the first looks. The count alone would leave the sword one charge.
+    let charges = &owner.states.timed_items.weapon_charges;
+    let failing = &charges.failing_reads;
+    failing.store(2, std::sync::atomic::Ordering::Relaxed);
     {
         let never = CancellationToken::new();
         let leaving = tokio::select! {
