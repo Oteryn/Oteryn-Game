@@ -901,9 +901,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
         };
         let (Some(gold), Some(platinum), Some(crystal), Ok(backpack)) = (
-            coin(crate::domain::currency::Coin::Gold.production_key()),
-            coin(crate::domain::currency::Coin::Platinum.production_key()),
-            coin(crate::domain::currency::Coin::Crystal.production_key()),
+            coin("oteryn:item.tibia.i3031"),
+            coin("oteryn:item.tibia.i3035"),
+            coin("oteryn:item.tibia.i3043"),
             generation_item_facts(native, &bag.backpack.definition),
         ) else {
             return ImbuementReply::Unavailable;
