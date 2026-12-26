@@ -351,6 +351,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         fence: &CurrentCharacterItemFence,
     ) -> StoredItems {
+        if !self.read_used_weapons(fence).await {
+            return StoredItems::Behind;
+        }
         // First the gate, then the save: no shot comes between the two. The command may take the
         // worn weapon out of the equipment, and the store finds the charges of its swings only on
         // a worn or carried item. So they are recorded before the gate closes, or nothing moves.
@@ -370,10 +373,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.states
                 .owner_copies
                 .forget_loot_settings(session.game_session);
+        } else if !self.write_unlisted_charges(fence, true).await {
+            return StoredItems::Behind;
         }
         let stored = self.save_before_a_stored_read(fence).await;
         if matches!(stored, StoredItems::Saved) {
             self.states.owner_copies.shots_saved(fence.game_session_id);
+        }
+        // Crystal turns the weapon at its last hit. Here the clock does it a moment later, and the
+        // command waits for that.
+        if self.waits_for_an_empty_weapon(fence) {
+            return StoredItems::Behind;
         }
         stored
     }
