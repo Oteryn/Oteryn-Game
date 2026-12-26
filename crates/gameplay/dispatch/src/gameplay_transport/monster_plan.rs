@@ -6,32 +6,17 @@
 //! unread batches are dropped and the next turn asks afresh. Tasks hold copies and shared
 //! immutable content, no guard and no connection.
 
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::monster_plan::MonsterPlanning;
 #[cfg(test)]
 #[allow(unused_imports)]
-use std::sync::atomic::Ordering;
-
-pub use oteryn_gameplay_dispatch_core::gameplay_transport::monster_plan::MonsterPlanning;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_plan::MonsterPlans;
 use oteryn_gameplay_dispatch_core::gameplay_transport::monster_plan::PLANNING;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_plan::planning_in_force;
-#[cfg(test)]
-#[allow(unused_imports)]
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_plan::{
-    MonsterPlans, PlansOut,
-};
 
 /// Fixes the setting before the first Channel runs. Returns what is in force, the first setting
 /// when one was there before; zero counts as one.
 pub fn set_monster_planning(planning: MonsterPlanning) -> MonsterPlanning {
     *PLANNING.get_or_init(|| planning.bounded())
-}
-
-#[cfg(test)]
-impl PlansOut {
-    pub(super) async fn answered(self) {
-        while self.0.running.load(Ordering::Acquire) > 0 {
-            tokio::task::yield_now().await;
-        }
-    }
 }
 
 #[cfg(test)]
