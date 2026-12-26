@@ -135,8 +135,8 @@ REWARD_CLAIM_COUNT += len(engclaim_native.CASES) + len(nrwicked_native.records()
 # StarterKit likewise (tools/content-schema/starter-kit-authoring).
 STARTER_KIT_COUNT = 1
 SERVICE_FAMILY_COUNTS = {
-    # q115 train 2 admits the Battlemart, Cael and Lootmonger trade services.
-    "Service.Trade": 342,
+    # Coco, Jimbin and his beer variant add three trade services.
+    "Service.Trade": 345,
     "Service.Travel": 59,
     "Service.Bank": 2,
     "Service.Promotion": 7,
