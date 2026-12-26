@@ -2,20 +2,13 @@
 use super::ComposedFreshAdmission;
 use crate::durability::{DurabilityError, pvp_live, spell_item_transaction as item_tx};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
-use oteryn_gameplay_combat_rules::pvp::{ExpertMode as RuleMode, WorldPvpType};
+#[cfg(test)]
+use oteryn_gameplay_combat_rules::pvp::ExpertMode as RuleMode;
+use oteryn_gameplay_combat_rules::pvp::WorldPvpType;
 use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
 
-pub(super) fn effective_mode(mode: ExpertMode, black: bool) -> RuleMode {
-    match mode {
-        ExpertMode::Dove => RuleMode::Dove,
-        ExpertMode::WhiteHand => RuleMode::WhiteHand,
-        ExpertMode::YellowHand => RuleMode::YellowHand,
-        ExpertMode::RedFist if black => RuleMode::Dove,
-        ExpertMode::RedFist => RuleMode::RedFist,
-    }
-}
-
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_expert::effective_mode;
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 
 pub(super) fn root_refusal(error: &DurabilityError) -> RefusalDetail {

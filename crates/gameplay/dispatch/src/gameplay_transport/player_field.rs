@@ -2,8 +2,7 @@
 //! owners. Every tick resolves the current source; lineage is evidence only.
 use super::{ChannelSpellStates, PlayerDeath};
 use crate::durability::item_mint_audit::Type2Transaction;
-use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::durability::spell_items_abi::{DurableFieldOrigin, SpellGroundTarget};
+use crate::durability::spell_items_abi::DurableFieldOrigin;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{DurabilityError, spell_item_transaction as storage};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
@@ -13,6 +12,7 @@ use oteryn_gameplay_foundation::foundation::condition::{
     ConditionDefinition, ConditionLineage, ConditionTick, TickKind,
 };
 use sha2::{Digest, Sha256};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::player_field::{PendingPlayerField};
 
 #[cfg(test)]
 tokio::task_local! {
@@ -26,28 +26,6 @@ pub(super) struct PlayerFieldContact {
     pub(super) definition: ConditionDefinition,
     pub(super) element: Option<oteryn_gameplay_domain::domain::condition::DotElement>,
     pub(super) attributed: bool,
-}
-
-#[derive(Debug)]
-pub(in crate::gameplay_transport) struct PendingPlayerField {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    before: PlayerSpellState,
-    next: PlayerSpellState,
-    condition_next: PlayerSpellState,
-    ticks: Vec<ConditionTick<String>>,
-    position: MovementLocalPosition,
-    death: Option<PlayerDeath>,
-    fence: CurrentCharacterItemFence,
-    content: [u8; 32],
-    target: SpellGroundTarget,
-    receipts: Vec<([u8; 32], [u8; 32])>,
-    cycle: [u8; 32],
-    binding: [u8; 32],
-    locks: Vec<(ExactActorRef, GameSessionId, bool)>,
-    now_us: u64,
-    initial: bool,
-    wheel_shielding: u32,
 }
 
 pub(in crate::gameplay_transport) fn park(
@@ -981,98 +959,5 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             window.release();
         }
         Ok(permit)
-    }
-}
-
-impl PendingPlayerField {
-    pub(super) fn retain_step_cooldowns(
-        &mut self,
-        runtime: &ChannelRuntimeV1,
-        states: &ChannelSpellStates,
-    ) {
-        let key = oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY;
-        if let Some(deadline) = states
-            .get(runtime, self.actor, self.session)
-            .and_then(|current| current.cooldowns.group_ready_at(key))
-        {
-            // Rebase the live predecessor and the retained inputs used to retry the hit.
-            self.before.cooldowns.groups.insert(key.into(), deadline);
-            self.condition_next
-                .cooldowns
-                .groups
-                .insert(key.into(), deadline);
-            if self.death.is_none() {
-                self.next.cooldowns.groups.insert(key.into(), deadline);
-            }
-        }
-    }
-    pub(super) fn reserve_install(
-        &self,
-        states: &mut ChannelSpellStates,
-    ) -> Result<(), DurabilityError> {
-        states
-            .deaths
-            .try_reserve(1)
-            .map_err(|_| DurabilityError::Unavailable)?;
-        states
-            .pvp_locks
-            .try_reserve(self.locks.len())
-            .map_err(|_| DurabilityError::Unavailable)?;
-        Ok(())
-    }
-
-    pub(super) fn matches_current(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        states: &ChannelSpellStates,
-    ) -> bool {
-        self.before
-            .wheel_battle_instinct(runtime, self.actor, self.now_us)
-            .map(|bonus| bonus.shielding)
-            == Some(self.wheel_shielding)
-            && states.get(runtime, self.actor, self.session) == Some(&self.before)
-            && runtime
-                .player_control_facts(self.actor, self.session)
-                .is_ok_and(|facts| facts.control_loss.is_none())
-            && runtime
-                .read_actor_position(self.actor)
-                .is_ok_and(|current| {
-                    current.position() == self.position
-                        && current.context() == runtime.pinned_movement_context()
-                })
-            && self.fence.runtime_scope == runtime.binding().runtime_scope()
-            && runtime
-                .bound_attacker_lease(self.actor, self.session)
-                .is_ok_and(|lease| {
-                    lease.generation() == self.fence.character_lease_generation
-                        && lease.character_id().as_bytes() == self.fence.character_id.as_bytes()
-                })
-            && states.current_cooldown_transport(
-                self.actor,
-                self.session,
-                self.fence.connection_generation.get(),
-            )
-            && self.fence.scope_ownership_generation == runtime.binding().scope_generation()
-            && runtime.content_pin().server_artifact_digest() == self.content
-    }
-    pub(super) fn install(self, runtime: &mut ChannelRuntimeV1, states: &mut ChannelSpellStates) {
-        if !self.matches_current(runtime, states) {
-            return;
-        }
-        if !states.commit(runtime, self.actor, self.session, self.next) {
-            return;
-        }
-        let now = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(self.now_us);
-        for (actor, session, aggression) in self.locks {
-            crate::gameplay_transport::pvp_live::record_hit(
-                states, actor, session, now, aggression,
-            );
-            crate::gameplay_transport::pvp_live::publish_imbuement_fight(
-                states, actor, session, now,
-            );
-        }
-        if let Some(death) = self.death {
-            states.deaths.push((self.actor, self.session, death));
-        }
     }
 }

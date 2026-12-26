@@ -1,0 +1,1150 @@
+//! Owner qualification, spatial facts, preview and live native combat phases.
+
+use crate::ability::AbilityOccurrence;
+use crate::content::QualifiedNativeEntryRoom;
+use crate::content::native_gameplay::NativeGameplayState;
+use crate::durability::character_build::BuildOccurrence;
+use crate::foundation::{
+    ChannelRuntimeV1, CharacterId, CommandRef, ExactActorRef, GameSessionId,
+    MovementPositionSnapshot,
+};
+use crate::gameplay_transport::actor_spell::native_combat_cast::{
+    MAX_SIGHT_DISTANCE, MAX_WORLD_TILES, area_candidates, cast_direction, cast_roster,
+    delayed_strikes, delta, direction, empowerment, monk_equipment, offset, reject, sight_steps,
+    source_cast_intent, timer_preflight,
+};
+use crate::gameplay_transport::item_spell_augments;
+use crate::spell::cast::{OwnerCastRefusal, PlayerSpellState};
+use crate::spell::chain::TilePosition;
+use crate::spell::combat_batch::{Error, LiveActorBinding, OwnerCombatBatch, lower_native};
+use crate::spell::delayed_execution::ValidatedTimerInstall;
+use crate::spell::magnitude_owner::PreparedMagnitudeOwner;
+use crate::spell::mana_training::PreparedPlayerTraining;
+use crate::spell::native::{CompiledNativeSpellPlanExt, Facts, Plan};
+use crate::spell::native_combat::{
+    Direction, Element, NativeCombatFacts, NativeCombatPlan, NativeTargetFact, TargetKind,
+};
+use crate::spell::owned_cast_facts::OwnedCastFacts;
+use crate::spell::spell_presentations::monk_bond_impact;
+use crate::spell::{Execution, OperationalCastFacts, SpellBook, SpellDefinition};
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_combat_cast::tile;
+use oteryn_gameplay_spell_rules::dispatch_plans::geometry as cast_plans;
+use oteryn_gameplay_spell_rules::dispatch_plans::geometry::TileFlags;
+use oteryn_gameplay_spell_rules::native_actor_states::{EquipmentAttackPlan, EquipmentFacts};
+use oteryn_protocol_oteryn::actor_spell::{
+    SpellCastDisposition, SpellCastIntent, SpellCastRefusalDetail, SpellTarget,
+};
+use oteryn_protocol_oteryn::actor_spell_item_v2::ItemSpellCastIntent;
+use oteryn_simulation_determinism::SemanticTimeMicros;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Copy)]
+pub struct EquipmentCast<'a> {
+    pub facts: &'a EquipmentFacts,
+    pub plan: &'a EquipmentAttackPlan,
+    pub geometry: &'a [BTreeSet<TilePosition>],
+    pub damage_percent: i64,
+}
+
+/// The tiles, targets and sight lines a cast needs, resolved from the Channel state alone.
+pub struct SpatialPlan {
+    pub position: TilePosition,
+    pub direction_available: bool,
+    pub is_delayed: bool,
+    pub is_divine_grenade: bool,
+    pub is_field: bool,
+    pub aimed: bool,
+    pub held: Option<(ExactActorRef, TilePosition)>,
+    pub bash: bool,
+    pub bash_held: bool,
+    pub facing_direction: Direction,
+    pub origin: TilePosition,
+    pub sight_origin: TilePosition,
+    pub equipment_geometry: Vec<BTreeSet<TilePosition>>,
+    pub field_positions: Vec<TilePosition>,
+    pub bindings: Vec<LiveActorBinding>,
+    pub attackable: BTreeSet<u64>,
+    pub targets: Vec<NativeTargetFact>,
+    pub footprint: BTreeSet<TilePosition>,
+    pub paths: BTreeMap<(TilePosition, TilePosition), Vec<(TilePosition, bool)>>,
+}
+
+pub struct SpatialPhase {
+    pub position: TilePosition,
+    pub bindings: Vec<LiveActorBinding>,
+    pub tiles: BTreeMap<TilePosition, TileFlags>,
+    pub operational: OperationalCastFacts,
+    pub facts: NativeCombatFacts,
+    pub delayed: Option<crate::spell::native_delayed::NativeDelayedFacts>,
+    pub equipment_geometry: Vec<BTreeSet<TilePosition>>,
+}
+
+pub struct PreviewPhase {
+    pub needs_magnitude: bool,
+    pub binding: Vec<u8>,
+    pub attacker: CharacterId,
+    pub stamp: Option<crate::foundation::RuntimeWorkStamp>,
+}
+
+pub struct PaidPreparation {
+    pub item_operations: Vec<crate::durability::spell_items_abi::SpellItemOperation>,
+    pub paid: crate::spell::cast::PaidNativeCast,
+    pub lowered: crate::spell::combat_batch::LoweredNativeCombat,
+    pub training: PreparedPlayerTraining,
+    pub timers: Option<ValidatedTimerInstall>,
+    pub magnitude: Option<PreparedMagnitudeOwner>,
+    pub presentation: crate::spell::spell_presentations::PreparedPresentation,
+}
+
+/// WU26-14: the TARGET or CURSOR option of a native wave or beam, by the ordinary path's rule. A
+/// delayed strike keeps its own target and `aim_at_target` handling.
+pub fn native_aim(
+    key: &str,
+    spell: &SpellDefinition,
+    intent: &SpellCastIntent,
+) -> Result<Option<crate::gameplay_transport::actor_spell::native_combat_cast::ordinary_combat::preparation::Aim>, SpellCastDisposition>{
+    if key == "delayed_strike" || spell.key == monk_equipment::SHIELD_BASH {
+        Ok(None)
+    } else {
+        crate::gameplay_transport::actor_spell::native_combat_cast::ordinary_combat::preparation::aim(spell, intent)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn plan_spatial(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    spell: &SpellDefinition,
+    intent: &SpellCastIntent,
+    aim: Option<crate::gameplay_transport::actor_spell::native_combat_cast::ordinary_combat::preparation::Aim>,
+    parameters: &Value,
+    equipment_plan: Option<&EquipmentAttackPlan>,
+    actor: ExactActorRef,
+    stage: u8,
+    now: SemanticTimeMicros,
+    roster: &[(
+        ExactActorRef,
+        MovementPositionSnapshot,
+        Option<GameSessionId>,
+    )],
+    attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    saved: Option<&crate::spell::delayed_execution::SavedStrike>,
+) -> Result<SpatialPlan, SpellCastDisposition> {
+    let current = runtime
+        .read_actor_position(actor)
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+    let position = tile(current.position());
+    let needs_direction = (equipment_plan.is_some() && spell.key != monk_equipment::SHIELD_SLAM)
+        || spell
+            .authored
+            .as_ref()
+            .is_some_and(|p| p.header.targeting.needs_direction)
+        || parameters["area"]["directional"] == true;
+    let facing = current.facing();
+    // WU26-14: an aimed wave or beam turns toward its target or cursor tile from the
+    // caster-adjacent origin, as on the ordinary path; without one it keeps the facing.
+    let aimed = match aim {
+        Some(aim) => Some(crate::gameplay_transport::actor_spell::native_combat_cast::ordinary_combat::preparation::aimed_origin(
+            position,
+            facing.map(direction),
+            crate::gameplay_transport::actor_spell::native_combat_cast::ordinary_combat::preparation::aim_point(
+                runtime,
+                states,
+                actor,
+                current.position(),
+                aim,
+                attack_target,
+                now,
+            )?,
+        )?),
+        None => None,
+    };
+    let facing_direction = match aimed {
+        Some((_, d)) => d,
+        None => facing.map(direction).unwrap_or(if needs_direction {
+            cast_direction(cast_plans::DEFAULT_PLAYER_SPELL_DIRECTION)
+        } else {
+            Direction::North
+        }),
+    };
+    let is_field = parameters.get("field_item").is_some();
+    let is_delayed = parameters.get("delay_ms").is_some();
+    let is_divine_grenade = parameters["spell_name"] == "divine grenade";
+    let held = (is_delayed && !is_divine_grenade && intent.target != SpellTarget::SelfOrigin)
+        .then(|| delayed_strikes::held_target(runtime, actor, attack_target))
+        .flatten();
+    let bash = spell.key == monk_equipment::SHIELD_BASH;
+    let bash_held = bash && matches!(intent.target, SpellTarget::None | SpellTarget::AttackTarget);
+    let origin = if bash_held {
+        crate::gameplay_transport::actor_spell::native_combat_cast::ordinary_combat::preparation::aim_point(
+            runtime,
+            states,
+            actor,
+            current.position(),
+            crate::gameplay_transport::actor_spell::native_combat_cast::ordinary_combat::preparation::Aim::Target,
+            attack_target,
+            now,
+        )?
+        .ok_or(SpellCastDisposition::TargetRequired)?
+    } else if bash && !matches!(intent.target, SpellTarget::Position(_)) {
+        return Err(SpellCastDisposition::TargetIllegal);
+    } else if equipment_plan.is_some() && !bash {
+        position
+    } else if let Some(saved) = saved {
+        saved.scheduled.position
+    } else if let Some((origin, _)) = aimed {
+        origin
+    } else {
+        match intent.target {
+            SpellTarget::Position(p) => TilePosition {
+                x: p.x,
+                y: p.y,
+                floor: p.floor,
+            },
+            SpellTarget::None if needs_direction => {
+                let (dx, dy) = delta(facing_direction);
+                offset(position, dx, dy)?
+            }
+            // Crystal spells.cpp:1254–1257 uses the caster when there is no cursor tile.
+            SpellTarget::None | SpellTarget::AttackTarget
+                if parameters["spell_name"] == "death echo" =>
+            {
+                position
+            }
+            SpellTarget::None if is_divine_grenade && !intent.aim_at_target => position,
+            SpellTarget::None | SpellTarget::AttackTarget if is_divine_grenade => {
+                delayed_strikes::grenade::held_origin(
+                    runtime,
+                    states,
+                    actor,
+                    current.position(),
+                    spell,
+                    attack_target,
+                    now,
+                )?
+            }
+            SpellTarget::None | SpellTarget::AttackTarget if is_delayed => {
+                if spell
+                    .authored
+                    .as_ref()
+                    .is_some_and(|p| p.header.targeting.cast_at_position == Some(true))
+                {
+                    held.map_or(position, |(_, p)| p)
+                } else {
+                    position
+                }
+            }
+            SpellTarget::None | SpellTarget::SelfOrigin => position,
+            SpellTarget::AttackTarget => return reject(),
+        }
+    };
+    if origin.floor != position.floor && saved.is_none() {
+        return reject();
+    }
+    if bash
+        && position
+            .x
+            .abs_diff(origin.x)
+            .max(position.y.abs_diff(origin.y))
+            != 1
+    {
+        return Err(SpellCastDisposition::TargetIllegal);
+    }
+    let sight_origin =
+        if equipment_plan.is_some() || (saved.is_some() && parameters.get("chain").is_some()) {
+            position
+        } else if needs_direction && origin != position {
+            let (dx, dy) = delta(facing_direction);
+            offset(origin, -dx, -dy)?
+        } else {
+            origin
+        };
+    let area_parameters;
+    let geometry_parameters = if parameters["area"].is_array() {
+        area_parameters = json!({"area":{"directional":false,"orthogonal":parameters["area"]}});
+        &area_parameters
+    } else {
+        parameters
+    };
+    let equipment_geometry = equipment_plan
+        .map(|plan| monk_equipment::geometry(plan, origin, facing_direction))
+        .transpose()?
+        .unwrap_or_default();
+    let wheel =
+        wheel_combat_footprint(spell, parameters, stage, position, origin, facing_direction)?;
+    let fixed_footprint = wheel.is_some();
+    let mut candidates = match wheel {
+        Some(tiles) => tiles,
+        None if equipment_plan.is_some() => equipment_geometry.iter().flatten().copied().collect(),
+        None => area_candidates(geometry_parameters, origin, facing_direction)?,
+    };
+    let mut field_positions = Vec::new();
+    if is_field {
+        for y in -1..=1 {
+            for x in -1..=1 {
+                let p = offset(position, x, y)?;
+                field_positions.push(p);
+                candidates.insert(p);
+            }
+        }
+    }
+    candidates.insert(position);
+    candidates.insert(origin);
+    let TargetPhase {
+        bindings,
+        attackable,
+        targets,
+    } = collect_targets(
+        runtime,
+        states,
+        if saved.is_some() && parameters.get("chain").is_none() {
+            origin
+        } else {
+            position
+        },
+        roster,
+        spell.key == "candidate:spell/challenge",
+        fixed_footprint.then_some(&candidates),
+    )?;
+    let has_chain = parameters.get("chain").is_some();
+    let override_chain = has_chain && parameters.get("target_filter").is_some();
+    cast_plans::extend_native_target_tiles(
+        &mut candidates,
+        targets.iter().map(|target| target.position),
+        has_chain && !override_chain,
+    );
+    let caster_id = u64::from(actor.actor_local_id());
+    if saved.is_none() && !bindings.iter().any(|b| b.actor == actor) {
+        return reject();
+    }
+    let mut paths = BTreeMap::new();
+    if saved.is_none() && position.floor == origin.floor {
+        paths.insert((position, origin), sight_steps(position, origin)?);
+    }
+    for target in &candidates {
+        // At due time only the fixed area's sight (or the current chain's sight)
+        // matters. A teleport must not introduce a new caster-to-old-origin ray.
+        if saved.is_some()
+            && *target != sight_origin
+            && (*target == position || (parameters.get("chain").is_some() && *target == origin))
+        {
+            continue;
+        }
+        if target.floor != sight_origin.floor {
+            continue;
+        }
+        paths.insert((sight_origin, *target), sight_steps(sight_origin, *target)?);
+    }
+    if override_chain {
+        let pairs = crate::spell::native_combat::override_chain_sight_pairs(
+            parameters, stage, caster_id, position, &targets,
+        )
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+        for (from, to) in pairs {
+            candidates.insert(to);
+            paths.insert((from, to), sight_steps(from, to)?);
+        }
+    } else if has_chain {
+        for a in targets
+            .iter()
+            .map(|t| t.position)
+            .chain(std::iter::once(position))
+        {
+            for b in targets.iter().map(|t| t.position) {
+                if a.x.abs_diff(b.x) <= 7 && a.y.abs_diff(b.y) <= 7 {
+                    paths.insert((a, b), sight_steps(a, b)?);
+                }
+            }
+        }
+    }
+    for steps in paths.values() {
+        for (p, _) in steps {
+            candidates.insert(*p);
+        }
+    }
+    if candidates.len() > MAX_WORLD_TILES {
+        return reject();
+    }
+    let direction_available = needs_direction || facing.is_some() || aimed.is_some();
+    let aimed = aimed.is_some();
+    Ok(SpatialPlan {
+        position,
+        direction_available,
+        is_delayed,
+        is_divine_grenade,
+        is_field,
+        aimed,
+        held,
+        bash,
+        bash_held,
+        facing_direction,
+        origin,
+        sight_origin,
+        equipment_geometry,
+        field_positions,
+        bindings,
+        attackable,
+        targets,
+        footprint: candidates,
+        paths,
+    })
+}
+
+/// The highest Wheel stage: it turns on the enhanced area and the beam sides.
+pub const HIGHEST_WHEEL_STAGE: u8 = 3;
+
+/// ARCH-SPELL-LOCK-2 §1.5: the tiles this cast would read if it were prepared now, for the
+/// highest Wheel stage because the caster's own stage is read later. The guarded preparation
+/// plans again, so a wrong answer costs reads and decides nothing.
+pub fn planned_tiles(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    spell: &SpellDefinition,
+    intent: &SpellCastIntent,
+    actor: ExactActorRef,
+    attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    now: SemanticTimeMicros,
+) -> Result<BTreeSet<TilePosition>, SpellCastDisposition> {
+    let Execution::NativeProfile(profile) = &spell.execution else {
+        return reject();
+    };
+    let recipe = &profile.spell()["execution"]["native_behavior"];
+    let key = recipe["key"]
+        .as_str()
+        .ok_or(SpellCastDisposition::Rejected)?;
+    let roster = cast_roster(runtime, actor)?;
+    plan_spatial(
+        runtime,
+        states,
+        spell,
+        intent,
+        native_aim(key, spell, intent)?,
+        &recipe["parameters"],
+        None,
+        actor,
+        HIGHEST_WHEEL_STAGE,
+        now,
+        &roster,
+        attack_target,
+        None,
+    )
+    .map(|plan| plan.footprint)
+}
+
+pub struct TargetPhase {
+    pub bindings: Vec<LiveActorBinding>,
+    pub attackable: BTreeSet<u64>,
+    pub targets: Vec<NativeTargetFact>,
+}
+
+pub fn wheel_combat_footprint(
+    spell: &SpellDefinition,
+    parameters: &Value,
+    stage: u8,
+    caster: TilePosition,
+    origin: TilePosition,
+    facing: Direction,
+) -> Result<Option<BTreeSet<TilePosition>>, SpellCastDisposition> {
+    if !matches!(
+        &spell.execution,
+        Execution::NativeProfile(profile)
+            if profile.spell()["execution"]["native_behavior"]["key"] == "wheel_combat"
+                && parameters.get("chain").is_none()
+    ) {
+        return Ok(None);
+    }
+    crate::spell::native_combat::wheel_area_footprint(parameters, stage, caster, origin, facing)
+        .map(Some)
+        .map_err(|_| SpellCastDisposition::Rejected)
+}
+
+pub fn collect_targets(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    position: TilePosition,
+    roster: &[(
+        ExactActorRef,
+        MovementPositionSnapshot,
+        Option<GameSessionId>,
+    )],
+    challenge: bool,
+    footprint: Option<&BTreeSet<TilePosition>>,
+) -> Result<TargetPhase, SpellCastDisposition> {
+    let mut bindings = Vec::new();
+    let mut attackable = BTreeSet::new();
+    let mut targets = Vec::new();
+    for (target, snapshot, target_session) in roster {
+        let p = tile(snapshot.position());
+        if p.floor != position.floor
+            || p.x.abs_diff(position.x) > MAX_SIGHT_DISTANCE
+            || p.y.abs_diff(position.y) > MAX_SIGHT_DISTANCE
+            || footprint.is_some_and(|tiles| !tiles.contains(&p))
+        {
+            continue;
+        }
+        let id = u64::from(target.actor_local_id());
+        let (name, kind, reward_boss, preferred_distance, health, maximum_health, atom) =
+            if let Some(s) = target_session {
+                let state = states
+                    .get(runtime, *target, *s)
+                    .ok_or(SpellCastDisposition::Rejected)?;
+                let v = state.vitals();
+                (
+                    String::new(),
+                    TargetKind::Player,
+                    false,
+                    0,
+                    v.health,
+                    v.max_health,
+                    crate::spell::combat_execution::actor_atom(*target),
+                )
+            } else {
+                let creature = runtime
+                    .companion_snapshot(*target)
+                    .map_err(|_| SpellCastDisposition::Rejected)?;
+                let policy = &creature.state.policy;
+                if policy.flags.attackable {
+                    attackable.insert(id);
+                }
+                let kind = if creature.state.master.is_some()
+                    || (challenge && runtime.native_summon_master(*target).is_some())
+                {
+                    TargetKind::PlayerSummon
+                } else {
+                    TargetKind::MasterlessMonster
+                };
+                (
+                    policy.display_name.clone(),
+                    kind,
+                    policy.reward_boss.ok_or(SpellCastDisposition::Rejected)?,
+                    policy
+                        .preferred_distance
+                        .ok_or(SpellCastDisposition::Rejected)?,
+                    u32::try_from(creature.health).map_err(|_| SpellCastDisposition::Rejected)?,
+                    u32::try_from(creature.maximum_health)
+                        .map_err(|_| SpellCastDisposition::Rejected)?,
+                    runtime
+                        .creature_spell_target_atom(*target)
+                        .map_err(|_| SpellCastDisposition::Rejected)?,
+                )
+            };
+        bindings.push(LiveActorBinding {
+            source_id: id,
+            actor: *target,
+            target_atom: atom,
+        });
+        targets.push(NativeTargetFact {
+            id,
+            position: p,
+            kind,
+            name,
+            reward_boss,
+            preferred_distance,
+            health,
+            maximum_health,
+            legal: false,
+        });
+    }
+    Ok(TargetPhase {
+        bindings,
+        attackable,
+        targets,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn qualify_magnitude(
+    runtime: &ChannelRuntimeV1,
+    before: &PlayerSpellState,
+    owned: &OwnedCastFacts,
+    (actor, session): (ExactActorRef, GameSessionId),
+    spell: &SpellDefinition,
+    content: &NativeGameplayState,
+    plan: &NativeCombatPlan,
+    bindings: &[LiveActorBinding],
+    players: &[(ExactActorRef, &PlayerSpellState)],
+    now_ms: u64,
+) -> Result<PreparedMagnitudeOwner, SpellCastDisposition> {
+    let mut owner = PreparedMagnitudeOwner::qualify(
+        runtime,
+        before,
+        actor,
+        session,
+        owned.magnitude(),
+        plan,
+        bindings,
+        players,
+        now_ms,
+    )
+    .map_err(|_| SpellCastDisposition::Rejected)?;
+    if let Some(weapon) = owned.intrinsic_weapon_for_spell(spell, content) {
+        owner.bind_intrinsic_weapon_damage(weapon);
+    }
+    Ok(owner)
+}
+
+pub fn combat_impact(spell: &SpellDefinition, plan: &NativeCombatPlan) -> Option<&'static str> {
+    match plan {
+        NativeCombatPlan::Combat(combat) => monk_bond_impact(spell, combat.element),
+        _ => None,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn paid_combat(
+    before: &PlayerSpellState,
+    spell: &SpellDefinition,
+    operational: &OperationalCastFacts,
+    world: &NativeCombatFacts,
+    delayed: Option<&crate::spell::native_delayed::NativeDelayedFacts>,
+    equipment: Option<EquipmentCast<'_>>,
+    monk_bond: Option<Element>,
+    now: SemanticTimeMicros,
+    draw: &mut dyn FnMut(i64, i64) -> i64,
+    caster: &crate::spell::CasterState,
+) -> Result<
+    (
+        crate::spell::cast::PaidNativeCast,
+        Option<crate::spell::native_delayed::NativeDelayedPlan>,
+    ),
+    OwnerCastRefusal,
+> {
+    let facts = if let Some(equipment) = equipment {
+        Facts::Equipment(equipment.facts)
+    } else {
+        delayed.map_or(Facts::Combat(world), Facts::Delayed)
+    };
+    let (mut paid, delayed_plan) = delayed_strikes::paid(
+        before,
+        spell,
+        operational,
+        facts,
+        monk_bond,
+        now,
+        draw,
+        caster,
+    )?;
+    if let Some(equipment) = equipment {
+        let Plan::Equipment(_) = paid.plan else {
+            return Err(SpellCastDisposition::Rejected.into());
+        };
+        paid.plan = Plan::Combat(Box::new(monk_equipment::combat(
+            equipment.plan,
+            equipment.geometry,
+            world,
+            equipment.damage_percent,
+            draw,
+        )?));
+    }
+    Ok((paid, delayed_plan))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn prepare_preview(
+    runtime: &mut ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    room: &QualifiedNativeEntryRoom,
+    content: &NativeGameplayState,
+    charms: &crate::content::charm_source::CanonicalCharmCatalogue,
+    owned: &OwnedCastFacts,
+    book: &SpellBook,
+    spell: &SpellDefinition,
+    intent: &SpellCastIntent,
+    command: CommandRef,
+    occurrence: &AbilityOccurrence,
+    training_occurrence: BuildOccurrence,
+    now: SemanticTimeMicros,
+    rune: Option<&ItemSpellCastIntent>,
+    profile: &crate::spell::native::CompiledNativeSpell,
+    before: &PlayerSpellState,
+    caster: &crate::spell::CasterState,
+    operational: &OperationalCastFacts,
+    facts: &NativeCombatFacts,
+    delayed: Option<&crate::spell::native_delayed::NativeDelayedFacts>,
+    equipment: Option<EquipmentCast<'_>>,
+    monk_bond: Option<Element>,
+    bindings: &[LiveActorBinding],
+    players: &[(ExactActorRef, &PlayerSpellState)],
+    training_formula: &crate::content::training_formula::CompiledTrainingFormula,
+    position: TilePosition,
+    stage: u8,
+    refusal_detail: &mut Option<SpellCastRefusalDetail>,
+) -> Result<PreviewPhase, SpellCastDisposition> {
+    let b = owned.binding();
+    let actor = b.actor;
+    let session = command.game_session_id();
+    let caster_id = u64::from(actor.actor_local_id());
+    // A lower-bound preview is never committed and consumes no live random stream. It validates
+    // common costs, source shape, all magnitude prerequisites and training before the first draw.
+    let (mut preview, delayed_plan) = paid_combat(
+        before,
+        spell,
+        operational,
+        facts,
+        delayed,
+        equipment,
+        monk_bond,
+        now,
+        &mut |minimum, _| minimum,
+        caster,
+    )
+    .map_err(|refusal| {
+        *refusal_detail = refusal.detail;
+        refusal.disposition
+    })?;
+    let Plan::Combat(preview_plan) = &preview.plan else {
+        return reject();
+    };
+    let preview_plan = preview_plan.clone();
+    if let NativeCombatPlan::Combat(p) = preview_plan.as_ref()
+        && (p.use_weapon_charges || p.weapon_missile || p.hits.iter().any(|h| h.delay_ms > 0))
+    {
+        return reject();
+    }
+    let needs_magnitude = !matches!(
+        delayed_plan,
+        Some(crate::spell::native_delayed::NativeDelayedPlan::CreateField { .. })
+    ) && matches!(
+        preview_plan.as_ref(),
+        NativeCombatPlan::Combat(_) | NativeCombatPlan::MassSpiritMend { .. }
+    );
+    let mut preview_magnitude = if needs_magnitude {
+        Some(qualify_magnitude(
+            runtime,
+            before,
+            owned,
+            (actor, session),
+            spell,
+            content,
+            &preview_plan,
+            bindings,
+            players,
+            facts.now_ms,
+        )?)
+    } else {
+        None
+    };
+    if let Some(owner) = preview_magnitude.as_mut() {
+        owner
+            .bind_native_health_observations(runtime, owned.native_health_observations())
+            .map_err(|_| SpellCastDisposition::Rejected)?;
+        owner
+            .select_item_spell(spell)
+            .map_err(|_| SpellCastDisposition::Rejected)?;
+        crate::gameplay_transport::attack::charm_combat::select_spell_critical(
+            states,
+            runtime,
+            charms,
+            owned.binding().actor,
+            command,
+            owner,
+        )
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+    }
+    let mut captured = json!({"intent":source_cast_intent(intent,rune),"spell":profile.spell(),
+        "equipment_revision":b.equipment_revision,"character_revision":b.character_revision,
+        "source_stage":stage,"capture_format":"owner-debug-r21",
+        // Immutable receipts only; these captures grant no owner authority.
+        "native_facts":format!("{facts:?}"),
+        "magnitude_facts":format!("{:?}",owned.magnitude()),
+        "equipment_facts":format!("{:?}",owned.equipment())});
+    if let Some(delayed) = delayed {
+        captured["delayed_facts"] = json!(format!("{delayed:?}"));
+    }
+    let binding = serde_json::to_vec(&captured).map_err(|_| SpellCastDisposition::Rejected)?;
+    let attacker = CharacterId::decode(&b.character).map_err(|_| SpellCastDisposition::Rejected)?;
+    let preview_batch = OwnerCombatBatch {
+        caster: actor,
+        attacker,
+        current_lease_generation: b.lease_generation,
+        command,
+        occurrence: occurrence.clone().into(),
+        binding: binding.clone(),
+        anchor: Some(preview.anchor.clone()),
+        now_us: Some(now),
+        now_ms: facts.now_ms,
+        effects: Vec::new(),
+        deferred: None,
+    };
+    let mut preview_lowered = lower_native(
+        runtime,
+        preview_batch,
+        caster_id,
+        &preview_plan,
+        bindings,
+        0,
+        &mut |plan, hit, target| {
+            preview_magnitude
+                .as_mut()
+                .ok_or(Error::InvalidBatch)?
+                .finish_with_damage_healing(plan, hit, target, &mut |minimum, _| minimum)
+        },
+    )
+    .map_err(|_| SpellCastDisposition::Rejected)?;
+    if let Some(owner) = preview_magnitude.as_mut() {
+        owner
+            .append_wheel_healing_echo(&mut preview_lowered)
+            .map_err(|_| SpellCastDisposition::Rejected)?;
+        if !matches!(
+            delayed_plan.as_ref(),
+            Some(crate::spell::native_delayed::NativeDelayedPlan::Cast {
+                immediate: None,
+                ..
+            })
+        ) {
+            owner
+                .apply_wheel_cast_state(&mut preview.next)
+                .map_err(|_| SpellCastDisposition::Rejected)?;
+        }
+    }
+    crate::spell::native_cast_commit::finalize_paid_combat_cast(
+        before,
+        spell,
+        book,
+        &mut preview,
+        &mut preview_lowered,
+        now,
+    )?;
+    item_spell_augments::cooldown(owned, spell, &mut preview.next, &mut preview.anchor, now)?;
+    preview_lowered.batch.anchor = Some(preview.anchor.clone());
+    if preview_lowered.batch.effects.iter().any(|effect| {
+        effect.target != actor
+            && matches!(
+                effect.change,
+                crate::foundation::runtime_actor_spell_types::OwnerCombatChange::Heal { .. }
+            )
+    }) && runtime
+        .current_player_reentry_protection(actor, session, now.get())
+        .map_err(|_| SpellCastDisposition::Rejected)?
+    {
+        return reject();
+    }
+    let preview_cues = delayed_strikes::cues(
+        room,
+        runtime,
+        &preview_plan,
+        delayed_plan.as_ref(),
+        profile,
+        bindings,
+        actor,
+        combat_impact(spell, &preview_plan),
+    )?;
+    let presentation_owner = states
+        .presentations
+        .as_mut()
+        .ok_or(SpellCastDisposition::Rejected)?;
+    presentation_owner
+        .reserve_before_draw(runtime, preview_cues.len())
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+    presentation_owner
+        .prepare_positions(
+            runtime,
+            content,
+            intent.spell,
+            profile,
+            &mut preview_lowered.batch,
+            preview_cues,
+        )
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+    runtime
+        .stage_spell_batch(&preview_lowered.batch)
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+    oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::owner_commit::stage_player_batch_with_magnitude(
+        runtime,
+        states,
+        &preview_lowered.batch,
+        Some(preview.next.clone()),
+        preview_magnitude.as_ref(),
+    )
+    .map_err(|_| SpellCastDisposition::Rejected)?;
+    let preview_requests = delayed_strikes::requests(
+        runtime,
+        &preview_lowered,
+        delayed_plan.as_ref(),
+        delayed,
+        monk_bond,
+        profile,
+        occurrence,
+        position,
+        now,
+        owned,
+        before,
+    )?;
+    let stamp = if preview_requests.is_empty() {
+        None
+    } else {
+        let stamp = runtime
+            .issue_owner_work()
+            .map_err(|_| SpellCastDisposition::Rejected)?;
+        timer_preflight(
+            runtime,
+            states,
+            &preview_lowered.batch,
+            preview_requests,
+            stamp,
+        )?;
+        Some(stamp)
+    };
+    before
+        .prepare_paid_training(
+            &preview.next,
+            &preview.anchor,
+            training_formula,
+            training_occurrence,
+            now.get(),
+        )
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+    Ok(PreviewPhase {
+        needs_magnitude,
+        binding,
+        attacker,
+        stamp,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn prepare_payment(
+    runtime: &mut ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    room: &QualifiedNativeEntryRoom,
+    content: &NativeGameplayState,
+    charms: &crate::content::charm_source::CanonicalCharmCatalogue,
+    owned: &OwnedCastFacts,
+    book: &SpellBook,
+    spell: &SpellDefinition,
+    intent: &SpellCastIntent,
+    command: CommandRef,
+    occurrence: &AbilityOccurrence,
+    training_occurrence: BuildOccurrence,
+    now: SemanticTimeMicros,
+    profile: &crate::spell::native::CompiledNativeSpell,
+    before: &PlayerSpellState,
+    caster: &crate::spell::CasterState,
+    operational: &OperationalCastFacts,
+    facts: &NativeCombatFacts,
+    delayed: Option<&crate::spell::native_delayed::NativeDelayedFacts>,
+    equipment: Option<EquipmentCast<'_>>,
+    monk_bond: Option<Element>,
+    bindings: &[LiveActorBinding],
+    players: &[(ExactActorRef, &PlayerSpellState)],
+    training_formula: &crate::content::training_formula::CompiledTrainingFormula,
+    position: TilePosition,
+    needs_magnitude: bool,
+    binding: Vec<u8>,
+    attacker: CharacterId,
+    stamp: Option<crate::foundation::RuntimeWorkStamp>,
+    refusal_detail: &mut Option<SpellCastRefusalDetail>,
+    draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
+) -> Result<PaidPreparation, SpellCastDisposition> {
+    let b = owned.binding();
+    let actor = b.actor;
+    let session = command.game_session_id();
+    let caster_id = u64::from(actor.actor_local_id());
+    let (mut paid, delayed_plan) = paid_combat(
+        before,
+        spell,
+        operational,
+        facts,
+        delayed,
+        equipment,
+        monk_bond,
+        now,
+        draw,
+        caster,
+    )
+    .map_err(|refusal| {
+        *refusal_detail = refusal.detail;
+        refusal.disposition
+    })?;
+    let Plan::Combat(plan) = &paid.plan else {
+        return reject();
+    };
+    let mut magnitude = if needs_magnitude {
+        Some(qualify_magnitude(
+            runtime,
+            before,
+            owned,
+            (actor, session),
+            spell,
+            content,
+            plan,
+            bindings,
+            players,
+            facts.now_ms,
+        )?)
+    } else {
+        None
+    };
+    if let Some(owner) = magnitude.as_mut() {
+        owner
+            .bind_native_health_observations(runtime, owned.native_health_observations())
+            .map_err(|_| SpellCastDisposition::Rejected)?;
+        owner
+            .select_item_spell(spell)
+            .map_err(|_| SpellCastDisposition::Rejected)?;
+        crate::gameplay_transport::attack::charm_combat::select_spell_critical(
+            states,
+            runtime,
+            charms,
+            owned.binding().actor,
+            command,
+            owner,
+        )
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+    }
+    let batch = OwnerCombatBatch {
+        caster: actor,
+        attacker,
+        current_lease_generation: b.lease_generation,
+        command,
+        occurrence: occurrence.clone().into(),
+        binding,
+        anchor: Some(paid.anchor.clone()),
+        now_us: Some(now),
+        now_ms: facts.now_ms,
+        effects: Vec::new(),
+        deferred: None,
+    };
+    let mut lowered = lower_native(
+        runtime,
+        batch,
+        caster_id,
+        plan,
+        bindings,
+        0,
+        &mut |plan, hit, target| {
+            magnitude
+                .as_mut()
+                .ok_or(Error::InvalidBatch)?
+                .finish_with_damage_healing(plan, hit, target, draw)
+        },
+    )
+    .map_err(|_| SpellCastDisposition::Rejected)?;
+    if let Some(owner) = magnitude.as_mut() {
+        owner
+            .append_wheel_healing_echo(&mut lowered)
+            .map_err(|_| SpellCastDisposition::Rejected)?;
+        if !matches!(
+            delayed_plan.as_ref(),
+            Some(crate::spell::native_delayed::NativeDelayedPlan::Cast {
+                immediate: None,
+                ..
+            })
+        ) {
+            owner
+                .apply_wheel_cast_state(&mut paid.next)
+                .map_err(|_| SpellCastDisposition::Rejected)?;
+        }
+    }
+    crate::spell::native_cast_commit::finalize_paid_combat_cast(
+        before,
+        spell,
+        book,
+        &mut paid,
+        &mut lowered,
+        now,
+    )?;
+    item_spell_augments::cooldown(owned, spell, &mut paid.next, &mut paid.anchor, now)?;
+    lowered.batch.anchor = Some(paid.anchor.clone());
+    let Plan::Combat(final_plan) = &paid.plan else {
+        return reject();
+    };
+    let cues = delayed_strikes::cues(
+        room,
+        runtime,
+        final_plan,
+        delayed_plan.as_ref(),
+        profile,
+        bindings,
+        actor,
+        combat_impact(spell, final_plan),
+    )?;
+    let presentation = states
+        .presentations
+        .as_mut()
+        .ok_or(SpellCastDisposition::Rejected)?
+        .prepare_positions(
+            runtime,
+            content,
+            intent.spell,
+            profile,
+            &mut lowered.batch,
+            cues,
+        )
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+    let training = before
+        .prepare_paid_training(
+            &paid.next,
+            lowered
+                .batch
+                .anchor
+                .as_ref()
+                .ok_or(SpellCastDisposition::Rejected)?,
+            training_formula,
+            training_occurrence,
+            now.get(),
+        )
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+    let requests = delayed_strikes::requests(
+        runtime,
+        &lowered,
+        delayed_plan.as_ref(),
+        delayed,
+        monk_bond,
+        profile,
+        occurrence,
+        position,
+        now,
+        owned,
+        before,
+    )?;
+    // Physical/timer capacity was also checked by the non-executed source preview before RNG.
+    runtime
+        .stage_spell_batch(&lowered.batch)
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+    let timers = if requests.is_empty() {
+        None
+    } else {
+        Some(timer_preflight(
+            runtime,
+            states,
+            &lowered.batch,
+            requests,
+            stamp.ok_or(SpellCastDisposition::Rejected)?,
+        )?)
+    };
+    let item_operations = match delayed_plan.as_ref() {
+        Some(
+            field @ crate::spell::native_delayed::NativeDelayedPlan::CreateField {
+                positions,
+                expires_ms,
+                evaluation_interval_ms,
+                bonus_percent,
+                ..
+            },
+        ) => {
+            paid.next.install_divine_empowerment(
+                actor,
+                positions.clone(),
+                position,
+                expires_ms.saturating_mul(1000),
+                evaluation_interval_ms.saturating_mul(1000),
+                *bonus_percent,
+                now.get(),
+            );
+            empowerment::operations(room, runtime, content, &lowered.batch, field)?
+        }
+        _ => Vec::new(),
+    };
+    Ok(PaidPreparation {
+        item_operations,
+        paid,
+        lowered,
+        training,
+        timers,
+        magnitude,
+        presentation,
+    })
+}
