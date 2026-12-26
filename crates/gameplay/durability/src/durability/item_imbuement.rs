@@ -234,7 +234,7 @@ async fn plain_stacks(
           WHERE i.item_instance_id=ANY($1::text[]::uuid[]) \
             AND i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=$2 \
             AND NOT EXISTS(SELECT 1 FROM game_item_keys k WHERE k.item_instance_id=i.item_instance_id) \
-            AND NOT EXISTS(SELECT 1 FROM game_item_timed_states t WHERE t.item_instance_id=i.item_instance_id) \
+            AND NOT EXISTS(SELECT 1 FROM game_item_active_timed_states t WHERE t.item_instance_id=i.item_instance_id) \
             AND NOT EXISTS(SELECT 1 FROM game_item_texts t WHERE t.item_instance_id=i.item_instance_id) \
             AND NOT EXISTS(SELECT 1 FROM game_item_imbuements b WHERE b.item_instance_id=i.item_instance_id) \
             AND NOT EXISTS(SELECT 1 FROM game_item_tiers r WHERE r.item_instance_id=i.item_instance_id) \
