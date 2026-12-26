@@ -17,11 +17,8 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::na
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_simulation_determinism::DecisionOccurrenceId;
-use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::native_callbacks::NativeCallbacks;
 use sha2::Digest;
 
-#[cfg(test)]
-#[allow(unused_imports)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::native_callbacks::NativeCallbacks;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::native_callbacks::visual_position;
 
