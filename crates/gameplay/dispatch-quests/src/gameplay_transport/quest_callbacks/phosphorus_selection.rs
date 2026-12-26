@@ -111,7 +111,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let mut placement = map.overlay.base().digest().to_vec();
         placement.extend_from_slice(&key.to_be_bytes());
         let used = self
-            .host
             .use_quest_callback(
                 actor,
                 UseCommand {
@@ -126,7 +125,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 },
             )
             .await;
-        if !self.host.has_pending_quest_callback(session)
+        if !self.has_pending_quest_callback(session)
             && let Ok(mut pending) = self.states.quest_callbacks.phosphorus_selections.lock()
         {
             pending.remove(&command);

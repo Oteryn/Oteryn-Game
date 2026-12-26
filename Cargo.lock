@@ -5596,9 +5596,11 @@ dependencies = [
  "oteryn-gameplay-world-change",
  "oteryn-protocol-oteryn",
  "oteryn-simulation-determinism",
+ "oteryn-world-bundle",
  "serde",
  "serde_json",
  "sha2",
+ "sqlx",
  "tokio",
 ]
 

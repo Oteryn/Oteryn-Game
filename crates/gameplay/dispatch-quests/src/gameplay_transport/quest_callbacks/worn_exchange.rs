@@ -106,8 +106,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         }
         self.states.tutorial_sessions.inventory_changed(session);
         let scripts = quest_scripts::after_exchange(from, to);
-        self.host
-            .run_own_scripts((actor, session), command, scripts)
+        self.run_own_scripts((actor, session), command, scripts)
             .await;
         true
     }

@@ -224,7 +224,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             let Some(before) = inside(runtime, latch, actor, session) else {
                 return false;
             };
-            if self.host.has_pending_quest_callback(session) {
+            if self.has_pending_quest_callback(session) {
                 return true;
             }
             let blocked =

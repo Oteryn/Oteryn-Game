@@ -3,5 +3,5 @@
 #[path = "../../../../../crates/gameplay/dispatch/src/gameplay_transport/cosmetic_item_use/quest_targets.rs"]
 pub(super) mod routing_contract;
 
-#[path = "../../../../../crates/gameplay/dispatch/src/gameplay_transport/mount_taming/quest_objects.rs"]
+#[path = "../../../../../crates/gameplay/dispatch-quests/src/gameplay_transport/mount_taming/quest_objects.rs"]
 pub(super) mod world_quest_tools;

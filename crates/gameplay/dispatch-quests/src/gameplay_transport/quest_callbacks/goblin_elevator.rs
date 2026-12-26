@@ -136,7 +136,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         || states.is_dead(who)
                         || !states.spell_idle(runtime, who, member_session)
                         || !self.states.player_trades.physical(member_session, None)
-                        || self.host.has_pending_quest_callback(member_session)
+                        || self.has_pending_quest_callback(member_session)
                         || (oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::locks::pz_blocked(
                             states,
                             who,

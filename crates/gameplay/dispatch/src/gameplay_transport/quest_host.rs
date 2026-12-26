@@ -7,7 +7,7 @@ use crate::durability::item_loop_move::HouseMoveBinding;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::quest_world_callback::QuestWorldContext;
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot};
 use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
@@ -16,13 +16,13 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{LoopMove, Loo
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::LoopGroundOverlay;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::{Running, Turn};
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::timed_encounter::shared_trial::Run;
+use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator::RegisteredSpellAccessOwner;
 use oteryn_gameplay_dispatch_quests::gameplay_transport::boss_activity::BossActivityResult;
-use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::QuestToolUse;
-use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::gathering::Member;
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{CallbackGuards, QuestToolUse};
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scene_items::{PreparedSceneItems, SceneItem};
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{BossWaits, Guards};
 use oteryn_gameplay_quests::quest::quest_scripts::Script;
-use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Gathering, Position};
+use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position, Trigger};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use std::sync::Arc;
 use super::ComposedFreshAdmission;
@@ -64,8 +64,18 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::callback_content(self)
     }
 
-    fn has_pending_quest_callback(&self, session: GameSessionId) -> bool {
-        ComposedFreshAdmission::has_pending_quest_callback(self, session)
+    async fn command_special_movement_policy(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        refresh_locks: bool,
+    ) -> Option<(SpellLanePermit, Option<bool>)> {
+        ComposedFreshAdmission::command_special_movement_policy(self, actor, session, refresh_locks)
+            .await
+    }
+
+    async fn lock_callback_guards(&self) -> CallbackGuards<'_> {
+        ComposedFreshAdmission::lock_callback_guards(self).await
     }
 
     async fn loop_ground(
@@ -74,10 +84,6 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         index: Option<&ItemDefinitionIndex>,
     ) -> Option<Arc<LoopGroundOverlay>> {
         super::loop_move::loop_ground(self, base, index).await
-    }
-
-    async fn move_gathering(&self, map: &BundleMap, gathering: &Gathering, members: &[Member]) {
-        ComposedFreshAdmission::move_gathering(self, map, gathering, members).await;
     }
 
     async fn move_loop_item_with_house_capacity(
@@ -141,6 +147,24 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         .await
     }
 
+    async fn quest_turn_with<'a, T>(
+        &'a self,
+        other: &'a tokio::sync::Mutex<T>,
+    ) -> (
+        tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
+        tokio::sync::MutexGuard<'a, T>,
+    ) {
+        ComposedFreshAdmission::quest_turn_with(self, other).await
+    }
+
+    async fn refresh_and_apply_spell_access(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Arc<RegisteredSpellAccessOwner> {
+        ComposedFreshAdmission::refresh_and_apply_spell_access(self, actor, session).await
+    }
+
     async fn refresh_quest_session(&self, session: GameSessionId, insert: bool) {
         ComposedFreshAdmission::refresh_quest_session(self, session, insert).await;
     }
@@ -156,21 +180,8 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::relocate_trial_players(self, runtime, states, map, run, destination)
     }
 
-    async fn run_own_scripts(
-        &self,
-        arg1: (ExactActorRef, GameSessionId),
-        command: CommandRef,
-        scripts: &[&'static Script],
-    ) {
-        ComposedFreshAdmission::run_own_scripts(self, arg1, command, scripts).await;
-    }
-
     fn schedule_quest_refresh(&self, session: GameSessionId) {
         ComposedFreshAdmission::schedule_quest_refresh(self, session);
-    }
-
-    async fn settle_scripts(&self, callback: &str, turn: &Turn, result: UseDisposition) {
-        ComposedFreshAdmission::settle_scripts(self, callback, turn, result).await;
     }
 
     fn sparkle(
@@ -208,28 +219,69 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::spell_lane_permit(self)
     }
 
-    async fn start_use(
+    async fn step_arena_exit(
         &self,
+        permit: &SpellLanePermit,
         actor: ExactActorRef,
-        command: &UseCommand,
-        at: Position,
-        starts: &'static str,
-    ) -> UseOutcome {
-        ComposedFreshAdmission::start_use(self, actor, command, at, starts).await
+        session: GameSessionId,
+        entered: MovementPositionSnapshot,
+    ) -> MovementPositionSnapshot {
+        ComposedFreshAdmission::step_arena_exit(self, permit, actor, session, entered).await
+    }
+
+    async fn step_arena_portal(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+    ) -> MovementPositionSnapshot {
+        ComposedFreshAdmission::step_arena_portal(self, permit, actor, session, origin, entered)
+            .await
+    }
+
+    async fn step_dynamic_quest_portal(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+    ) -> MovementPositionSnapshot {
+        ComposedFreshAdmission::step_dynamic_quest_portal(
+            self, permit, actor, session, origin, entered,
+        )
+        .await
+    }
+
+    async fn step_quest_trigger(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+        trigger: Trigger,
+        binding: Option<(&Callback, u64)>,
+        daily_passage_arrival: bool,
+    ) -> MovementPositionSnapshot {
+        ComposedFreshAdmission::step_quest_trigger(
+            self,
+            permit,
+            actor,
+            session,
+            origin,
+            entered,
+            trigger,
+            binding,
+            daily_passage_arrival,
+        )
+        .await
     }
 
     fn tick(&self, runtime: &mut ChannelRuntimeV1, now_ms: u64) {
         super::primal_pods::tick(self, runtime, now_ms);
-    }
-
-    async fn use_quest_callback(
-        &self,
-        actor: ExactActorRef,
-        command: UseCommand,
-        map: &BundleMap,
-        target: &WorldObjectTarget,
-    ) -> Option<UseOutcome> {
-        ComposedFreshAdmission::use_quest_callback(self, actor, command, map, target).await
     }
 
     async fn use_quest_callback_with_tool(

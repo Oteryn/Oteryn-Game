@@ -10,8 +10,10 @@ use crate::foundation::{
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use crate::gameplay_transport::quest_callbacks::step_command;
 use crate::map::boot::BundleMap;
+use crate::map::floor::SceneOccupants;
 use crate::map::floor::{SceneEvacuation, prepare_source_scene};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::tile;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{local, native};
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Gathering, Position};
 use std::collections::BTreeMap;
@@ -104,7 +106,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         {
             return entered;
         }
-        self.host.move_gathering(map, gathering, &members).await;
+        self.move_gathering(map, gathering, &members).await;
         self.runtime
             .lock()
             .await
@@ -217,5 +219,34 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             );
         }
         true
+    }
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    /// All players move or none does.
+    pub async fn move_gathering(&self, map: &BundleMap, gathering: &Gathering, members: &[Member]) {
+        let (mut runtime, mut states) = self.host.lock_callback_guards().await;
+        if gathered(&runtime, gathering).as_deref() != Some(members)
+            || members.iter().any(|(actor, _, _)| states.is_dead(*actor))
+        {
+            return;
+        }
+        let moves = gathering
+            .stations
+            .iter()
+            .map(|station| SceneEvacuation {
+                from: local(station.from),
+                players_to: local(station.to),
+                creatures_to: local(station.to),
+                occupants: SceneOccupants::Top,
+            })
+            .collect();
+        if !self.relocate(&mut runtime, &mut states, map, moves) {
+            return;
+        }
+        for station in &gathering.stations {
+            map.facts
+                .emit_movement_effect(tile(station.to), gathering.effect);
+        }
     }
 }

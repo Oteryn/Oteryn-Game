@@ -198,7 +198,8 @@ fn a_training_result_reads_its_revision_without_the_holder() {
 
 #[test]
 fn vintage_admission_reads_wait_for_a_busy_holder() {
-    let source = include_str!("quest_callbacks/vintage.rs");
+    let source =
+        include_str!("../../../dispatch-quests/src/gameplay_transport/quest_callbacks/vintage.rs");
     assert_eq!(source.matches("\"vintage_cellar_admitted\"").count(), 2);
     assert_eq!(source.matches(".vintage_cellar_admitted(").count(), 2);
 }

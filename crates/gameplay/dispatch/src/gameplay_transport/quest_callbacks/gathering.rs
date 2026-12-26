@@ -1,12 +1,10 @@
 //! Stations that need one player each: the last step credits the players and moves all of them,
 //! such as the four symbols before Vengoth castle.
 use super::*;
-use crate::map::floor::{SceneEvacuation, SceneOccupants};
+use crate::map::floor::SceneEvacuation;
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::gathering::Member;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::gathering::admits;
-use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::gathering::{
-    Member, gathered,
-};
 use world_callbacks::Gathering;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -32,36 +30,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.quests().relocate(runtime, states, map, moves)
     }
 
-    /// All players move or none does.
     pub(in crate::gameplay_transport) async fn move_gathering(
         &self,
         map: &BundleMap,
         gathering: &Gathering,
         members: &[Member],
     ) {
-        let (mut runtime, mut states) = self.lock_callback_guards().await;
-        if gathered(&runtime, gathering).as_deref() != Some(members)
-            || members.iter().any(|(actor, _, _)| states.is_dead(*actor))
-        {
-            return;
-        }
-        let moves = gathering
-            .stations
-            .iter()
-            .map(|station| SceneEvacuation {
-                from: local(station.from),
-                players_to: local(station.to),
-                creatures_to: local(station.to),
-                occupants: SceneOccupants::Top,
-            })
-            .collect();
-        if !self.relocate(&mut runtime, &mut states, map, moves) {
-            return;
-        }
-        for station in &gathering.stations {
-            map.facts
-                .emit_movement_effect(tile(station.to), gathering.effect);
-        }
+        self.quests().move_gathering(map, gathering, members).await;
     }
 }
 

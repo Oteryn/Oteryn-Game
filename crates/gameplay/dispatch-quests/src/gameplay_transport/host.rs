@@ -8,10 +8,9 @@ use crate::durability::item_loop_move::HouseMoveBinding;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::quest_world_callback::QuestWorldContext;
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot};
 use crate::gameplay_transport::boss_activity::BossActivityResult;
-use crate::gameplay_transport::quest_callbacks::QuestToolUse;
-use crate::gameplay_transport::quest_callbacks::gathering::Member;
+use crate::gameplay_transport::quest_callbacks::{CallbackGuards, QuestToolUse};
 use crate::gameplay_transport::quest_callbacks::scene_items::{PreparedSceneItems, SceneItem};
 use crate::gameplay_transport::quest_callbacks::scripts::{BossWaits, Guards};
 use crate::map::WorldBase;
@@ -22,8 +21,9 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{LoopMove, Loo
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::LoopGroundOverlay;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::{Running, Turn};
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::timed_encounter::shared_trial::Run;
+use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator::RegisteredSpellAccessOwner;
 use oteryn_gameplay_quests::quest::quest_scripts::Script;
-use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Gathering, Position};
+use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position, Trigger};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use std::sync::Arc;
 use std::future::Future;
@@ -60,20 +60,20 @@ pub trait QuestHost: Sync {
 
     fn callback_content(&self) -> &[Callback];
 
-    fn has_pending_quest_callback(&self, session: GameSessionId) -> bool;
+    fn command_special_movement_policy(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        refresh_locks: bool,
+    ) -> impl Future<Output = Option<(SpellLanePermit, Option<bool>)>>;
+
+    fn lock_callback_guards(&self) -> impl Future<Output = CallbackGuards<'_>>;
 
     fn loop_ground(
         &self,
         base: &Arc<WorldBase>,
         index: Option<&ItemDefinitionIndex>,
     ) -> impl Future<Output = Option<Arc<LoopGroundOverlay>>>;
-
-    fn move_gathering(
-        &self,
-        map: &BundleMap,
-        gathering: &Gathering,
-        members: &[Member],
-    ) -> impl Future<Output = ()>;
 
     fn move_loop_item_with_house_capacity(
         &self,
@@ -106,6 +106,22 @@ pub trait QuestHost: Sync {
         close: bool,
     ) -> impl Future<Output = Result<PreparedSceneItems, UseDisposition>>;
 
+    fn quest_turn_with<'a, T>(
+        &'a self,
+        other: &'a tokio::sync::Mutex<T>,
+    ) -> impl Future<
+        Output = (
+            tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
+            tokio::sync::MutexGuard<'a, T>,
+        ),
+    >;
+
+    fn refresh_and_apply_spell_access(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = Arc<RegisteredSpellAccessOwner>>;
+
     fn refresh_quest_session(
         &self,
         session: GameSessionId,
@@ -121,21 +137,7 @@ pub trait QuestHost: Sync {
         destination: Position,
     ) -> bool;
 
-    fn run_own_scripts(
-        &self,
-        arg1: (ExactActorRef, GameSessionId),
-        command: CommandRef,
-        scripts: &[&'static Script],
-    ) -> impl Future<Output = ()>;
-
     fn schedule_quest_refresh(&self, session: GameSessionId);
-
-    fn settle_scripts(
-        &self,
-        callback: &str,
-        turn: &Turn,
-        result: UseDisposition,
-    ) -> impl Future<Output = ()>;
 
     fn sparkle(
         &self,
@@ -164,23 +166,46 @@ pub trait QuestHost: Sync {
         Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
     >;
 
-    fn start_use(
+    fn step_arena_exit(
         &self,
+        permit: &SpellLanePermit,
         actor: ExactActorRef,
-        command: &UseCommand,
-        at: Position,
-        starts: &'static str,
-    ) -> impl Future<Output = UseOutcome>;
+        session: GameSessionId,
+        entered: MovementPositionSnapshot,
+    ) -> impl Future<Output = MovementPositionSnapshot>;
+
+    fn step_arena_portal(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+    ) -> impl Future<Output = MovementPositionSnapshot>;
+
+    fn step_dynamic_quest_portal(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+    ) -> impl Future<Output = MovementPositionSnapshot>;
+
+    #[allow(clippy::too_many_arguments)]
+    fn step_quest_trigger(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+        trigger: Trigger,
+        binding: Option<(&Callback, u64)>,
+        daily_passage_arrival: bool,
+    ) -> impl Future<Output = MovementPositionSnapshot>;
 
     fn tick(&self, runtime: &mut ChannelRuntimeV1, now_ms: u64);
-
-    fn use_quest_callback(
-        &self,
-        actor: ExactActorRef,
-        command: UseCommand,
-        map: &BundleMap,
-        target: &WorldObjectTarget,
-    ) -> impl Future<Output = Option<UseOutcome>>;
 
     fn use_quest_callback_with_tool(
         &self,

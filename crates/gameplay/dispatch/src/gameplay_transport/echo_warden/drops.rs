@@ -1,5 +1,5 @@
 //! Extra donor callbacks use the ordinary corpse loot plan and its existing mint receipts.
-use crate::combat::{LootDefinitionRef, LootTableDefinition, LootTableEntry};
+use crate::combat::LootDefinitionRef;
 use crate::content::creature_reward::CreatureRewardTable;
 use crate::foundation::ChannelRuntimeV1;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::echo_warden::WARDEN;
@@ -123,23 +123,6 @@ pub(in crate::gameplay_transport) fn warden_catalyst(
     .ok()?;
     let id = *WARDEN.catalysts.get(index)?;
     table.admitted_source_item(id).cloned()
-}
-
-/// Append only after stamina and ordinary loot modifiers. The callbacks already made their
-/// source draws; each selected item is one unit, independent of Gut/Prey/event multipliers.
-pub(in crate::gameplay_transport) fn append_callback_loot(
-    table: &mut LootTableDefinition,
-    items: &[LootDefinitionRef],
-) {
-    table
-        .entries
-        .extend(items.iter().map(|item| LootTableEntry {
-            item: item.clone(),
-            min_count: 1,
-            max_count: 1,
-            probability_ppm: Some(1_000_000),
-            details: Default::default(),
-        }));
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
