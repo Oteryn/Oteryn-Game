@@ -1,0 +1,7 @@
+{
+  "ability_key": "oteryn:ability.creature.fugue.attack-1",
+  "minimum": 150,
+  "maximum": 700,
+  "interval_ms": 2000,
+  "chance_ppm": 1000000
+}

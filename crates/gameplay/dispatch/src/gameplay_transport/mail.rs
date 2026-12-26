@@ -212,14 +212,24 @@ pub(super) async fn execute(
 
 /// Canary 52550d5e `data/items/items.xml` `type="mailbox"`: 3501 (L10952), 3508 (L10991),
 /// 23399 (L45964), 23400 (L45971), 23401 (L45978) and 23402 (L45985).
-const MAILBOX_KEYS: [&str; 6] = [
-    "oteryn:item.tibia.i3501",
-    "oteryn:item.tibia.i3508",
-    "oteryn:item.tibia.i23399",
-    "oteryn:item.tibia.i23400",
-    "oteryn:item.tibia.i23401",
-    "oteryn:item.tibia.i23402",
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Mailboxes {
+    keys: [String; 6],
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static MAILBOXES: std::sync::LazyLock<Mailboxes> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../content/items/mailboxes.json"))
+        .expect("invalid embedded items/mailboxes.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_mailboxes() {
+    assert!(MAILBOXES.keys.iter().all(|key| !key.is_empty()));
+}
 
 // Tibia Fandom /wiki/Mailbox, Royal Mailboxes (locked). The World placement
 // regions identify the mailbox tiles at the listed pins and landmarks.
@@ -419,8 +429,9 @@ fn mailbox_ordinals(
                 return None;
             };
             let definition = super::item_look::typed_definition(index, reference)?;
-            MAILBOX_KEYS
-                .contains(&definition.production_key.as_str())
+            MAILBOXES
+                .keys
+                .contains(&definition.production_key)
                 .then_some(ordinal)
         })
         .collect()

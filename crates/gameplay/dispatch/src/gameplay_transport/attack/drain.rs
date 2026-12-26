@@ -425,8 +425,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .into_iter()
                 .filter_map(|entry| entry.state.target())
                 .any(|target| {
-                    runtime
-                        .matches_live_creature_identity(target, b"oteryn:creature.cloak_of_terror")
+                    runtime.matches_live_creature_identity(
+                        target,
+                        crate::gameplay_transport::actor_spell::cloak_of_terror(),
+                    )
                 })
         };
         if cloak_target && !self.ensure_source_map_initialized().await {

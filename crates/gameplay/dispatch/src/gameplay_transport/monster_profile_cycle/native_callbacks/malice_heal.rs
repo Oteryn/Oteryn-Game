@@ -1,4 +1,27 @@
 //! Native area defenses: CombatNull dispel followed by filtered monster healing.
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AreaHeals {
+    named: String,
+    masterless: [String; 2],
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static AREA_HEALS: std::sync::LazyLock<AreaHeals> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/combat/area-heal-routing.json"
+    ))
+    .expect("invalid embedded combat/area-heal-routing.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_area_heals() {
+    assert!(!AREA_HEALS.masterless.contains(&AREA_HEALS.named));
+}
+
 use super::*;
 use crate::content::creature_attack_geometry::{self as geometry, Facing};
 use crate::creature_area_heal::{AreaHealSource, CreatureHealCatalog};
@@ -16,18 +39,18 @@ impl HealTargets {
         if proposal.list != crate::ai_think::profile_schedule::ScheduleList::Defence {
             return None;
         }
-        match proposal.ability.key.as_str() {
-            "oteryn:ability.spell.heal_malice"
-                if runtime.matches_live_creature_identity(
+        match &proposal.ability.key {
+            key if key == &AREA_HEALS.named
+                && runtime.matches_live_creature_identity(
                     proposal.issuer,
-                    b"oteryn:creature.soul_cage",
+                    crate::gameplay_transport::kill_reward::soul_cage().as_bytes(),
                 ) =>
             {
                 Some(Self::Named)
             }
             // Crystal 201189f data/scripts/spells/healing/heal_monsters{,_9x9}.lua.
-            "oteryn:ability.spell.heal_monster" | "oteryn:ability.spell.heal_monster_9x9"
-                if runtime.contains_live_creature(proposal.issuer) =>
+            key if AREA_HEALS.masterless.contains(key)
+                && runtime.contains_live_creature(proposal.issuer) =>
             {
                 Some(Self::Masterless)
             }

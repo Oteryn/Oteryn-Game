@@ -3,6 +3,29 @@
 //! clone, allocation and effect application occurs before either owner mutates. A physical
 //! receipt replay never charges resources or installs another player successor.
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reflection {
+    creature: String,
+    element: String,
+    percent: u32,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static REFLECTION: std::sync::LazyLock<Reflection> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/combat/damage-reflection.json"
+    ))
+    .expect("invalid embedded combat/damage-reflection.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_reflection() {
+    assert!(REFLECTION.percent <= 100 && !REFLECTION.creature.is_empty());
+}
+
 use super::{ChannelSpellStates, SpellCastDisposition};
 use crate::foundation::StagedSpellBatch;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
@@ -767,12 +790,13 @@ impl PlayerBatchPreflight {
                     ));
                 }
                 // Crystal's Condensed Sins give a player's death damage back in full.
-                let phase_percent =
-                    if key == Some("death") && definition == b"oteryn:creature.condensed_sins" {
-                        100
-                    } else {
-                        runtime.encounter_reflection(effect.target)
-                    };
+                let phase_percent = if key == Some(REFLECTION.element.as_str())
+                    && definition == REFLECTION.creature.as_bytes()
+                {
+                    REFLECTION.percent
+                } else {
+                    runtime.encounter_reflection(effect.target)
+                };
                 if !healing && amount > 0 && phase_percent != 0 {
                     let reflected_amount = amount
                         .checked_mul(u64::from(phase_percent))
