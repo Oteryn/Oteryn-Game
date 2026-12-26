@@ -1,0 +1,1508 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/secret-library/color-blue-complete",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32951,
+          "y": 32288,
+          "floor": -10
+        },
+        "appearance": 8695,
+        "native": {
+          "position": {
+            "x": 32951,
+            "y": 32288,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 8695
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/blue",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/color_puzzle",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/color_count",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/red",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/green",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_color_puzzle.lua:1-41",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1089-1096",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_color_puzzle.lua:1-41",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:748-755"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/blue": 0,
+        "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/color_count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/color-green-complete",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32948,
+          "y": 32288,
+          "floor": -10
+        },
+        "appearance": 5581,
+        "native": {
+          "position": {
+            "x": 32948,
+            "y": 32288,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 5581
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/green",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/color_puzzle",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/color_count",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/red",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/blue",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_color_puzzle.lua:1-41",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1089-1096",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_color_puzzle.lua:1-41",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:748-755"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/green": 0,
+        "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/color_count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/color-red-complete",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32945,
+          "y": 32288,
+          "floor": -10
+        },
+        "appearance": 4858,
+        "native": {
+          "position": {
+            "x": 32945,
+            "y": 32288,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 4858
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/red",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/color_puzzle",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/color_count",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/green",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/blue",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_color_puzzle.lua:1-41",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1089-1096",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_color_puzzle.lua:1-41",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:748-755"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/red": 0,
+        "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/color_count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/ghulosh-cooldown",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32662,
+          "y": 32713,
+          "floor": -13
+        },
+        "appearance": 1949,
+        "native": {
+          "position": {
+            "x": 32662,
+            "y": 32713,
+            "floor": -13
+          },
+          "appearance": 1949,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32746,
+        "y": 32770,
+        "floor": -10
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/library_area/movements_timers.lua:1-5,21-30,36-37",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1129-1135",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/gorzindel-cooldown",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32660,
+          "y": 32736,
+          "floor": -12
+        },
+        "appearance": 1949,
+        "native": {
+          "position": {
+            "x": 32660,
+            "y": 32736,
+            "floor": -12
+          },
+          "appearance": 1949,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32746,
+        "y": 32746,
+        "floor": -10
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/library_area/movements_timers.lua:1-5,21-30,36-37",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1129-1135",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/kill-brokul",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33483,
+          "y": 31437,
+          "floor": -15
+        },
+        "appearance": 13538,
+        "native": {
+          "position": {
+            "x": 33483,
+            "y": 31437,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 13538
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/liquid_death/questline",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 7
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/liquid_death/actions_brokulLever.lua:2-5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/kill-dazed-leaf-golem",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33307,
+          "y": 31288,
+          "floor": -8
+        },
+        "appearance": 10494,
+        "native": {
+          "position": {
+            "x": 33307,
+            "y": 31288,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 10494
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/falcon_bastion/killing_bosses",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "content/quests/native-death-bindings/q115-secret-library.json:199",
+        "docs/agents/tasks/QCX-the-secret-library.md:17",
+        "content/world/spawns/held-bosses.json:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/kill-grand-canon-dominus",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33384,
+          "y": 31282,
+          "floor": -6
+        },
+        "appearance": 417,
+        "native": {
+          "position": {
+            "x": 33384,
+            "y": 31282,
+            "floor": -6
+          },
+          "ordinal": 0,
+          "appearance": 417
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/falcon_bastion/killing_bosses",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "content/quests/native-death-bindings/q115-secret-library.json:178",
+        "docs/agents/tasks/QCX-the-secret-library.md:17",
+        "content/world/spawns/spawns-54000-54691.json:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/kill-grand-chaplain-gaunder",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33366,
+          "y": 31326,
+          "floor": -5
+        },
+        "appearance": 417,
+        "native": {
+          "position": {
+            "x": 33366,
+            "y": 31326,
+            "floor": -5
+          },
+          "ordinal": 0,
+          "appearance": 417
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/falcon_bastion/killing_bosses",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "content/quests/native-death-bindings/q115-secret-library.json:157",
+        "docs/agents/tasks/QCX-the-secret-library.md:17",
+        "content/world/spawns/spawns-54000-54691.json:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/kill-grand-commander-soeren",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33377,
+          "y": 31320,
+          "floor": -2
+        },
+        "appearance": 16584,
+        "native": {
+          "position": {
+            "x": 33377,
+            "y": 31320,
+            "floor": -2
+          },
+          "ordinal": 0,
+          "appearance": 16584
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/falcon_bastion/killing_bosses",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "content/quests/native-death-bindings/q115-secret-library.json:115",
+        "docs/agents/tasks/QCX-the-secret-library.md:17",
+        "content/world/spawns/spawns-54000-54691.json:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/kill-grand-master-oberon",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33365,
+          "y": 31318,
+          "floor": -9
+        },
+        "appearance": 11283,
+        "native": {
+          "position": {
+            "x": 33365,
+            "y": 31318,
+            "floor": -9
+          },
+          "ordinal": 0,
+          "appearance": 11283
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/falcon_bastion/killing_bosses",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/falcon_bastion/questline",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 2,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "content/quests/native-death-bindings/q115-secret-library.json:220",
+        "docs/agents/tasks/QCX-the-secret-library.md:17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/actions_oberonLever.lua:3-5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/kill-preceptor-lazare",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33376,
+          "y": 31337,
+          "floor": -3
+        },
+        "appearance": 16487,
+        "native": {
+          "position": {
+            "x": 33376,
+            "y": 31337,
+            "floor": -3
+          },
+          "ordinal": 0,
+          "appearance": 16487
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/falcon_bastion/killing_bosses",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "content/quests/native-death-bindings/q115-secret-library.json:136",
+        "docs/agents/tasks/QCX-the-secret-library.md:17",
+        "content/world/spawns/spawns-54000-54691.json:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/kill-the-flaming-orchid",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32955,
+          "y": 32679,
+          "floor": -2
+        },
+        "appearance": 923,
+        "native": {
+          "position": {
+            "x": 32955,
+            "y": 32679,
+            "floor": -2
+          },
+          "ordinal": 0,
+          "appearance": 923
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/asuras/flamming_orchid",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "content/quests/authored-bindings/engenc-asura-palace.json:1140-1149"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/lokathmor-cooldown",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32464,
+          "y": 32654,
+          "floor": -12
+        },
+        "appearance": 1949,
+        "native": {
+          "position": {
+            "x": 32464,
+            "y": 32654,
+            "floor": -12
+          },
+          "appearance": 1949,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32720,
+        "y": 32746,
+        "floor": -10
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/library_area/movements_timers.lua:1-5,21-30,36-37",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1129-1135",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/mazzinor-cooldown",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32616,
+          "y": 32529,
+          "floor": -13
+        },
+        "appearance": 1949,
+        "native": {
+          "position": {
+            "x": 32616,
+            "y": 32529,
+            "floor": -13
+          },
+          "appearance": 1949,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32720,
+        "y": 32770,
+        "floor": -10
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/library_area/movements_timers.lua:1-5,21-30,36-37",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1129-1135",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/oberon-cooldown-33296-31287",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33296,
+          "y": 31287,
+          "floor": -9
+        },
+        "appearance": 1959,
+        "native": {
+          "position": {
+            "x": 33296,
+            "y": 31287,
+            "floor": -9
+          },
+          "appearance": 1959,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33363,
+        "y": 31341,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/movements_boss_entrance.lua:28-45,52-53",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:993-1008"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/oberon-cooldown-33296-31288",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33296,
+          "y": 31288,
+          "floor": -9
+        },
+        "appearance": 1959,
+        "native": {
+          "position": {
+            "x": 33296,
+            "y": 31288,
+            "floor": -9
+          },
+          "appearance": 1959,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33363,
+        "y": 31341,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/movements_boss_entrance.lua:28-45,52-53",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:993-1008"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/oberon-cooldown-33297-31287",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33297,
+          "y": 31287,
+          "floor": -9
+        },
+        "appearance": 1959,
+        "native": {
+          "position": {
+            "x": 33297,
+            "y": 31287,
+            "floor": -9
+          },
+          "appearance": 1959,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33363,
+        "y": 31341,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/movements_boss_entrance.lua:28-45,52-53",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:993-1008"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/oberon-cooldown-33297-31289",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33297,
+          "y": 31289,
+          "floor": -9
+        },
+        "appearance": 1959,
+        "native": {
+          "position": {
+            "x": 33297,
+            "y": 31289,
+            "floor": -9
+          },
+          "appearance": 1959,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33363,
+        "y": 31341,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/movements_boss_entrance.lua:28-45,52-53",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:993-1008"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/oberon-cooldown-33298-31287",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33298,
+          "y": 31287,
+          "floor": -9
+        },
+        "appearance": 1959,
+        "native": {
+          "position": {
+            "x": 33298,
+            "y": 31287,
+            "floor": -9
+          },
+          "appearance": 1959,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33363,
+        "y": 31341,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/movements_boss_entrance.lua:28-45,52-53",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:993-1008"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/oberon-cooldown-33298-31288",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33298,
+          "y": 31288,
+          "floor": -9
+        },
+        "appearance": 1959,
+        "native": {
+          "position": {
+            "x": 33298,
+            "y": 31288,
+            "floor": -9
+          },
+          "appearance": 1959,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33363,
+        "y": 31341,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/movements_boss_entrance.lua:28-45,52-53",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:993-1008"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/oberon-cooldown-33298-31289",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33298,
+          "y": 31289,
+          "floor": -9
+        },
+        "appearance": 1959,
+        "native": {
+          "position": {
+            "x": 33298,
+            "y": 31289,
+            "floor": -9
+          },
+          "appearance": 1959,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33363,
+        "y": 31341,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/movements_boss_entrance.lua:28-45,52-53",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:993-1008"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/raft-32456-hint",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32034,
+          "y": 32456,
+          "floor": -7
+        },
+        "appearance": 7272,
+        "native": {
+          "position": {
+            "x": 32034,
+            "y": 32456,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 7272
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/small_islands/boat_stages",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:18-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1122-1128",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:18-31",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:781-787"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/raft-32457-hint",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32034,
+          "y": 32457,
+          "floor": -7
+        },
+        "appearance": 7272,
+        "native": {
+          "position": {
+            "x": 32034,
+            "y": 32457,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 7272
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/small_islands/boat_stages",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:18-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1122-1128",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:18-31",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:781-787"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/wreck-01-hint",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32026,
+          "y": 32468,
+          "floor": -7
+        },
+        "appearance": 4515,
+        "native": {
+          "position": {
+            "x": 32026,
+            "y": 32468,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4515
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/small_islands/boat_stages",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/wreck-02-hint",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32025,
+          "y": 32468,
+          "floor": -7
+        },
+        "appearance": 4515,
+        "native": {
+          "position": {
+            "x": 32025,
+            "y": 32468,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4515
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/small_islands/boat_stages",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/wreck-03-hint",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32024,
+          "y": 32468,
+          "floor": -7
+        },
+        "appearance": 4515,
+        "native": {
+          "position": {
+            "x": 32024,
+            "y": 32468,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4515
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/small_islands/boat_stages",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/wreck-04-hint",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32018,
+          "y": 32467,
+          "floor": -7
+        },
+        "appearance": 4515,
+        "native": {
+          "position": {
+            "x": 32018,
+            "y": 32467,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4515
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/small_islands/boat_stages",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/wreck-05-hint",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32017,
+          "y": 32467,
+          "floor": -7
+        },
+        "appearance": 4515,
+        "native": {
+          "position": {
+            "x": 32017,
+            "y": 32467,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4515
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/small_islands/boat_stages",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/wreck-06-hint",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32023,
+          "y": 32468,
+          "floor": -7
+        },
+        "appearance": 4515,
+        "native": {
+          "position": {
+            "x": 32023,
+            "y": 32468,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4515
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/small_islands/boat_stages",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/wreck-07-hint",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32022,
+          "y": 32468,
+          "floor": -7
+        },
+        "appearance": 4515,
+        "native": {
+          "position": {
+            "x": 32022,
+            "y": 32468,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4515
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/small_islands/boat_stages",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/wreck-08-hint",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32021,
+          "y": 32468,
+          "floor": -7
+        },
+        "appearance": 4515,
+        "native": {
+          "position": {
+            "x": 32021,
+            "y": 32468,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4515
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/small_islands/boat_stages",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/wreck-09-hint",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32019,
+          "y": 32468,
+          "floor": -7
+        },
+        "appearance": 4515,
+        "native": {
+          "position": {
+            "x": 32019,
+            "y": 32468,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4515
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/small_islands/boat_stages",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/wreck-10-hint",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32020,
+          "y": 32468,
+          "floor": -7
+        },
+        "appearance": 4515,
+        "native": {
+          "position": {
+            "x": 32020,
+            "y": 32468,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4515
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/small_islands/boat_stages",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/wreck-11-hint",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32018,
+          "y": 32468,
+          "floor": -7
+        },
+        "appearance": 4515,
+        "native": {
+          "position": {
+            "x": 32018,
+            "y": 32468,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4515
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/small_islands/boat_stages",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    }
+  ]
+}
