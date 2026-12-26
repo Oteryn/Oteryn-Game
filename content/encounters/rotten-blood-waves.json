@@ -2,27 +2,41 @@
   "bosses": {
     "oteryn:creature.ichgahal": {
       "limit": 12,
-      "close_population": false,
-      "mushroom_offset": 2,
-      "allow_mushroom": true
+      "close": {
+        "oteryn:creature.mushroom": 2,
+        "oteryn:creature.elder_bloodjaw": 2
+      },
+      "random": {
+        "oteryn:creature.mushroom": 2
+      }
     },
     "oteryn:creature.murcion": {
       "limit": 12,
-      "close_population": false,
-      "mushroom_offset": 1,
-      "allow_mushroom": true
+      "close": {
+        "oteryn:creature.mushroom": 1,
+        "oteryn:creature.elder_bloodjaw": 2
+      },
+      "random": {
+        "oteryn:creature.mushroom": 1
+      }
     },
     "oteryn:creature.vemiath": {
       "limit": 9,
-      "close_population": true,
-      "mushroom_offset": 1,
-      "allow_mushroom": false
+      "close": {
+        "oteryn:creature.elder_bloodjaw": 1,
+        "oteryn:creature.pillar_of_dark_energy": 1
+      },
+      "random": {}
     },
     "oteryn:creature.bakragore": {
       "limit": 13,
-      "close_population": true,
-      "mushroom_offset": 1,
-      "allow_mushroom": true
+      "close": {
+        "oteryn:creature.mushroom": 1,
+        "oteryn:creature.elder_bloodjaw": 1,
+        "oteryn:creature.pillar_of_dark_energy": 1
+      },
+      "random": {}
     }
-  }
+  },
+  "retired_child": "oteryn:creature.mushroom"
 }

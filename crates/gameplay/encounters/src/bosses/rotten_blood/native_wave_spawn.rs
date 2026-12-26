@@ -48,15 +48,15 @@ pub trait NativeWaveSpawnMap {
 #[serde(deny_unknown_fields)]
 struct WaveRule {
     limit: u8,
-    close_population: bool,
-    mushroom_offset: u8,
-    allow_mushroom: bool,
+    close: BTreeMap<String, u8>,
+    random: BTreeMap<String, u8>,
 }
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WaveRules {
     bosses: BTreeMap<String, WaveRule>,
+    retired_child: String,
 }
 
 // Invalid embedded data is a build defect. Never serve a partial catalogue.
@@ -72,10 +72,12 @@ static WAVE_RULES: std::sync::LazyLock<WaveRules> = std::sync::LazyLock::new(|| 
 fn loads_wave_rules() {
     assert!(
         !WAVE_RULES.bosses.is_empty()
-            && WAVE_RULES
-                .bosses
-                .values()
-                .all(|row| row.limit > 0 && row.mushroom_offset > 0)
+            && WAVE_RULES.bosses.values().all(|row| row.limit > 0
+                && !row.close.is_empty()
+                && row
+                    .random
+                    .keys()
+                    .all(|key| key == &WAVE_RULES.retired_child))
     );
 }
 
@@ -130,7 +132,7 @@ impl NativeWaveSpawnOwner {
             .remove_current_native_encounter_subject(
                 stamp,
                 child,
-                "oteryn:creature.mushroom",
+                &WAVE_RULES.retired_child,
                 self.content,
             )
             .map_err(NativeWaveSpawnError::Removal)?;
@@ -236,13 +238,7 @@ impl NativeWaveSpawnOwner {
             };
         }
         // Source maximum requests per committed callback, not a placement grant.
-        let WaveRule {
-            limit,
-            close_population,
-            mushroom_offset,
-            allow_mushroom,
-        } = *self.rule;
-        if ordinal >= limit {
+        if ordinal >= self.rule.limit {
             return Err(NativeWaveSpawnError::InvalidSource);
         }
         let SummonWaveEffect::Spawn {
@@ -254,28 +250,13 @@ impl NativeWaveSpawnOwner {
             return Err(NativeWaveSpawnError::InvalidSource);
         };
 
-        let offset = match (*creature_key, placement) {
-            ("oteryn:creature.mushroom", SummonPlacement::Close { offset_tiles })
-                if allow_mushroom && *offset_tiles == mushroom_offset =>
-            {
-                *offset_tiles
-            }
-            ("oteryn:creature.mushroom", SummonPlacement::Random { offset_tiles })
-                if !close_population && *offset_tiles == mushroom_offset =>
-            {
-                *offset_tiles
-            }
-            ("oteryn:creature.elder_bloodjaw", SummonPlacement::Close { offset_tiles })
-                if *offset_tiles == if close_population { 1 } else { 2 } =>
-            {
-                *offset_tiles
-            }
-            (
-                "oteryn:creature.pillar_of_dark_energy",
-                SummonPlacement::Close { offset_tiles: 1 },
-            ) if close_population => 1,
-            _ => return Err(NativeWaveSpawnError::InvalidSource),
+        let (offset, allowed) = match placement {
+            SummonPlacement::Close { offset_tiles } => (*offset_tiles, &self.rule.close),
+            SummonPlacement::Random { offset_tiles } => (*offset_tiles, &self.rule.random),
         };
+        if allowed.get(*creature_key) != Some(&offset) {
+            return Err(NativeWaveSpawnError::InvalidSource);
+        }
         let boss_position = runtime
             .read_actor_position(self.boss)
             .map_err(|_| NativeWaveSpawnError::InvalidSource)?

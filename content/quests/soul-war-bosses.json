@@ -7,5 +7,35 @@
     "oteryn:creature.goshnar_s_greed": "Greed",
     "oteryn:creature.goshnar_s_megalomania_green": "Megalomania",
     "oteryn:creature.goshnar_s_megalomania_blue": "Megalomania"
-  }
+  },
+  "taint_experience": [
+    "oteryn:creature.bony_sea_devil",
+    "oteryn:creature.brachiodemon",
+    "oteryn:creature.branchy_crawler",
+    "oteryn:creature.capricious_phantom",
+    "oteryn:creature.cloak_of_terror",
+    "oteryn:creature.courage_leech",
+    "oteryn:creature.distorted_phantom",
+    "oteryn:creature.druid_s_apparition",
+    "oteryn:creature.infernal_demon",
+    "oteryn:creature.infernal_phantom",
+    "oteryn:creature.knight_s_apparition",
+    "oteryn:creature.monk_s_apparition",
+    "oteryn:creature.many_faces",
+    "oteryn:creature.mould_phantom",
+    "oteryn:creature.paladin_s_apparition",
+    "oteryn:creature.rotten_golem",
+    "oteryn:creature.sorcerer_s_apparition",
+    "oteryn:creature.turbulent_elemental",
+    "oteryn:creature.vibrant_phantom",
+    "oteryn:creature.hazardous_phantom",
+    "oteryn:creature.goshnar_s_cruelty",
+    "oteryn:creature.goshnar_s_spite",
+    "oteryn:creature.goshnar_s_malice",
+    "oteryn:creature.goshnar_s_hatred",
+    "oteryn:creature.goshnar_s_greed",
+    "oteryn:creature.goshnar_s_megalomania",
+    "oteryn:creature.goshnar_s_megalomania_blue",
+    "oteryn:creature.goshnar_s_megalomania_green"
+  ]
 }

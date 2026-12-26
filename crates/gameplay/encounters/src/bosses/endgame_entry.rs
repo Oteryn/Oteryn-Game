@@ -52,7 +52,18 @@ static ENDGAME_ENTRY: std::sync::LazyLock<EndgameEntry> = std::sync::LazyLock::n
 
 #[test]
 fn loads_endgame_entry() {
-    assert!(ENDGAME_ENTRY.aliases.values().all(|key| ENDGAME_ENTRY.bosses.contains_key(key)) && ENDGAME_ENTRY.bosses.values().any(|row| row.family == QuestFamily::SoulWar && row.final_boss && row.retry_seconds == u64::from(oteryn_gameplay_content::content::bosses::activity_template::SOUL_WAR_FINAL_RETRY_SECONDS)));
+    use oteryn_gameplay_content::content::bosses::activity_template::SOUL_WAR_FINAL_RETRY_SECONDS;
+    assert!(
+        ENDGAME_ENTRY
+            .aliases
+            .values()
+            .all(|key| ENDGAME_ENTRY.bosses.contains_key(key))
+    );
+    assert!(ENDGAME_ENTRY.bosses.values().any(|row| {
+        row.family == QuestFamily::SoulWar
+            && row.final_boss
+            && row.retry_seconds == u64::from(SOUL_WAR_FINAL_RETRY_SECONDS)
+    }));
 }
 
 impl Encounter {
@@ -177,6 +188,7 @@ where
     if participants.is_empty() || participants.len() > 5 {
         return Err(EntryRefusal::InvalidInput);
     }
+    let minimum_level = ENDGAME_ENTRY.bosses[encounter.boss_key].minimum_level;
     for (index, participant) in participants.iter().enumerate() {
         // The full-roster check above follows Crystal boss_lever.lua:183-218.
         // A zero revision is not a current Character snapshot and must never
@@ -188,7 +200,6 @@ where
         {
             return Err(EntryRefusal::InvalidInput);
         }
-        let minimum_level = ENDGAME_ENTRY.bosses[encounter.boss_key].minimum_level;
         if participant.level < minimum_level {
             return Err(EntryRefusal::Level);
         }

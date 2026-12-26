@@ -18,6 +18,7 @@ pub enum SoulWarBoss {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SoulWarBosses {
+    taint_experience: std::collections::HashSet<String>,
     creatures: std::collections::HashMap<String, SoulWarBoss>,
 }
 
@@ -231,39 +232,7 @@ impl SoulWarState {
 /// and the invulnerable Megalomania phase do not receive a Soul War XP bonus.
 #[must_use]
 pub fn qualifies_for_taint_experience(creature: &str) -> bool {
-    matches!(
-        creature.strip_prefix("oteryn:creature."),
-        Some(
-            "bony_sea_devil"
-                | "brachiodemon"
-                | "branchy_crawler"
-                | "capricious_phantom"
-                | "cloak_of_terror"
-                | "courage_leech"
-                | "distorted_phantom"
-                | "druid_s_apparition"
-                | "infernal_demon"
-                | "infernal_phantom"
-                | "knight_s_apparition"
-                | "monk_s_apparition"
-                | "many_faces"
-                | "mould_phantom"
-                | "paladin_s_apparition"
-                | "rotten_golem"
-                | "sorcerer_s_apparition"
-                | "turbulent_elemental"
-                | "vibrant_phantom"
-                | "hazardous_phantom"
-                | "goshnar_s_cruelty"
-                | "goshnar_s_spite"
-                | "goshnar_s_malice"
-                | "goshnar_s_hatred"
-                | "goshnar_s_greed"
-                | "goshnar_s_megalomania"
-                | "goshnar_s_megalomania_blue"
-                | "goshnar_s_megalomania_green"
-        )
-    )
+    SOUL_WAR_BOSSES.taint_experience.contains(creature)
 }
 
 /// Exact 1.045^n, with one integer floor at the XP boundary. W11's accepted
