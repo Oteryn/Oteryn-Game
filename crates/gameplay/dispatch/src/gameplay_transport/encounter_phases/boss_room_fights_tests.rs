@@ -594,6 +594,36 @@ fn azerus_leaves_a_portal_where_he_fell_for_two_minutes() -> Result<(), CarrierE
 }
 
 #[test]
+fn azerus_killed_in_the_last_moment_still_leaves_his_portal() -> Result<(), CarrierError> {
+    let mut fight = enter(
+        "azerus",
+        &[
+            ("rift_worm", 2_800),
+            ("rift_scythe", 3_600),
+            ("rift_brood", 3_000),
+            ("war_golem", 4_300),
+            ("azerus2", 7_500),
+            ("azerus", 7_500),
+        ],
+    )?;
+    for second in [0, 18, 60, 120, 180] {
+        assert!(fight.tick(second)?);
+    }
+    assert!(fight.kill("azerus", 299));
+    assert!(fight.tick(301)?, "the portal outlives the five minutes");
+    let open = Cue::Item {
+        at: local(tile(32783, 31167, 10)),
+        appearance: 1949,
+        remove: false,
+    };
+    assert!(fight.fight.cues.contains(&open));
+    assert!(fight.actors("war_golem").is_empty());
+    assert!(fight.tick(419)?);
+    assert!(!fight.tick(422)?);
+    Ok(())
+}
+
+#[test]
 fn vlarkorths_shield_falls_to_the_remains_of_the_right_vocations() -> Result<(), CarrierError> {
     // grave_danger_count_vlarkorth.lua.
     const VOCATION: &str = "Only someone of the same vocation can use these remains.";

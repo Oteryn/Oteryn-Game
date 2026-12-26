@@ -1834,16 +1834,11 @@ async fn verify_crystal_charge_purchases(
     assert_eq!(ledger.lock().expect("ledger").purchases, 14);
 
     // A pack over one stack is paid once and arrives as full stacks. Platform loses the
-    // receipt of the first stack: the repeat finishes the purchase without a further mint.
+    // receipt of the first stack, which the outbox keeps: the repeat mints nothing further.
     let pack = purchase_request(seed + 1, "store:health-potion-125", 6)?;
     ledger.lock().expect("ledger").lose_next_delivery_receipt_ack = true;
-    let pending = serve_pending_purchase(owner, admitted, &pack).await?;
-    for finished in [false, true] {
-        let result = if finished {
-            purchase(owner, admitted, pack.clone()).await?
-        } else {
-            recover_purchase(owner, admitted, pending).await?
-        };
+    for _ in 0..2 {
+        let result = purchase(owner, admitted, pack.clone()).await?;
         assert_eq!(result.code, wire::StorePurchaseCode::Accepted);
         let stacks: Vec<i64> = sqlx::query_scalar(
             "SELECT i.quantity::bigint FROM game_item_instances i
@@ -1897,5 +1892,18 @@ async fn verify_furniture_and_pouch(
     ).await?;
     assert_eq!(pouches, 1);
     assert_eq!(ledger.lock().expect("ledger").purchases, 18);
+    // The kits wait for a claim; the pouch stays in the inbox and is not offered.
+    let mut claims = Vec::new();
+    let mut after = None;
+    loop {
+        let query = (wire::COMMAND_TYPE_STORE_INBOX_CLAIM, wire::encode_inbox_query(after));
+        let replies = serve(owner, admitted, &[query]).await?;
+        let page = wire::decode_inbox_page(&replies.first().ok_or("inbox page")?.1).map_err(debug)?;
+        claims.extend(page.entries.iter().map(|entry| entry.item_id));
+        let Some(next) = page.next else { break };
+        after = Some(next);
+    }
+    assert_eq!(claims.iter().filter(|item| **item == 23_398).count(), 3);
+    assert!(!claims.contains(&23_721));
     Ok(())
 }

@@ -356,6 +356,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // a worn or carried item. So they are recorded before the gate closes, or nothing moves.
         if let Some((journal, session)) = self.journal_of(fence) {
             let charges = &self.states.timed_items.weapon_charges;
+            // A swing that already looked at the gate ends before the count is taken.
+            let _no_swing = if self.wears_charged_weapon(session.game_session) {
+                Some(self.runtime.lock().await)
+            } else {
+                None
+            };
             if !charges.record_before_command(fence, journal) {
                 return StoredItems::Behind;
             }
