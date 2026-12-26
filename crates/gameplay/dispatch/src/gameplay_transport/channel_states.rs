@@ -101,7 +101,7 @@ pub struct ChannelSessionStates {
     /// NPC-CMD-1a: the NPC conversation and talk limit of each session with capability 3.
     pub npc_conversations: npc_command::NpcConversations,
     /// The stored values a step needs, proven once per second. A leaf lock.
-    pub(super) owner_copies: super::owner_copy::OwnerCopies,
+    pub(super) owner_copies: std::sync::Arc<super::owner_copy::OwnerCopies>,
     pub(super) party_icon_updates: std::sync::Arc<super::party_skull::PartyIconUpdates>,
     pub(super) player_trades: super::player_trade::TradeBook,
     /// The world bonuses of potions, for a potion that is answered from memory. A leaf lock.

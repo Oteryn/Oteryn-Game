@@ -68,6 +68,7 @@ mod scene_actors;
 mod scene_items;
 mod scheduler;
 pub(super) mod script_actors;
+mod script_players;
 mod scripts;
 mod serpentine_lever;
 mod shared_gate;

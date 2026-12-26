@@ -415,3 +415,97 @@ fn the_index_finds_creatures_by_tile_and_kind() -> TestResult {
     assert!(index.steps.is_empty() && index.every.is_empty());
     Ok(())
 }
+
+#[test]
+fn one_row_takes_all_draws_of_a_credit() -> TestResult {
+    let mut stones = row();
+    stones["then"][1]["do"][1] = json!({"credit": {
+        "callback": "oteryn:quest-callback/test/stones_{1}_{2}", "dice": [2, 3]
+    }});
+    let script = read(stones.clone())?;
+    assert_eq!(
+        script.credited().collect::<Vec<_>>(),
+        [
+            "oteryn:quest-callback/test/stones_1_1",
+            "oteryn:quest-callback/test/stones_1_2",
+            "oteryn:quest-callback/test/stones_1_3",
+            "oteryn:quest-callback/test/stones_2_1",
+            "oteryn:quest-callback/test/stones_2_2",
+            "oteryn:quest-callback/test/stones_2_3",
+        ]
+    );
+    assert_eq!(chosen_row("stones_{1}_{2}", &[2, 3]), "stones_2_3");
+    for dice in [
+        json!([2]),
+        json!([2, 1]),
+        json!([65_000, 65_000]),
+        json!([2, 3, 4]),
+    ] {
+        stones["then"][1]["do"][1]["credit"]["dice"] = dice;
+        assert!(read(stones.clone()).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn the_rows_that_nothing_provides_are_named_with_their_file() -> TestResult {
+    let mut script = read(row())?;
+    script.file = "r4_test.json".to_owned();
+    let scripts: &'static [Script] = vec![script].leak();
+    let missing = missing_of(scripts, |key| key == "oteryn:quest-callback/test/lever");
+    assert_eq!(
+        missing,
+        [MissingRow {
+            file: "r4_test.json",
+            script: "oteryn:quest-script/test/lever",
+            row: "oteryn:quest-callback/test/credit".to_owned(),
+        }]
+    );
+    assert!(missing_of(scripts, |_| true).is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_creature_is_asked_for_only_where_a_script_knows_one() {
+    let area = json!({"from": at(1000), "to": at(1001)});
+    let with = |on: Value| {
+        let mut row = row();
+        row["on"] = on;
+        row["require"] = json!([{"check": {"target_inside": area}}]);
+        row["then"] = json!([{"do": [{"remove_target": {"effect": 3}}]}]);
+        read(row)
+    };
+    let creature = "oteryn:creature.snake";
+    assert!(with(json!({"reward": "oteryn:quest-reward/test"})).is_ok());
+    assert!(with(json!({"death": {"creatures": [creature]}})).is_ok());
+    assert!(with(json!({"creature_step": {"positions": [at(1000)]}})).is_ok());
+    assert!(with(json!({"callback": "oteryn:quest-callback/test/lever"})).is_err());
+    assert!(with(json!({"use": {"items": ["oteryn:item.tibia.i7"]}})).is_err());
+}
+
+#[test]
+fn a_used_or_paid_row_starts_a_script_that_knows_its_player() {
+    let with = |on: Value, check: Value| {
+        let mut row = row();
+        row["on"] = on;
+        row["require"] = json!([
+            {"check": check, "message": "No.", "face": "north", "say": "No!", "say_at": at(1000)}
+        ]);
+        row["then"] = json!([{"do": [
+            {"feign_death": {"male": 4240, "female": 4247, "for_ms": 1000}}
+        ]}]);
+        read(row)
+    };
+    let item = "oteryn:item.tibia.i22773";
+    let used = json!({"use": {"items": [item]}});
+    let paid = json!({"credited": "oteryn:quest-callback/test/other"});
+    let carries = json!({"carries": {"items": [item]}});
+    let wears = json!({"wears": {"items": [item]}});
+    assert!(with(used.clone(), carries.clone()).is_ok());
+    assert!(with(used, json!({"protection_zone": {}})).is_ok());
+    assert!(with(paid.clone(), wears.clone()).is_ok());
+    // Nobody waits for the bags there.
+    assert!(with(paid, carries).is_err());
+    let death = json!({"death": {"creatures": ["oteryn:creature.snake"]}});
+    assert!(with(death, wears).is_err());
+}

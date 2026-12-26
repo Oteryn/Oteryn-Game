@@ -697,6 +697,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &*retained
             }
         };
+        if disguise_only
+            && let Some(answer) = self
+                .use_item_script(actor, command, intent, source, inventory)
+                .await
+        {
+            return Ok(Some(answer));
+        }
         let source = match source {
             Some(source) => source,
             None => match self

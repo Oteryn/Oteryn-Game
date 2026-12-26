@@ -106,7 +106,7 @@ fn a_waiting_step_and_a_credit_give_the_next_wake() -> TestResult {
     assert_eq!(scripts.take_due(500).len(), 1);
     assert!(scripts.running.is_empty());
     let owed = Owed {
-        callback: ROW,
+        callback: ROW.to_owned(),
         actor: first.actor,
         wearing: &[],
         session: first.session.ok_or("session")?,
@@ -173,6 +173,8 @@ fn the_first_failing_condition_gives_the_refusal() -> TestResult {
         clock_s: Some(1_030),
         now_us: 1,
         waits: &waits,
+        worn: &|| Some(Arc::from(["oteryn:item.tibia.i7".to_owned()])),
+        room: None,
     };
     let conditions: Vec<Condition> = serde_json::from_value(json!([
         {"check": {"track": {"track": "oteryn:mission", "minimum": 7}}, "message": "early"},
@@ -195,6 +197,46 @@ fn the_first_failing_condition_gives_the_refusal() -> TestResult {
     assert_eq!(message(&conditions[5..]).as_deref(), Some("unread"));
     assert_eq!(message(&conditions[6..]).as_deref(), Some("second boss"));
     assert_eq!(message(&conditions[9..]).as_deref(), Some("third"));
+
+    let one = |row: serde_json::Value| -> Result<Check, serde_json::Error> {
+        serde_json::from_value(row)
+    };
+    let wears = |item: &str| one(json!({"wears": {"items": [item]}}));
+    assert_eq!(
+        check(&look, &turn, &wears("oteryn:item.tibia.i7")?),
+        Some(true)
+    );
+    assert_eq!(
+        check(&look, &turn, &wears("oteryn:item.tibia.i8")?),
+        Some(false)
+    );
+    // Bags that were not read, and a place without a room, answer nothing.
+    let carries = one(json!({"carries": {"items": ["oteryn:item.tibia.i7"]}}))?;
+    assert_eq!(check(&look, &turn, &carries), None);
+    let zone = one(json!({"protection_zone": {}}))?;
+    assert_eq!(check(&look, &turn, &zone), None);
+    let known = Turn {
+        carried: Some(Arc::new(BTreeSet::from(
+            ["oteryn:item.tibia.i7".to_owned()],
+        ))),
+        ..turn.clone()
+    };
+    assert_eq!(check(&look, &known, &carries), Some(true));
+    // The creature is asked for, not the player: without one the check fails.
+    let place =
+        json!({"from": {"x": 1, "y": 1, "floor": -15}, "to": {"x": 200, "y": 200, "floor": 7}});
+    let target = one(json!({ "target_inside": place }))?;
+    assert_eq!(check(&look, &turn, &target), Some(false));
+    let creature = Turn {
+        target: Some(actor),
+        ..turn.clone()
+    };
+    let here = place_of(&runtime, actor).ok_or("place")?;
+    let around = one(json!({"target_inside": {
+        "from": {"x": here.x, "y": here.y, "floor": here.floor},
+        "to": {"x": here.x, "y": here.y, "floor": here.floor}
+    }}))?;
+    assert_eq!(check(&look, &creature, &around), Some(true));
 
     let any = |checks: serde_json::Value| -> Result<Option<bool>, serde_json::Error> {
         let one: Check = serde_json::from_value(json!({ "any": checks }))?;

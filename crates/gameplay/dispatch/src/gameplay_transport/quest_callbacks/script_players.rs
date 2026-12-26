@@ -1,0 +1,272 @@
+//! What a quest script knows about its player's items, the feigned death, items that a player
+//! uses on nothing, and the scripts after a credit.
+use super::script_actors::worn_keys;
+use super::scripts::{BossWaits, Guards, Turn, place_of};
+use super::*;
+use crate::durability::item_transfer::InventoryItem;
+use crate::durability::item_use::ItemUseInventory;
+use crate::gameplay_transport::mount_taming::quest_objects::matches_source;
+use oteryn_gameplay_quests::quest::quest_scripts::{self, Script};
+use oteryn_gameplay_quests::quest::reward_callbacks;
+use oteryn_gameplay_quests::quest::world_callbacks::HarmElement;
+use oteryn_protocol_oteryn::world_object::UseIntent;
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+/// Every item of the player, first in the bags and then on the body.
+pub(super) fn held(inventory: &ItemUseInventory) -> impl Iterator<Item = &InventoryItem> {
+    inventory
+        .backpack
+        .iter()
+        .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item))
+        .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
+        .chain(&inventory.equipment)
+}
+
+pub(super) fn carried_keys(inventory: &ItemUseInventory) -> Arc<BTreeSet<String>> {
+    Arc::new(
+        held(inventory)
+            .map(|item| item.definition.production_key.clone())
+            .collect(),
+    )
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// The keys of what the player wears now, when the Channel knows it.
+    pub(super) fn worn_now(&self, session: GameSessionId) -> Option<Arc<[String]>> {
+        worn_keys(&self.states.owner_copies, session)
+    }
+
+    /// Reads the bags before the Channel guards are taken, and only for a script that asks. A
+    /// read that fails leaves the check unanswered, so its condition fails.
+    pub(super) async fn with_carried(&self, mut turn: Turn, scripts: &[&'static Script]) -> Turn {
+        if !scripts.iter().any(|script| script.asks_carried()) {
+            return turn;
+        }
+        turn.carried = None;
+        if let Some(session) = turn.session
+            && let Ok(Some(fence)) = self.current_quest_fence_durable(session).await
+            && let Ok(inventory) = self.use_inventory(fence.item_fence()).await
+        {
+            turn.carried = Some(carried_keys(&inventory));
+        }
+        turn
+    }
+
+    /// The written death of a quest that kills nobody: see `feign_death` of the rows.
+    pub(super) fn feign_death(
+        &self,
+        (runtime, states): Guards<'_, '_>,
+        map: &BundleMap,
+        (actor, session): (ExactActorRef, GameSessionId),
+        (body, for_ms): (u16, u32),
+    ) {
+        let now = self.owner_now().get();
+        if !self.lay_down(runtime, states, (actor, session), body, now) {
+            super::super::operator_event("event=quest_script_death_refused reason=look");
+        }
+        let health = states
+            .get(runtime, actor, session)
+            .map_or(0, |state| state.vitals().health);
+        if health > 1 {
+            // Every condition is gone, so no shield takes a part of this.
+            let last = HarmElement::Physical;
+            vitals::take_life(states, runtime, (actor, session), last, health - 1, now);
+        }
+        if let Some(at) = place_of(runtime, actor) {
+            let until = now.saturating_add(u64::from(for_ms) * 1_000);
+            map.facts.create_timed_movement_item(tile(at), body, until);
+        }
+        states.owner_wake.notify_one();
+    }
+
+    /// Ends every condition and gives the player the look of the body. Without a look for this
+    /// item the conditions still end.
+    fn lay_down(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        (actor, session): (ExactActorRef, GameSessionId),
+        body: u16,
+        now_us: u64,
+    ) -> bool {
+        let Some(current) = states.get(runtime, actor, session) else {
+            return false;
+        };
+        let mut next = current.clone();
+        let mut conditions = current.owned_conditions().clone();
+        conditions.clear_on_death();
+        let looks = self.look_of_body(&mut conditions, body, now_us);
+        if next
+            .apply_batch_conditions(current.owned_conditions(), &conditions)
+            .is_err()
+            || next.advance_batch_revision().is_err()
+        {
+            return false;
+        }
+        states.commit(runtime, actor, session, next) && looks
+    }
+
+    fn look_of_body(
+        &self,
+        conditions: &mut oteryn_gameplay_foundation::foundation::condition::ConditionStore<String>,
+        body: u16,
+        now_us: u64,
+    ) -> bool {
+        let Some(native) = self
+            .active_generation
+            .and_then(crate::content::ActiveGeneration::native_gameplay)
+        else {
+            return false;
+        };
+        let appearance = format!("oteryn:item.tibia.i{body}");
+        let known = native
+            .spell_appearances()
+            .and_then(|appearances| appearances.for_item(&appearance, "definition-r1"))
+            .is_some();
+        if !known {
+            return false;
+        }
+        let key = format!("oteryn:condition.quest-script-body-{body}");
+        let Some(definition) = crate::foundation::ConditionDefinition::new_permanent_item_outfit(
+            &key, 1,
+        )
+        .and_then(|definition| {
+            definition.with_item_appearance(&appearance, "definition-r1", native.source_digest())
+        }) else {
+            return false;
+        };
+        let decision =
+            oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(native.source_digest());
+        let facts = crate::foundation::ApplicationFacts {
+            now: now_us,
+            base_speed: 1,
+            mana_shield_capacity: 0,
+            target_reentry_protected: false,
+            source_reentry_protected: false,
+            target_is_player: true,
+            decision_root: &decision,
+            occurrence: oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes([0; 16]),
+        };
+        conditions
+            .apply(
+                &definition,
+                None,
+                crate::foundation::ConditionSourceKind::SelfUse,
+                &[],
+                &facts,
+            )
+            .is_ok()
+    }
+
+    /// A carried or worn item that a player uses on nothing. Nothing when no script knows it.
+    pub(in crate::gameplay_transport) async fn use_item_script(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: &UseIntent,
+        source: Option<[u8; 16]>,
+        inventory: &ItemUseInventory,
+    ) -> Option<UseOutcome> {
+        let rows = quest_scripts::of_uses();
+        if rows.is_empty() {
+            return None;
+        }
+        let index = self
+            .active_generation
+            .and_then(crate::content::ActiveGeneration::native_gameplay)
+            .and_then(|native| native.item_index());
+        let script = held(inventory)
+            .filter(|item| {
+                let definition = index.and_then(|index| {
+                    index.definition_ref(
+                        &item.definition.family,
+                        &item.definition.production_key,
+                        &item.definition.revision_ref,
+                    )
+                });
+                matches_source(&intent.target, source, item.item_instance_id, definition)
+            })
+            .find_map(|item| {
+                rows.iter()
+                    .find(|(on, _)| on.items.contains(&item.definition.production_key))
+            })
+            .map(|(_, script)| *script)?;
+        let map = self.bundle_map()?;
+        let session = command.game_session_id;
+        let command = CommandRef::new(session, CommandId::new(command.command_id).ok()?);
+        let at = place_of(&*self.runtime.lock().await, actor)?;
+        let mut turn = Turn::of_player(actor, command, at);
+        turn.carried = script.asks_carried().then(|| carried_keys(inventory));
+        let waits = self.boss_waits(&turn, &[script]).await;
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
+        if states.is_dead(actor)
+            || !states.spell_idle(&runtime, actor, session)
+            || !self.admits(map, (&mut runtime, &mut states), &turn, script, &waits)
+        {
+            return Some(UseOutcome::rejected());
+        }
+        self.start_script((&mut runtime, &mut states), map, script, turn);
+        Some(UseOutcome {
+            disposition: UseDisposition::Committed,
+            ..UseOutcome::rejected()
+        })
+    }
+
+    /// The scripts that start when a player got the credit of this row. Their conditions see the
+    /// values after the credit.
+    pub(super) async fn run_credited_scripts(
+        &self,
+        (actor, session): (ExactActorRef, GameSessionId),
+        command: CommandRef,
+        callback: &str,
+    ) {
+        let scripts = quest_scripts::after_credit(callback);
+        let Some(map) = self.bundle_map().filter(|_| !scripts.is_empty()) else {
+            return;
+        };
+        self.refresh_quest_session(session, false).await;
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
+        let own = CommandRef::new(session, command.command_id());
+        for script in scripts {
+            let Some(at) = place_of(&runtime, actor) else {
+                return;
+            };
+            let turn = Turn::of_player(actor, own, at);
+            let waits = BossWaits::new();
+            if self.admits(map, (&mut runtime, &mut states), &turn, script, &waits) {
+                self.start_script((&mut runtime, &mut states), map, script, turn);
+            }
+        }
+    }
+
+    /// One line for each callback or reward row that a script names and that nothing provides,
+    /// once for each Channel. The rows may still be on their way, so the Channel starts.
+    pub(super) fn report_missing_rows(&self) {
+        let first = self
+            .states
+            .quest_callbacks
+            .scripts
+            .lock()
+            .is_ok_and(|mut scripts| !std::mem::replace(&mut scripts.rows_checked, true));
+        if !first {
+            return;
+        }
+        let mut known: BTreeSet<&str> = self
+            .callback_content()
+            .iter()
+            .map(|callback| callback.key.as_str())
+            .collect();
+        let rewards = self
+            .quest_catalogue
+            .as_deref()
+            .and_then(|catalogue| reward_callbacks::resolved_callbacks(catalogue).ok());
+        known.extend(rewards.into_iter().flatten().map(|row| row.key.as_str()));
+        for missing in quest_scripts::missing_rows(|key| known.contains(key)) {
+            super::super::operator_event(&format!(
+                "event=quest_script_key_missing file={} script={} key={}",
+                missing.file, missing.script, missing.row
+            ));
+        }
+    }
+}
