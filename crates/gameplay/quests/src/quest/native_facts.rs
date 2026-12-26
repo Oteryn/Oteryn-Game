@@ -3,6 +3,8 @@
 //! Only unescaped text and decimal integers are admitted. A missing, repeated,
 //! unknown or misplaced field fails compilation at the consuming schema.
 
+pub(super) mod objects;
+
 pub(super) struct Reader(&'static str);
 
 impl Reader {

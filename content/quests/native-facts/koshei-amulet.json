@@ -1,0 +1,30 @@
+{
+  "key": "oteryn:quest-callback/koshei-amulet",
+  "sundial": "oteryn:quest-callback/koshei-sundial",
+  "tomb_entry": "oteryn:quest-callback/koshei/tomb-entry",
+  "tomb_entered": "oteryn:quest-progress/koshei/tomb-entered",
+  "tomb_seal": "oteryn:quest-reward/koshei/tomb-seal",
+  "track": "oteryn:quest-progress/quest/u8_1/koshei_the_deathless/reward_door",
+  "quest": "oteryn:quest.koshei_the_deathless_quest",
+  "donor": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/koshei_the_deathless_quest/action_switch.lua:1-40",
+  "failure": "Nothing happens",
+  "success": "CLICK",
+  "statue_prefix": "oteryn:quest-callback/koshei-statue-",
+  "coffin": [
+    33273,
+    32458,
+    -8
+  ],
+  "sundial_position": [
+    33281,
+    32447,
+    -8
+  ],
+  "ordinal": 1,
+  "statue": 2063,
+  "turned": 2062,
+  "closed": 162,
+  "opened": 167,
+  "dial": 7534,
+  "reset_ms": 120000
+}

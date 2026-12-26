@@ -1,0 +1,20 @@
+{
+  "opening": "oteryn:quest-reward/r4-d06-bored-wyda-mission",
+  "bored_quest": "oteryn:quest.bored_mini_world_change",
+  "wyda": "oteryn:npc.wyda",
+  "exchange": "oteryn:quest-reward/r4-d06-bored-wyda-herb-exchange",
+  "gate": "bored",
+  "prompt": "oteryn:quest-reward/r4-d06-bored-wyda-herb-prompt",
+  "decline": "oteryn:quest-reward/r4-d06-bored-wyda-herb-decline",
+  "horse_station": "oteryn:quest.horse_station_world_change",
+  "rental_track": "oteryn:quest-progress/horse-station/rental-start",
+  "horse_rental_mounts": [
+    "oteryn:content.mount.rented_horse",
+    "oteryn:content.mount.rented_horse_brown",
+    "oteryn:content.mount.rented_horse_gray"
+  ],
+  "horse_rental_callbacks": [
+    "oteryn:quest-reward/horse-station/appaloosa/rent",
+    "oteryn:quest-reward/horse-station/palomino/rent"
+  ]
+}
