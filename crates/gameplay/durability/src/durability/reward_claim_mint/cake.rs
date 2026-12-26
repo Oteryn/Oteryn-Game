@@ -14,15 +14,15 @@ impl DurabilityRoot {
         let (year, category) = occurrence;
         validate_request(&request)?;
         let allowed = match category {
-            1 => [14756, 20347, 20350],
-            2 => [28484, 28485, 28486],
+            1 => BRUTUS.items,
+            2 => BRUTUS.cupcakes,
             _ => return Err(RewardClaimMintError::InvalidInput),
         };
         let claim = if category == 1 {"item"} else {"cupcake"};
         if request.claim.family != "RewardClaim"
             || request.claim.production_key != format!("oteryn:reward-claim.cake-brutus-{claim}.{year}")
             || request.claim.revision_ref != "oteryn:cake-brutus.v1"
-            || request.source_placement != "oteryn:npc.brutus_the_baker"
+            || request.source_placement != BRUTUS.npc
             || request.item.definition.family != "Item"
             || !allowed.iter().any(|id| request.item.definition.production_key == format!("oteryn:item.tibia.i{id}"))
             || !request.additional_items.is_empty()
@@ -122,4 +122,24 @@ impl DurabilityRoot {
             Ok(Ok(RewardClaimMintOutcome::Committed(committed)))
         })).await?
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BrutusRewards {
+    items: [u32; 3],
+    cupcakes: [u32; 3],
+    npc: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static BRUTUS: std::sync::LazyLock<BrutusRewards> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/npcs/brutus-rewards.json"))
+        .expect("invalid npcs/brutus-rewards.json")
+});
+
+#[test]
+fn loads_brutus() {
+    assert!(!BRUTUS.items.contains(&0) && !BRUTUS.cupcakes.contains(&0));
 }

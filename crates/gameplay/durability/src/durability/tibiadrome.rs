@@ -475,7 +475,7 @@ async fn next_potion_with_lock(
             .chain_update(rotation.to_le_bytes())
             .chain_update(claimed.to_le_bytes())
             .finalize();
-        Ok((rotation, claimed, 36723 + u16::from(hash[0] % 20)))
+        Ok((rotation, claimed, DROME_SHOP.cube_first + u16::from(hash[0] % DROME_SHOP.cube_count.get())))
     })
     .transpose()
 }
@@ -550,30 +550,34 @@ impl DurabilityRoot {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DromeShop {
+    rewards: [(u16, u32); 16],
+    cube_first: u16,
+    cube_count: std::num::NonZeroU8,
+    phant: u32,
+    lion: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static DROME_SHOP: std::sync::LazyLock<DromeShop> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../content/encounters/arenas/tibiadrome-shop.json"))
+        .expect("invalid encounters/arenas/tibiadrome-shop.json")
+});
+
+#[test]
+fn loads_drome_shop() {
+    assert!(DROME_SHOP.rewards.iter().all(|&(id, cost)| id > 0 && cost > 0));
+}
+
 // Costs: captured tibiadrome-reference-evidence.json:291-817; identities: Crystal
 // 201189f data/items/items.xml:46581-46605,58905-58910,62655-62662,
 // 68592-68600,68657-68671. The Cube is drome_cube.lua:1.
 // Phant and the Lion of War base use the explicit native cosmetic grant owner below.
 pub fn shop_reward(selector: u8) -> Option<(u16, u32)> {
-    const REWARDS: [(u16, u32); 16] = [
-        (36827, 2500),
-        (36833, 250),
-        (23489, 400),
-        (23490, 750),
-        (23491, 1500),
-        (32944, 2500),
-        (36869, 2500),
-        (36867, 2500),
-        (36868, 2500),
-        (36865, 2500),
-        (36866, 2500),
-        (32945, 2500),
-        (23492, 3000),
-        (31472, 5000),
-        (31470, 5000),
-        (23493, 6000),
-    ];
-    REWARDS.get(usize::from(selector.checked_sub(1)?)).copied()
+    DROME_SHOP.rewards.get(usize::from(selector.checked_sub(1)?)).copied()
 }
 pub fn shop_key(command: CommandRef) -> String {
     let identity = super::arena_match::identity(command, b"drome-shop");
@@ -597,7 +601,7 @@ async fn grant_cosmetic(
     let Some(key) = cosmetics.and_then(|c| c.drome_grant(selector)) else {
         return Ok(6);
     };
-    let price = if selector == 17 { 8000 } else { 12500 }; // captured reward evidence:787-852.
+    let price = if selector == 17 { DROME_SHOP.phant } else { DROME_SHOP.lion }; // captured reward evidence:787-852.
     if state.progress.points < price {
         return Ok(7);
     }

@@ -45,15 +45,7 @@ pub(super) fn validate(request: &RewardClaimMintRequest) -> Result<()> {
                 || fluid.is_some()
                 || facts.definition.family != "Item"
                 || facts.definition.revision_ref != "definition-r1"
-                || !matches!(
-                    facts.definition.production_key.as_str(),
-                    "oteryn:item.tibia.i3048"
-                        | "oteryn:item.tibia.i3054"
-                        | "oteryn:item.tibia.i3081"
-                        | "oteryn:item.tibia.i3082"
-                        | "oteryn:item.tibia.i3083"
-                        | "oteryn:item.tibia.i3085"
-                )
+                || !SINGLE_CHARGE.items.contains(&facts.definition.production_key.as_str())
         }) {
             return Err(RewardClaimMintError::InvalidInput);
         }
@@ -88,4 +80,22 @@ pub(super) async fn apply(
             .await?;
     }
     Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SingleChargeRewards {
+    items: [&'static str; 6],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static SINGLE_CHARGE: std::sync::LazyLock<SingleChargeRewards> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/items/single-charge-rewards.json"))
+        .expect("invalid items/single-charge-rewards.json")
+});
+
+#[test]
+fn loads_single_charge() {
+    assert!(SINGLE_CHARGE.items.iter().all(|key| key.starts_with("oteryn:item.")));
 }
