@@ -307,13 +307,32 @@ use oteryn_gameplay_content::content::npc_catalogue::quest_shops::{
     ALBINIUS, BLANK_IMBUEMENT_SCROLL, FORGOTTEN_KNOWLEDGE, HEAVY_OLD_TOME,
 };
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PurchaseRules {
+    fluid_containers: [&'static str; 7],
+    blank_scroll_price: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PURCHASE_RULES: std::sync::LazyLock<PurchaseRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../content/services/trade/purchase-rules.json"))
+        .expect("invalid services/trade/purchase-rules.json")
+});
+
+#[test]
+fn loads_purchase_rules() {
+    assert!(PURCHASE_RULES.blank_scroll_price > 0 && PURCHASE_RULES.fluid_containers.iter().all(|key| key.starts_with("oteryn:item.")));
+}
+
 fn is_albinius_blank_scroll(request: &NpcTradeRequest) -> bool {
     request.cause.npc_key == ALBINIUS
         && request.cause.side == NpcTradeSide::Buy
         && request.item.definition.production_key == BLANK_IMBUEMENT_SCROLL
         && request.quantity == 1
         && request.offer_count == 1
-        && request.unit_price == 25_000
+        && request.unit_price == PURCHASE_RULES.blank_scroll_price
 }
 
 async fn albinius_blank_scroll_gate(
@@ -413,16 +432,7 @@ fn validate_sell_bound(
         && (request.fluid_subtype.is_some_and(|s| s > 20)
             || request.offer_count != 1
             || request.item.stack != super::item_transfer::ItemStackClass::NonStackable
-            || !matches!(
-                request.item.definition.production_key.as_str(),
-                "oteryn:item.tibia.i2874"
-                    | "oteryn:item.tibia.i2875"
-                    | "oteryn:item.tibia.i2877"
-                    | "oteryn:item.tibia.i2880"
-                    | "oteryn:item.tibia.i2901"
-                    | "oteryn:item.tibia.i5552"
-                    | "oteryn:item.tibia.i9232"
-            ))
+            || !PURCHASE_RULES.fluid_containers.contains(&request.item.definition.production_key.as_str()))
     {
         return Err(NpcTradeError::InvalidInput);
     }

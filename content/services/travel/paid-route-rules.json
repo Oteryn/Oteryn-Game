@@ -1,0 +1,23 @@
+{
+  "fearless": "oteryn:service.travel.captain_fearless",
+  "pelagia": "oteryn:service.travel.captain_pelagia",
+  "haunted_route": "darashia",
+  "honeymoon_service": "oteryn:service.travel.ferryman_kamil",
+  "honeymoon_route": "meluna",
+  "sinbeard": "oteryn:service.travel.captain_sinbeard",
+  "chemar": "oteryn:service.travel.chemar",
+  "tiberius": "oteryn:service.travel.captain_tiberius",
+  "waverider": "oteryn:service.travel.captain_waverider",
+  "ticket_route": "travora",
+  "treasure_route": "travora_treasure_hunt_island",
+  "ticket_track": "oteryn:quest-progress/travora/ticket_purchased",
+  "ticket_seconds": 86400,
+  "ticket_fare": 1000,
+  "carpet_track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/mission06",
+  "ship_track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/rank",
+  "carpet_stage": 13,
+  "ship_rank": 3,
+  "discount": 10,
+  "harlow": "oteryn:service.travel.harlow",
+  "introduction_route": "vengoth"
+}

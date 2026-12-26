@@ -62,6 +62,44 @@ pub struct PaidTravelRequest {
     pub fee: FeeBurnRequest,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TravelRules {
+    fearless: &'static str,
+    pelagia: &'static str,
+    haunted_route: &'static str,
+    honeymoon_service: &'static str,
+    honeymoon_route: &'static str,
+    sinbeard: &'static str,
+    chemar: &'static str,
+    tiberius: &'static str,
+    waverider: &'static str,
+    ticket_route: &'static str,
+    treasure_route: &'static str,
+    ticket_track: &'static str,
+    ticket_seconds: u32,
+    ticket_fare: u64,
+    carpet_track: &'static str,
+    ship_track: &'static str,
+    carpet_stage: i64,
+    ship_rank: i64,
+    discount: u64,
+    harlow: &'static str,
+    introduction_route: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TRAVEL_RULES: std::sync::LazyLock<TravelRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/services/travel/paid-route-rules.json"))
+        .expect("invalid services/travel/paid-route-rules.json")
+});
+
+#[test]
+fn loads_travel_rules() {
+    assert!(TRAVEL_RULES.ticket_seconds > 0 && TRAVEL_RULES.ticket_fare > TRAVEL_RULES.discount);
+}
+
 impl PaidTravelRequest {
     // Crystal 201189f8, data-global/npc/captain_fearless.lua:85–98.
     pub const GHOSTSHIP_DESTINATION: LastPositionCell = LastPositionCell {
@@ -71,7 +109,7 @@ impl PaidTravelRequest {
     };
 
     pub fn is_haunted_darashia(route: &TravelRoute) -> bool {
-        matches!(route.service.as_str(),"oteryn:service.travel.captain_fearless"|"oteryn:service.travel.captain_pelagia") && route.route.key == "darashia"
+        [TRAVEL_RULES.fearless, TRAVEL_RULES.pelagia].contains(&route.service.as_str()) && route.route.key == TRAVEL_RULES.haunted_route
     }
 
     fn matches_destination(&self) -> bool {
@@ -94,15 +132,15 @@ async fn quote(
     {
         return Ok(Err(TravelRefusal::UnavailableRoute));
     }
-    if route.service == "oteryn:service.travel.ferryman_kamil" && route.route.key=="meluna" && !crate::durability::npc_marriage::eligible_for_honeymoon(tx,fence).await? {
+    if route.service == TRAVEL_RULES.honeymoon_service && route.route.key==TRAVEL_RULES.honeymoon_route && !crate::durability::npc_marriage::eligible_for_honeymoon(tx,fence).await? {
         return Ok(Err(TravelRefusal::HoneymoonIneligible));
     }
-    let sinbeard=route.service=="oteryn:service.travel.captain_sinbeard";
+    let sinbeard=route.service==TRAVEL_RULES.sinbeard;
     // The quote and settlement both run under the fenced Character root lock.
     // Global Travelling Trader Wednesday bars boats. Crystal chemar.lua:62-64
     // supplies the carpet restriction where Global is silent. The carried
     // projection includes nested bags.
-    if (route.boat && (!sinbeard || confirming)) || (route.carpet && route.service == "oteryn:service.travel.chemar") {
+    if (route.boat && (!sinbeard || confirming)) || (route.carpet && route.service == TRAVEL_RULES.chemar) {
         let has_cheese: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1
                 FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) carried
@@ -210,20 +248,20 @@ async fn quote(
         route.route.price
     };
     if let Some(requirement) = &route.ticket
-        && !(route.service == "oteryn:service.travel.captain_tiberius"
+        && !(route.service == TRAVEL_RULES.tiberius
             && route.return_origin.is_some())
         && !ticket::permitted(tx, fence.character_id, requirement).await?
     {
-        if (route.route.key != "travora"
-            && !(route.service == "oteryn:service.travel.captain_waverider"
-                && route.route.key == "travora_treasure_hunt_island"))
+        if (route.route.key != TRAVEL_RULES.ticket_route
+            && !(route.service == TRAVEL_RULES.waverider
+                && route.route.key == TRAVEL_RULES.treasure_route))
             || base_fare != 0
-            || requirement.track != "oteryn:quest-progress/travora/ticket_purchased"
-            || requirement.valid_for_seconds != 86_400
+            || requirement.track != TRAVEL_RULES.ticket_track
+            || requirement.valid_for_seconds != TRAVEL_RULES.ticket_seconds
         {
             return Ok(Err(TravelRefusal::UnavailableRoute));
         }
-        base_fare = 1000;
+        base_fare = TRAVEL_RULES.ticket_fare;
     }
     let level: Option<i64> = sqlx::query_scalar("SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid")
         .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut ***tx).await?;
@@ -251,11 +289,11 @@ async fn quote(
     // Carpets: completed mission 6. Ships: Grand Postman rank, never ExampleQuest.
     let discount: bool = if route.postman {
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2 AND value>=$3)")
-            .bind(fence.character_id.as_bytes().as_slice()).bind(if route.carpet {"oteryn:quest-progress/quest/u7_24/the_postman_missions/mission06"} else {"oteryn:quest-progress/quest/u7_24/the_postman_missions/rank"}).bind(if route.carpet {13i64} else {3i64}).fetch_one(&mut ***tx).await?
+            .bind(fence.character_id.as_bytes().as_slice()).bind(if route.carpet {TRAVEL_RULES.carpet_track} else {TRAVEL_RULES.ship_track}).bind(if route.carpet {TRAVEL_RULES.carpet_stage} else {TRAVEL_RULES.ship_rank}).fetch_one(&mut ***tx).await?
     } else {
         false
     };
-    Ok(Ok(base_fare.saturating_sub(if discount { 10 } else { 0 })))
+    Ok(Ok(base_fare.saturating_sub(if discount { TRAVEL_RULES.discount } else { 0 })))
 }
 
 impl DurabilityRoot {
@@ -302,8 +340,8 @@ impl DurabilityRoot {
                     }
                     let result = quote(&mut tx, fence, &route,false).await?;
                     let introduction = if result.is_ok()
-                        && route.service == "oteryn:service.travel.harlow"
-                        && route.route.key == "vengoth"
+                        && route.service == TRAVEL_RULES.harlow
+                        && route.route.key == TRAVEL_RULES.introduction_route
                     {
                         sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM game_newhaven_travel_receipts WHERE character_id=encode($1,'hex')::uuid AND route=$2 AND arrived_at IS NOT NULL)")
                             .bind(fence.character_id.as_bytes().as_slice())
