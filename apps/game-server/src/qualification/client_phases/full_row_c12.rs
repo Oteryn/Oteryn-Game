@@ -1267,7 +1267,25 @@ pub(super) async fn walk_exact_route(
         evidence(&format!(
             "C12_FULL_COMMAND session={session} command={command} operation=STEP direction={direction:?} from={from:?} expected={expected:?}"
         ));
-        let step = client.step(direction).await?;
+        let mut step = client.step(direction).await?;
+        // A walking NPC or creature can stand on the next tile. Wait until it moves on and take
+        // the same step again, as a player does. A tile blocked without a visible occupant, or
+        // one that stays occupied, still fails below.
+        let occupied_until = tokio::time::Instant::now() + Duration::from_secs(20);
+        while step.disposition == oteryn_protocol_oteryn::world_spatial::StepDisposition::Blocked
+            && tile(client.world_spatial().actor_position)? == from
+            && !return_occupants(client, expected)?.is_empty()
+            && tokio::time::Instant::now() < occupied_until
+        {
+            evidence(&format!(
+                "C12_STEP_OCCUPIED from={from:?} expected={expected:?}"
+            ));
+            client
+                .session_mut()
+                .service_liveness_discarding_events(Duration::from_millis(500))
+                .await?;
+            step = client.step(direction).await?;
+        }
         let actual = tile(client.world_spatial().actor_position)?;
         harness_support::route_step_reply(&step, from, expected, actual, || {
             return_occupants(client, expected)

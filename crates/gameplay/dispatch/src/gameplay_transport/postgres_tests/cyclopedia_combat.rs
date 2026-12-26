@@ -1320,12 +1320,14 @@ async fn seed(h: &Harness, hand_defence_only: bool, elemental: Option<ElementalM
         (
             112_u8,
             weapon,
-            6_i16,
+            // The tiered sword is wielded in the weapon hand; the hand-defence case keeps its
+            // item in the shield hand.
+            if hand_defence_only { 6_i16 } else { 5 },
             if hand_defence_only { 0_i16 } else { 10 },
         ),
         (114, "oteryn:item.tibia.i6529", 4, 10),
     ] {
-        if elemental.is_some() && slot == 6 {
+        if elemental.is_some() && seed == 112 {
             continue;
         }
         if elemental == Some(ElementalMeleeCase::WandDamageHealing) && slot == 4 {
