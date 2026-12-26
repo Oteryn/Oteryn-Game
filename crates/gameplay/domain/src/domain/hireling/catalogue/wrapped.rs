@@ -1,14 +1,45 @@
-//! Generated from the complete Crystal201189f native Item capture.
+//! Furniture targets from the complete Crystal201189f native Item capture.
 //! `items.hpp:168-170` / `game.cpp:2761-2767`: every buyable isWrappable target
 //! is delivered as decoration kit23398 with its original unWrapId.
 pub const DECORATION_KIT_ITEM_ID: u32 = 23398;
-// BEGIN GENERATED HIRELING FURNITURE TARGETS
-#[rustfmt::skip]
-pub const WRAPPED_TRADE_ITEM_IDS: &[u32] = &[
-    2352, 2426, 32473, 32474, 32475, 32476, 32477, 32478, 32479, 32480,
-    32482, 32483, 32484, 32485, 32486, 32487, 32488, 32489,
-];
-// END GENERATED HIRELING FURNITURE TARGETS
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: &'a str,
+    wrapped_trade_item_ids: [u32; 18],
+}
+
+// An invalid generated catalogue is a build defect.
+#[allow(clippy::expect_used)]
+static CATALOGUE: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/houses/hireling-wrapped-trade.json"
+    ))
+    .expect("invalid hireling furniture catalogue")
+});
+
+/// Keep slice lookups and by-value iteration available to existing callers.
+pub struct WrappedTradeItemIds;
+pub const WRAPPED_TRADE_ITEM_IDS: WrappedTradeItemIds = WrappedTradeItemIds;
+
+impl std::ops::Deref for WrappedTradeItemIds {
+    type Target = [u32];
+
+    fn deref(&self) -> &Self::Target {
+        &CATALOGUE.wrapped_trade_item_ids
+    }
+}
+
+impl IntoIterator for WrappedTradeItemIds {
+    type Item = &'static u32;
+    type IntoIter = std::slice::Iter<'static, u32>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        CATALOGUE.wrapped_trade_item_ids.iter()
+    }
+}
 
 pub fn wrapped_trade_item(item: u32) -> bool {
     WRAPPED_TRADE_ITEM_IDS.binary_search(&item).is_ok()
