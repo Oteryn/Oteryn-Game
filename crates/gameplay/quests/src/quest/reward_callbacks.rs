@@ -17,6 +17,9 @@ mod survey;
 pub use survey::Survey;
 #[cfg(test)]
 mod carried_exchange_tests;
+mod clock_refresh;
+#[cfg(test)]
+mod clock_refresh_tests;
 mod colours_peer;
 mod corpse;
 mod inventory;
@@ -2509,12 +2512,14 @@ fn validate_document_with_capacity(
                         && (c.give.is_some()
                             || c.experience.is_some()
                             || c.world_contribution.is_some()
-                            || super::world_contributions::ship_coal(c).is_some())))
+                            || super::world_contributions::ship_coal(c).is_some()))
+                    || clock_refresh::refreshes(c))
                     || c.outfit.is_some()
                     || !c.outfits.is_empty()
                     || c.achievement.is_some()
                     || c.completes
                     || !(c.state_ops.is_empty()
+                        || clock_refresh::refreshes(c)
                         || (!c.take.is_empty()
                             && c.experience.is_some()
                             && matches!(c.state_ops.as_slice(), [StateOperation {
@@ -2783,6 +2788,7 @@ fn validate_document_with_capacity(
                     || (c.give.is_none()
                         && c.experience.is_none()
                         && c.world_contribution.is_none()
+                        && !clock_refresh::refreshes(c)
                         && super::world_contributions::ship_coal(c).is_none())
                     || c.cosmetic_targets().next().is_some()
                     || c.achievement.is_some()
