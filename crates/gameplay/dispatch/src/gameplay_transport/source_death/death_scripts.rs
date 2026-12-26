@@ -38,26 +38,47 @@ pub(in crate::gameplay_transport) fn is_death_script(event: &str) -> bool {
     )
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Donor {
+    room: super::super::rotten_blood_entry::SourceRoom,
+    // For a capsule, the new capsule comes before the tile of Ragiaz.
+    positions: Vec<[i32; 3]>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeathRecipes {
+    donors: std::collections::HashMap<String, Donor>,
+    forms: std::collections::HashMap<String, Vec<String>>,
+}
+
+// Malformed embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static DEATH_RECIPES: std::sync::LazyLock<DeathRecipes> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/creatures/death-scripts.json"
+    ))
+    .expect("invalid embedded death-scripts")
+});
+
+#[test]
+fn death_recipes_loads() {
+    assert!(
+        DEATH_RECIPES
+            .donors
+            .values()
+            .all(|row| !row.positions.is_empty())
+            && DEATH_RECIPES.forms.values().all(|forms| !forms.is_empty())
+    );
+}
+
 /// The fixed donor tiles of a script that does not only spawn where its creature died.
 pub(in crate::gameplay_transport) fn donor_positions(
     creature: &str,
 ) -> Option<(PinnedActivitySourceRoom, &'static [[i32; 3]])> {
-    match creature {
-        "oteryn:creature.charging_outburst" => Some((
-            PinnedActivitySourceRoom::CallbackOutburst,
-            &[[32234, 31285, 14]],
-        )),
-        CHARGED_ANOMALY => Some((
-            PinnedActivitySourceRoom::CallbackAnomaly,
-            &[[32271, 31249, 14]],
-        )),
-        // The new capsule, then the tile of Ragiaz.
-        "oteryn:creature.bone_capsule" => Some((
-            PinnedActivitySourceRoom::CallbackRagiaz,
-            &[[33485, 32333, 14], [33487, 32333, 14]],
-        )),
-        _ => None,
-    }
+    let donor = DEATH_RECIPES.donors.get(creature)?;
+    Some((donor.room.0, &donor.positions))
 }
 
 /// Script state of one Channel binding.
@@ -121,18 +142,9 @@ impl DeathScripts {
             .ok()
             .map(|at| at.position());
         match creature {
-            "oteryn:creature.mounted_thorn_knight"
-            | "oteryn:creature.the_shielded_thorn_knight" => {
+            key if let Some(forms) = DEATH_RECIPES.forms.get(key) => {
                 let Some(at) = dead_at else {
                     return born;
-                };
-                let forms: &[&str] = if creature == "oteryn:creature.mounted_thorn_knight" {
-                    &[
-                        "oteryn:creature.the_shielded_thorn_knight",
-                        "oteryn:creature.thorn_steed",
-                    ]
-                } else {
-                    &["oteryn:creature.the_enraged_thorn_knight"]
                 };
                 for form in forms {
                     born.extend(spawn(runtime, form, at, |maximum| maximum));

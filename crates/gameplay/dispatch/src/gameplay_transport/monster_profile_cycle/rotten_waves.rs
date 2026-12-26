@@ -106,14 +106,37 @@ struct RoomWave {
     sequence: u64,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WaveCentres {
+    centres: std::collections::HashMap<String, [i32; 3]>,
+    compact_creatures: Vec<String>,
+    compact_offset: i32,
+    default_offset: i32,
+}
+
+// Malformed embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static WAVE_CENTRES: std::sync::LazyLock<WaveCentres> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/rotten-wave-centres.json"
+    ))
+    .expect("invalid embedded rotten-wave-centres")
+});
+
+#[test]
+fn wave_centres_loads() {
+    assert!(
+        !WAVE_CENTRES.centres.is_empty()
+            && WAVE_CENTRES
+                .compact_creatures
+                .iter()
+                .all(|key| supports(key))
+    );
+}
+
 pub(super) fn supports(key: &str) -> bool {
-    matches!(
-        key,
-        "oteryn:creature.ichgahal"
-            | "oteryn:creature.murcion"
-            | "oteryn:creature.vemiath"
-            | "oteryn:creature.bakragore"
-    )
+    WAVE_CENTRES.centres.contains_key(key)
 }
 
 pub(super) fn has_boss(runtime: &ChannelRuntimeV1) -> bool {
@@ -139,12 +162,14 @@ pub(super) async fn warm(runtime: &ChannelRuntimeV1, map: &mut CurrentMonsterMap
             continue;
         }
         let centre = position.position();
-        let offset = if runtime.matches_live_creature_identity(actor, b"oteryn:creature.vemiath")
-            || runtime.matches_live_creature_identity(actor, b"oteryn:creature.bakragore")
+        let offset = if WAVE_CENTRES
+            .compact_creatures
+            .iter()
+            .any(|key| runtime.matches_live_creature_identity(actor, key.as_bytes()))
         {
-            1
+            WAVE_CENTRES.compact_offset
         } else {
-            2
+            WAVE_CENTRES.default_offset
         };
         for dy in -offset..=offset {
             for dx in -offset..=offset {
@@ -344,13 +369,7 @@ impl RoomWaveStates {
         let mut monsters = Vec::new();
         let mut maximum = 0;
         // Source fixed centres use the captured source frame, not the moving boss.
-        let source_centre = match key {
-            "oteryn:creature.ichgahal" => [33008, 32334, 15],
-            "oteryn:creature.murcion" => [33008, 32367, 15],
-            "oteryn:creature.vemiath" => [33043, 32335, 15],
-            "oteryn:creature.bakragore" => [33043, 32397, 15],
-            _ => return Err(()),
-        };
+        let source_centre = WAVE_CENTRES.centres.get(key).ok_or(())?;
         if room.source_world().is_none() {
             return Err(());
         }

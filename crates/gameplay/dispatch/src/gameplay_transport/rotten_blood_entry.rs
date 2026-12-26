@@ -24,7 +24,7 @@ struct EntryRooms {
     soul_war: std::collections::HashMap<String, SourceRoom>,
 }
 
-struct SourceRoom(Room);
+pub(super) struct SourceRoom(pub(super) Room);
 
 impl<'de> serde::Deserialize<'de> for SourceRoom {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {

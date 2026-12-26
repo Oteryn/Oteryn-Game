@@ -1,0 +1,48 @@
+{
+  "donors": {
+    "oteryn:creature.charging_outburst": {
+      "room": "callback-outburst",
+      "positions": [
+        [
+          32234,
+          31285,
+          14
+        ]
+      ]
+    },
+    "oteryn:creature.charged_anomaly": {
+      "room": "callback-anomaly",
+      "positions": [
+        [
+          32271,
+          31249,
+          14
+        ]
+      ]
+    },
+    "oteryn:creature.bone_capsule": {
+      "room": "callback-ragiaz",
+      "positions": [
+        [
+          33485,
+          32333,
+          14
+        ],
+        [
+          33487,
+          32333,
+          14
+        ]
+      ]
+    }
+  },
+  "forms": {
+    "oteryn:creature.mounted_thorn_knight": [
+      "oteryn:creature.the_shielded_thorn_knight",
+      "oteryn:creature.thorn_steed"
+    ],
+    "oteryn:creature.the_shielded_thorn_knight": [
+      "oteryn:creature.the_enraged_thorn_knight"
+    ]
+  }
+}
