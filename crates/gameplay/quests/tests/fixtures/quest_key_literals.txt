@@ -1,11 +1,1 @@
-quest/completion_sets.rs 4
-quest/mod.rs 13
 quest/published_quest_pins.rs 103
-quest/reward_callbacks.rs 99
-quest/rottin_walls.rs 1
-quest/source_deaths.rs 1
-quest/world_callbacks.rs 39
-quest/world_callbacks/effects.rs 15
-quest/world_callbacks/escort.rs 2
-quest/world_callbacks/ground_add.rs 4
-quest/world_callbacks/phase.rs 3
