@@ -31,10 +31,6 @@ mod step;
 
 // Crystal 201189f8 discovery_geometry.lua:7-34, discovery_system.lua:528-537.
 // Gnome Deep Hub and Water are map roots but are outside the discovery roster.
-const DISCOVERY_MAINS: [u32; 26] = [
-    1, 2, 3, 4, 5, 7, 8, 9, 11, 14, 16, 17, 18, 19, 20, 22, 23, 24, 25, 27, 305, 329, 352, 355,
-    434, 466,
-];
 
 struct PinnedDiscoveryRoster {
     digest: [u8; 32],
@@ -79,7 +75,7 @@ pub(super) fn discoverable_subareas(
         .filter_map(|area| {
             let main = area
                 .parent
-                .filter(|id| DISCOVERY_MAINS.binary_search(id).is_ok())?;
+                .filter(|id| DISCOVERY.mains.binary_search(id).is_ok())?;
             // Native runs are admitted walkable membership. Follow the discovery sampler's
             // run order, cap and door exclusion, and require an entry tile that can roll POIs.
             let cells = || {
@@ -290,12 +286,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return GuildReply::Rejected;
             };
-            let Some(revision) = index.revision("oteryn:item.tibia.i2854") else {
+            let Some(revision) = index.revision(DISCOVERY.backpack) else {
                 return GuildReply::Rejected;
             };
             let fallback = crate::durability::item_mint::TypedDefinitionRef {
                 family: "Item".into(),
-                production_key: "oteryn:item.tibia.i2854".into(),
+                production_key: DISCOVERY.backpack.into(),
                 revision_ref: revision.into(),
             };
             Some((gold, platinum, crystal, fallback))
@@ -547,4 +543,33 @@ mod milestone_tests {
         );
         Ok(())
     }
+}
+
+pub(super) fn backpack_key() -> &'static str {
+    DISCOVERY.backpack
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DiscoveryContent {
+    mains: Vec<u32>,
+    backpack: &'static str,
+    rookgaard: u32,
+    floors: [i8; 2],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static DISCOVERY: std::sync::LazyLock<DiscoveryContent> = std::sync::LazyLock::new(|| {
+    let content: DiscoveryContent = serde_json::from_str(include_str!(
+        "../../../../../content/cyclopedia/discovery-areas.json"
+    ))
+    .expect("invalid cyclopedia/discovery-areas content");
+    assert!(!content.mains.is_empty() && content.mains.windows(2).all(|p| p[0] < p[1]));
+    content
+});
+
+#[test]
+fn load_discovery_content() {
+    assert!(!DISCOVERY.mains.is_empty());
 }

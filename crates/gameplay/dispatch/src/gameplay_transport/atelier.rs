@@ -1010,9 +1010,9 @@ fn atelier_wire_resources<'a>(
         _ => false,
     };
     let key = if supreme {
-        "oteryn:item.tibia.i46626"
+        FRAGMENTS.supreme
     } else {
-        "oteryn:item.tibia.i46625"
+        FRAGMENTS.ordinary
     };
     let index = super::item_ref_admission::pinned_index(runtime, admission.active_generation)?;
     let coins = super::charm_progression::fee_change(
@@ -1503,4 +1503,27 @@ mod tests {
         }
         assert_eq!(state.grades[&(FragmentKind::Basic, 0)], 3);
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FragmentsContent {
+    supreme: &'static str,
+    ordinary: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static FRAGMENTS: std::sync::LazyLock<FragmentsContent> = std::sync::LazyLock::new(|| {
+    let content: FragmentsContent = serde_json::from_str(include_str!(
+        "../../../../../content/items/atelier-fragments.json"
+    ))
+    .expect("invalid items/atelier-fragments content");
+
+    content
+});
+
+#[test]
+fn load_fragments_content() {
+    assert!(!FRAGMENTS.supreme.is_empty());
 }
