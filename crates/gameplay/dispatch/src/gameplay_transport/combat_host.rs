@@ -88,7 +88,7 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session: GameSessionId,
     ) -> Result<BountyTalismanSnapshot, CharacterProgressionError> {
-        ComposedFreshAdmission::bounty_talisman_for_session(self, session).await
+        self.owners.bounty_talisman_for_session(session).await
     }
 
     fn bundle_map(&self) -> Option<&BundleMap> {
@@ -105,7 +105,7 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         session: SaveSession,
         fence: CurrentCharacterItemFence,
     ) -> Option<Arc<ItemUseInventory>> {
-        ComposedFreshAdmission::carried_copy(self, journal, session, fence).await
+        self.owners.carried_copy(journal, session, fence).await
     }
 
     async fn cast_actor_spell(
@@ -252,7 +252,7 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn effective_rooms(&self) -> &SeamRooms<'_> {
-        ComposedFreshAdmission::effective_rooms(self)
+        self.owners.effective_rooms()
     }
 
     async fn equipped_field_damage(
@@ -287,7 +287,7 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         fence: &CurrentCharacterItemFence,
     ) -> Option<(&ChannelJournal, SaveSession)> {
-        ComposedFreshAdmission::journal_of(self, fence)
+        self.owners.journal_of(fence)
     }
 
     async fn list_training(
@@ -501,6 +501,6 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn worn_item_used_up(&self, session: GameSessionId) {
-        ComposedFreshAdmission::worn_item_used_up(self, session);
+        self.owners.worn_item_used_up(session);
     }
 }
