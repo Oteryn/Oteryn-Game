@@ -1,12 +1,9 @@
-use super::super::chat_intent::host::ComposedFreshAdmission;
 use super::*;
+use crate::gameplay_transport::host::{SocialHost, SocialOwner};
 use oteryn_protocol_oteryn::chat::guild_room::GuildRoomState;
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in super::super) async fn guild_chat_admit(
-        &self,
-        admitted: AdmittedSession,
-    ) -> GuildRoomState {
+impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
+    pub async fn guild_chat_admit(&self, admitted: AdmittedSession) -> GuildRoomState {
         retry_custody(self.root, "guild_chat_admit", || async {
             let runtime = self.runtime.lock().await;
             let Some(fence) = qualified_fence(&admitted, &runtime) else {
@@ -20,7 +17,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         fence,
                         None,
                         |membership, _| {
-                            self.states.chat.guild.bind(admitted);
+                            self.host.chat().guild.bind(admitted);
                             Some(membership.map_or(GuildRoomState::Absent, |member| {
                                 GuildRoomState::Member {
                                     guild_id: *member.guild_id.as_bytes(),

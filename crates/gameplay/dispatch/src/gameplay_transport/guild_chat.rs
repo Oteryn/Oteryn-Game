@@ -1,99 +1,80 @@
-//! GUILD-CHAT-1 composition on the existing chat relay and Guild owner.
-use super::chat_intent::host::AdmittedSession;
-use crate::durability::{
-    DurabilityError, DurabilityRoot, guild::GuildError, item_transfer::CurrentCharacterItemFence,
+//! Registers the guild, party and public rooms of `oteryn-gameplay-dispatch-social`.
+use super::ComposedFreshAdmission;
+use super::connection::AdmittedSession;
+use oteryn_protocol_oteryn::chat::guild_guest::GuildGuestIntent;
+use oteryn_protocol_oteryn::chat::guild_room::{CAPABILITY_CHAT_GUILD_ROOM_V1, GuildRoomState};
+use oteryn_protocol_oteryn::chat::{
+    ChatDisposition, ChatIntent, ChatIntentResult, ChatLine, ChatRoomSet,
 };
-use crate::foundation::ChannelRuntimeV1;
-use oteryn_protocol_oteryn::chat::guild_room::CAPABILITY_CHAT_GUILD_ROOM_V1;
-use oteryn_protocol_oteryn::chat::{ChatDisposition, ChatIntentResult};
 
-mod admission;
-mod dequeue;
-mod guests;
-mod party;
-mod send;
 pub(super) mod wire;
 
-/// A room line whose membership could not be read this time. It stays queued.
-struct LineKept;
-
-/// Only a failure that another turn can pass keeps a line: a busy holder, a pass that ran out of
-/// time or a statement PostgreSQL asks to repeat. Every other failure drops the line, so one line
-/// cannot block the queue for good.
-fn custody_is_transient(error: &GuildError) -> bool {
-    matches!(error, GuildError::Unavailable(error)
-        if super::chat_intent::host::retryable_pvp(error))
-}
-
-/// A chat command is never parked, so a busy holder is waited for here, outside the runtime lock
-/// that `step` takes. Only a refused checkout is repeated, before any SQL of this command.
-async fn retry_custody<T, F, Fut>(
-    root: &DurabilityRoot,
-    stage: &'static str,
-    step: F,
-) -> Result<T, ChatDisposition>
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Result<Result<T, ChatDisposition>, DurabilityError>>,
-{
-    super::chat_intent::host::AdmissionRetryBudget::for_command(root)
-        .retry_durability(stage, step)
-        .await
-        .unwrap_or(Err(ChatDisposition::ChatUnavailable))
-}
-
-/// The answer of one custody read, with a failure of the durable root kept for its retry.
-fn custody_answer<T>(
-    answer: Result<Option<T>, GuildError>,
-) -> Result<Result<T, ChatDisposition>, DurabilityError> {
-    match answer {
-        Ok(Some(accepted)) => Ok(Ok(accepted)),
-        Ok(None) => Ok(Err(ChatDisposition::NotAllowed)),
-        Err(GuildError::Unavailable(error)) => Err(error),
-        Err(_) => Ok(Err(ChatDisposition::ChatUnavailable)),
+impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn guild_chat_admit(&self, admitted: AdmittedSession) -> GuildRoomState {
+        self.social().guild_chat_admit(admitted).await
     }
-}
 
-fn result(disposition: ChatDisposition) -> ChatIntentResult {
-    ChatIntentResult {
-        disposition,
-        wait_seconds: 0,
+    pub(super) async fn guild_chat_next(
+        &self,
+        admitted: AdmittedSession,
+        remaining: &mut usize,
+    ) -> Option<ChatLine> {
+        self.social().guild_chat_next(admitted, remaining).await
     }
-}
 
-fn qualified_fence(
-    admitted: &AdmittedSession,
-    runtime: &ChannelRuntimeV1,
-) -> Option<CurrentCharacterItemFence> {
-    if !admitted
-        .continuity
-        .selected_capabilities
-        .contains(CAPABILITY_CHAT_GUILD_ROOM_V1)
-    {
-        return None;
+    pub(super) async fn guild_war_chat_notice(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Option<(ChatLine, i64)> {
+        self.social().guild_war_chat_notice(admitted).await
     }
-    qualified_chat_fence(admitted, runtime)
-}
 
-fn qualified_chat_fence(
-    admitted: &AdmittedSession,
-    runtime: &ChannelRuntimeV1,
-) -> Option<CurrentCharacterItemFence> {
-    let fence = admitted.item_fence?;
-    let binding = runtime.binding();
-    let actor = admitted.runtime_actor?;
-    if runtime.owner_fence().is_err()
-        || !runtime
-            .player_control_facts(actor, admitted.game_session_id)
-            .is_ok_and(|facts| facts.control_loss.is_none())
-        || fence.game_session_id != admitted.game_session_id
-        || fence.connection_generation.get() != admitted.continuity.connection_generation
-        || admitted.world_id != binding.world_id()
-        || Some(admitted.channel_id) != binding.channel_id()
-        || fence.runtime_scope != binding.runtime_scope()
-        || fence.scope_ownership_generation != binding.scope_generation()
-    {
-        return None;
+    pub(super) async fn ack_guild_war_chat_notice(&self, admitted: AdmittedSession, notice: i64) {
+        self.social()
+            .ack_guild_war_chat_notice(admitted, notice)
+            .await
     }
-    Some(fence)
+
+    pub(super) async fn guild_guest_command(
+        &self,
+        admitted: AdmittedSession,
+        intent: GuildGuestIntent,
+    ) -> Option<ChatIntentResult> {
+        self.social().guild_guest_command(admitted, intent).await
+    }
+
+    pub(super) async fn party_chat_send(
+        &self,
+        admitted: AdmittedSession,
+        text: String,
+    ) -> ChatIntentResult {
+        self.social().party_chat_send(admitted, text).await
+    }
+
+    pub(super) async fn guild_chat_send(
+        &self,
+        admitted: AdmittedSession,
+        text: String,
+    ) -> ChatIntentResult {
+        self.social().guild_chat_send(admitted, text).await
+    }
+
+    pub(super) async fn public_chat_admit(
+        &self,
+        admitted: AdmittedSession,
+        _rooms: ChatRoomSet,
+    ) -> ChatRoomSet {
+        self.social().public_chat_admit(admitted, _rooms).await
+    }
+
+    pub(super) async fn public_chat_preflight(
+        &self,
+        admitted: AdmittedSession,
+        command_id: u64,
+        intent: &ChatIntent,
+    ) -> Option<Option<ChatIntentResult>> {
+        self.social()
+            .public_chat_preflight(admitted, command_id, intent)
+            .await
+    }
 }

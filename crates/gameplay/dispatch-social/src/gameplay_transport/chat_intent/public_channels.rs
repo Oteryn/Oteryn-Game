@@ -1,15 +1,22 @@
 //! S04c extends the existing CHAT owner and its World relay; no second chat service.
-use super::host::AdmittedSession;
-use super::*;
+use crate::chat::ChatText;
+use crate::chat::relay::RelayDestination;
+use crate::domain::character_name::CharacterName;
 use crate::durability::chat_public::{HelpAction, HelpReceipt, PublicChatAccess};
 use crate::durability::chat_text::TEXT_MAX_CHARS;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::gameplay_transport::host::AdmittedSession;
+use crate::gameplay_transport::host::{SocialHost, SocialOwner};
+use oteryn_gameplay_dispatch_core::gameplay_transport::chat_intent::result;
 use oteryn_gameplay_social_rules::public_channels::PublicChatFacts;
 use oteryn_protocol_oteryn::chat::public_channels::CAPABILITY_CHAT_PUBLIC_CHANNELS_V1;
+use oteryn_protocol_oteryn::chat::{
+    ChatDisposition, ChatIntent, ChatIntentResult, ChatRoom, ChatRoomSet,
+};
 
 #[cfg(test)]
 #[allow(unused_imports)]
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::chat_intent::public_channels::PublicRoomState;
+use oteryn_gameplay_dispatch_core::gameplay_transport::chat_intent::public_channels::PublicRoomState;
 use oteryn_gameplay_dispatch_core::gameplay_transport::chat_intent::public_channels::room_rule;
 
 fn help_command(text: &str) -> Option<(HelpAction, &str)> {
@@ -40,7 +47,7 @@ fn guild_leaders_text(
     ChatText::parse(&line).ok()
 }
 
-impl ComposedFreshAdmission<'_, '_, '_> {
+impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
     async fn public_facts(
         &self,
         admitted: AdmittedSession,
@@ -66,13 +73,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return None;
             }
-            let states = self.states.spell_states.lock().await;
+            let states = self.host.spell_states().lock().await;
             match states.get(&runtime, actor, admitted.game_session_id) {
                 Some(state) => (state.character_facts().level, true),
-                None => (self.states.chat.level(admitted.game_session_id), false),
+                None => (self.host.chat().level(admitted.game_session_id), false),
             }
         };
-        let access = super::host::AdmissionRetryBudget::for_command(self.root)
+        let access = crate::gameplay_transport::host::AdmissionRetryBudget::for_command(self.root)
             .retry_command_guard(async || {
                 self.root
                     .read_public_chat_access(self.character, self.holder, fence)
@@ -90,24 +97,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Some((fence, access, facts))
     }
 
-    pub(in crate::gameplay_transport) async fn public_chat_admit(
+    pub async fn public_chat_admit(
         &self,
         admitted: AdmittedSession,
         _rooms: ChatRoomSet,
     ) -> ChatRoomSet {
-        if !self.states.chat.public_begin(admitted) {
+        if !self.host.chat().public_begin(admitted) {
             return ChatRoomSet::default();
         }
         let facts = self.public_facts(admitted).await.map(|(_, _, facts)| facts);
-        if !self.states.chat.public_update(&admitted, facts) {
+        if !self.host.chat().public_update(&admitted, facts) {
             return ChatRoomSet::default();
         }
-        self.states.chat.public_show_rooms(&admitted)
+        self.host.chat().public_show_rooms(&admitted)
     }
 
     /// Called by the existing CHAT wire adapter with the original admitted connection fence.
     /// All public-room intents finish here; other chat owners keep their existing paths.
-    pub(in crate::gameplay_transport) async fn public_chat_preflight(
+    pub async fn public_chat_preflight(
         &self,
         admitted: AdmittedSession,
         command_id: u64,
@@ -146,18 +153,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             // A chat command is never parked, so a busy holder is waited for here. Only a
             // refused checkout is repeated, before any SQL of this command.
-            let receipt = super::host::AdmissionRetryBudget::for_command(self.root)
-                .retry_durability("help_channel_receipt", || {
-                    self.root.read_help_channel_receipt(
-                        self.character,
-                        self.holder,
-                        fence,
-                        command_id,
-                        *action,
-                        target.clone(),
-                    )
-                })
-                .await;
+            let receipt =
+                crate::gameplay_transport::host::AdmissionRetryBudget::for_command(self.root)
+                    .retry_durability("help_channel_receipt", || {
+                        self.root.read_help_channel_receipt(
+                            self.character,
+                            self.holder,
+                            fence,
+                            command_id,
+                            *action,
+                            target.clone(),
+                        )
+                    })
+                    .await;
             match receipt {
                 Ok(HelpReceipt::Retained(result)) => return Some(Some(result)),
                 Ok(HelpReceipt::Unrecorded) => {}
@@ -180,7 +188,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some((action, target)) = request else {
             return Some(refusal);
         };
-        super::host::AdmissionRetryBudget::for_command(self.root)
+        crate::gameplay_transport::host::AdmissionRetryBudget::for_command(self.root)
             .retry_durability("help_channel_refusal", || {
                 self.root.refuse_help_channel(
                     self.character,
@@ -222,12 +230,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let ChatIntent::Room { text, .. } = intent
             && help.is_none()
             && let Some(wait_seconds) = self
-                .states
-                .chat
-                .public_mute_wait(&admitted, self.owner_now())
+                .host
+                .chat()
+                .public_mute_wait(&admitted, self.host.owner_now())
             && ChatText::parse(text).is_ok()
         {
             return self
+                .host
                 .persist_chat_mute(session)
                 .await
                 .then_some(ChatIntentResult {
@@ -236,24 +245,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 });
         }
         let Some((fence, access, mut facts)) = self.public_facts(admitted).await else {
-            self.states.chat.public_update(&admitted, None);
+            self.host.chat().public_update(&admitted, None);
             // Without current role facts we cannot classify a command-looking Help line
             // as ordinary speech or a moderator mutation. Preserve its pending identity.
             return help
                 .is_none()
                 .then(|| result(ChatDisposition::ChatUnavailable));
         };
-        if !self.states.chat.public_update(&admitted, Some(facts)) {
+        if !self.host.chat().public_update(&admitted, Some(facts)) {
             return None;
         }
         if matches!(intent, ChatIntent::CloseRoom(_)) {
-            return self.states.chat.public_set_room(&admitted, room, false);
+            return self.host.chat().public_set_room(&admitted, room, false);
         }
         if !facts.can_join(room_rule(room)) {
             return Some(result(ChatDisposition::NotAllowed));
         }
         if matches!(intent, ChatIntent::OpenRoom(_)) {
-            return self.states.chat.public_set_room(&admitted, room, true);
+            return self.host.chat().public_set_room(&admitted, room, true);
         }
         let ChatIntent::Room { text, .. } = intent else {
             return Some(result(ChatDisposition::Rejected));
@@ -264,7 +273,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Crystal treats these strings as ordinary text for group1. Only a recognized
         // moderator command journals terminal preflight refusals in the Help owner.
         let moderation = help.filter(|_| facts.role.group_id >= 2);
-        if let Some(wait_seconds) = self.staff_mute_wait(session).await {
+        if let Some(wait_seconds) = self.host.staff_mute_wait(session).await {
             return self
                 .public_help_refusal(
                     fence,
@@ -277,10 +286,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await;
         }
-        let now = self.owner_now();
-        if let Some(refused) = self.states.chat.public_send_gate(&admitted, room, now) {
+        let now = self.host.owner_now();
+        if let Some(refused) = self.host.chat().public_send_gate(&admitted, room, now) {
             if refused.disposition == ChatDisposition::Muted
-                && !self.persist_chat_mute(session).await
+                && !self.host.persist_chat_mute(session).await
             {
                 return None;
             }
@@ -291,7 +300,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !facts.can_speak(room_rule(room))
             && matches!(room, ChatRoom::English | ChatRoom::Advertising)
         {
-            facts.premium = self.session_premium_gate(session).await.premium_current();
+            facts.premium = self
+                .host
+                .session_premium_gate(session)
+                .await
+                .premium_current();
         }
         if !facts.can_speak(room_rule(room)) {
             return self
@@ -316,7 +329,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await;
         }
-        let Some(name) = self.states.chat.public_name(&admitted) else {
+        let Some(name) = self.host.chat().public_name(&admitted) else {
             return self
                 .public_help_refusal(
                     fence,
@@ -326,7 +339,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await;
         };
-        let Some(relay) = self.states.chat.relay() else {
+        let Some(relay) = self.host.chat().relay() else {
             return self
                 .public_help_refusal(
                     fence,
@@ -347,18 +360,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await;
             };
-            let changed = super::host::AdmissionRetryBudget::for_command(self.root)
-                .retry_durability("help_channel_change", || {
-                    self.root.mutate_help_channel(
-                        self.character,
-                        self.holder,
-                        fence,
-                        command_id,
-                        *action,
-                        target.clone(),
-                    )
-                })
-                .await;
+            let changed =
+                crate::gameplay_transport::host::AdmissionRetryBudget::for_command(self.root)
+                    .retry_durability("help_channel_change", || {
+                        self.root.mutate_help_channel(
+                            self.character,
+                            self.holder,
+                            fence,
+                            command_id,
+                            *action,
+                            target.clone(),
+                        )
+                    })
+                    .await;
             return Some(
                 // The mutation is over here: its holder wait never spans the relay send.
                 match changed {
@@ -395,7 +409,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             text
         };
-        if let Some(refused) = self.states.chat.public_claim_interval(&admitted, room, now) {
+        if let Some(refused) = self.host.chat().public_claim_interval(&admitted, room, now) {
             return Some(refused);
         }
         Some(
@@ -410,20 +424,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::foundation::GameSessionId;
+    use oteryn_gameplay_dispatch_core::gameplay_transport::chat_intent::ChatRuntime;
+    use oteryn_gameplay_dispatch_core::gameplay_transport::chat_relay::ChatRelay;
+    use oteryn_protocol_oteryn::chat::ChatLine;
+    use oteryn_simulation_determinism::SemanticTimeMicros;
+    use std::sync::Arc;
+
     fn peer(
         session: GameSessionId,
         generation: u64,
         selected: bool,
     ) -> Result<AdmittedSession, Box<dyn std::error::Error>> {
-        use crate::gameplay_transport::connection::{FirstEntryOutcome, SessionContinuity};
+        use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
+            FirstEntryOutcome, SessionContinuity,
+        };
         let mut continuity = SessionContinuity::FRESH;
         continuity.connection_generation = generation;
         continuity.selected_capabilities =
-            crate::gameplay_transport::capabilities::SelectedCapabilities::select(
-                crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::SelectedCapabilities::select(
+                oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
                 if selected {
                     &[6, 7, 80, 259]
                 } else {
@@ -456,7 +479,9 @@ mod tests {
 
     #[test]
     fn public_capability_offer_closes_dependencies_without_a_new_route() {
-        use crate::gameplay_transport::capabilities::{self, SelectedCapabilities};
+        use oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::{
+            self, SelectedCapabilities,
+        };
         let offered = capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
         assert!(
             offered
@@ -670,8 +695,8 @@ mod tests {
         );
         let mut old = peer(session, 1, false)?;
         old.continuity.selected_capabilities =
-            crate::gameplay_transport::capabilities::SelectedCapabilities::select(
-                crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::SelectedCapabilities::select(
+                oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
                 &[6, 7, 80, 288],
             )
             .ok_or("mount capability")?;

@@ -20,7 +20,7 @@ use oteryn_protocol_oteryn::chat::private_channel_extended::{
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::private_channel_world::members::{extension, notices, probe};
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 #[allow(clippy::expect_used, reason = "test fixtures")]
 mod tests {
     use super::*;

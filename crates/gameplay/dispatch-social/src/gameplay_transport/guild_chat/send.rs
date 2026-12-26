@@ -1,10 +1,10 @@
-use super::super::chat_intent::host::ComposedFreshAdmission;
 use super::*;
 use crate::chat::{ChatText, relay::RelayDestination};
 use crate::domain::guild::GuildId;
+use crate::gameplay_transport::host::{SocialHost, SocialOwner};
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in super::super) async fn guild_chat_send(
+impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
+    pub async fn guild_chat_send(
         &self,
         admitted: AdmittedSession,
         text: String,
@@ -18,29 +18,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         text: String,
         guest_guild: Option<GuildId>,
     ) -> ChatIntentResult {
-        if let Some(wait_seconds) = self.staff_mute_wait(admitted.game_session_id).await {
+        if let Some(wait_seconds) = self.host.staff_mute_wait(admitted.game_session_id).await {
             return ChatIntentResult {
                 disposition: ChatDisposition::Muted,
                 wait_seconds,
             };
         }
-        if !self.states.chat.guild.matches(&admitted) {
+        if !self.host.chat().guild.matches(&admitted) {
             return result(ChatDisposition::Rejected);
         }
-        if let Some(refused) =
-            self.states
-                .chat
-                .pre_gate_relay(admitted.game_session_id, None, &text, self.owner_now())
-        {
+        if let Some(refused) = self.host.chat().pre_gate_relay(
+            admitted.game_session_id,
+            None,
+            &text,
+            self.host.owner_now(),
+        ) {
             if refused.disposition == ChatDisposition::Muted {
-                self.persist_chat_mute(admitted.game_session_id).await;
+                self.host.persist_chat_mute(admitted.game_session_id).await;
             }
             return refused;
         }
         let Ok(text) = ChatText::parse(&text) else {
             return result(ChatDisposition::Rejected);
         };
-        let Some(relay) = self.states.chat.relay() else {
+        let Some(relay) = self.host.chat().relay() else {
             return result(ChatDisposition::ChatUnavailable);
         };
         let accepted = retry_custody(self.root, "guild_chat_send", || async {
