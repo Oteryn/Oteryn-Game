@@ -34,9 +34,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .movement_item_facts(presence.appearance)
                 .ok_or(UseDisposition::Rejected)?;
             // Only fixed legitimate overlays may project through this owner.
-            let beregar_portal = callback.key
-                == "oteryn:quest-callback/beregar/open-pythius-portal"
-                && (pos.x, pos.y, pos.floor, facts.appearance_id) == (32551, 31376, -15, 1949);
+            let beregar_portal = callback.key == super::pythius_portal::OPEN
+                && (pos.x, pos.y, pos.floor, facts.appearance_id) == PORTAL_BINDINGS.pythius;
             let source_projection = beregar_portal
                 || crate::map::floor::is_ladder_appearance(facts.appearance_id)
                 || oteryn_gameplay_quests::quest::shards_laboratory::is_seal_rune(
@@ -222,9 +221,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(staging) = self
                 .callback_content()
                 .iter()
-                .find(|callback| {
-                    callback.key == "oteryn:quest-callback/questpc7-grave-knight-passage-4"
-                })
+                .find(|callback| callback.key == PORTAL_BINDINGS.questpc7_grave_knight_passage_4)
                 .and_then(|callback| callback.teleport)
             else {
                 return entered;
@@ -395,4 +392,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         snapshot
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PortalBindings<'a> {
+    pythius: (u16, u16, i8, u16),
+    questpc7_grave_knight_passage_4: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PORTAL_BINDINGS: std::sync::LazyLock<PortalBindings<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/quests/callback-portals.json"
+        ))
+        .expect("invalid callback-portals content")
+    });
+
+#[test]
+fn loads_portal_bindings() {
+    assert!(PORTAL_BINDINGS.pythius.3 > 0);
 }

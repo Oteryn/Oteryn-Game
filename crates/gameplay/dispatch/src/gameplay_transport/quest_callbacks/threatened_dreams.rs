@@ -8,7 +8,6 @@ use crate::world_clock::{
 pub(in crate::gameplay_transport) use oteryn_gameplay_quests::quest::threatened_dreams::is_light_use;
 use oteryn_gameplay_quests::quest::threatened_dreams::light_needs_night;
 
-const QUEST: &str = "oteryn:quest.threatened_dreams_quest";
 
 #[cfg(test)]
 tokio::task_local! {
@@ -67,11 +66,7 @@ pub(super) async fn report_swan_cooldown(
     callback: &Callback,
 ) {
     use oteryn_gameplay_quests::quest::reward_callbacks::{StateCondition, StateOperation};
-    if callback.quest != QUEST
-        || !callback
-            .key
-            .starts_with("oteryn:quest-callback/authored-threatened-dreams/swan-pond-")
-    {
+    if callback.quest != SWAN_POND.quest || !callback.key.starts_with(SWAN_POND.prefix) {
         return;
     }
     let [
@@ -109,11 +104,32 @@ pub(super) async fn report_swan_cooldown(
     if remaining > 0 {
         owner.states.chat.push_quest_feedback(
             session,
-            &format!(
-                "You have already gathered feathers at this pond. Come back in {} hours and {} minutes.",
-                remaining / 3600,
-                remaining % 3600 / 60
-            ),
+            &SWAN_POND
+                .cooldown
+                .replacen("{}", &(remaining / 3600).to_string(), 1)
+                .replacen("{}", &(remaining % 3600 / 60).to_string(), 1),
         );
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SwanPond<'a> {
+    quest: &'a str,
+    prefix: &'a str,
+    cooldown: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static SWAN_POND: std::sync::LazyLock<SwanPond<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/swan-pond.json"
+    ))
+    .expect("invalid swan-pond content")
+});
+
+#[test]
+fn loads_swan_pond() {
+    assert!(SWAN_POND.cooldown.matches("{}").count() == 2);
 }

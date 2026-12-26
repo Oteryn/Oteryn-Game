@@ -1,0 +1,9 @@
+{
+  "exit": "oteryn:quest-callback/m07/dreamer-riddle-exit",
+  "row": "oteryn:quest-callback/m07/dreamer-riddle-row-",
+  "column": "oteryn:quest-callback/m07/dreamer-riddle-column-",
+  "lever": "oteryn:quest-callback/m07/dreamer-lever-",
+  "unique": 50147,
+  "row_action": 2245,
+  "column_action": 2246
+}

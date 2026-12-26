@@ -77,7 +77,7 @@ impl<'a, 'lane> CreatureTurn<'a, 'lane> {
             None
         };
         let mut runtime = owner.runtime.lock().await;
-        if callback.key == "oteryn:quest-reward/within-the-tides/lovers-damselfly-capture" {
+        if callback.key == TOOL_BINDINGS.capture {
             let proof = QuestCreatureUseProof::read_current(
                 &runtime,
                 actor,
@@ -230,7 +230,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .reserved_sources(actor, command.game_session_id);
         match inventory.first_unreserved(&definition, reserved) {
             Err(oteryn_gameplay_items::hotkey_search::HotkeyRefusal::EquipmentSource)
-                if definition.production_key == "oteryn:item.tibia.i7532"
+                if definition.production_key == TOOL_BINDINGS.corpse_tool
                     && intent.use_with_map_item.is_some() =>
             {
                 inventory
@@ -274,10 +274,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
                 .is_some_and(|minute| in_world_time(minute, 18 * 60, SUNRISE_START));
             if !night {
-                self.states.chat.push_quest_feedback(
-                    command.game_session_id,
-                    "You can only see the constellations at night.",
-                );
+                self.states
+                    .chat
+                    .push_quest_feedback(command.game_session_id, TOOL_BINDINGS.night_message);
             }
             return Ok(night && site.contains(position.x, position.y, position.floor));
         }
@@ -290,7 +289,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .and_then(|session| session.copy.as_ref())
             .ok_or(())?
             .tracks()
-            .get("oteryn:quest-progress/spike/tracking/reported_at")
+            .get(TOOL_BINDINGS.tracking)
             .copied()
             .unwrap_or(0);
         if let Some(clue) = survey.clue(
@@ -455,7 +454,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item))
             .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
             .chain(inventory.equipment.iter().filter(|item| {
-                corpse.is_some() && item.definition.production_key == "oteryn:item.tibia.i7532"
+                corpse.is_some() && item.definition.production_key == TOOL_BINDINGS.corpse_tool
             }))
             .find(|item| item.item_instance_id == source)
         else {
@@ -828,8 +827,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             for line in &callback.reply {
                 self.states.chat.push_quest_feedback(session, line);
             }
-            if callback.carried_item.as_deref() == Some("oteryn:item.tibia.i19206") {
-                self.states.chat.push_quest_feedback(session, "Whew! That was that hot, it melted the thermometer! At least you've found the hot spot!");
+            if callback.carried_item.as_deref() == Some(TOOL_BINDINGS.thermometer) {
+                self.states
+                    .chat
+                    .push_quest_feedback(session, TOOL_BINDINGS.melted);
                 let runtime = self.runtime.lock().await;
                 if let Some(map) = self.bundle_map()
                     && let Ok(position) = runtime.read_actor_position(actor)
@@ -840,7 +841,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else if !callback.take.is_empty() {
                 self.states
                     .chat
-                    .push_quest_feedback(session, "Report the task to Gnomilly.");
+                    .push_quest_feedback(session, TOOL_BINDINGS.report);
             }
         }
         drop(permit);
@@ -885,4 +886,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         Ok(Some(outcome(disposition)))
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ToolBindings<'a> {
+    capture: &'a str,
+    corpse_tool: &'a str,
+    night_message: &'a str,
+    tracking: &'a str,
+    thermometer: &'a str,
+    melted: &'a str,
+    report: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TOOL_BINDINGS: std::sync::LazyLock<ToolBindings<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/quests/tool-bindings.json"
+    ))
+    .expect("invalid tool-bindings content")
+});
+
+#[test]
+fn loads_tool_bindings() {
+    assert!(TOOL_BINDINGS.corpse_tool != TOOL_BINDINGS.thermometer);
 }

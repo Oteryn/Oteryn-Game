@@ -10,9 +10,6 @@ use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::map::view::MapFacts;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
-const POSITION: (u16, u16, i8) = (32614, 32419, -7);
-const CLAIM: &str = "oteryn:reward-claim.tutorial.viola-book";
-const SOURCE: &str = "oteryn:placement.tutorial.viola-book.32614-32419-7";
 
 fn outcome(disposition: UseDisposition) -> UseOutcome {
     UseOutcome {
@@ -43,11 +40,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             reset_epoch: self.reset_epoch,
         };
         let resolved = resolve_map_target(&source, target, |_| Some(())).ok()?;
-        if (resolved.pos.x, resolved.pos.y, resolved.pos.floor) != POSITION {
+        if (resolved.pos.x, resolved.pos.y, resolved.pos.floor) != VIOLA_BOOK.position {
             return None;
         }
         let base = map.overlay.base();
-        let tile = RewardClaimBase::tile(base.as_ref(), POSITION.0, POSITION.1, POSITION.2)?;
+        let tile = RewardClaimBase::tile(
+            base.as_ref(),
+            VIOLA_BOOK.position.0,
+            VIOLA_BOOK.position.1,
+            VIOLA_BOOK.position.2,
+        )?;
         let id = tile
             .depths()
             .iter()
@@ -60,7 +62,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || tile
                 .unique(resolved.ordinal)
                 .is_some_and(|entry| entry.unique != 0)
-            || entry.appearance_id != 2472
+            || entry.appearance_id != VIOLA_BOOK.appearance
         {
             return Some(outcome(UseDisposition::NothingToUse));
         }
@@ -97,9 +99,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return outcome(UseDisposition::Rejected);
                     }
                     let position = position.position();
-                    if position.x.abs_diff(i32::from(POSITION.0)) > 1
-                        || position.y.abs_diff(i32::from(POSITION.1)) > 1
-                        || i32::from(position.floor) != -i32::from(POSITION.2)
+                    if position.x.abs_diff(i32::from(VIOLA_BOOK.position.0)) > 1
+                        || position.y.abs_diff(i32::from(VIOLA_BOOK.position.1)) > 1
+                        || i32::from(position.floor) != -i32::from(VIOLA_BOOK.position.2)
                     {
                         return outcome(UseDisposition::TooFar);
                     }
@@ -111,7 +113,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     {
                         return outcome(UseDisposition::Exhausted);
                     }
-                    let key = "oteryn:item.tibia.i51977";
+                    let key = VIOLA_BOOK.reward;
                     index.revision(key).and_then(|revision| {
                         generation_item_facts(
                             native,
@@ -157,10 +159,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     command: CommandRef::new(command.game_session_id, id),
                     claim: TypedDefinitionRef {
                         family: "RewardClaim".into(),
-                        production_key: CLAIM.into(),
+                        production_key: VIOLA_BOOK.claim.into(),
                         revision_ref: "reward-claim-r1".into(),
                     },
-                    source_placement: SOURCE.into(),
+                    source_placement: VIOLA_BOOK.source.into(),
                     item,
                     quantity: 1,
                     contents: Vec::new(),
@@ -214,4 +216,28 @@ fn viola_book_refusal(error: RewardClaimMintError) -> UseOutcome {
     outcome(crate::interaction_chest_use::chest_use_disposition(
         &crate::interaction_chest_use::ChestUseError::Mint(error),
     ))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ViolaBook<'a> {
+    position: (u16, u16, i8),
+    claim: &'a str,
+    source: &'a str,
+    appearance: u16,
+    reward: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static VIOLA_BOOK: std::sync::LazyLock<ViolaBook<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/quests/viola-book.json"
+    ))
+    .expect("invalid viola-book content")
+});
+
+#[test]
+fn loads_viola_book() {
+    assert!(VIOLA_BOOK.appearance > 0);
 }

@@ -77,7 +77,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return false;
         };
         if index
-            .definition_ref("Item", "oteryn:item.tibia.i111", "definition-r1")
+            .definition_ref("Item", BLACKOUT.outfit, "definition-r1")
             .is_none()
         {
             return false;
@@ -92,11 +92,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(definition) = ConditionDefinition::new(
             "quest.barbarian.mead.blackout",
             1,
-            ConditionValues::ItemOutfit { duration_ms: 1000 },
+            ConditionValues::ItemOutfit {
+                duration_ms: BLACKOUT.duration_ms,
+            },
         )
         .and_then(|definition| {
             definition.with_item_appearance(
-                "oteryn:item.tibia.i111",
+                BLACKOUT.outfit,
                 "definition-r1",
                 runtime.content_pin().server_artifact_digest(),
             )
@@ -157,4 +159,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Source addCondition is best effort; the committed failed sip still emits HITBYPOISON.
         map.facts.emit_movement_effect(position, 17)
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Blackout<'a> {
+    outfit: &'a str,
+    duration_ms: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static BLACKOUT: std::sync::LazyLock<Blackout<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/mead-blackout.json"
+    ))
+    .expect("invalid mead-blackout content")
+});
+
+#[test]
+fn loads_blackout() {
+    assert!(BLACKOUT.duration_ms > 0);
 }

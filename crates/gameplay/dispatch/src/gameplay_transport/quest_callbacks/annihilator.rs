@@ -4,21 +4,22 @@ use crate::durability::{DurabilityError, reward_claim_mint::RewardClaimMintError
 use crate::foundation::{CharacterLease, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use crate::gameplay_transport::AdmissionRetryBudget;
 
-const ENTRY: &str = "oteryn:quest-callback/annihilator-entry";
-const CLAIM: &str = "oteryn:reward-claim.quest.u7_24.the_annihilator.reward";
 
 // Tibia Fandom's The Annihilator Quest/Spoiler specifies ten minutes and the
 // reward room. The native map's clear tile two squares east of its arena door
 // provides a shared landing. Crystal's daily lever stays spent.
-pub(super) const TRANSFER_AFTER_US: u64 = 600_000_000;
-const REWARD_ROOM: Position = Position {
-    x: 33227,
-    y: 31659,
-    floor: -13,
-};
+
+fn reward_room() -> Position {
+    let (x, y, floor) = ANNIHILATOR_EXIT.reward_room;
+    Position { x, y, floor }
+}
+
+pub(super) fn transfer_after_us() -> u64 {
+    ANNIHILATOR_EXIT.transfer_after_us
+}
 
 pub(super) fn owns(callback: &Callback) -> bool {
-    callback.key == ENTRY
+    callback.key == ANNIHILATOR_EXIT.entry
 }
 
 pub(super) fn lever_spent(
@@ -135,7 +136,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             self.character,
                             self.holder,
                             fence.item_fence(),
-                            CLAIM.to_owned(),
+                            ANNIHILATOR_EXIT.claim.to_owned(),
                         )
                         .await
                         .map_err(|error| match error {
@@ -183,7 +184,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor,
                 session,
                 expected,
-                local(REWARD_ROOM),
+                local(reward_room()),
                 &closed,
             ) else {
                 return false;
@@ -216,8 +217,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 underwater(map, before),
                 underwater(map, after.position()),
             );
-            map.facts.emit_movement_effect(tile(REWARD_ROOM), 11);
+            map.facts
+                .emit_movement_effect(tile(reward_room()), ANNIHILATOR_EXIT.effect);
         }
         true
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AnnihilatorExit<'a> {
+    reward_room: (u16, u16, i8),
+    entry: &'a str,
+    claim: &'a str,
+    transfer_after_us: u64,
+    effect: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static ANNIHILATOR_EXIT: std::sync::LazyLock<AnnihilatorExit<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/quests/annihilator-exit.json"
+        ))
+        .expect("invalid annihilator-exit content")
+    });
+
+#[test]
+fn loads_annihilator_exit() {
+    assert!(ANNIHILATOR_EXIT.transfer_after_us > 0);
 }

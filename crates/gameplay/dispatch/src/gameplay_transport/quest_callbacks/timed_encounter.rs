@@ -43,7 +43,7 @@ impl TimedEncounter {
         participants: &[(ExactActorRef, GameSessionId)],
         now: u64,
     ) -> Option<Self> {
-        let reset_at = now.checked_add(super::annihilator::TRANSFER_AFTER_US)?;
+        let reset_at = now.checked_add(super::annihilator::transfer_after_us())?;
         Some(Self {
             callback: callback.clone(),
             key,
@@ -885,7 +885,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if records.values().any(|record| record.key == key) {
                         return true;
                     }
-                    !map.facts.remove_movement_item(pos, key, 12189)
+                    !map.facts
+                        .remove_movement_item(pos, key, MERCHANT_CLEANUP.loot)
                         && super::captured_merchant(map, key).is_some()
                 });
                 if loot.is_empty() {
@@ -895,12 +896,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             if memo.callback.starts_merchant_wave() && now >= memo.reset_at {
                 if let Some((pos, key)) = map.facts.merchant_barricade(memo.key) {
-                    if !map.facts.remove_movement_item(pos, key, 3682) {
+                    if !map
+                        .facts
+                        .remove_movement_item(pos, key, MERCHANT_CLEANUP.barricade)
+                    {
                         // A reserved entrance can settle before the next cleanup turn.
                         memo.reset_at = now.saturating_add(CLEANUP_RETRY_US);
                         return Some(memo.reset_at);
                     }
-                    map.facts.emit_movement_effect(pos, 46);
+                    map.facts.emit_movement_effect(pos, MERCHANT_CLEANUP.effect);
                 }
                 for actor in &memo.spawned {
                     if let Some(pos) = runtime
@@ -925,12 +929,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 continue;
                             };
                             let key = id.get();
-                            if entry.facts.appearance_id == 12189
-                                || (entry.facts.appearance_id == 12187
+                            if entry.facts.appearance_id == MERCHANT_CLEANUP.loot
+                                || (entry.facts.appearance_id == MERCHANT_CLEANUP.captive
                                     && map.facts.compare_transform_movement_item(
                                         key,
                                         map.facts.object_revision(key),
-                                        12189,
+                                        MERCHANT_CLEANUP.loot,
                                     ))
                             {
                                 loot.push((pos, key));
@@ -938,7 +942,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                     }
                 }
-                let due = now.saturating_add(300_000_000);
+                let due = now.saturating_add(MERCHANT_CLEANUP.loot_us);
                 memo.merchant_loot = Some(loot);
                 return Some(due);
             }
@@ -1097,4 +1101,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         true
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MerchantCleanup {
+    loot: u16,
+    barricade: u16,
+    captive: u16,
+    loot_us: u64,
+    effect: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static MERCHANT_CLEANUP: std::sync::LazyLock<MerchantCleanup> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/merchant-cleanup.json"
+    ))
+    .expect("invalid merchant-cleanup content")
+});
+
+#[test]
+fn loads_merchant_cleanup() {
+    assert!(MERCHANT_CLEANUP.loot != MERCHANT_CLEANUP.captive);
 }

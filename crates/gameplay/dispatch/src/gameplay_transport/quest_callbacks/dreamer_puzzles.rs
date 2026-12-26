@@ -8,18 +8,12 @@ pub(super) fn matches_source(
     key: u64,
     appearance: u16,
 ) -> bool {
-    let (unique, action) = if callback.key == "oteryn:quest-callback/m07/dreamer-riddle-exit" {
-        (Some(50147), None)
-    } else if callback
-        .key
-        .starts_with("oteryn:quest-callback/m07/dreamer-riddle-row-")
-    {
-        (None, Some(2245))
-    } else if callback
-        .key
-        .starts_with("oteryn:quest-callback/m07/dreamer-riddle-column-")
-    {
-        (None, Some(2246))
+    let (unique, action) = if callback.key == RIDDLE_CONTROLS.exit {
+        (Some(RIDDLE_CONTROLS.unique), None)
+    } else if callback.key.starts_with(RIDDLE_CONTROLS.row) {
+        (None, Some(RIDDLE_CONTROLS.row_action))
+    } else if callback.key.starts_with(RIDDLE_CONTROLS.column) {
+        (None, Some(RIDDLE_CONTROLS.column_action))
     } else {
         return false;
     };
@@ -33,10 +27,7 @@ pub(super) fn matches_source(
 pub(super) fn walls_open(map: &BundleMap, content: &[Callback]) -> bool {
     let callbacks: Vec<&Callback> = content
         .iter()
-        .filter(|c| {
-            c.key
-                .starts_with("oteryn:quest-callback/m07/dreamer-lever-")
-        })
+        .filter(|c| c.key.starts_with(RIDDLE_CONTROLS.lever))
         .collect();
     puzzle::WALL_CONTROLS.iter().all(|&(x, y)| {
         let pos = TilePos { x, y, floor: -14 };
@@ -70,4 +61,31 @@ pub(super) fn walls_open(map: &BundleMap, content: &[Callback]) -> bool {
                 })
         })
     })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RiddleControls<'a> {
+    exit: &'a str,
+    row: &'a str,
+    column: &'a str,
+    lever: &'a str,
+    unique: u16,
+    row_action: u16,
+    column_action: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static RIDDLE_CONTROLS: std::sync::LazyLock<RiddleControls<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/quests/dreamer-riddle.json"
+        ))
+        .expect("invalid dreamer-riddle content")
+    });
+
+#[test]
+fn loads_riddle_controls() {
+    assert!(RIDDLE_CONTROLS.row_action != RIDDLE_CONTROLS.column_action);
 }
