@@ -332,3 +332,18 @@ pub async fn with_use_writer_pause<F: Future>(
 ) -> F::Output {
     USE_WRITER_PAUSE.scope(pause, action).await
 }
+
+/// Withholds the reply of `commit` while `fault` is set for the task.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn stall_commit<F: std::future::Future>(
+    fault: &'static tokio::task::LocalKey<std::cell::Cell<bool>>,
+    commit: F,
+) -> F::Output {
+    if fault.try_with(|_| ()).is_ok() {
+        let (result, stalled) = crate::durability::with_stalled_commit_response(commit).await;
+        fault.with(|reached| reached.set(stalled));
+        result
+    } else {
+        commit.await
+    }
+}

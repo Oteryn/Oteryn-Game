@@ -4,7 +4,7 @@
 //! reads the consumer live at every use, so a failed pull, a revocation, a lapsed lease or a lost
 //! clock closes it at once, and a restart reconstructs nothing.
 //!
-//! [`SpellPremiumCoordinator::premium_gate`] and [`ComposedFreshAdmission::premium_gate`] are the
+//! [`SpellPremiumCoordinator::premium_gate`] and `AdmissionOwners::premium_gate` are the
 //! account-level reads, for Premium-gated decisions that are not spell casts. Every read needs a
 //! registered trusted clock owner; without one every account reads Free.
 use super::{
@@ -12,7 +12,9 @@ use super::{
     owner_copy::AccessCopy,
     spell_access_facts::{AccessFactsError, CurrentSpellAccessOwner, owner_registration},
 };
-use crate::domain::premium::{PremiumGate, PremiumStatus};
+use crate::domain::premium::PremiumGate;
+#[cfg(test)]
+use crate::domain::premium::PremiumStatus;
 
 #[cfg(test)]
 use crate::durability::premium_activation_latch::PremiumActivationLatch;
@@ -36,13 +38,10 @@ impl RegisteredPremiumClock for SystemTrustedClock {
         crate::premium::clock::system_trusted_now()
     }
 }
+#[cfg(test)]
 use crate::durability::premium_activation_latch::PremiumGateOwner;
-pub use crate::durability::premium_activation_latch::{
-    PremiumBatchGateOperation, PremiumGateOperation,
-};
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator::DailyRewardPremium;
-use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator::run_delivered;
 
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -568,68 +567,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Settle delivery (§1.2 steps 2-6) before the view reads the latch from memory.
         let _ = coordinator.premium_gate(current.account).await;
         coordinator.view(current.account)
-    }
-    /// PREM-WIRE-1: the Premium gate of `account` (PREMIUM-ACTIVATION-0 §1.2) for MAGIC-CAST-1
-    /// §4.6, GUILD-1 and HOUSE-1a: see [`SpellPremiumCoordinator::with_premium_gate`]. A node
-    /// without the Premium reads gives `NotCurrent`.
-    ///
-    /// # Errors
-    /// Only when `operation` ran with `NotActivated` and its transaction did not commit.
-    #[allow(
-        dead_code,
-        reason = "the gate of MAGIC-CAST-1 §4.6, GUILD-1 and HOUSE-1a pre-delivery bypasses"
-    )]
-    pub async fn with_premium_gate<T, F>(
-        &self,
-        account: [u8; 16],
-        operation: F,
-    ) -> Result<T, DurabilityError>
-    where
-        T: Send,
-        F: PremiumGateOperation<T>,
-    {
-        match self.premium_coordinator {
-            Some(coordinator) => {
-                PremiumGateOwner::with_premium_gate(coordinator, account, operation).await
-            }
-            None => Ok(run_delivered(operation, PremiumStatus::NotCurrent).await),
-        }
-    }
-    /// The multi-account Premium gate: see [`SpellPremiumCoordinator::with_premium_batch_gate`].
-    /// Every account is `NotCurrent` on a node without the Premium reads.
-    ///
-    /// # Errors
-    /// Only when `operation` ran with `NotActivated` and its transaction did not commit.
-    #[allow(
-        dead_code,
-        reason = "the gate of the GUILD-1 daily job and HOUSE-1a settlement"
-    )]
-    pub async fn with_premium_batch_gate<T, F>(
-        &self,
-        accounts: &[[u8; 16]],
-        operation: F,
-    ) -> Result<T, DurabilityError>
-    where
-        T: Send,
-        F: PremiumBatchGateOperation<T>,
-    {
-        match self.premium_coordinator {
-            Some(coordinator) => {
-                PremiumGateOwner::with_premium_batch_gate(coordinator, accounts, operation).await
-            }
-            None => {
-                let statuses = accounts.iter().map(|_| PremiumStatus::NotCurrent).collect();
-                Ok(operation(statuses, None).await)
-            }
-        }
-    }
-    /// The Premium gate of `account` for a consumer with no pre-delivery rule (Premium areas,
-    /// purchases, chat): open only for `Current`. Closed on a node without the Premium reads.
-    pub async fn premium_gate(&self, account: [u8; 16]) -> PremiumGate {
-        match self.premium_coordinator {
-            Some(coordinator) => coordinator.premium_gate(account).await,
-            None => PremiumGate::CLOSED,
-        }
     }
     /// The account admitted with `session` on this node, from its Premium registration: the
     /// account a session's Premium gate reads.
