@@ -239,7 +239,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let replay:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_field_removals WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric AND character_id=encode($3,'hex')::uuid AND tool_item_instance_id=encode($4,'hex')::uuid AND intent_binding=$5)").bind(command.game_session_id.as_bytes().as_slice()).bind(command.command_id.to_string()).bind(fence.character_id.as_bytes().as_slice()).bind(tool.as_slice()).bind(binding.as_slice()).fetch_one(&mut *tx).await?;
             if replay {tx.rollback().await?;return Ok(FieldUse::Removed)}
             let field_definition = |key: &str, revision: &str| {
-                CLEARING.fields.contains(&key)
+                REMOVABLE.tool.contains(&key)
                     && native.item_policy(key, revision).is_some()
             };
             let (wanted, field) = if let Some(ItemKey::Instance(item))=target {
@@ -511,9 +511,23 @@ pub(super) mod faults {
 struct ClearingContent {
     #[serde(borrow)]
     agent_tools: Vec<&'static str>,
-    #[serde(borrow)]
-    fields: Vec<&'static str>,
 }
+
+/// Fields that a clearing tool removes. The item-use reader checks the other fields of this file.
+#[derive(serde::Deserialize)]
+struct RemovableFields {
+    #[serde(borrow)]
+    tool: Vec<&'static str>,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static REMOVABLE: std::sync::LazyLock<RemovableFields> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/items/ground-fields.json"
+    ))
+    .expect("invalid items/ground-fields content")
+});
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]

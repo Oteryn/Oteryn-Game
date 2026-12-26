@@ -20,8 +20,8 @@ pub(in crate::gameplay_transport) fn matches_shore(
         return Some(false);
     };
     if at.floor != SPARKLES.existing.2
-        || !(SPARKLES.x.0..=SPARKLES.x.1).contains(&at.x)
-        || !(SPARKLES.y.0..=SPARKLES.y.1).contains(&at.y)
+        || !(WATER_ROOM.x.0..=WATER_ROOM.x.1).contains(&at.x)
+        || !(WATER_ROOM.y.0..=WATER_ROOM.y.1).contains(&at.y)
         || map.facts.base_hidden(key)
         || map.facts.house_tile(at)
     {
@@ -89,8 +89,8 @@ pub(in crate::gameplay_transport) fn sync(
             census.into_iter().any(|(_, cell, _)| {
                 let at = cell.position();
                 at.floor == -i16::from(SPARKLES.existing.2)
-                    && (i32::from(SPARKLES.x.0)..=i32::from(SPARKLES.x.1)).contains(&at.x)
-                    && (i32::from(SPARKLES.y.0)..=i32::from(SPARKLES.y.1)).contains(&at.y)
+                    && (i32::from(WATER_ROOM.x.0)..=i32::from(WATER_ROOM.x.1)).contains(&at.x)
+                    && (i32::from(WATER_ROOM.y.0)..=i32::from(WATER_ROOM.y.1)).contains(&at.y)
             })
         });
     let sparkling = with_player && offset < SPARKLES.visible_ms;
@@ -121,10 +121,26 @@ struct Sparkles {
     period_ms: u64,
     visible_ms: u64,
     existing: (u16, u16, i8),
-    x: (u16, u16),
-    y: (u16, u16),
     empty: u16,
 }
+
+/// The water room of the bonus trial. Its own reader checks the other fields of this file.
+#[derive(serde::Deserialize)]
+struct WaterRoom {
+    #[serde(rename = "water_x")]
+    x: (u16, u16),
+    #[serde(rename = "water_y")]
+    y: (u16, u16),
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static WATER_ROOM: std::sync::LazyLock<WaterRoom> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/timira-bonus.json"
+    ))
+    .expect("invalid timira-bonus water room")
+});
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]

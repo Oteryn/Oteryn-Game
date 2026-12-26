@@ -64,18 +64,37 @@ use std::sync::{Arc, Mutex};
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct LoopMoveContent {
+struct ElementalCorpses {
+    #[serde(borrow)]
+    keys: [&'static str; 4],
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EquippedQuivers {
     #[serde(rename = "source")]
-    _source: &'static str,
+    _source: serde::de::IgnoredAny,
+    #[serde(borrow)]
+    quivers: [&'static str; 8],
+}
+struct LoopMoveContent {
     corpse_keys: [&'static str; 4],
     quivers: [&'static str; 8],
 }
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static LOOP_ITEMS: std::sync::LazyLock<LoopMoveContent> = std::sync::LazyLock::new(|| {
-    let mut items: LoopMoveContent =
-        serde_json::from_str(include_str!("../../../../../content/items/loop-move.json"))
-            .expect("invalid item keys");
+    let corpses: ElementalCorpses = serde_json::from_str(include_str!(
+        "../../../../../content/items/elemental-corpses.json"
+    ))
+    .expect("invalid elemental corpse keys");
+    let quivers: EquippedQuivers = serde_json::from_str(include_str!(
+        "../../../../../content/items/equipped-quivers.json"
+    ))
+    .expect("invalid equipped quiver keys");
+    let mut items = LoopMoveContent {
+        corpse_keys: corpses.keys,
+        quivers: quivers.quivers,
+    };
     items.corpse_keys.sort_unstable();
     items.quivers.sort_unstable();
     items

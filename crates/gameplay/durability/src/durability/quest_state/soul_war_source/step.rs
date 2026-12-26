@@ -19,8 +19,9 @@ pub enum SourceStepKind {
     Energy,
 }
 #[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
 struct SpiteFire {
+    // The encounter reader owns the other fields of this file.
+    #[serde(rename = "fire_positions")]
     tiles: [(i32, i32, i16); 4],
 }
 
@@ -28,9 +29,9 @@ struct SpiteFire {
 #[allow(clippy::expect_used)]
 static SPITE_FIRE: std::sync::LazyLock<SpiteFire> = std::sync::LazyLock::new(|| {
     serde_json::from_str(include_str!(
-        "../../../../../../../content/quests/spite-fire.json"
+        "../../../../../../../content/encounters/soul-war-spite/mechanics.json"
     ))
-    .expect("invalid quests/spite-fire.json")
+    .expect("invalid soul-war-spite/mechanics.json")
 });
 
 #[test]
