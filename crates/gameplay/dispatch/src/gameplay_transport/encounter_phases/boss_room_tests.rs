@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 
 #[path = "boss_room_gap_tests.rs"]
 mod gaps;
+#[path = "boss_room_link_tests.rs"]
+mod links;
 
 const BOSS: &str = "oteryn:creature.boss";
 const FORM: &str = "oteryn:creature.other_form";

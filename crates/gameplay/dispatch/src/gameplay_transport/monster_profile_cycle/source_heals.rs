@@ -51,7 +51,8 @@ pub(super) fn execute(
             // Not a closed self-heal: the entry is a condition or has another owner.
             Err(CarrierError::PlanConflict) => {
                 casts_for_itself(runtime, proposal.issuer)
-                    && apply_condition(runtime, native, proposal, turn.now).is_some()
+                    && (apply_condition(runtime, native, proposal, turn.now).is_some()
+                        || shows_itself(runtime, native, proposal))
             }
             Err(_) => false,
         };
@@ -142,7 +143,7 @@ fn apply_condition(
             creature, entry, records, profiles, content,
         )
         .ok()
-        // One that changes everybody around the caster has no owner here.
+        // One that changes everybody around the caster has its own owner (`plain_area.rs`).
         .filter(|look| !look.has_appearance_area())?;
         let mut looks = look.current_appearance_conditions(runtime, native).ok()?;
         (looks.pop()?, 1)
@@ -206,8 +207,52 @@ fn show_cast(
     }
 }
 
+/// Whether every effect of `details` is only something to see.
+pub(super) fn only_shows(details: &crate::content::ProjectV2AbilityDetails) -> bool {
+    use crate::content::{ProjectV2AbilityEffect, ProjectV2InlineEffectOperation};
+    !details.effects.is_empty()
+        && details.variants.is_empty()
+        && details.encounter.is_none()
+        && details.effects.iter().all(|effect| {
+            matches!(effect, ProjectV2AbilityEffect::Inline(inline)
+                if matches!(inline.operation, ProjectV2InlineEffectOperation::PresentationOnly))
+        })
+}
+
+/// Whether the defence `proposal` chose is an effect on its caster and nothing else. One with an
+/// area has its own owner (`native_callbacks/plain_area.rs`).
+fn shows_itself(
+    runtime: &ChannelRuntimeV1,
+    native: &NativeGameplayState,
+    proposal: &ProfileAbilityProposal,
+) -> bool {
+    use crate::content::ProjectV2AuthoringProfileData as Data;
+    if proposal.target != proposal.issuer {
+        return false;
+    }
+    runtime
+        .current_live_creature_identity(proposal.issuer)
+        .ok()
+        .and_then(|key| std::str::from_utf8(key).ok())
+        .and_then(|key| native.creature_records(key).next())
+        .and_then(|row| row.attack_definitions.as_ref())
+        .and_then(|closure| {
+            closure
+                .profiles
+                .iter()
+                .find(|profile| profile.target == proposal.ability)
+        })
+        .is_some_and(|profile| {
+            matches!(&profile.data, Data::Ability(ability)
+                if ability
+                    .details
+                    .as_deref()
+                    .is_some_and(|details| details.area.is_none() && only_shows(details)))
+        })
+}
+
 /// The magic effect an ability authors: on itself or on the one Effect it executes.
-fn cast_effect(
+pub(super) fn cast_effect(
     profiles: &[crate::content::ProjectV2AuthoringProfile],
     ability: &crate::content::ProjectV2DefinitionRef,
 ) -> Option<u16> {
@@ -253,6 +298,7 @@ pub(in crate::gameplay_transport) fn defend_companion(
         Ok(result) => result.applied,
         Err(CarrierError::PlanConflict) => {
             apply_condition(runtime, turn.native, proposal, turn.now).is_some()
+                || shows_itself(runtime, turn.native, proposal)
         }
         Err(_) => false,
     };

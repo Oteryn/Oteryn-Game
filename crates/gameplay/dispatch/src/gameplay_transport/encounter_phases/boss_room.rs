@@ -29,6 +29,11 @@ const LOST_CLAIM_US: u64 = 600_000_000;
 /// How long a door waits for the cooldown of a player before it asks again.
 const DOOR_US: u64 = 30_000_000;
 
+/// How many casts a fight remembers.
+const MAX_HEARD: usize = 32;
+/// More hits than this between two looks roll no further chance.
+const MAX_STRUCK: u64 = 64;
+
 type Feedback = Vec<(GameSessionId, &'static str)>;
 
 /// The cooldown one player owes for a boss that died.
@@ -84,6 +89,12 @@ struct Member {
     leaves_at: Option<u64>,
     /// An action of the fight healed it to its full health since the last look.
     filled: bool,
+    /// The hits it took until the last look.
+    hits: u64,
+    /// What it lost since the last look while its kind shares its life.
+    shed: i64,
+    /// What the others of its kind lost and it still has to lose.
+    debt: i64,
     /// It came by itself (a summon), so its own master may already hold or free it.
     joined: bool,
 }
@@ -147,7 +158,11 @@ enum Event {
         lost: i64,
         moved: bool,
         healed: bool,
+        /// The hits since the last look.
+        struck: u64,
     },
+    /// This creature cast this ability here.
+    Cast(&'static str, String, MovementLocalPosition),
 }
 
 #[derive(Debug, Default)]
@@ -241,6 +256,10 @@ pub(super) struct RoomFight {
     won_at: Option<MovementLocalPosition>,
     swapped: Vec<(Position, u16, u16)>,
     placed: BTreeSet<(Position, u16)>,
+    /// The creatures that lose health together.
+    shared: BTreeSet<&'static str>,
+    /// The last casts that the fight heard, so a repeated turn tells none twice.
+    heard: std::collections::VecDeque<String>,
     sequence: u64,
     /// The last named run of a rule.
     runs: u64,
@@ -277,6 +296,9 @@ impl RoomFight {
                     health: runtime.companion_snapshot(actor)?.health,
                     leaves_at: None,
                     filled: false,
+                    hits: runtime.creature_damage_clock(actor).unwrap_or(0),
+                    shed: 0,
+                    debt: 0,
                     joined: false,
                 })
             })
@@ -316,6 +338,8 @@ impl RoomFight {
             won_at: None,
             swapped: Vec::new(),
             placed: BTreeSet::new(),
+            shared: BTreeSet::new(),
+            heard: std::collections::VecDeque::new(),
             sequence: now_us,
             runs: 0,
             hits: Vec::new(),
@@ -762,6 +786,7 @@ impl RoomFight {
         let players = stage.players(runtime)?;
         self.join(runtime, stage)?;
         self.observe(runtime, now_us);
+        self.share_losses(runtime, now_us);
         let idle = !self.won && self.members.is_empty() && !self.is_busy();
         if idle {
             self.empty_since.get_or_insert(now_us);
@@ -1193,6 +1218,11 @@ impl RoomFight {
                 || member.health < snapshot.health && snapshot.health == snapshot.maximum_health;
             let lost = (member.health - snapshot.health).max(0);
             member.health = snapshot.health;
+            if self.shared.contains(member.creature) {
+                member.shed = member.shed.saturating_add(lost);
+            }
+            let hits = runtime.creature_damage_clock(member.actor).unwrap_or(0);
+            let struck = hits.saturating_sub(std::mem::replace(&mut member.hits, hits));
             self.events.push(Event::Health {
                 creature: member.creature,
                 at: member.at,
@@ -1201,10 +1231,74 @@ impl RoomFight {
                 lost,
                 moved,
                 healed,
+                struck,
             });
         }
         for (actor, at) in gone {
             self.projected_death(actor, at, now_us);
+        }
+    }
+
+    /// Take from each creature of a shared life what the others of its kind lost. A creature
+    /// that a spell holds owes it until a later look.
+    fn share_losses(&mut self, runtime: &mut ChannelRuntimeV1, now_us: u64) {
+        for &creature in &self.shared {
+            let kind = |member: &&mut Member| member.creature == creature;
+            let total = self
+                .members
+                .iter()
+                .filter(|member| member.creature == creature)
+                .fold(0_i64, |sum, member| sum.saturating_add(member.shed));
+            for member in self.members.iter_mut().filter(kind) {
+                let own = std::mem::take(&mut member.shed);
+                member.debt = member.debt.saturating_add(total - own);
+            }
+        }
+        let owing: Vec<_> = self
+            .members
+            .iter()
+            .filter(|member| member.debt > 0)
+            .map(|member| (member.actor, member.health, member.debt))
+            .collect();
+        for (actor, health, debt) in owing {
+            if self
+                .set_health(runtime, actor, health.saturating_sub(debt), now_us)
+                .is_ok()
+                && let Some(member) = self.members.iter_mut().find(|member| member.actor == actor)
+            {
+                member.debt = 0;
+            }
+        }
+    }
+
+    /// A monster cast an ability; the fight keeps it only for a rule that waits for it.
+    fn hear_cast(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        (spell, occurrence): (&str, &str),
+    ) {
+        let Some(member) = self.members.iter().find(|member| member.actor == actor) else {
+            return;
+        };
+        let waited = self.rules.iter().any(|rule| {
+            matches!(&rule.when, BossWhen::Cast { creature, spell: wanted }
+                if creature == member.creature && wanted == spell)
+        });
+        if !waited
+            || self.events.len() >= MAX_DUE
+            || self.heard.iter().any(|heard| heard == occurrence)
+        {
+            return;
+        }
+        let at = runtime
+            .read_actor_position(actor)
+            .map_or(member.at, |place| place.position());
+        self.events
+            .push(Event::Cast(member.creature, spell.to_owned(), at));
+        self.heard.push_back(occurrence.to_owned());
+        if self.heard.len() > MAX_HEARD {
+            self.heard.pop_front();
         }
     }
 
@@ -1260,6 +1354,7 @@ impl RoomFight {
         for event in std::mem::take(&mut self.events) {
             for index in 0..self.rules.len() {
                 let (rule, state) = (&self.rules[index], &mut self.states[index]);
+                let mut starts = 1;
                 let place = match (&rule.when, &event) {
                     (BossWhen::Start, Event::Start(at)) => *at,
                     (BossWhen::Faded { mark }, Event::Faded(gone)) if mark == gone => None,
@@ -1365,28 +1460,57 @@ impl RoomFight {
                             ..
                         },
                     ) if creature == seen && *lost > 0 => Some(*at),
+                    (
+                        BossWhen::Hit {
+                            creature,
+                            chance,
+                            at_most,
+                        },
+                        Event::Health {
+                            creature: seen,
+                            at,
+                            health,
+                            struck,
+                            ..
+                        },
+                    ) if creature == seen && (*at_most == 0 || *health <= i64::from(*at_most)) => {
+                        starts = 0;
+                        for _ in 0..(*struck).min(MAX_STRUCK) {
+                            self.sequence = self.sequence.wrapping_add(1);
+                            starts += u32::from(mix(self.sequence) % 100 < u64::from(*chance));
+                        }
+                        Some(*at)
+                    }
+                    (BossWhen::Cast { creature, spell }, Event::Cast(caster, cast, at))
+                        if creature == caster && spell == cast =>
+                    {
+                        Some(*at)
+                    }
                     _ => continue,
                 };
                 let endless = rule.every_ms.is_some() && rule.times == 0;
-                if endless {
+                if endless && starts > 0 {
                     // The trigger starts the clock of a rule without an end over again.
                     self.due.retain(|due| due.rule != index);
                 }
-                if self.due.len() >= MAX_DUE {
-                    continue;
+                // A rule without an end has one clock, however many hits started it.
+                for _ in 0..(if endless { starts.min(1) } else { starts }) {
+                    if self.due.len() >= MAX_DUE {
+                        break;
+                    }
+                    self.sequence = self.sequence.wrapping_add(1);
+                    let jitter = mix(self.sequence) % (u64::from(rule.jitter_ms) + 1);
+                    self.runs = self.runs.wrapping_add(1);
+                    self.due.push(Due {
+                        rule: index,
+                        at_us: now_us + (u64::from(rule.delay_ms) + jitter) * 1_000,
+                        left: (!endless).then(|| rule.times.saturating_sub(1)),
+                        place,
+                        done: 0,
+                        tries: 0,
+                        run: self.runs,
+                    });
                 }
-                self.sequence = self.sequence.wrapping_add(1);
-                let jitter = mix(self.sequence) % (u64::from(rule.jitter_ms) + 1);
-                self.runs = self.runs.wrapping_add(1);
-                self.due.push(Due {
-                    rule: index,
-                    at_us: now_us + (u64::from(rule.delay_ms) + jitter) * 1_000,
-                    left: (!endless).then(|| rule.times.saturating_sub(1)),
-                    place,
-                    done: 0,
-                    tries: 0,
-                    run: self.runs,
-                });
             }
         }
     }
@@ -1575,6 +1699,7 @@ impl RoomFight {
                 | BossAction::Match { creature, .. }
                 | BossAction::Guard { creature, .. }
                 | BossAction::Hold { creature, .. }
+                | BossAction::Bring { creature, .. }
                 | BossAction::Relocate { creature, .. } => creature,
                 _ => return true,
             };
@@ -1947,6 +2072,36 @@ impl RoomFight {
                     self.relocate(turn, actor, to);
                 }
             }
+            BossAction::Bring { creature, within } => {
+                let Some(to) = turn.place else {
+                    return Ok(());
+                };
+                let coming: Vec<_> = self
+                    .members
+                    .iter()
+                    .filter(|member| {
+                        member.creature == creature
+                            && within.is_none_or(|[min, max]| between(member.at, min, max))
+                    })
+                    .map(|member| member.actor)
+                    .collect();
+                for actor in coming {
+                    self.relocate(turn, actor, to);
+                }
+            }
+            BossAction::Share { creature, on } => {
+                let creature = interned(creature);
+                if *on {
+                    self.shared.insert(creature);
+                } else {
+                    self.shared.remove(creature);
+                    for member in &mut self.members {
+                        if member.creature == creature {
+                            (member.shed, member.debt) = (0, 0);
+                        }
+                    }
+                }
+            }
             BossAction::Carry { moves } => carry(turn, &self.placed, moves)?,
             BossAction::Place { at, item } => {
                 for &at in at {
@@ -2097,6 +2252,9 @@ impl RoomFight {
             health: start,
             leaves_at,
             filled: false,
+            hits: 0,
+            shed: 0,
+            debt: 0,
             joined: false,
         });
         Ok(Arrival::Here)
@@ -2290,6 +2448,8 @@ impl RoomFight {
         }
         if let Some(member) = self.members.iter_mut().find(|member| member.actor == actor) {
             member.health = target;
+            // What the fight itself took is no hit.
+            member.hits = runtime.creature_damage_clock(actor).unwrap_or(member.hits);
         }
         Ok(())
     }
@@ -2384,6 +2544,10 @@ impl RoomFight {
                 Some(at) => around(at, 3),
                 None => return Vec::new(),
             },
+            BossPlace::Around { tiles } => match turn.place {
+                Some(at) => around(at, i32::from(*tiles)),
+                None => return Vec::new(),
+            },
             BossPlace::Area { min, max } => square(*min, *max).collect(),
         };
         let mut candidates: Vec<_> = candidates
@@ -2456,6 +2620,9 @@ fn enlist(
             health: snapshot.health,
             leaves_at: None,
             filled: false,
+            hits: runtime.creature_damage_clock(actor).unwrap_or(0),
+            shed: 0,
+            debt: 0,
             joined,
         });
     }
@@ -2599,6 +2766,29 @@ fn around(at: MovementLocalPosition, radius: i32) -> Vec<MovementLocalPosition> 
 }
 
 impl Registry {
+    /// Tell the running boss fights what their creatures cast in this monster turn.
+    pub(in crate::gameplay_transport) fn hear_casts(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        proposals: &[crate::creature_auto_attack::ProfileAbilityProposal],
+    ) {
+        if proposals.is_empty() {
+            return;
+        }
+        let Ok(mut active) = self.active.lock() else {
+            return;
+        };
+        for phase in active.iter_mut() {
+            let Fight::BossRoom(fight) = &mut phase.fight else {
+                continue;
+            };
+            for cast in proposals {
+                let spell = (cast.ability.key.as_str(), cast.occurrence.id().as_str());
+                fight.hear_cast(runtime, cast.issuer, spell);
+            }
+        }
+    }
+
     /// The creature of a running fight that this player points at, with the items that its
     /// rules wait for.
     pub(in crate::gameplay_transport) fn wanted_items(
