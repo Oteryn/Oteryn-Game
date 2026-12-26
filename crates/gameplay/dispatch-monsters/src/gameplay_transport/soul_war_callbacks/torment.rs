@@ -1,10 +1,12 @@
 //! Crystal soul_war.lua1398–1452: one shared wall-second gate and a captured
 //! Player-only cohort. Retrying an owner turn never repeats completed recipients.
 use super::*;
-use crate::gameplay_transport::raid_notices::ServerMessageHub;
+use crate::gameplay_transport::host::ServerMessageHub;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::torment::{PendingPulse, binding, source_parameters};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::torment::PreparedPulse;
+pub(crate) use crate::gameplay_transport::host::soul_war::torment::PreparedPulse;
+use crate::gameplay_transport::host::soul_war::torment::{
+    PendingPulse, binding, source_parameters,
+};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn drive(

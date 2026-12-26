@@ -1,17 +1,17 @@
 //! The four restored source proposals consume the existing AI clock, never a second clock.
-use super::super::soul_war_scene as scene;
 use super::*;
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom as Room;
 use crate::content::native_soul_war::QualifiedSoulWarAttackKind as Kind;
 use crate::foundation::{GameSessionId, RuntimeScopeRefV1};
+use crate::gameplay_transport::host::soul_war_scene as scene;
 use crate::player_lethal::PlayerLethalVitals;
 use std::sync::Arc;
 
 mod area;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::attacks::{Scheduled, binding};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::attacks::RetainedSoulWarAttack;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::attacks::SoulWarAttacks;
+pub(crate) use crate::gameplay_transport::host::soul_war::attacks::RetainedSoulWarAttack;
+pub(super) use crate::gameplay_transport::host::soul_war::attacks::SoulWarAttacks;
+use crate::gameplay_transport::host::soul_war::attacks::{Scheduled, binding};
 
 fn in_zone(kind: Kind, p: MovementLocalPosition) -> bool {
     match kind {
@@ -105,8 +105,8 @@ fn ensure_context(
 
 /// One original due callback, without accepting a fresh native Think/attack.
 /// The caller selects this family's deadline against every other source owner.
-#[allow(clippy::too_many_arguments)]
-pub(in crate::gameplay_transport) async fn drive_due_through(
+#[allow(clippy::result_unit_err, clippy::too_many_arguments)]
+pub async fn drive_due_through(
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
     room: &QualifiedNativeEntryRoom,
@@ -122,8 +122,8 @@ pub(in crate::gameplay_transport) async fn drive_due_through(
     Ok(states.soul_war_callbacks.attacks.next_due())
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(in crate::gameplay_transport) async fn drive_retained_attack_proposal(
+#[allow(clippy::result_unit_err, clippy::too_many_arguments)]
+pub async fn drive_retained_attack_proposal(
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
     room: &QualifiedNativeEntryRoom,
@@ -469,7 +469,7 @@ fn apply_outfit(
         .is_some()
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]

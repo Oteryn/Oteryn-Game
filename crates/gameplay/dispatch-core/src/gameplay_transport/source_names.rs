@@ -190,3 +190,30 @@ impl NativeHealthNamesData {
             .collect())
     }
 }
+
+/// Game::getCreatureByName checks Players first, then NPCs, then Monsters.
+/// Same-role ambiguity is represented explicitly; callers must not invent
+/// an actor-ID sort as a substitute for the donor's registry iteration.
+#[allow(clippy::result_unit_err)]
+pub fn creature_named<'a>(
+    candidates: &'a [SourceNamedActor],
+    name: &str,
+) -> Result<Option<&'a SourceNamedActor>, ()> {
+    for role in [
+        SourceNameRole::Player,
+        SourceNameRole::Npc,
+        SourceNameRole::Creature,
+    ] {
+        let mut matches = candidates.iter().filter(|candidate| {
+            candidate.role == role && candidate.name.eq_ignore_ascii_case(name)
+        });
+        if let Some(first) = matches.next() {
+            return if matches.next().is_some() {
+                Err(())
+            } else {
+                Ok(Some(first))
+            };
+        }
+    }
+    Ok(None)
+}

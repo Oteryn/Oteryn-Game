@@ -1,17 +1,7 @@
 use super::*;
 use crate::gameplay_transport::ComposedFreshAdmission;
+use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::megalomania::splinter;
 
-#[derive(Clone)]
-pub(super) enum PreparedTimer {
-    Phase(PreparedPhaseTimer),
-    Splinter(super::super::splinter::PreparedSplinter),
-}
-#[derive(Clone)]
-pub(super) struct PreparedPhaseTimer {
-    pub(super) boss: ExactActorRef,
-    pub(super) revision: u64,
-    pub(super) due: u64,
-}
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// One original source deadline, ahead of a newer copied death task. Map
     /// and all-role names are detached reads; only current seals publish it.
@@ -37,18 +27,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .next_due_ms()
                 .map(|due| due.checked_mul(1000).map(|due_us| (due, due_us)).ok_or(()))
                 .transpose()?;
-            let splinter = super::super::splinter::next(&runtime, native)?;
+            let splinter = splinter::next(&runtime, native)?;
             let selected = match (phase, splinter) {
                 (Some((due, due_us)), splinter)
                     if splinter.is_none_or(|plan| due_us <= plan.due_us) =>
                 {
                     Some((
                         due_us,
-                        PreparedTimer::Phase(PreparedPhaseTimer {
-                            boss: owner.boss,
-                            revision: owner.phases.revision,
+                        PreparedTimer::Phase(PreparedPhaseTimer::new(
+                            owner.boss,
+                            owner.phases.revision,
                             due,
-                        }),
+                        )),
                     ))
                 }
                 (_, Some(plan)) => Some((plan.due_us, PreparedTimer::Splinter(plan))),

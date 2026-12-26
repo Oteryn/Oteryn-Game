@@ -5,16 +5,15 @@ use crate::foundation::RuntimeScopeRefV1;
 use oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal;
 use std::sync::Arc;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::greed::{
-    Origin, Pending, SphereRead,
-};
+use crate::gameplay_transport::host::soul_war::greed::{Origin, Pending, SphereRead};
 
 mod effects;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 mod retention_test;
 mod spawn;
 
-pub(in crate::gameplay_transport) fn next_source_due_time(
+#[allow(clippy::result_unit_err)]
+pub fn next_source_due_time(
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
 ) -> Result<Option<u64>, ()> {
@@ -64,7 +63,8 @@ fn current_context(
     clippy::too_many_arguments,
     reason = "the existing copied death seal, event and current source owners must be checked together"
 )]
-pub(in crate::gameplay_transport) fn consume_death(
+#[allow(clippy::result_unit_err)]
+pub fn consume_death(
     runtime: &ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
     room: &QualifiedNativeEntryRoom,
@@ -142,7 +142,8 @@ pub(in crate::gameplay_transport) fn consume_death(
     clippy::too_many_arguments,
     reason = "source eligibility cutoff is independent from the current physical execution clock"
 )]
-pub(in crate::gameplay_transport) async fn drive_due_through(
+#[allow(clippy::result_unit_err)]
+pub async fn drive_due_through(
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
     room: &QualifiedNativeEntryRoom,
@@ -247,7 +248,7 @@ pub(super) async fn drive(
         if !runtime.contains_live_creature(occurrence.actor) {
             continue;
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(notify) = retention_test::before_think(states, occurrence) {
             notify.notify_one();
             std::future::pending::<()>().await;

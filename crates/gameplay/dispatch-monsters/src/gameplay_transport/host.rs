@@ -17,3 +17,7 @@ pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profil
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::prey::PreyActivity;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::phosphorus::owns_final_curse;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::source_names::NativeHealthNamesData;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::raid_notices::ServerMessageHub;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks as soul_war;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_scene;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::source_names;

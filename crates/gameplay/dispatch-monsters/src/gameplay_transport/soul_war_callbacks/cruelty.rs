@@ -2,10 +2,9 @@
 //! One accepted Instance owns the source type counter (BOSS_RAID0 isolation).
 use super::*;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::cruelty::BOSS;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::cruelty::EYE;
+use crate::gameplay_transport::host::soul_war::cruelty::BOSS;
+pub(super) use crate::gameplay_transport::host::soul_war::cruelty::EYE;
 
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::cruelty::maw;
 pub(super) async fn drive(
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
