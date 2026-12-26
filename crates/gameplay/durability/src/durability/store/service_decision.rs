@@ -27,6 +27,7 @@ use super::{
     DeliveryIdentity, PurchaseRequest, PurchaseRequestState, StoreDurabilityError,
     StorePurchaseHistoryEntry,
 };
+use super::{reward_access, service_blessings, temple_teleport};
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use oteryn_gameplay_native_admission_source::store::service::{
     self as wire, ServiceCode, ServiceDelivery, ServiceIntent, ServiceRequest,
@@ -58,7 +59,8 @@ pub enum StoreServiceEffect {
     HirelingSexChange,
     CharacterRename,
     CharacterSexChange,
-    MainCharacterChange,
+    /// A service that the ordinary Store reservation holds.
+    Service(StoreService),
     /// With the progression policy of the session that decides. Only that session can
     /// apply the experience.
     DeathRedemption(Option<Arc<dyn ExperienceRedemption>>),
@@ -170,7 +172,11 @@ impl DurabilityRoot {
                         }
                         return Ok(replay);
                     }
-                    let decided = if in_use(&mut tx, subject.operation).await? {
+                    let unit = (subject.account, subject.entitlement);
+                    let decided = if expansion_granted(&mut tx, subject.operation, unit).await? {
+                        close_outbox(&mut tx, subject.operation).await?;
+                        Ok(ServiceCode::Ok)
+                    } else if in_use(&mut tx, subject.operation).await? {
                         Ok(ServiceCode::OperationConflict)
                     } else {
                         let context = Context {
@@ -264,7 +270,12 @@ impl DurabilityRoot {
                         }
                         None => {
                             let used = in_use(&mut tx, delivery_operation).await?;
-                            let code = if used {
+                            let granted =
+                                expansion_granted(&mut tx, delivery_operation, unit).await?;
+                            let code = if granted {
+                                close_outbox(&mut tx, delivery_operation).await?;
+                                ServiceCode::Ok
+                            } else if used {
                                 ServiceCode::OperationConflict
                             } else {
                                 ServiceCode::LineRevoked
@@ -570,6 +581,26 @@ async fn in_use(
              OR EXISTS(SELECT 1 FROM game_store_prey_operations WHERE operation_id=$1)",
     )
     .bind(operation)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
+/// Whether the Task Board already granted this unit in a transaction of its own. A
+/// session that ended after that grant left only the decision open.
+async fn expansion_granted(
+    tx: &mut Transaction<'_, Postgres>,
+    operation: Uuid,
+    (account, entitlement): (Uuid, Uuid),
+) -> Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_store_service_purchases p
+             JOIN store_delivery_receipts d ON d.operation_id=p.operation_id
+             WHERE p.operation_id=$1 AND p.kind='WEEKLY_TASK_EXPANSION'
+               AND d.account_id=$2 AND d.fulfilment_unit_id=$3)",
+    )
+    .bind(operation)
+    .bind(account)
+    .bind(entitlement.to_string())
     .fetch_one(&mut **tx)
     .await?)
 }
@@ -986,8 +1017,10 @@ impl Context<'_> {
                 let service = StoreService::XpBoost { tier };
                 return Ok(Ok(self.settle(tx, request, service).await?));
             }
-            (StoreServiceEffect::MainCharacterChange, _) => {
-                let service = StoreService::MainCharacterChange;
+            (StoreServiceEffect::Service(StoreService::WeeklyTaskExpansion), _) => {
+                return self.await_expansion(tx, request).await;
+            }
+            (StoreServiceEffect::Service(service), _) => {
                 return Ok(Ok(self.settle(tx, request, service).await?));
             }
             (StoreServiceEffect::DeathRedemption(policy), _) => {
@@ -1037,7 +1070,7 @@ impl Context<'_> {
         if entitlement.is_some() {
             raise_owner_revision(tx, subject.character.as_bytes()).await?;
         }
-        close_outbox(tx, subject).await?;
+        close_outbox(tx, subject.operation).await?;
         Ok(Ok(ServiceCode::Ok))
     }
 
@@ -1078,8 +1111,35 @@ impl Context<'_> {
             .await?
             .map_err(unsettled)?;
         death_redemption::redeemed(tx, death.occurrence, subject.purchase).await?;
-        close_outbox(tx, subject).await?;
+        close_outbox(tx, subject.operation).await?;
         Ok(Ok(ServiceCode::Ok))
+    }
+
+    /// The Task Board of the buyer's session grants the expansion before it asks for
+    /// this decision, so an open reservation waits for that session.
+    async fn await_expansion(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        request: PurchaseRequest,
+    ) -> Outcome<ServiceCode> {
+        let service = StoreService::WeeklyTaskExpansion;
+        let delivery = StoreServiceDelivery {
+            identity: self.subject.identity(),
+            request,
+            operation_id: *self.subject.operation.as_bytes(),
+            service,
+        };
+        if !self.holds_reservation(tx, &delivery).await? {
+            return Ok(Ok(ServiceCode::TargetIneligible));
+        }
+        if let Some(refusal) = refusal(tx, self.subject, service).await? {
+            return Ok(Ok(refusal));
+        }
+        Ok(if self.restore {
+            Ok(ServiceCode::TargetIneligible)
+        } else {
+            Err(StoreServiceWait::InSession)
+        })
     }
 
     /// Whether the reservation of this unit is still open. `false`: there is none.
@@ -1126,7 +1186,7 @@ impl Context<'_> {
         services::settle_service(tx, self.recovery, &delivery, false)
             .await?
             .map_err(unsettled)?;
-        close_outbox(tx, self.subject).await?;
+        close_outbox(tx, self.subject.operation).await?;
         Ok(ServiceCode::Ok)
     }
 }
@@ -1318,13 +1378,13 @@ async fn prey_slot_refusal(
 /// Platform takes the service receipt, never the delivery row's own bytes.
 async fn close_outbox(
     tx: &mut Transaction<'_, Postgres>,
-    subject: &Subject,
+    operation: Uuid,
 ) -> Result<(), DurabilityError> {
     sqlx::query(
         "UPDATE store_receipt_outbox SET acknowledged_at=statement_timestamp()
          WHERE operation_id=$1 AND acknowledged_at IS NULL",
     )
-    .bind(subject.operation)
+    .bind(operation)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -1377,6 +1437,42 @@ async fn refusal(
         )
         .await?
         .then_some(ServiceCode::AlreadyOwned)),
-        _ => Ok(Some(ServiceCode::Unsupported)),
+        StoreService::Blessings { count, .. } => {
+            let keys = service.blessing_keys()?;
+            let fits =
+                service_blessings::can_reserve(tx, subject.character.as_bytes(), keys, count)
+                    .await?;
+            Ok((!fits).then_some(ServiceCode::LimitReached))
+        }
+        StoreService::InstantRewardAccess { count } => {
+            let owned = reward_access::available(
+                tx,
+                subject.character.as_bytes(),
+                subject.world.as_bytes(),
+            )
+            .await?;
+            Ok((owned + i64::from(count) > reward_access::MOST_ACCESSES)
+                .then_some(ServiceCode::LimitReached))
+        }
+        StoreService::TempleTeleport => Ok(temple_teleport::waiting(
+            tx,
+            subject.character.as_bytes(),
+            subject.world.as_bytes(),
+        )
+        .await?
+        .map(|_| ServiceCode::LimitReached)),
+        StoreService::WeeklyTaskExpansion => {
+            let owned: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM game_task_board_expansion_deliveries
+                     WHERE character_id=$1)",
+            )
+            .bind(subject.character)
+            .fetch_one(&mut **tx)
+            .await?;
+            Ok(owned.then_some(ServiceCode::AlreadyOwned))
+        }
+        StoreService::DeathRedemption | StoreService::PremiumTime { .. } => {
+            Ok(Some(ServiceCode::Unsupported))
+        }
     }
 }

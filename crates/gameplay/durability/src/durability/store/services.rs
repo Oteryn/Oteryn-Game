@@ -132,7 +132,7 @@ impl StoreService {
         }
     }
 
-    fn blessing_keys(self) -> Result<&'static [&'static str], sqlx::Error> {
+    pub(super) fn blessing_keys(self) -> Result<&'static [&'static str], sqlx::Error> {
         match self {
             Self::Blessings {
                 blessing_id,
