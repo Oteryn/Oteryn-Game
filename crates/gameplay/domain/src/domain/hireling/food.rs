@@ -33,17 +33,44 @@ pub const fn ordinary(roll: u8) -> Option<FoodPlan> {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Dishes<'a> {
+    #[serde(borrow)]
+    skills: Vec<(&'a str, u32)>,
+    #[serde(borrow)]
+    specific: Vec<(&'a str, u32)>,
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static DISHES: std::sync::LazyLock<Dishes<'static>> = std::sync::LazyLock::new(|| {
+    let data: Dishes = serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/hireling-dishes.json"
+    ))
+    .expect("invalid hireling-dishes content");
+    assert!(
+        !data.skills.is_empty()
+            && !data.specific.is_empty()
+            && data
+                .skills
+                .iter()
+                .chain(&data.specific)
+                .all(|(key, id)| !key.is_empty() && gourmet_effect(*id).is_some())
+    );
+    data
+});
+
+#[test]
+fn loads_dishes() {
+    std::sync::LazyLock::force(&DISHES);
+}
+
 pub fn skill_dish(keyword: &str) -> Option<FoodPlan> {
     // PR2783 ANSWER6548035915 (Q10=B): correct the donor distance typo.
     // hireling.lua:48 says toolbox35173; the registered distance food is29409
     // (hireling_foods.lua:26-27; items.xml:65742 identifies35173 as a toolbox).
-    let item_id = match keyword {
-        "magic" => 29_410,
-        "melee" => 29_411,
-        "shielding" => 29_408,
-        "distance" => 29_409,
-        _ => return None,
-    };
+    let &(_, item_id) = DISHES.skills.iter().find(|row| row.0 == keyword)?;
     Some(FoodPlan {
         item_id,
         gold: SURPRISE_PRICE,
@@ -51,17 +78,7 @@ pub fn skill_dish(keyword: &str) -> Option<FoodPlan> {
 }
 
 pub fn specific(keyword: &str) -> Option<FoodPlan> {
-    let item_id = match keyword {
-        "chilli con carniphila" => 29_412,
-        "svargrond salmon filet" => 29_413,
-        "carrion casserole" => 29_414,
-        "consecrated beef" => 29_415,
-        "roasted wyvern wings" => 29_408,
-        "carrot pie" => 29_409,
-        "tropical marinated tiger" => 29_410,
-        "delicatessen salad" => 29_411,
-        _ => return None,
-    };
+    let &(_, item_id) = DISHES.specific.iter().find(|row| row.0 == keyword)?;
     Some(FoodPlan {
         item_id,
         gold: SPECIFIC_PRICE,

@@ -101,13 +101,60 @@ impl EntryParticipant {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Battle {
+    waves: [[SoulpitStack; MONSTERS_PER_WAVE]; WAVE_COUNT as usize],
+    queue: (u16, u16, i8),
+    destination: (u16, u16, i8),
+    critical_chance: u8,
+    critical_percent: u16,
+    root_and_fear: u8,
+    powerless: u8,
+    intense_hex: u8,
+    boss_xp: u64,
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static BATTLE: std::sync::LazyLock<Battle> = std::sync::LazyLock::new(|| {
+    let data: Battle = serde_json::from_str(include_str!(
+        "../../../../../content/encounters/soulpit/battle.json"
+    ))
+    .expect("invalid battle content");
+    assert!(
+        data.destination
+            .0
+            .checked_add((MAX_PARTICIPANTS - 1) as u16)
+            .is_some()
+            && data
+                .queue
+                .1
+                .checked_add((MAX_PARTICIPANTS - 1) as u16)
+                .is_some()
+            && [
+                data.critical_chance,
+                data.root_and_fear,
+                data.powerless,
+                data.intense_hex
+            ]
+            .into_iter()
+            .all(|chance| chance <= 100)
+    );
+    data
+});
+
+#[test]
+fn loads_battle() {
+    std::sync::LazyLock::force(&BATTLE);
+}
+
 /// Native floors use `-source_z` (ADR-0021); staging order is donor playerPositions order.
 pub fn entry_slot(position: TilePos) -> Option<u8> {
-    if position.x == 32375 && position.floor == -8 && (31158..=31162).contains(&position.y) {
-        u8::try_from(position.y - 31158).ok()
-    } else {
-        None
-    }
+    let (x, y, floor) = BATTLE.queue;
+    let offset = position.y.checked_sub(y)?;
+    (position.x == x && position.floor == floor && usize::from(offset) < MAX_PARTICIPANTS)
+        .then_some(offset as u8)
 }
 
 pub fn entry_destination(slot: u8) -> Result<TilePos, SoulpitError> {
@@ -115,14 +162,14 @@ pub fn entry_destination(slot: u8) -> Result<TilePos, SoulpitError> {
         return Err(SoulpitError::NotOnEntryTile);
     }
     Ok(TilePos {
-        x: 32373 + u16::from(slot),
-        y: 31151,
-        floor: -8,
+        x: BATTLE.destination.0 + u16::from(slot),
+        y: BATTLE.destination.1,
+        floor: BATTLE.destination.2,
     })
 }
 
 pub fn is_arena_position(position: TilePos) -> bool {
-    position.floor == -8
+    position.floor == BOSS_POSITION.floor
         && ARENA_X.contains(&i32::from(position.x))
         && ARENA_Y.contains(&i32::from(position.y))
 }
@@ -206,7 +253,8 @@ impl SoulpitStack {
     /// monster.cpp:747-750,2341-2348: only stack 40, without a master, gives experience.
     pub fn experience(self, base: u64, is_summon: bool) -> Result<u64, SoulpitError> {
         if self == Self::Boss && !is_summon {
-            base.checked_mul(28).ok_or(SoulpitError::Overflow)
+            base.checked_mul(BATTLE.boss_xp)
+                .ok_or(SoulpitError::Overflow)
         } else {
             Ok(0)
         }
@@ -214,14 +262,13 @@ impl SoulpitStack {
 }
 
 pub fn wave_stacks(wave: u8) -> Result<[SoulpitStack; MONSTERS_PER_WAVE], SoulpitError> {
-    use SoulpitStack::{Boss, Normal, Powerful, Strong};
-    match wave {
-        1 => Ok([Normal; MONSTERS_PER_WAVE]),
-        2 => Ok([Normal, Normal, Normal, Normal, Strong, Strong, Strong]),
-        3 => Ok([Normal, Normal, Normal, Normal, Normal, Powerful, Powerful]),
-        4 => Ok([Normal, Normal, Normal, Strong, Strong, Strong, Boss]),
-        _ => Err(SoulpitError::InvalidWave),
-    }
+    BATTLE
+        .waves
+        .get(usize::from(
+            wave.checked_sub(1).ok_or(SoulpitError::InvalidWave)?,
+        ))
+        .copied()
+        .ok_or(SoulpitError::InvalidWave)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -317,9 +364,10 @@ fn validate_percent_roll(roll: u8) -> Result<(), SoulpitError> {
 /// soulpit.lua:97-103; combat.cpp:2849-2865. Critical truncation precedes stack attack scaling.
 pub fn overpower_damage(amount: u64, roll: u8) -> Result<DamageOutcome, SoulpitError> {
     validate_percent_roll(roll)?;
-    let critical = roll <= 50;
+    let critical = roll <= BATTLE.critical_chance;
     let amount = if critical {
-        u64::try_from(u128::from(amount) * 125 / 100).map_err(|_| SoulpitError::Overflow)?
+        u64::try_from(u128::from(amount) * u128::from(BATTLE.critical_percent) / 100)
+            .map_err(|_| SoulpitError::Overflow)?
     } else {
         amount
     };
@@ -362,9 +410,9 @@ impl OppressorSpell {
     pub fn triggers(self, roll: u8) -> Result<bool, SoulpitError> {
         validate_percent_roll(roll)?;
         let chance = match self {
-            Self::RootAndFear => 25,
-            Self::Powerless => 30,
-            Self::IntenseHex => 15,
+            Self::RootAndFear => BATTLE.root_and_fear,
+            Self::Powerless => BATTLE.powerless,
+            Self::IntenseHex => BATTLE.intense_hex,
         };
         Ok(roll <= chance)
     }
