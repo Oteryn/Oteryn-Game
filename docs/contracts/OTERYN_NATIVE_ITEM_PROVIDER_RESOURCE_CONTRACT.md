@@ -12,7 +12,7 @@ staging `c78e4800fdc4b2c5e2f9d6535c0f6d8d0cb1b607`, the base provider and its
 supplements compose to 10,818 distinct identities. The Reference admission audit
 found 1,821 additional portable candidates. The limit reserves space for that
 entire cohort (12,639) and 61 more for the Market wares that the Global client added
-later: the merged sources compose to 12,654. Each record independently requires its exact identity, supported
+later: the merged sources compose to 12,658. Each record independently requires its exact identity, supported
 mechanics, and custody evidence before it can enter the provider.
 
 The Item profile section admits at most **24 MiB (25,165,824 bytes)** of
