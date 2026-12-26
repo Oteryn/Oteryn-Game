@@ -1,0 +1,17 @@
+{
+  "corpse_pollution": 1000,
+  "corpse": "oteryn:item.tibia.i4178",
+  "catch_ms": 72000000,
+  "x": [
+    32597,
+    32630
+  ],
+  "y": [
+    32642,
+    32671
+  ],
+  "floor": -7,
+  "clean": 4610,
+  "dirty": 12561,
+  "stinking": 12563
+}

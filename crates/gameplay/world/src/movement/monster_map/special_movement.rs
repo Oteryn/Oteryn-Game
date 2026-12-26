@@ -1,4 +1,12 @@
 //! Crystal movement callbacks, called only after the real monster position commit.
+type Key = &'static str;
+oteryn_gameplay_world_change::content_constants! {
+    "../../../../../../content/movement/monster-step.json",
+    crystal_wolf: Key,
+    machine: u16,
+    jaw_trap: u16,
+}
+
 use super::*;
 use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
 use crate::map::boot::BundleCollisionIndexExt;
@@ -71,17 +79,15 @@ pub(super) fn prepare_step_in(
     let machine_present = stack
         .entries
         .iter()
-        .any(|entry| entry.facts.appearance_id == 8886);
+        .any(|entry| entry.facts.appearance_id == FACTS.machine);
     // Crystal thornfire_wolf.lua:3-12: removal plus a fresh, fully healthy Crystal Wolf.
     // This callback has neither the trap's protection-zone check nor its jaw-trap guard.
-    const THORNFIRE_WOLF: &str = "oteryn:creature.thornfire_wolf";
-    let reaction = if stack.entries.iter().any(|e| e.facts.appearance_id == 12721)
+    use oteryn_gameplay_world_change::phase::{BOG, WOLF as THORNFIRE_WOLF};
+    let reaction = if stack.entries.iter().any(|e| e.facts.appearance_id == BOG)
         && runtime.matches_live_creature_identity(actor, THORNFIRE_WOLF.as_bytes())
     {
         Some(Reaction::Thornfire(
-            runtime
-                .companion_policy("oteryn:creature.crystal_wolf")
-                .ok(),
+            runtime.companion_policy(FACTS.crystal_wolf).ok(),
         ))
     } else if stack
         .entries
@@ -100,7 +106,7 @@ pub(super) fn prepare_step_in(
             && stack
                 .entries
                 .iter()
-                .filter(|e| e.facts.appearance_id == 3482)
+                .filter(|e| e.facts.appearance_id == FACTS.jaw_trap)
                 .count()
                 <= 1
             && runtime.matches_live_creature_identity(actor, OVERHUNTING_CREATURE.as_bytes())

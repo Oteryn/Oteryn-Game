@@ -1,3 +1,12 @@
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/boreth.json",
+    x: (i32,i32),
+    y: (i32,i32),
+    floor: i16,
+    target: Key,
+}
+
 use oteryn_gameplay_entities::carrier::Slot;
 use oteryn_gameplay_entities::*;
 pub trait BorethCarrierExt {
@@ -54,11 +63,11 @@ impl BorethCarrierExt for ChannelRuntimeV1 {
                 ..
             } = slot
                 && *health > 0
-                && target_identity.as_ref() == b"oteryn:creature.plaguethrower"
+                && target_identity.as_ref() == FACTS.target.as_bytes()
                 && p.context == context
-                && p.position.floor == 1
-                && (32936..=32944).contains(&p.position.x)
-                && (31474..=31482).contains(&p.position.y)
+                && p.position.floor == FACTS.floor
+                && (FACTS.x.0..=FACTS.x.1).contains(&p.position.x)
+                && (FACTS.y.0..=FACTS.y.1).contains(&p.position.y)
             {
                 removed.push(ExactActorRef(ActorRef::from_scoped_owner_parts(
                     self.binding().runtime_scope(),
