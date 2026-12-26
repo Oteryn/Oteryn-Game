@@ -100,7 +100,8 @@ pub struct DatabaseConfig {
     #[serde(default = "default_background_synchronous_commit")]
     pub background_synchronous_commit: bool,
     /// Whether item actions and positions are answered from memory and saved in the background,
-    /// some seconds later at most. `false` writes every action before its answer, as it always was.
+    /// some seconds later at most. `false` is refused: the used charges of a weapon and the last
+    /// seconds of a worn item are saved only this way, so a node without it would lose them.
     #[serde(default = "default_background_save")]
     pub background_save: bool,
     /// The most item actions that one background save writes. One saves each action alone.
@@ -943,6 +944,9 @@ impl NodeConfig {
         {
             return reject("qualification_fixture");
         }
+        if !self.database.background_save {
+            return reject("database.background_save");
+        }
         let audit = &self.audit_collector;
         if audit.directory == std::path::Path::new("/")
             || !outside(&audit.directory, &self.character)
@@ -1756,16 +1760,21 @@ s2_authorization_file = "/var/lib/oteryn-ops/s2-fresh-store.json"
         assert!(parse("read_connections = -1").is_err());
     }
 
-    /// No setting means on, and only a boolean turns it off.
+    /// Without it nothing stores the used charges of a weapon, so the node does not start.
     #[test]
-    fn the_background_save_is_on_unless_it_is_turned_off() {
+    fn a_node_without_the_background_save_does_not_start() {
         let parse = |line: &str| {
             let node = NODE.replace("holder_slot = 0", &format!("holder_slot = 0\n{line}"));
             NodeConfig::parse(node.as_bytes()).map(|config| config.database.background_save)
         };
         assert_eq!(parse(""), Ok(true));
         assert_eq!(parse("background_save = true"), Ok(true));
-        assert_eq!(parse("background_save = false"), Ok(false));
+        assert_eq!(
+            parse("background_save = false"),
+            Err(ConfigError {
+                key: "database.background_save"
+            })
+        );
         for value in ["0", "\"off\"", "\"\""] {
             assert!(parse(&format!("background_save = {value}")).is_err());
         }
