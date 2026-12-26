@@ -1,7 +1,8 @@
 //! Source progress for terminal deaths proved by the shared encounter owner.
 use super::{Counter, QuestComparison, QuestEffect, QuestEffectKind};
+use crate::quest::rule_bindings::KILLS;
 
-pub(super) const DREAM_COURTS: &str = "oteryn:quest.the_dream_courts_quest";
+pub(super) const DREAM_COURTS: &str = KILLS.dream_courts;
 
 pub(super) fn counters() -> &'static [Counter] {
     &super::table::get().phase_settlements

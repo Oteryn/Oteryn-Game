@@ -2,6 +2,7 @@
 use super::reward_callbacks::StateOperation;
 use super::world_callbacks::Position;
 use super::{QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTransition};
+use crate::quest::rule_bindings::KILLS;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -88,8 +89,8 @@ impl GuardianSpawn {
                 None => true,
                 Some(GuardianPhase::Ferumbras) => {
                     self.additional_positions.is_empty()
-                        && objective.creature == "oteryn:creature.ferumbras_mortal_shell"
-                        && objective.required == 1
+                        && objective.creature == KILLS.ferumbras
+                        && objective.required == KILLS.ferumbras_required
                 }
             }
             && (60_000..=3_600_000).contains(&self.respawn_ms)
@@ -203,12 +204,12 @@ impl DeathObjective {
 }
 
 pub fn is_grave_boss(transition: &str) -> bool {
-    transition.starts_with("oteryn:quest-death/questpc7-grave-")
+    transition.starts_with(KILLS.grave_prefix)
 }
 
 /// Crystal 201189f sir_nictros.lua: only Baeloc has a reward chest. Nictros is
 /// the other half of the passage, whose guard also requires Baeloc's credit.
-pub const GRAVE_NICTROS: &str = "oteryn:creature.sir_nictros";
+pub const GRAVE_NICTROS: &str = KILLS.grave_nictros;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -294,7 +295,7 @@ pub fn load() -> Result<&'static [DeathObjective], String> {
                     let mut after = objective.clone();
                     before.sources.clear();
                     after.sources.clear();
-                    if objective.key != "oteryn:quest-death/authored-smith-guardian"
+                    if objective.key != KILLS.smith
                         || before != after
                         || !objective.sources.iter().any(|source| {
                             source.starts_with(
@@ -349,7 +350,7 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
             return Err("foreign objective stage".into());
         }
         // This source approach predates the authored objective and owns only its stage.
-        if objective.key == "oteryn:quest-death/berserker-treasure"
+        if objective.key == KILLS.treasure
             && !tracks.iter().any(|track| track.key == objective.counter)
         {
             tracks.push(super::QuestTrack {
@@ -390,7 +391,7 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
     }
     // Derive the deployed definition before Zelos also advanced the questline.
     // Existing saves retain their pin and all of their original track defaults.
-    let quest = "oteryn:quest.grave_danger_quest";
+    let quest = KILLS.grave;
     let previous = QuestStateCatalogue::new(
         &catalogue.content_revision,
         tracks
@@ -434,10 +435,10 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
         });
     // The old Energy callback only initialized a fresh attempt. An existing
     // character with Lloyd still uncleared can now return via the Replica gate.
-    let forgotten = "oteryn:quest.forgotten_knowledge_quest";
+    let forgotten = KILLS.forgotten;
     let lloyd = load()?
         .iter()
-        .find(|objective| objective.key == "oteryn:quest-death/questpc7-forgotten-lloyd")
+        .find(|objective| objective.key == KILLS.lloyd)
         .ok_or("Lloyd objective")?;
     let current_lloyd_plan = plan_key(lloyd)?;
     let mut previous_lloyd = lloyd.clone();
@@ -447,13 +448,13 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
         .ok_or("Lloyd predecessor centre")?
         .position;
     previous_lloyd.minimum = Some(Position {
-        x: centre.x - 8,
-        y: centre.y - 8,
+        x: centre.x - KILLS.lloyd_radius,
+        y: centre.y - KILLS.lloyd_radius,
         ..centre
     });
     previous_lloyd.maximum = Some(Position {
-        x: centre.x + 8,
-        y: centre.y + 8,
+        x: centre.x + KILLS.lloyd_radius,
+        y: centre.y + KILLS.lloyd_radius,
         ..centre
     });
     let previous_lloyd_plan = plan_key(&previous_lloyd)?;
@@ -474,10 +475,11 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
                 if transition.key == current_lloyd_plan {
                     transition.key.clone_from(&previous_lloyd_plan);
                 }
-                if transition.key == "oteryn:quest-callback/questpc7-forgotten-energy-entry"
-                    && let Some(effect) = transition.effects.iter_mut().find(|effect| {
-                        effect.track == "oteryn:quest-progress/questpc7/forgotten/boss_0"
-                    })
+                if transition.key == KILLS.entry
+                    && let Some(effect) = transition
+                        .effects
+                        .iter_mut()
+                        .find(|effect| effect.track == KILLS.boss)
                 {
                     effect.from = QuestComparison::Between(-1, -1);
                 }

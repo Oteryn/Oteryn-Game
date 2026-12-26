@@ -4,6 +4,7 @@
 use super::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack, QuestTransition,
 };
+use crate::quest::rule_bindings::KILLS;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
@@ -92,7 +93,7 @@ pub fn load() -> Result<&'static [Goal], String> {
                     .iter()
                     .map(|p| (&p.creature, p.x, p.y, p.floor))
                     .collect();
-                if !goal.key.starts_with("oteryn:quest-transition/native-kill/")
+                if !goal.key.starts_with(KILLS.goal_prefix)
                     || [
                         &goal.key,
                         &goal.quest,

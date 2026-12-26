@@ -168,6 +168,7 @@ bindings!(
 #[test]
 fn embedded_bindings_agree_with_serde_and_have_unique_keys() -> Result<(), serde_json::Error> {
     WORLD.verify()?;
+    KILLS.verify()?;
     NPC_RULES.verify()?;
     Ok(())
 }
@@ -240,4 +241,38 @@ bindings!(
     ask: i32,
     per_token: i64,
     initial_rank: i64,
+);
+
+bindings!(
+    KillBindings, KILLS, "kill-rule-bindings.json",
+    organisms: Text,
+    prefix: Text,
+    selected: Text,
+    first_dragon: Text,
+    explore: Text,
+    kill: Text,
+    completion: Text,
+    explorations: i64,
+    kills: i64,
+    completed: i64,
+    fugue_from: i64,
+    fugue_to: i64,
+    spawn_reset: i64,
+    hunt_gate_max: i64,
+    mission: Text,
+    spawned: Text,
+    dream_courts: Text,
+    goal_prefix: Text,
+    grave_nictros: Text,
+    ferumbras: Text,
+    grave_prefix: Text,
+    smith: Text,
+    treasure: Text,
+    grave: Text,
+    forgotten: Text,
+    lloyd: Text,
+    entry: Text,
+    boss: Text,
+    lloyd_radius: u16,
+    ferumbras_required: u16,
 );

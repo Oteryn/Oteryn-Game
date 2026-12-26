@@ -1,6 +1,7 @@
 //! Source death counters, consumed by the existing lethal queue and quest writer.
 //! Engine reused from questpc3 5e72a3f0b; the selected trial bindings stay in this lane.
 use super::{QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTransition};
+use crate::quest::rule_bindings::KILLS;
 use std::collections::BTreeMap;
 
 mod registry;
@@ -22,21 +23,41 @@ pub fn death_position_matches(
 }
 
 pub fn spike_task(transition: &str) -> Option<(&'static str, &'static str)> {
-    match transition.strip_prefix(PREFIX)? {
-        "spike-lower-kill" => Some(("Drillworms", "Gnomargery")),
-        "spike-middle-kill" => Some(("Crystalcrushers", "Gnombold")),
-        "spike-upper-kill" => Some(("Demon Skeletons", "Gnomilly")),
-        _ => None,
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Hunt {
+        transition: &'static str,
+        task: &'static str,
+        npc: &'static str,
     }
+
+    static HUNTS: std::sync::LazyLock<[Hunt; 3]> = std::sync::LazyLock::new(|| {
+        // The infallible lookup must never publish a partial table.
+        #[allow(clippy::expect_used)]
+        let rows: [Hunt; 3] = serde_json::from_str(include_str!(
+            "../../../../../content/quests/spike-hunts.json"
+        ))
+        .expect("invalid Spike hunts");
+        let mut keys = std::collections::BTreeSet::new();
+        assert!(rows.iter().all(|row| row.transition.starts_with(PREFIX)
+            && keys.insert(row.transition)
+            && !row.task.is_empty()
+            && !row.npc.is_empty()));
+        rows
+    });
+    HUNTS
+        .iter()
+        .find(|row| row.transition == transition)
+        .map(|row| (row.task, row.npc))
 }
 
-pub const ORGANISMS: &str = "oteryn:quest-progress/quest/u11_50/dangerous_depths/dwarves/organisms";
+pub const ORGANISMS: &str = KILLS.organisms;
 
 pub fn organisms_task(transition: &str) -> bool {
     table::get().organisms_tasks.contains(&transition)
 }
 
-pub const PREFIX: &str = "oteryn:quest-transition/native-kills/";
+pub const PREFIX: &str = KILLS.prefix;
 
 /// Crystal awards these hunts to the eligible roster at the moment of death.
 #[must_use]
@@ -66,10 +87,10 @@ impl Counter {
     #[must_use]
     pub fn gate_bounds(self) -> (i64, i64) {
         if fugue::matches(&self) {
-            (2, 2)
+            (KILLS.fugue_from, KILLS.fugue_from)
         } else if great_dragon_hunt::owns(self.transition) {
             // Crystal credits the party even before the explorer is searched.
-            (0, 2)
+            (0, KILLS.hunt_gate_max)
         } else {
             phase_settlements::gate_bounds(&self).unwrap_or((self.gate_value(), self.gate_value()))
         }
@@ -78,8 +99,8 @@ impl Counter {
     /// The selected First Dragon recipe requires both s4 exploration occurrences.
     #[must_use]
     pub fn gate_value(&self) -> i64 {
-        if self.transition == "oteryn:quest-transition/native-kills/first-dragon-selected" {
-            2
+        if self.transition == KILLS.selected {
+            KILLS.explorations
         } else {
             1
         }
@@ -88,8 +109,7 @@ impl Counter {
     /// Its selected access reward is the canonical quest completion, not an Item MINT.
     #[must_use]
     pub fn completion_track(&self) -> Option<&'static str> {
-        (self.transition == "oteryn:quest-transition/native-kills/first-dragon-selected")
-            .then_some("oteryn:quest-progress/chosen-source/the_first_dragon_quest/s6")
+        (self.transition == KILLS.selected).then_some(KILLS.completion)
     }
 
     pub(crate) fn transition(self) -> QuestTransition {
@@ -148,7 +168,7 @@ impl Counter {
             effects.push(QuestEffect {
                 track: track.into(),
                 from: QuestComparison::Eq(0),
-                effect: QuestEffectKind::Set(1),
+                effect: QuestEffectKind::Set(KILLS.completed),
             });
         }
         QuestTransition {
@@ -277,20 +297,11 @@ pub(super) fn registered_counters() -> Result<impl Iterator<Item = &'static Coun
 
 pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
     let mut tracks = catalogue.tracks.clone();
-    let quest = "oteryn:quest.the_first_dragon_quest";
+    let quest = KILLS.first_dragon;
     for (key, maximum) in [
-        (
-            "oteryn:quest-progress/chosen-source/the_first_dragon_quest/s4",
-            2,
-        ),
-        (
-            "oteryn:quest-progress/chosen-source/the_first_dragon_quest/s5",
-            1,
-        ),
-        (
-            "oteryn:quest-progress/chosen-source/the_first_dragon_quest/s6",
-            1,
-        ),
+        (KILLS.explore, KILLS.explorations),
+        (KILLS.kill, KILLS.kills),
+        (KILLS.completion, KILLS.completed),
     ] {
         let expected = super::QuestTrack {
             key: key.into(),
