@@ -14,10 +14,23 @@ pub const ITEM_NUMERIC_MODIFIER_PACKET: &[u8] = include_bytes!(
 );
 pub const ITEM_NUMERIC_MODIFIER_PACKET_SHA256: &str =
     "e0c7d75e1f221fa83dc66ad925e38a295780c82ac9f7201504c51c6d6e19c402";
-const IDS: [u32; 17] = [
-    36656, 36657, 36658, 36659, 36660, 36661, 36662, 36666, 36672, 36673, 39147, 39148, 39150,
-    45639, 45640, 50169, 50170,
-];
+// Use the embedded evidence as the baseline even when qualifying candidate bytes.
+// A malformed pinned packet is a build defect.
+#[allow(clippy::expect_used)]
+static IDS: std::sync::LazyLock<[u32; 17]> = std::sync::LazyLock::new(|| {
+    let packet: Packet =
+        serde_json::from_slice(ITEM_NUMERIC_MODIFIER_PACKET).expect("item promotion evidence");
+    let ids: Vec<u32> = packet
+        .promotions
+        .iter()
+        .map(|row| row.source_item_id)
+        .collect();
+    ids.try_into().expect("promotion count")
+});
+#[test]
+fn promotion_ids_are_sorted_and_unique() {
+    assert!(IDS.windows(2).all(|w| w[0] < w[1]));
+}
 
 #[derive(Deserialize)]
 struct Packet {
@@ -78,7 +91,7 @@ pub fn apply_item_numeric_modifier_promotion_v1(
             )),
             _ => None,
         });
-    apply_rows(items, ITEM_NUMERIC_MODIFIER_PACKET, &IDS, 50)
+    apply_rows(items, ITEM_NUMERIC_MODIFIER_PACKET, &*IDS, 50)
 }
 
 fn prepare(row: &Row, old: &ReferenceItemSemantics) -> Result<ReferenceItemSemantics, String> {
