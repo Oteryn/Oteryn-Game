@@ -1150,6 +1150,14 @@ fn loads_death_awards() {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::durability) struct EarnedAwards {
+    pub(in crate::durability) dance_before: i64,
+    pub(in crate::durability) dance_after: i64,
+    pub(in crate::durability) dance_mission: i64,
+    pub(in crate::durability) dance_questline: i64,
+    pub(in crate::durability) wrath_before: i64,
+    pub(in crate::durability) wrath_after: i64,
+    pub(in crate::durability) wrath_mission: i64,
+    pub(in crate::durability) wrath_potion: i64,
     pub(in crate::durability) monk: &'static str,
     pub(in crate::durability) lost_palace: &'static str,
     pub(in crate::durability) wrath: &'static str,

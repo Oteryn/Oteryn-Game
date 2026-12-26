@@ -58,13 +58,13 @@ pub(super) async fn earn(
         || changes.len() != 3
         || !changes
             .iter()
-            .any(|c| c.track == quest::QUESTLINE && c.before == 27 && c.after == 28)
+            .any(|c| c.track == quest::QUESTLINE && c.before == EARNED_AWARDS.wrath_before && c.after == EARNED_AWARDS.wrath_after)
         || !changes
             .iter()
-            .any(|c| c.track == quest::MISSION && c.after == 2)
+            .any(|c| c.track == quest::MISSION && c.after == EARNED_AWARDS.wrath_mission)
         || !changes
             .iter()
-            .any(|c| c.track == quest::POTION && c.before == 1 && c.after == 1)
+            .any(|c| c.track == quest::POTION && c.before == EARNED_AWARDS.wrath_potion && c.after == EARNED_AWARDS.wrath_potion)
     {
         return Err(DurabilityError::InvalidStoredState);
     }

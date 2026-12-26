@@ -61,15 +61,15 @@ fn completed(changes: &[QuestTrackChange]) -> bool {
     changes.len() == 3
         && changes.iter().any(|change| {
             change.track == unnatural_selection::DANCE_STATUS_TRACK
-                && change.before == 16
-                && change.after == 17
+                && change.before == EARNED_AWARDS.dance_before
+                && change.after == EARNED_AWARDS.dance_after
         })
         && changes
             .iter()
-            .any(|change| change.track == unnatural_selection::MISSION03_TRACK && change.after == 3)
+            .any(|change| change.track == unnatural_selection::MISSION03_TRACK && change.after == EARNED_AWARDS.dance_mission)
         && changes
             .iter()
-            .any(|change| change.track == unnatural_selection::QUESTLINE_TRACK && change.after == 7)
+            .any(|change| change.track == unnatural_selection::QUESTLINE_TRACK && change.after == EARNED_AWARDS.dance_questline)
 }
 
 /// Called only after the existing quest receipt and changes are inserted under

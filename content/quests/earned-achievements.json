@@ -8,5 +8,13 @@
   "basin": "oteryn:achievement/keeper_of_the_flame",
   "all_basins": "oteryn:achievement/true_lightbearer",
   "fire_earth": "oteryn:achievement/fire_from_the_earth",
-  "phant": "oteryn:achievement/phantastic"
+  "phant": "oteryn:achievement/phantastic",
+  "dance_before": 16,
+  "dance_after": 17,
+  "dance_mission": 3,
+  "dance_questline": 7,
+  "wrath_before": 27,
+  "wrath_after": 28,
+  "wrath_mission": 2,
+  "wrath_potion": 1
 }
