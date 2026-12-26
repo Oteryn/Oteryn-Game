@@ -2757,7 +2757,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 .encounter
                 .as_ref()
                 .and_then(|room| room.phase.as_ref()),
-            Some(EncounterPhase::RoomDeaths { .. })
+            Some(EncounterPhase::RoomDeaths { .. } | EncounterPhase::GraveDanger(_))
         );
     let personal_encounter = effects.encounter.as_ref().is_some_and(|encounter| {
         callback.has_personal_state()

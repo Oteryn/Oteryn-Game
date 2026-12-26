@@ -6204,6 +6204,3080 @@
       "return_on_failure": false
     },
     {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/gem-red",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33626,
+          "y": 32621,
+          "floor": -13
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 0,
+          "maximum": 99,
+          "set": 10
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You hear a whisper: 'You will not be guided but your path shines in the colours red, blue and green. Heed this hierarchy.'",
+      "requires_world_admission": true,
+      "effects": {
+        "timed_swap": {
+          "swap": "fa/gem-red",
+          "duration_ms": 3600000,
+          "tiles": [
+            {
+              "position": {
+                "x": 33626,
+                "y": 32621,
+                "floor": -13
+              },
+              "items": [
+                7062,
+                10566,
+                10569,
+                8648
+              ]
+            },
+            {
+              "position": {
+                "x": 33625,
+                "y": 32619,
+                "floor": -13
+              },
+              "items": [
+                7064,
+                19092
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33626,
+                "y": 32619,
+                "floor": -13
+              },
+              "items": [
+                7064,
+                19093
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33625,
+                "y": 32620,
+                "floor": -13
+              },
+              "items": [
+                7066,
+                10577,
+                19094
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33626,
+                "y": 32620,
+                "floor": -13
+              },
+              "items": [
+                7065,
+                10576,
+                19095
+              ],
+              "blocked": true
+            }
+          ]
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_red_gem.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/gem-blue",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33635,
+          "y": 32682,
+          "floor": -13
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 0,
+          "maximum": 99,
+          "set": 20
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You hear a whisper: 'You will not be guided but your path shines in the colours blue, green and red. Heed this hierarchy.'",
+      "requires_world_admission": true,
+      "effects": {
+        "timed_swap": {
+          "swap": "fa/gem-blue",
+          "duration_ms": 3600000,
+          "tiles": [
+            {
+              "position": {
+                "x": 33635,
+                "y": 32682,
+                "floor": -13
+              },
+              "items": [
+                7063,
+                10566,
+                10569,
+                8648
+              ]
+            },
+            {
+              "position": {
+                "x": 33634,
+                "y": 32680,
+                "floor": -13
+              },
+              "items": [
+                7064,
+                19092
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33635,
+                "y": 32680,
+                "floor": -13
+              },
+              "items": [
+                7064,
+                19093
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33634,
+                "y": 32681,
+                "floor": -13
+              },
+              "items": [
+                7066,
+                10577,
+                19094
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33635,
+                "y": 32681,
+                "floor": -13
+              },
+              "items": [
+                7065,
+                10576,
+                19095
+              ],
+              "blocked": true
+            }
+          ]
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_blue_gem.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/gem-green",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33660,
+          "y": 32627,
+          "floor": -13
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 0,
+          "maximum": 99,
+          "set": 30
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You hear a whisper: 'You will not be guided but your path shines in the colours green, blue and red. Heed this hierarchy.'",
+      "requires_world_admission": true,
+      "effects": {
+        "timed_swap": {
+          "swap": "fa/gem-green",
+          "duration_ms": 3600000,
+          "tiles": [
+            {
+              "position": {
+                "x": 33660,
+                "y": 32627,
+                "floor": -13
+              },
+              "items": [
+                7063,
+                10566,
+                10569,
+                8648
+              ]
+            },
+            {
+              "position": {
+                "x": 33659,
+                "y": 32625,
+                "floor": -13
+              },
+              "items": [
+                7064,
+                19092
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33660,
+                "y": 32625,
+                "floor": -13
+              },
+              "items": [
+                7064,
+                19093
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33659,
+                "y": 32626,
+                "floor": -13
+              },
+              "items": [
+                7066,
+                10577,
+                19094
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33660,
+                "y": 32626,
+                "floor": -13
+              },
+              "items": [
+                7065,
+                10576,
+                19095
+              ],
+              "blocked": true
+            }
+          ]
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_green_gem.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-red-red",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33651,
+            "y": 32661,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 11
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Something clicked.",
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_first.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-red-red-wrong",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33651,
+            "y": 32661,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 11,
+          "maximum": 14,
+          "set": 0
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add_at_least",
+            "value": -1000000000000,
+            "minimum": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Something clicked at same time a booming sound almost deafens you.",
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000,
+        "eject_players": {
+          "minimum": {
+            "x": 33642,
+            "y": 32655,
+            "floor": -13
+          },
+          "maximum": {
+            "x": 33660,
+            "y": 32667,
+            "floor": -13
+          },
+          "destination": {
+            "x": 33646,
+            "y": 32654,
+            "floor": -14
+          }
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_first.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-red-blue",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33651,
+            "y": 32661,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 22,
+          "maximum": 22,
+          "set": 23
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "A booming sound almost deafens you. From somewhere deep within you hear a whisper: 'Grass...'",
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_first.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-red-blue-wrong",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33651,
+            "y": 32661,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 20,
+          "maximum": 21,
+          "set": 0
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add_at_least",
+            "value": -1000000000000,
+            "minimum": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Something clicked at same time a booming sound almost deafens you.",
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000,
+        "eject_players": {
+          "minimum": {
+            "x": 33642,
+            "y": 32655,
+            "floor": -13
+          },
+          "maximum": {
+            "x": 33660,
+            "y": 32667,
+            "floor": -13
+          },
+          "destination": {
+            "x": 33646,
+            "y": 32654,
+            "floor": -14
+          }
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_first.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-red-green",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33651,
+            "y": 32661,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 32,
+          "maximum": 32,
+          "set": 33
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "A booming sound almost deafens you. From somewhere deep within you hear a whisper: 'Ice...'",
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_first.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-red-green-wrong",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33651,
+            "y": 32661,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 30,
+          "maximum": 31,
+          "set": 0
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add_at_least",
+            "value": -1000000000000,
+            "minimum": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Something clicked at same time a booming sound almost deafens you.",
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000,
+        "eject_players": {
+          "minimum": {
+            "x": 33642,
+            "y": 32655,
+            "floor": -13
+          },
+          "maximum": {
+            "x": 33660,
+            "y": 32667,
+            "floor": -13
+          },
+          "destination": {
+            "x": 33646,
+            "y": 32654,
+            "floor": -14
+          }
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_first.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-blue-red",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33671,
+            "y": 32638,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 11,
+          "maximum": 11,
+          "set": 12
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Something clicked.",
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_second.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-blue-red-wrong",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33671,
+            "y": 32638,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 0
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add_at_least",
+            "value": -1000000000000,
+            "minimum": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Something clicked at same time a booming sound almost deafens you.",
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000,
+        "eject_players": {
+          "minimum": {
+            "x": 33662,
+            "y": 32632,
+            "floor": -13
+          },
+          "maximum": {
+            "x": 33680,
+            "y": 32644,
+            "floor": -13
+          },
+          "destination": {
+            "x": 33646,
+            "y": 32654,
+            "floor": -14
+          }
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_second.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-blue-blue",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33671,
+            "y": 32638,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 20,
+          "maximum": 20,
+          "set": 21
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Something clicked.",
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_second.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-blue-blue-wrong",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33671,
+            "y": 32638,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 21,
+          "maximum": 24,
+          "set": 0
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add_at_least",
+            "value": -1000000000000,
+            "minimum": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Something clicked at same time a booming sound almost deafens you.",
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000,
+        "eject_players": {
+          "minimum": {
+            "x": 33662,
+            "y": 32632,
+            "floor": -13
+          },
+          "maximum": {
+            "x": 33680,
+            "y": 32644,
+            "floor": -13
+          },
+          "destination": {
+            "x": 33646,
+            "y": 32654,
+            "floor": -14
+          }
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_second.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-blue-green",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33671,
+            "y": 32638,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 32
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Something clicked.",
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_second.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-blue-green-wrong",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33671,
+            "y": 32638,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 30,
+          "maximum": 30,
+          "set": 0
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add_at_least",
+            "value": -1000000000000,
+            "minimum": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Something clicked at same time a booming sound almost deafens you.",
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000,
+        "eject_players": {
+          "minimum": {
+            "x": 33662,
+            "y": 32632,
+            "floor": -13
+          },
+          "maximum": {
+            "x": 33680,
+            "y": 32644,
+            "floor": -13
+          },
+          "destination": {
+            "x": 33646,
+            "y": 32654,
+            "floor": -14
+          }
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_second.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-green-red",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33613,
+            "y": 32691,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 13
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "A booming sound almost deafens you. From somewhere deep within you hear a whisper: 'Blood...'",
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_third.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-green-red-wrong",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33613,
+            "y": 32691,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 10,
+          "maximum": 11,
+          "set": 0
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add_at_least",
+            "value": -1000000000000,
+            "minimum": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Something clicked at same time a booming sound almost deafens you.",
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000,
+        "eject_players": {
+          "minimum": {
+            "x": 33604,
+            "y": 32685,
+            "floor": -13
+          },
+          "maximum": {
+            "x": 33622,
+            "y": 32697,
+            "floor": -13
+          },
+          "destination": {
+            "x": 33646,
+            "y": 32654,
+            "floor": -14
+          }
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_third.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-green-blue",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33613,
+            "y": 32691,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 22
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Something clicked.",
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_third.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-green-blue-wrong",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33613,
+            "y": 32691,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 20,
+          "maximum": 20,
+          "set": 0
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add_at_least",
+            "value": -1000000000000,
+            "minimum": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Something clicked at same time a booming sound almost deafens you.",
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000,
+        "eject_players": {
+          "minimum": {
+            "x": 33604,
+            "y": 32685,
+            "floor": -13
+          },
+          "maximum": {
+            "x": 33622,
+            "y": 32697,
+            "floor": -13
+          },
+          "destination": {
+            "x": 33646,
+            "y": 32654,
+            "floor": -14
+          }
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_third.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-green-green",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33613,
+            "y": 32691,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 30,
+          "maximum": 30,
+          "set": 31
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Something clicked.",
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_third.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-green-green-wrong",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33613,
+            "y": 32691,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 31,
+          "maximum": 34,
+          "set": 0
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add_at_least",
+            "value": -1000000000000,
+            "minimum": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Something clicked at same time a booming sound almost deafens you.",
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000,
+        "eject_players": {
+          "minimum": {
+            "x": 33604,
+            "y": 32685,
+            "floor": -13
+          },
+          "maximum": {
+            "x": 33622,
+            "y": 32697,
+            "floor": -13
+          },
+          "destination": {
+            "x": 33646,
+            "y": 32654,
+            "floor": -14
+          }
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_third.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-fourth-red-red",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33671,
+            "y": 32688,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 14
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_four.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-fourth-red-red-wrong",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33671,
+            "y": 32688,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 10,
+          "maximum": 12,
+          "set": 0
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add_at_least",
+            "value": -1000000000000,
+            "minimum": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000,
+        "eject_players": {
+          "minimum": {
+            "x": 33662,
+            "y": 32682,
+            "floor": -13
+          },
+          "maximum": {
+            "x": 33680,
+            "y": 32694,
+            "floor": -13
+          },
+          "destination": {
+            "x": 33646,
+            "y": 32654,
+            "floor": -14
+          }
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_four.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-fourth-blue-blue",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33672,
+            "y": 32688,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 23,
+          "maximum": 23,
+          "set": 24
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_four.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-fourth-blue-blue-wrong",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33672,
+            "y": 32688,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 20,
+          "maximum": 22,
+          "set": 0
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add_at_least",
+            "value": -1000000000000,
+            "minimum": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000,
+        "eject_players": {
+          "minimum": {
+            "x": 33663,
+            "y": 32682,
+            "floor": -13
+          },
+          "maximum": {
+            "x": 33681,
+            "y": 32694,
+            "floor": -13
+          },
+          "destination": {
+            "x": 33646,
+            "y": 32654,
+            "floor": -14
+          }
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_four.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-fourth-green-green",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33673,
+            "y": 32688,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 33,
+          "maximum": 33,
+          "set": 34
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_four.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/lever-fourth-green-green-wrong",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33673,
+            "y": 32688,
+            "floor": -13
+          },
+          "appearance": 9110,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 30,
+          "maximum": 32,
+          "set": 0
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/since",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add_at_least",
+            "value": -1000000000000,
+            "minimum": 0
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "lever": [
+        9110,
+        9111
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 2000,
+        "eject_players": {
+          "minimum": {
+            "x": 33664,
+            "y": 32682,
+            "floor": -13
+          },
+          "maximum": {
+            "x": 33682,
+            "y": 32694,
+            "floor": -13
+          },
+          "destination": {
+            "x": 33646,
+            "y": 32654,
+            "floor": -14
+          }
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_lever_four.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/seal-red",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33677,
+          "y": 32689,
+          "floor": -13
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 14,
+          "maximum": 14,
+          "set": 14,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You not proven your worth. There is no escape for you here.",
+      "teleport": {
+        "x": 33593,
+        "y": 32658,
+        "floor": -14
+      },
+      "failure_teleport": {
+        "x": 33677,
+        "y": 32691,
+        "floor": -13
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/seal-blue",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33677,
+          "y": 32689,
+          "floor": -13
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 24,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You not proven your worth. There is no escape for you here.",
+      "teleport": {
+        "x": 33593,
+        "y": 32658,
+        "floor": -14
+      },
+      "failure_teleport": {
+        "x": 33677,
+        "y": 32691,
+        "floor": -13
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-elements/seal-green",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33677,
+          "y": 32689,
+          "floor": -13
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/elements/stage",
+          "minimum": 34,
+          "maximum": 34,
+          "set": 34,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You not proven your worth. There is no escape for you here.",
+      "teleport": {
+        "x": 33593,
+        "y": 32658,
+        "floor": -14
+      },
+      "failure_teleport": {
+        "x": 33677,
+        "y": 32691,
+        "floor": -13
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/elements",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/elements/stage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/offer-grave-flower",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33422,
+            "y": 32384,
+            "floor": -12
+          },
+          "appearance": 2097,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/flower",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/well/count",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You put the grave flower into the dried well.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3661",
+        "count": 1,
+        "selected_instance": true
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/flower": 0,
+        "oteryn:quest-progress/fa/well/count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/offer-grave-flower-last",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33422,
+            "y": 32384,
+            "floor": -12
+          },
+          "appearance": 2097,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/flower",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/well/count",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You put the grave flower into the dried well.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3661",
+        "count": 1,
+        "selected_instance": true
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "timed_swap": {
+          "swap": "fa/well",
+          "duration_ms": 3600000,
+          "tiles": [
+            {
+              "position": {
+                "x": 33421,
+                "y": 32383,
+                "floor": -12
+              },
+              "items": [
+                20374,
+                15487,
+                22166
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33422,
+                "y": 32383,
+                "floor": -12
+              },
+              "items": [
+                20379,
+                15487,
+                22167
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33421,
+                "y": 32384,
+                "floor": -12
+              },
+              "items": [
+                20379,
+                15487,
+                22168
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33422,
+                "y": 32384,
+                "floor": -12
+              },
+              "items": [
+                20374,
+                15487,
+                22169
+              ],
+              "blocked": true
+            }
+          ]
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/flower": 0,
+        "oteryn:quest-progress/fa/well/count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/offer-vampire-teeth",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33422,
+            "y": 32384,
+            "floor": -12
+          },
+          "appearance": 2097,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/teeth",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/well/count",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You put the vampire teeth into the dried well.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9685",
+        "count": 1,
+        "selected_instance": true
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/teeth": 0,
+        "oteryn:quest-progress/fa/well/count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/offer-vampire-teeth-last",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33422,
+            "y": 32384,
+            "floor": -12
+          },
+          "appearance": 2097,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/teeth",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/well/count",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You put the vampire teeth into the dried well.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9685",
+        "count": 1,
+        "selected_instance": true
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "timed_swap": {
+          "swap": "fa/well",
+          "duration_ms": 3600000,
+          "tiles": [
+            {
+              "position": {
+                "x": 33421,
+                "y": 32383,
+                "floor": -12
+              },
+              "items": [
+                20374,
+                15487,
+                22166
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33422,
+                "y": 32383,
+                "floor": -12
+              },
+              "items": [
+                20379,
+                15487,
+                22167
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33421,
+                "y": 32384,
+                "floor": -12
+              },
+              "items": [
+                20379,
+                15487,
+                22168
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33422,
+                "y": 32384,
+                "floor": -12
+              },
+              "items": [
+                20374,
+                15487,
+                22169
+              ],
+              "blocked": true
+            }
+          ]
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/teeth": 0,
+        "oteryn:quest-progress/fa/well/count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/offer-bones",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33422,
+            "y": 32384,
+            "floor": -12
+          },
+          "appearance": 2097,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/bones",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/well/count",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You put the bones into the dried well.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22158",
+        "count": 1,
+        "selected_instance": true
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/bones": 0,
+        "oteryn:quest-progress/fa/well/count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/offer-bones-last",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33422,
+            "y": 32384,
+            "floor": -12
+          },
+          "appearance": 2097,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/bones",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/well/count",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You put the bones into the dried well.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22158",
+        "count": 1,
+        "selected_instance": true
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "timed_swap": {
+          "swap": "fa/well",
+          "duration_ms": 3600000,
+          "tiles": [
+            {
+              "position": {
+                "x": 33421,
+                "y": 32383,
+                "floor": -12
+              },
+              "items": [
+                20374,
+                15487,
+                22166
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33422,
+                "y": 32383,
+                "floor": -12
+              },
+              "items": [
+                20379,
+                15487,
+                22167
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33421,
+                "y": 32384,
+                "floor": -12
+              },
+              "items": [
+                20379,
+                15487,
+                22168
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33422,
+                "y": 32384,
+                "floor": -12
+              },
+              "items": [
+                20374,
+                15487,
+                22169
+              ],
+              "blocked": true
+            }
+          ]
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/bones": 0,
+        "oteryn:quest-progress/fa/well/count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/offer-signet-ring",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33422,
+            "y": 32384,
+            "floor": -12
+          },
+          "appearance": 2097,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/ring",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/well/count",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You put the house silversun's signet ring into the dried well.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22170",
+        "count": 1,
+        "selected_instance": true
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/ring": 0,
+        "oteryn:quest-progress/fa/well/count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/offer-signet-ring-last",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33422,
+            "y": 32384,
+            "floor": -12
+          },
+          "appearance": 2097,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/ring",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/well/count",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You put the house silversun's signet ring into the dried well.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22170",
+        "count": 1,
+        "selected_instance": true
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "timed_swap": {
+          "swap": "fa/well",
+          "duration_ms": 3600000,
+          "tiles": [
+            {
+              "position": {
+                "x": 33421,
+                "y": 32383,
+                "floor": -12
+              },
+              "items": [
+                20374,
+                15487,
+                22166
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33422,
+                "y": 32383,
+                "floor": -12
+              },
+              "items": [
+                20379,
+                15487,
+                22167
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33421,
+                "y": 32384,
+                "floor": -12
+              },
+              "items": [
+                20379,
+                15487,
+                22168
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33422,
+                "y": 32384,
+                "floor": -12
+              },
+              "items": [
+                20374,
+                15487,
+                22169
+              ],
+              "blocked": true
+            }
+          ]
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/ring": 0,
+        "oteryn:quest-progress/fa/well/count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/statue",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33415,
+            "y": 32379,
+            "floor": -12
+          },
+          "appearance": 22161,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/count",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/fa/well/statue",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You douse the sacred statue's flame. The room darkens.",
+      "requires_world_admission": true,
+      "effects": {
+        "timed_swap_close": "fa/well"
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_statue.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/statue": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/gate",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33422,
+          "y": 32374,
+          "floor": -12
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/statue",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/statue": 0
+      },
+      "return_on_failure": true,
+      "success_message": "You have performed the Blood Well Ritual and now are worthy to enter the lower tunnels.",
+      "teleport": {
+        "x": 33414,
+        "y": 32379,
+        "floor": -13
+      },
+      "failure_teleport": {
+        "x": 33422,
+        "y": 32376,
+        "floor": -12
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_gate_of_deathstruction.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/signet-ring",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33388,
+            "y": 32358,
+            "floor": -11
+          },
+          "appearance": 22872,
+          "ordinal": 0
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/signet",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3457",
+        "alternatives": [
+          "oteryn:item.tibia.i5710",
+          "oteryn:item.tibia.i9594",
+          "oteryn:item.tibia.i9596"
+        ],
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22170",
+          "count": 1,
+          "contents": []
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:244-252",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/signet": 0
+      }
+    },
+    {
       "key": "oteryn:quest-callback/authored-nomads-ham-explore",
       "quest": "oteryn:quest.authored.nomads_mini_world_change",
       "trigger": "step_in",

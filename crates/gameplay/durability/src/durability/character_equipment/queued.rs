@@ -583,7 +583,7 @@ impl DurabilityRoot {
                 let row: Option<(i16, String, bool, Option<i64>)> = sqlx::query_as(
                     "SELECT COALESCE((SELECT t.tier FROM game_item_tiers t WHERE t.item_instance_id=i.item_instance_id),0)::smallint, \
                             i.state_revision::text, \
-                            m.item_instance_id IS NULL AND s.item_instance_id IS NULL, \
+                            m.item_instance_id IS NULL AND s.charges IS NULL AND s.remaining_ms IS NULL AND s.deadline_at IS NULL, \
                             CASE WHEN m.item_instance_id IS NULL AND s.charges IS NULL AND s.deadline_at IS NULL \
                                  THEN s.remaining_ms END \
                        FROM game_item_instances i \
