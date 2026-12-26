@@ -189,7 +189,7 @@ mod tests {
                 assert!(second.is_ok());
                 drop(second);
                 assert!(accounts.enter("c").await.is_ok());
-                assert_eq!(accounts.0.lock().map_or(0, |lanes| lanes.len()), 1);
+                assert_eq!(accounts.kept(), 1);
             });
         Ok(())
     }

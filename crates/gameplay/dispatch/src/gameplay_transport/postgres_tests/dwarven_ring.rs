@@ -311,7 +311,7 @@ fn scenario(busy_refresh: bool) -> TestResult {
             move_ring(&owner, admitted, 2, 2, ItemMoveDestination::MainBackpack).await?;
         }
         let paused = budget(&h).await?;
-        owner.clock_origin -= std::time::Duration::from_secs(100);
+        owner.owners.clock_origin -= std::time::Duration::from_secs(100);
         owner.tick_timed_items().await;
         if busy_refresh {
             assert!(!refresh_pending().await, "the cadence settles the owed refresh");
@@ -330,7 +330,7 @@ fn scenario(busy_refresh: bool) -> TestResult {
         )
         .await?;
         assert!(drunk_refused(&owner, deps.actor, session).await?);
-        owner.clock_origin -= std::time::Duration::from_secs(3_600);
+        owner.owners.clock_origin -= std::time::Duration::from_secs(3_600);
         use crate::gameplay_transport::timed_item_clock::RETIRED_EQUIPMENT_READ;
         let entered = std::sync::Arc::new(tokio::sync::Notify::new());
         let proceed = std::sync::Arc::new(tokio::sync::Notify::new());

@@ -190,6 +190,12 @@ impl AccountLanes {
         };
         enter_lane(lane).await
     }
+
+    /// The number of lanes that are kept.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn kept(&self) -> usize {
+        self.0.lock().map_or(0, |lanes| lanes.len())
+    }
 }
 
 /// NSRC-QUEUE-WAIT: the lane of an account is entered within

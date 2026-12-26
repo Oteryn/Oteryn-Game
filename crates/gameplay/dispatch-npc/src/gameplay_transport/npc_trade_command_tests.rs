@@ -1,5 +1,6 @@
 use super::*;
 use crate::durability::DurabilityError;
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_trade_command::uuid_v7_shaped;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 fn session(byte: u8) -> GameSessionId {

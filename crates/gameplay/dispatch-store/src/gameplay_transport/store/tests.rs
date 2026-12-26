@@ -26,7 +26,7 @@ fn store_purchase_history_cursor_round_trips_and_rejects_malformed() {
 
 #[test]
 fn store_purchase_history_capability_is_offered_only_with_store() {
-    const BASE: &[super::super::capabilities::OfferedCapability] = &[];
+    const BASE: &[oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::OfferedCapability] = &[];
     assert!(
         !with_store_offer(BASE, false)
             .iter()
@@ -507,7 +507,7 @@ fn store_restored_backup_unit_refuses_without_platform_calls() {
 
 #[test]
 fn store_capability_requires_a_composed_platform_client() {
-    static BASE: &[super::super::capabilities::OfferedCapability] = &[];
+    static BASE: &[oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::OfferedCapability] = &[];
     assert!(
         !with_store_offer(BASE, false)
             .iter()
@@ -523,8 +523,8 @@ fn store_capability_requires_a_composed_platform_client() {
 #[test]
 fn store_extensions_fit_full_bundle_admission_selection() -> Result<(), Box<dyn std::error::Error>>
 {
-    use super::super::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
-    use super::super::world_required_capabilities::RequiredCapabilities;
+    use oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
+    use oteryn_gameplay_dispatch_core::gameplay_transport::world_required_capabilities::RequiredCapabilities;
 
     let offered = with_store_offer(BUNDLE_WORLD_OFFERED_CAPABILITIES, true);
     let supported: Vec<_> = offered.iter().map(|row| row.id).collect();
