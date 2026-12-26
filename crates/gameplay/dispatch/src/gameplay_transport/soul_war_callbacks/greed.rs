@@ -174,7 +174,6 @@ pub(in crate::gameplay_transport) async fn drive_due_through(
                 players: Vec::new(),
                 effects: [effect].into(),
                 sphere: None,
-                #[cfg(test)]
                 committed: 0,
             });
         }
@@ -325,7 +324,6 @@ pub(super) async fn drive(
             players,
             effects: effects.into(),
             sphere,
-            #[cfg(test)]
             committed: 0,
         });
         owner.observed[index].last_think = Some(occurrence);

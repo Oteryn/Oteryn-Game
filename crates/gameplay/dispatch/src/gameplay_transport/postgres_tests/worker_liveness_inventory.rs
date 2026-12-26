@@ -350,8 +350,8 @@ const INVENTORY: &[Worker] = &[
     Worker {
         name: "recall lost houses",
         owner: "recall_lost_houses",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/hireling.rs",
-        line: 301,
+        source: "crates/gameplay/dispatch-npc/src/gameplay_transport/hireling.rs",
+        line: 649,
         case: None,
         finding: "",
     },

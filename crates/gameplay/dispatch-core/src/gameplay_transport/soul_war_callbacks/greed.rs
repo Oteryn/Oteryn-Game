@@ -60,7 +60,7 @@ pub struct Pending {
     pub players: Vec<(ExactActorRef, GameSessionId)>,
     pub effects: VecDeque<GreedEffect>,
     pub sphere: Option<SphereRead>,
-    #[cfg(any(test, feature = "test-support"))]
+    /// Statements committed so far; only tests read it.
     pub committed: usize,
 }
 

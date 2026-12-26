@@ -1,8 +1,8 @@
 //! Current Book of Wisdom chest: exact committed selector and five-minute personal repeat.
-use super::npc_command::host::ComposedFreshAdmission;
-use super::npc_command::host::{EarnedNotice, UseCommand, UseOutcome};
-use super::npc_command::host::{MapViewSource, resolve_map_target};
-use super::npc_command::host::{NativeItemWeights, generation_item_facts, pinned_index};
+use super::ComposedFreshAdmission;
+use super::connection::{EarnedNotice, UseCommand, UseOutcome};
+use super::item_ref_admission::{NativeItemWeights, generation_item_facts, pinned_index};
+use super::world_map::{MapViewSource, resolve_map_target};
 use crate::content::world_reward_claims::RewardClaimBase;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::reward_claim_mint::{RewardClaimMintError, RewardClaimMintRequest};
@@ -178,7 +178,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 self.mark_use_receipt(
                     command,
-                    Some(super::npc_command::host::UseReceipt::RewardMint),
+                    Some(super::session_ingress::UseReceipt::RewardMint),
                 );
                 let weights = NativeItemWeights(native).for_admission(self);
                 let writer = self.root.claim_viola_book(
@@ -189,7 +189,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &weights,
                 );
                 #[cfg(test)]
-                let writer = super::npc_command::host::test_use_writer(writer);
+                let writer = super::command_write::test_use_writer(writer);
                 match writer.await {
                     Ok(_) => {
                         self.complete_consumable(command, UseDisposition::Committed);

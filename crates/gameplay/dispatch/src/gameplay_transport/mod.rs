@@ -24,6 +24,7 @@ pub mod atelier;
 mod attack;
 mod automatic_spell_progression;
 mod background_sweep;
+#[cfg(test)]
 mod bank_npc;
 mod bed_regen;
 mod bed_sleep;
@@ -170,6 +171,7 @@ mod newhaven_arrival;
 mod newhaven_travel;
 pub mod node_metrics;
 mod novelty_item_use;
+#[cfg(test)]
 mod npc_actor;
 mod npc_command;
 mod npc_talk;
