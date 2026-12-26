@@ -154,9 +154,8 @@ impl DurabilityRoot {
             .flat_map(|bindings| &bindings.quests)
             .flat_map(|quest| &quest.stages)
             .find_map(|stage| match &stage.trigger {
-                oteryn_gameplay_quests::quest::authored_bindings::Trigger::Collect {
-                    collection,
-                } if collection.key == transition_key => Some(collection),
+                oteryn_gameplay_quests::quest::authored_bindings::Trigger::Collect { collection }
+                    if collection.key == transition_key => Some(collection),
                 _ => None,
             })
         else {
@@ -792,9 +791,8 @@ impl DurabilityRoot {
         let reward_callbacks =
             oteryn_gameplay_quests::quest::reward_callbacks::resolved_callbacks(&catalogue)
                 .map_err(|_| CharacterProgressionError::InvalidInput)?;
-        let world_callbacks =
-            oteryn_gameplay_quests::quest::world_callbacks::resolved_callbacks(&catalogue)
-                .map_err(|_| CharacterProgressionError::InvalidInput)?;
+        let world_callbacks = oteryn_gameplay_quests::quest::world_callbacks::resolved_callbacks(&catalogue)
+            .map_err(|_| CharacterProgressionError::InvalidInput)?;
         // Every quest writer holds this future, so the transaction stays on the heap.
         Box::pin(self.commit_quest_inner_resolved(
             authority,
@@ -900,11 +898,8 @@ impl DurabilityRoot {
             )
             || oteryn_gameplay_quests::quest::source_deaths::rule(&request.transition_key)
                 .is_some()
-            || oteryn_gameplay_quests::quest::native_kills::counter_for(
-                &catalogue,
-                &request.transition_key,
-            )
-            .is_some();
+            || oteryn_gameplay_quests::quest::native_kills::counter_for(&catalogue, &request.transition_key)
+                .is_some();
         if native_key != native.is_some()
             || native
                 .as_ref()
@@ -923,12 +918,8 @@ impl DurabilityRoot {
                 .transition_key
                 .starts_with("oteryn:quest-transition/native-kill/")
             || request.transition_key.starts_with("oteryn:quest-npc/")
-            || request
-                .transition_key
-                .starts_with(oteryn_gameplay_quests::quest::capture_pickup::TRANSITION_PREFIX)
-            || oteryn_gameplay_quests::quest::committed_actions::owns_transition(
-                &request.transition_key,
-            )
+            || request.transition_key.starts_with(oteryn_gameplay_quests::quest::capture_pickup::TRANSITION_PREFIX)
+            || oteryn_gameplay_quests::quest::committed_actions::owns_transition(&request.transition_key)
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
@@ -1094,21 +1085,15 @@ impl DurabilityRoot {
             && world_callbacks.iter().any(|callback| {
                 callback.key == request.transition_key
                     && callback.effects.shared_ritual.is_some()
-                    && catalogue
-                        .transition(&request.transition_key)
-                        .is_some_and(|transition| {
-                            oteryn_gameplay_quests::quest::world_callbacks::primary_transition(
-                                callback,
-                            )
+                    && catalogue.transition(&request.transition_key).is_some_and(|transition| {
+                        oteryn_gameplay_quests::quest::world_callbacks::primary_transition(callback)
                             .is_ok_and(|expected| expected == *transition)
-                        })
+                    })
             });
-        let awash_pump = context.is_some()
-            && world_callbacks.iter().any(|callback| {
-                callback.key == request.transition_key
-                    && oteryn_gameplay_quests::quest::world_contributions::pump_coal(callback)
-                        .is_some()
-            });
+        let awash_pump = context.is_some() && world_callbacks.iter().any(|callback| {
+            callback.key == request.transition_key
+                && oteryn_gameplay_quests::quest::world_contributions::pump_coal(callback).is_some()
+        });
         if reward_callback.is_none()
             && !awash_pump
             && world_handover.is_none()
@@ -1126,21 +1111,14 @@ impl DurabilityRoot {
                 .map_err(|_| CharacterProgressionError::InvalidInput)?;
         if (request.transition_key
             == super::super::world_event::changes::counters::benevola::HANDOVER)
-            != matches!(
-                world_handover,
-                Some((_, super::super::world_event::Handover::Benevola(_)))
-            )
-            || request
-                .transition_key
-                .starts_with(oteryn_gameplay_quests::quest::autumn_vintage::PREFIX)
-                != matches!(&world_handover, Some((_, super::super::world_event::Handover::Vintage(input))) if input.transition() == request.transition_key)
+            != matches!(world_handover, Some((_, super::super::world_event::Handover::Benevola(_))))
+            || request.transition_key.starts_with(oteryn_gameplay_quests::quest::autumn_vintage::PREFIX)
+            != matches!(&world_handover, Some((_, super::super::world_event::Handover::Vintage(input))) if input.transition() == request.transition_key)
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
         if matches!(request.cause, QuestCause::GroundAdd(_))
-            || request.transition_key.starts_with(
-                oteryn_gameplay_quests::quest::world_callbacks::ground_add::TRANSITION_PREFIX,
-            )
+            || request.transition_key.starts_with(oteryn_gameplay_quests::quest::world_callbacks::ground_add::TRANSITION_PREFIX)
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
@@ -1202,8 +1180,7 @@ impl DurabilityRoot {
             || matches!(request.cause, QuestCause::MonsterStep(_))
             || oteryn_gameplay_quests::quest::world_callbacks::escort::rules()
                 .map_err(|_| CharacterProgressionError::InvalidInput)?
-                .iter()
-                .any(|rule| rule.transition == request.transition_key)
+                .iter().any(|rule| rule.transition == request.transition_key)
             || matches!(request.cause, QuestCause::SourceThink(_)) && !area_input
             || source_action.is_some()
                 && ((context.is_some() && !soul_step)
@@ -1327,8 +1304,7 @@ impl DurabilityRoot {
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
-        let scenario_binding =
-            super::super::world_event::scenario::binding(&request.transition_key)?;
+        let scenario_binding = super::super::world_event::scenario::binding(&request.transition_key)?;
         if scenario_binding.is_some() && context.is_none() && reward_admission.is_none() {
             return Err(CharacterProgressionError::InvalidInput);
         }
