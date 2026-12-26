@@ -1,0 +1,51 @@
+{
+  "restored": 1,
+  "burning": 2,
+  "bog": 12721,
+  "filled_bucket": 12722,
+  "empty_bucket": 12819,
+  "firefighter_goal": 500,
+  "overseer": "oteryn:creature.elf_overseer",
+  "wolf": "oteryn:creature.thornfire_wolf",
+  "fires": [
+    232,
+    5061,
+    5062,
+    5063,
+    5064,
+    5065,
+    5066,
+    5067,
+    6288,
+    6289,
+    7803,
+    19096,
+    32021
+  ],
+  "reignition_ms": [
+    28800000,
+    57600000
+  ],
+  "wolf_pads": [
+    [
+      33091,
+      32149,
+      7
+    ],
+    [
+      33079,
+      32143,
+      7
+    ],
+    [
+      33104,
+      32160,
+      7
+    ],
+    [
+      33095,
+      32158,
+      7
+    ]
+  ]
+}

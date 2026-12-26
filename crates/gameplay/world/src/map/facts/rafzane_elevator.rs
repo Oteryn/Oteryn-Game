@@ -1,4 +1,24 @@
 //! Goblin Merchant's two-floor winch, from Crystal's rafzane_elevator.lua.
+type Key = &'static str;
+oteryn_gameplay_world_change::content_constants! {
+    "../../../../../../content/movement/rafzane-elevator.json",
+    upper_winch: u16,
+    lower_winch: u16,
+    platform: u16,
+    rail: u16,
+    upper_rail: u16,
+    lower_rail: u16,
+    platform_x: u16,
+    platform_y: u16,
+    winch_x: u16,
+    upper_exit_y: u16,
+    lower_exit_y: u16,
+    down_sound: Key,
+    up_sound: Key,
+    upper_floor: i8,
+    lower_floor: i8,
+}
+
 use super::*;
 
 pub struct RafzaneElevator {
@@ -64,14 +84,31 @@ impl BundleFacts {
         appearance: u16,
     ) -> Option<RafzaneElevator> {
         let upper = TilePos {
-            x: 33051,
-            y: 32099,
-            floor: -6,
+            x: FACTS.platform_x,
+            y: FACTS.platform_y,
+            floor: FACTS.upper_floor,
         };
-        let lower = TilePos { floor: -7, ..upper };
+        let lower = TilePos {
+            floor: FACTS.lower_floor,
+            ..upper
+        };
         let home = match (appearance, winch) {
-            (17940, p) if p == (TilePos { x: 33052, ..upper }) => upper,
-            (17944, p) if p == (TilePos { x: 33052, ..lower }) => lower,
+            (UPPER_WINCH, p)
+                if p == (TilePos {
+                    x: FACTS.winch_x,
+                    ..upper
+                }) =>
+            {
+                upper
+            }
+            (LOWER_WINCH, p)
+                if p == (TilePos {
+                    x: FACTS.winch_x,
+                    ..lower
+                }) =>
+            {
+                lower
+            }
             _ => return None,
         };
         let mut entries = Vec::new();
@@ -83,7 +120,12 @@ impl BundleFacts {
             view::compose_into(base, None, self, position, &mut tile).ok()?;
             entries.extend(
                 tile.into_iter()
-                    .filter(|e| matches!(e.facts.appearance_id, 17938 | 17939 | 17942 | 17943))
+                    .filter(|e| {
+                        matches!(
+                            e.facts.appearance_id,
+                            PLATFORM | RAIL | UPPER_RAIL | LOWER_RAIL
+                        )
+                    })
                     .map(|entry| (position, position, entry, entry.facts.appearance_id)),
             );
         }
@@ -94,7 +136,7 @@ impl BundleFacts {
         }
         let platforms: Vec<_> = entries
             .iter()
-            .filter(|(_, _, e, _)| e.facts.appearance_id == 17938)
+            .filter(|(_, _, e, _)| e.facts.appearance_id == PLATFORM)
             .collect();
         let [(from, _, _, _)] = platforms.as_slice() else {
             return None;
@@ -102,17 +144,17 @@ impl BundleFacts {
         let from = *from;
         let to = if from == upper { lower } else { upper };
         let calling = from != home;
-        let moved_rail = if from == upper { 17939 } else { 17943 };
-        for appearance in [17938, moved_rail] {
+        let moved_rail = if from == upper { RAIL } else { LOWER_RAIL };
+        for appearance in [PLATFORM, moved_rail] {
             let entry = entries
                 .iter_mut()
                 .find(|(_, at, _, id)| *at == from && *id == appearance)?;
             entry.1 = to;
         }
         let transforms = if from == upper {
-            [(upper, 17939, 17942), (lower, 17939, 17943)]
+            [(upper, RAIL, UPPER_RAIL), (lower, RAIL, LOWER_RAIL)]
         } else {
-            [(upper, 17942, 17939), (upper, 17943, 17939)]
+            [(upper, UPPER_RAIL, RAIL), (upper, LOWER_RAIL, RAIL)]
         };
         for (position, before, after) in transforms {
             let entry = entries
@@ -142,15 +184,34 @@ impl BundleFacts {
             to,
             calling,
             evacuation: TilePos {
-                y: if from == upper { 32098 } else { 32100 },
+                y: if from == upper {
+                    FACTS.upper_exit_y
+                } else {
+                    FACTS.lower_exit_y
+                },
                 ..from
             },
-            sound: if from == upper { "Srrrt!" } else { "Zrrrt!" },
+            sound: if from == upper {
+                FACTS.down_sound
+            } else {
+                FACTS.up_sound
+            },
             moves,
         })
     }
 }
 
+const UPPER_WINCH: u16 = FACTS.upper_winch;
+
+const LOWER_WINCH: u16 = FACTS.lower_winch;
+
+const PLATFORM: u16 = FACTS.platform;
+
+const RAIL: u16 = FACTS.rail;
+
+const UPPER_RAIL: u16 = FACTS.upper_rail;
+
+const LOWER_RAIL: u16 = FACTS.lower_rail;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,0 +1,38 @@
+{
+  "feroxa_x": [
+    33415,
+    33445
+  ],
+  "feroxa_y": [
+    31522,
+    31554
+  ],
+  "bridge_x": [
+    33300,
+    33306
+  ],
+  "bridge_y": [
+    32052,
+    32059
+  ],
+  "projected_item": 12189,
+  "ground": 593,
+  "opening": 594,
+  "pick_x": 32356,
+  "pick_y": 32074,
+  "pick_result": 1791,
+  "pick_action": 40031,
+  "arbaziloth_fire": 49362,
+  "movement_trigger": 26100,
+  "light_period_item": 39390,
+  "threshold": 26096,
+  "spent_mound": 19212,
+  "mound": 19211,
+  "flower": 13842,
+  "harvested": 13843,
+  "bridge": 48227,
+  "bridge_end": 12113,
+  "feroxa_floor": -11,
+  "pick_floor": -10,
+  "bridge_floor": -7
+}

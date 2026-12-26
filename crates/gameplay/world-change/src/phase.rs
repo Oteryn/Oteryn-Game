@@ -1,22 +1,33 @@
 //! Authored memberships and save transitions for the shared Shadowthorn phase.
+type Key = &'static str;
+crate::content_constants! {
+    "../../../../content/encounters/world-changes/thornfire.json",
+    restored: u8,
+    burning: u8,
+    bog: u16,
+    filled_bucket: u16,
+    empty_bucket: u16,
+    firefighter_goal: u32,
+    overseer: Key,
+    wolf: Key,
+    wolf_pads: [(u16,u16,i8); 4],
+    fires: [u16; 13],
+    reignition_ms: [i64; 2],
+}
+
 use crate::variants::{distinct_positions, valid_position, valid_spawn};
 use serde::Deserialize;
 use std::sync::OnceLock;
 
-pub const RESTORED: u8 = 1;
-pub const BURNING: u8 = 2;
-pub const BOG: u16 = 12721;
-pub const FILLED_BUCKET: u16 = 12722;
-pub const EMPTY_BUCKET: u16 = 12819;
-pub const FIREFIGHTER_GOAL: u32 = 500;
-pub const OVERSEER: &str = "oteryn:creature.elf_overseer";
-pub const WOLF: &str = "oteryn:creature.thornfire_wolf";
-pub const WOLF_PADS: [Position; 4] = [
-    (33091, 32149, 7),
-    (33079, 32143, 7),
-    (33104, 32160, 7),
-    (33095, 32158, 7),
-];
+pub const RESTORED: u8 = FACTS.restored;
+pub const BURNING: u8 = FACTS.burning;
+pub const BOG: u16 = FACTS.bog;
+pub const FILLED_BUCKET: u16 = FACTS.filled_bucket;
+pub const EMPTY_BUCKET: u16 = FACTS.empty_bucket;
+pub const FIREFIGHTER_GOAL: u32 = FACTS.firefighter_goal;
+pub const OVERSEER: &str = FACTS.overseer;
+pub const WOLF: &str = FACTS.wolf;
+pub const WOLF_PADS: [Position; 4] = FACTS.wolf_pads;
 pub type Position = (u16, u16, i8);
 pub type Home = (Position, String, u64);
 
@@ -136,16 +147,15 @@ pub fn placement(bytes: &[u8], appearance: u32) -> Option<(Position, u16)> {
 pub fn station_output(stage: u8, material: u16, appearance: u16) -> Option<u16> {
     match (stage, material, appearance) {
         (RESTORED | BURNING, EMPTY_BUCKET, BOG) => Some(FILLED_BUCKET),
-        (BURNING, FILLED_BUCKET, 232 | 5061..=5067 | 6288 | 6289 | 7803 | 19096 | 32021) => {
-            Some(EMPTY_BUCKET)
-        }
+        (BURNING, FILLED_BUCKET, id) if FACTS.fires.contains(&id) => Some(EMPTY_BUCKET),
         _ => None,
     }
 }
 
 /// Reignition is anchored to the committed save, with a retry after the next boundary.
 pub fn reignition_delay(save_ms: i64, now_ms: i64) -> Option<i64> {
-    [28_800_000, 57_600_000]
+    FACTS
+        .reignition_ms
         .into_iter()
         .filter_map(|delay| save_ms.checked_add(delay)?.checked_sub(now_ms))
         .find(|delay| *delay > 0)

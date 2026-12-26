@@ -1,4 +1,32 @@
 //! Channel-local callback projection, sharing the bundle's existing fact/view owner.
+oteryn_gameplay_world_change::content_constants! {
+    "../../../../../../content/movement/quest-callbacks.json",
+    feroxa_x: (u16,u16),
+    feroxa_y: (u16,u16),
+    bridge_x: (u16,u16),
+    bridge_y: (u16,u16),
+    projected_item: u16,
+    ground: u16,
+    opening: u16,
+    pick_x: u16,
+    pick_y: u16,
+    pick_result: u16,
+    pick_action: u16,
+    arbaziloth_fire: u16,
+    movement_trigger: u16,
+    light_period_item: u16,
+    threshold: u16,
+    spent_mound: u16,
+    mound: u16,
+    flower: u16,
+    harvested: u16,
+    bridge: u16,
+    bridge_end: u16,
+    feroxa_floor: i8,
+    pick_floor: i8,
+    bridge_floor: i8,
+}
+
 use super::*;
 use crate::content::{QualifiedSpellTile, SpellTileLookupError};
 use crate::durability::quest_state::capture_pickup::CapturedCreature;
@@ -771,7 +799,7 @@ impl CallbackStates {
                 let before = entries.len();
                 entries.retain(|entry| {
                     !matches!(entry.source, view::EntrySource::Added(id)
-                    if id.get() == owner && entry.facts.appearance_id == 12189)
+                    if id.get() == owner && entry.facts.appearance_id == FACTS.projected_item)
                 });
                 if before == entries.len() {
                     return false;
@@ -904,7 +932,9 @@ impl CallbackStates {
         self.movement_decays.retain(|(_, key), _| !key_inside(key));
         self.timed_base_items.retain(|key, _| !key_inside(key));
         let cleared = |p: &TilePos| {
-            p.floor == -11 && (33415..=33445).contains(&p.x) && (31522..=31554).contains(&p.y)
+            p.floor == FACTS.feroxa_floor
+                && (FACTS.feroxa_x.0..=FACTS.feroxa_x.1).contains(&p.x)
+                && (FACTS.feroxa_y.0..=FACTS.feroxa_y.1).contains(&p.y)
         };
         self.movement_items.retain(|p, _| !cleared(p));
         self.timed_movement_items.retain(|_, p| !cleared(p));
@@ -1265,10 +1295,10 @@ impl BundleFacts {
             return Some(0);
         }
         let dug_bear_cave_hole = pos == super::source_bindings::DRAGON_CORPSE_HOLE
-            && base.tile(pos.x, pos.y, pos.floor)?.appearance(0) == Some(593)
+            && base.tile(pos.x, pos.y, pos.floor)?.appearance(0) == Some(FACTS.ground)
             && rotations
                 .get(&first)
-                .is_some_and(|(_, entry)| entry.appearance_id == 594);
+                .is_some_and(|(_, entry)| entry.appearance_id == FACTS.opening);
         if states.changed.range(first..=first + 63).next().is_none()
             && states.hidden.range(first..=first + 63).next().is_none()
             && rotations.range(first..=first + 63).next().is_none()
@@ -1348,12 +1378,12 @@ impl BundleFacts {
         };
         if pos
             != (TilePos {
-                x: 32356,
-                y: 32074,
-                floor: -10,
+                x: FACTS.pick_x,
+                y: FACTS.pick_y,
+                floor: FACTS.pick_floor,
             })
-            || after.appearance_id != 1791
-            || self.action_at(key) != Some(40031)
+            || after.appearance_id != FACTS.pick_result
+            || self.action_at(key) != Some(FACTS.pick_action)
             || command == 0
             || payload.len() > oteryn_protocol_oteryn::world_object::MAX_USE_INTENT_BYTES
         {
@@ -1934,7 +1964,7 @@ impl BundleFacts {
 
     /// Publish or consume the volatile fire owned by an admitted Arbaziloth lever.
     pub fn project_arbaziloth_fire(&self, owner: u64, position: TilePos, close: bool) -> bool {
-        let Some(facts) = self.movement_item_facts(49362) else {
+        let Some(facts) = self.movement_item_facts(FACTS.arbaziloth_fire) else {
             return false;
         };
         let Ok(mut states) = self.callbacks.lock() else {
@@ -2033,7 +2063,7 @@ impl BundleFacts {
         let Some(mut after) = self.movement_item_facts(appearance) else {
             return false;
         };
-        if appearance == 26100 {
+        if appearance == FACTS.movement_trigger {
             after.pickupable = false;
         }
         let Some(original) = self
@@ -2089,7 +2119,7 @@ impl BundleFacts {
         let Some(mut after) = self.movement_item_facts(appearance) else {
             return false;
         };
-        if appearance == 26100 {
+        if appearance == FACTS.movement_trigger {
             after.pickupable = false;
         }
         self.transform_movement_item_facts(key, after)
@@ -2150,7 +2180,7 @@ impl BundleFacts {
         let Some(mut after) = self.movement_item_facts(appearance) else {
             return false;
         };
-        if appearance == 26100 {
+        if appearance == FACTS.movement_trigger {
             after.pickupable = false;
         }
         let Ok(mut states) = self.callbacks.lock() else {
@@ -2612,7 +2642,7 @@ impl BundleFacts {
             let key = id.get();
             let previous = states.changed.get(&key);
             let solid = (matches!(facts.definition, MapDefinition::Terrain(_))
-                || appearance == 39390)
+                || appearance == FACTS.light_period_item)
                 && self.movement_solidities.get(&appearance) == Some(&true);
             let additional = 1 + usize::from(previous.is_none()) + usize::from(solid);
             let Some(revision) = previous.map_or(0, |(revision, _)| *revision).checked_add(1)
@@ -2756,8 +2786,8 @@ impl BundleFacts {
             y,
             floor: -(z as i8),
         };
-        if source != 13842
-            || !matches!(appearance, 13842 | 13843)
+        if source != FLOWER
+            || !matches!(appearance, FLOWER | HARVESTED)
             || revision == 0
             || self.house_tile(pos)
         {
@@ -3821,11 +3851,11 @@ impl BundleFacts {
         let Some((pos, _)) = view::placement_of(key) else {
             return false;
         };
-        if pos.floor != -7
-            || !(33300..=33306).contains(&pos.x)
-            || !(32052..=32059).contains(&pos.y)
+        if pos.floor != FACTS.bridge_floor
+            || !(FACTS.bridge_x.0..=FACTS.bridge_x.1).contains(&pos.x)
+            || !(FACTS.bridge_y.0..=FACTS.bridge_y.1).contains(&pos.y)
             || after.is_some_and(|facts| {
-                facts != before && !matches!(facts.appearance_id, 48227 | 12113)
+                facts != before && !matches!(facts.appearance_id, BRIDGE | BRIDGE_END)
             })
             || !self.install_gathering_state(key, revision, before, after)
         {
@@ -3949,7 +3979,9 @@ impl BundleFacts {
                     return None;
                 }
                 let entry = facts.base_entry(pos, ordinal, *id)?;
-                (entry.terrain_kind.is_none() && !entry.bound && entry.appearance_id == 26096)
+                (entry.terrain_kind.is_none()
+                    && !entry.bound
+                    && entry.appearance_id == FACTS.threshold)
                     .then_some(key)
             })
             .collect();
@@ -3984,7 +4016,7 @@ impl BundleFacts {
             states
                 .changed
                 .get(&key)
-                .is_some_and(|(_, entry)| entry.appearance_id == 19212)
+                .is_some_and(|(_, entry)| entry.appearance_id == FACTS.spent_mound)
         };
         if ignored.is_empty()
             && states.hidden.range(first..=first + 63).next().is_none()
@@ -4041,7 +4073,7 @@ impl BundleFacts {
             if spent_mound(key)
                 && palette
                     .and_then(|index| self.palette.get(index as usize))
-                    .is_some_and(|entry| entry.facts.appearance_id == 19211)
+                    .is_some_and(|entry| entry.facts.appearance_id == FACTS.mound)
             {
                 changed = true;
                 continue;
@@ -4340,6 +4372,13 @@ fn project_scene(
     true
 }
 
+const FLOWER: u16 = FACTS.flower;
+
+const HARVESTED: u16 = FACTS.harvested;
+
+const BRIDGE: u16 = FACTS.bridge;
+
+const BRIDGE_END: u16 = FACTS.bridge_end;
 #[cfg(test)]
 mod primal_pod_removal_tests {
     use super::*;
