@@ -136,8 +136,58 @@ impl ArmorObservation {
 /// Rats one mode may use up: a good first hit can kill one before it bites back.
 const MODE_TARGETS: usize = 8;
 
-/// The chase ended behind another creature on the way to the held one.
-const WAY_BLOCKED: &str = "step=chase observed=way-held-by-another-creature";
+/// The chase ended while other creatures held every way to the held one.
+const WAY_BLOCKED: &str = "step=chase observed=every-way-held-by-other-creatures";
+
+/// Whether a chase from `from` finds a tile next to `target` without stepping on `occupied`.
+/// The bounds are the server's: all eight directions, one floor, no protection zone, and at
+/// most `CHASE_SEARCH_DISTANCE` (12) tiles from the start.
+fn chase_way_open(
+    world: &BundleWorld,
+    from: TilePos,
+    target: TilePos,
+    occupied: &BTreeSet<TilePos>,
+) -> bool {
+    use oteryn_protocol_oteryn::world_spatial::StepDirection as Step;
+    if from.floor != target.floor {
+        return false;
+    }
+    let gap = |a: TilePos, b: TilePos| a.x.abs_diff(b.x).max(a.y.abs_diff(b.y));
+    let mut seen = BTreeSet::from([from]);
+    let mut open = vec![from];
+    while let Some(at) = open.pop() {
+        if gap(at, target) <= 1 {
+            return true;
+        }
+        for step in [
+            Step::North,
+            Step::East,
+            Step::South,
+            Step::West,
+            Step::NorthEast,
+            Step::SouthEast,
+            Step::SouthWest,
+            Step::NorthWest,
+        ] {
+            let Some(next) = destination(world, at, step) else {
+                continue;
+            };
+            // A stair or teleport lands elsewhere; a chase never takes one.
+            let path_tile = next.floor == from.floor
+                && gap(at, next) == 1
+                && gap(from, next) <= 12
+                && !occupied.contains(&next)
+                && world
+                    .base()
+                    .tile(next.x, next.y, next.floor)
+                    .is_some_and(|tile| !tile.protection_zone());
+            if path_tile && seen.insert(next) {
+                open.push(next);
+            }
+        }
+    }
+    false
+}
 
 /// The held creature left the view or shows no health.
 fn target_died(client: &DevClientSession, creature: EntityRef) -> bool {
@@ -291,7 +341,7 @@ async fn settle_hits(
     }
 }
 
-/// `None`: the creature died, or another one stood in the way, before the mode was proven, so the player needs another one.
+/// `None`: the creature died, or others held every way to it, before the mode was proven, so the player needs another one.
 /// The first value is the damage the creature dealt; zero when the armor blocked every bite.
 async fn mode_attack(
     client: &mut DevClientSession,
@@ -516,14 +566,13 @@ async fn chase_or_stand(
         }
         let target = at(client)?;
         let now = tile(client.world_spatial().actor_position)?;
-        // Another creature on the next tile of the way holds the player up: that says nothing
-        // about CHASE, so the caller proves the mode on another creature.
-        let next = route(world, now, |tile| gap(tile, target) <= 1)
-            .and_then(|path| destination(world, now, *path.first()?));
+        // Other creatures that hold every way to the target say nothing about CHASE, so the
+        // caller proves the mode on another creature. With a detour open, the chase is at fault.
         if chase == ChaseMode::Chase
-            && next.is_some_and(|next| visible_blocking_tiles(client).contains(&next))
+            && chase_way_open(world, now, target, &BTreeSet::new())
+            && !chase_way_open(world, now, target, &visible_blocking_tiles(client))
         {
-            return Err(format!("{WAY_BLOCKED} moved-{moved}-from-{left:?} player={now:?} next={next:?} target={target:?}").into());
+            return Err(format!("{WAY_BLOCKED} moved-{moved}-from-{left:?} player={now:?} target={target:?}").into());
         }
         return match chase {
             ChaseMode::Stand if !moved => Ok(()),
