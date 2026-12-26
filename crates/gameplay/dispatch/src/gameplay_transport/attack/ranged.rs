@@ -15,7 +15,7 @@ mod from_memory;
 pub(super) use from_memory::install_queued_shot;
 use from_memory::{DecidedShot, ShotReads};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 pub(super) enum ScriptedArrow {
     Poison,
     Burst,
@@ -51,18 +51,54 @@ fn missile_can_land(tile: Option<(native_combat_cast::TileFlags, bool)>) -> bool
     tile.is_some_and(|(flags, immovable)| flags.present && !immovable)
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArrowProfile {
+    item: String,
+    script: ScriptedArrow,
+    radius: u32,
+    element: Option<Element>,
+    revision: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RangedExceptions {
+    magic_ranges: Vec<(String, u8)>,
+    throwing: Vec<(String, Consumption)>,
+    arrows: [ArrowProfile; 8],
+}
+
+// Invalid embedded content is a build defect. Refuse the entire catalogue.
+#[allow(clippy::expect_used)]
+static RANGED_EXCEPTIONS: std::sync::LazyLock<RangedExceptions> = std::sync::LazyLock::new(|| {
+    let data: RangedExceptions = serde_json::from_str(include_str!(
+        "../../../../../../content/items/ranged-exceptions.json"
+    ))
+    .expect("invalid embedded items/ranged-exceptions.json");
+    // Keep direct enum indexing on the per-target path.
+    for (index, row) in data.arrows.iter().enumerate() {
+        assert_eq!(row.script as usize, index);
+    }
+    data
+});
+
+#[test]
+fn ranged_exceptions_load() {
+    let data = &*RANGED_EXCEPTIONS;
+    assert!(!data.magic_ranges.is_empty() && !data.throwing.is_empty());
+    for row in &data.arrows {
+        assert_eq!(row.script.profile().item, row.item);
+    }
+}
+
 impl ScriptedArrow {
+    fn profile(self) -> &'static ArrowProfile {
+        &RANGED_EXCEPTIONS.arrows[self as usize]
+    }
+
     fn radius(self) -> u32 {
-        match self {
-            Self::Poison => 0,
-            Self::Burst => 1,
-            Self::Diamond
-            | Self::Shatterstorm
-            | Self::Firestorm
-            | Self::Terrastorm
-            | Self::Froststorm
-            | Self::Thunderstorm => 2,
-        }
+        self.profile().radius
     }
 
     fn is_area(self) -> bool {
@@ -72,14 +108,7 @@ impl ScriptedArrow {
     // Crystal *storm_arrow.lua: the script's combat type is the element of the whole hit,
     // whatever the ammunition item authors.
     fn element(self) -> Option<Element> {
-        match self {
-            Self::Poison | Self::Burst | Self::Diamond => None,
-            Self::Shatterstorm => Some(Element::Physical),
-            Self::Firestorm => Some(Element::Fire),
-            Self::Terrastorm => Some(Element::Earth),
-            Self::Froststorm => Some(Element::Ice),
-            Self::Thunderstorm => Some(Element::Energy),
-        }
+        self.profile().element
     }
 
     fn affects(self, center: MovementLocalPosition, at: MovementLocalPosition) -> bool {
@@ -136,16 +165,7 @@ impl ScriptedArrow {
         let damage = oteryn_gameplay_domain::domain::source_normal_draw::source_normal_draw(
             draw, minimum, maximum,
         )?;
-        let revision = match self {
-            Self::Poison => "formula:poison-arrow",
-            Self::Burst => "formula:burst-arrow",
-            Self::Diamond => "formula:diamond-arrow",
-            Self::Shatterstorm => "formula:shatterstorm-arrow",
-            Self::Firestorm => "formula:firestorm-arrow",
-            Self::Terrastorm => "formula:terrastorm-arrow",
-            Self::Froststorm => "formula:froststorm-arrow",
-            Self::Thunderstorm => "formula:thunderstorm-arrow",
-        };
+        let revision = self.profile().revision.as_str();
         Some((i64::from(damage), revision))
     }
 }
@@ -291,7 +311,7 @@ pub(super) struct RangedLoadout {
     pub(super) damage: RangedDamage,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 enum Consumption {
     Always,
     Break(u8),
@@ -454,10 +474,11 @@ pub(super) fn loadout(
                 ProjectV2RangedWeapon::Wand(magic) | ProjectV2RangedWeapon::Rod(magic) => (
                     // TibiaWiki (fandom) `range` 4 and Crystal items.xml supply the Eldritch
                     // wands' attack ranges; the pinned Canary entries omit this field.
-                    match weapon.definition.production_key.as_str() {
-                        "oteryn:item.tibia.i36668" | "oteryn:item.tibia.i36669" => 4,
-                        _ => magic.range_cells,
-                    },
+                    RANGED_EXCEPTIONS
+                        .magic_ranges
+                        .iter()
+                        .find(|(key, _)| key == &weapon.definition.production_key)
+                        .map_or(magic.range_cells, |(_, range)| *range),
                     RangedDamage::Magic {
                         min: magic.damage_min,
                         max: magic.damage_max,
@@ -514,25 +535,12 @@ pub(super) fn loadout(
 /// WEAPONACTION_NONE and break in the hand; none registers WEAPONACTION_MOVE.
 /// Viper star overrides its XML registration in weapons/scripts/viper_star.lua:33.
 fn throwing_consumption(key: &str) -> Option<Consumption> {
-    Some(match key {
-        "oteryn:item.tibia.i2992" => Consumption::Always,
-        "oteryn:item.tibia.i1781"
-        | "oteryn:item.tibia.i3277"
-        | "oteryn:item.tibia.i7378"
-        | "oteryn:item.tibia.i17110" => Consumption::Break(3),
-        "oteryn:item.tibia.i3287" => Consumption::Break(10),
-        "oteryn:item.tibia.i3298" => Consumption::Break(7),
-        "oteryn:item.tibia.i3347" => Consumption::Break(6),
-        "oteryn:item.tibia.i7366" => Consumption::Break(9),
-        "oteryn:item.tibia.i7367" => Consumption::Break(1),
-        "oteryn:item.tibia.i7368" => Consumption::Break(33),
-        "oteryn:item.tibia.i21158" => Consumption::Break(2),
-        "oteryn:item.tibia.i25735" => Consumption::Break(40),
-        // Crystal 201189f8 items.xml:49172 registers the Royal Star as a missile.
-        "oteryn:item.tibia.i25759" => Consumption::Break(30),
-        "oteryn:item.tibia.i22870" | "oteryn:item.tibia.i40535" => Consumption::Never,
-        _ => return None,
-    })
+    // Crystal 201189f8 items.xml:49172 registers the Royal Star as a missile.
+    RANGED_EXCEPTIONS
+        .throwing
+        .iter()
+        .find(|(item, _)| item == key)
+        .map(|(_, cost)| *cost)
 }
 
 impl RangedLoadout {
@@ -543,17 +551,12 @@ impl RangedLoadout {
     }
 
     pub(super) fn scripted_arrow(&self) -> Option<ScriptedArrow> {
-        match self.projectile.as_ref()?.definition.production_key.as_str() {
-            "oteryn:item.tibia.i3448" => Some(ScriptedArrow::Poison),
-            "oteryn:item.tibia.i3449" => Some(ScriptedArrow::Burst),
-            "oteryn:item.tibia.i35901" => Some(ScriptedArrow::Diamond),
-            "oteryn:item.tibia.i53168" => Some(ScriptedArrow::Shatterstorm),
-            "oteryn:item.tibia.i53169" => Some(ScriptedArrow::Firestorm),
-            "oteryn:item.tibia.i53170" => Some(ScriptedArrow::Terrastorm),
-            "oteryn:item.tibia.i53171" => Some(ScriptedArrow::Froststorm),
-            "oteryn:item.tibia.i53172" => Some(ScriptedArrow::Thunderstorm),
-            _ => None,
-        }
+        let key = self.projectile.as_ref()?.definition.production_key.as_str();
+        RANGED_EXCEPTIONS
+            .arrows
+            .iter()
+            .find(|row| row.item == key)
+            .map(|row| row.script)
     }
 
     pub(super) fn hits_target(

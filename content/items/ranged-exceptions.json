@@ -1,0 +1,162 @@
+{
+  "magic_ranges": [
+    [
+      "oteryn:item.tibia.i36668",
+      4
+    ],
+    [
+      "oteryn:item.tibia.i36669",
+      4
+    ]
+  ],
+  "throwing": [
+    [
+      "oteryn:item.tibia.i2992",
+      "Always"
+    ],
+    [
+      "oteryn:item.tibia.i1781",
+      {
+        "Break": 3
+      }
+    ],
+    [
+      "oteryn:item.tibia.i3277",
+      {
+        "Break": 3
+      }
+    ],
+    [
+      "oteryn:item.tibia.i7378",
+      {
+        "Break": 3
+      }
+    ],
+    [
+      "oteryn:item.tibia.i17110",
+      {
+        "Break": 3
+      }
+    ],
+    [
+      "oteryn:item.tibia.i3287",
+      {
+        "Break": 10
+      }
+    ],
+    [
+      "oteryn:item.tibia.i3298",
+      {
+        "Break": 7
+      }
+    ],
+    [
+      "oteryn:item.tibia.i3347",
+      {
+        "Break": 6
+      }
+    ],
+    [
+      "oteryn:item.tibia.i7366",
+      {
+        "Break": 9
+      }
+    ],
+    [
+      "oteryn:item.tibia.i7367",
+      {
+        "Break": 1
+      }
+    ],
+    [
+      "oteryn:item.tibia.i7368",
+      {
+        "Break": 33
+      }
+    ],
+    [
+      "oteryn:item.tibia.i21158",
+      {
+        "Break": 2
+      }
+    ],
+    [
+      "oteryn:item.tibia.i25735",
+      {
+        "Break": 40
+      }
+    ],
+    [
+      "oteryn:item.tibia.i25759",
+      {
+        "Break": 30
+      }
+    ],
+    [
+      "oteryn:item.tibia.i22870",
+      "Never"
+    ],
+    [
+      "oteryn:item.tibia.i40535",
+      "Never"
+    ]
+  ],
+  "arrows": [
+    {
+      "item": "oteryn:item.tibia.i3448",
+      "script": "Poison",
+      "radius": 0,
+      "element": null,
+      "revision": "formula:poison-arrow"
+    },
+    {
+      "item": "oteryn:item.tibia.i3449",
+      "script": "Burst",
+      "radius": 1,
+      "element": null,
+      "revision": "formula:burst-arrow"
+    },
+    {
+      "item": "oteryn:item.tibia.i35901",
+      "script": "Diamond",
+      "radius": 2,
+      "element": null,
+      "revision": "formula:diamond-arrow"
+    },
+    {
+      "item": "oteryn:item.tibia.i53168",
+      "script": "Shatterstorm",
+      "radius": 2,
+      "element": "PHYSICAL",
+      "revision": "formula:shatterstorm-arrow"
+    },
+    {
+      "item": "oteryn:item.tibia.i53169",
+      "script": "Firestorm",
+      "radius": 2,
+      "element": "FIRE",
+      "revision": "formula:firestorm-arrow"
+    },
+    {
+      "item": "oteryn:item.tibia.i53170",
+      "script": "Terrastorm",
+      "radius": 2,
+      "element": "EARTH",
+      "revision": "formula:terrastorm-arrow"
+    },
+    {
+      "item": "oteryn:item.tibia.i53171",
+      "script": "Froststorm",
+      "radius": 2,
+      "element": "ICE",
+      "revision": "formula:froststorm-arrow"
+    },
+    {
+      "item": "oteryn:item.tibia.i53172",
+      "script": "Thunderstorm",
+      "radius": 2,
+      "element": "ENERGY",
+      "revision": "formula:thunderstorm-arrow"
+    }
+  ]
+}
