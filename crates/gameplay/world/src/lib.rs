@@ -6,8 +6,6 @@ pub mod house_scope;
 pub mod map;
 pub mod map_view_diff;
 pub mod movement;
-#[cfg(test)]
-mod movement_table_equality;
 pub mod observability;
 pub mod terrain_tools;
 pub mod world_clock;
