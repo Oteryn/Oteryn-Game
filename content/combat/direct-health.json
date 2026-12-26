@@ -1,0 +1,8 @@
+{
+  "soulsnatcher": "oteryn:creature.soulsnatcher",
+  "white_tile": 8000,
+  "fishing_outfit": "oteryn:outfit.source.canary.look33",
+  "fishing_look": 33,
+  "fishing_ms": 4000,
+  "fishing_damage": 35
+}

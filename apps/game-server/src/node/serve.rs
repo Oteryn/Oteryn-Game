@@ -4219,6 +4219,74 @@ fn realize_fixture_spawns(
 
 /// The Channel owner window an activation realizes at most one spawn window in
 /// (`CREATUREAI0-RL-14`; the carrier's `spawn::OWNER_WINDOW_MICROS`).
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BootRaids {
+    #[serde(rename = "post_save")]
+    _post_save: serde::de::IgnoredAny,
+    voice: [String; 4],
+    #[serde(rename = "tower")]
+    _tower: serde::de::IgnoredAny,
+    #[serde(rename = "tower_stage")]
+    _tower_stage: serde::de::IgnoredAny,
+    #[serde(rename = "mage_stage")]
+    _mage_stage: serde::de::IgnoredAny,
+    #[serde(rename = "servant_stage")]
+    _servant_stage: serde::de::IgnoredAny,
+    #[serde(rename = "snow_stage")]
+    _snow_stage: serde::de::IgnoredAny,
+    #[serde(rename = "claim_stage")]
+    _claim_stage: serde::de::IgnoredAny,
+    #[serde(rename = "destruction_stage")]
+    _destruction_stage: serde::de::IgnoredAny,
+    #[serde(rename = "path_stage")]
+    _path_stage: serde::de::IgnoredAny,
+    #[serde(rename = "deepling_boss_stage")]
+    _deepling_boss_stage: serde::de::IgnoredAny,
+    #[serde(rename = "serpent_stage")]
+    _serpent_stage: serde::de::IgnoredAny,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static BOOT_RAIDS: std::sync::LazyLock<BootRaids> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../content/encounters/raids/boot-projection.json"
+    ))
+    .expect("invalid embedded encounters/raids/boot-projection.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_boot_raids() {
+    assert!(BOOT_RAIDS.voice.iter().all(|key| !key.is_empty()));
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorldSpawns {
+    servant: String,
+    mage: String,
+    voice_respawn_ms: u64,
+    mummy_respawn_ms: u64,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static WORLD_SPAWNS: std::sync::LazyLock<WorldSpawns> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../content/encounters/raids/world-change-spawns.json"
+    ))
+    .expect("invalid embedded encounters/raids/world-change-spawns.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_world_spawns() {
+    assert!(WORLD_SPAWNS.voice_respawn_ms > 0 && WORLD_SPAWNS.mummy_respawn_ms > 0);
+}
+
 const SPAWN_ACTIVATION_WINDOW_MICROS: u64 = 50_000;
 
 /// SPAWN-1b (CREATURE-AI-0 §6.1, §6.2): a bundle World realizes the spawn family of its bundle
@@ -4358,13 +4426,13 @@ pub(crate) async fn realize_bundle_spawns(
         for (homes, key, cohort) in [
             (
                 VOICE_SERVANT_HOMES.as_slice(),
-                "oteryn:creature.iron_servant",
-                "their_masters_voice.wave.0",
+                BOOT_RAIDS.voice[2].as_str(),
+                WORLD_SPAWNS.servant.as_str(),
             ),
             (
                 VOICE_MAGE_HOMES.as_slice(),
-                "oteryn:creature.mad_mage",
-                "their_masters_voice.mage",
+                BOOT_RAIDS.voice[3].as_str(),
+                WORLD_SPAWNS.mage.as_str(),
             ),
         ] {
             let policy = runtime.companion_policy(key).map_err(|_| refuse())?;
@@ -4374,7 +4442,7 @@ pub(crate) async fn realize_bundle_spawns(
                 sources.push((
                     vec![ActivationSpawnPoint::from((
                         (x, y, z),
-                        86_400_000,
+                        WORLD_SPAWNS.voice_respawn_ms,
                         key.to_owned(),
                         u64::try_from(policy.maximum_health).map_err(|_| refuse())?,
                         policy.blocked_by_nearby_players,
@@ -4404,7 +4472,7 @@ pub(crate) async fn realize_bundle_spawns(
             sources.push((
                 vec![ActivationSpawnPoint::from((
                     (x, y, floor),
-                    86_400_000,
+                    WORLD_SPAWNS.mummy_respawn_ms,
                     creature.to_owned(),
                     u64::try_from(policy.maximum_health).map_err(|_| refuse())?,
                     false,
