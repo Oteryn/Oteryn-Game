@@ -1585,11 +1585,15 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
                 .iter()
                 .any(|id| *key == format!("oteryn:item.tibia.i{id}"))
         })
+        // The two Cults of Tibia fluids also have source profiles with a known speed.
+        .filter(|key| {
+            ![25304, 25305]
+                .iter()
+                .any(|id| *key == format!("oteryn:item.tibia.i{id}"))
+        })
         // BEGIN GENERATED KNOWN SPEED EXCLUSIONS
         .filter(|key| ![
             "oteryn:item.tibia.i173",
-            "oteryn:item.tibia.i25304",
-            "oteryn:item.tibia.i25305",
             "oteryn:item.tibia.i2833",
             "oteryn:item.tibia.i5805",
             "oteryn:item.tibia.i5806",
