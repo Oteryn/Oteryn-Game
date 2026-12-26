@@ -1240,6 +1240,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     entry.state = state_after;
                     entry.next_ordinal = ordinal_after;
                 }
+                if self.charged_weapon_may_move(session) {
+                    due.at("weapon_in_command");
+                    if let Some(index) = attack.index(actor, session) {
+                        let entry = &mut attack.entries[index];
+                        entry.state = state_before;
+                        entry.next_ordinal = ordinal_before;
+                    }
+                    continue;
+                }
                 ranged::ShotImpact::Ordinary
             };
             let Some(index) = attack.index(actor, session) else {

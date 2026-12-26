@@ -302,7 +302,10 @@ async fn drop_the_sword(
     assert_eq!(before_command(owner, &fight).await?, StoredItems::Saved);
     assert_eq!(stored(h).await?, (left, 2), "saved before the sword moves");
 
-    // A swing under the command is in no list, so the next command waits until this one is over.
+    // The sword does not swing while the command may take it out of the hand.
+    assert!(owner.charged_weapon_may_move(session));
+
+    // A blow under way is in no list, so the next command waits until this one is over.
     owner
         .states
         .timed_items
@@ -311,6 +314,7 @@ async fn drop_the_sword(
     assert_eq!(before_command(owner, &fight).await?, StoredItems::Behind);
     assert_eq!(stored(h).await?, (left, 2));
     assert!(journal.end_command(session));
+    assert!(!owner.charged_weapon_may_move(session));
     assert_eq!(before_command(owner, &fight).await?, StoredItems::Saved);
     let left = left.map(|left| left - 1);
     assert_eq!(stored(h).await?, (left, 3));

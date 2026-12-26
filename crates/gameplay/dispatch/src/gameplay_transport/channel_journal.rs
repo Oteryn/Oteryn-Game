@@ -435,6 +435,11 @@ impl ChannelJournal {
         }
     }
 
+    /// Whether a command of `session` may read or write stored items now.
+    pub fn in_command(&self, session: GameSessionId) -> bool {
+        self.lock().is_some_and(|list| list.in_command(session))
+    }
+
     /// Whether a command had begun.
     pub fn end_command(&self, session: GameSessionId) -> bool {
         self.lock()

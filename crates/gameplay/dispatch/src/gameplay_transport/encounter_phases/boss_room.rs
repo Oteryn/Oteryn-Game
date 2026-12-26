@@ -718,7 +718,13 @@ impl RoomFight {
             .is_some_and(|since| now_us >= since.saturating_add(DEAD_END_US));
         // An open room keeps its hour: anybody may still come in.
         let deserted = !self.room.open && (players.is_empty() || dead_end);
-        if now_us >= self.deadline || deserted {
+        // The death of the boss in the last moment still gets its rules, which may give more time.
+        let last_death = self.won
+            && self
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::Death(..)));
+        if (now_us >= self.deadline && !last_death) || deserted {
             return self.close(runtime, stage, &players, feedback);
         }
         self.leave_due(runtime, now_us);
