@@ -53,7 +53,7 @@ crates/gameplay/dispatch/src/gameplay_transport/actor_spell_commit.rs | player_p
 # MAINRED14: the native bed adapter carries House-owner-checked presence into the
 # durability boundary; the terminal fallback and test adapter stay in durability,
 # while relocation and admission-release proofs are owner-crate test fixtures.
-crates/gameplay/dispatch/src/gameplay_transport/bed_sleep_production.rs | house_presence_seal::Sealed | NativeBedPresence
+crates/gameplay/dispatch-house/src/gameplay_transport/bed_sleep_production.rs | house_presence_seal::Sealed | NativeBedPresence
 crates/gameplay/dispatch/src/gameplay_transport/familiar_cast.rs | source_reservation_seal::Sealed | PreparedFamiliarLifecycle
 crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/kill_reward_e2e/summer_handoff.rs | fresh_source_sealed::Sealed | Ready
 crates/gameplay/dispatch/src/gameplay_transport/mod.rs | recovery_source_sealed::Sealed | ChannelOwnedLossSource

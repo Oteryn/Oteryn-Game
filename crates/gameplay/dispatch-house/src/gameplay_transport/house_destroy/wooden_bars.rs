@@ -1,7 +1,7 @@
 //! A sword cuts an untagged base bar or web through the current Channel owner.
 use super::super::house_query::host::ItemKey;
 use super::super::house_query::host::{
-    ComposedFreshAdmission, bundle_map_position, item_ref_admission,
+    HouseHost, HouseOwner, bundle_map_position, item_ref_admission,
 };
 use super::super::house_query::host::{
     MapHandleTarget, MapViewSource, resolve_map_handle, resolve_map_target,
@@ -115,8 +115,8 @@ impl Bar {
     }
 }
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in crate::gameplay_transport) async fn destroy_map_bars_impl(
+impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
+    pub async fn destroy_map_bars_impl(
         &self,
         actor: ExactActorRef,
         command: UseCommand,
@@ -129,7 +129,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
-        let map = self.bundle_map()?;
+        let map = self.host.bundle_map()?;
         let generation = self.active_generation?;
         let bar = Bar::read(
             map,
@@ -138,7 +138,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target,
         )?;
         let native = generation.native_gameplay()?;
-        let _permit = self.optional_spell_lane_permit().await?;
+        let _permit = self.host.optional_spell_lane_permit().await?;
         let inventory = self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
@@ -191,7 +191,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let mut runtime = self.runtime.lock().await;
         let binding = runtime.binding();
-        let states = self.states.spell_states.lock().await;
+        let states = self.host.spell_states().lock().await;
         let session = command.game_session_id;
         if runtime.owner_fence().is_err()
             || binding.runtime_scope() != fence.runtime_scope
@@ -205,18 +205,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || !runtime
                 .player_control_facts(actor, session)
                 .is_ok_and(|f| f.control_loss.is_none())
-            || !self.states.player_trades.permits_nonconsuming_use(
-                session,
-                fence,
-                source_item.item_instance_id,
-            )
+            || !self
+                .host
+                .permits_nonconsuming_use(session, fence, source_item.item_instance_id)
             || states.is_dead(actor)
             || !states.spell_idle(&runtime, actor, session)
             || item_ref_admission::pinned_index(&runtime, self.active_generation).is_none()
         {
             return Some(UseOutcome::rejected());
         }
-        let position = bundle_map_position(&mut runtime, self.movement_cells(), actor)?;
+        let position = bundle_map_position(&mut runtime, self.host.movement_cells(), actor)?;
         if !super::super::house_query::host::reachable(
             super::super::house_query::host::tile_pos(position.at)?,
             bar.pos,
@@ -244,15 +242,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         };
         let due = self
+            .host
             .owner_now()
             .get()
             .checked_add(duration.0.checked_mul(1000)?)?;
-        if !self
-            .states
-            .world_gate
-            .lock()
-            .is_ok_and(|mut gate| gate.admit_use_with(actor, self.clock_origin.elapsed()))
-        {
+        if !self.host.admit_world_use_with(actor) {
             return Some(outcome(UseDisposition::Exhausted));
         }
         let digest = Sha256::new()
