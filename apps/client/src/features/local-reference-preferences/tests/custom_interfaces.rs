@@ -365,7 +365,7 @@ fn closed_rune_requires_a_handle_before_arming_or_dispatching()
         ObjectTarget::CursorPosition,
     ] {
         let action = CustomAction::Object {
-            definition: 18924,
+            definition: 18925,
             sub_type: 0,
             target,
         };
@@ -513,7 +513,7 @@ fn item_shortcuts_resolve_production_rune_definitions() -> Result<(), Box<dyn st
         },
     ))
     .map_err(|e| format!("{e:?}"))?;
-    for (reference, rune) in [(18924u32, true), (3153, false), (18938, true)] {
+    for (reference, rune) in [(18925u32, true), (3153, false), (18939, true)] {
         let definition = reference.try_into()?;
         for visible in [false, true] {
             for custom in [false, true] {
@@ -633,7 +633,7 @@ fn closed_field_rune_cursor_position_uses_tile_without_spell_catalog()
     use crate::play::{BarAction, CustomAction, ItemUseMode, ObjectTarget};
     use oteryn_client_runtime::world_interaction::{Action, Selection, Target};
     let play = view()?;
-    let definition: std::num::NonZeroU32 = 19153u32.try_into()?; // Fire field rune, source item 3188.
+    let definition: std::num::NonZeroU32 = 19154u32.try_into()?; // Fire field rune, source item 3188.
     for custom in [false, true] {
         let (link, mut commands, outbox) = play_channel();
         outbox.targeting_initialize(true);
