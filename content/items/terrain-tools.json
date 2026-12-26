@@ -1,0 +1,28 @@
+{
+  "tools": {
+    "oteryn:item.tibia.i940": {
+      "ElementalSoil": 940
+    },
+    "oteryn:item.tibia.i941": {
+      "ElementalSoil": 941
+    },
+    "oteryn:item.tibia.i944": {
+      "ElementalSoil": 944
+    },
+    "oteryn:item.tibia.i945": {
+      "ElementalSoil": 945
+    },
+    "oteryn:item.tibia.i3457": "Shovel",
+    "oteryn:item.tibia.i5710": "Shovel",
+    "oteryn:item.tibia.i3456": "Pick",
+    "oteryn:item.tibia.i3308": "Machete",
+    "oteryn:item.tibia.i3330": "Machete",
+    "oteryn:item.tibia.i9594": "Machete",
+    "oteryn:item.tibia.i12077": "SlimeGobbler"
+  },
+  "actions": {
+    "oteryn:item.tibia.i9594": ["Shovel", "Pick", "Machete"],
+    "oteryn:item.tibia.i9596": ["Scythe", "Sickle", "Shovel", "Pick", "Machete"],
+    "oteryn:item.tibia.i9598": ["Crowbar", "Shovel", "Pick", "Machete"]
+  }
+}

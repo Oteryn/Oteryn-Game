@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 /// A tool identity from the pinned item catalogue.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 pub enum TerrainTool {
     ElementalSoil(u16),
     Shovel,
@@ -17,6 +17,32 @@ pub enum TerrainTool {
     Sickle,
     Crowbar,
     SlimeGobbler,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TerrainTools {
+    tools: std::collections::HashMap<String, TerrainTool>,
+    actions: std::collections::HashMap<String, Vec<TerrainTool>>,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static TERRAIN_TOOLS: std::sync::LazyLock<TerrainTools> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../content/items/terrain-tools.json"))
+        .expect("invalid embedded TerrainTools")
+});
+
+#[test]
+fn loads_terrain_tools() {
+    assert!(
+        !TERRAIN_TOOLS.tools.is_empty()
+            && TERRAIN_TOOLS
+                .actions
+                .iter()
+                .all(|(key, actions)| TerrainTool::from_production_key(key)
+                    .is_some_and(|tool| actions.contains(&tool)))
+    );
 }
 
 impl TerrainTool {
@@ -36,21 +62,7 @@ impl TerrainTool {
         if CROWBARS.contains(&key) {
             return Some(Self::Crowbar);
         }
-        Some(match key {
-            "oteryn:item.tibia.i940" => Self::ElementalSoil(940),
-            "oteryn:item.tibia.i941" => Self::ElementalSoil(941),
-            "oteryn:item.tibia.i944" => Self::ElementalSoil(944),
-            "oteryn:item.tibia.i945" => Self::ElementalSoil(945),
-            "oteryn:item.tibia.i3457" | "oteryn:item.tibia.i5710" => Self::Shovel,
-            "oteryn:item.tibia.i3456" => Self::Pick,
-            // Crystal register_actions.lua:864-885 routes each Secret Agent multi-tool
-            // through the matching ordinary tool action.
-            "oteryn:item.tibia.i3308" | "oteryn:item.tibia.i3330" | "oteryn:item.tibia.i9594" => {
-                Self::Machete
-            }
-            "oteryn:item.tibia.i12077" => Self::SlimeGobbler,
-            _ => return None,
-        })
+        TERRAIN_TOOLS.tools.get(key).copied()
     }
 }
 
@@ -91,25 +103,10 @@ pub fn dispatch<'a>(
 ) -> Option<TerrainTransformPlan<'a>> {
     let tool = TerrainTool::from_production_key(tool_key)?;
     // Crystal's Secret Agent scripts try these actions in source order.
-    let tools: &[TerrainTool] = match tool_key {
-        "oteryn:item.tibia.i9594" => {
-            &[TerrainTool::Shovel, TerrainTool::Pick, TerrainTool::Machete]
-        }
-        "oteryn:item.tibia.i9596" => &[
-            TerrainTool::Scythe,
-            TerrainTool::Sickle,
-            TerrainTool::Shovel,
-            TerrainTool::Pick,
-            TerrainTool::Machete,
-        ],
-        "oteryn:item.tibia.i9598" => &[
-            TerrainTool::Crowbar,
-            TerrainTool::Shovel,
-            TerrainTool::Pick,
-            TerrainTool::Machete,
-        ],
-        _ => std::slice::from_ref(&tool),
-    };
+    let tools = TERRAIN_TOOLS
+        .actions
+        .get(tool_key)
+        .map_or(std::slice::from_ref(&tool), Vec::as_slice);
     let binding = tools.iter().find_map(|tool| {
         catalogue.iter().find(|binding| {
             binding.tool == *tool
@@ -173,14 +170,11 @@ pub fn sand_coin_binding() -> TerrainToolBinding {
 
 /// Every carried item that Crystal routes through `onUseShovel`.
 pub fn is_shovel(tool_key: &str) -> bool {
-    matches!(
-        tool_key,
-        "oteryn:item.tibia.i3457"
-            | "oteryn:item.tibia.i5710"
-            | "oteryn:item.tibia.i9594"
-            | "oteryn:item.tibia.i9596"
-            | "oteryn:item.tibia.i9598"
-    )
+    TERRAIN_TOOLS.tools.get(tool_key) == Some(&TerrainTool::Shovel)
+        || TERRAIN_TOOLS
+            .actions
+            .get(tool_key)
+            .is_some_and(|actions| actions.contains(&TerrainTool::Shovel))
 }
 
 /// Bounded mappings. Digging and jungle grass are backed by Canary register_actions.lua at

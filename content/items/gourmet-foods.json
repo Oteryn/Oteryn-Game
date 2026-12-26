@@ -1,0 +1,13 @@
+{
+  "foods": {
+    "oteryn:item.tibia.i29408": [29408, "Attributes"],
+    "oteryn:item.tibia.i29409": [29409, "Attributes"],
+    "oteryn:item.tibia.i29410": [29410, "Attributes"],
+    "oteryn:item.tibia.i29411": [29411, "Attributes"],
+    "oteryn:item.tibia.i29412": [29412, "Haste"],
+    "oteryn:item.tibia.i29413": [29413, "Attributes"],
+    "oteryn:item.tibia.i29414": [29414, "Instant"],
+    "oteryn:item.tibia.i29415": [29415, "Instant"],
+    "oteryn:item.tibia.i29416": [29416, "Instant"]
+  }
+}

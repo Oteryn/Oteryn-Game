@@ -1,0 +1,25 @@
+{
+  "claims": {
+    "oteryn:item.tibia.i21770": [
+      "oteryn:quest-callback/qc-twenty-miles-pile-1",
+      "oteryn:quest-callback/qc-twenty-miles-pile-2",
+      "oteryn:quest-callback/qc-twenty-miles-pile-3",
+      "oteryn:quest-callback/qc-twenty-miles-pile-4",
+      "oteryn:quest-callback/qc-twenty-miles-pile-5"
+    ],
+    "oteryn:item.tibia.i21746": ["oteryn:quest-reward/qc-twenty-miles-guardian-skulls-laid"],
+    "oteryn:item.tibia.i21745": ["oteryn:quest-callback/qc-twenty-miles-ring-chest"],
+    "oteryn:item.tibia.i21753": [
+      "oteryn:quest-callback/qc-twenty-miles-shipwreck-chest",
+      "oteryn:quest-reward/qc-twenty-miles-guardian-third-slab"
+    ],
+    "oteryn:item.tibia.i21861": [
+      "oteryn:quest-callback/qc-twenty-miles-shrine-chest",
+      "oteryn:quest-reward/qc-twenty-miles-guardian-third-slab",
+      "oteryn:quest-reward/qc-twenty-miles-guardian-second-slab-back"
+    ],
+    "oteryn:item.tibia.i21862": ["oteryn:quest-reward/qc-twenty-miles-yeo-slab"],
+    "oteryn:item.tibia.i21754": ["oteryn:quest-callback/qc-twenty-miles-sea-ear-shell"],
+    "oteryn:item.tibia.i21795": ["oteryn:quest-callback/qc-twenty-miles-sundial"]
+  }
+}

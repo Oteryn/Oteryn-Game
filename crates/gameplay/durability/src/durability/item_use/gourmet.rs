@@ -6,24 +6,46 @@ use oteryn_gameplay_domain::domain::hireling::food::{
     GOURMET_BUFF_SECONDS, GOURMET_COOLDOWN_SECONDS, GourmetBuff, GourmetConditions,
 };
 
+#[derive(Clone, Copy, serde::Deserialize)]
+enum FoodEffect {
+    Attributes,
+    Haste,
+    Instant,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GourmetFoods {
+    foods: std::collections::HashMap<String, (u32, FoodEffect)>,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static GOURMET_FOODS: std::sync::LazyLock<GourmetFoods> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/items/gourmet-foods.json"
+    ))
+    .expect("invalid embedded GourmetFoods")
+});
+
+#[test]
+fn loads_gourmet_foods() {
+    assert!(
+        !GOURMET_FOODS.foods.is_empty()
+            && GOURMET_FOODS
+                .foods
+                .iter()
+                .all(|(key, (id, _))| key == &format!("oteryn:item.tibia.i{id}"))
+    );
+}
+
 pub const GOURMET_CAUSE: u32 = 471;
 /// Only the action's nine registered source ids (`hireling_foods.lua:65-67`).
 pub fn is_gourmet_key(key: &str) -> bool {
     gourmet_item_id(key).is_some()
 }
 pub fn gourmet_item_id(key: &str) -> Option<u32> {
-    match key {
-        "oteryn:item.tibia.i29408" => Some(29408),
-        "oteryn:item.tibia.i29409" => Some(29409),
-        "oteryn:item.tibia.i29410" => Some(29410),
-        "oteryn:item.tibia.i29411" => Some(29411),
-        "oteryn:item.tibia.i29412" => Some(29412),
-        "oteryn:item.tibia.i29413" => Some(29413),
-        "oteryn:item.tibia.i29414" => Some(29414),
-        "oteryn:item.tibia.i29415" => Some(29415),
-        "oteryn:item.tibia.i29416" => Some(29416),
-        _ => None,
-    }
+    GOURMET_FOODS.foods.get(key).map(|row| row.0)
 }
 
 /// Native USE and the source-qualified persistent condition successor commit
@@ -58,11 +80,13 @@ fn new_source_condition_matches(item_id: u32, conditions: GourmetConditions) -> 
         item_id,
         remaining_ms: GOURMET_BUFF_SECONDS * 1000,
     });
-    match item_id {
-        29408..=29411 | 29413 => conditions.attributes == full,
-        29412 => conditions.haste == full,
-        29414..=29416 => true,
-        _ => false,
+    let Some((_, effect)) = GOURMET_FOODS.foods.values().find(|(id, _)| *id == item_id) else {
+        return false;
+    };
+    match effect {
+        FoodEffect::Attributes => conditions.attributes == full,
+        FoodEffect::Haste => conditions.haste == full,
+        FoodEffect::Instant => true,
     }
 }
 
