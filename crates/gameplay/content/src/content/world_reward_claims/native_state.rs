@@ -1,13 +1,37 @@
 //! Exact source choices for fluid contents and explicit one-charge rewards.
 use super::*;
 
-type StateChoice = (
-    &'static [u64],
-    &'static [(usize, u16, u8)],
-    &'static [(usize, u16)],
-    Option<u16>,
-);
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StateChoice {
+    key: String,
+    difference: String,
+    uids: Vec<u64>,
+    fluids: Vec<(usize, u16, u8)>,
+    charges: Vec<(usize, u16)>,
+    root_charge: Option<u16>,
+}
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StateChoices {
+    choices: Vec<StateChoice>,
+}
+
+static STATE_CHOICES: std::sync::LazyLock<Result<StateChoices, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/interactions/reward_claims/native-state-choices.json"
+        ))
+    });
+
+#[test]
+fn state_choices_loads() -> Result<(), &'static serde_json::Error> {
+    let data = STATE_CHOICES.as_ref()?;
+    assert!(!data.choices.is_empty());
+    assert!(data.choices.iter().all(|choice| !choice.uids.is_empty()));
+    Ok(())
+}
 pub(super) fn reconciled(definition: &serde_json::Map<String, Value>) -> bool {
     let key = definition
         .get("identity")
@@ -17,41 +41,19 @@ pub(super) fn reconciled(definition: &serde_json::Map<String, Value>) -> bool {
         return false;
     };
     let difference = native.get("source_difference").and_then(Value::as_str);
-    // (UIDs, exact per-child fluid/charge values, exact root charge).
-    let (uids, fluids, charges, root_charge): StateChoice = match (key, difference) {
-        (Some("oteryn:reward-claim.kv.goblintemple2"), Some("WIKI_MILK_OVERRIDES_DONOR_WATER")) => {
-            (&[6119], &[(2, 2874, 9)], &[], None)
-        }
-        (
-            Some("oteryn:reward-claim.quest.u7_9.dreamers_challenge.chests_wine"),
-            Some("WIKI_WINE_OVERRIDES_DONOR_WATER"),
-        ) => (&[6197, 6198, 6199, 6200], &[(1, 2874, 2)], &[], None),
-        (Some("oteryn:reward-claim.kv.present_box"), Some("CRYSTAL_PRESENT_WATER_SUBTYPES")) => {
-            (&[6113], &[(0, 2882, 1), (2, 2881, 1)], &[], None)
-        }
-        (
-            Some("oteryn:reward-claim.kv.deeperfibula4"),
-            Some("EXACT_SOURCE_CHARGES_NOT_DEFINITION_DEFAULTS"),
-        ) => (&[6011], &[], &[], Some(3082)),
-        (
-            Some(
-                "oteryn:reward-claim.quest.u7_2.the_queen_of_the_banshees.reward.stone_skin_amulet",
-            ),
-            Some("EXACT_SOURCE_CHARGES_NOT_DEFINITION_DEFAULTS"),
-        ) => (&[6056], &[], &[], Some(3081)),
-        (
-            Some("oteryn:reward-claim.quest.u15_24.targuna.silver_amulet_chest"),
-            Some("EXACT_SOURCE_CHARGES_NOT_DEFINITION_DEFAULTS"),
-        ) => (&[14093], &[], &[], Some(3054)),
-        (
-            Some("oteryn:reward-claim.quest.pre_u6_0.ornamented_shield.rewards.ornamented_shield"),
-            Some("EXACT_SOURCE_CHARGES_NOT_DEFINITION_DEFAULTS"),
-        ) => (&[6062], &[], &[(6, 3085), (7, 3048)], None),
-        (
-            Some("oteryn:reward-claim.kv.ornamentedshield"),
-            Some("EXACT_SOURCE_CHARGES_NOT_DEFINITION_DEFAULTS"),
-        ) => (&[6063], &[], &[(2, 3083)], None),
-        _ => return false,
+    let Some(StateChoice {
+        uids,
+        fluids,
+        charges,
+        root_charge,
+        ..
+    }) = STATE_CHOICES.as_ref().ok().and_then(|data| {
+        data.choices.iter().find(|row| {
+            Some(row.key.as_str()) == key && Some(row.difference.as_str()) == difference
+        })
+    })
+    else {
+        return false;
     };
     let Some(placements) = definition.get("placements").and_then(Value::as_array) else {
         return false;

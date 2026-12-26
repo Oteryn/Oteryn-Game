@@ -3,7 +3,8 @@
 
 /// A non-vetoing PrepareDeath callback. Room coordinates use the published
 /// world's source frame and eligibility is frozen at lethal HP publication.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PrepareDeathReward {
     pub creature: &'static str,
     pub event: &'static str,
@@ -30,36 +31,38 @@ impl PrepareDeathReward {
 // Crystal 201189f8 and Canary 47dfd51f, paleWormDeath:1–26.
 // The generated quest-state catalogue already owns the Received transition;
 // oteryn-gameplay-quests checks it with `valid_prepare_death_transition`.
-const PREPARE_DEATH_REWARDS: &[PrepareDeathReward] = &[PrepareDeathReward {
-    creature: "oteryn:creature.the_pale_worm",
-    event: "paleWormDeath",
-    corpse_item: "oteryn:item.tibia.i32702",
-    source_path: "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
-    source_sha256: [
-        0x3e, 0x49, 0x46, 0xec, 0x86, 0x1f, 0x34, 0x76, 0xc8, 0x43, 0x97, 0x6b, 0x29, 0x6f, 0x51,
-        0x06, 0x89, 0x23, 0x89, 0x14, 0x54, 0xa7, 0x5f, 0x63, 0x70, 0x8c, 0x6f, 0x9b, 0x53, 0xc5,
-        0x50, 0xa1,
-    ],
-    room: [33794, 31493, 33816, 31515, 14],
-    transition: "oteryn:quest-transition/quest/u12_30/poltergeist_outfits/received/creature_event_1",
-    received_track: "oteryn:quest-progress/quest/u12_30/poltergeist_outfits/received",
-    outfit: "oteryn:outfit.poltergeist",
-    outfit_grant: "oteryn:item-grant.outfit.1270-1271.base",
-    outfit_provenance: "crystal-item-cosmetics-201189f-v1",
-    achievement: "oteryn:achievement/beyonder",
-    notification: "You unlocked the Poltergeist Outfit.",
-}];
+static PREPARE_DEATH_REWARDS: std::sync::LazyLock<
+    Result<Vec<PrepareDeathReward>, serde_json::Error>,
+> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/quests/prepare-death-rewards.json"
+    ))
+});
+
+#[test]
+fn prepare_death_rewards_load() -> Result<(), &'static serde_json::Error> {
+    let rules = PREPARE_DEATH_REWARDS.as_ref()?;
+    assert!(!rules.is_empty());
+    assert!(
+        rules
+            .iter()
+            .all(|rule| rule.room[0] <= rule.room[2] && rule.room[1] <= rule.room[3])
+    );
+    Ok(())
+}
 
 pub fn prepare_death_reward(creature: &str) -> Option<&'static PrepareDeathReward> {
     PREPARE_DEATH_REWARDS
+        .as_ref()
+        .ok()?
         .iter()
         .find(|rule| rule.creature == creature)
 }
 
 pub fn is_prepare_death_transition(transition: &str) -> bool {
     PREPARE_DEATH_REWARDS
-        .iter()
-        .any(|rule| rule.transition == transition)
+        .as_ref()
+        .is_ok_and(|rules| rules.iter().any(|rule| rule.transition == transition))
 }
 
 #[cfg(test)]
