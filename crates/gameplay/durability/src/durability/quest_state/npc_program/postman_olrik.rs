@@ -13,26 +13,45 @@ use crate::durability::item_mint_audit::Type2Transaction;
 use sqlx::PgConnection;
 use oteryn_gameplay_quests::quest::npc_rules::NpcRuleEffect;
 
-pub(super) const NPC: &str = "oteryn:npc.olrik";
-pub(super) const WAGER: u64 = 5;
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct OlrikRoll {
+    pub(super) npc: &'static str,
+    credit: &'static str,
+    item: &'static str,
+    pub(super) wager: u64,
+    winning_face: i16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(super) static OLRIK: std::sync::LazyLock<OlrikRoll> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../../content/npcs/olrik-roll.json"))
+        .expect("invalid npcs/olrik-roll.json")
+});
+
+#[test]
+fn loads_olrik() {
+    assert!(OLRIK.wager > 0 && (1..=6).contains(&OLRIK.winning_face));
+}
+
 pub(super) const ROLL: &str = "oteryn:quest-npc/postman/olrik/roll";
-const CREDIT: &str = "oteryn:quest-progress/quest/u7_24/the_postman_missions/measurements_olrik";
 
 pub(super) fn resolve(plan: &mut NpcRulePlan, face: i16) -> StoredResult<()> {
     let [win, loss] = plan.reply.as_slice() else {
         return Err(DurabilityError::InvalidStoredState);
     };
     let template = match face {
-        6 => win,
-        1..=5 => loss,
+        face if face == OLRIK.winning_face => win,
+        1..=6 => loss,
         _ => return Err(DurabilityError::InvalidStoredState),
     };
     plan.reply = vec![template.replace("{roll}", &face.to_string())];
 
-    if face != 6 {
+    if face != OLRIK.winning_face {
         // The wager is charged on either result. A losing roll records an
         // unchanged credit so the receipt can replay the paid result exactly.
-        plan.track_changes.retain(|change| change.key == CREDIT);
+        plan.track_changes.retain(|change| change.key == OLRIK.credit);
         let [credit] = plan.track_changes.as_mut_slice() else {
             return Err(DurabilityError::InvalidStoredState);
         };
@@ -83,7 +102,7 @@ pub(super) async fn charge<C: ItemLoopContent>(
     content: &C,
 ) -> StoredResult<bool> {
     if !plan.effects.iter().any(|effect| {
-        matches!(effect, NpcRuleEffect::TakeMoney { amount: WAGER, include_bank: true })
+        matches!(effect, NpcRuleEffect::TakeMoney { amount, include_bank: true } if *amount == OLRIK.wager)
     }) {
         return Err(DurabilityError::InvalidStoredState);
     }
@@ -113,7 +132,7 @@ pub(super) async fn charge<C: ItemLoopContent>(
             family: "Item".into(), production_key, revision_ref,
         },
         None => {
-            let key = "oteryn:item.tibia.i2854";
+            let key = OLRIK.item;
             TypedDefinitionRef {
                 family: "Item".into(),
                 production_key: key.into(),
@@ -137,10 +156,10 @@ pub(super) async fn charge<C: ItemLoopContent>(
         cause: FeeBurnCause::QuestRewardPayment {
             callback: ROLL.into(),
             occurrence: uuid_text(occurrence)?,
-            gold: WAGER,
+            gold: OLRIK.wager,
             include_bank: true,
         },
-        fee_gold_units: WAGER,
+        fee_gold_units: OLRIK.wager,
         transaction_id: uuid_text(transaction_id)?,
         event_id: uuid_text(event_id)?,
         occurred_at_unix_ms: now,
@@ -164,7 +183,7 @@ pub(super) async fn charge<C: ItemLoopContent>(
     let ordinal = request.command.command_id().get().to_string();
     let source = serde_json::json!({
         "key": ROLL, "quest": plan.quest, "take": [], "give": null, "outfit": null,
-        "fee": { "gold": WAGER, "include_bank": true },
+        "fee": { "gold": OLRIK.wager, "include_bank": true },
     });
     sqlx::query(
         "INSERT INTO game_quest_reward_sources(character_id,cause_id,cause_ordinal,transition_key,plan,grant_keys)
@@ -177,7 +196,7 @@ pub(super) async fn charge<C: ItemLoopContent>(
          VALUES(encode($1,'hex')::uuid,$2::uuid,encode($3,'hex')::uuid,$4::text::numeric,$5,$6,true,$7::text::numeric)",
     )
     .bind(character).bind(occurrence).bind(&session).bind(&ordinal).bind(ROLL)
-    .bind(i64::try_from(WAGER).map_err(|_| DurabilityError::InvalidStoredState)?)
+    .bind(i64::try_from(OLRIK.wager).map_err(|_| DurabilityError::InvalidStoredState)?)
     .bind(committed.committed_character_revision.get().to_string())
     .execute(&mut ***tx).await?;
     Ok(true)
@@ -185,6 +204,9 @@ pub(super) async fn charge<C: ItemLoopContent>(
 
 #[cfg(test)]
 mod tests {
+    const WAGER: u64 = 5;
+    const CREDIT: &str = "oteryn:quest-progress/quest/u7_24/the_postman_missions/measurements_olrik";
+
     use super::*;
     use oteryn_gameplay_quests::quest::npc_rules::{
         NpcInventorySnapshot, NpcRuleCatalog, NpcRuleInput, NpcRuleTrigger,

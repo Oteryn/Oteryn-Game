@@ -60,16 +60,16 @@ pub(in crate::durability) fn claim_key(
     let mut input = rule.clone();
     if plan.quest == oteryn_gameplay_quests::quest::hot_cuisine::QUEST
         && let Some(index) =
-            rule.strip_prefix("oteryn:quest-npc/hot_cuisine_quest/jean_pierre/native-cook-")
+            rule.strip_prefix(CLAIM_RULES.cook_prefix)
     {
         let index: u8 = index
             .parse()
             .map_err(|_| DurabilityError::InvalidStoredState)?;
-        if !(1..=15).contains(&index) {
+        if !(1..=CLAIM_RULES.recipes).contains(&index) {
             return Err(DurabilityError::InvalidStoredState);
         }
         let key = format!(
-            "oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/kv/cookcount-{}",
+            "{}{}", CLAIM_RULES.cook_track_prefix,
             index + 1
         );
         let changes: Vec<_> = plan
@@ -84,15 +84,11 @@ pub(in crate::durability) fn claim_key(
             return Err(DurabilityError::InvalidStoredState);
         }
         input.push_str(&format!("/{}", change.after));
-    } else if plan.quest == "oteryn:quest.oramond_quest"
-        && matches!(
-            rule.as_str(),
-            "oteryn:quest-npc/oramond_quest/doubleday/probe-accept"
-                | "oteryn:quest-npc/oramond_quest/doubleday/equipment-replace"
-        )
+    } else if plan.quest == CLAIM_RULES.oramond
+        && CLAIM_RULES.tools.contains(&rule.as_str())
     {
         // Doubleday's tool handouts use a persisted equipment epoch.
-        let key = "oteryn:quest-progress/oramond/survey-equipment-epoch";
+        let key = CLAIM_RULES.epoch;
         let mut changes = plan.track_changes.iter().filter(|change| change.key == key);
         let change = changes.next().ok_or(DurabilityError::InvalidStoredState)?;
         if changes.next().is_some()
@@ -104,22 +100,7 @@ pub(in crate::durability) fn claim_key(
         input.push_str(&format!("/{}", change.after));
     }
     let mut claim = Sha256::new().chain_update(input.as_bytes());
-    if matches!(
-        rule.as_str(),
-        "oteryn:quest-npc/dangerous_depths/gnomus/measurements-report"
-            | "oteryn:quest-npc/dangerous_depths/gnomus/charting-report-1"
-            | "oteryn:quest-npc/dangerous_depths/gnomus/charting-report-2"
-            | "oteryn:quest-npc/dangerous_depths/gnomus/report-1"
-            | "oteryn:quest-npc/dangerous_depths/gnomus/report-2"
-            | "oteryn:quest-npc/dangerous_depths/klom_stonecutter/subterranean-report"
-            | "oteryn:quest-npc/spike/gnomilly/upper-pacifier-accept"
-            | "oteryn:quest-npc/spike/gnomilly/upper-mound-accept"
-            | "oteryn:quest-npc/spike/gnomilly/upper-track-accept"
-            | "oteryn:quest-npc/spike/gnomargery/lower-parcel-accept"
-            | "oteryn:quest-npc/spike/gnomargery/lower-lava-accept"
-            | "oteryn:quest-npc/spike/gnombold/middle-mushroom-accept"
-            | "oteryn:quest-npc/spike/gnombold/middle-charge-accept"
-    ) {
+    if CLAIM_RULES.daily.contains(&rule.as_str()) {
         // The source receipt and MINT reservation share this exact command.
         // Other programmes retain their published once-only claim keys.
         claim.update(b"/daily/");
@@ -130,4 +111,28 @@ pub(in crate::durability) fn claim_key(
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
     Ok(format!("oteryn:reward-claim.npc-program.{hash}"))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClaimRules {
+    cook_prefix: &'static str,
+    cook_track_prefix: &'static str,
+    recipes: u8,
+    oramond: &'static str,
+    tools: [&'static str; 2],
+    epoch: &'static str,
+    daily: [&'static str; 13],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static CLAIM_RULES: std::sync::LazyLock<ClaimRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../../content/quests/npc-claim-rules.json"))
+        .expect("invalid quests/npc-claim-rules.json")
+});
+
+#[test]
+fn loads_claim_rules() {
+    assert!((1..u8::MAX).contains(&CLAIM_RULES.recipes) && CLAIM_RULES.daily.iter().all(|key| key.starts_with("oteryn:quest-npc/")));
 }

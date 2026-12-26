@@ -22,7 +22,7 @@ pub use inventory::{NpcProgramInventory, inventory_prefetch_required, requires_c
 
 pub(in crate::durability) fn valid_quest_fee_key(key: &str, gold: u64, include_bank: bool) -> bool {
     (key.starts_with("oteryn:quest-reward/") && key.len() <= 128)
-        || (key == postman_olrik::ROLL && gold == postman_olrik::WAGER && include_bank)
+        || (key == postman_olrik::ROLL && gold == postman_olrik::OLRIK.wager && include_bank)
 }
 
 /// Advisory for preview; the receipt owner reloads every fact under the Character fence.
@@ -500,7 +500,7 @@ impl DurabilityRoot {
             let plain_keys = source.outfit_exchange_keys(&request.npc).or_else(|| source.item_exchange_keys(&request.npc));
             let generic_items = !cooking_items && !father_items && !marlin_items && plain_keys.is_some();
             let equipped_storage = source.equipped_storage_requirements(&request.npc).is_some();
-            let olrik = request.npc == postman_olrik::NPC;
+            let olrik = request.npc == postman_olrik::OLRIK.npc;
             let cellar = inventory::uses_winterberry_gate(&request);
             let inventory_owned = cooking_items || father_items || marlin_items || generic_items || equipped_storage || cellar;
             let inventory = if olrik {

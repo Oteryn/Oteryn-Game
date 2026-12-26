@@ -108,7 +108,7 @@ impl DurabilityRoot {
                     if let Err(error) = assert_gameplay_fence(&mut tx, &fence, &node).await? {
                         return Ok(Err(error));
                     }
-                    let snapshot = if npc == postman_olrik::NPC {
+                    let snapshot = if npc == postman_olrik::OLRIK.npc {
                         postman_olrik::inventory(&mut tx, fence).await?
                     } else if equipped {
                         super::equipped::inventory(
