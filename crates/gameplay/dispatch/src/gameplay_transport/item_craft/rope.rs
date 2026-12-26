@@ -8,6 +8,8 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 #[path = "rope_pull.rs"]
 mod pull;
 pub(in crate::gameplay_transport) use pull::is_hole;
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::rope::{agent_tool_jams};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::rope::{secret_agent_rope};
 
 #[cfg(test)]
 tokio::task_local! {
@@ -511,24 +513,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
 fn rope_definition(key: &str) -> bool {
     matches!(key, "oteryn:item.tibia.i3003" | "oteryn:item.tibia.i646") || secret_agent_rope(key)
-}
-
-/// Crystal 201189f8 Secret Agent tools try rope before shovel, pick and machete.
-pub(super) fn secret_agent_rope(key: &str) -> bool {
-    oteryn_gameplay_items::secret_agent::jammed_successor(key).is_some()
-}
-
-pub(in crate::gameplay_transport) fn agent_tool_jams(
-    command: UseCommand,
-    key: &str,
-    tool: [u8; 16],
-) -> bool {
-    secret_agent_rope(key)
-        && oteryn_gameplay_items::secret_agent::jams(
-            *command.game_session_id.as_bytes(),
-            command.command_id,
-            tool,
-        )
 }
 
 fn carried_rope<'a>(
