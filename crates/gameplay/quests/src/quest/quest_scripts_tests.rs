@@ -524,6 +524,41 @@ fn a_used_or_paid_row_starts_a_script_that_knows_its_player() {
 }
 
 #[test]
+fn a_swap_lists_its_tiles_in_lines_and_shows_every_appearance() -> TestResult {
+    let mut row = row();
+    row["then"] = json!([{"do": [{"swap": {
+        "swap": "cults-of-tibia/misguided", "for_ms": 15_000,
+        "stacks": [{"items": [351]}, {"items": [351, 5263], "blocked": true}],
+        "lines": [{"from": {"x": 10, "y": 20, "floor": -10}, "stacks": [0, 1]},
+                  {"from": {"x": 10, "y": 21, "floor": -10}, "stacks": [1]}]
+    }}]}]);
+    let script = read(row.clone())?;
+    assert_eq!(script.shows().collect::<Vec<_>>(), [351, 351, 5263]);
+    let Action::Swap { stacks, lines, .. } = &script.then[0].actions[0] else {
+        return Err("swap".into());
+    };
+    let tiles: Vec<_> = lines
+        .iter()
+        .flat_map(|line| line.tiles(stacks))
+        .map(|(at, stack)| (at.x, at.y, stack.blocked))
+        .collect();
+    assert_eq!(tiles, [(10, 20, false), (11, 20, true), (10, 21, true)]);
+    // One tile twice, a stack that is not there, and tiles past the edge of the map.
+    let at =
+        |x: u16, stacks: &[u16]| json!({"from": {"x": x, "y": 20, "floor": -10}, "stacks": stacks});
+    for lines in [
+        json!([at(10, &[0, 1]), at(11, &[0])]),
+        json!([at(10, &[2])]),
+        json!([at(65_535, &[0, 0])]),
+        json!([]),
+    ] {
+        row["then"][0]["do"][0]["swap"]["lines"] = lines;
+        assert!(read(row.clone()).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn a_tool_that_missed_starts_a_script_and_a_player_is_disguised() -> TestResult {
     let mut row = row();
     row["on"] = json!({"missed": "oteryn:quest-callback/test/mine"});

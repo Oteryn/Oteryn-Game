@@ -25,6 +25,10 @@ const MAX_SIDE: u16 = 256;
 /// The latest delayed step, and the longest lock.
 const MAX_DELAY_MS: u32 = 3_600_000;
 const MAX_LOCK_MS: u32 = 86_400_000;
+/// The tiles, the different stacks and the objects of one stack of a map swap.
+const MAX_SWAP_TILES: usize = 4_096;
+const MAX_SWAP_STACKS: usize = 1_024;
+const MAX_SWAP_ITEMS: usize = 8;
 /// The longest retry time of a boss: 30 days, as the ledger allows.
 const MAX_COOLDOWN_S: u32 = 2_592_000;
 
@@ -432,6 +436,71 @@ pub enum Action {
     Disguise { look: u16, for_ms: u32 },
     /// Ends the temporary look of the player.
     Undisguise {},
+    /// Another picture of the map for a while: every listed tile shows its new stack in one
+    /// step, and the authored one after `for_ms`. Items and creatures on it stay. An open swap
+    /// of the same name goes on; it ends early when the player dies or leaves.
+    Swap {
+        swap: String,
+        for_ms: u32,
+        stacks: Vec<SwapStack>,
+        lines: Vec<SwapLine>,
+    },
+}
+
+/// The objects of a swapped tile by appearance, the lowest first. Without a ground as the first
+/// one the authored ground stays.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SwapStack {
+    pub items: Vec<u16>,
+    #[serde(default)]
+    pub blocked: bool,
+}
+
+/// Tiles from `from` to the east, each with the number of its stack.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SwapLine {
+    pub from: Position,
+    pub stacks: Vec<u16>,
+}
+
+impl SwapLine {
+    fn positions(&self) -> impl Iterator<Item = Position> {
+        let Position { x, y, floor } = self.from;
+        (x..=u16::MAX)
+            .take(self.stacks.len())
+            .map(move |x| Position { x, y, floor })
+    }
+
+    /// The tiles of the line with their stacks.
+    pub fn tiles<'a>(
+        &'a self,
+        stacks: &'a [SwapStack],
+    ) -> impl Iterator<Item = (Position, &'a SwapStack)> {
+        self.positions()
+            .zip(&self.stacks)
+            .filter_map(|(position, stack)| Some((position, stacks.get(usize::from(*stack))?)))
+    }
+}
+
+fn swap_valid(stacks: &[SwapStack], lines: &[SwapLine]) -> bool {
+    let mut seen = BTreeSet::new();
+    (1..=MAX_SWAP_STACKS).contains(&stacks.len())
+        && stacks.iter().all(|stack| {
+            (1..=MAX_SWAP_ITEMS).contains(&stack.items.len()) && !stack.items.contains(&0)
+        })
+        && !lines.is_empty()
+        && lines.iter().map(|line| line.stacks.len()).sum::<usize>() <= MAX_SWAP_TILES
+        && lines.iter().all(|line| {
+            !line.stacks.is_empty()
+                && line
+                    .stacks
+                    .iter()
+                    .all(|stack| usize::from(*stack) < stacks.len())
+                && line.positions().count() == line.stacks.len()
+                && line.positions().all(|at| on_map(&at) && seen.insert(at))
+        })
 }
 
 /// Which players a death credits.
@@ -1012,6 +1081,16 @@ impl Action {
             } => *male != 0 && *female != 0 && (1..=MAX_LOCK_MS).contains(for_ms),
             Self::Disguise { look, for_ms } => *look != 0 && (1..=MAX_LOCK_MS).contains(for_ms),
             Self::Undisguise {} => true,
+            Self::Swap {
+                swap,
+                for_ms,
+                stacks,
+                lines,
+            } => {
+                lock_name(swap)
+                    && (1_000..=MAX_DELAY_MS).contains(for_ms)
+                    && swap_valid(stacks, lines)
+            }
         }
     }
 
@@ -1036,7 +1115,8 @@ impl Action {
             Self::FeignDeath { .. }
             | Self::DropWorn { .. }
             | Self::Disguise { .. }
-            | Self::Undisguise {} => true,
+            | Self::Undisguise {}
+            | Self::Swap { .. } => true,
             _ => false,
         }
     }
@@ -1328,10 +1408,14 @@ impl Script {
 
     /// The appearances that the script puts on the map.
     pub(super) fn shows(&self) -> impl Iterator<Item = u16> {
-        self.actions().filter_map(|action| match action {
-            Action::Transform { to, .. } => Some(*to),
-            Action::Place { appearance, .. } => Some(*appearance),
-            _ => None,
+        self.actions().flat_map(|action| match action {
+            Action::Transform { to, .. } => vec![*to],
+            Action::Place { appearance, .. } => vec![*appearance],
+            Action::Swap { stacks, .. } => stacks
+                .iter()
+                .flat_map(|stack| stack.items.iter().copied())
+                .collect(),
+            _ => Vec::new(),
         })
     }
 }
