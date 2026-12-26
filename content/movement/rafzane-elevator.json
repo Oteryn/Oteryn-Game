@@ -1,0 +1,17 @@
+{
+  "upper_winch": 17940,
+  "lower_winch": 17944,
+  "platform": 17938,
+  "rail": 17939,
+  "upper_rail": 17942,
+  "lower_rail": 17943,
+  "platform_x": 33051,
+  "platform_y": 32099,
+  "winch_x": 33052,
+  "upper_exit_y": 32098,
+  "lower_exit_y": 32100,
+  "down_sound": "Srrrt!",
+  "up_sound": "Zrrrt!",
+  "upper_floor": -6,
+  "lower_floor": -7
+}

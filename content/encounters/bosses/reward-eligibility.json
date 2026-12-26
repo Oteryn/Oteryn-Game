@@ -1,0 +1,8 @@
+{
+  "overlords": [
+    "oteryn:creature.earth_overlord",
+    "oteryn:creature.energy_overlord",
+    "oteryn:creature.fire_overlord",
+    "oteryn:creature.ice_overlord"
+  ]
+}

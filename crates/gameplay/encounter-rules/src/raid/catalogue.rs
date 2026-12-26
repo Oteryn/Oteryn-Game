@@ -15,6 +15,32 @@ const CATALOGUE: &str = include_str!("../../../../../content/encounters/raids/ca
 const SCHEMA: &str = "OTERYN_RAID_CATALOGUE/v1";
 const COORDINATE_FRAME: &str = "global-target-2026-09-27";
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AdmissionData {
+    shared_creature: String,
+    choice_creature: String,
+    choice_raid: String,
+    hare_raid: String,
+    feroxa_raid: String,
+    shared_amount: u16,
+    choice_count: usize,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static ADMISSION: std::sync::LazyLock<AdmissionData> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/raids/special-admission.json"
+    ))
+    .expect("invalid encounters/raids/special-admission")
+});
+
+#[test]
+fn admission_content_loads() {
+    assert!(ADMISSION.shared_amount > 0 && ADMISSION.choice_count > 0);
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct RaidCatalogue {
     schema: String,
@@ -31,11 +57,116 @@ pub enum CatalogueKind {
     Calendar,
 }
 
+// Public constants and const fn callers require compile-time values. Read the
+// ordered scalar fields here and verify the same document with serde below.
+const RAID_CONSTANTS_JSON: &str =
+    include_str!("../../../../../content/encounters/raids/raid-constants.json");
+
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RaidConstants {
+    pub(super) inferno_first: &'static str,
+    pub(super) inferno_second: &'static str,
+    pub(super) inferno_third: &'static str,
+    pub(super) brachiodemon: &'static str,
+    pub(super) infernal_demon: &'static str,
+    pub(super) infernal_phantom: &'static str,
+    pale_count: &'static str,
+    pale_count_open_ms: i64,
+    pale_count_exit_ms: i64,
+}
+
+pub(super) const RAID_CONSTANTS: RaidConstants = {
+    struct Reader(&'static str);
+    impl Reader {
+        const fn space(&mut self) {
+            while matches!(
+                self.0.as_bytes().first(),
+                Some(b' ' | b'\n' | b'\r' | b'\t')
+            ) {
+                self.0 = self.0.split_at(1).1;
+            }
+        }
+        const fn token(&mut self, expected: &str) {
+            self.space();
+            let (head, tail) = self.0.split_at(expected.len());
+            let mut i = 0;
+            while i < expected.len() {
+                assert!(
+                    head.as_bytes()[i] == expected.as_bytes()[i],
+                    "unexpected raid field"
+                );
+                i += 1;
+            }
+            self.0 = tail;
+        }
+        const fn key(&mut self, field: &str) -> &'static str {
+            self.token(field);
+            self.token(":");
+            self.token("\"");
+            let mut i = 0;
+            while self.0.as_bytes()[i] != b'"' {
+                let c = self.0.as_bytes()[i];
+                assert!(c.is_ascii_graphic() && c != b'\\');
+                i += 1;
+            }
+            assert!(i > 0);
+            let (value, tail) = self.0.split_at(i);
+            self.0 = tail.split_at(1).1;
+            self.token(",");
+            value
+        }
+        const fn delay(&mut self, field: &str) -> i64 {
+            self.token(field);
+            self.token(":");
+            self.space();
+            let mut value = 0_i64;
+            assert!(self.0.as_bytes()[0] != b'0');
+            while let Some(b'0'..=b'9') = self.0.as_bytes().first() {
+                value = value * 10 + (self.0.as_bytes()[0] - b'0') as i64;
+                self.0 = self.0.split_at(1).1;
+            }
+            assert!(value > 0);
+            value
+        }
+    }
+    let mut r = Reader(RAID_CONSTANTS_JSON);
+    r.token("{");
+    let facts = RaidConstants {
+        inferno_first: r.key("\"inferno_first\""),
+        inferno_second: r.key("\"inferno_second\""),
+        inferno_third: r.key("\"inferno_third\""),
+        brachiodemon: r.key("\"brachiodemon\""),
+        infernal_demon: r.key("\"infernal_demon\""),
+        infernal_phantom: r.key("\"infernal_phantom\""),
+        pale_count: r.key("\"pale_count\""),
+        pale_count_open_ms: r.delay("\"pale_count_open_ms\""),
+        pale_count_exit_ms: {
+            r.token(",");
+            r.delay("\"pale_count_exit_ms\"")
+        },
+    };
+    r.token("}");
+    r.space();
+    assert!(r.0.is_empty());
+    assert!(facts.pale_count_open_ms < facts.pale_count_exit_ms);
+    facts
+};
+
+#[test]
+fn raid_constants_content_loads() -> Result<(), serde_json::Error> {
+    assert_eq!(
+        serde_json::from_str::<RaidConstants>(RAID_CONSTANTS_JSON)?,
+        RAID_CONSTANTS
+    );
+    Ok(())
+}
+
 /// Northern Darama Raids (Tibia Fandom archive): the lair opens four minutes
 /// after the first announcement and closes fifteen minutes after it.
-pub const PALE_COUNT_RAID: &str = "raid:darashia.thepalecount";
-pub const PALE_COUNT_OPEN_DELAY_MS: i64 = 4 * 60_000;
-pub const PALE_COUNT_EXIT_DELAY_MS: i64 = 15 * 60_000;
+pub const PALE_COUNT_RAID: &str = RAID_CONSTANTS.pale_count;
+pub const PALE_COUNT_OPEN_DELAY_MS: i64 = RAID_CONSTANTS.pale_count_open_ms;
+pub const PALE_COUNT_EXIT_DELAY_MS: i64 = RAID_CONSTANTS.pale_count_exit_ms;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -435,7 +566,7 @@ impl CatalogueRaid {
         }
         if let Some(required) = &self.requires_world_change {
             required.validate()?;
-            if required.key == "grimvale" && self.key != "raid:edron.feroxa" {
+            if required.key == "grimvale" && self.key != ADMISSION.feroxa_raid {
                 return Err(RaidError::InvalidDefinition);
             }
         }
@@ -537,9 +668,9 @@ impl CatalogueRaid {
                     return Err(RaidError::InvalidDefinition);
                 }
                 if entry.spawn_mode == CatalogueSpawnMode::SharedArea
-                    && (entry.creature != "oteryn:creature.dryad"
-                        || entry.amount.min != 25
-                        || entry.amount.max != 25
+                    && (entry.creature != ADMISSION.shared_creature
+                        || entry.amount.min != ADMISSION.shared_amount
+                        || entry.amount.max != ADMISSION.shared_amount
                         || wave.entries.len() != 1)
                 {
                     return Err(RaidError::InvalidDefinition);
@@ -557,9 +688,9 @@ impl CatalogueRaid {
                 let area = if entry.area_choices.is_empty() {
                     primary_area
                 } else {
-                    if self.key != "oteryn:raid.piece_of_cake"
-                        || entry.creature != "oteryn:creature.cake_golem"
-                        || entry.area_choices.len() != 2
+                    if self.key != ADMISSION.choice_raid
+                        || entry.creature != ADMISSION.choice_creature
+                        || entry.area_choices.len() != ADMISSION.choice_count
                         || entry.amount.min != 1
                         || entry.amount.max != 1
                     {
@@ -578,7 +709,7 @@ impl CatalogueRaid {
                 // The Kazordoon mapper marks an approximate location. Preserve the
                 // source cell and let the live zone selector exclude occupied,
                 // blocked and House tiles before drawing the single Hare.
-                let (area, mode) = if self.key == "oteryn:raid.kazordoon_raids.the_halloween_hare"
+                let (area, mode) = if self.key == ADMISSION.hare_raid
                     && entry.spawn_mode == CatalogueSpawnMode::Single
                     && area.from == area.to
                 {

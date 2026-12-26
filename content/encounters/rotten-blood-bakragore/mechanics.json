@@ -1,0 +1,127 @@
+{
+  "bakragore_key": "oteryn:creature.bakragore",
+  "mushroom_key": "oteryn:creature.mushroom",
+  "pillar_key": "oteryn:creature.pillar_of_dark_energy",
+  "elder_bloodjaw_key": "oteryn:creature.elder_bloodjaw",
+  "bakragore_room_centre": [
+    33043,
+    32397,
+    15
+  ],
+  "agony_room_centre": [
+    33044,
+    32398,
+    15
+  ],
+  "agony_room_range_tiles": 20,
+  "agony_room_default_y_tiles": 11,
+  "agony_check_interval_ms": 1000,
+  "summon_count_range_tiles": 20,
+  "summon_offset_tiles": 1,
+  "summon_floor": 4,
+  "final_taint_level": 5,
+  "echo_check_range_tiles": 15,
+  "teleport_census_range_tiles": 15,
+  "storage": [
+    "essenceOfMurcion",
+    "essenceOfIchgahal",
+    "essenceOfChagorz",
+    "essenceOfVemiath"
+  ],
+  "echo_key": [
+    "oteryn:creature.echo_of_murcion",
+    "oteryn:creature.echo_of_ichgahal",
+    "oteryn:creature.echo_of_chagorz",
+    "oteryn:creature.echo_of_vemiath"
+  ],
+  "echo_at": [
+    [
+      33047,
+      32398,
+      15
+    ],
+    [
+      33044,
+      32393,
+      15
+    ],
+    [
+      33044,
+      32399,
+      15
+    ],
+    [
+      33039,
+      32396,
+      15
+    ]
+  ],
+  "flame_at": [
+    [
+      33085,
+      32398,
+      15
+    ],
+    [
+      33076,
+      32389,
+      15
+    ],
+    [
+      33067,
+      32398,
+      15
+    ],
+    [
+      33076,
+      32407,
+      15
+    ]
+  ],
+  "flame_item": [
+    43984,
+    43498,
+    43988,
+    43986
+  ],
+  "flame_reset_item": [
+    43983,
+    43497,
+    43987,
+    43985
+  ],
+  "pillar_at": [
+    [
+      33081,
+      32398,
+      15
+    ],
+    [
+      33076,
+      32395,
+      15
+    ],
+    [
+      33071,
+      32398,
+      15
+    ],
+    [
+      33076,
+      32401,
+      15
+    ]
+  ],
+  "pillar_item": [
+    43508,
+    43508,
+    43508,
+    43508
+  ],
+  "pillar_reset_item": [
+    43507,
+    43507,
+    43507,
+    43507
+  ]
+}

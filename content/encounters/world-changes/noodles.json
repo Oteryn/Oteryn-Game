@@ -1,5 +1,6 @@
 {
   "source": "WORLDCHG-Q.md documented Thais-area roaming anchors and escort NPCs",
+  "noodles_change": "noodles_is_gone",
   "noodles_npc": "oteryn:npc.noodles",
   "king": "oteryn:npc.king_tibianus",
   "dog_lady": "oteryn:npc.dog_lady",
@@ -19,5 +20,6 @@
     [32361, 32360, 7],
     [32458, 32326, 7],
     [32487, 32241, 7]
-  ]
+  ],
+  "noodles_permille": 92
 }

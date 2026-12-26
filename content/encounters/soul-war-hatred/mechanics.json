@@ -1,0 +1,12 @@
+{
+  "ashes": "oteryn:creature.ashes_of_burning_hatred",
+  "spark": "oteryn:creature.spark_of_burning_hatred",
+  "flame": "oteryn:creature.flame_of_burning_hatred",
+  "blaze": "oteryn:creature.blaze_of_burning_hatred",
+  "ashes_at": 180,
+  "spark_at": 135,
+  "flame_at": 90,
+  "blaze_at": 45,
+  "sorrow": 10,
+  "empower": 10
+}

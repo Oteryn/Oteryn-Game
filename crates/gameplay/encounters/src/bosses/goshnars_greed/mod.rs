@@ -5,53 +5,66 @@
 //! not cross-party global Lua state. This is the accepted Instance ownership
 //! difference, not a claim that Crystal has per-room closure variables.
 
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/soul-war-greed/mechanics.json",
+    greedbeast: Key,
+    soulsnatcher: Key,
+    weak_soul: Key,
+    strong_soul: Key,
+    powerful_soul: Key,
+    soul_sphere: Key,
+    goshnars_greed: Key,
+    transform_ms: u64,
+    sphere_step_ms: u64,
+    immune_release_ms: u64,
+    greedbeast_kills_for_sphere: u32,
+    boss_speed: u16,
+    reflect_percent_per_element: u8,
+    soulsnatcher_damage_min: u32,
+    soulsnatcher_damage_max: u32,
+    boss_home: (i32,i32,i16),
+    boss_sphere_spot: (i32,i32,i16),
+    sphere_spawn: (i32,i32,i16),
+    greedbeast_spawn: (i32,i32,i16),
+    soulsnatcher_spawn: (i32,i32,i16),
+    soul_spawn: (i32,i32,i16),
+    buff_defense: i32,
+    buff_health: i32,
+    spawn_ms: u64,
+}
+
 use crate::bosses::rotten_blood::RoomPosition;
 use std::collections::BTreeMap;
 
-pub const GREEDBEAST: &str = "oteryn:creature.greedbeast";
-pub const SOULSNATCHER: &str = "oteryn:creature.soulsnatcher";
-pub const WEAK_SOUL: &str = "oteryn:creature.weak_soul";
-pub const STRONG_SOUL: &str = "oteryn:creature.strong_soul";
-pub const POWERFUL_SOUL: &str = "oteryn:creature.powerful_soul";
-pub const SOUL_SPHERE: &str = "oteryn:creature.soul_sphere";
-pub const GOSHNARS_GREED: &str = "oteryn:creature.goshnar_s_greed";
-pub const TRANSFORM_MS: u64 = 8_000;
-pub const SPHERE_STEP_MS: u64 = 3_000;
-pub const IMMUNE_RELEASE_MS: u64 = 34_000;
-pub const GREEDBEAST_KILLS_FOR_SPHERE: u32 = 5;
-pub const BOSS_SPEED: u16 = 200;
-pub const REFLECT_PERCENT_PER_ELEMENT: u8 = 10;
-pub const SOULSNATCHER_DAMAGE_MIN: u32 = 500;
-pub const SOULSNATCHER_DAMAGE_MAX: u32 = 1_000;
-// Crystal Goshnar's Greed W01a-2-greed-souls.
-// Dispatch uses these coordinates by value. The fixed numeric JSON array
-// is also a Rust array expression, so these bindings can remain const.
-const POINTS: [[i32; 3]; 6] =
-    include!("../../../../../../content/encounters/soul-war-greed/positions.json");
-const fn point(index: usize) -> RoomPosition {
-    let [x, y, z] = POINTS[index];
-    assert!(z >= 0 && z <= 15);
-    let floor = z as i16;
+pub const GREEDBEAST: &str = FACTS.greedbeast;
+pub const SOULSNATCHER: &str = FACTS.soulsnatcher;
+pub const WEAK_SOUL: &str = FACTS.weak_soul;
+pub const STRONG_SOUL: &str = FACTS.strong_soul;
+pub const POWERFUL_SOUL: &str = FACTS.powerful_soul;
+pub const SOUL_SPHERE: &str = FACTS.soul_sphere;
+pub const GOSHNARS_GREED: &str = FACTS.goshnars_greed;
+pub const TRANSFORM_MS: u64 = FACTS.transform_ms;
+pub const SPHERE_STEP_MS: u64 = FACTS.sphere_step_ms;
+pub const IMMUNE_RELEASE_MS: u64 = FACTS.immune_release_ms;
+pub const GREEDBEAST_KILLS_FOR_SPHERE: u32 = FACTS.greedbeast_kills_for_sphere;
+pub const BOSS_SPEED: u16 = FACTS.boss_speed;
+pub const REFLECT_PERCENT_PER_ELEMENT: u8 = FACTS.reflect_percent_per_element;
+pub const SOULSNATCHER_DAMAGE_MIN: u32 = FACTS.soulsnatcher_damage_min;
+pub const SOULSNATCHER_DAMAGE_MAX: u32 = FACTS.soulsnatcher_damage_max;
+pub const BOSS_HOME: RoomPosition = {
+    let (x, y, floor) = FACTS.boss_home;
     RoomPosition { x, y, floor }
-}
-#[test]
-fn public_points_are_distinct_json_triples() -> Result<(), serde_json::Error> {
-    let points: [[i32; 3]; 6] = serde_json::from_str(include_str!(
-        "../../../../../../content/encounters/soul-war-greed/positions.json"
-    ))?;
-    assert_eq!(points, POINTS);
-    assert_eq!(
-        points
-            .into_iter()
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        6
-    );
-    Ok(())
-}
-pub const BOSS_HOME: RoomPosition = point(0);
-pub const BOSS_SPHERE_SPOT: RoomPosition = point(1);
-pub const SPHERE_SPAWN: RoomPosition = point(2);
+};
+pub const BOSS_SPHERE_SPOT: RoomPosition = {
+    let (x, y, floor) = FACTS.boss_sphere_spot;
+    RoomPosition { x, y, floor }
+};
+pub const SPHERE_SPAWN: RoomPosition = {
+    let (x, y, floor) = FACTS.sphere_spawn;
+    RoomPosition { x, y, floor }
+};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, serde::Deserialize)]
 pub enum GreedMinion {
     Greedbeast,
@@ -85,9 +98,18 @@ impl GreedMinion {
 
     pub const fn spawn_position(self) -> RoomPosition {
         match self {
-            Self::Greedbeast => point(3),
-            Self::Soulsnatcher => point(4),
-            Self::WeakSoul | Self::StrongSoul | Self::PowerfulSoul => point(5),
+            Self::Greedbeast => {
+                let (x, y, floor) = FACTS.greedbeast_spawn;
+                RoomPosition { x, y, floor }
+            }
+            Self::Soulsnatcher => {
+                let (x, y, floor) = FACTS.soulsnatcher_spawn;
+                RoomPosition { x, y, floor }
+            }
+            Self::WeakSoul | Self::StrongSoul | Self::PowerfulSoul => {
+                let (x, y, floor) = FACTS.soul_spawn;
+                RoomPosition { x, y, floor }
+            }
         }
     }
 }
@@ -276,9 +298,9 @@ impl GoshnarsGreedRoom {
                     GreedEffect::RemoveMonster { instance },
                     GreedEffect::BossBuff {
                         reflect_percent_per_element: REFLECT_PERCENT_PER_ELEMENT,
-                        defense: 10,
-                        max_health: 10_000,
-                        health: 10_000,
+                        defense: FACTS.buff_defense,
+                        max_health: FACTS.buff_health,
+                        health: FACTS.buff_health,
                     },
                 ]
             }
@@ -439,7 +461,7 @@ impl GoshnarsGreedRoom {
                 .push((now_ms + delay, GreedEffect::TeleportMagic { position }));
         }
         self.scheduled.push((
-            now_ms + 10_000,
+            now_ms + FACTS.spawn_ms,
             GreedEffect::SpawnMonster {
                 creature_key: minion.creature_key(),
                 position,

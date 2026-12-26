@@ -33,6 +33,7 @@ struct Catalogue<'a> {
     startup_solid: Vec<u16>,
     startup_open: Vec<u16>,
     sight_open: Vec<u32>,
+    unblocked_counter: u32,
 }
 
 // A malformed embedded catalogue is a build defect.
@@ -117,7 +118,7 @@ pub(super) fn plain_closed_of(open_id: u32) -> Option<u32> {
 pub(super) fn closed_collision(id: u32) -> (bool, bool) {
     // Crystal 201189f8 appearances.dat and items.xml: unblocked counter, sight-open gates.
     match id {
-        18025 => (false, false),
+        _ if id == CATALOGUE.unblocked_counter => (false, false),
         _ if CATALOGUE.sight_open.binary_search(&id).is_ok() => (true, false),
         _ => (true, true),
     }

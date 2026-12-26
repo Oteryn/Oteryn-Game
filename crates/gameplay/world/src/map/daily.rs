@@ -1,5 +1,33 @@
 //! SP02: reset-epoch map projection, before collision, floor, spell and view owners are built.
 //! Source: Crystal 201189f world_changes/{their_masters_voice,oriental_trader}.lua.
+type Key = &'static str;
+oteryn_gameplay_world_change::content_constants! {
+    "../../../../../content/movement/daily-map.json",
+    harvested: u16,
+    cleared: u16,
+    fungus: [(u16,u16); 5],
+    fungus_x: (u16,u16),
+    fungus_y: (u16,u16),
+    lake: (u16,u16),
+    clearing_x: (u16,u16),
+    clearing_y: (u16,u16),
+    grimvale_x: (u16,u16),
+    grimvale_y: (u16,u16),
+    fungus_floor: i8,
+    fungus_chance: u64,
+    deck_floor: i8,
+    clearing_floor: i8,
+    deck_removals: [(u16,u16,u16); 5],
+    trees: [u16; 2],
+    stump: u16,
+    full_moon: [Key; 2],
+    ordinary: [Key; 4],
+    skip_permille: u64,
+    water: u16,
+    respawn_ms: u64,
+    grimvale_floor: i8,
+}
+
 use super::*;
 #[path = "daily/variants.rs"]
 pub(super) mod recipes;
@@ -95,11 +123,13 @@ impl Projection {
         let positions: std::collections::BTreeSet<_> =
             daily.items.iter().map(|(_, p)| *p).collect();
         // Thawing places 15 Ice Flowers on global (TibiaWiki rev 890265).
-        if daily.items.len() > 15 || positions.len() != daily.items.len() {
+        if daily.items.len() > oteryn_gameplay_world_change::daily::THAWING_ICE_FLOWERS.len()
+            || positions.len() != daily.items.len()
+        {
             return Err(refusal("daily item bounds or duplicate placement"));
         }
         for (appearance, (x, y, z)) in &daily.items {
-            if *appearance != 13842
+            if *appearance != oteryn_gameplay_world_change::daily::ICE_FLOWER
                 || !(0..=15).contains(z)
                 || *x < manifest.world.min_x
                 || *x >= manifest.world.max_x
@@ -110,8 +140,8 @@ impl Projection {
                 return Err(refusal("invalid Thawing source placement"));
             }
             // Both harvest states must be served, even though neither is in the base bundle.
-            needed.insert(13842, None);
-            needed.insert(13843, None);
+            needed.insert(oteryn_gameplay_world_change::daily::ICE_FLOWER, None);
+            needed.insert(FACTS.harvested, None);
         }
         if daily.seasonal_items.len() > 256 {
             return Err(refusal("seasonal item bounds"));
@@ -123,18 +153,12 @@ impl Projection {
             && let Some(ground) = manifest
                 .palette
                 .iter()
-                .find(|p| palette_appearance(&p.key) == Some(12065))
+                .find(|p| palette_appearance(&p.key) == Some(FACTS.cleared))
                 .and_then(|p| p.terrain)
         {
             // Pinned Crystal items.xml / official appearance source: preserve each
             // fungus's native ground speed, independently of the cleared ground's100.
-            for (appearance, speed) in [
-                (12059, 110),
-                (12060, 130),
-                (12061, 150),
-                (12062, 150),
-                (12063, 130),
-            ] {
+            for (appearance, speed) in FACTS.fungus {
                 let mut fungus = ground;
                 fungus.ground_speed = Some(speed);
                 needed.insert(appearance, Some(fungus));
@@ -156,8 +180,8 @@ impl Projection {
         for id in recipes.appearances() {
             needed.entry(id).or_insert(None);
         }
-        if needed.contains_key(&13989) {
-            needed.insert(13988, None);
+        if needed.contains_key(&oteryn_gameplay_world_change::fishing::RIVER.water) {
+            needed.insert(oteryn_gameplay_world_change::fishing::RIVER.spent, None);
         }
         for (appearance, terrain) in needed {
             if manifest
@@ -345,13 +369,13 @@ fn thornfire(manifest: &Manifest, sector: &mut Sector, stage: u8) -> Result<(), 
 }
 
 fn fungus(manifest: &Manifest, sector: &mut Sector, daily: &DailyMap) -> Result<(), Error> {
-    if !daily.fungus || sector.floor != -9 {
+    if !daily.fungus || sector.floor != FACTS.fungus_floor {
         return Ok(());
     }
     for tile in &mut sector.tiles {
-        if !(33306..=33369).contains(&tile.x)
-            || !(31847..=31919).contains(&tile.y)
-            || daily.pick(tile.x, tile.y, "fungus-chance", 100) >= 30
+        if !(FACTS.fungus_x.0..=FACTS.fungus_x.1).contains(&tile.x)
+            || !(FACTS.fungus_y.0..=FACTS.fungus_y.1).contains(&tile.y)
+            || daily.pick(tile.x, tile.y, "fungus-chance", 100) >= FACTS.fungus_chance
         {
             continue;
         }
@@ -360,9 +384,11 @@ fn fungus(manifest: &Manifest, sector: &mut Sector, daily: &DailyMap) -> Result<
                 && manifest
                     .palette
                     .get(item.palette as usize)
-                    .is_some_and(|p| palette_appearance(&p.key) == Some(12065))
+                    .is_some_and(|p| palette_appearance(&p.key) == Some(FACTS.cleared))
             {
-                let appearance = 12059 + (daily.pick(tile.x, tile.y, "fungus-kind", 5)) as u16;
+                let appearance = FACTS.fungus
+                    [daily.pick(tile.x, tile.y, "fungus-kind", FACTS.fungus.len() as u64) as usize]
+                    .0;
                 item.palette = index(manifest, appearance)?;
                 break;
             }
@@ -372,7 +398,9 @@ fn fungus(manifest: &Manifest, sector: &mut Sector, daily: &DailyMap) -> Result<
 }
 
 fn lake_appearance(state: LakeState, source: u16) -> Option<u16> {
-    (12558..=12563).contains(&source).then_some(state.water())
+    (FACTS.lake.0..=FACTS.lake.1)
+        .contains(&source)
+        .then_some(state.water())
 }
 
 fn lake_palette(
@@ -518,22 +546,22 @@ fn project(
                 visit_variant_sector(projection, extra, &mut visitor)?;
             }
         }
-        if daily.trader == Some("oriental_trader/ankrahmun") && sector.floor == -6 {
+        if daily.trader
+            == Some(oteryn_gameplay_world_change::daily::OrientalTraderTown::Ankrahmun.layer())
+            && sector.floor == FACTS.deck_floor
+        {
             for tile in &mut sector.tiles {
-                let remove = match (tile.x, tile.y) {
-                    (33096, 32882) => &[4977][..],
-                    (33096, 32883) => &[4977, 4920][..],
-                    (33096, 32884..=32885) => &[4920][..],
-                    _ => &[],
-                };
-                for appearance in remove {
+                for (x, y, appearance) in FACTS.deck_removals {
+                    if (tile.x, tile.y) != (x, y) {
+                        continue;
+                    }
                     if let Some(index) = tile.items.iter().position(|i| {
                         i.depth == 0
                             && manifest
                                 .palette
                                 .get(i.palette as usize)
                                 .and_then(|p| palette_appearance(&p.key))
-                                == Some(*appearance)
+                                == Some(appearance)
                     }) {
                         tile.items.remove(index);
                     }
@@ -558,9 +586,10 @@ fn project(
         }
         // Crystal 201189f8 world.otbm: fell the firs and poplar immediately
         // around Chip. Stump 7958 is present in this clearing in the base map.
-        if daily.lumberjack && sector.floor == -7 {
+        if daily.lumberjack && sector.floor == FACTS.clearing_floor {
             for tile in sector.tiles.iter_mut().filter(|tile| {
-                (32414..=32422).contains(&tile.x) && (31698..=31706).contains(&tile.y)
+                (FACTS.clearing_x.0..=FACTS.clearing_x.1).contains(&tile.x)
+                    && (FACTS.clearing_y.0..=FACTS.clearing_y.1).contains(&tile.y)
             }) {
                 if tile.house != 0 {
                     continue;
@@ -571,9 +600,9 @@ fn project(
                             .palette
                             .get(item.palette as usize)
                             .and_then(|p| palette_appearance(&p.key))
-                            .is_some_and(|id| matches!(id, 3682 | 3622))
+                            .is_some_and(|id| FACTS.trees.contains(&id))
                     {
-                        item.palette = index(manifest, 7958)?;
+                        item.palette = index(manifest, FACTS.stump)?;
                     }
                 }
             }
@@ -700,26 +729,25 @@ pub(super) fn grimvale_spawns(
 ) -> Option<Vec<super::boot::BundleSpawnFacts>> {
     use super::view::MapFacts;
     let creatures = if daily.grimvale_full_moon {
-        &["oteryn:creature.wereboar", "oteryn:creature.werebadger"][..]
+        &FACTS.full_moon[..]
     } else {
-        &[
-            "oteryn:creature.bandit",
-            "oteryn:creature.badger",
-            "oteryn:creature.blue_butterfly",
-            "oteryn:creature.yellow_butterfly",
-        ][..]
+        &FACTS.ordinary[..]
     };
     let mut sources = Vec::new();
-    for x in 33330..=33350 {
-        for y in 31670..=31690 {
-            if daily.pick(x, y, "grimvale-position", 1000) < 982 {
+    for x in FACTS.grimvale_x.0..=FACTS.grimvale_x.1 {
+        for y in FACTS.grimvale_y.0..=FACTS.grimvale_y.1 {
+            if daily.pick(x, y, "grimvale-position", 1000) < FACTS.skip_permille {
                 continue;
             }
-            let pos = super::overlay::TilePos { x, y, floor: -7 };
+            let pos = super::overlay::TilePos {
+                x,
+                y,
+                floor: FACTS.grimvale_floor,
+            };
             if !world.enterable(pos) {
                 continue;
             }
-            let Some(tile) = world.base().tile(x, y, -7) else {
+            let Some(tile) = world.base().tile(x, y, FACTS.grimvale_floor) else {
                 continue;
             };
             let mut ordinal = 0;
@@ -729,7 +757,7 @@ pub(super) fn grimvale_spawns(
                     water |= world
                         .facts()
                         .base_entry(pos, ordinal, id)
-                        .is_none_or(|f| f.appearance_id == 486);
+                        .is_none_or(|f| f.appearance_id == FACTS.water);
                     ordinal += 1;
                 }
             }
@@ -742,8 +770,8 @@ pub(super) fn grimvale_spawns(
             sources.push((
                 vec![
                     oteryn_gameplay_entities::carrier::ActivationSpawnPoint::from((
-                        (i32::from(x), i32::from(y), 7),
-                        90_000,
+                        (i32::from(x), i32::from(y), -i16::from(FACTS.grimvale_floor)),
+                        FACTS.respawn_ms,
                         creature.to_owned(),
                         health,
                         blockable,

@@ -23,6 +23,15 @@
 //!   facts and revision in the same per-Channel fact overlay. Snapshots pin both together.
 //!   House tiles and durable/pickupable items are refused; restart restores base orientations.
 
+oteryn_gameplay_world_change::content_constants! {
+    "../../../../../content/movement/terrain-actions.json",
+    cask_action: u16,
+    opened_cask: u16,
+    cask: u16,
+    silver_key: u16,
+}
+const SILVER_KEY: u16 = FACTS.silver_key;
+
 mod journal;
 
 use super::door::{self, DoorBook, DoorStates, PaletteDoor};
@@ -555,9 +564,9 @@ impl BundleFacts {
         let bound_allowed = !after.bound
             || match self.terrain_tool_action(key) {
                 Some(Some(101)) => true,
-                Some(Some(40041))
+                Some(Some(CASK_ACTION))
                     if matches!(after.definition, MapDefinition::Item(_))
-                        && matches!(after.appearance_id, 3134 | 4848) =>
+                        && matches!(after.appearance_id, OPENED_CASK | CASK) =>
                 {
                     // M08's quest cask keeps its authored action through opening
                     // and regrowth. That action never admits another bound item.
@@ -566,7 +575,7 @@ impl BundleFacts {
                         .ok()
                         .and_then(|i| self.palette.get(self.placements[i].1.palette as usize))
                         .is_some_and(|source| {
-                            source.family == Family::Item && source.facts.appearance_id == 4848
+                            source.family == Family::Item && source.facts.appearance_id == CASK
                         })
                 }
                 _ => false,
@@ -735,7 +744,8 @@ impl BundleFacts {
         }
         let facts = EntryFacts {
             bound: placement.bound
-                && (entry.facts.appearance_id != 2969 || self.loose_source_key(key).is_none()),
+                && (entry.facts.appearance_id != SILVER_KEY
+                    || self.loose_source_key(key).is_none()),
             pickupable: entry.facts.pickupable && !placement.fixed_reward,
             count: u32::from(placement.count),
             sub_type: u32::from(placement.sub_type),
@@ -790,7 +800,7 @@ impl BundleFacts {
             .ok()?;
         let placement = &self.placements[found].1;
         let entry = self.palette.get(placement.palette as usize)?;
-        if entry.facts.appearance_id != 2969
+        if entry.facts.appearance_id != SILVER_KEY
             || !entry.facts.pickupable
             || placement.dropped
             || self.house_tile(pos)
@@ -906,3 +916,9 @@ mod source_static_tests;
 mod terrain_collision_tests;
 
 include!("facts/bundle_facts_tests.rs");
+
+const CASK_ACTION: u16 = FACTS.cask_action;
+
+const OPENED_CASK: u16 = FACTS.opened_cask;
+
+const CASK: u16 = FACTS.cask;

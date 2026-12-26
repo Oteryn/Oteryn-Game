@@ -23,9 +23,9 @@ impl Raid {
     pub const ALL: [Self; 3] = [Self::First, Self::Second, Self::Third];
     pub const fn key(self) -> &'static str {
         match self {
-            Self::First => "raid:soul-war.claustrophobic-inferno-1",
-            Self::Second => "raid:soul-war.claustrophobic-inferno-2",
-            Self::Third => "raid:soul-war.claustrophobic-inferno-3",
+            Self::First => super::catalogue::RAID_CONSTANTS.inferno_first,
+            Self::Second => super::catalogue::RAID_CONSTANTS.inferno_second,
+            Self::Third => super::catalogue::RAID_CONSTANTS.inferno_third,
         }
     }
     pub fn from_key(key: &str) -> Option<Self> {
@@ -48,9 +48,9 @@ pub enum Species {
 impl Species {
     pub const fn native_key(self) -> &'static str {
         match self {
-            Self::Brachiodemon => "oteryn:creature.brachiodemon",
-            Self::InfernalDemon => "oteryn:creature.infernal_demon",
-            Self::InfernalPhantom => "oteryn:creature.infernal_phantom",
+            Self::Brachiodemon => super::catalogue::RAID_CONSTANTS.brachiodemon,
+            Self::InfernalDemon => super::catalogue::RAID_CONSTANTS.infernal_demon,
+            Self::InfernalPhantom => super::catalogue::RAID_CONSTANTS.infernal_phantom,
         }
     }
 }
@@ -174,7 +174,7 @@ impl PreparedEvent {
                 index,
                 at,
             } => {
-                (1..=6).contains(&phase)
+                (1..=TIMING.phases).contains(&phase)
                     && record
                         .species
                         .get(usize::from(entry))
@@ -188,7 +188,7 @@ impl PreparedEvent {
                 species,
                 at,
             } => {
-                (1..=6).contains(&phase)
+                (1..=TIMING.phases).contains(&phase)
                     && DATA.species.get(usize::from(entry)) == Some(&species)
                     && record
                         .species
@@ -228,7 +228,9 @@ impl Controller {
         let bound = spec(raid).species.iter().map(|p| p.len()).sum::<usize>() * 4 + 2;
         if state.raid != raid
             || state.events.len() > bound
-            || state.phase.is_some_and(|phase| !(1..=6).contains(&phase))
+            || state
+                .phase
+                .is_some_and(|phase| !(1..=TIMING.phases).contains(&phase))
         {
             return Err(Refusal::StaleEvent);
         }
@@ -249,11 +251,11 @@ impl Controller {
                 }
                 Effect::Advance => {
                     controls += 1;
-                    state.phase.is_some_and(|phase| phase < 6)
+                    state.phase.is_some_and(|phase| phase < TIMING.phases)
                 }
                 Effect::Reset => {
                     controls += 1;
-                    state.phase == Some(6)
+                    state.phase == Some(TIMING.phases)
                 }
                 Effect::KickCurrentPlayers => {
                     kicks += 1;
@@ -295,7 +297,7 @@ impl Controller {
             || !spec(self.raid).ingress(from, to)
             || self
                 .last_end_seconds
-                .is_some_and(|end| now_seconds.saturating_sub(end) < 10)
+                .is_some_and(|end| now_seconds.saturating_sub(end) < TIMING.restart_seconds)
         {
             return Ok(false);
         }
@@ -343,7 +345,7 @@ impl Controller {
             let entry = u16::try_from(entry).map_err(|_| Refusal::Overflow)?;
             for (index, &at) in points.iter().enumerate() {
                 let index = u16::try_from(index).map_err(|_| Refusal::Overflow)?;
-                for delay in [1000, 2000, 3000] {
+                for delay in TIMING.warnings_ms {
                     push(
                         delay,
                         Effect::Warning {
@@ -355,7 +357,7 @@ impl Controller {
                     )?;
                 }
                 push(
-                    3000,
+                    TIMING.spawn_ms,
                     Effect::Spawn {
                         phase,
                         entry,
@@ -367,8 +369,8 @@ impl Controller {
             }
         }
         push(
-            20_000,
-            if phase == 6 {
+            TIMING.phase_ms,
+            if phase == TIMING.phases {
                 Effect::Reset
             } else {
                 Effect::Advance
@@ -399,7 +401,7 @@ impl Controller {
             Effect::Advance => {
                 let phase = self
                     .phase
-                    .filter(|phase| *phase < 6)
+                    .filter(|phase| *phase < TIMING.phases)
                     .ok_or(Refusal::StaleEvent)?
                     + 1;
                 let (events, next) = self.stage_events(phase, now_ms)?;
@@ -408,11 +410,13 @@ impl Controller {
                 self.phase = Some(phase);
             }
             Effect::Reset => {
-                if self.phase != Some(6) {
+                if self.phase != Some(TIMING.phases) {
                     return Err(Refusal::StaleEvent);
                 }
                 let id = self.next.checked_add(1).ok_or(Refusal::Overflow)?;
-                let due = now_ms.checked_add(5000).ok_or(Refusal::Overflow)?;
+                let due = now_ms
+                    .checked_add(TIMING.kick_ms)
+                    .ok_or(Refusal::Overflow)?;
                 let mut events = Vec::new();
                 events.try_reserve(2).map_err(|_| Refusal::Overflow)?;
                 events.extend(
@@ -728,4 +732,29 @@ mod tests {
         );
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TimingData {
+    restart_seconds: u64,
+    warnings_ms: [u64; 3],
+    spawn_ms: u64,
+    phase_ms: u64,
+    kick_ms: u64,
+    phases: u8,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TIMING: std::sync::LazyLock<TimingData> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/raids/claustrophobic-timing.json"
+    ))
+    .expect("invalid encounters/raids/claustrophobic-timing")
+});
+
+#[test]
+fn timing_content_loads() {
+    assert!(TIMING.phases > 0 && TIMING.warnings_ms.is_sorted());
 }

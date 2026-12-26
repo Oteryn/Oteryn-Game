@@ -22,6 +22,46 @@ use oteryn_simulation_determinism::{
 };
 use sha2::{Digest, Sha256};
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HealRule {
+    caster: String,
+    ability: String,
+    encounter: String,
+    threshold_ppm: u64,
+    minimum: u64,
+    maximum: u64,
+    delay_ms: u64,
+    cooldown_ms: u64,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HealRulesData {
+    heals: [HealRule; 3],
+    interval_ms: u64,
+    chance_ppm: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static HEAL_RULES: std::sync::LazyLock<HealRulesData> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/bosses/threshold-heals.json"
+    ))
+    .expect("invalid encounters/bosses/threshold-heals")
+});
+
+#[test]
+fn heal_rules_content_loads() {
+    assert!(
+        HEAL_RULES
+            .heals
+            .iter()
+            .all(|r| r.minimum <= r.maximum && r.threshold_ppm <= 1_000_000)
+    );
+}
+
 const QUALIFICATION: &str = "PROJECT_SOURCE_MARKER_LOCAL;SOURCE_THRESHOLD_RANGE_DELAY_COOLDOWN;GLOBAL_CONDITION88888_INTEROPERABILITY_UNVERIFIED;PROJECT_UNIFORM_DRAW;SPEECH_VFX_NOT_DELIVERED";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ThresholdHealError {
@@ -74,20 +114,21 @@ impl ThresholdHealSource {
         )
         .map_err(|_| E::Source)?
         .ok_or(E::Source)?;
-        let (threshold, minimum, maximum_draw, delay_ms, cooldown_ms) =
-            match (caster.key.as_str(), proof.entry().ability.key.as_str()) {
-                ("oteryn:creature.lisa", "oteryn:ability.creature.lisa.field-fill-lisa_heal") => {
-                    (70000, 18000, 23000, 6000_u64, 6000_u64)
-                }
-                ("oteryn:creature.tyrn", "oteryn:ability.creature.tyrn.field-fill-tyrn_heal") => {
-                    (200000, 5000, 7500, 0, 900000)
-                }
-                (
-                    "oteryn:creature.professor_maxxen",
-                    "oteryn:ability.spell.glooth_fairy_healing",
-                ) => (100000, 7500, 8000, 10000, 30000),
-                _ => return Err(E::Source),
-            };
+        let rule = HEAL_RULES
+            .heals
+            .iter()
+            .find(|r| r.caster == caster.key)
+            .ok_or(E::Source)?;
+        let (threshold, minimum, maximum_draw, delay_ms, cooldown_ms) = (
+            rule.threshold_ppm,
+            rule.minimum,
+            rule.maximum,
+            rule.delay_ms,
+            rule.cooldown_ms,
+        );
+        if proof.entry().ability.key != rule.ability {
+            return Err(E::Source);
+        }
         let record = native
             .creature_records(&caster.key)
             .find(|record| record.profile.target == *caster)
@@ -99,7 +140,8 @@ impl ThresholdHealSource {
             return Err(E::Source);
         };
         let entry = behavior.defenses.get(index).ok_or(E::Source)?;
-        if entry.interval_ms != 1000 || entry.chance_ppm != 1000000 {
+        if entry.interval_ms != HEAL_RULES.interval_ms || entry.chance_ppm != HEAL_RULES.chance_ppm
+        {
             return Err(E::Source);
         }
         let definitions = record.attack_definitions.as_ref().ok_or(E::Source)?;
@@ -159,37 +201,19 @@ impl ThresholdHealSource {
         if caster.family != Family::Creature || caster.revision != "definition-r1" {
             return Err(E::Source);
         }
-        let (ability, encounter, threshold, minimum, maximum_draw, delay_ms, cooldown_ms) =
-            match caster.key.as_str() {
-                "oteryn:creature.tyrn" => (
-                    "oteryn:ability.creature.tyrn.field-fill-tyrn_heal",
-                    "oteryn:encounter.field_fill_tyrn",
-                    200000,
-                    5000,
-                    7500,
-                    0u64,
-                    900000u64,
-                ),
-                "oteryn:creature.lisa" => (
-                    "oteryn:ability.creature.lisa.field-fill-lisa_heal",
-                    "oteryn:encounter.field_fill_lisa",
-                    70000,
-                    18000,
-                    23000,
-                    6000,
-                    6000,
-                ),
-                "oteryn:creature.professor_maxxen" => (
-                    "oteryn:ability.spell.glooth_fairy_healing",
-                    "oteryn:encounter.professor_maxxen",
-                    100000,
-                    7500,
-                    8000,
-                    10000,
-                    30000,
-                ),
-                _ => return Err(E::Source),
-            };
+        let rule = HEAL_RULES
+            .heals
+            .iter()
+            .find(|r| r.caster == caster.key)
+            .ok_or(E::Source)?;
+        let (threshold, minimum, maximum_draw, delay_ms, cooldown_ms) = (
+            rule.threshold_ppm,
+            rule.minimum,
+            rule.maximum,
+            rule.delay_ms,
+            rule.cooldown_ms,
+        );
+        let (ability, encounter) = (rule.ability.as_str(), rule.encounter.as_str());
         for (family, key) in [
             (Family::Creature, caster.key.as_str()),
             (Family::Encounter, encounter),
@@ -236,8 +260,8 @@ impl ThresholdHealSource {
         if entry.ability.family != Family::Ability
             || entry.ability.key != ability
             || entry.ability.revision != "definition-r1"
-            || entry.interval_ms != 1000
-            || entry.chance_ppm != 1000000
+            || entry.interval_ms != HEAL_RULES.interval_ms
+            || entry.chance_ppm != HEAL_RULES.chance_ppm
             || !c.abilities.contains(&entry.ability)
         {
             return Err(E::Source);

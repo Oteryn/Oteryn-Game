@@ -61,7 +61,7 @@
         let blocks = &stair["collision"]["blocks_movement"];
         assert_eq!(blocks["state"], "KNOWN");
         assert_eq!(blocks["value"], false);
-        assert!(!item_solid(CURSED_CRYSTAL_STAIR));
+        assert!(!item_solid(&TILES.cursed_crystal_stair));
     }
 
     #[test]

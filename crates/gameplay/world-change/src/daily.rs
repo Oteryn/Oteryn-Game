@@ -12,7 +12,27 @@
 //!
 //! SP02 projects fungus and trader tiles before map boot and adds Grimvale activation sources.
 
+type Key = &'static str;
+crate::content_constants! {
+    "../../../../content/encounters/world-changes/daily-selection.json",
+    thawing_percent: u8,
+    their_masters_voice_percent: u8,
+    oriental_trader_percent: u8,
+    grimvale_day: u8,
+    ice_flower: u16,
+    stampede_permille: u16,
+    fire_earth_permille: u16,
+    river_permille: u16,
+    down_the_drain_permille: u16,
+    nomads_permille: u16,
+    flower_start: (u8,u8),
+    flower_end: (u8,u8),
+    trader_npc: Key,
+}
+
 use crate::variants::NomadCamp;
+
+pub(crate) const TRADER_NPC: &str = FACTS.trader_npc;
 
 /// The donor `math.random(100) <= percent`, from one uniform 64-bit draw.
 fn percent_roll(draw: u64, percent: u64) -> bool {
@@ -25,17 +45,17 @@ fn choice(draw: u64, count: u64) -> u64 {
 }
 
 /// `thawing.lua:2`: 10%.
-const THAWING_PERCENT: u8 = 10;
+const THAWING_PERCENT: u8 = FACTS.thawing_percent;
 /// `their_masters_voice.lua:4`: 20%.
-const THEIR_MASTERS_VOICE_PERCENT: u8 = 20;
+const THEIR_MASTERS_VOICE_PERCENT: u8 = FACTS.their_masters_voice_percent;
 /// `oriental_trader.lua:3`: 33%.
-const ORIENTAL_TRADER_PERCENT: u8 = 33;
+const ORIENTAL_TRADER_PERCENT: u8 = FACTS.oriental_trader_percent;
 /// `grimvale_respawn_event.lua:3`: the 13th of each month.
-const GRIMVALE_DAY: u8 = 13;
+const GRIMVALE_DAY: u8 = FACTS.grimvale_day;
 /// `raids/world_changes/flower_month.lua:63`: June.
 const FLOWER_MONTH: crate::owner::SeasonalWindow = crate::owner::SeasonalWindow {
-    start: (6, 1),
-    end: (7, 1),
+    start: FACTS.flower_start,
+    end: FACTS.flower_end,
 };
 
 // These small ordered records feed public constants used by value in other crates.
@@ -163,7 +183,7 @@ static ROSEMARIE: std::sync::LazyLock<(&str, (u16, u16, i8))> = std::sync::LazyL
 });
 
 /// `thawing.lua:1`: the ice flower Item placed by Thawing.
-pub const ICE_FLOWER: u16 = 13_842;
+pub const ICE_FLOWER: u16 = FACTS.ice_flower;
 /// `thawing.lua:4-19`, in donor order, then the fifteenth flower the donor omits:
 /// TibiaWiki Thawing Mini World Change (rev 890265) lists 15 Ice Flowers, the last
 /// "south of the immovable Mammoth" (Mapper 125.152|121.55). `(x, y, z)`.
@@ -399,13 +419,13 @@ impl DailyWorldChanges {
                 thawing_percent: THAWING_PERCENT,
                 voice_percent: THEIR_MASTERS_VOICE_PERCENT,
                 trader_percent: ORIENTAL_TRADER_PERCENT,
-                stampede_permille: 125,
+                stampede_permille: FACTS.stampede_permille,
                 noodles_permille: crate::escort::NOODLES_PERMILLE,
-                fire_earth_permille: 199,
+                fire_earth_permille: FACTS.fire_earth_permille,
                 fury_gate_permille: crate::content::fury_gate_activation_permille().unwrap_or(0),
-                river_permille: 269,
-                down_the_drain_permille: 307,
-                nomads_permille: 799,
+                river_permille: FACTS.river_permille,
+                down_the_drain_permille: FACTS.down_the_drain_permille,
+                nomads_permille: FACTS.nomads_permille,
             },
             draw,
         )

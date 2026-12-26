@@ -1,0 +1,25 @@
+{
+  "chagorz_key": "oteryn:creature.chagorz",
+  "pillar_key": "oteryn:creature.pillar_of_dark_energy",
+  "elder_bloodjaw_key": "oteryn:creature.elder_bloodjaw",
+  "chagorz_room_centre": [
+    33043,
+    32366,
+    15
+  ],
+  "pillar_floor": 4,
+  "pillar_count_range_tiles": 16,
+  "pillar_offset_tiles": 1,
+  "bloodjaw_offset_tiles": 2,
+  "agony_range_tiles": 16,
+  "agony_stack_cap": 21,
+  "teleport_cycle_ms": 90000,
+  "teleport_lifetime_ms": 15000,
+  "teleport_item_id": 37000,
+  "teleport_action_id": 50001,
+  "low_limit": 14,
+  "middle_limit": 19,
+  "high_percent": 15,
+  "low_percent": 3,
+  "middle_percent": 7
+}

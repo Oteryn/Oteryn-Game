@@ -1,43 +1,32 @@
 //! Crystal mushroom.lua:101-172.
 
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/mushroom.json",
+    mushroom_key: Key,
+    mushroom_bosses: [Key; 3],
+    trigger_range_tiles: u16,
+    trigger_delay_ms: u64,
+    fuse_ms: u64,
+    blast_range_tiles: u16,
+    blast_drain_min: u32,
+    blast_drain_max: u32,
+    boss_presence_range_tiles: u16,
+}
+
 use super::{RoomPosition, RoomTarget};
 use std::collections::BTreeMap;
 
-pub const MUSHROOM_KEY: &str = "oteryn:creature.mushroom";
+pub const MUSHROOM_KEY: &str = FACTS.mushroom_key;
 /// Bosses whose presence keeps a mushroom (sorted).
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Catalogue<'a> {
-    #[serde(rename = "source")]
-    _source: String,
-    #[serde(borrow)]
-    bosses: [&'a str; 3],
-}
-
-// Malformed embedded data is a build defect.
-#[allow(clippy::expect_used)]
-static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../../content/encounters/bosses/mushroom.json"
-    ))
-    .expect("invalid embedded mushroom")
-});
-pub static MUSHROOM_BOSSES: std::sync::LazyLock<[&'static str; 3]> =
-    std::sync::LazyLock::new(|| DATA.bosses);
-
-#[test]
-fn embedded_rows_preserve_source_invariants() {
-    assert!(MUSHROOM_BOSSES.windows(2).all(|w| w[0] < w[1]));
-}
-
-pub const TRIGGER_RANGE_TILES: u16 = 1;
-pub const TRIGGER_DELAY_MS: u64 = 1_000;
-pub const FUSE_MS: u64 = 18_000;
-pub const BLAST_RANGE_TILES: u16 = 3;
-pub const BLAST_DRAIN_MIN: u32 = 2_500;
-pub const BLAST_DRAIN_MAX: u32 = 3_000;
-pub const BOSS_PRESENCE_RANGE_TILES: u16 = 15;
+pub const MUSHROOM_BOSSES: [&str; 3] = FACTS.mushroom_bosses;
+pub const TRIGGER_RANGE_TILES: u16 = FACTS.trigger_range_tiles;
+pub const TRIGGER_DELAY_MS: u64 = FACTS.trigger_delay_ms;
+pub const FUSE_MS: u64 = FACTS.fuse_ms;
+pub const BLAST_RANGE_TILES: u16 = FACTS.blast_range_tiles;
+pub const BLAST_DRAIN_MIN: u32 = FACTS.blast_drain_min;
+pub const BLAST_DRAIN_MAX: u32 = FACTS.blast_drain_max;
+pub const BOSS_PRESENCE_RANGE_TILES: u16 = FACTS.boss_presence_range_tiles;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MushroomEffect {

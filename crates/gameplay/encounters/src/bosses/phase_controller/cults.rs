@@ -1,61 +1,75 @@
 //! Crystal 9f5a72c: cults_of_tibia/creaturescripts_destroyed_pillar.lua and
 //! creaturescripts_essence_of_malice.lua. Five independent pillar/guardian branches
 //! join before Essence. Spawn/removal positions remain with the source map hook.
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/cults.json",
+    stops: [Key; 5],
+    pillar_of_summoning: (Key,u64),
+    pillar_of_death: (Key,u64),
+    pillar_of_protection: (Key,u64),
+    pillar_of_healing: (Key,u64),
+    pillar_of_draining: (Key,u64),
+    eshtaba_the_conjurer: (Key,u64),
+    malkhar_deathbringer: (Key,u64),
+    eliz_the_unyielding: (Key,u64),
+    mezlon_the_defiler: (Key,u64),
+    dorokoll_the_mystic: (Key,u64),
+    essence_of_malice: (Key,u64),
+    destroyed_pillar: Key,
+}
+
 use super::{Plan, Role};
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RoleRow<'a> {
-    creature: &'a str,
-    after: u64,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Catalogue<'a> {
-    #[serde(rename = "source")]
-    _source: String,
-    #[serde(borrow)]
-    roles: [RoleRow<'a>; 11],
-    #[serde(borrow)]
-    stops: [&'a str; 5],
-}
-
-// Malformed embedded data is a build defect.
-#[allow(clippy::expect_used)]
-static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../../content/encounters/bosses/cults.json"
-    ))
-    .expect("invalid embedded cults")
-});
-static ROLES: std::sync::LazyLock<[Role; 11]> = std::sync::LazyLock::new(|| {
-    DATA.roles.each_ref().map(|row| Role {
-        creature: row.creature,
-        after: row.after,
-    })
-});
-
-#[test]
-fn embedded_rows_preserve_source_invariants() {
-    assert_eq!(DATA.roles.len(), 11);
-    assert!(DATA.roles.iter().enumerate().all(|(i, row)| {
-        !DATA.roles[..i]
-            .iter()
-            .any(|other| other.creature == row.creature)
-    }));
-    assert_eq!(DATA.stops.len(), 5);
-    assert!(
-        DATA.stops
-            .iter()
-            .enumerate()
-            .all(|(i, row)| !DATA.stops[..i].iter().any(|other| other == row))
-    );
-}
-
+const ROLES: [Role; 11] = [
+    Role {
+        creature: FACTS.pillar_of_summoning.0,
+        after: FACTS.pillar_of_summoning.1,
+    },
+    Role {
+        creature: FACTS.pillar_of_death.0,
+        after: FACTS.pillar_of_death.1,
+    },
+    Role {
+        creature: FACTS.pillar_of_protection.0,
+        after: FACTS.pillar_of_protection.1,
+    },
+    Role {
+        creature: FACTS.pillar_of_healing.0,
+        after: FACTS.pillar_of_healing.1,
+    },
+    Role {
+        creature: FACTS.pillar_of_draining.0,
+        after: FACTS.pillar_of_draining.1,
+    },
+    Role {
+        creature: FACTS.eshtaba_the_conjurer.0,
+        after: FACTS.eshtaba_the_conjurer.1,
+    },
+    Role {
+        creature: FACTS.malkhar_deathbringer.0,
+        after: FACTS.malkhar_deathbringer.1,
+    },
+    Role {
+        creature: FACTS.eliz_the_unyielding.0,
+        after: FACTS.eliz_the_unyielding.1,
+    },
+    Role {
+        creature: FACTS.mezlon_the_defiler.0,
+        after: FACTS.mezlon_the_defiler.1,
+    },
+    Role {
+        creature: FACTS.dorokoll_the_mystic.0,
+        after: FACTS.dorokoll_the_mystic.1,
+    },
+    Role {
+        creature: FACTS.essence_of_malice.0,
+        after: FACTS.essence_of_malice.1,
+    },
+];
 pub fn plan() -> Plan {
     Plan {
-        roles: &*ROLES,
+        roles: &ROLES,
         terminal: 1 << 10,
     }
 }
@@ -64,6 +78,8 @@ use super::NativePhaseOwner;
 use oteryn_gameplay_entities::{
     CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
+
+const STOPS: [&str; 5] = FACTS.stops;
 
 /// Small source hook on the shared phase owner: destroyed pillars replace the five
 /// stationary guardians; only those five exact replacement deaths release Essence.
@@ -88,7 +104,7 @@ impl CultsEncounter {
         let mut guardians_at = [essence_at; 5];
         for i in 0..5 {
             phase.attach(runtime, i, pillars[i])?;
-            if !runtime.matches_live_creature_identity(stops[i], DATA.stops[i].as_bytes())
+            if !runtime.matches_live_creature_identity(stops[i], STOPS[i].as_bytes())
                 || stops[..i].contains(&stops[i])
                 || pillars.contains(&stops[i])
             {
@@ -147,9 +163,7 @@ impl CultsEncounter {
                 5..=9 => {
                     let i = role - 5;
                     // A recycled or unrelated actor must never be removed as the guardian.
-                    if !runtime
-                        .matches_live_creature_identity(self.stops[i], DATA.stops[i].as_bytes())
-                    {
+                    if !runtime.matches_live_creature_identity(self.stops[i], STOPS[i].as_bytes()) {
                         return Err(CarrierError::StaleActorGeneration);
                     }
                     self.phase.spawn_role(
@@ -157,7 +171,7 @@ impl CultsEncounter {
                         role,
                         self.guardians_at[i],
                         &[self.stops[i]],
-                        Some(("oteryn:creature.destroyed_pillar", self.pillars_at[i])),
+                        Some((FACTS.destroyed_pillar, self.pillars_at[i])),
                         &map_admits,
                     )?;
                 }

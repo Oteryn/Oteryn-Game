@@ -1,26 +1,61 @@
 //! Crystal bakragore.lua:312-611: Bakragore's summons, room tracking and the one-shot echo spawn.
 //! Agony stacks and the centre teleport cycle are the shared Chagorz owners (chagorz_think.rs).
 
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/rotten-blood-bakragore/mechanics.json",
+    bakragore_key: Key,
+    mushroom_key: Key,
+    pillar_key: Key,
+    elder_bloodjaw_key: Key,
+    bakragore_room_centre: (i32,i32,i16),
+    agony_room_centre: (i32,i32,i16),
+    agony_room_range_tiles: u16,
+    agony_room_default_y_tiles: u16,
+    agony_check_interval_ms: u64,
+    summon_count_range_tiles: u16,
+    summon_offset_tiles: u8,
+    summon_floor: u8,
+    final_taint_level: u8,
+    echo_check_range_tiles: u16,
+    teleport_census_range_tiles: u16,
+    storage: [Key; 4],
+    echo_key: [Key; 4],
+    echo_at: [(i32,i32,i16); 4],
+    flame_at: [(i32,i32,i16); 4],
+    flame_item: [u16; 4],
+    flame_reset_item: [u16; 4],
+    pillar_at: [(i32,i32,i16); 4],
+    pillar_item: [u16; 4],
+    pillar_reset_item: [u16; 4],
+}
+
 use super::{
     RoomPosition,
     chagorz_think::{CentreTeleport, TeleportCycle},
 };
 
-pub const BAKRAGORE_KEY: &str = "oteryn:creature.bakragore";
-pub const MUSHROOM_KEY: &str = "oteryn:creature.mushroom";
-pub const PILLAR_KEY: &str = "oteryn:creature.pillar_of_dark_energy";
-pub const ELDER_BLOODJAW_KEY: &str = "oteryn:creature.elder_bloodjaw";
-pub const BAKRAGORE_ROOM_CENTRE: RoomPosition = super::point(0);
-pub const AGONY_ROOM_CENTRE: RoomPosition = super::point(1);
-pub const AGONY_ROOM_RANGE_TILES: u16 = 20;
-pub const AGONY_ROOM_DEFAULT_Y_TILES: u16 = 11;
-pub const AGONY_CHECK_INTERVAL_MS: u64 = 1_000;
-pub const SUMMON_COUNT_RANGE_TILES: u16 = 20;
-pub const SUMMON_OFFSET_TILES: u8 = 1;
-pub const SUMMON_FLOOR: u8 = 4;
-pub const FINAL_TAINT_LEVEL: u8 = 5;
-pub const ECHO_CHECK_RANGE_TILES: u16 = 15;
-pub const TELEPORT_CENSUS_RANGE_TILES: u16 = 15;
+pub const BAKRAGORE_KEY: &str = FACTS.bakragore_key;
+pub const MUSHROOM_KEY: &str = FACTS.mushroom_key;
+pub const PILLAR_KEY: &str = FACTS.pillar_key;
+pub const ELDER_BLOODJAW_KEY: &str = FACTS.elder_bloodjaw_key;
+pub const BAKRAGORE_ROOM_CENTRE: RoomPosition = {
+    let (x, y, floor) = FACTS.bakragore_room_centre;
+    RoomPosition { x, y, floor }
+};
+pub const AGONY_ROOM_CENTRE: RoomPosition = {
+    let (x, y, floor) = FACTS.agony_room_centre;
+    RoomPosition { x, y, floor }
+};
+pub const AGONY_ROOM_RANGE_TILES: u16 = FACTS.agony_room_range_tiles;
+pub const AGONY_ROOM_DEFAULT_Y_TILES: u16 = FACTS.agony_room_default_y_tiles;
+pub const AGONY_CHECK_INTERVAL_MS: u64 = FACTS.agony_check_interval_ms;
+pub const SUMMON_COUNT_RANGE_TILES: u16 = FACTS.summon_count_range_tiles;
+pub const SUMMON_OFFSET_TILES: u8 = FACTS.summon_offset_tiles;
+pub const SUMMON_FLOOR: u8 = FACTS.summon_floor;
+pub const FINAL_TAINT_LEVEL: u8 = FACTS.final_taint_level;
+pub const ECHO_CHECK_RANGE_TILES: u16 = FACTS.echo_check_range_tiles;
+pub const TELEPORT_CENSUS_RANGE_TILES: u16 = FACTS.teleport_census_range_tiles;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Essence {
@@ -36,59 +71,23 @@ pub struct Essence {
 }
 
 /// bakragore.lua:369-414, in donor index order.
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct EssenceRow<'a> {
-    storage: &'a str,
-    echo_key: &'a str,
-    echo_at: RoomPosition,
-    flame_at: RoomPosition,
-    flame_item: u16,
-    flame_reset_item: u16,
-    pillar_at: RoomPosition,
-    pillar_item: u16,
-    pillar_reset_item: u16,
-}
+pub const ESSENCES: [Essence; 4] = [essence(0), essence(1), essence(2), essence(3)];
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Catalogue<'a> {
-    #[serde(rename = "source")]
-    _source: String,
-    #[serde(borrow)]
-    essences: [EssenceRow<'a>; 4],
-}
-
-// Malformed embedded data is a build defect.
-#[allow(clippy::expect_used)]
-static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../../content/encounters/rotten-blood-bakragore/essences.json"
-    ))
-    .expect("invalid embedded essences")
-});
-pub static ESSENCES: std::sync::LazyLock<[Essence; 4]> = std::sync::LazyLock::new(|| {
-    DATA.essences.each_ref().map(|r| Essence {
-        storage: r.storage,
-        echo_key: r.echo_key,
-        echo_at: r.echo_at,
-        flame_at: r.flame_at,
-        flame_item: r.flame_item,
-        flame_reset_item: r.flame_reset_item,
-        pillar_at: r.pillar_at,
-        pillar_item: r.pillar_item,
-        pillar_reset_item: r.pillar_reset_item,
-    })
-});
-
-#[test]
-fn embedded_rows_preserve_source_invariants() {
-    assert_eq!(DATA.essences.len(), 4);
-    assert!(DATA.essences.iter().enumerate().all(|(i, row)| {
-        !DATA.essences[..i]
-            .iter()
-            .any(|other| other.storage == row.storage)
-    }));
+const fn essence(i: usize) -> Essence {
+    const fn at((x, y, floor): (i32, i32, i16)) -> RoomPosition {
+        RoomPosition { x, y, floor }
+    }
+    Essence {
+        storage: FACTS.storage[i],
+        echo_key: FACTS.echo_key[i],
+        echo_at: at(FACTS.echo_at[i]),
+        flame_at: at(FACTS.flame_at[i]),
+        flame_item: FACTS.flame_item[i],
+        flame_reset_item: FACTS.flame_reset_item[i],
+        pillar_at: at(FACTS.pillar_at[i]),
+        pillar_item: FACTS.pillar_item[i],
+        pillar_reset_item: FACTS.pillar_reset_item[i],
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
