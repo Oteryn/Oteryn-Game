@@ -19,6 +19,9 @@ use std::{collections::HashMap, sync::Mutex};
 mod catalogue;
 #[path = "inspection_imbuements.rs"]
 mod imbuement_text;
+#[cfg(test)]
+#[path = "inspection_imbuements_loader.rs"]
+mod imbuement_text_json;
 #[path = "inspection/sources.rs"]
 mod sources;
 
@@ -1207,6 +1210,15 @@ pub(super) fn tier_description(record: &ItemProfileRecord, tier: u8) -> String {
         Some((chance, name)) => format!("{tier} ({}.{:02}% {name})", chance / 100, chance % 100),
         None => tier.to_string(),
     }
+}
+
+#[cfg(test)]
+#[test]
+fn the_embedded_descriptions_equal_the_generated_table() {
+    assert_eq!(
+        imbuement_text_json::DESCRIPTIONS,
+        imbuement_text::DESCRIPTIONS
+    );
 }
 
 fn imbuement_description(family: u8, tier: u8) -> Option<(&'static str, &'static str)> {

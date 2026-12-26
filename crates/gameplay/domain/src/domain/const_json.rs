@@ -6,6 +6,8 @@
 //! The grammar is strict: the declared fields in the declared order, exact array lengths,
 //! unescaped strings and decimal integers within the destination type.
 
+/// A copy keeps its own position, so a caller can count an array before it reads the rows.
+#[derive(Clone, Copy)]
 pub struct ConstJson {
     json: &'static str,
     at: usize,
