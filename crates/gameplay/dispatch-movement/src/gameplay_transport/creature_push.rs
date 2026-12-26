@@ -466,7 +466,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                     from,
                     to: snapshot.position(),
                 });
-            self.host.apply_monster_trap_steps(
+            super::paced_movement::monster_trap::apply_monster_trap_steps(
                 runtime,
                 states,
                 attack,

@@ -25,7 +25,7 @@ market projection by	crates/gameplay/durability/src/durability/market/projection
 monster turn facts	crates/gameplay/dispatch/src/gameplay_transport/monster_profile_cycle/memory_turn.rs:108	Refreshes one copy for one room and takes no queued rows. Needs a failed refresh followed by a successful one.
 Platform stream transport	crates/gameplay/social/src/platform_streams.rs:948	Needs a scripted signed Platform stream spanning a refusal and a later page.
 produce	crates/gameplay/durability/src/durability/item_forge_live/inventory.rs:552	Builds a single Forge output plan. No separate queued consumer drives this function.
-publish activity raid presence	crates/gameplay/dispatch/src/gameplay_transport/gameplay_idle_presence.rs:58	Needs two activity owners and a durable publication observer.
+publish activity raid presence	crates/gameplay/dispatch/src/gameplay_transport/gameplay_idle_presence.rs:17	Needs two activity owners and a durable publication observer.
 read bazaar audit	crates/gameplay/durability/src/durability/bazaar/audit.rs:49	Needs two retained audit envelopes and a production acknowledgement consumer.
 read extra sources	crates/gameplay/durability/src/durability/highscore_snapshot.rs:619	Needs eligible and refused supplementary source records in one snapshot cut.
 read paid scroll scenes	crates/gameplay/durability/src/durability/quest_world_callback/paid_projection.rs:147	Reads scenes for a single projection. Needs a composed pagination case.

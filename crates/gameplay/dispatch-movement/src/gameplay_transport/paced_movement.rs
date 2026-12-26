@@ -5,6 +5,7 @@ mod blocking;
 pub mod cave_rope;
 pub mod drunk;
 mod field_step_turn;
+pub mod monster_trap;
 pub mod special_movement;
 pub mod step_in_effect;
 pub mod tile_mechanics;

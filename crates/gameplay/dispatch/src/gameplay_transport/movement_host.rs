@@ -103,19 +103,6 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
             .is_ok_and(|mut gate| gate.admit(actor, self.clock_origin.elapsed()))
     }
 
-    fn apply_monster_trap_steps(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        attack: &mut ChannelAttackStates,
-        map: &BundleMap,
-        now: u64,
-    ) {
-        super::paced_movement::monster_trap::apply_monster_trap_steps(
-            runtime, states, attack, map, now,
-        );
-    }
-
     async fn begin_actor_step_now(
         &self,
         actor: ExactActorRef,
