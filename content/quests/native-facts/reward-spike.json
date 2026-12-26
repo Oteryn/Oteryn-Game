@@ -1,0 +1,14 @@
+[
+  {
+    "accept": "oteryn:quest-reward/l12-spike-parcel-accept",
+    "reported_at": "oteryn:quest-progress/spike/lower/parcel/reported_at"
+  },
+  {
+    "accept": "oteryn:quest-reward/l12-spike-temperature-accept",
+    "reported_at": "oteryn:quest-progress/spike/temperature/reported_at"
+  },
+  {
+    "accept": "oteryn:quest-reward/l12-spike-tracking-accept",
+    "reported_at": "oteryn:quest-progress/spike/tracking/reported_at"
+  }
+]
