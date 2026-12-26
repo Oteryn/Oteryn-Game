@@ -4378,6 +4378,15 @@ const FLOWER: u16 = FACTS.flower;
 
 const HARVESTED: u16 = FACTS.harvested;
 
+pub mod cake_bridge {
+    use super::FACTS;
+    pub const FLOOR: i8 = FACTS.bridge_floor;
+    pub const EDGES: [u16; 2] = [FACTS.bridge_x.0, FACTS.bridge_x.1];
+    pub const Y: [u16; 2] = [FACTS.bridge_y.0, FACTS.bridge_y.1];
+    pub const GROUND: u16 = FACTS.bridge;
+    pub const EDGE_ITEM: u16 = FACTS.bridge_end;
+}
+
 const BRIDGE: u16 = FACTS.bridge;
 
 const BRIDGE_END: u16 = FACTS.bridge_end;

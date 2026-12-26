@@ -319,7 +319,6 @@ pub(in crate::durability) struct PurchaseRules {
     pub(in crate::durability) henricus_service: &'static str,
     pub(in crate::durability) twist_service: &'static str,
     fluid_containers: [&'static str; 7],
-    blank_scroll_price: u64,
 }
 
 // Invalid embedded content is a build defect.
@@ -339,7 +338,7 @@ pub fn yasir() -> &'static str {
 #[test]
 fn loads_purchase_rules() {
     assert!(
-        PURCHASE_RULES.blank_scroll_price > 0
+        oteryn_gameplay_items::imbuement::BLANK_IMBUEMENT_SCROLL_GOLD > 0
             && PURCHASE_RULES
                 .fluid_containers
                 .iter()
@@ -353,7 +352,7 @@ fn is_albinius_blank_scroll(request: &NpcTradeRequest) -> bool {
         && request.item.definition.production_key == BLANK_IMBUEMENT_SCROLL
         && request.quantity == 1
         && request.offer_count == 1
-        && request.unit_price == PURCHASE_RULES.blank_scroll_price
+        && request.unit_price == oteryn_gameplay_items::imbuement::BLANK_IMBUEMENT_SCROLL_GOLD
 }
 
 async fn albinius_blank_scroll_gate(

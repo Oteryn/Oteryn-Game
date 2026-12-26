@@ -289,8 +289,8 @@ async fn drive_current(
     let harvesters = runtime
         .live_creatures_with_key(|key| {
             let allowed = match geometry {
-                taints::Geometry::Boss(_) => key == SOUL_ROOMS.dreadful_harvester,
-                taints::Geometry::World(_) => key != SOUL_ROOMS.dreadful_harvester,
+                taints::Geometry::Boss(_) => key == realm::DREADFULHARVESTER,
+                taints::Geometry::World(_) => key != realm::DREADFULHARVESTER,
             };
             allowed
                 && oteryn_gameplay_encounters::soul_war_taint_teleport::teleport_line(key).is_some()

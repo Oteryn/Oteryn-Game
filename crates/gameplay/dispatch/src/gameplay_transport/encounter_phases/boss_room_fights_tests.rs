@@ -48,7 +48,13 @@ fn enter(row: &str, creatures: &[(&str, i64)]) -> Result<Fight, CarrierError> {
         callbacks: Vec<Callback>,
     }
     let broken = |_| CarrierError::PlanConflict;
-    let file: File = serde_json::from_str(ROWS).map_err(broken)?;
+    let mut file: File = serde_json::from_str(ROWS).map_err(broken)?;
+    if row == "ugly-monster" {
+        file.callbacks.push(
+            oteryn_gameplay_quests::quest::world_callbacks::boss_room::ugly_monster_callback()
+                .map_err(|_| CarrierError::PlanConflict)?,
+        );
+    }
     let encounter = file
         .callbacks
         .into_iter()

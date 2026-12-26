@@ -1,8 +1,4 @@
 {
-  "abilities": [
-    "oteryn:ability.spell.maxxenteleport",
-    "oteryn:ability.spell.zamulosh_tp"
-  ],
   "maxxen_min_x": 33704,
   "maxxen_max_x": 33718,
   "maxxen_min_y": 32040,

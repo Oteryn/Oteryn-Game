@@ -1,5 +1,6 @@
 //! Canonical HP, condition and movement consumers for admitted Drome effects.
 use super::*;
+use crate::gameplay_transport::actor_spell::DromeHealthLoss;
 pub(super) fn apply(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     runtime: &mut ChannelRuntimeV1,
@@ -21,7 +22,7 @@ pub(super) fn apply(
                 {
                     return true;
                 }
-                if percent != DROME_PERCENTAGES.going_down {
+                if percent != DromeHealthLoss::GoingDown.percent() {
                     return false;
                 }
                 let Some(dying) = death_source else {
@@ -36,13 +37,14 @@ pub(super) fn apply(
             let Some(states) = states else {
                 return false;
             };
-            use crate::gameplay_transport::actor_spell::DromeHealthLoss;
             let loss = match percent {
-                value if value == DROME_PERCENTAGES.going_down => DromeHealthLoss::GoingDown,
-                value if value == DROME_PERCENTAGES.exploding_corpse => {
+                value if value == DromeHealthLoss::GoingDown.percent() => {
+                    DromeHealthLoss::GoingDown
+                }
+                value if value == DromeHealthLoss::ExplodingCorpse.percent() => {
                     DromeHealthLoss::ExplodingCorpse
                 }
-                value if value == DROME_PERCENTAGES.lava => DromeHealthLoss::Lava,
+                value if value == DromeHealthLoss::Lava.percent() => DromeHealthLoss::Lava,
                 _ => return false,
             };
             states
@@ -197,9 +199,6 @@ fn teleport_cues(
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DromePercentages {
-    going_down: u32,
-    exploding_corpse: u32,
-    lava: u32,
     tanked_up: u32,
     sown_sorrow: u32,
     bad_roots: u32,
@@ -217,5 +216,6 @@ static DROME_PERCENTAGES: std::sync::LazyLock<DromePercentages> = std::sync::Laz
 
 #[test]
 fn loads_drome_percentages() {
-    assert!(DROME_PERCENTAGES.lava <= 100);
+    std::sync::LazyLock::force(&DROME_PERCENTAGES);
+    assert!(DromeHealthLoss::Lava.percent() <= 100);
 }

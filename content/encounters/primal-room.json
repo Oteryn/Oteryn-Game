@@ -1,16 +1,4 @@
 {
-  "x": [
-    33547,
-    33570
-  ],
-  "y": [
-    32749,
-    32769
-  ],
-  "floor": 15,
-  "pod_expiry_us": 4000000,
   "emerge": "The primal pod explode and wild emerges from it.",
-  "explode": "You stepped too late on the primal pod and it explodes.",
-  "sparkle": 11,
-  "hit": 12
+  "explode": "You stepped too late on the primal pod and it explodes."
 }

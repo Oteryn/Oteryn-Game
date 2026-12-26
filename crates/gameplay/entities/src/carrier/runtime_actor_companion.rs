@@ -2,13 +2,12 @@
 //! by the active artifact loader; client names only resolve those already qualified records.
 use super::*;
 pub use oteryn_gameplay_content::content::creature_policy::*;
+use oteryn_gameplay_content::content::native_soul_war_callbacks::realm;
 use oteryn_gameplay_foundation::foundation::condition::ConditionStore;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SoulWarForms {
-    megalomania: [&'static str; 3],
-    lesser: &'static str,
     greater: &'static str,
     splinter_health: i64,
     burning_health: i64,
@@ -27,7 +26,7 @@ static SOUL_WAR_FORMS: std::sync::LazyLock<SoulWarForms> = std::sync::LazyLock::
 #[test]
 fn soul_war_forms_loads() {
     assert!(
-        SOUL_WAR_FORMS.lesser != SOUL_WAR_FORMS.greater
+        realm::LESSER != SOUL_WAR_FORMS.greater
             && SOUL_WAR_FORMS.splinter_health > 0
             && SOUL_WAR_FORMS.burning_health > 0
     );
@@ -252,7 +251,7 @@ impl ChannelRuntimeV1 {
         expected: &CompanionSnapshot,
         new_definition_key: &str,
     ) -> Result<PreparedCreatureProfileTransformation, CarrierError> {
-        let megalomania = |key: &str| SOUL_WAR_FORMS.megalomania.contains(&key);
+        let megalomania = |key: &str| realm::MEGALOMANIA_FORMS.contains(&key);
         if !matches!(
             self.binding.runtime_scope,
             RuntimeScopeRefV1::Instance { .. }
@@ -312,7 +311,7 @@ impl ChannelRuntimeV1 {
         expected: &CompanionSnapshot,
         due_us: u64,
     ) -> Result<PreparedCreatureProfileTransformation, CarrierError> {
-        if expected.state.policy.definition_key != SOUL_WAR_FORMS.lesser
+        if expected.state.policy.definition_key != realm::LESSER
             || expected.state.master.is_some()
             || expected.maximum_health != SOUL_WAR_FORMS.splinter_health
             || self.soul_war_splinter_due_us(expected.actor)? != Some(due_us)

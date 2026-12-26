@@ -869,7 +869,7 @@ enum TrapElement {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SpecialTiles<'a> {
+pub(super) struct SpecialTiles<'a> {
     traps: [TrapRow; 6],
     swimming_look_type: u32,
     swimming_ground_ids: [u16; 12],
@@ -877,7 +877,7 @@ struct SpecialTiles<'a> {
     snow_decay_us: u64,
     long_decay: [u16; 4],
     short_decay: [u16; 2],
-    reopen: [u16; 4],
+    pub(super) reopen: [u16; 4],
     snow_offset: u16,
     pillow_speech: &'a str,
     bath_item: &'a str,
@@ -893,7 +893,6 @@ struct SpecialTiles<'a> {
     filled_bath: u16,
     empty_bath: u16,
     rift: u16,
-    jaw_trap: u16,
     long_us: u64,
     short_us: u64,
     bath_exit: u16,
@@ -905,12 +904,13 @@ struct SpecialTiles<'a> {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-static SPECIAL_TILES: std::sync::LazyLock<SpecialTiles<'static>> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../../content/movement/special-tiles.json"
-    ))
-    .expect("invalid special-tiles content")
-});
+pub(super) static SPECIAL_TILES: std::sync::LazyLock<SpecialTiles<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/movement/special-tiles.json"
+        ))
+        .expect("invalid special-tiles content")
+    });
 
 #[test]
 fn loads_special_tiles() {

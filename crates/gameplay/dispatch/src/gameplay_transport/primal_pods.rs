@@ -74,10 +74,10 @@ impl Projection {
             Self::Source(projection) => projection.create_pod(owner, runtime, position),
             Self::Bundle(index) => {
                 // Reuse only an admitted Item policy and this actual map's facts.
-                let policy = owner
-                    .active_generation?
-                    .native_gameplay()?
-                    .item_policy(POD_RULES.key, "definition-r1")?;
+                let policy = owner.active_generation?.native_gameplay()?.item_policy(
+                    crate::content::bosses::activity_template::primal::PRIMAL_POD,
+                    "definition-r1",
+                )?;
                 if !policy.record().admission.materializable {
                     return None;
                 }
@@ -599,27 +599,25 @@ mod tests {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct PodRules<'a> {
+pub(super) struct PodRules {
     damage_time_ms: u64,
-    spawn_time_ms: u64,
+    pub(super) spawn_time_ms: u64,
     damage_percent: u64,
     pub(super) pod: u16,
     draw_blood: u16,
-    teleport: u16,
-    energy_hit: u16,
-    pub(super) key: &'a str,
+    pub(super) teleport: u16,
+    pub(super) energy_hit: u16,
     damage_bonus: u64,
 }
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-pub(super) static POD_RULES: std::sync::LazyLock<PodRules<'static>> =
-    std::sync::LazyLock::new(|| {
-        serde_json::from_str(include_str!(
-            "../../../../../content/encounters/primal-pods.json"
-        ))
-        .expect("invalid primal-pods content")
-    });
+pub(super) static POD_RULES: std::sync::LazyLock<PodRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/primal-pods.json"
+    ))
+    .expect("invalid primal-pods content")
+});
 
 #[test]
 fn loads_pod_rules() {

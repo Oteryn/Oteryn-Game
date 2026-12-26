@@ -249,7 +249,7 @@ mod tests;
 struct HealthSources {
     callbacks: Vec<(String, String, Rule)>,
     outburst: String,
-    guardians: Vec<String>,
+    guardians: [String; 3],
     entry_health: i64,
 }
 
@@ -269,6 +269,10 @@ fn health_sources_loads() -> Result<(), &'static serde_json::Error> {
         _ => !data.guardians.is_empty(),
     }));
     Ok(())
+}
+
+pub fn time_guardian_forms() -> Result<&'static [String; 3], CarrierError> {
+    Ok(&health_sources()?.guardians)
 }
 
 fn health_sources() -> Result<&'static HealthSources, CarrierError> {

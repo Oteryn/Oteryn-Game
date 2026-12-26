@@ -16,7 +16,6 @@ oteryn_gameplay_world::map::content_constants! {
     fallback: (i32,i32),
     raid: [Key; 6],
     form_us: u64,
-    vulnerable_us: u64,
     scourge_after: u64,
     partial_gates: [u64; 2],
 }
@@ -93,7 +92,10 @@ impl ScourgeForm {
         match self {
             Self::Vulnerable => (Self::Reflective, FACTS.form_us),
             Self::Reflective => (Self::Charging, FACTS.form_us),
-            Self::Charging => (Self::Vulnerable, FACTS.vulnerable_us),
+            Self::Charging => (
+                Self::Vulnerable,
+                super::secret_library::LIBRARY.vulnerable_us,
+            ),
         }
     }
 }
@@ -154,7 +156,7 @@ impl Finale {
         if let Some(scourge) = phase.actors[5] {
             let (form, until) = *self.scourge_form.get_or_insert((
                 ScourgeForm::Vulnerable,
-                now.saturating_add(FACTS.vulnerable_us),
+                now.saturating_add(super::secret_library::LIBRARY.vulnerable_us),
             ));
             if now >= until {
                 let (next, duration) = form.next();

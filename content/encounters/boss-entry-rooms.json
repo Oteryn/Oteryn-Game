@@ -3,40 +3,27 @@
     {
       "boss": "oteryn:boss.murcion",
       "creature": "oteryn:creature.murcion",
-      "room": "rotten-blood-murcion",
-      "arrival": null
+      "room": "rotten-blood-murcion"
     },
     {
       "boss": "oteryn:boss.ichgahal",
       "creature": "oteryn:creature.ichgahal",
-      "room": "rotten-blood-ichgahal",
-      "arrival": [
-        33004,
-        32343,
-        15
-      ]
+      "room": "rotten-blood-ichgahal"
     },
     {
       "boss": "oteryn:boss.vemiath",
       "creature": "oteryn:creature.vemiath",
-      "room": "rotten-blood-vemiath",
-      "arrival": [
-        33043,
-        32344,
-        15
-      ]
+      "room": "rotten-blood-vemiath"
     },
     {
       "boss": "oteryn:boss.chagorz",
       "creature": "oteryn:creature.chagorz",
-      "room": "rotten-blood-chagorz",
-      "arrival": null
+      "room": "rotten-blood-chagorz"
     },
     {
       "boss": "oteryn:boss.bakragore",
       "creature": "oteryn:creature.bakragore",
-      "room": "rotten-blood-bakragore",
-      "arrival": null
+      "room": "rotten-blood-bakragore"
     }
   ],
   "soul_war": {

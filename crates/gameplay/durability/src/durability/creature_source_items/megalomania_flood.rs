@@ -3,6 +3,8 @@ use super::*;
 use crate::content::QualifiedNativeEntryRoom;
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
 use crate::content::native_gameplay::NativeGameplayState;
+use crate::content::native_soul_war_callbacks::realm::{MEGALOMANIA_FORMS, MEGALOMANIA_ROOM};
+use crate::durability::quest_state::soul_war_source::step::SOUL_RULES;
 use crate::foundation::{
     ChannelRuntimeV1, MovementLocalPosition, RuntimeScopeRefV1, ThinkOccurrence,
 };
@@ -44,9 +46,7 @@ impl MegalomaniaFloodCleanup {
             || boss.health <= 0
             || boss.state.master.is_some()
             || runtime.native_summon_master(actor).is_some()
-            || !FLOOD
-                .forms
-                .contains(&boss.state.policy.definition_key.as_str())
+            || !MEGALOMANIA_FORMS.contains(&boss.state.policy.definition_key.as_str())
             || boss.state.policy.definition_revision != "definition-r1"
         {
             return Err(SpellItemError::Rejected(
@@ -68,9 +68,9 @@ impl MegalomaniaFloodCleanup {
             .chain_update(pin.frame_binding_digest())
             .chain_update(pin.map_revision_digest());
         for &cell in cells {
-            if !(FLOOD.west..=FLOOD.east).contains(&cell.x)
-                || !(FLOOD.north..=FLOOD.south).contains(&cell.y)
-                || cell.floor != FLOOD.floor
+            if !(MEGALOMANIA_ROOM.0..=MEGALOMANIA_ROOM.2).contains(&cell.x)
+                || !(MEGALOMANIA_ROOM.1..=MEGALOMANIA_ROOM.3).contains(&cell.y)
+                || cell.floor != MEGALOMANIA_ROOM.4
             {
                 return Err(SpellItemError::Rejected("Flood cell outside Megalomania"));
             }
@@ -86,7 +86,7 @@ impl MegalomaniaFloodCleanup {
             scope_generation: binding.scope_generation().get(),
             source_items: vec![TypedDefinitionRef {
                 family: "Item".into(),
-                production_key: FLOOD.remains.into(),
+                production_key: SOUL_RULES.remains.into(),
                 revision_ref: "definition-r1".into(),
             }],
             placement: actor.placement_identity(),
@@ -185,7 +185,7 @@ impl MegalomaniaFloodCleanup {
             .bind(&frame.map_revision)
             .bind(&frame.content_revision)
             .bind(&frame.placement_context)
-            .bind(FLOOD.remains)
+            .bind(SOUL_RULES.remains)
             .fetch_all(&mut **tx)
             .await?;
             for row in rows {
@@ -242,14 +242,7 @@ impl MegalomaniaFloodCleanup {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FloodRules {
-    forms: [&'static str; 3],
     encounter: &'static str,
-    remains: &'static str,
-    west: i32,
-    east: i32,
-    north: i32,
-    south: i32,
-    floor: i16,
 }
 
 // Invalid embedded content is a build defect.
@@ -263,5 +256,6 @@ static FLOOD: std::sync::LazyLock<FloodRules> = std::sync::LazyLock::new(|| {
 
 #[test]
 fn loads_flood() {
-    assert!(FLOOD.west <= FLOOD.east && FLOOD.north <= FLOOD.south);
+    std::sync::LazyLock::force(&FLOOD);
+    assert!(MEGALOMANIA_ROOM.0 <= MEGALOMANIA_ROOM.2 && MEGALOMANIA_ROOM.1 <= MEGALOMANIA_ROOM.3);
 }

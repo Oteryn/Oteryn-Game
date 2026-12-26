@@ -478,9 +478,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // The daily projector creates slime only on these dungeon ground entries.
             // Carrying the tool never authorizes unrelated map appearances or positions.
             if definition.production_key == TERRAIN.slime_tool
-                && (!(TERRAIN.slime_x[0]..=TERRAIN.slime_x[1]).contains(&pos.x)
-                    || !(TERRAIN.slime_y[0]..=TERRAIN.slime_y[1]).contains(&pos.y)
-                    || pos.floor != TERRAIN.slime_floor
+                && (!(crate::map::daily::FUNGUS_X.0..=crate::map::daily::FUNGUS_X.1)
+                    .contains(&pos.x)
+                    || !(crate::map::daily::FUNGUS_Y.0..=crate::map::daily::FUNGUS_Y.1)
+                        .contains(&pos.y)
+                    || pos.floor != crate::map::daily::FUNGUS_FLOOR
                     || before.terrain_kind
                         != Some(oteryn_world_bundle::bundle::TerrainKind::Ground)
                     || view::placement_of(key).is_none_or(|(_, ordinal)| ordinal != 0))
@@ -1079,9 +1081,6 @@ struct TerrainContent {
     slime_tool: &'static str,
     pick: &'static str,
     sand_creature: &'static str,
-    slime_x: [u16; 2],
-    slime_y: [u16; 2],
-    slime_floor: i8,
     rock: u32,
     action: u16,
     x: u16,
@@ -1102,8 +1101,8 @@ static TERRAIN: std::sync::LazyLock<TerrainContent> = std::sync::LazyLock::new(|
     .expect("invalid interactions/terrain-use content");
     assert!(
         content.damage_min <= content.damage_max
-            && content.slime_x[0] <= content.slime_x[1]
-            && content.slime_y[0] <= content.slime_y[1]
+            && crate::map::daily::FUNGUS_X.0 <= crate::map::daily::FUNGUS_X.1
+            && crate::map::daily::FUNGUS_Y.0 <= crate::map::daily::FUNGUS_Y.1
     );
     content
 });

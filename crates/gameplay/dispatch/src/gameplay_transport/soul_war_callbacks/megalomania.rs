@@ -9,7 +9,7 @@ pub(in crate::gameplay_transport) mod phases;
 pub(in crate::gameplay_transport) mod sanity;
 pub(in crate::gameplay_transport) mod splinter;
 pub(super) static FORMS: std::sync::LazyLock<[&str; 3]> =
-    std::sync::LazyLock::new(|| MEGA_RULES.forms);
+    std::sync::LazyLock::new(|| realm::MEGALOMANIA_FORMS);
 #[derive(Debug)]
 pub(super) struct MegalomaniaCallbacks {
     boss: ExactActorRef,
@@ -101,9 +101,9 @@ impl MegalomaniaCallbacks {
                 .map_err(|_| ())?
                 .position()
                 != (MovementLocalPosition {
-                    x: SOUL_ROOMS.megalomania_center.0,
-                    y: SOUL_ROOMS.megalomania_center.1,
-                    floor: SOUL_ROOMS.megalomania_center.2,
+                    x: realm::HOME.0,
+                    y: realm::HOME.1,
+                    floor: realm::HOME.2,
                 })
             || runtime.content_pin().frame_binding_digest() != room.frame_binding().digest()
             || runtime.map_revision_digest() != room.map_revision_digest()
@@ -118,11 +118,11 @@ impl MegalomaniaCallbacks {
         runtime
             .spawn_soul_war_child(
                 boss,
-                SOUL_ROOMS.aspect,
+                realm::ASPECT,
                 MovementLocalPosition {
-                    x: MEGA_RULES.aspect_spawn.0,
-                    y: MEGA_RULES.aspect_spawn.1,
-                    floor: MEGA_RULES.aspect_spawn.2,
+                    x: realm::ASPECT_SPAWN.0,
+                    y: realm::ASPECT_SPAWN.1,
+                    floor: realm::ASPECT_SPAWN.2,
                 },
                 |_, position| {
                     super::super::soul_war_scene::current_ground(room, position).map(|_| true)
@@ -340,9 +340,6 @@ pub(super) async fn drive(
 #[serde(deny_unknown_fields)]
 struct MegaRules<'a> {
     name: &'a str,
-    home: (i32, i32, i16),
-    lesser: &'a str,
-    forms: [&'a str; 3],
     wrath: &'a str,
     vulnerable: &'a str,
     rage: &'a str,
@@ -351,7 +348,6 @@ struct MegaRules<'a> {
     revert_ms: u64,
     first_look: u32,
     last_look: u32,
-    aspect_spawn: (i32, i32, i16),
 }
 
 // Invalid embedded content is a build defect.

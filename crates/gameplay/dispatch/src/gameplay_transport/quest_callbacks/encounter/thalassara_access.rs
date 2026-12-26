@@ -107,7 +107,6 @@ struct ThalassaraAccessContent {
     north_stage: &'static str,
     portal_ordinal: u8,
     seal_ordinal: u8,
-    statue_health: u64,
     petrified_us: u64,
     watch_us: u64,
 }
@@ -184,7 +183,7 @@ impl Access {
         self.next = now.saturating_add(LIGHT.watch_us);
         for (actor, until) in self.statues.into_iter().zip(&mut self.until) {
             match *until {
-                None if runtime.live_creature_health(actor) == Some(LIGHT.statue_health) => {
+                None if runtime.live_creature_health(actor).is_some_and(|health| i64::try_from(health) == Ok(crate::content::bosses::activity_template::thalassara_fanatic::STATUE_HEALTH)) => {
                     if runtime.petrify_thalassara_fanatic(actor).is_ok() {
                         *until = Some(now.saturating_add(LIGHT.petrified_us));
                     }

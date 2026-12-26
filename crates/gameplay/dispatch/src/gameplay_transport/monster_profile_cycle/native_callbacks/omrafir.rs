@@ -1,7 +1,7 @@
 //! Literal Omrafir callbacks, independent of the nine canonical Encounter casts.
 use super::*;
 use crate::content::native_omrafir::{
-    OmrafirEventBirth, OmrafirSourceCallbackKind, QualifiedOmrafirEvents,
+    self, OmrafirEventBirth, OmrafirSourceCallbackKind, QualifiedOmrafirEvents,
     QualifiedOmrafirSourceAttacks,
 };
 use crate::foundation::owner_timer::{
@@ -88,7 +88,7 @@ impl Default for NativeOmrafir {
             timers: None,
             work: Vec::new(),
             next: 1,
-            storage: -1,
+            storage: BOSS.events.storage.initial,
             seen: Vec::new(),
             memos: Default::default(),
             terminal_failures: Vec::new(),
@@ -133,11 +133,7 @@ fn marked(runtime: &ChannelRuntimeV1, actor: ExactActorRef, now: u64) -> Result<
     Ok(runtime
         .actor_conditions_at(actor, None, now)
         .map_err(|_| ())?
-        .get(
-            oteryn_gameplay_domain::domain::condition::ConflictKey::SpellRegeneration(
-                OMRAFIR.sub_id,
-            ),
-        )
+        .get(oteryn_gameplay_domain::domain::condition::ConflictKey::SpellRegeneration(BOSS.sub_id))
         .is_some())
 }
 fn uniform(
@@ -271,27 +267,28 @@ impl NativeOmrafir {
             let snapshot = runtime
                 .companion_snapshot(occurrence.actor)
                 .map_err(|_| ())?;
-            let normal = i128::from(snapshot.health) * 100
-                <= i128::from(snapshot.maximum_health) * OMRAFIR.normal_percent
-                && runtime.native_summon_count(occurrence.actor, None) < OMRAFIR.summon_limit
-                && self.storage < OMRAFIR.storage_limit;
-            let terminal = i128::from(snapshot.health) * 100
-                <= i128::from(snapshot.maximum_health) * OMRAFIR.terminal_percent;
+            let normal = i128::from(snapshot.health) * 1_000_000
+                <= i128::from(snapshot.maximum_health) * i128::from(BOSS.events.hp_at_most_ppm)
+                && runtime.native_summon_count(occurrence.actor, None) < BOSS.events.summons_below
+                && self.storage < BOSS.events.storage.normal_reform_below;
+            let terminal = i128::from(snapshot.health) * 1_000_000
+                <= i128::from(snapshot.maximum_health)
+                    * i128::from(BOSS.events.terminal_hp_at_most_ppm);
             if (normal || terminal) && !marked(runtime, occurrence.actor, now)? {
                 let events = self.events.as_ref().ok_or(())?.clone();
                 let stamp = runtime.issue_owner_work().map_err(|_| ())?;
                 let world = self.world.as_ref().ok_or(())?;
                 let at = world
                     .source_frame()
-                    .physical_position(OMRAFIR.spawn)
+                    .physical_position(BOSS.events.reform.position)
                     .map(|(x, y, floor)| MovementLocalPosition { x, y, floor })
                     .ok_or(())?;
                 self.work.try_reserve(2).map_err(|_| ())?;
                 let mut births = Vec::new();
                 births
-                    .try_reserve_exact(OMRAFIR.hellfires)
+                    .try_reserve_exact(BOSS.events.summon.amount)
                     .map_err(|_| ())?;
-                for _ in 0..OMRAFIR.hellfires {
+                for _ in 0..BOSS.events.summon.amount {
                     let token = events.spawn_source(OmrafirEventBirth::Hellfire);
                     births.push(Birth {
                         proof: runtime
@@ -339,7 +336,8 @@ impl NativeOmrafir {
                         boom,
                         Some(occurrence.actor),
                         SemanticTimeMicros::from_micros(
-                            now.checked_add(OMRAFIR.boom_us).ok_or(())?,
+                            now.checked_add(u64::from(BOSS.events.boom_delay_ms) * 1000)
+                                .ok_or(())?,
                         ),
                     )
                     .map_err(|_| ())?;
@@ -351,7 +349,8 @@ impl NativeOmrafir {
                         after,
                         None,
                         SemanticTimeMicros::from_micros(
-                            now.checked_add(OMRAFIR.reform_us).ok_or(())?,
+                            now.checked_add(u64::from(BOSS.events.reform_delay_ms) * 1000)
+                                .ok_or(())?,
                         ),
                     )
                     .map_err(|_| ())?;
@@ -483,10 +482,10 @@ impl NativeOmrafir {
                             OMRAFIR.marker,
                             1,
                             ConditionValues::SpellRegeneration {
-                                duration_ms: OMRAFIR.duration_ms,
-                                sub_id: OMRAFIR.sub_id,
+                                duration_ms: BOSS.duration_ms,
+                                sub_id: BOSS.sub_id,
                                 health_gain: 0,
-                                health_interval_ms: OMRAFIR.duration_ms,
+                                health_interval_ms: BOSS.duration_ms,
                                 mana_gain: 0,
                                 mana_interval_ms: OMRAFIR.mana_interval_ms,
                             },
@@ -536,7 +535,7 @@ impl NativeOmrafir {
                                 token,
                                 Some(p.issuer),
                                 SemanticTimeMicros::from_micros(
-                                    now.checked_add(OMRAFIR.delay_us).ok_or(())?,
+                                    now.checked_add(BOSS.delay_us).ok_or(())?,
                                 ),
                             )
                             .map_err(|_| ())?;
@@ -561,17 +560,17 @@ impl NativeOmrafir {
                     )
                     .map_err(|_| ())?;
                     let heal =
-                        crate::spell::uniform_draw(seed, OMRAFIR.heal_min, OMRAFIR.heal_max) as u64;
+                        crate::spell::uniform_draw(seed, BOSS.heal_min, BOSS.heal_max) as u64;
                     let snapshot = runtime.companion_snapshot(p.issuer).map_err(|_| ())?;
                     if i128::from(snapshot.health) * 1_000_000
-                        < i128::from(snapshot.maximum_health) * OMRAFIR.heal_below_ppm
+                        < i128::from(snapshot.maximum_health) * BOSS.heal_below_ppm
                     {
                         let at = runtime
                             .read_actor_position(p.issuer)
                             .map_err(|_| ())?
                             .position();
                         if map
-                            .source_has_any_item(runtime, at, &OMRAFIR.fires)
+                            .source_has_any_item(runtime, at, &BOSS.fires)
                             .await
                             .ok_or(())?
                         {
@@ -866,28 +865,28 @@ impl NativeOmrafir {
                     }
                     for (ordinal, birth) in births.iter_mut().enumerate() {
                         if birth.at.is_none() {
-                            let x = OMRAFIR.boom_x
+                            let x = BOSS.events.summon.center[0]
                                 + uniform(
                                     native,
                                     occurrence,
                                     "omrafir_boom_x",
                                     ordinal as u64,
-                                    -OMRAFIR.radius_x,
-                                    OMRAFIR.radius_x,
+                                    BOSS.events.summon.offset_x[0],
+                                    BOSS.events.summon.offset_x[1],
                                 )? as i32;
-                            let y = OMRAFIR.boom_y
+                            let y = BOSS.events.summon.center[1]
                                 + uniform(
                                     native,
                                     occurrence,
                                     "omrafir_boom_y",
                                     ordinal as u64,
-                                    -OMRAFIR.radius_y,
-                                    OMRAFIR.radius_y,
+                                    BOSS.events.summon.offset_y[0],
+                                    BOSS.events.summon.offset_y[1],
                                 )? as i32;
                             birth.at = Some(
                                 world
                                     .source_frame()
-                                    .physical_position([x, y, OMRAFIR.boom_floor])
+                                    .physical_position([x, y, BOSS.events.summon.center[2]])
                                     .map(|(x, y, floor)| MovementLocalPosition { x, y, floor })
                                     .ok_or(())?,
                             );
@@ -1120,42 +1119,33 @@ struct OmrafirContent {
 
     creature: &'static str,
     marker: &'static str,
-    sub_id: u32,
-    duration_ms: u32,
     mana_interval_ms: u32,
-    normal_percent: i128,
-    terminal_percent: i128,
-    summon_limit: u32,
-    storage_limit: i64,
-    spawn: [i32; 3],
-    hellfires: usize,
-    boom_us: u64,
-    reform_us: u64,
-    delay_us: u64,
-    heal_min: i64,
-    heal_max: i64,
-    heal_below_ppm: i128,
-    fires: [u16; 3],
     heal_effect: u16,
     boom_effect: u16,
-    boom_x: i32,
-    boom_y: i32,
-    boom_floor: i32,
-    radius_x: i64,
-    radius_y: i64,
 }
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-static OMRAFIR: std::sync::LazyLock<OmrafirContent> = std::sync::LazyLock::new(|| {
+fn load_callbacks() -> OmrafirContent {
     let content: OmrafirContent = serde_json::from_str(include_str!(
         "../../../../../../../content/encounters/omrafir-callbacks.json"
     ))
     .expect("invalid encounters/omrafir-callbacks content");
-    assert!(content.duration_ms > 0 && content.marker.ends_with(&content.sub_id.to_string()));
-    assert!(content.heal_min <= content.heal_max && content.radius_x >= 0 && content.radius_y >= 0);
+    assert!(BOSS.duration_ms > 0 && content.marker.ends_with(&BOSS.sub_id.to_string()));
+    assert!(
+        BOSS.heal_min <= BOSS.heal_max
+            && BOSS.events.summon.offset_x[0] <= BOSS.events.summon.offset_x[1]
+            && BOSS.events.summon.offset_y[0] <= BOSS.events.summon.offset_y[1]
+    );
     content
-});
+}
+
+static OMRAFIR: std::sync::LazyLock<OmrafirContent> = std::sync::LazyLock::new(load_callbacks);
+static BOSS: std::sync::LazyLock<native_omrafir::CallbackRules> =
+    std::sync::LazyLock::new(|| match native_omrafir::callback_rules() {
+        Ok(rules) => rules,
+        Err(error) => unreachable!("invalid Omrafir boss rules: {error}"),
+    });
 
 #[test]
 fn load_omrafir_content() {

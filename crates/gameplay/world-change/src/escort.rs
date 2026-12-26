@@ -40,7 +40,7 @@ struct EscortFacts {
     noodles_permille: u16,
 }
 const ESCORT: EscortFacts = {
-    let mut r = crate::daily::Facts(include_str!(
+    let mut r = crate::daily::Facts::new(include_str!(
         "../../../../content/encounters/world-changes/noodles.json"
     ));
     r.start();

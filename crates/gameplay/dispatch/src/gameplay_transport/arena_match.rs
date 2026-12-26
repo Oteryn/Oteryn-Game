@@ -232,7 +232,16 @@ fn opponent(rank: u8, pit: u8) -> Option<String> {
             .get(usize::from(pit.checked_sub(1)?))?
     ))
 }
-fn at_entrance(at: MovementLocalPosition) -> bool {
+#[cfg(test)]
+pub(super) fn entrance_minimum() -> MovementLocalPosition {
+    MovementLocalPosition {
+        x: ARENA.entrance_x[0],
+        y: ARENA.entrance_y[0],
+        floor: ARENA.entrance_floor,
+    }
+}
+
+pub(super) fn at_entrance(at: MovementLocalPosition) -> bool {
     at.floor == ARENA.entrance_floor
         && (ARENA.entrance_x[0]..=ARENA.entrance_x[1]).contains(&at.x)
         && (ARENA.entrance_y[0]..=ARENA.entrance_y[1]).contains(&at.y)

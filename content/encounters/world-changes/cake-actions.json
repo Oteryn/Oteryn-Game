@@ -1,65 +1,5 @@
 {
-  "machines": [
-    [
-      32346,
-      31822,
-      7
-    ],
-    [
-      32346,
-      31823,
-      7
-    ],
-    [
-      32350,
-      32275,
-      7
-    ],
-    [
-      32350,
-      32276,
-      7
-    ],
-    [
-      33251,
-      31802,
-      7
-    ],
-    [
-      33251,
-      31803,
-      7
-    ],
-    [
-      33191,
-      32397,
-      7
-    ],
-    [
-      33191,
-      32398,
-      7
-    ],
-    [
-      32377,
-      32801,
-      7
-    ],
-    [
-      32377,
-      32802,
-      7
-    ]
-  ],
   "goal": 200,
-  "bakers": [
-    "oteryn:npc.benny_the_baker",
-    "oteryn:npc.biff_the_baker",
-    "oteryn:npc.brian_the_baker",
-    "oteryn:npc.balduin_the_baker",
-    "oteryn:npc.billy_the_baker"
-  ],
-  "substance": "oteryn:item.tibia.i12143",
   "bite": [
     12085,
     12086
@@ -69,5 +9,52 @@
     12095
   ],
   "machine": 8886,
-  "achievement": "oteryn:achievement/i_did_my_part"
+  "achievement": "oteryn:achievement/i_did_my_part",
+  "errands": [
+    [
+      32346,
+      [
+        31822,
+        31823
+      ],
+      7,
+      43910
+    ],
+    [
+      32350,
+      [
+        32275,
+        32276
+      ],
+      7,
+      43911
+    ],
+    [
+      33251,
+      [
+        31802,
+        31803
+      ],
+      7,
+      43912
+    ],
+    [
+      33191,
+      [
+        32397,
+        32398
+      ],
+      7,
+      43913
+    ],
+    [
+      32377,
+      [
+        32801,
+        32802
+      ],
+      7,
+      43914
+    ]
+  ]
 }

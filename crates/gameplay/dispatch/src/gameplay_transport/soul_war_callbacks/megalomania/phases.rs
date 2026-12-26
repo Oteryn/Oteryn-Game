@@ -13,7 +13,7 @@ mod timer;
 pub(in crate::gameplay_transport) use death::CopiedDeath;
 
 fn home() -> MovementLocalPosition {
-    let (x, y, floor) = MEGA_RULES.home;
+    let (x, y, floor) = realm::HOME;
     MovementLocalPosition { x, y, floor }
 }
 
@@ -358,13 +358,7 @@ fn publish_timer(
                     let selected = plan
                         .select(
                             |at| {
-                                map.source_placement_cell(
-                                    runtime,
-                                    native,
-                                    SOUL_ROOMS.aspect,
-                                    at,
-                                    None,
-                                )
+                                map.source_placement_cell(runtime, native, realm::ASPECT, at, None)
                             },
                             |_, _| None,
                         )
@@ -378,10 +372,10 @@ fn publish_timer(
                     if let Some(at) = selected
                         && let Ok(actor) = runtime.spawn_soul_war_child_from_source(
                             &owner.source,
-                            SOUL_ROOMS.aspect,
+                            realm::ASPECT,
                             at,
                             |r, p| {
-                                map.source_placement_cell(r, native, SOUL_ROOMS.aspect, p, None)
+                                map.source_placement_cell(r, native, realm::ASPECT, p, None)
                                     .map(|cell| cell.query_add)
                             },
                         )

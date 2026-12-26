@@ -1,11 +1,7 @@
 //! Crystal201189f soul_war_mechanics.lua579-666; source callback count, not a timer.
-type Key = &'static str;
+use oteryn_gameplay_content::content::native_soul_war_callbacks::realm;
 oteryn_gameplay_world::map::content_constants! {
     "../../../../../content/encounters/soul-war-hatred/mechanics.json",
-    ashes: Key,
-    spark: Key,
-    flame: Key,
-    blaze: Key,
     ashes_at: u64,
     spark_at: u64,
     flame_at: u64,
@@ -24,10 +20,10 @@ pub enum BurningForm {
 impl BurningForm {
     pub const fn key(self) -> &'static str {
         match self {
-            Self::Ashes => FACTS.ashes,
-            Self::Spark => FACTS.spark,
-            Self::Flame => FACTS.flame,
-            Self::Blaze => FACTS.blaze,
+            Self::Ashes => realm::BURNING[0],
+            Self::Spark => realm::BURNING[1],
+            Self::Flame => realm::BURNING[2],
+            Self::Blaze => realm::BURNING[3],
         }
     }
 }

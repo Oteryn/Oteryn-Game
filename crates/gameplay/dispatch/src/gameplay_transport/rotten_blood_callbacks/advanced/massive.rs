@@ -61,7 +61,7 @@ fn named_boss(
         .map_err(|_| ())?
         .into_iter()
         .find_map(|(actor, at)| {
-            (near(centre, pos(at.position()), MASSIVE_RESPAWN.radius)
+            (near(centre, pos(at.position()), ROTTEN_ROOMS.radius)
                 && runtime
                     .companion_snapshot_including_dead(actor)
                     .is_ok_and(|snapshot| snapshot.state.policy.definition_key == key))
@@ -119,7 +119,7 @@ pub(super) fn schedule(
     }
     for (actor, position, session) in recipients {
         if let Some(session) = session
-            && near(centre, pos(position.position()), MASSIVE_RESPAWN.radius)
+            && near(centre, pos(position.position()), ROTTEN_ROOMS.radius)
             && let Some(position) = owner.wire_observation(runtime, super::super::at(centre))
         {
             owner.states.chat.publish_rotten_massive_warning(
@@ -261,7 +261,7 @@ async fn drive_through(
                     let mut maximum = 0;
                     for (actor, at, session) in runtime.positioned_melee_census().map_err(|_| ())? {
                         if let Some(session) = session
-                            && near(pending.centre, pos(at.position()), MASSIVE_RESPAWN.radius)
+                            && near(pending.centre, pos(at.position()), ROTTEN_ROOMS.radius)
                         {
                             maximum = maximum.max(
                                 states
@@ -456,7 +456,6 @@ mod tests {
 struct MassiveRespawn {
     first_us: u64,
     second_us: u64,
-    radius: u32,
 }
 
 // Invalid embedded content is a build defect.

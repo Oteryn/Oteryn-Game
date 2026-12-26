@@ -34,13 +34,6 @@
     31874,
     7
   ],
-  "megalomania": [
-    33701,
-    31626,
-    33719,
-    31642,
-    14
-  ],
   "brachiodemon": [
     33982,
     30981,
@@ -86,15 +79,7 @@
     31599,
     14
   ],
-  "megalomania_center": [
-    33710,
-    31634,
-    14
-  ],
-  "soul_cage": "oteryn:creature.soul_cage",
   "mushroom": "oteryn:creature.mushroom",
-  "goshnar_s_malice": "oteryn:creature.goshnar_s_malice",
-  "dreadful_harvester": "oteryn:creature.dreadful_harvester",
   "protected_tiles": [
     32906,
     33066,
@@ -130,6 +115,5 @@
   "telegraph_effect": 13,
   "cross_y": 7,
   "cross_x": 8,
-  "eye": "oteryn:creature.a_greedy_eye",
-  "aspect": "oteryn:creature.aspect_of_power"
+  "eye": "oteryn:creature.a_greedy_eye"
 }

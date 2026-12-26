@@ -91,7 +91,7 @@ pub(super) fn in_boss(room: Room, p: MovementLocalPosition) -> bool {
         Room::GoshnarsSpite => SOUL_ROOMS.spite,
         Room::GoshnarsHatred => SOUL_ROOMS.hatred,
         Room::GoshnarsCruelty => SOUL_ROOMS.cruelty,
-        Room::GoshnarsMegalomania => SOUL_ROOMS.megalomania,
+        Room::GoshnarsMegalomania => realm::MEGALOMANIA_ROOM,
         _ => return false,
     };
     p.floor == z && (x0..=x1).contains(&p.x) && (y0..=y1).contains(&p.y)

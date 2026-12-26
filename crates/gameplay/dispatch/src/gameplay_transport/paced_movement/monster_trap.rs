@@ -22,10 +22,8 @@ use sha2::{Digest, Sha256};
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MonsterTraps<'a> {
-    reopen: [u16; 4],
     silvered: u16,
     capture_effect: u16,
-    jaw: u16,
     #[serde(borrow)]
     feroxa: Vec<&'a str>,
     damaging_health: i64,
@@ -51,7 +49,10 @@ fn loads_monster_traps() {
         TRAPS.silvered != TRAPS.spent
             && !TRAPS.feroxa.is_empty()
             && TRAPS.damage > 0
-            && TRAPS.reopen.iter().all(|&id| id > 0)
+            && super::special_movement::SPECIAL_TILES
+                .reopen
+                .iter()
+                .all(|&id| id > 0)
     );
 }
 
@@ -73,7 +74,10 @@ pub(in crate::gameplay_transport) fn apply_monster_trap_steps(
             && !protection_zone
         {
             for (key, entry) in entries {
-                if TRAPS.reopen.contains(&entry.appearance_id) {
+                if super::special_movement::SPECIAL_TILES
+                    .reopen
+                    .contains(&entry.appearance_id)
+                {
                     transform_trap(
                         map,
                         key,
@@ -142,7 +146,7 @@ pub(in crate::gameplay_transport) fn apply_monster_trap_steps(
             || destination
                 .entries
                 .iter()
-                .filter(|(_, entry)| entry.appearance_id == TRAPS.jaw)
+                .filter(|(_, entry)| entry.appearance_id == crate::movement::monster_map::JAW_TRAP)
                 .count()
                 > 1
         {

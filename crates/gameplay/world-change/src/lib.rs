@@ -82,109 +82,10 @@ fn daily_recipes_bind_epoch_and_preserve_exit_passages() -> Result<(), &'static 
 // const evaluation. Accept only the named fields in order, decimal integers,
 // nonempty unescaped keys and fixed arrays/tuples. Cross-check with serde in tests.
 #[doc(hidden)]
-pub struct ContentReader(pub &'static str);
-
-impl ContentReader {
-    const fn space(&mut self) {
-        while matches!(
-            self.0.as_bytes().first(),
-            Some(b' ' | b'\n' | b'\t' | b'\r')
-        ) {
-            self.0 = self.0.split_at(1).1;
-        }
-    }
-
-    pub const fn token(&mut self, token: &str) {
-        self.space();
-        let (head, rest) = self.0.split_at(token.len());
-        let mut i = 0;
-        while i < token.len() {
-            assert!(
-                head.as_bytes()[i] == token.as_bytes()[i],
-                "unexpected content field or delimiter"
-            );
-            i += 1;
-        }
-        self.0 = rest;
-    }
-
-    pub const fn field(&mut self, name: &str) {
-        self.space();
-        let field = self.text();
-        assert!(field.len() == name.len(), "unexpected content field");
-        let mut check = Self(field);
-        check.token(name);
-        self.token(":");
-    }
-
-    pub const fn finish(self) {
-        let mut rest = self;
-        rest.token("}");
-        rest.space();
-        assert!(rest.0.is_empty());
-    }
-
-    pub const fn text(&mut self) -> &'static str {
-        self.token("\"");
-        let mut i = 0;
-        while self.0.as_bytes()[i] != b'"' {
-            let byte = self.0.as_bytes()[i];
-            assert!(byte >= 32 && byte != b'\\');
-            i += 1;
-        }
-        assert!(i > 0);
-        let (value, rest) = self.0.split_at(i);
-        self.0 = rest.split_at(1).1;
-        value
-    }
-
-    pub const fn number(&mut self) -> &'static str {
-        self.space();
-        let start = matches!(self.0.as_bytes().first(), Some(b'-')) as usize;
-        let mut end = start;
-        while end < self.0.len() && self.0.as_bytes()[end].is_ascii_digit() {
-            end += 1;
-        }
-        assert!(end > start && (end == start + 1 || self.0.as_bytes()[start] != b'0'));
-        let (value, rest) = self.0.split_at(end);
-        self.0 = rest;
-        value
-    }
-}
+pub use oteryn_gameplay_domain::domain::const_json::ConstJson as ContentReader;
 
 #[doc(hidden)]
-#[macro_export]
-macro_rules! read_content_value {
-
-    ($r:ident, Key) => { $r.text() };
-    ($r:ident, ($first:tt, $($next:tt),+)) => {{
-        $r.token("[");
-        let values = ($crate::read_content_value!($r, $first), $({
-            $r.token(",");
-            $crate::read_content_value!($r, $next)
-        }),+);
-        $r.token("]");
-        values
-    }};
-    ($r:ident, [$ty:tt; $n:literal]) => {{
-        $r.token("[");
-        let mut values = [$crate::read_content_value!($r, $ty); $n];
-        let mut i = 1;
-        while i < $n {
-            $r.token(",");
-            values[i] = $crate::read_content_value!($r, $ty);
-            i += 1;
-        }
-        $r.token("]");
-        values
-    }};
-    ($r:ident, $ty:ident) => {{
-        let Ok(value) = <$ty>::from_str_radix($r.number(), 10) else {
-            unreachable!()
-        };
-        value
-    }};
-}
+pub use oteryn_gameplay_domain::content_profile;
 
 #[doc(hidden)]
 #[macro_export]
@@ -194,16 +95,16 @@ macro_rules! content_constants {
         #[cfg_attr(test, serde(deny_unknown_fields, bound(deserialize = "'de: 'static")))]
         struct ContentFacts { $first: $first_ty, $($name: $ty),* }
         const FACTS: ContentFacts = {
-            let mut reader = $crate::ContentReader(include_str!($path));
-            reader.token("{");
+            let mut reader = $crate::ContentReader::new(include_str!($path));
+            reader.token(b'{');
             reader.field(stringify!($first));
-            let $first = $crate::read_content_value!(reader, $first_ty);
+            let $first = $crate::content_profile!(@read reader, $first_ty);
             $(
-                reader.token(",");
+                reader.token(b',');
                 reader.field(stringify!($name));
-                let $name = $crate::read_content_value!(reader, $ty);
+                let $name = $crate::content_profile!(@read reader, $ty);
             )*
-            reader.finish();
+            reader.finish_object();
             ContentFacts { $first, $($name),* }
         };
         #[test]

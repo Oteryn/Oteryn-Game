@@ -3,6 +3,7 @@
 //! lib/quests/soul_war.lua:979-1004. These are mutable actor facts, not edits to
 //! the active Content policy table; the exact actor snapshot fences every write.
 use super::*;
+use oteryn_gameplay_content::content::native_soul_war_callbacks::realm;
 
 #[cfg(test)]
 mod maw_tests;
@@ -42,9 +43,6 @@ pub struct SoulWarSpawnSource {
 struct SoulWarSpawns {
     children: std::collections::BTreeMap<String, Vec<String>>,
     forced: Vec<String>,
-    lever_parent: String,
-    lever_child: String,
-    lever_position: (i32, i32, i16),
     immunities: Vec<String>,
 }
 
@@ -58,10 +56,7 @@ static SOUL_WAR_SPAWNS: std::sync::LazyLock<Result<SoulWarSpawns, serde_json::Er
 #[test]
 fn soul_war_spawns_loads() -> Result<(), &'static serde_json::Error> {
     let data = SOUL_WAR_SPAWNS.as_ref()?;
-    assert!(soul_war_child_allowed(
-        &data.lever_parent,
-        &data.lever_child
-    ));
+    assert!(soul_war_child_allowed(MEGALOMANIA_PURPLE, realm::ASPECT));
     assert!(data.forced.iter().all(|key| {
         data.children
             .values()
@@ -82,9 +77,9 @@ fn forced_child(child: &str, lever: Option<(&str, MovementLocalPosition)>) -> bo
     SOUL_WAR_SPAWNS.as_ref().is_ok_and(|data| {
         data.forced.iter().any(|key| key == child)
             || lever.is_some_and(|(parent, at)| {
-                parent == data.lever_parent
-                    && child == data.lever_child
-                    && (at.x, at.y, at.floor) == data.lever_position
+                parent == MEGALOMANIA_PURPLE
+                    && child == realm::ASPECT
+                    && (at.x, at.y, at.floor) == realm::ASPECT_SPAWN
             })
     })
 }

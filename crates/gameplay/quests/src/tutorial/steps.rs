@@ -1,41 +1,37 @@
 //! The seven tutorial transitions in runtime coordinates (Tibia z, 0..=15).
 //! Membership and current Character facts come from owners.
 
-// These coordinates also appear in dispatch patterns. Use the same fixed-schema
-// const reader as the quest module without adding a dependency on its runtime.
-#[path = "../quest/const_facts.rs"]
-#[allow(unused_macros, unused_imports, dead_code)]
-mod islet_json;
+use oteryn_gameplay_domain::domain::const_json::ConstJson;
 type Point = (i32, i32, i16);
 const ISLET: (Point, Point, Point, &str) = {
-    const fn point(r: &mut islet_json::Reader, field: &str) -> Point {
+    const fn point(r: &mut ConstJson, field: &str) -> Point {
         r.field(field);
-        r.token("[");
-        let Ok(x) = i32::from_str_radix(r.number(), 10) else {
+        r.token(b'[');
+        let Ok(x) = i32::from_str_radix(r.integer(), 10) else {
             unreachable!()
         };
-        r.token(",");
-        let Ok(y) = i32::from_str_radix(r.number(), 10) else {
+        r.token(b',');
+        let Ok(y) = i32::from_str_radix(r.integer(), 10) else {
             unreachable!()
         };
-        r.token(",");
-        let Ok(z) = i16::from_str_radix(r.number(), 10) else {
+        r.token(b',');
+        let Ok(z) = i16::from_str_radix(r.integer(), 10) else {
             unreachable!()
         };
-        r.token("]");
-        r.token(",");
+        r.token(b']');
+        r.token(b',');
         (x, y, z)
     }
-    let mut r = islet_json::Reader(include_str!(
+    let mut r = ConstJson::new(include_str!(
         "../../../../../content/starter/tutorial-islet.json"
     ));
-    r.token("{");
+    r.token(b'{');
     let temple = point(&mut r, "islet_temple");
     let hole = point(&mut r, "islet_hole");
     let arrival = point(&mut r, "forcefield_arrival");
     r.field("hole_text");
-    let text = r.text();
-    r.finish();
+    let text = r.nonempty_text();
+    r.finish_object();
     (temple, hole, arrival, text)
 };
 pub const ISLET_TEMPLE: (i32, i32, i16) = ISLET.0;

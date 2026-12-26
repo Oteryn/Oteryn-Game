@@ -8,7 +8,6 @@ oteryn_gameplay_world::map::content_constants! {
     mushroom_key: Key,
     pillar_key: Key,
     elder_bloodjaw_key: Key,
-    bakragore_room_centre: (i32,i32,i16),
     agony_room_centre: (i32,i32,i16),
     agony_room_range_tiles: u16,
     agony_room_default_y_tiles: u16,
@@ -40,7 +39,8 @@ pub const MUSHROOM_KEY: &str = FACTS.mushroom_key;
 pub const PILLAR_KEY: &str = FACTS.pillar_key;
 pub const ELDER_BLOODJAW_KEY: &str = FACTS.elder_bloodjaw_key;
 pub const BAKRAGORE_ROOM_CENTRE: RoomPosition = {
-    let (x, y, floor) = FACTS.bakragore_room_centre;
+    let (x, y, floor) =
+        oteryn_gameplay_content::content::native_rotten_blood_callbacks::rooms::BAKRAGORE;
     RoomPosition { x, y, floor }
 };
 pub const AGONY_ROOM_CENTRE: RoomPosition = {

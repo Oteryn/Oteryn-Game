@@ -1,4 +1,8 @@
 //! Exact bounded W11 source closure, shared by Content templates and native consumers.
+pub mod rooms {
+    include!(concat!(env!("OUT_DIR"), "/rotten_centres.rs"));
+}
+
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SourceWitness {

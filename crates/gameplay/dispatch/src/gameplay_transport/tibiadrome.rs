@@ -588,9 +588,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 }
 
 fn at_hall(at: MovementLocalPosition) -> bool {
-    at.floor == DROME_HALL.floor
-        && (DROME_HALL.x.0..=DROME_HALL.x.1).contains(&at.x)
-        && (DROME_HALL.y.0..=DROME_HALL.y.1).contains(&at.y)
+    super::arena_match::at_entrance(at)
 }
 fn entry_room(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -1026,9 +1024,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DromeHall<'a> {
-    x: (i32, i32),
-    y: (i32, i32),
-    floor: i16,
     container: u16,
     potion_source: &'a str,
 }
@@ -1044,5 +1039,8 @@ static DROME_HALL: std::sync::LazyLock<DromeHall<'static>> = std::sync::LazyLock
 
 #[test]
 fn loads_drome_hall() {
-    assert!(DROME_HALL.x.0 <= DROME_HALL.x.1);
+    std::sync::LazyLock::force(&DROME_HALL);
+    assert!(super::arena_match::at_entrance(
+        super::arena_match::entrance_minimum()
+    ));
 }

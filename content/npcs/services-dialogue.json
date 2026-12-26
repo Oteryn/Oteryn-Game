@@ -52,10 +52,5 @@
   "npc_command_torch": "Take a magical torch from the fire basin to the southwest. It lasts a day. Renew each of the ten basins once and keep every light burning until the event ends.",
   "npc_command_locations": "Look in Dwacatra, Hero Cave, the Magician Quarter, Morguthis Tomb, Drefia, the Forbidden Lands, Formorgar Glacier, Hellgate, the Plains of Havoc, and Ramoa.",
   "npc_command_reward": "If the world succeeded, look for Fafnar's statue to the north for your participation reward. Those who renewed all ten may also use the southeast basin and the west basin.",
-  "npc_command_deposit_gold": "You do not have enough gold.",
-  "npc_command_withdraw_gold": "There is not enough gold on your account.",
-  "npc_command_island": "You can use the bank once you have left the island.",
-  "npc_command_backpack_gold": "You do not have enough gold in your backpack.",
-  "npc_command_player_missing": "This player does not exist.",
-  "npc_command_backpack_room": "There is not enough room in your backpack."
+  "npc_command_deposit_gold": "You do not have enough gold."
 }

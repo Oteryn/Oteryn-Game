@@ -3,15 +3,6 @@
   "slime_tool": "oteryn:item.tibia.i12077",
   "pick": "oteryn:item.tibia.i3456",
   "sand_creature": "oteryn:creature.scarab",
-  "slime_x": [
-    33306,
-    33369
-  ],
-  "slime_y": [
-    31847,
-    31919
-  ],
-  "slime_floor": -9,
   "rock": 1791,
   "action": 40031,
   "x": 32356,

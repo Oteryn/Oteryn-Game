@@ -1,6 +1,6 @@
 //! Closed source Item family; current target/Quest/room proof belongs to its fused caller.
-use crate::durability::quest_state::soul_war_source::step::SOUL_RULES;
 use super::*;
+use crate::durability::quest_state::soul_war_source::step::SOUL_RULES;
 pub const SOURCE_USE_CAUSE: u32 = 5;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceUse {
@@ -198,8 +198,7 @@ impl QualifiedSoulWarUseTarget {
                 creature_registered
                     && creature_definition.as_ref().is_some_and(|definition| {
                         definition.revision_ref == "definition-r1"
-                            && SOUL_RULES
-                                .hatred_forms
+                            && crate::content::native_soul_war_callbacks::realm::BURNING
                                 .contains(&definition.production_key.as_str())
                     })
             }
@@ -333,11 +332,11 @@ impl DurabilityRoot {
             super::ItemUseContext::Plain,
             Some(target),
         )
-            .await
-            .map_err(|error| match error {
-                DromeCubeError::ItemUse(error) => error,
-                DromeCubeError::Capacity => ItemUseError::InvalidInput,
-            })
+        .await
+        .map_err(|error| match error {
+            DromeCubeError::ItemUse(error) => error,
+            DromeCubeError::Capacity => ItemUseError::InvalidInput,
+        })
     }
 }
 

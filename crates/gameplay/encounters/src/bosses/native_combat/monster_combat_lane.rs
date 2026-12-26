@@ -254,24 +254,15 @@ impl<R: MonsterCombatReader> AreaHealPolicy for AreaHealMapReader<'_, R> {
         self.inner.area_heal_top_creature(r, t, s)
     }
 }
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TimePhasesData {
-    keys: [String; 3],
-}
-
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-static TIME_PHASES: std::sync::LazyLock<TimePhasesData> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../../content/encounters/callback-time-guardian/forms.json"
-    ))
-    .expect("invalid encounters/callback-time-guardian/forms")
+static TIME_PHASES: std::sync::LazyLock<&[String; 3]> = std::sync::LazyLock::new(|| {
+    oteryn_gameplay_entities::carrier::time_guardian_forms().expect("invalid Time Guardian forms")
 });
 
 #[test]
 fn time_phases_content_loads() {
-    assert!(TIME_PHASES.keys.iter().all(|key| !key.is_empty()));
+    assert!(TIME_PHASES.iter().all(|key| !key.is_empty()));
 }
 
 include!("../time_guardian/source_time_profile_bundle.rs");
@@ -875,7 +866,7 @@ impl MonsterCombatLane {
             )
         }) {
             let mut phases = BTreeMap::new();
-            for key in TIME_PHASES.keys.iter().map(String::as_str) {
+            for key in TIME_PHASES.iter().map(String::as_str) {
                 phases.insert(
                     key.to_owned(),
                     TimeProfileBundle::prepare(runtime, source, key, draft)

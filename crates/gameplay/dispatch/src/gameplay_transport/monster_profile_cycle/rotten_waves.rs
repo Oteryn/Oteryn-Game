@@ -106,37 +106,32 @@ struct RoomWave {
     sequence: u64,
 }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct WaveCentres {
-    centres: std::collections::HashMap<String, [i32; 3]>,
-    compact_creatures: Vec<String>,
-    compact_offset: i32,
-    default_offset: i32,
-}
+use crate::content::native_rotten_blood_callbacks::rooms;
+use oteryn_gameplay_encounters::bosses::rotten_blood::{
+    bakragore_think, ichgahal_think, murcion_think, vemiath_think,
+};
 
-// Malformed embedded content is a build defect.
-#[allow(clippy::expect_used)]
-static WAVE_CENTRES: std::sync::LazyLock<WaveCentres> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../../content/encounters/rotten-wave-centres.json"
-    ))
-    .expect("invalid embedded rotten-wave-centres")
-});
+// Chagorz has a massive attack room but no wave callback.
+const WAVE_CENTRES: &[(&str, (i32, i32, i16))] = &[
+    (ichgahal_think::ICHGAHAL_KEY, rooms::ICHGAHAL),
+    (murcion_think::MURCION_KEY, rooms::MURCION),
+    (vemiath_think::VEMIATH_KEY, rooms::VEMIATH),
+    (bakragore_think::BAKRAGORE_KEY, rooms::BAKRAGORE),
+];
 
 #[test]
 fn wave_centres_loads() {
-    assert!(
-        !WAVE_CENTRES.centres.is_empty()
-            && WAVE_CENTRES
-                .compact_creatures
-                .iter()
-                .all(|key| supports(key))
-    );
+    assert!(!WAVE_CENTRES.is_empty() && rooms::COMPACT_CREATURES.iter().all(|key| supports(key)));
+}
+
+fn wave_center(key: &str) -> Option<(i32, i32, i16)> {
+    WAVE_CENTRES
+        .iter()
+        .find_map(|&(boss, centre)| (boss == key).then_some(centre))
 }
 
 pub(super) fn supports(key: &str) -> bool {
-    WAVE_CENTRES.centres.contains_key(key)
+    wave_center(key).is_some()
 }
 
 pub(super) fn has_boss(runtime: &ChannelRuntimeV1) -> bool {
@@ -162,14 +157,13 @@ pub(super) async fn warm(runtime: &ChannelRuntimeV1, map: &mut CurrentMonsterMap
             continue;
         }
         let centre = position.position();
-        let offset = if WAVE_CENTRES
-            .compact_creatures
+        let offset = if rooms::COMPACT_CREATURES
             .iter()
             .any(|key| runtime.matches_live_creature_identity(actor, key.as_bytes()))
         {
-            WAVE_CENTRES.compact_offset
+            rooms::COMPACT_OFFSET
         } else {
-            WAVE_CENTRES.default_offset
+            rooms::DEFAULT_OFFSET
         };
         for dy in -offset..=offset {
             for dx in -offset..=offset {
@@ -369,14 +363,14 @@ impl RoomWaveStates {
         let mut monsters = Vec::new();
         let mut maximum = 0;
         // Source fixed centres use the captured source frame, not the moving boss.
-        let source_centre = WAVE_CENTRES.centres.get(key).ok_or(())?;
+        let source_centre = wave_center(key).ok_or(())?;
         if room.source_world().is_none() {
             return Err(());
         }
         let centre = MovementLocalPosition {
-            x: source_centre[0] - 5854,
-            y: source_centre[1] - 5298,
-            floor: -15,
+            x: source_centre.0 - 5854,
+            y: source_centre.1 - 5298,
+            floor: -source_centre.2,
         };
         for (current, at, session) in rows {
             let at = at.position();

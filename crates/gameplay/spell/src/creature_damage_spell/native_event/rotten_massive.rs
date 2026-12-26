@@ -78,21 +78,25 @@ impl RottenMassiveSource {
         let data = MASSIVE_ATTACKS
             .as_ref()
             .map_err(|_| AttackError::InvalidPlan)?;
-        let (key, y, kind) = data
+        let (key, kind) = data
             .rooms
             .iter()
-            .find(|(key, _, _)| *key == snapshot.state.policy.definition_key)
+            .find(|(key, _)| *key == snapshot.state.policy.definition_key)
             .ok_or(AttackError::InvalidPlan)?;
         let (key, kind) = (key.as_str(), *kind);
+        let (x, y, floor) =
+            oteryn_gameplay_durability::durability::creature_source_items::massive_room_center(key)
+                .ok_or(AttackError::InvalidPlan)?;
+        use oteryn_gameplay_content::content::native_rotten_blood_callbacks::rooms::RADIUS;
         let at = runtime
             .read_actor_position(actor)
             .map_err(|_| AttackError::StaleIssuer)?
             .position();
         if snapshot.state.master.is_some()
             || runtime.native_summon_master(actor).is_some()
-            || at.floor != data.floor
-            || at.x.abs_diff(data.x) > data.radius
-            || at.y.abs_diff(*y) > data.radius
+            || at.floor != floor
+            || at.x.abs_diff(x) > RADIUS
+            || at.y.abs_diff(y) > RADIUS
         {
             return Err(AttackError::InvalidPlan);
         }
@@ -373,10 +377,7 @@ impl RottenMassiveDamagePlan {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MassiveAttacks {
-    rooms: Vec<(String, i32, RottenMassiveKind)>,
-    x: i32,
-    floor: i16,
-    radius: u32,
+    rooms: Vec<(String, RottenMassiveKind)>,
     percent: [u64; 2],
 }
 

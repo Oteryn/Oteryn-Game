@@ -58,6 +58,7 @@ pub use rotten_footprint::{
 };
 pub use rotten_portal::{
     RottenPortalCallback, RottenPortalSource, execute_rotten_portal_callback_in_transaction,
+    massive_room_center,
 };
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row, Transaction};
@@ -83,10 +84,11 @@ struct SourceItems {
     footprint_create: Vec<String>,
     footprint_transform: Vec<String>,
     footprint_remove: Vec<String>,
-    minion: Vec<String>,
+    minion: [String; 1],
     soul_create: Vec<String>,
     soul_transform: Vec<String>,
-    soul_expire: Vec<String>,
+    soul_expire: [String; 3],
+    #[serde(skip)]
     ugly_monster_drop: Vec<String>,
     drome: Vec<String>,
     anomaly: Vec<String>,
@@ -98,10 +100,16 @@ struct SourceItems {
 // Invalid embedded data is a build defect. Never serve a partial catalogue.
 #[allow(clippy::expect_used)]
 static SOURCE_ITEMS: std::sync::LazyLock<SourceItems> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
+    let mut data: SourceItems = serde_json::from_str(include_str!(
         "../../../../../content/items/creature-source-items.json"
     ))
-    .expect("invalid embedded SourceItems")
+    .expect("invalid embedded SourceItems");
+    data.ugly_monster_drop =
+        oteryn_gameplay_quests::quest::world_callbacks::boss_room::ugly_monster_drops(
+            &data.ugly_monster,
+        )
+        .expect("invalid Ugly Monster drops");
+    data
 });
 
 #[test]
@@ -209,7 +217,7 @@ impl CreatureEventRule {
         let [item] = items else {
             return false;
         };
-        let allowed = match self {
+        let allowed: &[String] = match self {
             Self::HeraldFieldRefresh | Self::HeraldFieldClear => return false,
             Self::RottenPortalCreate | Self::RottenPortalExpire | Self::RottenPortalStep => {
                 &SOURCE_ITEMS.portal

@@ -11,7 +11,6 @@ use crate::foundation::{
 #[serde(deny_unknown_fields)]
 pub(super) struct Boss {
     creature: &'static str,
-    portal: (i32, i32, i16),
     pub(super) footprint: [u16; 3],
     pub(super) guards: [u16; 3],
 }
@@ -60,9 +59,20 @@ pub(super) fn boss(key: &str) -> Option<(Room, &'static Boss)> {
     .find(|(_, rule)| rule.creature == key)
 }
 
+pub fn massive_room_center(key: &str) -> Option<(i32, i32, i16)> {
+    let (_, at) = layout(key)?;
+    Some((at.x, at.y, at.floor))
+}
+
 fn layout(key: &str) -> Option<(Room, MovementLocalPosition)> {
-    let (room, rule) = boss(key)?;
-    let (x, y, floor) = rule.portal;
+    use crate::content::native_rotten_blood_callbacks::rooms;
+    let (room, _) = boss(key)?;
+    let (x, y, floor) = match room {
+        Room::Vemiath => rooms::VEMIATH,
+        Room::Chagorz => rooms::CHAGORZ,
+        Room::Bakragore => rooms::BAKRAGORE,
+        _ => return None,
+    };
     Some((room, MovementLocalPosition { x, y, floor }))
 }
 #[derive(Debug)]

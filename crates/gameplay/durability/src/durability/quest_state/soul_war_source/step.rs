@@ -690,7 +690,6 @@ pub(in crate::durability) struct SoulRules {
     pub(in crate::durability) sanity: &'static str,
     pub(in crate::durability) target: &'static str,
     pub(in crate::durability) encounter: &'static str,
-    pub(in crate::durability) hatred_forms: [&'static str; 4],
     pub(in crate::durability) bosses: [&'static str; 6],
 }
 
@@ -711,8 +710,7 @@ fn loads_soul_rules() {
             .bosses
             .iter()
             .all(|key| key.starts_with("oteryn:boss."))
-            && SOUL_RULES
-                .hatred_forms
+            && crate::content::native_soul_war_callbacks::realm::BURNING
                 .iter()
                 .all(|key| key.starts_with("oteryn:creature."))
     );

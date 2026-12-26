@@ -3,11 +3,11 @@ type Key = &'static str;
 oteryn_gameplay_world_change::content_constants! {
     "../../../../../../content/movement/monster-step.json",
     crystal_wolf: Key,
-    machine: u16,
     jaw_trap: u16,
 }
 
 use super::*;
+pub const JAW_TRAP: u16 = FACTS.jaw_trap;
 use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
 use crate::map::boot::BundleCollisionIndexExt;
 use crate::map::{overlay::TilePos, view};
@@ -76,10 +76,10 @@ pub(super) fn prepare_step_in(
     let Ok(Some(stack)) = view::compose_tile(&map.overlay, &map.facts, pos) else {
         return None;
     };
-    let machine_present = stack
-        .entries
-        .iter()
-        .any(|entry| entry.facts.appearance_id == FACTS.machine);
+    let machine_present = stack.entries.iter().any(|entry| {
+        entry.facts.appearance_id
+            == oteryn_gameplay_durability::durability::raid_runner::cake::CAKE_ACTIONS.machine
+    });
     // Crystal thornfire_wolf.lua:3-12: removal plus a fresh, fully healthy Crystal Wolf.
     // This callback has neither the trap's protection-zone check nor its jaw-trap guard.
     use oteryn_gameplay_world_change::phase::{BOG, WOLF as THORNFIRE_WOLF};

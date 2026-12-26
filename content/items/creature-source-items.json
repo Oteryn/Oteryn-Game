@@ -12,19 +12,6 @@
   "soul_create": ["oteryn:item.tibia.i23726"],
   "soul_transform": ["oteryn:item.tibia.i23727", "oteryn:item.tibia.i23728"],
   "soul_expire": ["oteryn:item.tibia.i23726", "oteryn:item.tibia.i23727", "oteryn:item.tibia.i23728"],
-  "ugly_monster_drop": [
-    "oteryn:item.tibia.i836",
-    "oteryn:item.tibia.i3577",
-    "oteryn:item.tibia.i3582",
-    "oteryn:item.tibia.i3586",
-    "oteryn:item.tibia.i3587",
-    "oteryn:item.tibia.i3591",
-    "oteryn:item.tibia.i3593",
-    "oteryn:item.tibia.i3601",
-    "oteryn:item.tibia.i30059",
-    "oteryn:item.tibia.i30060",
-    "oteryn:item.tibia.i30061"
-  ],
   "drome": [
     "oteryn:item.tibia.i2128",
     "oteryn:item.tibia.i2129",

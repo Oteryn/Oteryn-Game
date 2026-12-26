@@ -6,7 +6,6 @@ oteryn_gameplay_world::map::content_constants! {
     chagorz_key: Key,
     pillar_key: Key,
     elder_bloodjaw_key: Key,
-    chagorz_room_centre: (i32,i32,i16),
     pillar_floor: u8,
     pillar_count_range_tiles: u16,
     pillar_offset_tiles: u8,
@@ -31,7 +30,8 @@ pub const CHAGORZ_KEY: &str = FACTS.chagorz_key;
 pub const PILLAR_KEY: &str = FACTS.pillar_key;
 pub const ELDER_BLOODJAW_KEY: &str = FACTS.elder_bloodjaw_key;
 pub const CHAGORZ_ROOM_CENTRE: RoomPosition = {
-    let (x, y, floor) = FACTS.chagorz_room_centre;
+    let (x, y, floor) =
+        oteryn_gameplay_content::content::native_rotten_blood_callbacks::rooms::CHAGORZ;
     RoomPosition { x, y, floor }
 };
 pub const PILLAR_FLOOR: u8 = FACTS.pillar_floor;

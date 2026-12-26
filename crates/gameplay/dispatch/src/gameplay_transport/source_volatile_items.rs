@@ -202,9 +202,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<Arc<SourceVolatileProjection>> {
         let binding = self.source_projection_binding(runtime)?;
         let index = super::item_ref_admission::pinned_index(runtime, self.active_generation)?;
-        let revision = index.revision(POD_RULES.key)?;
+        let revision =
+            index.revision(crate::content::bosses::activity_template::primal::PRIMAL_POD)?;
         let native = self.active_generation?.native_gameplay()?;
-        let profile = native.item_policy(POD_RULES.key, revision)?.record();
+        let profile = native
+            .item_policy(
+                crate::content::bosses::activity_template::primal::PRIMAL_POD,
+                revision,
+            )?
+            .record();
         let ReferenceItemField::Known(physical) = &profile.semantics.physical else {
             return None;
         };
@@ -221,7 +227,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let facts = EntryFacts {
             definition: MapDefinition::Item(index.definition_ref(
                 "Item",
-                POD_RULES.key,
+                crate::content::bosses::activity_template::primal::PRIMAL_POD,
                 revision,
             )?),
             terrain_kind: None,

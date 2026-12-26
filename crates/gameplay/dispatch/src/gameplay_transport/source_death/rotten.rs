@@ -21,9 +21,9 @@ impl RottenDeathAction {
     ) -> Result<Option<Self>, ()> {
         let event = begin.events().get(index).ok_or(())?;
         let key = match event.name() {
-            "VemiathMechanicsDeath" => DEATH_SOURCES.vemiath,
-            "ChagorzMechanicsDeath" => DEATH_SOURCES.chagorz,
-            "BakragoreMechanicsDeath" => DEATH_SOURCES.bakragore,
+            "VemiathMechanicsDeath" => VEMIATH_KEY,
+            "ChagorzMechanicsDeath" => CHAGORZ_KEY,
+            "BakragoreMechanicsDeath" => BAKRAGORE_KEY,
             _ => return Ok(None),
         };
         if begin.definition_key() != key
@@ -36,7 +36,7 @@ impl RottenDeathAction {
         {
             return Err(());
         }
-        let loot = if key == DEATH_SOURCES.bakragore {
+        let loot = if key == BAKRAGORE_KEY {
             let count = states
                 .rotten_blood_callbacks
                 .capture_bakragore_death_essences(runtime, begin)?;

@@ -2,7 +2,7 @@
 //! shared200 goal. A validated native NPC caller supplies this private context;
 //! ordinary USE never selects this recipe.
 use super::*;
-use crate::durability::raid_runner::cake::CAKE_ACTIONS;
+use crate::durability::raid_runner::cake::{CAKE_ACTIONS, CAKE_BAKERS};
 
 pub const RECIPE: &str = "oteryn:cake.baker-substances";
 #[derive(Debug, Clone)]
@@ -12,7 +12,7 @@ pub struct CakeBakerContext {
 }
 
 pub fn is_baker(key: &str) -> bool {
-    CAKE_ACTIONS.bakers.contains(&key)
+    CAKE_BAKERS.cities.iter().any(|&(baker, _)| key == baker)
 }
 
 impl DurabilityRoot {
@@ -86,7 +86,7 @@ pub(super) async fn prepare(
     if !is_baker(&context.npc_key)
         || request.target.is_some()
         || definition.family != "Item"
-        || definition.production_key != CAKE_ACTIONS.substance
+        || definition.production_key != CAKE_BAKERS.item
         || definition.revision_ref != "definition-r1"
         || !(1..=100).contains(&quantity)
     {

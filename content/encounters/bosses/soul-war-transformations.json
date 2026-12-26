@@ -1,10 +1,4 @@
 {
-  "megalomania": [
-    "oteryn:creature.goshnar_s_megalomania_purple",
-    "oteryn:creature.goshnar_s_megalomania_green",
-    "oteryn:creature.goshnar_s_megalomania_blue"
-  ],
-  "lesser": "oteryn:creature.lesser_splinter_of_madness",
   "greater": "oteryn:creature.greater_splinter_of_madness",
   "splinter_health": 4000,
   "burning_health": 15000,

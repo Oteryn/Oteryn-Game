@@ -1,11 +1,6 @@
 {
   "vemiath": {
     "creature": "oteryn:creature.vemiath",
-    "portal": [
-      33043,
-      32335,
-      15
-    ],
     "footprint": [
       43589,
       43590,
@@ -19,11 +14,6 @@
   },
   "chagorz": {
     "creature": "oteryn:creature.chagorz",
-    "portal": [
-      33043,
-      32366,
-      15
-    ],
     "footprint": [
       43589,
       43590,
@@ -37,11 +27,6 @@
   },
   "bakragore": {
     "creature": "oteryn:creature.bakragore",
-    "portal": [
-      33043,
-      32397,
-      15
-    ],
     "footprint": [
       43589,
       43590,

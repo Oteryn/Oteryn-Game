@@ -1138,7 +1138,15 @@ fn drome_roles_loads() {
     assert!(drome_roles::PARALYZE_INTERVAL_US > u64::from(drome_roles::PARALYZE_MS) * 1000);
 }
 
+pub mod endgame_policy {
+    include!(concat!(env!("OUT_DIR"), "/endgame_policy.rs"));
+}
+
 pub mod primal {
+    pub use super::endgame_policy::{
+        AFTER_KILL_SECONDS, MINIMUM_PLAYERS, RETRY_SECONDS as COOLDOWN_SECONDS,
+        SLOTS as PRIMAL_SLOTS, TIME_LIMIT_SECONDS,
+    };
 
     include!(concat!(env!("OUT_DIR"), "/primal.rs"));
 }
