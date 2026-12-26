@@ -31,10 +31,13 @@ def global_market_admissions():
     native = ROOT / "tools/content-schema/native-gameplay"
     client = json.loads((native / "client-item-admissions.json").read_bytes())
     wares = json.loads((native / "market-ware-item-profiles.json").read_bytes())
+    return tradeable_admissions(client, wares, load_capture(ROOT))
+
+
+def tradeable_admissions(client, wares, capture):
     admitted = set(client["definitions"]) | {
         int(i) for i in wares["additional_client"]["items"]
     }
-    capture = load_capture(ROOT)
     return {
         i: "admitted client Item tradeable in the Global Cyclopedia"
         for i in admitted
@@ -68,6 +71,12 @@ class MarketCrystalParity(unittest.TestCase):
     def setUp(self):
         self.packet = json.loads(parity.OUTPUT.read_text())
         self.crystal = set(self.packet["crystal_market_ids"])
+
+    def test_global_flag_and_packet_membership_are_both_required(self):
+        client = {"definitions": [1, 2]}
+        wares = {"additional_client": {"items": {"3": {}, "4": {}}}}
+        capture = {i: {"tradeable_in_market": i in (1, 3, 5)} for i in range(1, 6)}
+        self.assertEqual(set(tradeable_admissions(client, wares, capture)), {1, 3})
 
     def test_content_marketable_equals_crystal_market_on_defined_items(self):
         defined, known = content_marketable()
