@@ -1,0 +1,13 @@
+{
+  "progress_prefix": "oteryn:quest-progress/world-change-journal/",
+  "callback_prefix": "oteryn:quest-callback/worldchg-m31/",
+  "kill_prefix": "oteryn:quest-transition/native-kills/m31/",
+  "reward_prefix": "oteryn:quest-reward/worldchg-m31/",
+  "lumberjack_quest": "oteryn:quest.authored.lumberjack_mini_world_change",
+  "lumberjack_program": "lumberjack",
+  "hive_quest": "oteryn:quest.authored.hive_born_world_change",
+  "lumberjack_rewards": [
+    "oteryn:quest-reward/worldchg-m31/lumberjack/chip",
+    "oteryn:quest-reward/worldchg-m31/lumberjack/report"
+  ]
+}

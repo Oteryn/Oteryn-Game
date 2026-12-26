@@ -76,7 +76,21 @@ impl Occurrence {
     }
 }
 
-const BLOOD_HERB_KEY: &str = "oteryn:quest-reward/r4-d06-bored-wyda-mission";
+crate::quest::native_facts::facts!("occurrence.json",
+    opening: &'static str => text,
+    bored_quest: &'static str => text,
+    wyda: &'static str => text,
+    exchange: &'static str => text,
+    gate: &'static str => text,
+    prompt: &'static str => text,
+    decline: &'static str => text,
+    horse_station: &'static str => text,
+    rental_track: &'static str => text,
+    horse_rental_mounts: [&'static str; 3] => texts,
+    horse_rental_callbacks: [&'static str; 2] => texts,
+);
+
+const BLOOD_HERB_KEY: &str = FACTS.opening;
 
 pub(super) fn parse_blood_herb_opening(document: &str) -> Option<RewardCallback> {
     let bindings = super::Bindings::parse(document.as_bytes()).ok()?;
@@ -101,8 +115,8 @@ pub(in crate::quest) fn blood_herb_opening() -> Option<&'static RewardCallback> 
 
 /// Match Wyda's authored Blood Herb opening while keeping the event mission unavailable.
 pub fn wyda_blood_herb_opening(callback: &RewardCallback) -> bool {
-    if callback.quest != "oteryn:quest.bored_mini_world_change"
-        || callback.npc != "oteryn:npc.wyda"
+    if callback.quest != FACTS.bored_quest
+        || callback.npc != FACTS.wyda
         || callback.key != BLOOD_HERB_KEY
     {
         return false;
@@ -112,18 +126,17 @@ pub fn wyda_blood_herb_opening(callback: &RewardCallback) -> bool {
 
 /// Wyda's Blood Herb prompt, paid turn-in and decline under the Bored event quest.
 pub fn bored_witch_exchange(callback: &RewardCallback) -> bool {
-    callback.quest == "oteryn:quest.bored_mini_world_change"
-        && callback.npc == "oteryn:npc.wyda"
+    callback.quest == FACTS.bored_quest
+        && callback.npc == FACTS.wyda
         && match callback.key.as_str() {
-            "oteryn:quest-reward/r4-d06-bored-wyda-herb-exchange" => {
+            key if key == FACTS.exchange => {
                 callback
                     .weighted_exchange
                     .as_ref()
                     .and_then(|exchange| exchange.world_change.as_deref())
-                    == Some("bored")
+                    == Some(FACTS.gate)
             }
-            "oteryn:quest-reward/r4-d06-bored-wyda-herb-prompt"
-            | "oteryn:quest-reward/r4-d06-bored-wyda-herb-decline" => {
+            key if key == FACTS.prompt || key == FACTS.decline => {
                 callback.take.is_empty() && callback.give.is_none()
             }
             _ => false,
@@ -149,17 +162,10 @@ pub fn personal_event_offered(callback: &RewardCallback) -> bool {
 
 /// Shared World phase owns the station. The character track records a paid
 /// rental start only, and never acts as a World transition by itself.
-pub const HORSE_STATION_QUEST: &str = "oteryn:quest.horse_station_world_change";
-pub const HORSE_RENTAL_TRACK: &str = "oteryn:quest-progress/horse-station/rental-start";
-pub const HORSE_RENTAL_MOUNTS: [&str; 3] = [
-    "oteryn:content.mount.rented_horse",
-    "oteryn:content.mount.rented_horse_brown",
-    "oteryn:content.mount.rented_horse_gray",
-];
-pub const HORSE_RENTAL_CALLBACKS: [&str; 2] = [
-    "oteryn:quest-reward/horse-station/appaloosa/rent",
-    "oteryn:quest-reward/horse-station/palomino/rent",
-];
+pub const HORSE_STATION_QUEST: &str = FACTS.horse_station;
+pub const HORSE_RENTAL_TRACK: &str = FACTS.rental_track;
+pub const HORSE_RENTAL_MOUNTS: [&str; 3] = FACTS.horse_rental_mounts;
+pub const HORSE_RENTAL_CALLBACKS: [&str; 2] = FACTS.horse_rental_callbacks;
 
 /// The installed landmark journey predates the two rental callbacks. Preserve
 /// its exact definition hash and the new track's canonical zero default.

@@ -1,0 +1,20 @@
+{
+  "thieves": "oteryn:quest.the_thieves_guild_quest",
+  "claim": "oteryn:reward-claim.quest.u8_2.the_thieves_guild_quest.reward_book",
+  "source_claim": "canary:reward-claim/quest/u8_2/the_thieves_guild_quest/reward_book",
+  "dreamer": "oteryn:quest.dreamer_s_challenge_quest",
+  "sword": 6195,
+  "book": 6196,
+  "wine": [
+    6197,
+    6198,
+    6199,
+    6200
+  ],
+  "sword_capacity": 20,
+  "wine_capacity": 8,
+  "text_item": 2816,
+  "fluid_item": 2874,
+  "subtype": 2,
+  "book_count": 1
+}

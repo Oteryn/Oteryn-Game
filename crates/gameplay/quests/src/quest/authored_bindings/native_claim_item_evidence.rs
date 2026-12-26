@@ -4,6 +4,22 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
 
+crate::quest::native_facts::facts!("native-claim-item-evidence.json",
+    thieves: &'static str => text,
+    claim: &'static str => text,
+    source_claim: &'static str => text,
+    dreamer: &'static str => text,
+    sword: u64 => u64,
+    book: u64 => u64,
+    wine: [u64; 4] => numbers,
+    sword_capacity: u64 => u64,
+    wine_capacity: u64 => u64,
+    text_item: u64 => u64,
+    fluid_item: u64 => u64,
+    subtype: u64 => u64,
+    book_count: u64 => u64,
+);
+
 const SOURCE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../../tools/content-schema/reward-claim-authoring/container_native_source.json"
@@ -130,9 +146,9 @@ pub(super) fn resolves(quest: &Value, hold: &Value) -> bool {
 /// The archived RewardBook is a standalone native text claim. Preserve the
 /// SOURCE core digest and reconcile only its exact generated native lowering.
 pub(super) fn resolves_thieves_book(quest: &Value, hold: &Value) -> bool {
-    const QUEST: &str = "oteryn:quest.the_thieves_guild_quest";
-    const CLAIM: &str = "oteryn:reward-claim.quest.u8_2.the_thieves_guild_quest.reward_book";
-    const SOURCE_CLAIM: &str = "canary:reward-claim/quest/u8_2/the_thieves_guild_quest/reward_book";
+    const QUEST: &str = FACTS.thieves;
+    const CLAIM: &str = FACTS.claim;
+    const SOURCE_CLAIM: &str = FACTS.source_claim;
     const CONTENTS_SHA256: &str =
         "c8f3451cdd6cfc42836542ad5ec06c5650180ab60292b514294d3c5a873db7a0";
     if quest["identity"]["key"] != QUEST
@@ -184,7 +200,7 @@ pub(super) fn resolves_thieves_book(quest: &Value, hold: &Value) -> bool {
 /// Dreamer's Challenge uses these existing reward owners for side chests.
 /// The source definition keeps its historical holds for the source inventory.
 pub(super) fn resolves_dreamer_auxiliary(quest: &Value, hold: &Value) -> bool {
-    if quest["identity"]["key"] != "oteryn:quest.dreamer_s_challenge_quest" {
+    if quest["identity"]["key"] != FACTS.dreamer {
         return false;
     }
     let expected = match (hold["code"].as_str(), hold["source_key"].as_str()) {
@@ -248,11 +264,13 @@ fn dreamer_auxiliary_proofs() -> Vec<Proof> {
 fn dreamer_auxiliary_proof(definition: &Value, source: &Value, digest: &str) -> Option<Proof> {
     let (suffix, uids): (_, &[_]) = match definition["identity"]["key"].as_str()? {
         "oteryn:reward-claim.quest.u7_9.dreamers_challenge.bplong_sword" => {
-            ("bplong_sword", &[6195])
+            ("bplong_sword", &[FACTS.sword])
         }
-        "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chest_book" => ("chest_book", &[6196]),
+        "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chest_book" => {
+            ("chest_book", &[FACTS.book])
+        }
         "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chests_wine" => {
-            ("chests_wine", &[6197, 6198, 6199, 6200])
+            ("chests_wine", &FACTS.wine)
         }
         _ => return None,
     };
@@ -276,7 +294,7 @@ fn dreamer_auxiliary_proof(definition: &Value, source: &Value, digest: &str) -> 
         return None;
     }
     for ((placement, projection), &uid) in placements.iter().zip(projected).zip(uids) {
-        let evidence = source[if uid == 6196 {
+        let evidence = source[if uid == FACTS.book {
             "leaf_entries"
         } else {
             "entries"
@@ -336,14 +354,14 @@ fn dreamer_placement_matches(
             .iter()
             .find(|entry| entry["unique_id"] == uid)
     };
-    if uid == 6196 {
+    if uid == FACTS.book {
         let [reward] = rewards.as_slice() else {
             return false;
         };
         return contents.is_empty()
             && projection["capacity"].is_null()
             && item_matches(&projection["root"], &reward[0])
-            && reward[1] == 1
+            && reward[1] == FACTS.book_count
             // The chosen text prepends the heading to the unchanged donor names.
             && text().is_some_and(|entry| {
                 projection["root_text"]
@@ -354,15 +372,20 @@ fn dreamer_placement_matches(
             });
     }
     item_matches(&projection["root"], &setting["container"])
-        && projection["capacity"] == if uid == 6195 { 20 } else { 8 }
+        && projection["capacity"]
+            == if uid == FACTS.sword {
+                FACTS.sword_capacity
+            } else {
+                FACTS.wine_capacity
+            }
         && contents.len() == rewards.len()
         && contents.iter().zip(rewards).all(|(item, reward)| {
             item_matches(&item["item"], &reward[0])
                 && item["count"] == reward[1]
-                && if reward[0] == 2816 {
+                && if reward[0] == FACTS.text_item {
                     text().is_some_and(|entry| item["text"] == entry["text"])
-                } else if reward[0] == 2874 {
-                    item["fluid_subtype"] == 2
+                } else if reward[0] == FACTS.fluid_item {
+                    item["fluid_subtype"] == FACTS.subtype
                 } else {
                     item.get("text").is_none() && item.get("fluid_subtype").is_none()
                 }
