@@ -436,8 +436,8 @@ fn every_writer_that_the_server_starts_asks_the_list() -> std::io::Result<()> {
     assert_eq!(
         alone,
         BTreeSet::from([
-            // Beside its `commit_first` of both traders.
-            "player_trade/command.rs",
+            // The trade package takes it beside its `commit_first` of both traders.
+            "player_trade.rs",
             // Beside its `commit_first`.
             "pvp_death.rs",
             // A hit spends worn charges only, and harm between players is commit-first.

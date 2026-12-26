@@ -42,6 +42,7 @@ oteryn-gameplay-dispatch-core = { version = "=0.1.0", path = "../dispatch-core" 
 oteryn-gameplay-dispatch-market = { version = "=0.1.0", path = "../dispatch-market" }
 oteryn-gameplay-dispatch-mail = { version = "=0.1.0", path = "../dispatch-mail" }
 oteryn-gameplay-dispatch-store = { version = "=0.1.0", path = "../dispatch-store" }
+oteryn-gameplay-dispatch-trade = { version = "=0.1.0", path = "../dispatch-trade" }
 oteryn-gameplay-domain = { version = "=0.1.0", path = "../domain" }
 oteryn-gameplay-durability = { version = "=0.1.0", path = "../durability" }
 oteryn-gameplay-encounter-rules = { version = "=0.1.0", path = "../encounter-rules" }
@@ -80,6 +81,7 @@ oteryn-gameplay-content = { version = "=0.1.0", path = "../../gameplay/content",
 oteryn-gameplay-dispatch-core = { version = "=0.1.0", path = "../dispatch-core", features = ["test-support"] }
 oteryn-gameplay-dispatch-mail = { version = "=0.1.0", path = "../dispatch-mail", features = ["test-support"] }
 oteryn-gameplay-dispatch-store = { version = "=0.1.0", path = "../dispatch-store", features = ["test-support"] }
+oteryn-gameplay-dispatch-trade = { version = "=0.1.0", path = "../dispatch-trade", features = ["test-support"] }
 oteryn-gameplay-durability = { version = "=0.1.0", path = "../../gameplay/durability", features = ["test-support"] }
 oteryn-gameplay-entities = { version = "=0.1.0", path = "../entities", features = ["test-support"] }
 oteryn-gameplay-foundation = { version = "=0.1.0", path = "../../gameplay/foundation", features = ["test-support"] }
