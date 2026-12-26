@@ -2165,9 +2165,16 @@ fn tick_library(
         counter += 1;
         value.map_or(upper, |value| (value % u64::from(upper)) as u32)
     };
+    let tile = |p: MovementLocalPosition| -> Result<TilePos, CarrierError> {
+        Ok(TilePos {
+            x: u16::try_from(p.x).map_err(|_| CarrierError::PlanConflict)?,
+            y: u16::try_from(p.y).map_err(|_| CarrierError::PlanConflict)?,
+            floor: i8::try_from(-p.floor).map_err(|_| CarrierError::PlanConflict)?,
+        })
+    };
     if let Some(at) = fight.take_ward(runtime) {
         // CONST_ME_HOLYAREA
-        map.facts.emit_movement_effect(at, 50);
+        map.facts.emit_movement_effect(tile(at)?, 50);
     }
     fight.advance(runtime, now_us, draw, |runtime, at| {
         super::quest_callbacks::room_contains(room, at) && placement(cells, runtime, at)
@@ -2179,13 +2186,6 @@ fn tick_library(
         map.facts.emit_movement_speech(line);
     }
     if fight.owns_portal() {
-        let tile = |p: MovementLocalPosition| -> Result<TilePos, CarrierError> {
-            Ok(TilePos {
-                x: u16::try_from(p.x).map_err(|_| CarrierError::PlanConflict)?,
-                y: u16::try_from(p.y).map_err(|_| CarrierError::PlanConflict)?,
-                floor: i8::try_from(-p.floor).map_err(|_| CarrierError::PlanConflict)?,
-            })
-        };
         // The first free chamber with room to stand; with none, the portal leads nowhere.
         let endpoints = match fight.portal(now_us) {
             Some((from, until, chambers)) => chambers

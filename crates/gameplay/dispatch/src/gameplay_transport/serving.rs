@@ -352,10 +352,7 @@ pub async fn serve_gameplay(
             bulletin_source: config.bulletin_source,
             game_reconnect_key,
             gameplay_idle_policy: owners.gameplay_idle_policy,
-            server_messages: drain.messages().hub(),
-            server_messages: std::sync::Arc::new(raid_notices::ServerMessageHub::for_players(
-                players,
-            )),
+            server_messages: drain.messages().hub_for_players(players),
             spell_states: tokio::sync::Mutex::new(actor_spell::ChannelSpellStates::for_players(
                 players,
             )),

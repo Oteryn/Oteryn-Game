@@ -243,7 +243,8 @@ fn raid_notice_recipient_bound_matches_listener_and_reuses_departed_entries() ->
 fn x7a_limit_sizes_the_notice_recipients() -> TestResult {
     for players in [1, 300, ChannelPlayerLimit::MAX] {
         let limit = ChannelPlayerLimit::new(players).ok_or("limit")?;
-        let hub = ServerMessageHub::for_players(limit);
+        let hub = ServerMessageHub::default();
+        hub.limit_players(limit);
         for index in 0..players {
             assert!(hub.join(session(u16::try_from(index)?)?, 1), "{index}");
         }
