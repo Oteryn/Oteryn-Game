@@ -93,6 +93,8 @@ pub const PIN_LOGGING_OFF: &str = "SET SESSION log_parameter_max_length = 0; \
 
 /// True while the session holds the values [`PIN_LOGGING_OFF`] pins. Reading needs no privilege.
 /// A macro so that the statements using it stay `&'static str`.
+#[doc(hidden)]
+#[macro_export]
 macro_rules! logging_pinned_off {
     () => {
         "current_setting('log_parameter_max_length') = '0' \

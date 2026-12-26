@@ -26,6 +26,11 @@ use crate::foundation::WorldId;
 pub use gameplay_idle::GameplayIdleState;
 use oteryn_protocol_oteryn::achievement_notices::AchievementEarned;
 use oteryn_protocol_oteryn::achievement_notices::AchievementWatermark;
+use oteryn_protocol_oteryn::encode_state_delta;
+use oteryn_protocol_oteryn::npc_service::{
+    DELTA_TYPE_NPC_CONVERSATION_V1, NpcConversation, STATE_DOMAIN_NPC_CONVERSATION,
+    encode_npc_conversation,
+};
 use oteryn_protocol_oteryn::world_object::MAX_GATE_MESSAGE_ID;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use quest_log::QuestLogContinuity;
@@ -702,4 +707,28 @@ pub async fn join_leaf_wait<T>(
         Some(deadline) => tokio::time::timeout_at(deadline, wait).await.ok(),
         None => Some(wait.await),
     }
+}
+
+/// The domain 7 delta replacing the whole conversation, from `revision` at the sequence after
+/// `sequence`, with the new revision; `None` on an encoding fault.
+pub fn npc_conversation_delta(
+    generation: u64,
+    sequence: u64,
+    revision: u64,
+    conversation: &NpcConversation,
+) -> Option<(u64, Vec<u8>, u64)> {
+    let delta_sequence = sequence.checked_add(1)?;
+    let to = revision.checked_add(1)?;
+    let payload = encode_npc_conversation(conversation).ok()?;
+    let frame = encode_state_delta(
+        generation,
+        delta_sequence,
+        STATE_DOMAIN_NPC_CONVERSATION,
+        revision,
+        to,
+        DELTA_TYPE_NPC_CONVERSATION_V1,
+        &payload,
+    )
+    .ok()?;
+    Some((delta_sequence, frame, to))
 }

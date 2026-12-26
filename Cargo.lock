@@ -5221,7 +5221,11 @@ dependencies = [
  "oteryn-gameplay-dispatch-core",
  "oteryn-gameplay-dispatch-mail",
  "oteryn-gameplay-dispatch-market",
+<<<<<<< 28392f191c69bbf8d5f1121b23c170e333473b1f
  "oteryn-gameplay-dispatch-monsters",
+=======
+ "oteryn-gameplay-dispatch-npc",
+>>>>>>> 3a78bb7962366653418c974ff223545b5d009857
  "oteryn-gameplay-dispatch-progression",
  "oteryn-gameplay-dispatch-social",
  "oteryn-gameplay-dispatch-store",
@@ -5335,15 +5339,22 @@ dependencies = [
 ]
 
 [[package]]
+<<<<<<< 28392f191c69bbf8d5f1121b23c170e333473b1f
 name = "oteryn-gameplay-dispatch-monsters"
 version = "0.1.0"
 dependencies = [
  "oteryn-error-codes",
  "oteryn-gameplay-combat",
+=======
+name = "oteryn-gameplay-dispatch-npc"
+version = "0.1.0"
+dependencies = [
+>>>>>>> 3a78bb7962366653418c974ff223545b5d009857
  "oteryn-gameplay-content",
  "oteryn-gameplay-dispatch-core",
  "oteryn-gameplay-domain",
  "oteryn-gameplay-durability",
+<<<<<<< 28392f191c69bbf8d5f1121b23c170e333473b1f
  "oteryn-gameplay-encounter-rules",
  "oteryn-gameplay-encounters",
  "oteryn-gameplay-entities",
@@ -5354,6 +5365,23 @@ dependencies = [
  "oteryn-gameplay-world",
  "oteryn-protocol-oteryn",
  "oteryn-simulation-determinism",
+=======
+ "oteryn-gameplay-economy",
+ "oteryn-gameplay-entities",
+ "oteryn-gameplay-items",
+ "oteryn-gameplay-monster-ai",
+ "oteryn-gameplay-npc",
+ "oteryn-gameplay-progression",
+ "oteryn-gameplay-quests",
+ "oteryn-gameplay-social",
+ "oteryn-gameplay-spell",
+ "oteryn-gameplay-world",
+ "oteryn-gameplay-world-change",
+ "oteryn-protocol-oteryn",
+ "oteryn-simulation-determinism",
+ "serde",
+ "serde_json",
+>>>>>>> 3a78bb7962366653418c974ff223545b5d009857
  "sha2",
  "tokio",
 ]
