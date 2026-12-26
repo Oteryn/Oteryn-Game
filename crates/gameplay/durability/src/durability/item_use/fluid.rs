@@ -6,6 +6,7 @@
 //! `game_item_fluid_states` row (none = empty) changed only with one
 //! `game_item_fluid_transitions` record per changed container and CommandRef, under the holder's
 //! current item fence and with each container's backpack path locked as an item use locks it.
+use crate::durability::field_removal::GROUND_FIELDS;
 use super::*;
 use crate::durability::command_replay::encode_receipt_fence;
 
@@ -320,8 +321,8 @@ impl DurabilityRoot {
         if splash.as_ref().is_some_and(|s| {
             s.placement.is_empty()
                 || s.fluid_subtype == 0
-                || s.splash_item_id != 2886
-                || s.lifetime_millis != 45_000
+                || s.splash_item_id != GROUND_FIELDS.splash_id
+                || s.lifetime_millis != GROUND_FIELDS.splash_ms
         }) {
             return Err(ItemUseError::InvalidInput);
         }

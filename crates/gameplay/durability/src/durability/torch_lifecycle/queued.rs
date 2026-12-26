@@ -19,8 +19,25 @@ use std::time::{Duration, Instant};
 
 const KEY: &str = "oteryn:item.tibia.i";
 /// Three pairs, unlit and lit, and what is left of a torch.
-const STAGES: std::ops::RangeInclusive<u16> = 2920..=2926;
-const BURNT_DOWN: u16 = 2926;
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TorchStages {
+    first: u16,
+    burnt: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TORCH_STAGES: std::sync::LazyLock<TorchStages> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/items/torch-stages.json"))
+        .expect("invalid items/torch-stages.json")
+});
+
+#[test]
+fn loads_torch_stages() {
+    assert!(TORCH_STAGES.burnt > TORCH_STAGES.first && !is_lit(TORCH_STAGES.first) && !is_lit(TORCH_STAGES.burnt));
+}
+
 /// A torch that burns no longer than this is left to its deadline. The clocks of the store and of
 /// this process are read one after the other, and never this far apart.
 const ENDS: Duration = Duration::from_secs(5);
@@ -34,7 +51,7 @@ pub enum TorchTime {
 
 fn stage(definition: &str) -> Option<u16> {
     let stage = definition.strip_prefix(KEY)?.parse().ok()?;
-    STAGES.contains(&stage).then_some(stage)
+    (TORCH_STAGES.first..=TORCH_STAGES.burnt).contains(&stage).then_some(stage)
 }
 
 const fn is_lit(stage: u16) -> bool {
@@ -54,7 +71,7 @@ pub(in crate::durability) async fn read_times(
             let stage = stage(&entry.item.definition.production_key)?;
             Some((entry.item.item_instance_id, stage))
         })
-        .filter(|(_, stage)| *stage != BURNT_DOWN)
+        .filter(|(_, stage)| *stage != TORCH_STAGES.burnt)
         .collect();
     if torches.is_empty() {
         return Ok(BTreeMap::new());
@@ -129,7 +146,7 @@ pub fn plan_torch(
         && definition.revision_ref == "definition-r1"
         && torch.quantity == 1
         && (1..=MAX_USE_INTENT_BYTES).contains(&intent.len());
-    let stage = stage(&definition.production_key).filter(|stage| known && *stage != BURNT_DOWN)?;
+    let stage = stage(&definition.production_key).filter(|stage| known && *stage != TORCH_STAGES.burnt)?;
     let (next, time) = match carried.torches.get(&item)? {
         TorchTime::Out { left } if !is_lit(stage) => (
             stage + 1,

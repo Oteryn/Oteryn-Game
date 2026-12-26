@@ -2,6 +2,7 @@
 //! minted in the original cast transaction, not inferred from current names.
 pub(crate) mod event_items;
 
+use crate::durability::field_removal::GROUND_FIELDS;
 use super::spell_item_transaction::{
     SpellItemAuthority, SpellItemError, SpellItemScopeAuthority, check_scope_transaction,
     check_transaction,
@@ -537,9 +538,9 @@ pub(super) async fn schedule_source_scope_intrinsic_transform_in_transaction(
         .as_ref()
         .ok_or(SpellItemError::Rejected("source transform decay missing"))?;
     if definition.definition.family != "Item"
-        || definition.definition.production_key != "oteryn:item.tibia.i43297"
+        || definition.definition.production_key != GROUND_FIELDS.transform
         || definition.definition.revision_ref != "definition-r1"
-        || decay.duration_millis != 248_000
+        || decay.duration_millis != GROUND_FIELDS.transform_ms
         || decay.target.is_some()
         || !definition.decay_chain.is_empty()
         || !definition.materializable
@@ -555,7 +556,7 @@ pub(super) async fn schedule_source_scope_intrinsic_transform_in_transaction(
     }
     let deadline =
         original_execution_unix_ms
-            .checked_add(248_000)
+            .checked_add(i64::from(GROUND_FIELDS.transform_ms))
             .ok_or(SpellItemError::Rejected(
                 "source transform deadline overflow",
             ))?;

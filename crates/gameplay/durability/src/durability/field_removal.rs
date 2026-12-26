@@ -29,15 +29,10 @@ pub async fn remove_field_in_transaction(
         .iter()
         .find(|row| row.item_instance_id == item)
         .ok_or(SpellItemError::Rejected("field is no longer on this tile"))?;
+    let key = row.definition.production_key.as_str();
     let allowed = match tool {
-        None => matches!(
-            row.definition.production_key.as_str(),
-            "oteryn:item.tibia.i10181" | "oteryn:item.tibia.i10182"
-        ),
-        Some(_) => matches!(
-            row.definition.production_key.as_str(),
-            "oteryn:item.tibia.i2130" | "oteryn:item.tibia.i3635" | "oteryn:item.tibia.i30224"
-        ),
+        None => GROUND_FIELDS.bare.contains(&key),
+        Some(_) => GROUND_FIELDS.tool.contains(&key),
     };
     if !allowed || row.field_origin.is_none() {
         return Err(SpellItemError::Rejected("unsupported field removal source"));
@@ -123,4 +118,27 @@ pub async fn retire_restarted_fields(
         }
     }
     Ok(rows.len())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct GroundFields {
+    pub(in crate::durability) bare: [&'static str; 2],
+    pub(in crate::durability) tool: [&'static str; 3],
+    pub(in crate::durability) splash_id: u32,
+    pub(in crate::durability) splash_ms: u64,
+    pub(in crate::durability) transform: &'static str,
+    pub(in crate::durability) transform_ms: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static GROUND_FIELDS: std::sync::LazyLock<GroundFields> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../content/items/ground-fields.json"))
+        .expect("invalid items/ground-fields.json")
+});
+
+#[test]
+fn loads_ground_fields() {
+    assert!(GROUND_FIELDS.splash_ms > 0 && GROUND_FIELDS.transform_ms > 0 && !GROUND_FIELDS.tool.iter().any(|key| GROUND_FIELDS.bare.contains(key)));
 }

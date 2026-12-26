@@ -23,7 +23,7 @@ pub(super) async fn prepare(
     let Some(target) = request.target.filter(|target| *target != request.source) else {
         return Ok(None);
     };
-    let Some(flask_id) = source_id(&flask.production_key).filter(|id| matches!(id, 283..=285))
+    let Some(flask_id) = source_id(&flask.production_key).filter(|id| (FLASKS.first..=FLASKS.last).contains(id))
     else {
         return Ok(None);
     };
@@ -294,4 +294,23 @@ pub(super) async fn apply(
 
 fn source_id(key: &str) -> Option<u32> {
     key.strip_prefix("oteryn:item.tibia.i")?.parse().ok()
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Flasks {
+    first: u32,
+    last: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static FLASKS: std::sync::LazyLock<Flasks> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/items/dispenser-flasks.json"))
+        .expect("invalid items/dispenser-flasks.json")
+});
+
+#[test]
+fn loads_flasks() {
+    assert!(FLASKS.first <= FLASKS.last);
 }
