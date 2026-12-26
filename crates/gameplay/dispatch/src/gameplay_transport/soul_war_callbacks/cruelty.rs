@@ -2,7 +2,6 @@
 //! One accepted Instance owns the source type counter (BOSS_RAID0 isolation).
 use super::*;
 pub(in crate::gameplay_transport) mod maw;
-const BOSS: &str = "oteryn:creature.goshnar_s_cruelty";
 #[derive(Debug)]
 pub(super) struct CrueltyCallbacks {
     boss: ExactActorRef,
@@ -21,7 +20,7 @@ impl CrueltyCallbacks {
         use crate::content::bosses::activity_template::PinnedActivitySourceRoom as Role;
         if room.pinned_activity_source_room() != Some(Role::GoshnarsCruelty)
             || !qualifies_source(runtime, native)
-            || source_actor(runtime, native, boss).as_deref() != Some(BOSS)
+            || source_actor(runtime, native, boss).as_deref() != Some(CRUELTY_RULES.boss)
             || runtime.content_pin().frame_binding_digest() != room.frame_binding().digest()
             || runtime.map_revision_digest() != room.map_revision_digest()
             || runtime
@@ -87,7 +86,7 @@ pub(super) async fn drive(
     let boss = runtime
         .companion_snapshot(owner.boss)
         .ok()
-        .filter(|boss| boss.health > 0 && boss.state.policy.definition_key == BOSS);
+        .filter(|boss| boss.health > 0 && boss.state.policy.definition_key == CRUELTY_RULES.boss);
     let Some(boss) = boss else {
         if !owner.disappeared {
             // The source global name lookup removes one Eye, not every actor
@@ -128,14 +127,15 @@ pub(super) async fn drive(
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct CrueltyRules {
+struct CrueltyRules<'a> {
+    boss: &'a str,
     boss_spawn: (i32, i32, i16),
     eye_spawn: (i32, i32, i16),
 }
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-static CRUELTY_RULES: std::sync::LazyLock<CrueltyRules> = std::sync::LazyLock::new(|| {
+static CRUELTY_RULES: std::sync::LazyLock<CrueltyRules<'static>> = std::sync::LazyLock::new(|| {
     serde_json::from_str(include_str!(
         "../../../../../../content/encounters/soul-war-cruelty.json"
     ))

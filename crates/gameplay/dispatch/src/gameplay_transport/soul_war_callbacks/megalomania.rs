@@ -339,6 +339,8 @@ pub(super) async fn drive(
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MegaRules<'a> {
+    name: &'a str,
+    home: (i32, i32, i16),
     lesser: &'a str,
     forms: [&'a str; 3],
     wrath: &'a str,

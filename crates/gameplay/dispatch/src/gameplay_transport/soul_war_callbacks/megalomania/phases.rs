@@ -11,12 +11,11 @@ use std::collections::{BTreeMap, VecDeque};
 mod death;
 mod timer;
 pub(in crate::gameplay_transport) use death::CopiedDeath;
-const NAME: &str = "Goshnar's Megalomania";
-const HOME: MovementLocalPosition = MovementLocalPosition {
-    x: 33710,
-    y: 31634,
-    floor: 14,
-};
+
+fn home() -> MovementLocalPosition {
+    let (x, y, floor) = MEGA_RULES.home;
+    MovementLocalPosition { x, y, floor }
+}
 
 #[derive(Debug)]
 enum Capture {
@@ -130,7 +129,7 @@ fn transform(runtime: &mut ChannelRuntimeV1, actor: ExactActorRef, to: Form) -> 
     Ok(())
 }
 fn named_boss(names: &[SourceNamedActor]) -> Result<Option<&SourceNamedActor>, ()> {
-    let named = creature_named(names, NAME)?;
+    let named = creature_named(names, MEGA_RULES.name)?;
     if named.is_some_and(|named| named.role != SourceNameRole::Creature) {
         return Err(());
     }
@@ -303,7 +302,7 @@ fn publish_timer(
                                 runtime,
                                 native,
                                 &before.state.policy.definition_key,
-                                HOME,
+                                home(),
                                 None,
                             )
                             .ok_or(())?;

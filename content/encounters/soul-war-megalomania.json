@@ -1,4 +1,10 @@
 {
+  "name": "Goshnar's Megalomania",
+  "home": [
+    33710,
+    31634,
+    14
+  ],
   "lesser": "oteryn:creature.lesser_splinter_of_madness",
   "forms": [
     "oteryn:creature.goshnar_s_megalomania_purple",

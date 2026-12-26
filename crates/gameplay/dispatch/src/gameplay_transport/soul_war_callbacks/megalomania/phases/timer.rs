@@ -102,7 +102,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Ok(false);
             }
-            let mut cells = vec![HOME];
+            let mut cells = vec![home()];
             for captured in owner.phases.captures.values() {
                 if let Capture::Aspect(plan) = captured {
                     cells.extend_from_slice(plan.candidates());
@@ -113,7 +113,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &runtime, room, &objects, &cells,
             )
             .ok_or(())?;
-            let names_plan = self.prepare_source_names(&runtime, &[NAME])?;
+            let names_plan = self.prepare_source_names(&runtime, &[MEGA_RULES.name])?;
             (
                 notice,
                 profile,

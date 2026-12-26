@@ -76,7 +76,7 @@ impl CopiedDeath {
             if mego.phases.aspect.is_some() {
                 None
             } else {
-                Some(owner.prepare_source_names(&runtime, &[NAME])?)
+                Some(owner.prepare_source_names(&runtime, &[MEGA_RULES.name])?)
             }
         };
         let names = if let Some(plan) = &plan {
