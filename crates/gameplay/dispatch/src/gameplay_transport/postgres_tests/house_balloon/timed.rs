@@ -510,7 +510,7 @@ async fn catalogue_is_busy_while_another_transaction_holds_its_relation(
         SelectedCapabilities::select(&offers, &[wire::CAPABILITY_HOUSE_FURNITURE_WRAP_V1])
             .ok_or("furniture list capability")?;
     let mut other = h.pool.begin().await?;
-    sqlx::query("LOCK TABLE game_item_locations IN ACCESS EXCLUSIVE MODE")
+    sqlx::query("LOCK TABLE game_item_house_interior_locations IN ACCESS EXCLUSIVE MODE")
         .execute(&mut *other)
         .await?;
     let (answer, write) = with_command_write(

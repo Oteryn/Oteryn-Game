@@ -287,6 +287,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let presence = {
             let runtime = self.runtime.lock().await;
             world_party::CurrentPartyPresence::qualify(&runtime, actor, admitted.game_session_id)
+                .filter(|_| {
+                    // A write of this Character in flight does not stop the look.
+                    crate::foundation::CharacterLease::new(
+                        fence.character_id,
+                        fence.character_lease_generation,
+                    )
+                    .is_ok_and(|lease| {
+                        runtime.player_slot_matches_lease(actor, admitted.game_session_id, lease)
+                    })
+                })
         };
         let Some(presence) = presence else {
             return PartyLook::NotCurrent;
