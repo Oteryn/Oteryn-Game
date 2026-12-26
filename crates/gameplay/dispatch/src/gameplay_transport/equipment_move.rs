@@ -1165,24 +1165,6 @@ async fn settle_equipment_move(
     refreshed
 }
 
-impl super::AdmissionRetryBudget<'_> {
-    async fn retry_equipment_checkpoint<T>(
-        &self,
-        mut step: impl AsyncFnMut() -> Result<T, ClockCheckpointError>,
-    ) -> super::CheckoutOutcome<T, ClockCheckpointError> {
-        loop {
-            let outcome = ClockCheckpointError::classify(step().await);
-            if !matches!(outcome, super::CheckoutOutcome::Busy(_))
-                || !self
-                    .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
-                    .await
-            {
-                return outcome;
-            }
-        }
-    }
-}
-
 /// Crystal 201189f8: data/scripts/movements/claw_of_the_noxious_spawn.lua:3-18.
 /// A committed equip has one neutral physical hit and one personal advance message.
 async fn apply_noxious_claw_equip(

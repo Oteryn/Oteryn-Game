@@ -12,19 +12,15 @@ use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, GameSessionState};
 use crate::gameplay_transport::AdmissionRetryBudget;
 use crate::spell::mana_training::RetainedTrainingCheckpoint;
+
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::training_save::TrainingSave;
+
 #[cfg(test)]
 tokio::task_local! {
     pub(in crate::gameplay_transport) static TRAINING_READBACK_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::gameplay_transport) enum TrainingSave {
-    NotApplicable,
-    Saved,
-    FencedOut,
-    Unknown,
-}
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn lock_training_turn(
         &self,
