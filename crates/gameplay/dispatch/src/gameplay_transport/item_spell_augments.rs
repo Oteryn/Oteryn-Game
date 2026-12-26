@@ -5,6 +5,7 @@ use crate::spell::{SpellDefinition, cast::PlayerSpellState, owned_cast_facts::Ow
 use oteryn_gameplay_content::content::item_spell_augments::{
     ItemSpellAugment, ItemSpellAugmentKind as K,
 };
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::item_spell_augments::world_event_leech;
 use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 
@@ -113,14 +114,6 @@ pub(super) fn cooldown(
         anchor.cooldown_deadlines = next.cooldowns.canonical_deadlines();
     }
     Ok(())
-}
-
-pub(super) fn world_event_leech(runtime: &crate::foundation::ChannelRuntimeV1) -> (u16, u16) {
-    if runtime.world_event_leech_active(super::npc_trade_command::unix_ms_now()) {
-        (300, 100)
-    } else {
-        (0, 0)
-    }
 }
 
 pub(super) fn leech(

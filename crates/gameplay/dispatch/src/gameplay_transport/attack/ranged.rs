@@ -10,18 +10,10 @@ use crate::spell::formula::FormulaInputs;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
-use oteryn_gameplay_progression::hit_training::HitBlock;
 
 mod from_memory;
-pub(super) use from_memory::install_queued_shot;
-use from_memory::{DecidedShot, ShotReads};
-
-#[derive(Debug, Clone)]
-pub(super) enum ShotImpact {
-    Ordinary,
-    Refused,
-    Area(Vec<ExactActorRef>),
-}
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::{PendingShot};
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::{ShotImpact};
 
 // Crystal weapons.cpp selects among the center and its eight neighbours.
 const MISS_OFFSETS: [(i32, i32); 9] = [
@@ -416,34 +408,10 @@ fn cost_binding(
 
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_item_transaction as items;
-use crate::durability::spell_items_abi::{
-    SourceCasterOrigin, SpellFieldOrigin, SpellItemOperation, SpellItemTransactionRequest,
-};
-use crate::durability::spell_owner_commit::{SpellCommitWindow, SpellLanePermit};
+use crate::durability::spell_items_abi::SpellItemOperation;
 use crate::gameplay_transport::actor_spell::{ChannelSpellStates, native_combat_cast};
 use crate::gameplay_transport::pvp_live::PreparedPvpTarget;
 use crate::spell::cast::PlayerSpellState;
-use oteryn_gameplay_combat_rules::attack::target::{MELEE_RANGE, TargetValidity};
-
-#[derive(Debug, Clone)]
-pub(in crate::gameplay_transport) struct PendingShot {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    pub(super) fence: CurrentCharacterItemFence,
-    before: PlayerSpellState,
-    paid: PlayerSpellState,
-    request: SpellItemTransactionRequest,
-    impact: ShotImpact,
-    /// The shooter's claim of [`ChannelAttackStates::claim_shot`] while the shot is being paid.
-    in_flight: Option<Arc<()>>,
-}
-
-impl PendingShot {
-    /// A shot that consumes no item has no durable payment.
-    pub(super) fn is_free(&self) -> bool {
-        self.request.operations.is_empty()
-    }
-}
 
 /// The answer of one shot payment.
 pub(super) enum ShotPayment {
@@ -520,7 +488,11 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::Consumpti
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::shot_gate;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::{
-    RangedDamage, RangedLoadout, ScriptedArrow, ShotRefusal, analyser_element,
+    RangedDamage, RangedLoadout, ScriptedArrow,
+};
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::{
+    ShotRefusal, analyser_element,
 };
 
 /// Whether `actor` still controls its Character in the session, connection, lease and Channel
