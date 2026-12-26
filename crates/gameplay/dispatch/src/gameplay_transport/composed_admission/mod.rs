@@ -100,6 +100,8 @@ mod wheel;
 mod wheel_gift;
 mod world_map;
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::current_item_actor;
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Try runtime -> spell order first. A queued spell waiter can take
     /// the runtime in reverse order only without waiting.
@@ -131,53 +133,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Ok(runtime) = self.runtime.try_lock() {
                 return (runtime, spells);
             }
-        }
-    }
-}
-
-/// Compare a command fence with the current actor and transport before applying a local result.
-pub(super) fn current_item_actor(
-    runtime: &ChannelRuntimeV1,
-    spells: &actor_spell::ChannelSpellStates,
-    actor: ExactActorRef,
-    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-) -> bool {
-    let session = fence.game_session_id;
-    if runtime.owner_fence().is_err()
-        || !spells.current_cooldown_transport(actor, session, fence.connection_generation.get())
-    {
-        return false;
-    }
-    match fence.runtime_scope {
-        RuntimeScopeRefV1::Channel { .. } => {
-            let binding = runtime.binding();
-            binding.runtime_scope() == fence.runtime_scope
-                && binding.scope_generation() == fence.scope_ownership_generation
-                && runtime
-                    .player_control_facts(actor, session)
-                    .is_ok_and(|facts| facts.control_loss.is_none())
-                && runtime
-                    .unfenced_player_lease(actor, session)
-                    .is_ok_and(|lease| {
-                        // Item commands may precede installation of the combat lease.
-                        lease.is_none_or(|lease| {
-                            lease.generation() == fence.character_lease_generation
-                                && lease.character_id().as_bytes() == fence.character_id.as_bytes()
-                        })
-                    })
-        }
-        RuntimeScopeRefV1::Instance { .. } => {
-            runtime
-                .house_actor_state(actor, session)
-                .is_ok_and(|state| {
-                    state.scope == fence.runtime_scope
-                        && state.generation == fence.scope_ownership_generation
-                        && state.lease.generation() == fence.character_lease_generation
-                        && state.lease.character_id().as_bytes() == fence.character_id.as_bytes()
-                })
-                && runtime
-                    .house_player_control_facts(actor, session)
-                    .is_ok_and(|facts| facts.control_loss.is_none())
         }
     }
 }

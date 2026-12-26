@@ -89,3 +89,15 @@ pub fn logout_blocked(
             .iter()
             .any(|(a, s, l)| *a == actor && *s == session && l.blocks_logout(now, None))
 }
+
+pub fn pz_blocked(
+    states: &ChannelSpellStates,
+    actor: ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    now: oteryn_simulation_determinism::SemanticTimeMicros,
+) -> bool {
+    states
+        .pvp_locks
+        .iter()
+        .any(|(a, s, l)| *a == actor && *s == session && l.blocks_pz_entry(now))
+}

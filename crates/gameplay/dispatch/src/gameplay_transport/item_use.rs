@@ -28,7 +28,8 @@ use oteryn_simulation_determinism::{
 use sha2::{Digest, Sha256};
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::{
-    ConsumableReceipt, DrinkCondition, DrinkEffect, Effect, RetainedConsumable,
+    ConsumableReceipt, DrinkCondition, DrinkEffect, Effect, RetainedConsumable, hireling_refusal,
+    remember_hireling_result,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::{
     base_vocation, production_ref, record,
@@ -112,47 +113,6 @@ pub(in crate::gameplay_transport) fn lose_next_promotion_scroll_ack() {
 #[cfg(test)]
 pub(in crate::gameplay_transport) fn interrupt_next_promotion_scroll_commit() {
     INTERRUPT_PROMOTION_SCROLL_COMMIT.set(true);
-}
-
-/// A parked lamp can finish during a checkpoint, before its original USE is retried.
-/// Keep that terminal refusal in the existing use memo; current authority must not turn
-/// the same previously refused command into a newly prepared lamp placement.
-pub(super) fn remember_hireling_result(
-    states: &mut ChannelSpellStates,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    command: u64,
-    disposition: UseDisposition,
-) {
-    let gates = &mut states.item_uses.0;
-    let index = if let Some(index) = gates
-        .iter()
-        .position(|(a, s, _)| *a == actor && *s == session)
-    {
-        index
-    } else {
-        gates.push((actor, session, ItemUseGate::default()));
-        gates.len() - 1
-    };
-    gates[index].2.last = Some((command, disposition));
-    gates[index].2.last_utterance = None;
-}
-
-pub(super) fn hireling_refusal(
-    states: &ChannelSpellStates,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    command: u64,
-) -> Option<UseDisposition> {
-    states
-        .item_uses
-        .0
-        .iter()
-        .find(|(a, s, _)| *a == actor && *s == session)?
-        .2
-        .last
-        .filter(|(id, result)| *id == command && *result != UseDisposition::Committed)
-        .map(|(_, result)| result)
 }
 
 /// Crystal 201189f8, data/scripts/actions/items/foods.lua:101,127-133,144-154.

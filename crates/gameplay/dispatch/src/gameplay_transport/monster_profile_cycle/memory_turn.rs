@@ -20,7 +20,7 @@ use crate::movement::monster_map::{PlannedMonsterPush, apply_planned_monster_pus
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::memory_turn::{DROPPED_CASTS_LOG_EVERY, switch};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::memory_turn::enabled;
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::memory_turn::{enabled, reads_memory};
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::memory_turn::MONSTER_TURN_MEMORY_ENV;
@@ -33,23 +33,6 @@ const AREA_READS: usize = 4;
 
 /// How often the copy is refreshed beside the turns while something changed.
 const REFRESH_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
-
-/// Whether this owner's turns read the facts in memory.
-pub(in crate::gameplay_transport) fn reads_memory(
-    states: &ChannelSpellStates,
-    room: &QualifiedNativeEntryRoom,
-) -> bool {
-    states
-        .native_profile_pass
-        .memory_turn_override()
-        .unwrap_or_else(enabled)
-        && room.pinned_activity_source_room().is_none()
-        && room.source_world().is_none()
-        && matches!(
-            room.movement_cells().index(),
-            crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(_)
-        )
-}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// What to read before a turn may run from memory. `None` when the copy still

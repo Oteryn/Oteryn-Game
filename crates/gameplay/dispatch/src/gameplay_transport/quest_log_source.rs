@@ -10,14 +10,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Debug, Default)]
-pub(super) struct SeasonalJournal {
-    pub(super) recovered_notice: bool,
-    checked_at: Option<Instant>,
-    stages: BTreeMap<String, i64>,
-    completed: Vec<String>,
-}
-
 struct JournalFacts {
     copy: QuestStateCopy,
     stages: BTreeMap<String, i64>,
