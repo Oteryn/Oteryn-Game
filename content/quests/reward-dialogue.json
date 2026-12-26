@@ -1,0 +1,239 @@
+{
+  "wayland": "oteryn:npc.wayland_smythers",
+  "storehouse_ready": "oteryn:quest-reward/make-believe/storehouse-ready",
+  "storehouse_acknowledgement": "You have access to the storehouse where the supply ships for Thalassara are loaded.",
+  "storehouse_unavailable": "Passage to Thalassara is currently unavailable.",
+  "twenty_miles": "oteryn:quest.twenty_miles_beneath_the_sea_quest",
+  "eroth_authored": "oteryn:quest-reward/to-blind-the-enemy/",
+  "eroth_legacy": "oteryn:quest-reward/elvenbane-mirror-",
+  "eroth_legacy_track": "oteryn:quest-progress/quest/u8_1/to_blind_the_enemy/questline",
+  "cartography_map": "oteryn:item.tibia.i22107",
+  "jorge": "oteryn:npc.jorge",
+  "storehouse_position": [
+    32960,
+    32075,
+    -6
+  ],
+  "guardian_position": [
+    33547,
+    31632,
+    -14
+  ],
+  "yeo_position": [
+    33660,
+    31989,
+    -7
+  ],
+  "guardian": "oteryn:npc.guardian_of_the_deep_seas",
+  "yeo": "oteryn:npc.yeo",
+  "ruprecht_story": [
+    "Well, he does not really like it if someone tells his story ... but I do! A long, long time ago Santa was nothing but a greedy little dwarf. A real miser, I tell ya ...",
+    "He was greedy even by dwarven standards. He would never share anything or give away the cheapest thing in his possession ...",
+    "One day a woman came to his house and asked him for a cup of water ...",
+    "Of course he refused. He even mocked her for being so naive. But what he did not know was that this woman was some kind of mighty faery or perhaps a goddess in disguise ...",
+    "Be it as it may, the woman cursed old Santa, forcing him to share his fortune with everyone he met ...",
+    "Santa was horrified. Of course, he could not bear the thought of sharing anything at all. So he went into hiding ...",
+    "He hid in the most remote places in the world, but time and again someone found him out, and the curse made him share his wealth ...",
+    "And know something? Old Santa actually came to like it! He saw the joy his presents brought, and this opened his old stony heart ...",
+    "And he learned that this way his fortune gave him more joy and pleasure than it ever did when he locked it away. ...",
+    "Over the years he turned it into a game. He hid somewhere to reward those who found him ...",
+    "But once every year, on a very special day which happens to be his curse's anniversary, he goes out and brings presents to the people, and especially to the children ...",
+    "Well, that is his story ... Nah, that's not a tear in my eye. It's just the wind, you know."
+  ],
+  "openings": [
+    {
+      "npc": "oteryn:npc.hairycles",
+      "keyword": "mission",
+      "authored": "oteryn:quest-reward/ape-city/start",
+      "source": null
+    },
+    {
+      "npc": "oteryn:npc.angus",
+      "keyword": "join",
+      "authored": "oteryn:quest-reward/explorer-society/enrol-angus",
+      "source": "oteryn:quest-reward/explorer-society/angus/enroll"
+    },
+    {
+      "npc": "oteryn:npc.mortimer",
+      "keyword": "join",
+      "authored": "oteryn:quest-reward/explorer-society/enrol-mortimer",
+      "source": "oteryn:quest-reward/explorer-society/mortimer/enroll"
+    }
+  ],
+  "reports": {
+    "oteryn:npc.gnomilly": [
+      "pacifiers",
+      "release",
+      "tracking",
+      "killing"
+    ],
+    "oteryn:npc.gnombold": [
+      "charges",
+      "fertilisation",
+      "nests",
+      "killing"
+    ],
+    "oteryn:npc.gnomargery": [
+      "delivery",
+      "undercover",
+      "temperature",
+      "kill"
+    ]
+  },
+  "silver_exclusions": [
+    "token",
+    "tokens",
+    "information",
+    "talk"
+  ],
+  "map_callbacks": [
+    "oteryn:quest-reward/cartography-101/assign",
+    "oteryn:quest-reward/cartography-101/replace"
+  ],
+  "first_quote": 9,
+  "last_quote": 12,
+  "yeo_topic": 1,
+  "story_track": "oteryn:quest-progress/make-believe/story",
+  "story_stages": [
+    1,
+    2
+  ],
+  "minzy_keywords": [
+    "favour",
+    "favor",
+    "trade"
+  ],
+  "balance_reply": "You have {balance} Favor.",
+  "amulet_started": 1,
+  "amulet_done": 2,
+  "amulet_seconds": 86400,
+  "parcel_replies": [
+    "It's a pipe! What can be more relaxing for a gnome than to smoke his pipe after a day of duty at the front. At least it's a chance to do something really dangerous after all!",
+    "Ah, a letter from home! Oh - I had no idea she felt that way! This is most interesting!",
+    "It's a model of the gnomebase Alpha! For self-assembly! With toothpicks...! Yeeaah...! I guess.",
+    "A medal of honour! At last they saw my true worth!"
+  ],
+  "outfit_topic": 21,
+  "addon_topics": [
+    22,
+    23
+  ],
+  "owned_outfit": "You already have that outfit.",
+  "missing_outfit": "You do not have the Cave Explorer outfit.",
+  "owned_addon": "You already have that addon.",
+  "eligible_hand_ins": [
+    "oteryn:quest-reward/threatened-dreams/wolf-fur-report",
+    "oteryn:quest-reward/threatened-dreams/swan-feather-return",
+    "oteryn:quest-reward/threatened-dreams/stone-report"
+  ],
+  "storehouse_access": "oteryn:quest-callback/authored-make-believe-storehouse-access",
+  "cledwyn": "oteryn:npc.cledwyn",
+  "silver": "silver",
+  "iriana": "oteryn:npc.iriana",
+  "rotem": "oteryn:npc.rotem_valos",
+  "gnomally": "oteryn:npc.gnomally",
+  "items": "items",
+  "ruprecht": "oteryn:npc.ruprecht",
+  "story_keyword": "santa claus",
+  "travora_prefix": "oteryn:quest-reward/travora/",
+  "passage": "The passage is just northwest of here.",
+  "eroth": "oteryn:npc.eroth",
+  "eroth_offer": "oteryn:quest-reward/to-blind-the-enemy/offer",
+  "eroth_mission": "oteryn:quest-progress/to-blind-the-enemy/mission",
+  "invalid_mission": "That's not a valid mission name.",
+  "minzy": "oteryn:npc.minzy",
+  "kit_prompt": "Ask for a potion by name, or for a black, grey, or white raven kit.",
+  "amulet": "amulet",
+  "amulet_track": "oteryn:quest-progress/qnpcfx/koshei/amulet",
+  "amulet_timer": "oteryn:quest-progress/qnpcfx/koshei/amulet_started_at",
+  "amulet_owned": "Lil' one already has mighty amulet. Big Ben no make another!",
+  "ape_start": "oteryn:quest-reward/ape-city/start",
+  "ape_progress": "oteryn:quest-progress/quest/u7_6/the_ape_city/questline",
+  "melchior": "oteryn:npc.melchior",
+  "appease_greeting": "oteryn:quest-reward/tibia-tales/appease-learn-greeting",
+  "marid_greeting": "oteryn:quest-reward/marid-melchior-greeting",
+  "tome_prefix": "oteryn:quest-reward/l2-cael-tome-",
+  "roots_report": "oteryn:quest-reward/oramond/native-roots-report-food",
+  "trooper": "oteryn:npc.gnome_trooper",
+  "parcel_prefix": "oteryn:quest-reward/l12-spike-parcel-",
+  "missing_parcel": "But you don't have it...",
+  "parcel_progress": "oteryn:quest-progress/spike/lower/parcel/progress",
+  "gnommander": "oteryn:npc.gnommander",
+  "low_level": "You do not have enough level yet.",
+  "restart_pursuit": "oteryn:quest-reward/authored/top-of-the-city/restart-pursuit",
+  "statue_talk": "oteryn:quest-reward/tibia-tales/jack-statue-talk",
+  "dedoras": "oteryn:npc.dedoras",
+  "battle_mage": "oteryn:quest.battle_mage_outfits_quest",
+  "steel": "oteryn:quest-reward/qc-obsidian-draconian-steel",
+  "amount_topic": 5,
+  "present_topic": 116,
+  "storehouse_topic": 111,
+  "cave_topic": 20,
+  "report_topic": 1,
+  "menu_words": {
+    "oteryn:npc.gnomargery": [
+      "deliver",
+      "delivery",
+      "temperature",
+      "report"
+    ],
+    "oteryn:npc.gnomilly": [
+      "track",
+      "tracking",
+      "report"
+    ]
+  },
+  "crystal_callbacks": [
+    "oteryn:quest-reward/shirith-key-3033",
+    "oteryn:quest-reward/l6-mad-mage-prisoner-apples",
+    "oteryn:quest-reward/l6-mad-mage-prisoner-key"
+  ],
+  "donor_keywords": {
+    "oteryn:npc.cael": {
+      "words": [
+        "yes"
+      ],
+      "prefix": "oteryn:quest-reward/l2-cael-tome-"
+    },
+    "oteryn:npc.gnommander": {
+      "words": [
+        "yes"
+      ],
+      "prefix": "oteryn:quest-reward/l12-cave-explorer-"
+    },
+    "oteryn:npc.chavis": {
+      "words": [
+        "food",
+        "yes"
+      ]
+    },
+    "oteryn:npc.curos": {
+      "words": [
+        "mission"
+      ]
+    },
+    "oteryn:npc.zalamon": {
+      "words": [
+        "mission",
+        "yes"
+      ],
+      "quest": "oteryn:quest.children_of_the_revolution_quest",
+      "exclude": "wrath mission"
+    }
+  },
+  "skjaar": "oteryn:npc.skjaar",
+  "quiz_keyword": "key",
+  "spike": "oteryn:quest.spike_task",
+  "hunting_tokens": "oteryn:quest.hunting_for_tokens",
+  "souvenir": "souvenir",
+  "friends_track": "oteryn:quest-progress/questpc7/friends/program",
+  "purchase_topics": [
+    1,
+    101
+  ],
+  "friends_first": 1,
+  "friends_last": 15,
+  "wait_reply": "Sorry, you have to wait {} seconds before this task gets available again.",
+  "range_reply": "Sorry, you are not on the required range of levels [{level}-{max}].",
+  "minimum_reply": "Sorry, you are not on the required minimum level [{level}]."
+}
