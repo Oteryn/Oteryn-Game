@@ -1,11 +1,36 @@
 {
-  "source": "Crystal 201189f potions.lua:1-31,36-42,52-54,57,62-63,78-110,125-147. Berserk, Mastermind, Bullseye, Transcendence, Antidote, Magic Shield.",
-  "keys": [
-    "oteryn:item.tibia.i7439",
-    "oteryn:item.tibia.i7440",
-    "oteryn:item.tibia.i7443",
-    "oteryn:item.tibia.i49271",
-    "oteryn:item.tibia.i7644",
-    "oteryn:item.tibia.i35563"
-  ]
+  "potions": {
+    "oteryn:item.tibia.i7439": {
+      "condition": {
+        "Skill": "Berserk"
+      },
+      "vocations": ["knight"]
+    },
+    "oteryn:item.tibia.i7440": {
+      "condition": {
+        "Skill": "Mastermind"
+      },
+      "vocations": ["sorcerer", "druid"]
+    },
+    "oteryn:item.tibia.i7443": {
+      "condition": {
+        "Skill": "Bullseye"
+      },
+      "vocations": ["paladin"]
+    },
+    "oteryn:item.tibia.i49271": {
+      "condition": {
+        "Skill": "Transcendence"
+      },
+      "vocations": ["none", "sorcerer", "druid", "knight", "paladin", "monk"]
+    },
+    "oteryn:item.tibia.i7644": {
+      "condition": "Antidote",
+      "vocations": null
+    },
+    "oteryn:item.tibia.i35563": {
+      "condition": "MagicShield",
+      "vocations": ["sorcerer", "druid"]
+    }
+  }
 }

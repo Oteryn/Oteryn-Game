@@ -1,0 +1,40 @@
+{
+  "creatures": {
+    "oteryn:creature.outburst": {
+      "item": "oteryn:item.tibia.i23564",
+      "events": {
+        "Contains": "HeartBossDeath"
+      }
+    },
+    "oteryn:creature.poor_soul": {
+      "item": "oteryn:item.tibia.i33891",
+      "events": "Empty"
+    },
+    "oteryn:creature.murcion": {
+      "item": "oteryn:item.tibia.i44015",
+      "events": "Empty"
+    },
+    "oteryn:creature.ichgahal": {
+      "item": "oteryn:item.tibia.i44018",
+      "events": "Empty"
+    },
+    "oteryn:creature.vemiath": {
+      "item": "oteryn:item.tibia.i44021",
+      "events": {
+        "OnlyFirst": "VemiathMechanicsDeath"
+      }
+    },
+    "oteryn:creature.chagorz": {
+      "item": "oteryn:item.tibia.i44024",
+      "events": {
+        "OnlyFirst": "ChagorzMechanicsDeath"
+      }
+    },
+    "oteryn:creature.bakragore": {
+      "item": "oteryn:item.tibia.i44012",
+      "events": {
+        "OnlyFirst": "BakragoreMechanicsDeath"
+      }
+    }
+  }
+}

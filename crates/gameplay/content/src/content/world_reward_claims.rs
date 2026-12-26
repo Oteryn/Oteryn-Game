@@ -18,6 +18,38 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::{fmt, num::NonZeroU16};
 
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct KeyPosition {
+    x: u16,
+    y: u16,
+    z: u8,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RewardKeys {
+    container_keys: Vec<String>,
+    binding: String,
+    unique_id: u64,
+    item: String,
+    position: KeyPosition,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static REWARD_KEYS: std::sync::LazyLock<RewardKeys> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/interactions/reward-keys.json"
+    ))
+    .expect("invalid embedded RewardKeys")
+});
+
+#[test]
+fn loads_reward_keys() {
+    assert!(!REWARD_KEYS.container_keys.is_empty() && REWARD_KEYS.position.z <= 15);
+}
+
 #[path = "native_reward_claims.rs"]
 mod native_authored;
 #[path = "native_container_fluids.rs"]
@@ -887,10 +919,10 @@ fn candidate_container_placement(
         }
         // Only donor Item types marked `key` receive keyAction. A missing key
         // number is as invalid as assigning it to a cookie or another reward.
-        let donor_key = matches!(
-            child.item.key().as_str(),
-            "oteryn:item.tibia.i2970" | "oteryn:item.tibia.i2971" | "oteryn:item.tibia.i2972"
-        );
+        let donor_key = REWARD_KEYS
+            .container_keys
+            .iter()
+            .any(|key| key == child.item.key().as_str());
         if number != key.filter(|_| donor_key) {
             return Ok(None);
         }
@@ -1161,10 +1193,10 @@ fn candidate_placement(
         .map(|key| key.as_str().map(str::to_owned).ok_or(bad.clone()))
         .transpose()?;
     let position = binding.get("project_position").ok_or(bad)?;
-    if reward.get("key_binding").and_then(Value::as_str) == Some("crystalserver:door-key/3002")
-        && (crystal_unique_id != Some(6093)
-            || item.key().as_str() != "oteryn:item.tibia.i2969"
-            || position != &serde_json::json!({"x":32802,"y":31576,"z":7}))
+    if reward.get("key_binding").and_then(Value::as_str) == Some(REWARD_KEYS.binding.as_str())
+        && (crystal_unique_id != Some(REWARD_KEYS.unique_id)
+            || item.key().as_str() != REWARD_KEYS.item
+            || position != &serde_json::json!(REWARD_KEYS.position))
     {
         return Ok(None);
     }

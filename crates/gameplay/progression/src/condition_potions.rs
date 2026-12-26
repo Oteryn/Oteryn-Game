@@ -4,55 +4,6 @@ use oteryn_gameplay_domain::domain::condition::ConditionValues;
 
 use crate::item_use_achievement::Counted;
 
-const SOURCE: &str = include_str!("../../../../content/items/condition-potions.json");
-
-// The public key accessor is const. Read the ordered array of unescaped
-// production keys at compile time and check it against Serde below.
-const KEYS: [&str; 6] = {
-    let mut rest = SOURCE;
-    while rest.as_bytes()[0] != b'[' {
-        rest = rest.split_at(1).1;
-    }
-    let mut keys = [""; 6];
-    let mut i = 0;
-    while i < keys.len() {
-        while rest.as_bytes()[0] != b'"' {
-            rest = rest.split_at(1).1;
-        }
-        rest = rest.split_at(1).1;
-        let mut end = 0;
-        while rest.as_bytes()[end] != b'"' {
-            end += 1;
-        }
-        keys[i] = rest.split_at(end).0;
-        rest = rest.split_at(end + 1).1;
-        i += 1;
-    }
-    keys
-};
-
-#[cfg(test)]
-#[test]
-fn item_key_catalogue_invariants() -> Result<(), serde_json::Error> {
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Catalogue<'a> {
-        #[serde(rename = "source")]
-        _source: &'a str,
-        keys: [&'a str; 6],
-    }
-
-    let parsed: Catalogue = serde_json::from_str(SOURCE)?;
-    assert_eq!(KEYS, parsed.keys);
-    assert_eq!(
-        KEYS.into_iter()
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        6
-    );
-    Ok(())
-}
-
 pub const DURATION_MS: u32 = 10 * 60 * 1_000;
 /// The donor passes undefined bare JeanPierre* globals to lua_tonumber: nil becomes zero.
 /// lua_enums.cpp:479-483 exports only AttrSubId_*; lua_functions_loader.hpp:74-88 is unchecked.
@@ -60,7 +11,7 @@ pub const DURATION_MS: u32 = 10 * 60 * 1_000;
 pub const SUB_ID: u8 = 0;
 pub const DEFINITION_REVISION: u32 = 1;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 pub enum ConditionPotion {
     Berserk,
     Mastermind,
@@ -68,37 +19,58 @@ pub enum ConditionPotion {
     Transcendence,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PotionRule {
+    condition: PotionCondition,
+    vocations: Option<Vec<String>>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConditionPotions {
+    potions: std::collections::HashMap<String, PotionRule>,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static CONDITION_POTIONS: std::sync::LazyLock<ConditionPotions> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../content/items/condition-potions.json"
+    ))
+    .expect("invalid embedded ConditionPotions")
+});
+
+#[test]
+fn loads_condition_potions() {
+    assert!(
+        !CONDITION_POTIONS.potions.is_empty()
+            && CONDITION_POTIONS
+                .potions
+                .iter()
+                .all(|(key, rule)| key == rule.condition.key())
+    );
+}
+
 impl ConditionPotion {
     pub fn from_key(key: &str) -> Option<Self> {
-        match key {
-            _ if key == Self::Berserk.key() => Some(Self::Berserk),
-            _ if key == Self::Mastermind.key() => Some(Self::Mastermind),
-            _ if key == Self::Bullseye.key() => Some(Self::Bullseye),
-            _ if key == Self::Transcendence.key() => Some(Self::Transcendence),
+        match PotionCondition::from_key(key)? {
+            PotionCondition::Skill(skill) => Some(skill),
             _ => None,
         }
     }
 
     pub const fn key(self) -> &'static str {
         match self {
-            Self::Berserk => KEYS[0],
-            Self::Mastermind => KEYS[1],
-            Self::Bullseye => KEYS[2],
-            Self::Transcendence => KEYS[3],
+            Self::Berserk => "oteryn:item.tibia.i7439",
+            Self::Mastermind => "oteryn:item.tibia.i7440",
+            Self::Bullseye => "oteryn:item.tibia.i7443",
+            Self::Transcendence => "oteryn:item.tibia.i49271",
         }
     }
 
     pub fn allows_base_vocation(self, vocation: &str) -> bool {
-        match self {
-            Self::Berserk => vocation == "knight",
-            Self::Mastermind => matches!(vocation, "sorcerer" | "druid"),
-            Self::Bullseye => vocation == "paladin",
-            // The donor has no vocation restriction for Transcendence.
-            Self::Transcendence => matches!(
-                vocation,
-                "none" | "sorcerer" | "druid" | "knight" | "paladin" | "monk"
-            ),
-        }
+        PotionCondition::Skill(self).allows_base_vocation(vocation)
     }
 
     pub const fn values(self) -> ConditionValues {
@@ -134,7 +106,7 @@ impl ConditionPotion {
 
 /// Source-qualified effects sharing the existing reserved item-condition transaction.
 /// Crystal 201189f potions.lua:21-26,36-42,57,62,78-110,125-147.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 pub enum PotionCondition {
     Skill(ConditionPotion),
     Antidote,
@@ -149,18 +121,17 @@ impl From<ConditionPotion> for PotionCondition {
 
 impl PotionCondition {
     pub fn from_key(key: &str) -> Option<Self> {
-        match key {
-            _ if key == Self::Antidote.key() => Some(Self::Antidote),
-            _ if key == Self::MagicShield.key() => Some(Self::MagicShield),
-            _ => ConditionPotion::from_key(key).map(Self::Skill),
-        }
+        CONDITION_POTIONS
+            .potions
+            .get(key)
+            .map(|rule| rule.condition)
     }
 
     pub const fn key(self) -> &'static str {
         match self {
             Self::Skill(potion) => potion.key(),
-            Self::Antidote => KEYS[4],
-            Self::MagicShield => KEYS[5],
+            Self::Antidote => "oteryn:item.tibia.i7644",
+            Self::MagicShield => "oteryn:item.tibia.i35563",
         }
     }
 
@@ -183,11 +154,14 @@ impl PotionCondition {
     }
 
     pub fn allows_base_vocation(self, vocation: &str) -> bool {
-        match self {
-            Self::Skill(potion) => potion.allows_base_vocation(vocation),
-            Self::Antidote => true,
-            Self::MagicShield => matches!(vocation, "sorcerer" | "druid"),
-        }
+        CONDITION_POTIONS
+            .potions
+            .get(self.key())
+            .is_some_and(|rule| {
+                rule.vocations
+                    .as_ref()
+                    .is_none_or(|allowed| allowed.iter().any(|key| key == vocation))
+            })
     }
 
     /// Lua's integer setter truncates the donor's positive floating-point formula.

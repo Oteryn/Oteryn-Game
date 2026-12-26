@@ -25,7 +25,27 @@ use {
 pub const BASE: &str = "oteryn:creature.the_time_guardian";
 pub const BLAZING: &str = "oteryn:creature.the_blazing_time_guardian";
 pub const FREEZING: &str = "oteryn:creature.the_freezing_time_guardian";
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SevenAbilities {
+    abilities: std::collections::HashMap<String, SevenKind>,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static SEVEN_ABILITIES: std::sync::LazyLock<SevenAbilities> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/seven-abilities.json"
+    ))
+    .expect("invalid embedded SevenAbilities")
+});
+
+#[test]
+fn loads_seven_abilities() {
+    assert!(!SEVEN_ABILITIES.abilities.is_empty());
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 pub enum SevenKind {
     BrainHeal,
     Vortex,
@@ -82,15 +102,8 @@ impl SevenSource {
             return Ok(None);
         };
         let ability = &proof.entry().ability.key;
-        let kind = match ability.as_str() {
-            "oteryn:ability.creature.cerebellum.field-fill-heal_brain_head" => SevenKind::BrainHeal,
-            "oteryn:ability.spell.charge_vortex" => SevenKind::Vortex,
-            "oteryn:ability.spell.maxxenteleport" => SevenKind::Maxxen,
-            "oteryn:ability.spell.ragiaz_transform" => SevenKind::Ragiaz,
-            "oteryn:ability.spell.time_guardian" => SevenKind::TimeGuardian,
-            "oteryn:ability.spell.time_guardiann" => SevenKind::TimeGuardiann,
-            "oteryn:ability.spell.zamulosh_tp" => SevenKind::Zamulosh,
-            _ => return Ok(None),
+        let Some(&kind) = SEVEN_ABILITIES.abilities.get(ability.as_str()) else {
+            return Ok(None);
         };
         struct NativeWitness {
             cases: Vec<Case>,
@@ -242,16 +255,10 @@ impl SevenSource {
         if e.ability.key != case.ability || e.ability.revision != "definition-r1" {
             return Err(AttackError::InvalidSource);
         }
-        let kind = match case.ability.as_str() {
-            "oteryn:ability.creature.cerebellum.field-fill-heal_brain_head" => SevenKind::BrainHeal,
-            "oteryn:ability.spell.charge_vortex" => SevenKind::Vortex,
-            "oteryn:ability.spell.maxxenteleport" => SevenKind::Maxxen,
-            "oteryn:ability.spell.ragiaz_transform" => SevenKind::Ragiaz,
-            "oteryn:ability.spell.time_guardian" => SevenKind::TimeGuardian,
-            "oteryn:ability.spell.time_guardiann" => SevenKind::TimeGuardiann,
-            "oteryn:ability.spell.zamulosh_tp" => SevenKind::Zamulosh,
-            _ => return Err(AttackError::UnsupportedShape),
-        };
+        let kind = *SEVEN_ABILITIES
+            .abilities
+            .get(case.ability.as_str())
+            .ok_or(AttackError::UnsupportedShape)?;
         Ok(Some(Self {
             case,
             kind,

@@ -6,7 +6,6 @@ use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::spell_item_transaction::assert_creature_drop_scope_in_transaction;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition};
 
-const UGLY_MONSTER: &str = "oteryn:creature.ugly_monster";
 const REVISION: &str = "definition-r1";
 /// creaturescripts_ugly_monster.lua of the pinned donor. Migration 5313 admits this source only.
 const UGLY_MONSTER_SOURCE: [u8; 32] = [
@@ -35,7 +34,7 @@ impl CreatureDropCallback {
         let binding = runtime.binding();
         let pin = runtime.content_pin();
         let scope = binding.runtime_scope();
-        if creature != UGLY_MONSTER
+        if creature != SOURCE_ITEMS.ugly_monster
             || actor.runtime_scope() != scope
             || native.source_digest() != pin.server_artifact_digest()
         {

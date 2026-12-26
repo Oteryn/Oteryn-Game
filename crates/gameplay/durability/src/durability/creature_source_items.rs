@@ -4,69 +4,6 @@
     dead_code,
     reason = "Source-qualified SQL and native owner component is locally tested; Channel shipping activation remains the explicit #162 single-scheduler integration gate"
 )]
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Catalogue<'a> {
-    #[serde(rename = "source")]
-    _source: String,
-    #[serde(borrow)]
-    portal_bosses: [&'a str; 3],
-    #[serde(borrow)]
-    footprint_create: [&'a str; 2],
-    #[serde(borrow)]
-    footprint_transform: [&'a str; 4],
-    #[serde(borrow)]
-    footprint_remove: [&'a str; 2],
-    #[serde(borrow)]
-    soul_transform: [&'a str; 2],
-    #[serde(borrow)]
-    soul_expire: [&'a str; 3],
-    #[serde(borrow)]
-    transitions: [(&'a str, &'a str); 6],
-    #[serde(borrow)]
-    drome: [&'a str; 5],
-    #[serde(borrow)]
-    anomaly: [&'a str; 2],
-    #[serde(borrow)]
-    destroy: [&'a str; 4],
-    #[serde(borrow)]
-    ugly_monster_drop: [&'a str; 11],
-}
-
-// Malformed embedded data is a build defect.
-#[allow(clippy::expect_used)]
-static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../content/items/creature-source.json"
-    ))
-    .expect("invalid embedded creature-source")
-});
-
-#[test]
-fn embedded_rows_preserve_source_invariants() {
-    fn distinct<T: Eq>(rows: &[T]) -> bool {
-        rows.iter()
-            .enumerate()
-            .all(|(i, row)| !rows[..i].contains(row))
-    }
-    for keys in [
-        DATA.portal_bosses.as_slice(),
-        &DATA.footprint_create,
-        &DATA.footprint_transform,
-        &DATA.footprint_remove,
-        &DATA.soul_transform,
-        &DATA.soul_expire,
-        &DATA.drome,
-        &DATA.anomaly,
-        &DATA.destroy,
-        &DATA.ugly_monster_drop,
-    ] {
-        assert!(distinct(keys));
-    }
-    assert!(distinct(&DATA.transitions));
-    assert_eq!(DATA.transitions.len(), 6);
-}
 mod cast_owner;
 pub use cast_owner::CapturedCreatureCast;
 use cast_owner::{CastOwner, CastTileRefusal, LiveCastOwner, NoLocalObjects};
@@ -131,6 +68,61 @@ type ProfileAbilityProposal = crate::foundation::profile_schedule::ProfileAbilit
 >;
 type Result<T> = std::result::Result<T, SpellItemError>;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SourceItems {
+    herald: String,
+    gaz: String,
+    soul: String,
+    ugly_monster: String,
+    rotten: Vec<String>,
+    portal: Vec<String>,
+    footprint_create: Vec<String>,
+    footprint_transform: Vec<String>,
+    footprint_remove: Vec<String>,
+    minion: Vec<String>,
+    soul_create: Vec<String>,
+    soul_transform: Vec<String>,
+    soul_expire: Vec<String>,
+    ugly_monster_drop: Vec<String>,
+    drome: Vec<String>,
+    anomaly: Vec<String>,
+    destroy: Vec<String>,
+    transforms: std::collections::HashMap<String, Vec<String>>,
+    timed_transform: [String; 2],
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static SOURCE_ITEMS: std::sync::LazyLock<SourceItems> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/items/creature-source-items.json"
+    ))
+    .expect("invalid embedded SourceItems")
+});
+
+#[test]
+fn herald_fields_require_the_registered_parent_in_instance_scope() {
+    for rule in [
+        CreatureEventRule::HeraldFieldRefresh,
+        CreatureEventRule::HeraldFieldClear,
+    ] {
+        assert!(rule.permits_source(&SOURCE_ITEMS.herald, 2));
+        assert!(!rule.permits_source(&SOURCE_ITEMS.herald, 1));
+        assert!(!rule.permits_source(&SOURCE_ITEMS.gaz, 2));
+    }
+}
+
+#[test]
+fn loads_source_items() {
+    assert!(
+        SOURCE_ITEMS
+            .transforms
+            .get(&SOURCE_ITEMS.timed_transform[0])
+            .is_some_and(|targets| targets.contains(&SOURCE_ITEMS.timed_transform[1]))
+    );
+}
+
 /// Sealed cause is created by the trusted current Creature source dispatcher,
 /// after immutable native ability membership and owner fence validation.
 /// It grants no inventory, Player, cost or command authority.
@@ -155,20 +147,20 @@ impl CreatureEventRule {
     fn permits_source(self, parent: &str, scope_kind: i16) -> bool {
         match self {
             Self::HeraldFieldRefresh | Self::HeraldFieldClear => {
-                scope_kind == 2 && parent == "oteryn:creature.herald_of_fire"
+                scope_kind == 2 && parent == SOURCE_ITEMS.herald
             }
             Self::GazMinionCreate | Self::GazMinionExpire => {
-                matches!(scope_kind, 1 | 2) && parent == "oteryn:creature.minion_of_gaz_haragoth"
+                matches!(scope_kind, 1 | 2) && parent == SOURCE_ITEMS.gaz
             }
             Self::CorruptedSoulCreate
             | Self::CorruptedSoulTransform
             | Self::CorruptedSoulExpire => {
-                matches!(scope_kind, 1 | 2) && parent == "oteryn:creature.corrupted_soul"
+                matches!(scope_kind, 1 | 2) && parent == SOURCE_ITEMS.soul
             }
             Self::UglyMonsterDrop => {
-                matches!(scope_kind, 1 | 2) && parent == "oteryn:creature.ugly_monster"
+                matches!(scope_kind, 1 | 2) && parent == SOURCE_ITEMS.ugly_monster
             }
-            _ => scope_kind == 2 && DATA.portal_bosses.contains(&parent),
+            _ => scope_kind == 2 && SOURCE_ITEMS.rotten.iter().any(|key| key == parent),
         }
     }
     fn key(self) -> &'static str {
@@ -214,21 +206,21 @@ impl CreatureEventRule {
         let [item] = items else {
             return false;
         };
-        let key = item.production_key.as_str();
-        match self {
-            Self::HeraldFieldRefresh | Self::HeraldFieldClear => false,
+        let allowed = match self {
+            Self::HeraldFieldRefresh | Self::HeraldFieldClear => return false,
             Self::RottenPortalCreate | Self::RottenPortalExpire | Self::RottenPortalStep => {
-                key == "oteryn:item.tibia.i37000"
+                &SOURCE_ITEMS.portal
             }
-            Self::RottenFootprintCreate => DATA.footprint_create.contains(&key),
-            Self::RottenFootprintTransform => DATA.footprint_transform.contains(&key),
-            Self::RottenFootprintRemove => DATA.footprint_remove.contains(&key),
-            Self::GazMinionCreate | Self::GazMinionExpire => key == "oteryn:item.tibia.i20121",
-            Self::CorruptedSoulCreate => key == "oteryn:item.tibia.i23726",
-            Self::CorruptedSoulTransform => DATA.soul_transform.contains(&key),
-            Self::CorruptedSoulExpire => DATA.soul_expire.contains(&key),
-            Self::UglyMonsterDrop => DATA.ugly_monster_drop.contains(&key),
-        }
+            Self::RottenFootprintCreate => &SOURCE_ITEMS.footprint_create,
+            Self::RottenFootprintTransform => &SOURCE_ITEMS.footprint_transform,
+            Self::RottenFootprintRemove => &SOURCE_ITEMS.footprint_remove,
+            Self::GazMinionCreate | Self::GazMinionExpire => &SOURCE_ITEMS.minion,
+            Self::CorruptedSoulCreate => &SOURCE_ITEMS.soul_create,
+            Self::CorruptedSoulTransform => &SOURCE_ITEMS.soul_transform,
+            Self::CorruptedSoulExpire => &SOURCE_ITEMS.soul_expire,
+            Self::UglyMonsterDrop => &SOURCE_ITEMS.ugly_monster_drop,
+        };
+        allowed.contains(&item.production_key)
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -348,8 +340,9 @@ where
                     || match (&t.target.decay, &t.intrinsic_decay_clock) {
                         (None, None) => false,
                         (Some(decay), Some(clock)) => {
-                            r.definition.production_key != "oteryn:item.tibia.i43590"
-                                || t.target.definition.production_key != "oteryn:item.tibia.i43297"
+                            r.definition.production_key != SOURCE_ITEMS.timed_transform[0]
+                                || t.target.definition.production_key
+                                    != SOURCE_ITEMS.timed_transform[1]
                                 || t.target.definition.revision_ref != "definition-r1"
                                 || decay.duration_millis != 248_000
                                 || decay.target.is_some()
@@ -362,10 +355,12 @@ where
                     || !t.target.decay_chain.is_empty()
                     || !cause.source_items().contains(&t.target.definition)
                     || t.target.content_generation_digest != cause.content()
-                    || !DATA.transitions.contains(&(
-                        r.definition.production_key.as_str(),
-                        t.target.definition.production_key.as_str(),
-                    ))
+                    || !SOURCE_ITEMS
+                        .transforms
+                        .get(&r.definition.production_key)
+                        .is_some_and(|targets| {
+                            targets.contains(&t.target.definition.production_key)
+                        })
                 {
                     return Err(SpellItemError::Rejected("closed source Ground transform"));
                 }
@@ -1265,7 +1260,9 @@ async fn prepare_creature_source_removals_in_transaction<
     let offsets = if drome {
         use crate::content::ProjectV2AbilityArea;
         use crate::content::creature_attack_geometry::{Facing, offsets};
-        if !owner.same_drome_run(proposal) || !keys.eq(DATA.drome) {
+        if !owner.same_drome_run(proposal)
+            || !keys.eq(SOURCE_ITEMS.drome.iter().map(String::as_str))
+        {
             return Err(SpellItemError::Rejected("Drome field removal binding"));
         }
         let Some(
@@ -1281,7 +1278,7 @@ async fn prepare_creature_source_removals_in_transaction<
         positions.sort_unstable();
         positions
     } else {
-        if !keys.eq(DATA.anomaly) {
+        if !keys.eq(SOURCE_ITEMS.anomaly.iter().map(String::as_str)) {
             return Err(SpellItemError::Rejected(
                 "source Anomaly ordered Item identities",
             ));
@@ -1671,7 +1668,7 @@ async fn prepare_creature_source_destroy_in_transaction<
         })
         .collect();
     // This helper is reachable only after the sealed source body/current cast guard.
-    if listed.iter().map(|r| r.key.as_str()).collect::<Vec<_>>() != DATA.destroy {
+    if !listed.iter().map(|r| &r.key).eq(&SOURCE_ITEMS.destroy) {
         return Err(SpellItemError::Rejected(
             "Destroy ordered source identities",
         ));

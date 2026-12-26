@@ -26,65 +26,55 @@ pub struct Encounter {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Entry<'a> {
-    #[serde(borrow)]
-    keys: Vec<&'a str>,
-    boss_key: &'a str,
+struct EntryRule {
     family: QuestFamily,
     final_boss: bool,
-}
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Policy<'a> {
-    boss_key: &'a str,
+    minimum_level: u32,
     lever: (u16, u16, i8),
-    retry_seconds: Option<u64>,
+    retry_seconds: u64,
 }
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Catalogue<'a> {
-    #[serde(rename = "source")]
-    _source: String,
-    #[serde(borrow)]
-    encounters: [Entry<'a>; 12],
-    #[serde(borrow)]
-    policies: [Policy<'a>; 12],
+struct EndgameEntry {
+    bosses: std::collections::HashMap<String, EntryRule>,
+    aliases: std::collections::HashMap<String, String>,
 }
 
-// Malformed embedded data is a build defect.
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
 #[allow(clippy::expect_used)]
-static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+static ENDGAME_ENTRY: std::sync::LazyLock<EndgameEntry> = std::sync::LazyLock::new(|| {
     serde_json::from_str(include_str!(
-        "../../../../../content/encounters/bosses/endgame-entry.json"
+        "../../../../../content/encounters/endgame-entry.json"
     ))
-    .expect("invalid embedded endgame-entry")
+    .expect("invalid embedded EndgameEntry")
 });
 
 #[test]
-fn embedded_rows_preserve_source_invariants() {
-    assert_eq!(DATA.policies.len(), 12);
-    assert!(DATA.policies.iter().enumerate().all(|(i, row)| {
-        !DATA.policies[..i]
-            .iter()
-            .any(|other| other.boss_key == row.boss_key)
+fn loads_endgame_entry() {
+    use oteryn_gameplay_content::content::bosses::activity_template::SOUL_WAR_FINAL_RETRY_SECONDS;
+    assert!(
+        ENDGAME_ENTRY
+            .aliases
+            .values()
+            .all(|key| ENDGAME_ENTRY.bosses.contains_key(key))
+    );
+    assert!(ENDGAME_ENTRY.bosses.values().any(|row| {
+        row.family == QuestFamily::SoulWar
+            && row.final_boss
+            && row.retry_seconds == u64::from(SOUL_WAR_FINAL_RETRY_SECONDS)
     }));
-    let mut keys = std::collections::BTreeSet::new();
-    for row in &DATA.encounters {
-        assert!(row.keys.contains(&row.boss_key));
-        assert!(row.keys.iter().all(|key| keys.insert(key)));
-        assert!(DATA.policies.iter().any(|p| p.boss_key == row.boss_key));
-    }
-    assert_eq!(keys.len(), 15);
 }
+
 impl Encounter {
     pub fn from_boss_key(key: &str) -> Option<Self> {
-        let row = DATA.encounters.iter().find(|row| row.keys.contains(&key))?;
-        let (boss_key, family, final_boss) = (row.boss_key, row.family, row.final_boss);
+        // All phase aliases enter through the initial phase.
+        let canonical = ENDGAME_ENTRY.aliases.get(key).map_or(key, String::as_str);
+        let (boss_key, row) = ENDGAME_ENTRY.bosses.get_key_value(canonical)?;
         Some(Self {
             boss_key,
-            family,
-            final_boss,
+            family: row.family,
+            final_boss: row.final_boss,
         })
     }
 
@@ -130,16 +120,10 @@ pub fn source_entry_policy(encounter: Encounter) -> Option<SourceEntryPolicy> {
     // select20h (Greed's later392 overrides372); final452,471 starts purple/72h.
     // Current Wiki Soul War Quest/Spoiler revision 1134584 sets the final
     // retry to 68h, overriding the donors' 72h; phase timers are separate.
-    let policy = DATA
-        .policies
-        .iter()
-        .find(|p| p.boss_key == encounter.boss_key)?;
-    let lever = policy.lever;
-    // The final Soul War retry follows the shared activity template.
-    let retry_seconds=policy.retry_seconds.unwrap_or_else(||u64::from(oteryn_gameplay_content::content::bosses::activity_template::SOUL_WAR_FINAL_RETRY_SECONDS));
+    let row = ENDGAME_ENTRY.bosses.get(encounter.boss_key)?;
     Some(SourceEntryPolicy {
-        lever,
-        retry_seconds,
+        lever: row.lever,
+        retry_seconds: row.retry_seconds,
     })
 }
 
@@ -204,6 +188,7 @@ where
     if participants.is_empty() || participants.len() > 5 {
         return Err(EntryRefusal::InvalidInput);
     }
+    let minimum_level = ENDGAME_ENTRY.bosses[encounter.boss_key].minimum_level;
     for (index, participant) in participants.iter().enumerate() {
         // The full-roster check above follows Crystal boss_lever.lua:183-218.
         // A zero revision is not a current Character snapshot and must never
@@ -215,11 +200,6 @@ where
         {
             return Err(EntryRefusal::InvalidInput);
         }
-        let minimum_level = if encounter.family == QuestFamily::PrimalOrdeal {
-            500
-        } else {
-            250
-        };
         if participant.level < minimum_level {
             return Err(EntryRefusal::Level);
         }
