@@ -1903,6 +1903,38 @@
    "after": [
     [
      1,
+     1,
+     94
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     0
+    ]
+   ],
+   "creature": "oteryn:creature.draken_elite",
+   "item": "oteryn:item.tibia.i11674",
+   "source": "tools/content-schema/monster-authoring/samples/wiki-population-2026-09-27.json:414 Loot Statistics:Draken Elite:29 (3/31933), imports/canary/items-xml/items.xml:28923"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     105263
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.lost_gnome",
+   "item": "oteryn:item.tibia.i2920",
+   "source": "tools/content-schema/monster-authoring/samples/wiki-population-2026-09-27.json:993 Loot Statistics:Lost Gnome:9 (2/19)"
+  },
+  {
+   "after": [
+    [
+     1,
      13,
      1000000
     ]
@@ -2541,6 +2573,82 @@
    "creature": "oteryn:creature.headpecker",
    "item": "oteryn:item.tibia.i3595",
    "source": "max: wiki max (10653 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     1832
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     5550
+    ]
+   ],
+   "creature": "oteryn:creature.sugar_daddy",
+   "item": "oteryn:item.tibia.i45639",
+   "source": "tools/content-schema/monster-authoring/samples/wiki-population-2026-09-27.json:290 Loot Statistics:Sugar Daddy:24 (1/546), imports/canary/items-xml/items.xml:77301"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     1832
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     5550
+    ]
+   ],
+   "creature": "oteryn:creature.sugar_daddy",
+   "item": "oteryn:item.tibia.i45643",
+   "source": "tools/content-schema/monster-authoring/samples/wiki-population-2026-09-27.json:290 Loot Statistics:Sugar Daddy:23 (1/546), imports/canary/items-xml/items.xml:77388"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     5495
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     10090
+    ]
+   ],
+   "creature": "oteryn:creature.sugar_daddy",
+   "item": "oteryn:item.tibia.i45644",
+   "source": "tools/content-schema/monster-authoring/samples/wiki-population-2026-09-27.json:290 Loot Statistics:Sugar Daddy:21 (3/546), imports/canary/items-xml/items.xml:77422"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     3663
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     10000
+    ]
+   ],
+   "creature": "oteryn:creature.sugar_daddy",
+   "item": "oteryn:item.tibia.i48114",
+   "source": "tools/content-schema/monster-authoring/samples/wiki-population-2026-09-27.json:290 Loot Statistics:Sugar Daddy:22 (2/546), imports/canary/items-xml/items.xml:80465"
   },
   {
    "after": [
