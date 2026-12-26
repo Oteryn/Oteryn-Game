@@ -822,6 +822,20 @@ def build():
             "sha256": "b50fe8e17491f31abca02e3b4a09432ed1375d7b8781ea1dbfee336cb2c4fcf1",
         },
     }
+    extra = json.loads(Path(__file__).with_name("additional_mounts.json").read_bytes())
+    store_keys = set()
+    for source_row in extra["store_mounts"]:
+        client_id = source_row["client_id"]
+        row = {
+            "key": source_row["key"],
+            "revision": source_row["revision"],
+            "look": {"id": client_id, "source_record_sha256": looks[client_id]},
+            "speed_bonus": source_row["speed_bonus"],
+            "premium": source_row["premium"],
+            "source": source_row["source"],
+        }
+        store_keys.add(row["key"])
+        mounts.append(row)
     mounts.append(djinntaur)
     mounts.sort(key=lambda row: row["key"])
     mappings.extend(mount_mappings)
@@ -897,6 +911,25 @@ def build():
     # Retain main's existing mount identities and source promotions.
     nx5_mounts = {row["key"]: row for row in nx5_doc["mounts"]}
     doc["mounts"] = [nx5_mounts.get(row["key"], row) for row in mounts]
+    for grant in extra["quest_mounts"]:
+        mount = grant["key"]
+        donor = next(
+            row
+            for row in ET.fromstring(inputs["data/XML/mounts.xml"])
+            if row.get("id") == str(grant["source_id"])
+        )
+        if donor.get("clientid") != str(grant["client_id"]) or not any(
+            row["key"] == mount and row["look"]["id"] == grant["client_id"]
+            for row in doc["mounts"]
+        ):
+            raise ValueError(f"quest mount identity drift: {mount}")
+        mappings.append(
+            {
+                "grant_key": mount + "/quest-grant",
+                "target": {"kind": "Mount", "mount_key": mount},
+                "compatible_provenance": [PROVENANCE],
+            }
+        )
     # Reliable Ram uses the named look, not a mutable donor mount ordinal.
     # Crystal 201189f actions_reliable_ram.lua still says 250, but its mounts.xml
     # assigns Reliable Ram/look1934 to 252 (250 is Jaracal/look1962). The retained
@@ -986,6 +1019,8 @@ def build():
             else "STRUCTURED_REFERENCE_DATA"
         )
         decision = DECISION
+        if path.startswith("/mounts/") and doc["mounts"][int(parts[2])]["key"] in store_keys:
+            decision = extra["decision"]
         if citation == djinntaur["source"]:
             decision = "owner:bl-storegoods"
         if citation == djinntaur["source"] and parts[3] == "premium":

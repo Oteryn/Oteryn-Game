@@ -666,8 +666,8 @@
     }
   ],
   "inputs_sha256": {
-    "content/items/definitions/spell-native-profiles.json": "b511c8abc0a0ae2ba7d5b39bc8300317006b93a774cd8f290370ad5169853690",
-    "content/quests/killing-in-the-name-of.json": "954cd1b9feba72e3c01f03ed97d68ff08fcd78ab0bf8f1ae779c6abff9ce8309",
+    "content/items/definitions/spell-native-profiles.json": "f02859956be64329fd3d6132b10410a0da917c3dbb1f213cff4f6b73906513a4",
+    "content/quests/killing-in-the-name-of.json": "0842f8961a67927375320a56515c2e877d4b2ba836d8032b1ee0f87b0ef248f4",
     "content/world/objects/objects-00000-00499.json": "76b4489d66b2affaa0929dc449e9a5f21c7f454d2fb66453e3a6757861f8fd9f",
     "content/world/objects/objects-00500-00999.json": "2ebd31bd6ba0bb6cd3f1561258b61893954891e9b907ef918444ddbb4206c1fb",
     "content/world/objects/objects-01000-01499.json": "8e62410f9edc1cc3e4a58080b1916403931bf6248ad8e2f16b2aa0aee67238cd",
