@@ -4,10 +4,9 @@ use super::*;
 use crate::creature_damage_spell::composed::{BranchReceipt, ComposedSource};
 use crate::monster_summon::{CurrentSourceCreatureRole, current_source_creature_role};
 
+use crate::gameplay_transport::host::CurrentComposed;
 #[cfg(test)]
-#[allow(unused_imports)]
-use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::physical_spell::composed::source_top_creature;
-pub(in crate::gameplay_transport::monster_profile_cycle) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::physical_spell::composed::CurrentComposed;
+use crate::gameplay_transport::host::source_top_creature;
 
 pub(super) fn source_for(
     runtime: &ChannelRuntimeV1,
@@ -57,7 +56,7 @@ pub(super) async fn execute(
     parties: &ReferenceParties,
     now: u64,
     charms: &crate::content::charm_source::CanonicalCharmCatalogue,
-    native_health_names: &crate::gameplay_transport::source_names::NativeHealthNamesData,
+    native_health_names: &NativeHealthNamesData,
 ) -> Result<(), ()> {
     let stamp = runtime.issue_owner_work().map_err(|_| ())?;
     let prepared = prepare_source_reader_checked(
@@ -106,7 +105,7 @@ pub(super) async fn execute(
     let result = owner.execute_current(
         runtime,
         stamp,
-        &mut super::super::super::attack::charm_combat::source_vitals::CharmSourceVitals {
+        &mut CharmSourceVitals {
             states,
             attack,
             catalogue: charms,
@@ -149,7 +148,7 @@ pub(super) async fn execute(
     Ok(())
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 mod source_top_tests {
     use super::*;
     #[test]
