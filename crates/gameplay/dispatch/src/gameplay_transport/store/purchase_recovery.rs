@@ -1,77 +1,11 @@
 //! Preserve a foreground purchase while its existing journal/outbox owns fulfilment.
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::store::purchase_recovery::Recovery;
+use oteryn_gameplay_dispatch_core::gameplay_transport::store::purchase_recovery::State;
+
 use super::*;
 use super::host::Completion;
 use crate::durability::{DurabilityError, store::StoreDurabilityError};
 use super::host::{ReceiptOutcome, ReceiptReadFailure};
-use std::sync::Mutex;
-
-#[derive(Clone, Default)]
-pub(in crate::gameplay_transport) struct Recovery(Arc<Mutex<State>>);
-
-impl Recovery {
-    #[cfg(test)]
-    pub(in crate::gameplay_transport) fn same_owner(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
-
-    #[cfg(test)]
-    pub(in crate::gameplay_transport) fn was_issued(&self) -> bool {
-        self.0.lock().is_ok_and(|state| state.issued)
-    }
-
-    /// Before the first write a busy holder parks the command, and receipt recovery has its
-    /// own turns. Between them this connection repeats an unresolved purchase itself.
-    fn repeats_while_connected(&self, outcome: &ReceiptOutcome<(CommandStatus, Vec<u8>)>) -> bool {
-        matches!(
-            outcome,
-            ReceiptOutcome::IssuedUnknown(_)
-                | ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::RetainedOwner)
-        ) && self
-            .0
-            .lock()
-            .is_ok_and(|state| state.issued && !state.recovering)
-    }
-
-    pub(in crate::gameplay_transport) fn matches(
-        &self,
-        command: CommandRef,
-        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-        command_type: u32,
-        payload: &[u8],
-    ) -> bool {
-        self.0.lock().is_ok_and(|state| {
-            state
-                .original
-                .as_ref()
-                .is_some_and(|(admitted, original, kind, wire)| {
-                    *original == command
-                        && admitted.item_fence == Some(fence)
-                        && *kind == command_type
-                        && wire == payload
-                })
-        })
-    }
-}
-
-#[derive(Default)]
-struct State {
-    journal: Option<PurchaseRequest>,
-    platform: bool,
-    token: bool,
-    failure: bool,
-    definitive: bool,
-    issued: bool,
-    attempt_value_issued: bool,
-    pending_noncommit_probe: bool,
-    owns_command: bool,
-    original: Option<(AdmittedSession, CommandRef, u32, Vec<u8>)>,
-    recovering: bool,
-    delivery_refused: bool,
-    /// Platform has accepted the refusal. The refund appears in the coin history.
-    refusal: Option<wire::StoreRefusalReason>,
-    restore_conflict: bool,
-    modal: Option<Completion>,
-}
 
 tokio::task_local! {
     static PURCHASE: Recovery;
@@ -254,7 +188,7 @@ async fn run_attempt(
         break outcome;
     };
     match modal {
-        Some(modal) => modal.settle(owner, outcome),
+        Some(modal) => super::host::settle_completion(&modal, owner, outcome),
         None => outcome,
     }
 }

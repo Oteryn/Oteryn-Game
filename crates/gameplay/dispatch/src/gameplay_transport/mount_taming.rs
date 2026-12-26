@@ -2,6 +2,10 @@
 mod music_box_cues;
 pub(super) mod quest_objects;
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::mount_taming::{
+    Receipt, TamingSubject,
+};
+
 use super::{
     ComposedFreshAdmission,
     connection::{UseCommand, UseOutcome},
@@ -15,15 +19,9 @@ use crate::domain::appearance::{AppearanceContent, EarnedCosmetic, UnlockFact};
 use crate::durability::account_achievement::{AchievementGrantRequest, AchievementSourceEvent};
 use crate::durability::item_use::mount_taming::{MountTamingRequest, MountTamingWriteError};
 use crate::durability::item_use::{ItemUseError, ItemUseFlaskPlan, ItemUseKind, ItemUseRequest};
-use crate::foundation::{
-    ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, RuntimeScopeRefV1,
-    ScopeOwnershipGeneration,
-};
+use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::map::overlay::TilePos;
 use crate::map::view::{self, MapEntryKey, MapFacts};
-use oteryn_gameplay_entities::carrier::runtime_actor_source_reservation::{
-    ScopeCreatureReservationProof, source_reservation_seal,
-};
 use oteryn_protocol_oteryn::world_map::{MAP_TARGET_BYTES, MapDefinition};
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
@@ -159,82 +157,6 @@ pub(super) fn world_item_rule(
         placement_digest,
         generation,
     }))
-}
-
-pub(super) struct Receipt {
-    binding: [u8; 32],
-    subject: Option<TamingSubject>,
-}
-
-impl Receipt {
-    pub(super) fn has_reserved_subject(&self) -> bool {
-        self.subject.is_some()
-    }
-}
-
-struct TamingSubject {
-    actor: ExactActorRef,
-    event: [u8; 16],
-    binding: [u8; 32],
-    content: [u8; 32],
-    rule: &'static TamingRule,
-}
-
-impl source_reservation_seal::Sealed for TamingSubject {}
-
-impl ScopeCreatureReservationProof for TamingSubject {
-    fn scope(&self) -> (RuntimeScopeRefV1, ScopeOwnershipGeneration) {
-        (self.actor.runtime_scope(), self.actor.scope_generation())
-    }
-
-    fn event_identity(&self) -> [u8; 16] {
-        self.event
-    }
-
-    fn source_binding_digest(&self) -> [u8; 32] {
-        self.binding
-    }
-
-    fn affected_creatures(&self) -> &[ExactActorRef] {
-        std::slice::from_ref(&self.actor)
-    }
-
-    fn current_for(&self, runtime: &ChannelRuntimeV1) -> bool {
-        runtime.content_pin().server_artifact_digest() == self.content
-            && runtime.matches_live_creature_identity(self.actor, self.rule.creature_key.as_bytes())
-    }
-}
-
-impl TamingSubject {
-    fn settle(&self, runtime: &mut ChannelRuntimeV1, outcome: Option<u8>) -> Option<()> {
-        // Recovery can follow a successful live projection whose result was lost.
-        if !self.current_for(runtime) {
-            return Some(());
-        }
-        let remove = match outcome {
-            Some(outcome) => self.rule.effects(outcome)?.1,
-            None => false,
-        };
-        if !runtime.actor_spell_reserved(self.actor) {
-            return (!remove).then_some(());
-        }
-        let reservation = runtime.prepare_scope_creature_reservation(self).ok()?;
-        if remove {
-            runtime
-                .remove_scope_creature_after_observed_outcome(
-                    reservation,
-                    self,
-                    self.actor,
-                    &self.rule.creature_key,
-                    self.content,
-                )
-                .ok()
-        } else {
-            runtime
-                .release_scope_creatures_after_observed_outcome(reservation, self)
-                .ok()
-        }
-    }
 }
 
 #[cfg(test)]

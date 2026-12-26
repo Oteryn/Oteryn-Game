@@ -1,5 +1,6 @@
-use crate::foundation::{ChannelRuntimeV1, GameSessionId, RuntimeScopeRefV1};
+use crate::foundation::{ChannelRuntimeV1, RuntimeScopeRefV1};
 use crate::map::overlay::TilePos;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::owner::Root;
 use oteryn_protocol_oteryn::server_modal::input::{
     DialogInput, InputAnswer, InputValue, encode_dialog_with_input,
 };
@@ -14,7 +15,6 @@ use super::rules::Selection;
 
 // BED0-RL-01. An exact replay of an offer keeps the original deadline.
 const BED_RESERVATION_WINDOW: Duration = Duration::from_secs(60);
-pub(super) type Root = (GameSessionId, u64);
 #[derive(Default)]
 struct Entry {
     pending: Option<Dialog>,

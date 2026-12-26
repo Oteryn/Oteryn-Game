@@ -310,15 +310,7 @@ pub(in crate::gameplay_transport) fn committed_receipt(
     })
 }
 
-/// The original command owns this exact retrieval, including after control loss.
-#[derive(Clone)]
-pub(in crate::gameplay_transport) struct Recovery {
-    item: [u8; 16],
-    delivery: [u8; 16],
-    operation: [u8; 16],
-    fulfilment: String,
-    source_only: bool,
-}
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::store::claim::Recovery;
 
 pub(in crate::gameplay_transport) async fn recover(
     owner: &ComposedFreshAdmission<'_, '_, '_>,

@@ -5273,6 +5273,7 @@ dependencies = [
  "oteryn-gameplay-economy",
  "oteryn-gameplay-encounters",
  "oteryn-gameplay-entities",
+ "oteryn-gameplay-housing",
  "oteryn-gameplay-items",
  "oteryn-gameplay-monster-ai",
  "oteryn-gameplay-native-admission-source",
