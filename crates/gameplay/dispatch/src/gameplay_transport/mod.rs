@@ -548,7 +548,6 @@ pub struct ComposedFreshAdmission<'a, 'f, 's> {
     /// Explicit receipt rollout configuration for isolated composed-owner fixtures.
     #[cfg(test)]
     pub test_step_wait_receipts: Option<bool>,
-    pub states: std::sync::Arc<channel_states::ChannelSessionStates>,
     /// Exact native owners retained for committed activity entry, return and recovery.
     pub activity_runtimes: std::sync::Arc<activity_runtime::ActivityRuntimeRegistry<'a>>,
     /// STORE_V1: the node's Platform Store client; `None` refuses every purchase as disabled.

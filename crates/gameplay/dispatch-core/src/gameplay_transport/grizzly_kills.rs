@@ -10,6 +10,7 @@ use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
 use crate::foundation::PartySnapshot;
+pub use encounters::KosheiVisitClaim;
 use oteryn_gameplay_quests::quest::grizzly_adams::GrizzlyAction;
 use std::sync::Arc;
 use std::sync::OnceLock;

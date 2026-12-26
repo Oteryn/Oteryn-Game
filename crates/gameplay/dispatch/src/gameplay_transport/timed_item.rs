@@ -1,11 +1,10 @@
 //! ITEM-TIMED-1: real command, admitted content and server-owned duration cadence.
-use super::furniture_catalog::WRAP_TRANSFORMS;
 use super::item_ref_admission::{generation_item_facts, pinned_index};
 pub(super) use super::timed_item_content::facts;
 use super::{ComposedFreshAdmission, connection::UseCommand, item_view::ItemKey};
-use crate::content::{
-    ReferenceItemField as F, item_ref::ItemDefinitionIndex, native_gameplay::NativeGameplayState,
-};
+use crate::content::native_gameplay::NativeGameplayState;
+#[cfg(test)]
+#[allow(unused_imports)]
 use crate::domain::hireling::catalogue::DECORATION_KIT_ITEM_ID;
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
@@ -16,228 +15,23 @@ use crate::durability::item_timed_state::{
     TimedDefinitionFacts, TimedExpiryTarget, TimedWriteError,
 };
 use crate::durability::item_transfer::{CharacterBackpack, ItemTransferError};
-use crate::foundation::{ExactActorRef, GameSessionId};
+use crate::foundation::ExactActorRef;
+#[cfg(test)]
+#[allow(unused_imports)]
+use crate::foundation::GameSessionId;
 use oteryn_protocol_oteryn::timed_item::*;
 use sha2::{Digest, Sha256};
-use std::{
-    collections::{HashMap, HashSet},
-    num::NonZeroU32,
+
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item::SessionClock;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item::{
+    ConverterUpgrade, ItemClock, MagicConverterClock, TimedRuntime,
 };
 
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static TIMED_ITEM_LOST_ACK: ();
-}
-
-#[derive(Default)]
-pub(super) struct TimedRuntime {
-    imbuements: super::imbuement_clock::ImbuementClocks,
-    imbuement_revision: std::sync::atomic::AtomicU64,
-    pub(super) magic_converters: tokio::sync::Mutex<HashMap<GameSessionId, MagicConverterClock>>,
-    pub(super) sessions: tokio::sync::Mutex<HashMap<GameSessionId, SessionClock>>,
-    pub(super) next_tick_ms: std::sync::atomic::AtomicU64,
-    refusal_rows: std::sync::Mutex<Option<TimedRowEligibility>>,
-    pub(super) weapon_charges: super::weapon_charge::WeaponCharges,
-}
-
-// Cache on the Channel owner and replace the set if its active generation changes.
-struct TimedRowEligibility {
-    digest: [u8; 32],
-    without_timed_rows: HashSet<NonZeroU32>,
-}
-
-impl TimedRuntime {
-    fn can_have_timed_row(
-        &self,
-        native: &NativeGameplayState,
-        definition: &TypedDefinitionRef,
-    ) -> bool {
-        let Some(index) = native.item_index() else {
-            return true;
-        };
-        let Some(reference) = index.definition_ref(
-            &definition.family,
-            &definition.production_key,
-            &definition.revision_ref,
-        ) else {
-            return true;
-        };
-        let Ok(mut eligibility) = self.refusal_rows.lock() else {
-            return true;
-        };
-        if eligibility
-            .as_ref()
-            .is_none_or(|cached| cached.digest != native.source_digest())
-        {
-            *eligibility = Some(TimedRowEligibility::from_native(native, index));
-        }
-        eligibility
-            .as_ref()
-            .is_none_or(|cached| !cached.without_timed_rows.contains(&reference))
-    }
-}
-
-impl TimedRowEligibility {
-    fn from_native(native: &NativeGameplayState, index: &ItemDefinitionIndex) -> Self {
-        let mut without_timed_rows = HashSet::new();
-        let mut transform_targets = HashSet::new();
-        for profile in native.item_profiles() {
-            let source = &profile.production_definition;
-            let semantics = &profile.semantics;
-            if semantics.temporal == F::NotApplicable
-                && semantics.charges == F::NotApplicable
-                && let Some(reference) = index.definition_ref(
-                    &source.family,
-                    &source.production_key,
-                    &source.revision_ref,
-                )
-            {
-                without_timed_rows.insert(reference);
-            }
-            // A same-instance transform can retain a timed row under an untimed definition.
-            if let F::Known(temporal) = &semantics.temporal
-                && let F::Known(target) = &temporal.decay_target
-            {
-                transform_targets.extend(index.definition_ref(
-                    "Item",
-                    &target.key,
-                    &target.revision,
-                ));
-            }
-            if let F::Known(transforms) = &semantics.use_transform {
-                transform_targets.extend(transforms.targets.iter().filter_map(|entry| {
-                    let F::Known(target) = &entry.target else {
-                        return None;
-                    };
-                    index.definition_ref("Item", &target.key, &target.revision)
-                }));
-            }
-        }
-        // House wraps also change the definition in place. Their outputs come from the
-        // furniture catalogue and the shared decoration kit used by the native wrap route.
-        let wrap_targets: HashSet<_> = std::iter::once(DECORATION_KIT_ITEM_ID)
-            .chain(WRAP_TRANSFORMS.iter().map(|&(_, _, target)| target))
-            .collect();
-        for target in wrap_targets {
-            let key = format!("oteryn:item.tibia.i{target}");
-            if let Some(revision) = index.revision(&key) {
-                transform_targets.extend(index.definition_ref("Item", &key, revision));
-            }
-        }
-        without_timed_rows.retain(|reference| !transform_targets.contains(reference));
-        Self {
-            digest: native.source_digest(),
-            without_timed_rows,
-        }
-    }
-}
-
-impl TimedRuntime {
-    /// The caller holds the same lane and runtime guard as the custody commit
-    /// and has already acquired the equipment clocks without waiting on SQL.
-    pub(super) fn transfer_house_clocks(
-        &self,
-        equipment: &mut HashMap<GameSessionId, SessionClock>,
-        source: GameSessionId,
-        destination: GameSessionId,
-    ) {
-        if let Some(clock) = equipment.remove(&source) {
-            equipment.insert(destination, clock);
-        }
-        self.weapon_charges
-            .follow(source, &self.weapon_charges, destination);
-        let mut imbuements = self.imbuement_clocks();
-        if let Some(clock) = imbuements.remove(&source) {
-            imbuements.insert(destination, clock);
-        }
-    }
-
-    pub(super) fn imbuement_clocks(
-        &self,
-    ) -> std::sync::MutexGuard<'_, HashMap<GameSessionId, super::imbuement_clock::ImbuementClock>>
-    {
-        self.imbuements
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    pub(super) fn imbuement_clock_handle(&self) -> super::imbuement_clock::ImbuementClocks {
-        self.imbuements.clone()
-    }
-
-    #[cfg(test)]
-    pub(super) fn imbuement_clocks_available(&self) -> bool {
-        self.imbuements.try_lock().is_ok()
-    }
-
-    pub(super) fn next_imbuement_revision(&self) -> u64 {
-        self.imbuement_revision
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    }
-}
-
-/// A session whose player switched a magic gold converter on (Canary keeps a per-player loop).
-pub(super) struct MagicConverterClock {
-    /// The switching transaction; a later switch-on never reuses an earlier tick command.
-    pub(super) nonce: [u8; 16],
-    pub(super) serial: u64,
-    pub(super) refused: Option<([u8; 16], [u8; 16])>,
-    /// The upgrade asked for under `serial` whose outcome is not known yet.
-    pub(super) pending: Option<ConverterUpgrade>,
-}
-
-/// One upgrade of the owner tick. Its receipt answers for exactly these items, so a tick that
-/// resumes it asks for the same ones, whatever the player carries by then.
-#[derive(Clone)]
-pub(super) struct ConverterUpgrade {
-    pub(super) source: [u8; 16],
-    pub(super) exchange: oteryn_gameplay_economy::coin_exchange::CoinExchange,
-    pub(super) converter: [u8; 16],
-    pub(super) facts: crate::durability::item_timed_state::TimedDefinitionFacts,
-}
-#[derive(Default)]
-pub(super) struct SessionClock {
-    recent: [Option<u64>; 5],
-    pub(super) items: HashMap<[u8; 16], ItemClock>,
-    pub(super) refresh_equipment: bool,
-    pub(super) equipment_move_refresh_pending: bool,
-    pub(super) serial: u64,
-    /// Who the wear is saved for through the list. `None` in a House.
-    pub(super) listed: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
-}
-#[derive(Default)]
-pub(super) struct ItemClock {
-    /// What the list has to know of an item that only runs out by time.
-    pub(super) runs_out: Option<crate::durability::item_timed_state::TimedDefinitionFacts>,
-    pub(super) placement: Option<[u8; 16]>,
-    pub(super) retired: bool,
-    pub(super) regeneration: Option<oteryn_gameplay_progression::regeneration::WornRegeneration>,
-    pub(super) started_at_ms: u64,
-    pub(super) deadline_ms: Option<u64>,
-    pub(super) at_ms: u64,
-    pub(super) pending: Option<(TimedRequest, u64)>,
-    pub(super) pending_until_ms: std::sync::Arc<std::sync::atomic::AtomicU64>,
-}
-
-impl SessionClock {
-    pub(super) fn settle_pending_use(
-        &mut self,
-        transaction: [u8; 16],
-        binding: [u8; 32],
-        committed: bool,
-    ) {
-        for lane in self.items.values_mut() {
-            if let Some((request, at)) = &lane.pending
-                && request.transaction_id == transaction
-                && request.binding == binding
-            {
-                if committed {
-                    lane.at_ms = *at;
-                }
-                lane.clear_pending();
-            }
-        }
-    }
 }
 
 fn refusal(disposition: TimedDisposition) -> Option<Vec<u8>> {

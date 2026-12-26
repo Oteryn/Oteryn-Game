@@ -39,6 +39,7 @@ use crate::foundation::encode_state_delta;
 use crate::movement::CardinalStep;
 use crate::movement::interest::VisibilityPosition;
 use crate::movement::interest::VisibilitySettings;
+pub use activity_transfer::PreparedActivityAttackStates;
 pub use equipped_offence::HitModifiers;
 pub use oteryn_gameplay_combat_rules::charm_hook::run_charm_hook;
 pub use oteryn_gameplay_combat_rules::dispatch_target::in_protection_zone as in_protection_zone_rule;

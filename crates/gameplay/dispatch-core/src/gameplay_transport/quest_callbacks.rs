@@ -1,28 +1,50 @@
 //! Core part of `gameplay_transport::quest_callbacks`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod annihilator;
+pub mod court_warlock;
+pub mod creature_effects;
 pub mod daily_world_gates;
+pub mod definition_target;
 pub mod dreamer_puzzles;
 pub mod encounter;
+pub mod endurance;
+pub mod fireworks;
+pub mod fuses;
 pub mod live_targets;
 pub mod maior;
 pub mod make_believe;
+pub mod mummy;
 pub mod party_transfer;
 pub mod personal_encounter;
+pub mod personal_trial;
 pub mod phosphorus;
+pub mod scene_items;
+pub mod scheduler;
 pub mod script_actors;
 pub mod scripts;
+pub mod shared_latch;
+pub mod soul_war_reward;
+pub mod source_transforms;
 pub mod startup_transforms;
+pub mod target_range;
+pub mod timed_encounter;
 pub mod timira;
 pub mod timira_bonus;
 pub mod vitals;
 
 use super::actor_spell::ChannelSpellStates;
+use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::quest_state::QuestCause;
+use crate::durability::quest_state::QuestTransitionRequest;
+use crate::durability::quest_world_callback::QuestWorldContext;
+use crate::durability::quest_world_callback::paid_projection::PaidArrival;
 use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::CommandId;
 use crate::foundation::CommandRef;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
 use crate::foundation::MovementLocalPosition;
+use crate::foundation::MovementPositionSnapshot;
 use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
 use crate::map::view::MapFacts;
@@ -32,6 +54,10 @@ use oteryn_gameplay_quests::quest::world_callbacks;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_gameplay_quests::quest::world_callbacks::Trigger;
+use oteryn_gameplay_quests::quest::world_callbacks::VampireCoffinKind;
+use oteryn_protocol_oteryn::world_object::UseDisposition;
+#[cfg(any(test, feature = "test-support"))]
+use std::sync::OnceLock;
 
 /// The boot refuses invalid embedded callbacks with the quest state catalogue.
 pub fn callbacks() -> &'static [Callback] {
@@ -707,4 +733,265 @@ pub fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                                     })
                         })
                 })))
+}
+
+pub type FencedSceneReservation =
+    std::sync::Arc<std::sync::Mutex<Option<crate::map::facts::PreparedSceneClose>>>;
+
+impl PendingCallbacks {
+    pub fn timira_shared_charge_active(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: u64,
+    ) -> Option<bool> {
+        timira_bonus::shared_charge_active(&self.timira_bonus, runtime, (actor, session), now)
+    }
+}
+
+#[derive(Clone)]
+pub struct Pending {
+    pub actor: ExactActorRef,
+    pub session: GameSessionId,
+    pub expected: MovementPositionSnapshot,
+    pub callback: String,
+    pub key: u64,
+    pub revision: u64,
+    pub cause: QuestCause,
+    pub origin: Option<MovementPositionSnapshot>,
+    pub context: Option<QuestWorldContext>,
+    pub paid_arrivals: Vec<PaidArrival>,
+    pub flame: Option<crate::durability::quest_state::rotten_flame::RottenFlameUse>,
+    pub gate_admitted: bool,
+    pub ingress_settled: bool,
+    pub nest_spawn: Option<&'static str>,
+    pub participants: Vec<GameSessionId>,
+    pub projection_target: Option<u64>,
+    pub ground_actors: Option<definition_target::PendingGroundActors>,
+    pub flame_effect_sent: bool,
+    /// The exact carried tool bound into the durable World context, if any.
+    pub selected_tool: Option<([u8; 16], Vec<u8>)>,
+    pub fenced_scene: Option<FencedSceneReservation>,
+}
+
+#[derive(Default)]
+pub struct PendingCallbacks {
+    pub source_boss: std::sync::Mutex<Option<court_warlock::PendingSourceBoss>>,
+    pub boreth_deaths: std::sync::Mutex<
+        oteryn_gameplay_encounters::bosses::boreth::native_death::BorethDeathLedger,
+    >,
+    pub elemental: std::sync::Mutex<std::collections::HashMap<[u8; 16], ExactActorRef>>,
+    pub personal: personal_encounter::Cohorts,
+    pub temporary: std::sync::Mutex<Vec<creature_effects::TemporaryActor>>,
+    pub mummy: std::sync::Mutex<std::collections::HashMap<GameSessionId, mummy::Pending>>,
+    pub scene_item_receipts: scene_items::SceneItemReceipts,
+    #[cfg(any(test, feature = "test-support"))]
+    pub nest_draw: std::sync::atomic::AtomicU8,
+    #[cfg(any(test, feature = "test-support"))]
+    pub mound_draw: std::sync::atomic::AtomicU8,
+    #[cfg(any(test, feature = "test-support"))]
+    pub delay_scene_commit_ack: std::sync::atomic::AtomicBool,
+    #[cfg(any(test, feature = "test-support"))]
+    pub fixture_outcome_roll: std::sync::atomic::AtomicU8,
+    #[cfg(any(test, feature = "test-support"))]
+    pub lose_coffin_delivery_ack: std::sync::atomic::AtomicBool,
+    #[cfg(any(test, feature = "test-support"))]
+    pub lose_source_boss_commit_ack: std::sync::atomic::AtomicBool,
+    #[cfg(any(test, feature = "test-support"))]
+    pub interrupt_source_boss_before_projection: std::sync::atomic::AtomicBool,
+    pub endurance: std::sync::Mutex<endurance::Trials>,
+    pub target_lanes: std::sync::Mutex<target_range::Lanes>,
+    pub fuses: std::sync::Mutex<fuses::Fuses>,
+    pub scripts: std::sync::Mutex<scripts::Scripts>,
+    pub harm_wards_due_us: std::sync::atomic::AtomicU64,
+    pub fireworks: std::sync::Mutex<fireworks::Fireworks>,
+    pub shared_trials: std::sync::Mutex<timed_encounter::shared_trial::Registry>,
+    pub gong: std::sync::Mutex<make_believe::GongPulses>,
+    pub source_boss_parties: std::sync::Arc<court_warlock::PublishingParties>,
+    pub timed: std::sync::Mutex<scheduler::QuestScheduler<timed_encounter::TimedEncounter>>,
+    pub encounters: std::sync::Mutex<encounter::EncounterVisits>,
+    pub phosphorus_selections: std::sync::Mutex<
+        std::collections::HashMap<
+            CommandRef,
+            crate::durability::quest_world_callback::phosphorus_world::PhosphorusSelection,
+        >,
+    >,
+    pub timira_bonus: std::sync::Mutex<Option<timira_bonus::Attempt>>,
+    pub cancelled_creature_uses: std::sync::Mutex<Vec<ExactActorRef>>,
+    pub ground_use_cleanup: std::sync::Mutex<Vec<definition_target::GroundUseTurn>>,
+    pub ground_uses: std::sync::Mutex<
+        std::collections::HashMap<GameSessionId, definition_target::PendingGroundUse>,
+    >,
+    #[cfg(any(test, feature = "test-support"))]
+    pub interrupt_ground_use_after_commit: std::sync::atomic::AtomicBool,
+    pub records: std::sync::Mutex<std::collections::HashMap<GameSessionId, Pending>>,
+    pub closing: std::sync::Mutex<std::collections::HashSet<GameSessionId>>,
+    pub carrot_refusal:
+        std::sync::Mutex<Option<(ExactActorRef, GameSessionId, MovementPositionSnapshot)>>,
+    pub soul_rewards:
+        std::sync::Mutex<std::collections::HashMap<GameSessionId, soul_war_reward::Pending>>,
+    #[cfg(any(test, feature = "test-support"))]
+    pub fixture: OnceLock<Vec<Callback>>,
+    #[cfg(any(test, feature = "test-support"))]
+    pub reward_claims_fixture: OnceLock<Vec<String>>,
+    #[cfg(any(test, feature = "test-support"))]
+    pub interrupt_after_commit: std::sync::atomic::AtomicBool,
+    #[cfg(any(test, feature = "test-support"))]
+    pub phase_read_unavailable: std::sync::atomic::AtomicBool,
+    #[cfg(any(test, feature = "test-support"))]
+    pub step_fence_read_unavailable: std::sync::atomic::AtomicBool,
+    #[cfg(any(test, feature = "test-support"))]
+    pub before_commit:
+        std::sync::Mutex<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>,
+    #[cfg(any(test, feature = "test-support"))]
+    pub observed_corpse_expiry: std::sync::Mutex<Option<CorpseExpiryProbe>>,
+    #[cfg(any(test, feature = "test-support"))]
+    pub shared_switch_occurred_test: std::sync::Mutex<Option<i64>>,
+    #[cfg(any(test, feature = "test-support"))]
+    pub use_fence_read_busy: std::sync::atomic::AtomicBool,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub struct CorpseExpiryProbe {
+    pub observed: tokio::sync::oneshot::Sender<tokio::time::Instant>,
+    pub resume: tokio::sync::oneshot::Receiver<()>,
+}
+
+pub struct PaidCallbackClose<'a> {
+    pub callbacks: &'a PendingCallbacks,
+    pub session: GameSessionId,
+}
+
+impl Drop for PaidCallbackClose<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut closing) = self.callbacks.closing.lock() {
+            closing.remove(&self.session);
+        }
+    }
+}
+
+impl PendingCallbacks {
+    pub fn next_gong_due_us(&self) -> Option<u64> {
+        self.gong.lock().ok()?.next_due_us()
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn discard_session_projection(&self, session: GameSessionId) -> bool {
+        self.records
+            .lock()
+            .is_ok_and(|mut records| records.remove(&session).is_some())
+    }
+
+    pub fn begin_paid_callback_close(
+        &self,
+        session: GameSessionId,
+    ) -> Option<PaidCallbackClose<'_>> {
+        if !self.closing.lock().ok()?.insert(session) {
+            return None;
+        }
+        Some(PaidCallbackClose {
+            callbacks: self,
+            session,
+        })
+    }
+
+    pub fn closing(&self, session: GameSessionId) -> bool {
+        self.closing
+            .lock()
+            .map_or(true, |closing| closing.contains(&session))
+    }
+
+    pub fn forget(&self, session: GameSessionId) {
+        if let Ok(mut records) = self.records.lock() {
+            records.remove(&session);
+        }
+        if let Ok(mut selections) = self.phosphorus_selections.lock() {
+            selections.retain(|command, _| command.game_session_id() != session);
+        }
+    }
+
+    pub fn complete_native_quest(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        receipt: &crate::durability::quest_state::CommittedQuestTransition,
+        session: GameSessionId,
+        observed_revision: u64,
+    ) -> Result<(), UseDisposition> {
+        if !receipt.completes {
+            return Ok(());
+        }
+        if !matches!(receipt.cause, QuestCause::CreatureDeath(_))
+            || observed_revision > receipt.original_character_revision.get()
+        {
+            return Err(UseDisposition::Rejected);
+        }
+        self.personal
+            .complete(
+                runtime,
+                receipt.character_id.as_bytes(),
+                session,
+                &receipt.quest_key,
+                observed_revision,
+            )
+            .map(|_| ())
+    }
+}
+
+impl PendingCallbacks {
+    pub fn next_encounter_due_us(&self) -> Option<u64> {
+        let timed = self.timed.lock().ok().and_then(|timed| timed.next_due_us());
+        let (returns, recovery) = self
+            .encounters
+            .lock()
+            .ok()
+            .map(|visits| (visits.next_due_us(), visits.next_recovery_due_us()))
+            .unwrap_or_default();
+        let trials = self
+            .shared_trials
+            .lock()
+            .ok()
+            .and_then(|trials| trials.next_due());
+        timed
+            .into_iter()
+            .chain(returns)
+            .chain(recovery)
+            .chain(trials)
+            .chain(
+                self.temporary
+                    .lock()
+                    .ok()?
+                    .iter()
+                    .map(|entry| entry.expires_at),
+            )
+            .min()
+    }
+}
+
+impl PendingCallbacks {
+    pub(super) fn forget_ground_use(&self, session: GameSessionId) {
+        if let Ok(mut uses) = self.ground_uses.lock() {
+            uses.remove(&session);
+        }
+    }
+
+    pub fn finish_cancelled_ground_uses(&self, runtime: &mut ChannelRuntimeV1) {
+        for actor in self
+            .cancelled_creature_uses
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .drain(..)
+        {
+            if runtime.binding().runtime_scope() == actor.runtime_scope()
+                && runtime.binding().scope_generation() == actor.scope_generation()
+            {
+                runtime.retire_owner_cycle();
+            }
+        }
+        if let Ok(mut pending) = self.ground_use_cleanup.lock() {
+            for turn in pending.drain(..) {
+                turn.release(runtime);
+            }
+        }
+    }
 }

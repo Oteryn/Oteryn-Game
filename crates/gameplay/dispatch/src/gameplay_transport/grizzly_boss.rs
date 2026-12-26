@@ -14,49 +14,12 @@ use crate::foundation::{
 };
 use crate::map::boot::BundleMap;
 use oteryn_gameplay_quests::quest::grizzly_adams::{self as quest, GrizzlyPosition};
-use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::grizzly_boss::Pending;
+
 mod cleanup;
 mod retire;
-
-#[derive(Clone)]
-struct Pending {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    origin: MovementPositionSnapshot,
-    entered: MovementPositionSnapshot,
-    cause: QuestCause,
-    context: GrizzlyBossEntryContext,
-}
-
-#[derive(Default)]
-pub(super) struct GrizzlyBossSessions {
-    pending: Mutex<HashMap<GameSessionId, Pending>>,
-    checked: Mutex<HashSet<GameSessionId>>,
-    returns: Mutex<HashMap<GameSessionId, (ExactActorRef, GrizzlyBossEntry)>>,
-}
-impl GrizzlyBossSessions {
-    pub(super) fn has_pending(&self, session: GameSessionId) -> bool {
-        self.pending
-            .lock()
-            .map_or(true, |records| records.contains_key(&session))
-            || self
-                .returns
-                .lock()
-                .map_or(true, |records| records.contains_key(&session))
-    }
-    pub(super) fn forget(&self, session: GameSessionId) {
-        if let Ok(mut pending) = self.pending.lock() {
-            pending.remove(&session);
-        }
-        if let Ok(mut checked) = self.checked.lock() {
-            checked.remove(&session);
-        }
-        if let Ok(mut returns) = self.returns.lock() {
-            returns.remove(&session);
-        }
-    }
-}
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "grizzly_boss/tests.rs"]

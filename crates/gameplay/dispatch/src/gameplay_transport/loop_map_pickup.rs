@@ -10,6 +10,9 @@ use crate::durability::map_item_mint::{
 };
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::map::overlay::pickup::{self, MintResolution};
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::map_pickup::UncertainOrigin;
+
 #[cfg(test)]
 tokio::task_local! {
     pub(in crate::gameplay_transport) static STEP_DOOR_ITEM_MOVED:
@@ -849,14 +852,6 @@ pub(in crate::gameplay_transport) fn prepare_map_item_mint(
         historical_fixture,
         mint,
     })
-}
-
-/// A ground drop's MINT and move share a transaction. Its exact MINT receipt
-/// proves the fate of both, even after the original session has gone away.
-#[derive(Debug)]
-pub(super) struct UncertainOrigin {
-    fence: CurrentCharacterItemFence,
-    mint: MapItemMintRequest,
 }
 
 struct GroundMintAttempt<'a> {

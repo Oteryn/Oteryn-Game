@@ -4,21 +4,9 @@ use super::*;
 use crate::durability::tutorial_viola::{ViolaAction, ViolaReply};
 use crate::foundation::{CommandId, CommandRef};
 
-type Context = (u64, u64, String);
-#[derive(Clone)]
-pub(super) enum Pending {
-    Offer {
-        context: Context,
-        npc: EntityRef,
-        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-        opened: u64,
-    },
-    Commit {
-        character: crate::domain::CharacterId,
-        command: CommandRef,
-        intent: NpcTalkIntent,
-    },
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::viola::Context;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::viola::Pending;
+
 pub(super) struct Step {
     context: Context,
     action: Option<ViolaAction>,

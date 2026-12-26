@@ -3,89 +3,56 @@
 //! Source geometry remains the qualified Source world; no BundleMap, durable
 //! Ground mint, ItemInstance or new wire capability is manufactured here.
 use super::ComposedFreshAdmission;
-use super::world_spatial::{ActorPosition, ChannelEntity, VisibleKind};
+use super::world_spatial::ChannelEntity;
+#[cfg(test)]
+#[allow(unused_imports)]
+use super::world_spatial::{ActorPosition, VisibleKind};
 use crate::content::{CollisionClass, LogicalCell, ReferenceItemField};
-use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition, RuntimeScopeRefV1};
+#[cfg(test)]
+#[allow(unused_imports)]
+use crate::foundation::RuntimeScopeRefV1;
+use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
 use crate::map::facts::BundleFacts;
 use crate::map::overlay::TilePos;
 use crate::map::view::{EntryFacts, EntrySource, MapFacts};
 use oteryn_protocol_oteryn::world_map::MapDefinition;
+#[cfg(test)]
+#[allow(unused_imports)]
 use oteryn_protocol_oteryn::world_spatial::StepDirection;
-use sha2::{Digest, Sha256};
-use std::sync::{Arc, Mutex};
+use sha2::Digest;
+use std::sync::Arc;
 
-const POD: u16 = 39176;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::source_volatile_items::SourceVolatileProjection;
+use oteryn_gameplay_dispatch_core::gameplay_transport::source_volatile_items::{
+    Binding, POD, tile,
+};
+
 const POD_KEY: &str = "oteryn:item.tibia.i39176";
 
-/// Expected physical projection identity only. This never proves a current
-/// actor, session, assignment or content activation: each producer checks its
-/// actual runtime owner before using it.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Binding {
-    scope: RuntimeScopeRefV1,
-    generation: u64,
-    server: [u8; 32],
-    frame: [u8; 32],
-    map: [u8; 32],
-}
-impl Binding {
-    fn current(runtime: &ChannelRuntimeV1) -> Option<Self> {
-        runtime.owner_fence().ok()?;
-        let pin = runtime.content_pin();
-        Some(Self {
-            scope: runtime.binding().runtime_scope(),
-            generation: runtime.binding().scope_generation().get(),
-            server: pin.server_artifact_digest(),
-            frame: pin.frame_binding_digest(),
-            map: runtime.map_revision_digest(),
-        })
-    }
-    fn identity(self, entry: u64) -> [u8; 16] {
-        let mut hash = Sha256::new();
-        hash.update(b"oteryn:source-volatile-item:v1");
-        hash.update(self.scope.world_id().as_bytes());
-        match self.scope {
-            RuntimeScopeRefV1::Channel { channel_id, .. } => {
-                hash.update([1]);
-                hash.update(channel_id.as_bytes());
-            }
-            RuntimeScopeRefV1::Instance { instance_id, .. } => {
-                hash.update([2]);
-                hash.update(instance_id);
-            }
-        }
-        hash.update(self.generation.to_be_bytes());
-        for digest in [self.server, self.frame, self.map] {
-            hash.update(digest);
-        }
-        hash.update(entry.to_be_bytes());
-        let digest = hash.finalize();
-        let mut id = [0; 16];
-        id.copy_from_slice(&digest[..16]);
-        id
-    }
+/// The use of the source Pod projection, which reaches the admission.
+pub(super) trait SourceVolatileProjectionOwner {
+    fn position(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        runtime: &ChannelRuntimeV1,
+        position: MovementLocalPosition,
+    ) -> Option<TilePos>;
+    fn create_pod(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        runtime: &ChannelRuntimeV1,
+        position: MovementLocalPosition,
+    ) -> Option<u64>;
+    fn emit_effect(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        runtime: &ChannelRuntimeV1,
+        position: MovementLocalPosition,
+        effect: u16,
+    ) -> bool;
 }
 
-#[derive(Default)]
-pub(super) struct SourceVolatileItems(Mutex<Option<Arc<SourceVolatileProjection>>>);
-
-/// A retained handle owns its exact old physical projection as well as its
-/// binding. Cleanup of a replaced owner can never remove the same numeric entry
-/// from a new scope/generation's independent volatile facts.
-pub(super) struct SourceVolatileProjection {
-    binding: Binding,
-    facts: BundleFacts,
-}
-
-fn tile(position: MovementLocalPosition) -> Option<TilePos> {
-    Some(TilePos {
-        x: u16::try_from(position.x).ok()?,
-        y: u16::try_from(position.y).ok()?,
-        floor: i8::try_from(position.floor.checked_neg()?).ok()?,
-    })
-}
-
-impl SourceVolatileProjection {
+impl SourceVolatileProjectionOwner for SourceVolatileProjection {
     fn position(
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -111,7 +78,7 @@ impl SourceVolatileProjection {
         }
         tile(position)
     }
-    pub(super) fn create_pod(
+    fn create_pod(
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         runtime: &ChannelRuntimeV1,
@@ -129,10 +96,7 @@ impl SourceVolatileProjection {
                 _ => None,
             })
     }
-    pub(super) fn remove_pod(&self, position: MovementLocalPosition, key: u64) -> bool {
-        tile(position).is_some_and(|pos| self.facts.remove_movement_item(pos, key, POD))
-    }
-    pub(super) fn emit_effect(
+    fn emit_effect(
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         runtime: &ChannelRuntimeV1,
@@ -141,38 +105,6 @@ impl SourceVolatileProjection {
     ) -> bool {
         self.position(owner, runtime, position)
             .is_some_and(|pos| self.facts.emit_movement_effect(pos, effect))
-    }
-    fn entities(&self) -> Vec<ChannelEntity> {
-        self.facts
-            .movement_item_entries()
-            .into_iter()
-            .filter_map(|(pos, entry)| {
-                let EntrySource::Added(id) = entry.source else {
-                    return None;
-                };
-                let MapDefinition::Item(item_definition_ref) = entry.facts.definition else {
-                    return None;
-                };
-                Some(ChannelEntity {
-                    motion: None,
-                    display_name: None,
-                    source_icons: oteryn_protocol_oteryn::world_spatial_entities::NativeCreatureIcons::default(),
-                    health_percent: 100,
-                    direction: StepDirection::South,
-                    kind: VisibleKind::GroundItem {
-                        item_definition_ref,
-                    },
-                    identity: self.binding.identity(id.get()),
-                    generation: 0,
-                    position: ActorPosition {
-                        x: i32::from(pos.x),
-                        y: i32::from(pos.y),
-                        floor: -i16::from(pos.floor),
-                    },
-                    revision: 1,
-                })
-            })
-            .collect()
     }
 }
 

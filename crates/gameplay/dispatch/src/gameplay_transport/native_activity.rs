@@ -6,9 +6,7 @@
 //! runtime lock is held across SQL. Cancellation cannot drop an extracted player.
 
 use super::ComposedFreshAdmission;
-use super::activity_runtime::{RegisteredRuntime, ScopeKey};
-use super::actor_spell::PreparedActivitySpellStates;
-use super::attack::PreparedActivityAttackStates;
+use super::activity_runtime::ScopeKey;
 use super::connection::{AdmittedSession, ControllerBinding, FirstEntryOutcome, SessionContinuity};
 use super::kill_reward::{DrainOutcome, KillReleaseMark, ReleaseEnd, Seal};
 use crate::durability::DurabilityError;
@@ -19,10 +17,14 @@ use crate::durability::activity_handoff::{
 use crate::durability::character_last_position::LastVitals;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{
-    ActivityTransferMember, ActivityTransferReservation, ActivityTransferredActor, CharacterLease,
-    GameSessionId, GameSessionState, MovementLocalPosition, RuntimeScopeRefV1,
+    ActivityTransferMember, CharacterLease, GameSessionState, MovementLocalPosition,
+    RuntimeScopeRefV1,
 };
 use std::sync::Arc;
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity::{
+    ActivityAttemptKey, NativeActivityAttempt, NativeActivityCommit, NativeActivityOutcome,
+};
 
 pub(super) async fn refresh_activity_accounts(
     source: &super::fresh_evidence::FreshEvidenceSource,
@@ -39,29 +41,6 @@ pub(super) async fn refresh_activity_accounts(
             })?;
     }
     Ok(())
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) struct ActivityAttemptKey {
-    pub(super) session: GameSessionId,
-    pub(super) connection_generation: u64,
-    pub(super) command: u64,
-}
-
-/// The caller emits the accepted generic scope barrier for each pair, then
-/// selects the complete destination owner before its first state snapshot.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct NativeActivityCommit {
-    pub(super) handoff_id: [u8; 16],
-    pub(super) deadline_unix_ms: Option<i64>,
-    pub(super) connections: Vec<(AdmittedSession, AdmittedSession)>,
-    pub(super) entry_effect_starts: Vec<(GameSessionId, u64)>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum NativeActivityOutcome {
-    Committed(NativeActivityCommit),
-    Refused(ActivityRefusal),
 }
 
 #[derive(Debug)]
@@ -89,27 +68,6 @@ impl NativeActivityError {
             ),
         }
     }
-}
-
-pub(super) struct NativeActivityAttempt<'a> {
-    source: RegisteredRuntime<'a>,
-    destination: RegisteredRuntime<'a>,
-    request: ActivityEnterRequest,
-    boss_room: bool,
-    soulpit: Option<crate::durability::soulpit::SoulpitEntryRequest>,
-    boss_pad_wire: Option<[u8; 32]>,
-    pub(super) boss_pad_prefix:
-        Option<crate::durability::activity_handoff::boss_room::QualifiedBossPadPrefix>,
-    sources: Vec<AdmittedSession>,
-    physical: ActivityTransferReservation,
-    spells: PreparedActivitySpellStates,
-    attacks: PreparedActivityAttackStates,
-    kill_marks: Vec<KillReleaseMark>,
-    receipt: Option<ActivityEnterReceipt>,
-    moved: Option<Vec<ActivityTransferredActor>>,
-    entry_effect_starts: Option<Vec<(GameSessionId, u64)>>,
-    states_installed: bool,
-    outcome: Option<NativeActivityOutcome>,
 }
 
 include!("native_activity/replay.rs");

@@ -3,6 +3,8 @@ use super::*;
 use crate::content::{CollisionClass, LogicalCell};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::personal_trial::cleanup;
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn personal_trial_ready(
         &self,
@@ -64,12 +66,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     },
                 ) == Ok(CollisionClass::Walkable)
         })
-    }
-}
-
-pub(super) fn cleanup(runtime: &mut ChannelRuntimeV1, spawned: &mut Vec<ExactActorRef>) {
-    for actor in spawned.drain(..) {
-        let _ = runtime.remove_encounter_actor(actor);
     }
 }
 

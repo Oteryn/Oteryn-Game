@@ -7,9 +7,9 @@ use oteryn_gameplay_quests::quest::hive_access::BUY;
 use oteryn_gameplay_quests::quest::shared_world_progress::{BINDINGS, SharedAction};
 use oteryn_gameplay_world_change::{counter::CounterKind, owner::is_active};
 
-mod scent;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::hive_shared::NPC;
 
-pub(super) const NPC: &str = "oteryn:npc.orockle";
+mod scent;
 
 pub(super) async fn scent_offer_open<H: NpcHost>(
     admission: &NpcOwner<'_, '_, '_, '_, H>,

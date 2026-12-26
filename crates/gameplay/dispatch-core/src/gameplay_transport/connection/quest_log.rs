@@ -303,3 +303,10 @@ pub fn line(projected: ProjectedLine) -> QuestLine {
             .collect(),
     }
 }
+
+/// One domain 16 payload to send: a snapshot at `to`, or a delta from `to - 1` to `to`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuestLogDomain {
+    pub to: u64,
+    pub payload: Vec<u8>,
+}

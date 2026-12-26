@@ -4,13 +4,12 @@ use super::quest_dialogue::{self, Choice, Step, Topic};
 use super::*;
 use oteryn_gameplay_quests::quest::world_callbacks::Storage;
 use oteryn_gameplay_quests::quest::{dark_trails::message_contains, reward_callbacks};
+#[cfg(test)]
 use serde::Deserialize;
 
 #[cfg(test)]
 mod any_topic_tests;
 pub mod dice;
-#[cfg(any(test, feature = "test-support"))]
-mod fixture_offers;
 mod offer_match;
 mod offer_topic;
 mod offers;
@@ -18,113 +17,15 @@ mod selection_facts;
 mod storkus;
 pub(super) use selection_facts::needs_facts;
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::reward_callbacks::{
+    JORGE, Offers, RewardOrder, matches_menu_or_exact_keyword,
+};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::reward_callbacks::{
+    Offer, cledwyn_silver_trade, crystal_keyword,
+};
+
 pub fn validate_quest_reward_offers() -> bool {
     offers::embedded().is_some()
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Offers {
-    schema: u32,
-    offers: Vec<Offer>,
-}
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct OfferCooldown {
-    track: String,
-    seconds: u32,
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Offer {
-    npc: String,
-    #[serde(default)]
-    shared_with: Option<String>,
-    #[serde(default)]
-    shared_travora_ticket_dialogue: bool,
-    keywords: Vec<String>,
-    #[serde(default)]
-    msg_contains: bool,
-    #[serde(default)]
-    exclude_keywords: Vec<String>,
-    topic: u16,
-    #[serde(default)]
-    any_topic: bool,
-    #[serde(default)]
-    crystal_keyword: bool,
-    #[serde(default)]
-    exclude_topic: Option<u16>,
-    #[serde(default)]
-    preserve_topic: bool,
-    #[serde(default)]
-    open_shop: bool,
-    #[serde(default)]
-    source_dialogue: bool,
-    #[serde(default)]
-    reward_order: Option<RewardOrder>,
-    #[serde(default)]
-    cooldown: Option<OfferCooldown>,
-    next_topic: u16,
-    #[serde(default)]
-    weekday: Option<reward_callbacks::RewardWeekday>,
-    // A dialogue alias can select the NPC's existing fenced reward callback.
-    #[serde(default)]
-    transition: Option<String>,
-    storage: Vec<Storage>,
-    #[serde(default)]
-    requires: Vec<reward_callbacks::TrackRequirement>,
-    #[serde(default)]
-    inventory: Vec<reward_callbacks::InventoryRequirement>,
-    reply: Vec<String>,
-    #[serde(default)]
-    minimum_level: Option<u32>,
-    #[serde(default, alias = "premium")]
-    requires_premium: Option<bool>,
-    #[serde(default)]
-    elapsed_at_least: Option<ElapsedRequirement>,
-    #[serde(default)]
-    maximum_level: Option<u32>,
-    #[serde(default)]
-    failure_reply: Vec<String>,
-    #[serde(default)]
-    failure_topic: Option<u16>,
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ElapsedRequirement {
-    track: String,
-    seconds: u32,
-}
-
-#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-enum RewardOrder {
-    Before,
-    Alongside,
-}
-
-impl Offer {
-    fn choice(&self) -> Choice {
-        Choice {
-            transition: None,
-            next_topic: (!self.preserve_topic).then(|| Topic::from(self.next_topic)),
-            reply: self.reply.clone(),
-        }
-    }
-}
-
-#[cfg(any(test, feature = "test-support"))]
-impl NpcConversations {
-    pub fn fixture_reward_callbacks(
-        &self,
-        rows: Vec<reward_callbacks::RewardCallback>,
-    ) -> Result<(), String> {
-        self.fixture_callback_rows
-            .set(rows)
-            .map_err(|_| "reward callback fixture already installed".to_owned())
-    }
 }
 
 const WAYLAND: &str = "oteryn:npc.wayland_smythers";
@@ -242,16 +143,6 @@ const RUPRECHT_STORY: &[&str] = &[
     "But once every year, on a very special day which happens to be his curse's anniversary, he goes out and brings presents to the people, and especially to the children ...",
     "Well, that is his story ... Nah, that's not a tear in my eye. It's just the wind, you know.",
 ];
-
-pub(super) fn cledwyn_silver_trade(npc: &str, text: &str) -> bool {
-    use oteryn_gameplay_quests::quest::npc_rules::msg_contains;
-
-    npc == "oteryn:npc.cledwyn"
-        && msg_contains(text, "silver")
-        && !["token", "tokens", "information", "talk"]
-            .iter()
-            .any(|word| msg_contains(text, word))
-}
 
 pub(super) fn alternate_opening(
     catalogue: &oteryn_gameplay_quests::quest::QuestStateCatalogue,
@@ -1641,38 +1532,6 @@ pub(super) fn unhandled_confirmation<H: NpcHost>(
                     || callback.key == "oteryn:quest-reward/qc-obsidian-draconian-steel")
                 && matches_reward_keyword(callback, &text)
         })
-    })
-}
-
-/// Crystal MsgContains rejects a keyword if any occurrence follows a Lua %w byte.
-pub(super) fn crystal_keyword(text: &str, word: &str) -> bool {
-    let mut matches = text.match_indices(word);
-    let allowed = |(index, _): (usize, &str)| {
-        index == 0 || !text.as_bytes()[index - 1].is_ascii_alphanumeric()
-    };
-    matches.next().is_some_and(allowed) && matches.all(allowed)
-}
-
-const JORGE: &str = "oteryn:npc.jorge";
-
-fn matches_menu_or_exact_keyword(npc: &str, keywords: &[String], text: &str) -> bool {
-    if npc == "oteryn:npc.skjaar" {
-        // The key prompt can restart the quiz at any topic, including a paid confirmation.
-        if crystal_keyword(text, "key") {
-            return keywords.iter().any(|word| word == "key");
-        }
-        return keywords.iter().any(|word| crystal_keyword(text, word));
-    }
-    keywords.iter().any(|word| {
-        word == text
-            || (matches!(
-                (npc, word.as_str()),
-                (
-                    "oteryn:npc.gnomargery",
-                    "deliver" | "delivery" | "temperature" | "report"
-                ) | ("oteryn:npc.gnomilly", "track" | "tracking" | "report")
-            ) && message_contains(text, word))
-            || (npc == JORGE && word == "souvenir" && message_contains(text, word))
     })
 }
 

@@ -8,6 +8,8 @@ use oteryn_gameplay_items::event_planting as fishing;
 use oteryn_gameplay_quests::quest::world_callbacks::HarmElement;
 use oteryn_protocol_oteryn::world_object::{WorldObjectTarget, encode_item_use_intent};
 
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::harvest::OwedOpenings;
+
 enum Target<'a> {
     Object(&'a WorldObjectTarget),
     Handle(Option<ItemKey>),
@@ -448,31 +450,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 opening.damage,
                 self.owner_now().get(),
             );
-        }
-    }
-}
-
-/// The openings whose commit was sent and whose result nobody knows yet. A leaf lock.
-#[derive(Default)]
-pub struct OwedOpenings(
-    std::sync::Mutex<std::collections::HashMap<CommandRef, (TilePos, fishing::HarvestOpening)>>,
-);
-
-impl OwedOpenings {
-    fn owe(&self, command: CommandRef, opening: (TilePos, fishing::HarvestOpening)) {
-        if let Ok(mut owed) = self.0.lock() {
-            owed.insert(command, opening);
-        }
-    }
-
-    /// Only one of the owners that find the result out gets the opening.
-    fn take(&self, command: CommandRef) -> Option<(TilePos, fishing::HarvestOpening)> {
-        self.0.lock().ok()?.remove(&command)
-    }
-
-    pub(in crate::gameplay_transport) fn forget(&self, session: crate::foundation::GameSessionId) {
-        if let Ok(mut owed) = self.0.lock() {
-            owed.retain(|command, _| command.game_session_id() != session);
         }
     }
 }

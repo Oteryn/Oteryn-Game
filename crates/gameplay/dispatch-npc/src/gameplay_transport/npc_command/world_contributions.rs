@@ -8,21 +8,30 @@ use crate::foundation::{CommandId, CommandRef};
 use oteryn_gameplay_world_change::owner::{ContributionBinding, contribution_for_npc};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
-#[derive(Clone)]
-pub(super) struct Pending {
-    character: crate::domain::CharacterId,
-    request: ConsumeTransformRequest,
-    intent: NpcTalkIntent,
-    context: (u64, u64, String),
-    delivery: Delivery,
-}
-#[derive(Clone)]
-enum Delivery {
-    Cake(CakeBakerContext),
-    World(WorldContributionContext),
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::world_contributions::Delivery;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::world_contributions::Pending;
+
+/// The settlement of a World contribution, which reaches the NPC owner.
+trait DeliverySettlement {
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "both contribution owners use the same authority inputs"
+    )]
+    async fn settle<H: NpcHost>(
+        &self,
+        admission: &NpcOwner<'_, '_, '_, '_, H>,
+        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        request: ConsumeTransformRequest,
+        native: &crate::content::native_gameplay::NativeGameplayState,
+        probe: bool,
+    ) -> Result<
+        Option<crate::durability::consume_transform::ConsumeTransformResult>,
+        crate::durability::DurabilityError,
+    >;
 }
 
-impl Delivery {
+impl DeliverySettlement for Delivery {
     #[allow(
         clippy::too_many_arguments,
         reason = "both contribution owners use the same authority inputs"

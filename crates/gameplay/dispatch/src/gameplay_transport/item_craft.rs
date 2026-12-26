@@ -72,7 +72,6 @@ pub(in crate::gameplay_transport) use dispenser::{
 };
 pub(super) mod enchanting;
 mod harvest;
-pub(super) use harvest::OwedOpenings;
 mod planting;
 pub(super) mod rope;
 mod skinning;

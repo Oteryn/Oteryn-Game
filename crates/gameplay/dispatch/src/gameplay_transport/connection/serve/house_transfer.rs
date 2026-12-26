@@ -6,7 +6,7 @@ use crate::gameplay_transport::raid_notices::ServerMessageConnection;
 use crate::gameplay_transport::{PendingCommand, ReceiptOutcome, ReceiptReadFailure, WriteState};
 use oteryn_protocol_oteryn::house_podium::{COMMAND_QUERY, decode_item};
 use oteryn_protocol_oteryn::house_transfer::{
-    COMMAND_TYPE_HOUSE_TRANSFER, HouseTransferRefusal, STATE_DOMAIN_HOUSE_SCOPE,
+    COMMAND_TYPE_HOUSE_TRANSFER, STATE_DOMAIN_HOUSE_SCOPE,
 };
 use oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT;
 use oteryn_protocol_oteryn::party::{
@@ -22,26 +22,7 @@ use std::collections::VecDeque;
 use std::time::Duration;
 use tokio::time::Instant;
 
-/// Fill rejections produced before the transfer owner runs, or by an authority
-/// that still returns the original empty refusal.
-pub(super) fn refusal_payload(
-    command_type: u32,
-    selected: bool,
-    status: CommandStatus,
-    payload: &[u8],
-) -> Option<[u8; 2]> {
-    (command_type == COMMAND_TYPE_HOUSE_TRANSFER
-        && status == CommandStatus::Rejected
-        && payload.is_empty())
-    .then(|| {
-        if selected {
-            HouseTransferRefusal::Unavailable
-        } else {
-            HouseTransferRefusal::CapabilityRequired
-        }
-        .encode()
-    })
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::serve::house_transfer::refusal_payload;
 
 pub(super) async fn execute<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     stream: &mut S,

@@ -8,16 +8,9 @@ use crate::gameplay_transport::{
     npc_travel::{FrozenTravel, TravelCapture, TravelHoldSlot},
 };
 use crate::map::view::MapFacts;
-use oteryn_gameplay_quests::quest::{QuestStateCatalogue, npc_rules::NpcRulePosition};
+use oteryn_gameplay_quests::quest::npc_rules::NpcRulePosition;
 
-#[derive(Clone)]
-pub struct DepartureProof {
-    pub request: NpcProgramRequest,
-    pub catalogue: Arc<QuestStateCatalogue>,
-    pub intent: NpcTalkIntent,
-    pub context: Context,
-    pub magic: usize,
-}
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::catalogue::teleport::DepartureProof;
 
 fn landing_admissible<H: NpcHost>(
     admission: &NpcOwner<'_, '_, '_, '_, H>,

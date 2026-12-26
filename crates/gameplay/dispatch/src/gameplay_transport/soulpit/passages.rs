@@ -7,6 +7,7 @@ use super::super::{
     connection::{UseCommand, UseOutcome},
     paced_movement::underwater_drown::underwater,
 };
+use super::handoff_owner::NativeSoulpitOwner as _;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{
     ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,

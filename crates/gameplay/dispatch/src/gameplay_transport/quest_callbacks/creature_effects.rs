@@ -5,6 +5,9 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::reward_callbacks::TemporaryCreature;
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::creature_effects::TemporaryActorState;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::creature_effects::TemporaryActor;
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) fn spawn_quest_creatures(
         &self,
@@ -82,31 +85,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 // A pending presentation is local to its original Channel and expires even
 // when the client never retries the committed command.
 const TEMPORARY_CREATURE_RECOVERY_US: u64 = 60_000_000;
-
-pub(super) struct TemporaryActor {
-    scope: (
-        crate::foundation::RuntimeScopeRefV1,
-        crate::foundation::ScopeOwnershipGeneration,
-    ),
-    state: TemporaryActorState,
-    pub(super) expires_at: u64,
-}
-
-enum TemporaryActorState {
-    Pending {
-        actor: ExactActorRef,
-        command: CommandRef,
-        fence: CurrentCharacterItemFence,
-        effect: TemporaryCreature,
-    },
-    Spawned(ExactActorRef),
-}
-
-impl TemporaryActor {
-    fn matches_command(&self, command: CommandRef) -> bool {
-        matches!(self.state, TemporaryActorState::Pending { command: pending, .. } if pending == command)
-    }
-}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Share the same capacity bound between retained commands and live creatures.

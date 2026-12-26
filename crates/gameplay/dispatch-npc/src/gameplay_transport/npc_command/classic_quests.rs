@@ -2,32 +2,14 @@
 //! Literal text is content; a source reply never acts as evidence that its mutation committed.
 use super::host::{NpcHost, NpcOwner, UseCommand};
 use super::*;
-use crate::domain::CharacterId;
 use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_gameplay_quests::quest::{classic_dialogue, classic_talk};
 
-type Context = (u64, u64, String);
-
-#[derive(Clone, PartialEq, Eq)]
-pub(super) struct Conversation {
-    context: Context,
-    actor: ExactActorRef,
-    npc: EntityRef,
-    topic: classic_talk::Topic,
-}
-
-#[derive(Clone)]
-pub(super) enum Pending {
-    Topic(Conversation),
-    Commit {
-        character: CharacterId,
-        request: QuestTransitionRequest,
-        intent: NpcTalkIntent,
-        reply: Vec<String>,
-        next: Option<Conversation>,
-    },
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::classic_quests::Context;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::classic_quests::{
+    Conversation, Pending,
+};
 
 pub(super) struct CommitStep {
     context: Context,

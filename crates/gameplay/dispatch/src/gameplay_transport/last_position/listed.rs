@@ -1,47 +1,15 @@
 //! The positions and conditions that wait in the list of the Channel (`channel_journal`) beside the items, so
 //! that both go back to the same moment after a crash. What the list cannot carry stays with the
 //! periodic writer: the residents of a House, and a refill that belongs to a vocation.
-use super::{Capture, Captured, LAST_POSITION_WRITE_BATCH, LastPositions, Saved, Track};
+use super::{Capture, Captured, LAST_POSITION_WRITE_BATCH, Saved, Track};
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::{PositionValue, SaveSession};
-use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{GameSessionId, GameSessionState, RuntimeScopeRefV1};
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::channel_journal::ChannelJournal;
 use crate::gameplay_transport::condition_persistence::is_bare;
 use std::time::Instant;
-
-impl LastPositions {
-    /// The lease under which `session` plays on this Channel, for the list.
-    pub(super) fn played_as(&self, session: GameSessionId, fence: &CurrentCharacterGameplayFence) {
-        if matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. })
-            && fence.game_session_id == session
-        {
-            self.listed_as(SaveSession {
-                character: fence.character_id,
-                game_session: session,
-                lease_generation: fence.character_lease_generation,
-            });
-        }
-    }
-
-    /// The lease under which `session` plays in the list, if it is known.
-    pub(in crate::gameplay_transport) fn listed(
-        &self,
-        session: GameSessionId,
-    ) -> Option<SaveSession> {
-        self.tracked(session)?.listed
-    }
-
-    fn listed_as(&self, listed: SaveSession) {
-        if let Ok(mut tracks) = self.tracks.lock()
-            && let Some(track) = tracks.get_mut(&listed.game_session)
-        {
-            track.listed = Some(listed);
-        }
-    }
-}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Put the present position, HP, mana and conditions of every living player into the list.

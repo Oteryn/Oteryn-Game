@@ -1,5 +1,7 @@
 //! Core part of `gameplay_transport::container_view`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod browse_cache;
+
 use tokio::time::Duration;
 use tokio::time::Instant;
 

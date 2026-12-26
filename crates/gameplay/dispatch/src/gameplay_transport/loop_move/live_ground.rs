@@ -8,45 +8,20 @@
 //! since it began is put on it again when it arrives ([`install`]), and a read that is older than
 //! the picture is not taken. A read that fails leaves the picture as it is.
 use super::*;
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::Ordering;
+use std::collections::BTreeSet;
 use std::time::Duration;
 use tokio::time::Instant;
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::live_ground::MemoryGround;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::live_ground::Unsaved;
 
 /// The background looks this often whether the picture is out of date, and rests at least this
 /// long, and as long as the last read took, between two reads.
 const LOOK_EVERY: Duration = Duration::from_millis(100);
 /// So many refused reads in a row are reported once.
 const REPORT_AFTER: u32 = 10;
-
-/// The picture that live polls share, with the state of memory it was made from.
-#[derive(Debug)]
-pub(super) struct MemoryGround {
-    epoch: u64,
-    drops_lost: u64,
-    ground: Arc<LoopGroundOverlay>,
-}
-
-/// The drops and pickups of memory that polls have shown.
-#[derive(Debug, Default)]
-pub(super) struct Unsaved {
-    drops: BTreeMap<[u8; 16], Arc<LoopGroundItem>>,
-    lifted: BTreeSet<[u8; 16]>,
-}
-
-impl Unsaved {
-    fn note(&mut self, drops: &[Arc<LoopGroundItem>], lifted: &BTreeSet<[u8; 16]>) {
-        for drop in drops {
-            let id = drop.item.item_instance_id;
-            self.lifted.remove(&id);
-            self.drops.insert(id, Arc::clone(drop));
-        }
-        for id in lifted {
-            self.drops.remove(id);
-            self.lifted.insert(*id);
-        }
-    }
-}
 
 /// `rows` without the `lifted` items and with the `drops`, each on top of what lies there. A drop
 /// whose row lies on another cell has moved since that row was read. `None` when `rows` already
@@ -96,76 +71,6 @@ pub(super) fn with_unsaved(
         });
     }
     Some(merged)
-}
-
-impl LoopGroundOverlay {
-    pub(super) fn belongs_to(
-        &self,
-        scope: crate::foundation::RuntimeScopeRefV1,
-        pin: GroundPin,
-        base: &WorldBase,
-    ) -> bool {
-        self.field_pin == pin
-            && self.overlay.runtime_scope() == scope
-            && self.overlay.base().digest() == base.digest()
-    }
-}
-
-/// While it lives, live polls leave the stored Ground to the background.
-pub(in crate::gameplay_transport) struct GroundKept<'a>(&'a LoopGroundCache);
-
-impl Drop for GroundKept<'_> {
-    fn drop(&mut self) {
-        self.0.kept.store(false, Ordering::Release);
-    }
-}
-
-impl LoopGroundCache {
-    pub(in crate::gameplay_transport) fn keep(&self) -> GroundKept<'_> {
-        self.kept.store(true, Ordering::Release);
-        GroundKept(self)
-    }
-
-    pub(in crate::gameplay_transport) fn is_kept(&self) -> bool {
-        self.kept.load(Ordering::Acquire)
-    }
-
-    pub(super) fn has_uncertain_origins(&self) -> bool {
-        self.state
-            .lock()
-            .is_ok_and(|state| !state.uncertain_origins.is_empty())
-    }
-
-    pub(super) fn begin_refresh(&self) {
-        if let Ok(mut state) = self.state.lock() {
-            state.since_refresh = Some(Unsaved::default());
-        }
-    }
-
-    /// Ends the refresh. Also whether no read that began later is the picture already.
-    fn take_refresh(&self, epoch: u64) -> Option<(bool, Unsaved)> {
-        let mut state = self.state.lock().ok()?;
-        let since = state.since_refresh.take().unwrap_or_default();
-        Some((state.last_epoch <= epoch, since))
-    }
-
-    /// Keep a refreshed picture, unless a later read came first. It is `current` when it is
-    /// `complete` and nothing has changed since its read began.
-    fn keep_refreshed(&self, epoch: u64, complete: bool, ground: &Arc<LoopGroundOverlay>) {
-        let Ok(mut state) = self.state.lock() else {
-            return;
-        };
-        if state.last_epoch > epoch {
-            return;
-        }
-        if complete && state.epoch == epoch {
-            state.current = Some(Arc::clone(ground));
-            state.synchronize_sculpture = false;
-        }
-        state.last = Some(Arc::clone(ground));
-        state.last_epoch = epoch;
-        state.memory = None;
-    }
 }
 
 /// `ground` with other rows: the same hidden sources, and the portals of now.

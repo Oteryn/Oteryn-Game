@@ -75,13 +75,3 @@ pub fn greet<H: NpcHost>(
     }
     Ok("Get him!!")
 }
-
-#[cfg(any(test, feature = "test-support"))]
-impl NpcConversations {
-    pub fn jimmy_roster_for_fixture(&self) -> Result<Vec<ExactActorRef>, &'static str> {
-        self.jimmy_assassins
-            .lock()
-            .map(|actors| actors.clone())
-            .map_err(|_| "Jimmy roster")
-    }
-}

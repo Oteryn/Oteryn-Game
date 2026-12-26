@@ -10,38 +10,13 @@ use crate::foundation::{CommandId, CommandRef};
 use oteryn_gameplay_quests::quest::npc_rules::{NpcRuleCatalog, NpcRuleEffect, NpcRuleTrigger};
 use std::sync::Arc;
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::catalogue::Context;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::catalogue::{
+    Conversation, DelayedEnd, DialogueDamage, Pending,
+};
+
 pub mod teleport;
 
-#[derive(Clone, Copy)]
-pub(super) struct DialogueDamage {
-    amount: u32,
-    tutorial_hint: Option<u8>,
-    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-}
-
-type Context = (u64, u64, String);
-#[derive(Clone, PartialEq, Eq)]
-pub(super) struct Conversation {
-    context: Context,
-    actor: ExactActorRef,
-    npc: EntityRef,
-    npc_actor: ExactActorRef,
-    topic: i32,
-}
-#[derive(Clone)]
-pub(super) enum Pending {
-    Topic(Conversation),
-    Commit {
-        character: CharacterId,
-        request: NpcProgramRequest,
-        intent: NpcTalkIntent,
-        next: Box<Conversation>,
-        fallback_lines: Vec<String>,
-        teleport: bool,
-        damage: Option<DialogueDamage>,
-        supersedes_topic: bool,
-    },
-}
 pub(super) struct ReplyStep {
     lines: Vec<String>,
     end: bool,
@@ -738,12 +713,6 @@ fn install<H: NpcHost>(
     }
 }
 
-pub(super) fn retire_for_quest_dialogue(state: &mut SessionNpc, context: &Context) {
-    if matches!(&state.catalogue, Some(Pending::Topic(topic)) if &topic.context == context) {
-        state.catalogue = None;
-    }
-}
-
 fn install_success<H: NpcHost>(
     admission: &NpcOwner<'_, '_, '_, '_, H>,
     command: UseCommand,
@@ -1356,55 +1325,4 @@ pub async fn resume<H: NpcHost>(
             ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
         },
     })
-}
-
-#[derive(Clone)]
-pub(super) struct DelayedEnd {
-    npc_actor: ExactActorRef,
-    generation: u64,
-    deadline: std::time::Instant,
-}
-
-pub(super) fn follow_end(
-    conversations: &NpcConversations,
-    chat: &ChatRuntime,
-    session: GameSessionId,
-) {
-    let generation = chat.npc_conversation_generation(session);
-    let engaged = chat.engaged(session);
-    let due = {
-        let Ok(mut sessions) = conversations.sessions.lock() else {
-            return;
-        };
-        let Some(state) = sessions.get_mut(&session) else {
-            return;
-        };
-        let Some(end) = &state.delayed_end else {
-            return;
-        };
-        if generation != Some(end.generation) || engaged != Some(end.npc_actor) {
-            state.delayed_end = None;
-            return;
-        }
-        if std::time::Instant::now() < end.deadline {
-            return;
-        }
-        state.delayed_end.take()
-    };
-    if let Some(end) = due
-        && chat.npc_conversation_generation(session) == Some(end.generation)
-    {
-        chat.end_engagement(session, end.npc_actor);
-    }
-}
-
-// Test-only observation of the topic produced by the normal command path.
-#[cfg(any(test, feature = "test-support"))]
-impl NpcConversations {
-    pub fn catalogue_topic_for_test(&self, session: GameSessionId) -> Option<i32> {
-        match &self.sessions.lock().ok()?.get(&session)?.catalogue {
-            Some(Pending::Topic(conversation)) => Some(conversation.topic),
-            _ => None,
-        }
-    }
 }

@@ -101,38 +101,3 @@ mod wheel_gift;
 mod world_map;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::current_item_actor;
-
-impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Try runtime -> spell order first. A queued spell waiter can take
-    /// the runtime in reverse order only without waiting.
-    pub(super) async fn runtime_with_spell_states(
-        &self,
-    ) -> (
-        RuntimeGuard<'_, ChannelRuntimeV1>,
-        tokio::sync::MutexGuard<'_, actor_spell::ChannelSpellStates>,
-    ) {
-        let wait = wait_runtime(RuntimeUser::Spells);
-        let (runtime, spells) = self.lock_runtime_and_spell_states().await;
-        (wait.held(runtime), spells)
-    }
-
-    /// [`Self::runtime_with_spell_states`] for a caller that measures its own wait.
-    async fn lock_runtime_and_spell_states(
-        &self,
-    ) -> (
-        tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
-        tokio::sync::MutexGuard<'_, actor_spell::ChannelSpellStates>,
-    ) {
-        loop {
-            let runtime = self.runtime.lock().await;
-            if let Ok(spells) = self.states.spell_states.try_lock() {
-                return (runtime, spells);
-            }
-            drop(runtime);
-            let spells = self.states.spell_states.lock().await;
-            if let Ok(runtime) = self.runtime.try_lock() {
-                return (runtime, spells);
-            }
-        }
-    }
-}

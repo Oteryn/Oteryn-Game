@@ -1,5 +1,5 @@
 //! Literal Soul War World triggers after the canonical physical STEP commits.
-use super::paced_movement::PendingStepPublication;
+use super::paced_movement::{PendingStepPublication, PendingStepReward as _};
 use super::{ComposedFreshAdmission, HolderBusy};
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::raid_schedule::ClaustrophobicRaidStart;

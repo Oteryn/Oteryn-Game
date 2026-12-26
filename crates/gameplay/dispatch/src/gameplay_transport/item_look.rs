@@ -27,7 +27,7 @@ use oteryn_protocol_oteryn::item_look::{
 };
 use oteryn_protocol_oteryn::item_view::ItemHandle;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
-use sha2::{Digest, Sha256};
+use sha2::Digest;
 use std::num::NonZeroU32;
 #[cfg(test)]
 use tokio::time::{Duration, Instant};
@@ -37,64 +37,14 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::{
     ITEM_LOOK_COMMANDS_PER_SECOND, LookWindow,
 };
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::LookGrants;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::LookReply;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::{
+    bounded_text, look_text_digest,
+};
+
 // The examine text is mounted here, not in `interaction/mod.rs`: the test targets that recompile
 // `interaction/mod.rs` carry no `crate::content` (the `item_view::corpse_open` pattern).
-
-/// Internal authorization accompanying a LOOK result. Only `result` goes on the wire.
-#[derive(Debug, PartialEq, Eq)]
-pub struct LookReply {
-    pub result: ItemLookResult,
-    pub(super) grants: LookGrants,
-}
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub(super) struct LookGrants {
-    pub(super) near_description: Option<[u8; 32]>,
-    pub(super) private_text: Option<[u8; 32]>,
-}
-
-impl LookGrants {
-    pub(super) fn allows(self, retained: Self) -> bool {
-        retained
-            .near_description
-            .is_none_or(|old| self.near_description == Some(old))
-            && retained
-                .private_text
-                .is_none_or(|old| self.private_text == Some(old))
-    }
-}
-
-impl LookReply {
-    pub fn plain(result: ItemLookResult) -> Self {
-        Self {
-            result,
-            grants: LookGrants::default(),
-        }
-    }
-
-    fn described(description: oteryn_gameplay_items::look::LookDescription<'_>) -> Self {
-        Self {
-            result: ItemLookResult::Text(bounded_text(description.text)),
-            grants: LookGrants {
-                near_description: description.near_description.map(look_text_digest),
-                private_text: description.reading.map(look_text_digest),
-            },
-        }
-    }
-
-    pub(super) fn append_private_text(&mut self, private_text: &str) {
-        if let ItemLookResult::Text(text) = &mut self.result {
-            self.grants.private_text = Some(look_text_digest(private_text));
-            text.push('\n');
-            text.push_str(private_text);
-            *text = bounded_text(std::mem::take(text));
-        }
-    }
-}
-
-fn look_text_digest(text: &str) -> [u8; 32] {
-    Sha256::digest(text.as_bytes()).into()
-}
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -278,15 +228,6 @@ pub(super) fn look_text(looked: Looked<'_>) -> ItemLookResult {
         Some((level, Some(vocation))) => format!("You see {name} (Level {level}, {vocation})."),
     };
     ItemLookResult::Text(bounded_text(text))
-}
-
-fn bounded_text(mut text: String) -> String {
-    let mut end = text.len().min(MAX_ITEM_LOOK_TEXT_BYTES);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text.truncate(end);
-    text
 }
 
 pub(super) fn vocation_name(vocation: Vocation) -> &'static str {

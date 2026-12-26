@@ -16,46 +16,10 @@ use oteryn_gameplay_quests::quest::soul_war_dialogue::{self as soul_dialogue, Re
 mod payment;
 pub(super) use payment::prepare_reward_fee;
 
-type Context = (u64, u64, String);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Topic {
-    SoulTask,
-    RottenCleanse,
-    ConfirmCleanse(CleanseMode),
-    TorkadaTime,
-    TorkadaMission,
-    SacrificeQuest,
-    SacrificeDetour,
-    SacrificeConfirm,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Mutation {
-    Soul(SoulWarCommand),
-    RottenCleanse(CleanseMode),
-    RottenMission,
-    RottenRestoreDoor,
-    RottenAcknowledge,
-    RottenPurchase,
-}
-
-#[derive(Clone)]
-pub(super) enum Pending {
-    Topic {
-        context: Context,
-        npc: EntityRef,
-        topic: Topic,
-    },
-    Commit {
-        fence: CurrentCharacterGameplayFence,
-        command: CommandRef,
-        mutation: Mutation,
-        intent: NpcTalkIntent,
-        payment: Option<Box<RottenBloodAccessPayment>>,
-        resume_topic: Option<(Context, EntityRef, Topic)>,
-    },
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::endgame::Context;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::endgame::{
+    Mutation, Pending, Topic,
+};
 
 enum Action {
     Reply(&'static str),

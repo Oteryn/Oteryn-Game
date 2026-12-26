@@ -7,14 +7,15 @@ use crate::durability::task_board::TaskBoardCatalogue;
 use host::{AdmittedSession, ComposedFreshAdmission};
 use oteryn_protocol_oteryn::task_board as wire;
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::task_board::CachedCatalogue;
 pub use oteryn_gameplay_dispatch_progression::gameplay_transport::task_board::TaskBoardReply;
-pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::task_board::{
-    CachedCatalogue, decode_action, offered, projection,
-};
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::task_board::{
     TASK_BOARD_BEFORE_BIND, TASK_BOARD_LOST_ACK, TASK_BOARD_REVISION_READ_COMMIT_LOSS,
+};
+pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::task_board::{
+    decode_action, offered, projection,
 };
 
 #[path = "bounty_talisman.rs"]

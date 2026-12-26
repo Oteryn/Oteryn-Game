@@ -3,88 +3,16 @@
 //! player pulls the lever again.
 use super::*;
 use crate::durability::quest_state::SourceStepOccurrence;
-use std::collections::BTreeMap;
 use world_callbacks::FuseItem;
 
-const MAX_FUSES: usize = 256;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::fuses::Fuses;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::fuses::{Fuse, Stage};
+
 /// A credit that meets a busy Character or holder is tried again this often.
 const CREDIT_TRIES: u8 = 30;
 const SECOND_US: u64 = 1_000_000;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Stage {
-    Burning,
-    Lit,
-    /// The item is gone and its player still gets the credit of this row.
-    Owed {
-        room: String,
-        tries: u8,
-    },
-}
-
-#[derive(Clone)]
-struct Fuse {
-    row: String,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    command: CommandRef,
-    stage: Stage,
-    due_us: u64,
-}
-
-/// By the key of the item on the map.
-#[derive(Default)]
-pub(super) struct Fuses(BTreeMap<u64, Fuse>);
-
-impl Fuses {
-    /// Crystal actions_lever_barrel.lua:134: a player has one item at a time.
-    fn accepts(&self, session: GameSessionId) -> bool {
-        self.0.len() < MAX_FUSES
-            && !self
-                .0
-                .values()
-                .any(|fuse| fuse.session == session && !matches!(fuse.stage, Stage::Owed { .. }))
-    }
-
-    fn due(&self, now_us: u64) -> Vec<(u64, Fuse)> {
-        self.0
-            .iter()
-            .filter(|(_, fuse)| fuse.due_us <= now_us)
-            .map(|(key, fuse)| (*key, fuse.clone()))
-            .collect()
-    }
-
-    fn next(&mut self, key: u64, stage: Option<Stage>, due_us: u64) {
-        match (stage, self.0.get_mut(&key)) {
-            (Some(stage), Some(fuse)) => {
-                fuse.stage = stage;
-                fuse.due_us = due_us;
-            }
-            _ => {
-                self.0.remove(&key);
-            }
-        }
-    }
-}
-
-impl PendingCallbacks {
-    /// Whether the players may push this item.
-    pub(in crate::gameplay_transport) fn is_burning(&self, key: u64) -> bool {
-        self.fuses.lock().is_ok_and(|fuses| {
-            fuses
-                .0
-                .get(&key)
-                .is_some_and(|fuse| !matches!(fuse.stage, Stage::Owed { .. }))
-        })
-    }
-
-    /// The next item or script step of a quest.
-    pub(in crate::gameplay_transport) fn next_fuse_due_us(&self) -> Option<u64> {
-        let fuses = self.fuses.lock().ok()?;
-        let burning = fuses.0.values().map(|fuse| fuse.due_us).min();
-        burning.into_iter().chain(self.next_script_due_us()).min()
-    }
-}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Runs after the Use of the row committed.

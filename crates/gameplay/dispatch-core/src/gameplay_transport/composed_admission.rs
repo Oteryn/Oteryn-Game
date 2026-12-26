@@ -1,6 +1,9 @@
 //! Core part of `gameplay_transport::composed_admission`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod death_handover;
+
 use super::actor_spell::ChannelSpellStates;
+use super::*;
 #[cfg(any(test, feature = "test-support"))]
 use crate::durability::DurabilityRoot;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, RuntimeScopeRefV1};
@@ -111,5 +114,41 @@ impl HolderCheckoutProbe {
             } => {}
         }
         holder.run(|_, _| Box::pin(async { Ok(()) })).await
+    }
+}
+use super::node_metrics::{RuntimeGuard, RuntimeUser, wait_runtime};
+
+impl AdmissionOwners<'_, '_, '_> {
+    /// Try runtime -> spell order first. A queued spell waiter can take
+    /// the runtime in reverse order only without waiting.
+    pub async fn runtime_with_spell_states(
+        &self,
+    ) -> (
+        RuntimeGuard<'_, ChannelRuntimeV1>,
+        tokio::sync::MutexGuard<'_, actor_spell::ChannelSpellStates>,
+    ) {
+        let wait = wait_runtime(RuntimeUser::Spells);
+        let (runtime, spells) = self.lock_runtime_and_spell_states().await;
+        (wait.held(runtime), spells)
+    }
+
+    /// [`Self::runtime_with_spell_states`] for a caller that measures its own wait.
+    pub async fn lock_runtime_and_spell_states(
+        &self,
+    ) -> (
+        tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
+        tokio::sync::MutexGuard<'_, actor_spell::ChannelSpellStates>,
+    ) {
+        loop {
+            let runtime = self.runtime.lock().await;
+            if let Ok(spells) = self.states.spell_states.try_lock() {
+                return (runtime, spells);
+            }
+            drop(runtime);
+            let spells = self.states.spell_states.lock().await;
+            if let Ok(runtime) = self.runtime.try_lock() {
+                return (runtime, spells);
+            }
+        }
     }
 }

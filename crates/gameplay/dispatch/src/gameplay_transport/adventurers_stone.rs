@@ -7,8 +7,9 @@ use crate::foundation::{CommandId, CommandRef, MovementLocalPosition, MovementPo
 use crate::map::overlay::TilePos;
 use crate::map::view::MapFacts;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
-use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::adventurers_stone::PendingStone;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::adventurers_stone::StoneMove;
 
 // Crystal 201189f8 data-global/scripts/actions/adventurers_guild/adventurers_stone.lua:5-22,96.
 // Tibia Fandom, Adventurer's Stone: use from a city temple. Depot use is disabled.
@@ -48,9 +49,6 @@ fn tile(at: MovementLocalPosition) -> Option<TilePos> {
     })
 }
 
-/// How long a Guild exit that could not move its player keeps running.
-const EXIT_RUNS_FOR: std::time::Duration = std::time::Duration::from_secs(15);
-
 /// Every end of a travel that leaves the player where they stand names its stage.
 pub(super) fn report_stone_move(stage: &'static str, cause: &str) {
     super::operator_event(&format!(
@@ -68,102 +66,6 @@ fn movement_cause(error: &crate::movement::MovementError) -> &'static str {
 fn unfinished<T>(stage: &'static str, cause: &str) -> Option<T> {
     report_stone_move(stage, cause);
     None
-}
-
-// Prevent periodic captures of the old position between the durable write and its live install.
-// A travel whose outcome is not proven keeps its record, including when the operation is
-// cancelled, until movement, capture or resume settles it (the Dawnport departure pattern).
-#[derive(Default)]
-pub(super) struct GuildStoneMoves {
-    moving: Mutex<HashSet<GameSessionId>>,
-    pending: Mutex<HashMap<GameSessionId, PendingStone>>,
-    // Since when a Guild exit runs again because it could not move its player.
-    exits: Mutex<HashMap<GameSessionId, tokio::time::Instant>>,
-    #[cfg(test)]
-    pub(super) lose_outcome: std::sync::atomic::AtomicBool,
-    #[cfg(test)]
-    pub(super) busy_lookup: std::sync::atomic::AtomicBool,
-    #[cfg(test)]
-    pub(super) reject_once: std::sync::atomic::AtomicBool,
-}
-
-#[derive(Clone, Copy)]
-struct PendingStone {
-    movement: StoneMove,
-    placed: FinalLastPosition,
-}
-
-impl GuildStoneMoves {
-    pub(super) fn held(&self, session: GameSessionId) -> bool {
-        self.moving
-            .lock()
-            .map_or(true, |moving| moving.contains(&session))
-            || self
-                .pending
-                .lock()
-                .map_or(true, |pending| pending.contains_key(&session))
-    }
-
-    pub(super) fn forget(&self, session: GameSessionId) {
-        if let Ok(mut pending) = self.pending.lock() {
-            pending.remove(&session);
-        }
-    }
-
-    /// Whether the exit of this session may run once more. The time counts from its first
-    /// failed run, so an exit that can never finish does not hold the player's other work.
-    pub(super) fn exit_may_run_again(&self, session: GameSessionId) -> bool {
-        let Ok(mut exits) = self.exits.lock() else {
-            return false;
-        };
-        let since = *exits
-            .entry(session)
-            .or_insert_with(tokio::time::Instant::now);
-        let again = since.elapsed() < EXIT_RUNS_FOR;
-        if !again {
-            exits.remove(&session);
-        }
-        again
-    }
-
-    pub(super) fn exit_is_over(&self, session: GameSessionId) {
-        if let Ok(mut exits) = self.exits.lock() {
-            exits.remove(&session);
-        }
-    }
-
-    fn start(&self, session: GameSessionId, resume: bool) -> Option<MoveHold<'_>> {
-        if !resume && self.pending.lock().ok()?.contains_key(&session) {
-            return None;
-        }
-        self.moving.lock().ok()?.insert(session).then(|| MoveHold {
-            moves: self,
-            session,
-        })
-    }
-}
-
-struct MoveHold<'a> {
-    moves: &'a GuildStoneMoves,
-    session: GameSessionId,
-}
-
-impl Drop for MoveHold<'_> {
-    fn drop(&mut self) {
-        if let Ok(mut moving) = self.moves.moving.lock() {
-            moving.remove(&self.session);
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct StoneMove {
-    pub actor: ExactActorRef,
-    pub fence: CurrentCharacterItemFence,
-    pub command: CommandRef,
-    pub expected: MovementPositionSnapshot,
-    pub destination: MovementLocalPosition,
-    pub travel: GuildStoneTravel,
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {

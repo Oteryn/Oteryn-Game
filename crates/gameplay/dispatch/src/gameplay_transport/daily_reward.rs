@@ -7,11 +7,16 @@ use crate::content::daily_reward::DailyRewardContent;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::foundation::ExactActorRef;
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::daily_reward::DailyRewardSessions;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::daily_reward::DAILY_CLAIM_WRITE_GENERATION;
-use oteryn_gameplay_dispatch_progression::gameplay_transport::daily_reward::{daily_content, refusal};
-pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::daily_reward::{DailyRewardSessions, offered, result};
+use oteryn_gameplay_dispatch_progression::gameplay_transport::daily_reward::{
+    daily_content, refusal,
+};
+pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::daily_reward::{
+    offered, result,
+};
 use oteryn_protocol_oteryn::daily_reward as wire;
 use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
 
@@ -53,7 +58,9 @@ pub(super) async fn dispatch(
     if wire::decode_daily_reward_query(payload).is_err() {
         return if is_claim { refusal(3) } else { None };
     }
-    authority.daily_reward(actor, command, command_type, selected_capabilities).await
+    authority
+        .daily_reward(actor, command, command_type, selected_capabilities)
+        .await
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -172,7 +179,8 @@ macro_rules! composed_methods {
             kind: u32,
             selected_capabilities: &[u32],
         ) -> Option<Vec<u8>> {
-            self.daily_command(actor, command, kind, selected_capabilities).await
+            self.daily_command(actor, command, kind, selected_capabilities)
+                .await
         }
     };
 }

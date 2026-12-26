@@ -5,22 +5,10 @@ use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_gameplay_economy::coin_exchange::CoinExchange;
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::coin_exchange::Pending;
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::coin_exchange::Topic;
+
 const CANCEL: &str = "Well, can I help you with something else?";
-#[derive(Debug, Clone, Copy)]
-enum Topic {
-    PlatinumDestination,
-    Amount(CoinExchange),
-    Confirm(CoinExchange, u64),
-}
-#[derive(Clone)]
-pub(super) struct Pending {
-    topic: Topic,
-    context: (u64, u64, String),
-    npc: EntityRef,
-    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-    node: ([u8; 16], u64),
-    opened: u64,
-}
 pub(super) enum Step {
     Reply(String),
     /// The confirmed exchange, and its quote for a refusal that sent nothing.
