@@ -1,6 +1,7 @@
 //! Everything that the progression uses from the rest of the transport. The other files of this
 //! feature name no module outside it, except in tests.
 use crate::domain::premium::PremiumGate;
+use crate::durability::DurabilityError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::{ItemUseError, ItemUseInventory};
 use crate::durability::spell_owner_commit::SpellLanePermit;
@@ -25,12 +26,18 @@ pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::bundle_map_pos
     BundleMapPosition, bundle_map_position,
 };
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::OfferedCapability;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::character_gameplay_fence::current;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::character_gameplay_fence::current_once;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::fee_change;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::test_use_writer;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::{
     current_write, record_prewrite_read_error, record_read_failed, record_unresolved,
     record_use_error,
+};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::join_recovery::retain_entry_refusal;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
+    AdmissionRefusal, FirstEntryOutcome, SessionContinuity,
 };
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
     AdmittedSession, UseCommand, UseOutcome,
@@ -43,15 +50,22 @@ pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admis
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::{
     ItemKey, SessionItemView,
 };
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::{
+    DrainOutcome, PendingKillSettlement,
+};
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_trade_command::{
     derived, unix_ms_now,
 };
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::UseReceipt;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::ClockCheckpointError;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::use_admission::rules_out;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_proficiency_receipt::house_origin;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{
     AdmissionRetryBudget, checkout_outcome, park_command,
+};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{
+    SecureIdentifiers, item_fence_of, operator_event, post_entry_progression_refusal,
 };
 pub(crate) use oteryn_gameplay_items::item_ref_admission::generation_item_facts;
 
@@ -122,4 +136,6 @@ pub trait ProgressionHost: Sync {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> impl Future<Output = bool>;
+    fn drain_kill_rewards(&self, session: GameSessionId) -> impl Future<Output = DrainOutcome>;
+    fn queued_spell_lane(&self) -> impl Future<Output = Result<SpellLanePermit, DurabilityError>>;
 }

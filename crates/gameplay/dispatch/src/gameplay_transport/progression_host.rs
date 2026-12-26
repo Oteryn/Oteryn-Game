@@ -8,9 +8,11 @@ use super::attack::ChannelAttackStates;
 use super::connection::FreshAdmissionAuthority;
 use super::connection::{AdmittedSession, UseCommand};
 use super::guild_intent::GuildReply;
+use super::kill_reward::DrainOutcome;
 use super::session_ingress::UseReceipt;
 use super::weapon_proficiency::WeaponProficiencyDispatch;
 use crate::domain::premium::PremiumGate;
+use crate::durability::DurabilityError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::{ItemUseError, ItemUseInventory};
 use crate::durability::spell_owner_commit::SpellLanePermit;
@@ -149,5 +151,13 @@ impl ProgressionHost for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn wheel_removal_permitted(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
         super::wheel_allocation::removal_permitted(self, actor, session).await
+    }
+
+    async fn drain_kill_rewards(&self, session: GameSessionId) -> DrainOutcome {
+        ComposedFreshAdmission::drain_kill_rewards(self, session).await
+    }
+
+    async fn queued_spell_lane(&self) -> Result<SpellLanePermit, DurabilityError> {
+        ComposedFreshAdmission::queued_spell_lane(self).await
     }
 }
