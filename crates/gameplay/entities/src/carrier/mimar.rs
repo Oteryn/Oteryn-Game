@@ -2,13 +2,12 @@
 //! Actor-local protection for the first Mimar Haffar encounter.
 use super::*;
 
-pub const BOSS: &str = "oteryn:creature.mimar_haffar";
-const FIGHT_LIMIT_MS: u64 = 900_000;
-const CRYSTAL: &str = "oteryn:item.tibia.i54267";
-const CHARGE_PER_CRYSTAL: u8 = 10;
-const FULL_CHARGE: u8 = 100;
 // TibiaWiki, Make Believe Quest/Spoiler, revision 2026-10-27, Mimar phase 2.
-const VULNERABILITY_MS: u64 = 45_000;
+pub use oteryn_gameplay_content::content::bosses::activity_template::mimar::BOSS;
+use oteryn_gameplay_content::content::bosses::activity_template::mimar::{
+    ATTACK_PER_SOUL, CANNON_Y, CANNONS, CHARGE_PER_CRYSTAL, CRYSTAL, FIGHT_LIMIT_MS, FLOOR,
+    FULL_CHARGE, MAX_SOULS, SOUL, VULNERABILITY_MS,
+};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Cannon {
@@ -163,15 +162,15 @@ impl ChannelRuntimeV1 {
         soul: ExactActorRef,
     ) -> Result<(), CarrierError> {
         self.owner_fence()?;
-        if !self.matches_live_creature_identity(boss, b"oteryn:creature.mimar_haffar")
-            || !self.matches_live_creature_identity(soul, b"oteryn:creature.trapped_soul")
+        if !self.matches_live_creature_identity(boss, BOSS.as_bytes())
+            || !self.matches_live_creature_identity(soul, SOUL.as_bytes())
         {
             return Err(CarrierError::CreatureTargetMismatch);
         }
         let boss_at = self.read_actor_position(boss)?.position();
         let soul_at = self.read_actor_position(soul)?.position();
-        if boss_at.floor != 15
-            || soul_at.floor != 15
+        if boss_at.floor != FLOOR
+            || soul_at.floor != FLOOR
             || boss_at.x.abs_diff(soul_at.x) > 1
             || boss_at.y.abs_diff(soul_at.y) > 1
         {
@@ -183,7 +182,10 @@ impl ChannelRuntimeV1 {
         let Slot::CreatureOccupied { spell_combat, .. } = &mut self.carrier.slots[index] else {
             return Err(CarrierError::NotCreature);
         };
-        spell_combat.mimar_soul_charges = spell_combat.mimar_soul_charges.saturating_add(1).min(5);
+        spell_combat.mimar_soul_charges = spell_combat
+            .mimar_soul_charges
+            .saturating_add(1)
+            .min(MAX_SOULS);
         Ok(())
     }
 
@@ -199,7 +201,7 @@ impl ChannelRuntimeV1 {
                 _ => None,
             })
             .unwrap_or_default();
-        100 + u16::from(charges) * 10
+        100 + u16::from(charges) * ATTACK_PER_SOUL
     }
 
     pub fn set_mimar_cannon_charge(
@@ -211,21 +213,16 @@ impl ChannelRuntimeV1 {
         // The quest encounter admits each stationary cannon directly at its source
         // cell. That admission does not create a recurring map-spawn binding.
         let position = self.read_actor_position(actor)?.position();
-        let known_cannon = [
-            (33864, b"oteryn:creature.energy_cannon".as_slice()),
-            (33878, b"oteryn:creature.energy_cannon_right".as_slice()),
-        ]
-        .into_iter()
-        .any(|(x, key)| {
+        let known_cannon = CANNONS.into_iter().any(|(x, key)| {
             position
                 == (MovementLocalPosition {
                     x,
-                    y: 32689,
-                    floor: 15,
+                    y: CANNON_Y,
+                    floor: FLOOR,
                 })
-                && self.matches_live_creature_identity(actor, key)
+                && self.matches_live_creature_identity(actor, key.as_bytes())
         });
-        if !known_cannon || charge > 100 {
+        if !known_cannon || charge > u16::from(FULL_CHARGE) {
             return Err(CarrierError::CreatureTargetMismatch);
         }
         let index = self.carrier.validate_ref(&self.continuity, actor.0)?;
@@ -238,7 +235,7 @@ impl ChannelRuntimeV1 {
         else {
             return Err(CarrierError::NotCreature);
         };
-        if spell_combat.maximum_health != 100 {
+        if spell_combat.maximum_health != i64::from(FULL_CHARGE) {
             return Err(CarrierError::PlanConflict);
         }
         // A zero charge is represented by one health in the original profile.

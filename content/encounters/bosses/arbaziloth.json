@@ -1,0 +1,13 @@
+{
+  "thresholds": [
+    80,
+    60,
+    40,
+    20
+  ],
+  "fire_delay_ms": 1500,
+  "leave_delay_ms": 3000,
+  "boss": "oteryn:creature.arbaziloth",
+  "enraged": "oteryn:creature.enraged_arbaziloth",
+  "rod_min": 51
+}

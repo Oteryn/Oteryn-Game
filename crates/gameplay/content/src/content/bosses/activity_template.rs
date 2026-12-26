@@ -1100,6 +1100,50 @@ fn hex_digest(text: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
+pub mod mimar {
+
+    include!(concat!(env!("OUT_DIR"), "/mimar.rs"));
+}
+#[test]
+fn mimar_loads() {
+    assert!(
+        mimar::CHARGE_PER_CRYSTAL > 0
+            && mimar::FULL_CHARGE.is_multiple_of(mimar::CHARGE_PER_CRYSTAL)
+    );
+    assert!(mimar::VULNERABILITY_MS < mimar::FIGHT_LIMIT_MS);
+}
+
+pub mod arbaziloth {
+
+    include!(concat!(env!("OUT_DIR"), "/arbaziloth.rs"));
+}
+#[test]
+fn arbaziloth_loads() {
+    assert!(
+        arbaziloth::THRESHOLDS
+            .windows(2)
+            .all(|pair| pair[0] > pair[1])
+    );
+}
+
+pub mod thalassara_fanatic {
+
+    include!(concat!(env!("OUT_DIR"), "/thalassara_fanatic.rs"));
+}
+#[test]
+fn thalassara_fanatic_loads() {
+    assert!(thalassara_fanatic::ELITE_HEALTH > thalassara_fanatic::STATUE_HEALTH);
+}
+
+pub mod drome_roles {
+
+    include!(concat!(env!("OUT_DIR"), "/drome_roles.rs"));
+}
+#[test]
+fn drome_roles_loads() {
+    assert!(drome_roles::PARALYZE_INTERVAL_US > u64::from(drome_roles::PARALYZE_MS) * 1000);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

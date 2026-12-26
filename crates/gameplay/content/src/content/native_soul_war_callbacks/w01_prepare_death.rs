@@ -89,33 +89,28 @@ pub(super) fn policies(
             {
                 return None;
             }
-            let (name, heal, external, kind) = match reference.key.as_str() {
-                "oteryn:creature.hirintror" => (
-                    "HirintrorHeal",
-                    1000,
-                    "raids/hirintror",
-                    SoulWarHealthCallbackKind::HirintrorHeal,
-                ),
-                "oteryn:creature.white_pale" => (
-                    "WhitePaleHeal",
-                    400,
-                    "raids/white_pale",
-                    SoulWarHealthCallbackKind::WhitePaleHeal,
-                ),
+            let data = PREPARE_HEALS.as_ref().ok()?;
+            let (_, name, heal, external) = data
+                .events
+                .iter()
+                .find(|(key, _, _, _)| key == &reference.key)?;
+            let kind = match name.as_str() {
+                "HirintrorHeal" => SoulWarHealthCallbackKind::HirintrorHeal,
+                "WhitePaleHeal" => SoulWarHealthCallbackKind::WhitePaleHeal,
                 _ => return None,
             };
             let binding = &event.source_binding;
-            if event.event != name
-                || event.heal != heal
+            if event.event != *name
+                || event.heal != *heal
                 || !event.cancel_incoming
-                || event.marker_sub_id != 88888
-                || event.marker_duration_ms != 900000
+                || event.marker_sub_id != data.marker_sub_id
+                || event.marker_duration_ms != data.marker_duration_ms
                 || event.marker_health_gain != 0
                 || binding.target != *reference
                 || binding.source_revision != PIN
                 || binding.source_key != "oteryn:source.canary"
                 || binding.identity_namespace != "canary/monster-file"
-                || binding.external_id != external
+                || binding.external_id != *external
                 || binding.disposition != ProjectV2SourceIdentityDisposition::Exact
             {
                 return None;
@@ -135,4 +130,26 @@ pub(super) fn policies(
             })
         })
         .collect()
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PrepareHeals {
+    events: [(String, String, u32, String); 2],
+    marker_sub_id: u32,
+    marker_duration_ms: u32,
+}
+
+static PREPARE_HEALS: std::sync::LazyLock<Result<PrepareHeals, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/encounters/prepare-death-heals.json"
+        ))
+    });
+
+#[test]
+fn prepare_heals_loads() -> Result<(), &'static serde_json::Error> {
+    let data = PREPARE_HEALS.as_ref()?;
+    assert!(data.events.iter().all(|(_, _, heal, _)| *heal > 0));
+    Ok(())
 }

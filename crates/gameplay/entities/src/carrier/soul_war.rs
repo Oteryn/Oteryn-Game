@@ -8,13 +8,10 @@ use super::*;
 mod maw_tests;
 mod megalomania;
 
-pub const GREED: &str = "oteryn:creature.goshnar_s_greed";
-pub const MALICE: &str = "oteryn:creature.goshnar_s_malice";
-const CRUELTY: &str = "oteryn:creature.goshnar_s_cruelty";
-const MEGALOMANIA_PURPLE: &str = "oteryn:creature.goshnar_s_megalomania_purple";
-const MEGALOMANIA_GREEN: &str = "oteryn:creature.goshnar_s_megalomania_green";
-const MEGALOMANIA_BLUE: &str = "oteryn:creature.goshnar_s_megalomania_blue";
-
+use oteryn_gameplay_content::content::native_soul_war_callbacks::realm::{
+    CRUELTY, MEGALOMANIA_BLUE, MEGALOMANIA_GREEN, MEGALOMANIA_PURPLE,
+};
+pub use oteryn_gameplay_content::content::native_soul_war_callbacks::realm::{GREED, MALICE};
 #[derive(Debug, Clone, Copy)]
 pub enum SoulWarCreatureChange {
     Immune(bool),

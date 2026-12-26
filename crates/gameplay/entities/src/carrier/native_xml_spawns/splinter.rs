@@ -4,8 +4,7 @@ use super::*;
 use crate::carrier::native_source_death::{SourceCreatureDeathNotice, SourceCreatureDeathSeal};
 use oteryn_gameplay_content::content::bosses::activity_template::PinnedActivitySourceRoom;
 
-const LESSER: &str = "oteryn:creature.lesser_splinter_of_madness";
-const GROWTH_US: u64 = 120_000_000;
+use oteryn_gameplay_content::content::native_soul_war_callbacks::realm::{GROWTH_US, LESSER};
 
 /// DATA copied only from a real canonical lethal receipt at the closed XML
 /// restoration. It never creates another receipt or makes a live death legal.

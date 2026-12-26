@@ -11,17 +11,15 @@ impl ChannelRuntimeV1 {
     ) -> Result<MovementPositionSnapshot, CarrierError> {
         self.megalomania_slot(expected)?;
         self.assert_actor_spell_unreserved(expected.actor)?;
+        let (x, y, floor) =
+            oteryn_gameplay_content::content::native_soul_war_callbacks::realm::HOME;
         let before = self.read_actor_position(expected.actor)?;
         self.carrier
             .compare_commit_registered_source_position(
                 &self.continuity,
                 before.0,
                 before.0.version.context,
-                LocalPosition {
-                    x: 33710,
-                    y: 31634,
-                    floor: 14,
-                },
+                LocalPosition { x, y, floor },
             )
             .map(MovementPositionSnapshot)
     }
