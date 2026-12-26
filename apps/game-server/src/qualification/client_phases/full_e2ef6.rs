@@ -2767,7 +2767,8 @@ async fn saved_blessings(
         |view| custody(view) == owned,
         "blessing fresh admission custody differs",
     )
-    .await?;
+    .await
+    .map_err(|error| format!("{error}; before logout={owned:?}"))?;
     Ok(())
 }
 
