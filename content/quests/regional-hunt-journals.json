@@ -1,0 +1,153 @@
+[
+  {
+    "task": "blue-djinns",
+    "stages": [
+      {
+        "stage": 2,
+        "text": "If you dare, you can try finding and fighting Fahim the wise."
+      },
+      {
+        "stage": 3,
+        "text": "You faced Fahim the wise. Go back to Malor."
+      },
+      {
+        "stage": 4,
+        "text": "You've finished this task. If you want to kill blue djinns or Marid again, talk to Malor about this task."
+      }
+    ],
+    "projection": {
+      "kind": "bounty",
+      "track": "oteryn:quest-progress/hunting-tasks/blue-djinns/bounty-due",
+      "due": 3,
+      "reported": 4
+    }
+  },
+  {
+    "task": "cyclops",
+    "stages": [
+      {
+        "stage": 2,
+        "text": "You succesfully killed 500 cyclops. As long as you are level 60 or lower, you may repeat this task by talking to Daniel Steelsoul about it."
+      }
+    ]
+  },
+  {
+    "task": "goblins",
+    "stages": [
+      {
+        "stage": 2,
+        "text": "You succesfully killed 150 goblins. As long as you are level 20 or lower, you may repeat this task by talking to Daniel Steelsoul about it."
+      }
+    ]
+  },
+  {
+    "task": "green-djinns",
+    "stages": [
+      {
+        "stage": 2,
+        "text": "If you dare, you can try finding and fighting Merikh the Slaughterer."
+      },
+      {
+        "stage": 3,
+        "text": "You faced Merikh the Slaughterer. Go back to Gabel."
+      },
+      {
+        "stage": 4,
+        "text": "You've finished this task. If you want to kill green djinns or Efreet again, talk to Gabel about this task."
+      }
+    ],
+    "projection": {
+      "kind": "bounty",
+      "track": "oteryn:quest-progress/hunting-tasks/green-djinns/bounty-due",
+      "due": 3,
+      "reported": 4
+    }
+  },
+  {
+    "task": "minotaurs",
+    "stages": [
+      {
+        "stage": 2,
+        "text": "Budrik found the hideout of The Horned Fox! You have a single chance of bringing him down. Go for it."
+      },
+      {
+        "stage": 3,
+        "text": "You have slain 5000 minotaurs and fought The Horned Fox for Budrik and the whole dwarven kind."
+      }
+    ]
+  },
+  {
+    "task": "necromancers",
+    "stages": [
+      {
+        "stage": 2,
+        "text": "If you dare, you can try finding and fighting Necropharus in his Halls of Sacrifice, deep under Drefia. Note that this will be the only time you're allowed to enter his room, so be well prepared."
+      },
+      {
+        "stage": 3,
+        "text": "You faced Necropharus. Go back to Lugri if you like."
+      },
+      {
+        "stage": 5,
+        "text": "You've finished this task - for now. If you want to kill the different necromancers and priestesses again for an experience and money bonus, talk to Lugri about this task."
+      }
+    ],
+    "projection": {
+      "kind": "repeat",
+      "task": "necromancers-repeat",
+      "after": 3,
+      "hunting": 4,
+      "finished": 5
+    }
+  },
+  {
+    "task": "necromancers-repeat",
+    "stages": [
+      {
+        "stage": 2,
+        "text": "You reported this hunt to Lugri."
+      }
+    ]
+  },
+  {
+    "task": "pirates",
+    "stages": [
+      {
+        "stage": 2,
+        "text": "You succesfully killed 3000 pirates. Striker sent you to find the secret hideout of the pirate leaders on Nargor and vanquish whoever you find inside."
+      },
+      {
+        "stage": 3,
+        "text": "You discovered the secret hideout of a pirate leader. Talk to Ray Striker if you like."
+      },
+      {
+        "stage": 4,
+        "text": "You succesfully killed 3000 pirates."
+      }
+    ],
+    "projection": {
+      "kind": "pirate",
+      "track": "oteryn:quest-progress/hunting-tasks/pirates/boss-visits",
+      "visited": 3,
+      "reported": 4
+    }
+  },
+  {
+    "task": "rotworms",
+    "stages": [
+      {
+        "stage": 2,
+        "text": "You succesfully killed 300 rotworms. As long as you are level 40 or lower, you may repeat this task by talking to Daniel Steelsoul about it."
+      }
+    ]
+  },
+  {
+    "task": "trolls",
+    "stages": [
+      {
+        "stage": 2,
+        "text": "You succesfully killed 100 trolls. As long as you are level 20 or lower, you may repeat this task by talking to Daniel Steelsoul about it."
+      }
+    ]
+  }
+]

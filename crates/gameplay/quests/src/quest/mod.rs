@@ -105,6 +105,7 @@ mod quests_2_focus;
 pub mod reward_callbacks;
 pub mod rotten_blood;
 pub mod rottin_walls;
+mod rule_bindings;
 pub mod schrodinger_island;
 pub mod sea_serpent;
 pub mod shards_laboratory;
