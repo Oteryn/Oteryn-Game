@@ -21,7 +21,7 @@ from build_spell_item_identities import PRE_CAKE_BINDINGS_SHA, historical_bindin
 ROOT = Path(__file__).resolve().parents[3]
 OUTPUT = "tools/content-schema/native-gameplay/hireling-item-profiles.json"
 REVISION = "201189f871d23597b82caf88fd611454a2ddefb8"
-CATALOGUE = "crates/gameplay/domain/src/domain/hireling/catalogue/generated.rs"
+CATALOGUE = "rulesets/economy/hireling-trade.json"
 LAMP = 29432
 COOK = set(range(29408, 29417))  # ANSWER Q10: carrot pie29409, never toolbox35173.
 COMPOSITION = {2854, 2856, 3031, 3035, 3043, 23398, LAMP}
