@@ -5,9 +5,11 @@ pub mod multi_statue;
 
 use super::connection::AdmittedSession;
 use super::connection::FirstEntryOutcome;
+use super::connection::UseCommand;
 use super::connection::join_recovery::retain_entry_refusal;
 use super::item_view::ItemKey;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::exercise_training::ExerciseDummyKey;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::loop_training::TrainingContext;
@@ -360,4 +362,200 @@ impl AdmissionOwners<'_, '_, '_> {
             pool_minutes: stats.offline_training_minutes,
         })
     }
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    pub async fn training_target(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        key: ItemKey,
+        range: u32,
+    ) -> Option<TrainingTarget> {
+        use crate::map::view::MapFacts;
+        let fence = command.item_fence?;
+        let mut runtime = self.runtime.lock().await;
+        runtime.owner_fence().ok()?;
+        if fence.runtime_scope
+            != crate::foundation::RuntimeScopeRefV1::channel(self.world_id, self.channel_id)
+            || fence.scope_ownership_generation.get() != runtime.binding().scope_generation().get()
+        {
+            return None;
+        }
+        let states = self.states.spell_states.lock().await;
+        if !runtime
+            .player_control_facts(actor, command.game_session_id)
+            .is_ok_and(|facts| facts.control_loss.is_none())
+            || states.is_dead(actor)
+            || states.has_pending_spell_commit(actor, command.game_session_id)
+            || fence.game_session_id != command.game_session_id
+        {
+            return None;
+        }
+        let index = super::item_ref_admission::pinned_index(&runtime, self.active_generation)?;
+        let at = super::bundle_map_position(&mut runtime, self.movement_cells(), actor)?;
+        let ItemKey::MapBase {
+            bundle_digest,
+            placement_key,
+            reset_epoch,
+        } = key
+        else {
+            return None;
+        };
+        let map = super::world_map::MapViewSource {
+            overlay: &at.map.overlay,
+            facts: &at.map.facts,
+            content_generation: at.content_generation,
+            reset_epoch: self.reset_epoch,
+        };
+        let super::world_map::MapHandleTarget::Base { pos, ordinal, .. } =
+            super::world_map::resolve_map_handle(&map, key).ok()?
+        else {
+            return None;
+        };
+        let player = crate::map::overlay::TilePos {
+            x: u16::try_from(at.at.x).ok()?,
+            y: u16::try_from(at.at.y).ok()?,
+            floor: i8::try_from(at.at.floor).ok()?,
+        };
+        // Crystal 201189f exercise_training_weapons.lua:177-185 permits a house
+        // dummy only while the player and dummy are in that same house scope.
+        let house_at = |tile: crate::map::overlay::TilePos| {
+            self.movement_cells()
+                .house_tiles()
+                .house_at(
+                    self.movement_cells().scope(),
+                    crate::content::LogicalCell {
+                        x: i32::from(tile.x),
+                        y: i32::from(tile.y),
+                        z: -i32::from(tile.floor),
+                    },
+                )
+                .ok()
+                .flatten()
+                .map(|placement| placement.house().key.as_str())
+        };
+        let dummy_house = house_at(pos);
+        if !same_training_house(house_at(player), dummy_house) {
+            return None;
+        }
+        if player.floor != pos.floor
+            || u32::from(player.x.abs_diff(pos.x).max(player.y.abs_diff(pos.y))) > range
+        {
+            return None;
+        }
+        for (cell, exempt) in crate::spell::world_execution::source_sight_steps(
+            crate::foundation::MovementLocalPosition {
+                x: i32::from(player.x),
+                y: i32::from(player.y),
+                floor: -i16::from(player.floor),
+            },
+            crate::foundation::MovementLocalPosition {
+                x: i32::from(pos.x),
+                y: i32::from(pos.y),
+                floor: -i16::from(pos.floor),
+            },
+        )
+        .ok()?
+        {
+            if exempt {
+                continue;
+            }
+            let ray = crate::map::overlay::TilePos {
+                x: u16::try_from(cell.x).ok()?,
+                y: u16::try_from(cell.y).ok()?,
+                floor: i8::try_from(-cell.floor).ok()?,
+            };
+            let tile = at.map.overlay.base().tile(ray.x, ray.y, ray.floor)?;
+            for (ordinal, id) in tile
+                .ids()
+                .iter()
+                .zip(tile.depths())
+                .filter(|(_, depth)| **depth == 0)
+                .map(|(id, _)| id)
+                .enumerate()
+            {
+                let fact = at
+                    .map
+                    .facts
+                    .base_entry(ray, u8::try_from(ordinal).ok()?, *id)?;
+                if fact.blocks_projectile {
+                    return None;
+                }
+            }
+        }
+        let tile = at.map.overlay.base().tile(pos.x, pos.y, pos.floor)?;
+        let id = tile
+            .ids()
+            .iter()
+            .zip(tile.depths())
+            .filter(|(_, depth)| **depth == 0)
+            .nth(usize::from(ordinal))
+            .map(|(id, _)| *id)?;
+        let fact = at.map.facts.base_entry(pos, ordinal, id)?;
+        let oteryn_protocol_oteryn::world_map::MapDefinition::Item(reference) = fact.definition
+        else {
+            return None;
+        };
+        let definition = super::item_look::typed_definition(index, reference)?;
+        // Both actor and target are server-qualified PZ cells. Unknown tile facts fail closed.
+        let scope = self.movement_cells().scope();
+        for cell in [
+            crate::content::LogicalCell {
+                x: at.at.x,
+                y: at.at.y,
+                z: -i32::from(at.at.floor),
+            },
+            crate::content::LogicalCell {
+                x: i32::from(pos.x),
+                y: i32::from(pos.y),
+                z: -i32::from(pos.floor),
+            },
+        ] {
+            if !self
+                .movement_cells()
+                .spell_tiles()
+                .lookup(scope, cell)
+                .ok()?
+                .flags()
+                .protection_zone
+            {
+                return None;
+            }
+        }
+        Some(TrainingTarget {
+            production_key: definition.production_key,
+            house_dummy: house_dummy_key(
+                dummy_house,
+                self.world_id,
+                bundle_digest,
+                placement_key,
+                reset_epoch,
+            ),
+        })
+    }
+}
+
+pub struct TrainingTarget {
+    pub production_key: String,
+    pub house_dummy: Option<ExerciseDummyKey>,
+}
+
+pub fn house_dummy_key(
+    house: Option<&str>,
+    world_id: crate::foundation::WorldId,
+    bundle_digest: [u8; 32],
+    placement_key: u64,
+    reset_epoch: u64,
+) -> Option<ExerciseDummyKey> {
+    house.map(|_| ExerciseDummyKey {
+        world_id,
+        bundle_digest,
+        placement_key,
+        reset_epoch,
+    })
+}
+
+pub fn same_training_house(player_house: Option<&str>, dummy_house: Option<&str>) -> bool {
+    player_house == dummy_house
 }

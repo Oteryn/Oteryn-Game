@@ -42,7 +42,7 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn effective_rooms(&self) -> &SeamRooms<'_> {
-        ComposedFreshAdmission::effective_rooms(self)
+        self.owners.effective_rooms()
     }
 
     fn movement_cells(&self) -> &NativeEntryMovementCells {

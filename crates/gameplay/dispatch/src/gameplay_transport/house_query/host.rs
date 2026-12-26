@@ -6,7 +6,6 @@ pub(in crate::gameplay_transport) use super::super::actor_spell::ChannelSpellSta
 pub(in crate::gameplay_transport) use super::super::actor_spell::actor_movement::bundle_duration_onto;
 pub(in crate::gameplay_transport) use super::super::bundle_map_position::bundle_map_position;
 pub(in crate::gameplay_transport) use super::super::capabilities::SelectedCapabilities;
-pub(in crate::gameplay_transport) use super::super::character_progression_binding::ProgressionUnbound;
 pub(in crate::gameplay_transport) use super::super::combat_lock_fact::{
     CombatLockFact, PvpLockSource,
 };
@@ -44,7 +43,6 @@ pub(in crate::gameplay_transport) use super::super::paced_movement::{
     movement_failure, unmoved_step_at_deadline,
 };
 pub(in crate::gameplay_transport) use super::super::pvp_live::{PvpBlocker, pz_blocked};
-pub(in crate::gameplay_transport) use super::super::quest_admission::QuestSession;
 pub(in crate::gameplay_transport) use super::super::session_ingress::UseReceipt;
 pub(in crate::gameplay_transport) use super::super::spell_character_facts::{
     CastFactsLoad, load_character_cast_facts,
@@ -64,10 +62,8 @@ pub(in crate::gameplay_transport) use super::super::world_spatial::{
 };
 pub(in crate::gameplay_transport) use super::super::{
     AdmissionRetryBudget, CheckoutOutcome, CheckoutResult, ComposedFreshAdmission,
-    FreshAdmissionStore, GameSessionState, HOLDER_RETRY_FLOOR, RECONCILE_ATTEMPTS,
-    RECONCILE_BACKOFF, SecureIdentifiers, SessionProgressionBinding, TerminalRelease,
-    canonical_uuid, character_progression_binding, flag_checkout, flag_checkout_ref,
-    flag_lane_checkout, holder_wait_guarded, item_fence_of, operator_event, owns_fresh_session,
-    park_command, pending_holder_busy, report_checkout_failure, respawn_cell_admissible,
-    without_holder_wait,
+    FreshAdmissionStore, GameSessionState, HOLDER_RETRY_FLOOR, SecureIdentifiers, TerminalRelease,
+    canonical_uuid, flag_checkout, flag_checkout_ref, flag_lane_checkout, holder_wait_guarded,
+    item_fence_of, operator_event, owns_fresh_session, park_command, pending_holder_busy,
+    report_checkout_failure, respawn_cell_admissible, without_holder_wait,
 };
