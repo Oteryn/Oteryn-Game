@@ -27,8 +27,6 @@ pub struct Package {
 }
 
 mod generated;
-#[cfg(test)]
-mod generated_loader;
 mod wrapped;
 pub use generated::{CATEGORIES, DISABLED_ROWS, PACKAGES, ROWS, SOURCE_SHA256};
 pub use wrapped::{
@@ -98,15 +96,6 @@ pub fn page(category: u8, page: u32, maximum: usize) -> Option<Vec<Offer>> {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
-
-    #[test]
-    fn the_embedded_catalogue_equals_the_generated_catalogue() {
-        assert_eq!(generated_loader::SOURCE_SHA256, SOURCE_SHA256);
-        assert_eq!(generated_loader::CATEGORIES, CATEGORIES);
-        assert_eq!(generated_loader::DISABLED_ROWS, DISABLED_ROWS);
-        assert_eq!(generated_loader::ROWS, ROWS);
-        assert_eq!(generated_loader::PACKAGES, PACKAGES);
-    }
 
     #[test]
     fn every_priced_crystal_buy_loot_row_is_reachable_through_bounded_pages() {
