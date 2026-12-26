@@ -1,4 +1,9 @@
 //! Observe the complete Elemental Spheres altar ring from one pinned map view.
+oteryn_gameplay_world_change::content_constants! {
+    "../../../../../../content/movement/elemental-arrival.json",
+    ground_item: u16,
+}
+
 use super::*;
 use oteryn_gameplay_quests::quest::{
     elemental_arrival::{self as rules, ArrivalFence, CorpseArrival, ObjectSnapshot, SummonPlan},
@@ -160,7 +165,7 @@ impl BundleFacts {
                 view::EntrySource::Ground(item)
                     if ground.is_some()
                         && item != [0; 16]
-                        && entry.facts.appearance_id == 2126
+                        && entry.facts.appearance_id == FACTS.ground_item
                         && entry.facts.count == 1 =>
                 {
                     ground_readset_key(item)
@@ -456,7 +461,7 @@ mod tests {
                 .map_err(|e| format!("{e:?}"))?;
             let field = entries
                 .iter()
-                .find(|entry| entry.facts.appearance_id == 2126)
+                .find(|entry| entry.facts.appearance_id == FACTS.ground_item)
                 .ok_or("field facts")?
                 .facts;
             let ground_facts = GroundFacts(field);

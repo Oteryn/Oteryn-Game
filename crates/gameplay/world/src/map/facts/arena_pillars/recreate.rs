@@ -13,7 +13,7 @@ impl CallbackStates {
                 && self.movement_items.get(&pos).is_some_and(|items| {
                     items.iter().any(|item| {
                         item.source == view::EntrySource::Added(pillar.entry)
-                            && item.facts.appearance_id == 1841
+                            && item.facts.appearance_id == PILLAR
                     })
                 })
         })
@@ -45,7 +45,7 @@ impl BundleFacts {
             .enumerate()
             .filter_map(|(ordinal, (&id, _))| {
                 let ordinal = u8::try_from(ordinal).ok()?;
-                (self.quest_callback_base_appearance(pos, ordinal, id) == Some(1841))
+                (self.quest_callback_base_appearance(pos, ordinal, id) == Some(PILLAR))
                     .then_some((ordinal, id))
             });
         if let Some((ordinal, id)) = original.next() {
@@ -64,7 +64,7 @@ impl BundleFacts {
         projection: ArenaPillarProjection,
     ) -> bool {
         let open = projection == ArenaPillarProjection::Victory;
-        let Some(mut after) = self.movement_item_facts(if open { 5022 } else { 1841 }) else {
+        let Some(mut after) = self.movement_item_facts(if open { PORTAL } else { PILLAR }) else {
             return false;
         };
         if after.pickupable || after.terrain_kind.is_some() {
@@ -95,7 +95,7 @@ impl BundleFacts {
             && held.movement_items.get(&pos).is_some_and(|entries| {
                 entries
                     .iter()
-                    .any(|entry| matches!(entry.facts.appearance_id, 1841 | 5022))
+                    .any(|entry| matches!(entry.facts.appearance_id, PILLAR | PORTAL))
             })
         {
             return false;
