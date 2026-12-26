@@ -110,7 +110,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (_, UseTarget::ItemByDefinition(wanted)) if intent.use_with_map_item.is_some() => {
                 let index = native.item_index()?;
                 let (key, revision) = index.definition_at(*wanted)?;
-                if !matches!(key, "oteryn:item.tibia.i12722" | "oteryn:item.tibia.i12819") {
+                if !GATHER.tools.contains(&key) {
                     return disposition(UseDisposition::StaleState);
                 }
                 let inventory = match retry_item_use_holder(&retry, async || {
@@ -392,10 +392,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         };
                         Some(definition)
                     }
-                    MapDefinition::Terrain(_) if entry.facts.appearance_id == 13989 => {
+                    MapDefinition::Terrain(_) if entry.facts.appearance_id == GATHER.terrain_id => {
                         Some(TypedDefinitionRef {
                             family: "Terrain".into(),
-                            production_key: "oteryn:item.tibia.i13989".into(),
+                            production_key: GATHER.terrain_key.into(),
                             revision_ref: "definition-r1".into(),
                         })
                     }
@@ -405,7 +405,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     {
                         Some(TypedDefinitionRef {
                             family: "Terrain".into(),
-                            production_key: "oteryn:item.tibia.i12721".into(),
+                            production_key: GATHER.bog.into(),
                             revision_ref: "definition-r1".into(),
                         })
                     }
@@ -425,8 +425,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .station
             .as_ref()
             .and_then(|s| item_id(&s.production_key));
-        let dirty_water = lake_target.is_some_and(|id| (12558..=12563).contains(&id));
-        let spent_water = lake_target.is_some_and(|id| (12558..=12560).contains(&id));
+        let dirty_water =
+            lake_target.is_some_and(|id| (GATHER.dirty_start..=GATHER.dirty_end).contains(&id));
+        let spent_water =
+            lake_target.is_some_and(|id| (GATHER.dirty_start..=GATHER.spent_end).contains(&id));
         let mut deposit = false;
         use oteryn_gameplay_items::fishing::{self, WaterFishing};
         let sewer_water = lake_target
@@ -477,7 +479,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return disposition(UseDisposition::NothingToUse);
                 };
                 // A plain rod still draws the baitless table from stinking spent water.
-                let baitless = site.is_none() && rod == 3483 && lake_target == Some(12560);
+                let baitless =
+                    site.is_none() && rod == GATHER.rod && lake_target == Some(GATHER.spent_end);
                 if spent_water && !baitless {
                     return disposition(UseDisposition::NothingToUse);
                 }
@@ -505,9 +508,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 } else {
                     false
                 };
-                let mode = if site.is_some() && rod == 3483 {
+                let mode = if site.is_some() && rod == GATHER.rod {
                     Some(WaterFishing::Ordinary)
-                } else if site.is_some() || (dirty_water && !in_lake && rod != 9306 && !baitless) {
+                } else if site.is_some()
+                    || (dirty_water && !in_lake && rod != GATHER.special_rod && !baitless)
+                {
                     None
                 } else {
                     WaterFishing::classify(rod, target_id, projected_desert, sewer_water)
@@ -648,12 +653,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 self.owner_now().get(),
                             )?;
                             map.facts.emit_movement_effect(target_pos, 2); // CONST_ME_LOSEENERGY
-                            map.facts.emit_movement_effect(target_pos, 12); // CONST_ME_ENERGYHIT
+                            map.facts
+                                .emit_movement_effect(target_pos, GATHER.hurt_effect); // CONST_ME_ENERGYHIT
                             self.states.chat.publish_quest_speech(
                                 &runtime,
                                 actor,
                                 command.game_session_id,
-                                "Yikes! That DID hurt!",
+                                GATHER.hurt,
                             );
                         } else if let Some(map) = self.bundle_map() {
                             map.facts.emit_movement_effect(target_pos, 2); // CONST_ME_LOSEENERGY
@@ -735,7 +741,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     } else {
                         match water_fishing {
                             Some(mode) => mode.catch(target_id, yield_roll),
-                            None if matches!(tool_id, 3483 | 9306) => None,
+                            None if tool_id == GATHER.rod || tool_id == GATHER.special_rod => None,
                             None => {
                                 fishing::gathering_attempt(tool_id, target_id, 10, 1, yield_roll)
                             }
@@ -830,13 +836,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 fishing_credit,
             });
         }
-        let terrain_marble_yield = request
-            .gathering
-            .as_ref()
-            .is_some_and(|g| g.mutation.before == 10426 && g.attempt.yield_item.is_some());
+        let terrain_marble_yield = request.gathering.as_ref().is_some_and(|g| {
+            g.mutation.before == u32::from(GATHER.marble) && g.attempt.yield_item.is_some()
+        });
         let carried_marble_yield = sculpture_ground.is_none()
             && request.ingredient.is_some()
-            && target_id == Some(10426)
+            && target_id == Some(GATHER.marble)
             && tool_id.is_some_and(|tool| {
                 gathering_roll(
                     native.source_digest(),
@@ -845,7 +850,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &request.intent,
                 )
                 .and_then(|roll| {
-                    oteryn_gameplay_items::fishing::gathering_attempt(tool, 10426, 10, 1, roll)
+                    oteryn_gameplay_items::fishing::gathering_attempt(
+                        tool,
+                        GATHER.marble,
+                        10,
+                        1,
+                        roll,
+                    )
                 })
                 .is_some_and(|attempt| attempt.yield_item.is_some())
             });
@@ -945,7 +956,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && request
                 .gathering
                 .as_ref()
-                .is_some_and(|g| g.mutation.tool_key == "oteryn:item.tibia.i12722")
+                .is_some_and(|g| g.mutation.tool_key == GATHER.tools[0])
         {
             // The craft is committed; a failed wolf projection must not drop its reply.
             let _ = self
@@ -983,4 +994,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         disposition(result)
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GatherContent {
+    tools: [&'static str; 2],
+    terrain_id: u16,
+    terrain_key: &'static str,
+    bog: &'static str,
+    dirty_start: u16,
+    spent_end: u16,
+    dirty_end: u16,
+    rod: u16,
+    special_rod: u16,
+    marble: u16,
+    hurt: &'static str,
+    hurt_effect: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static GATHER: std::sync::LazyLock<GatherContent> = std::sync::LazyLock::new(|| {
+    let content: GatherContent = serde_json::from_str(include_str!(
+        "../../../../../../content/craft/gathering-use.json"
+    ))
+    .expect("invalid craft/gathering-use content");
+    assert!(content.dirty_start <= content.spent_end && content.spent_end <= content.dirty_end);
+    assert_eq!(
+        content.terrain_key,
+        format!("oteryn:item.tibia.i{}", content.terrain_id)
+    );
+    content
+});
+
+#[test]
+fn load_gather_content() {
+    assert!(!GATHER.terrain_key.is_empty());
 }

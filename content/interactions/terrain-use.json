@@ -1,0 +1,56 @@
+{
+  "jam": "Oh no! Your tool is jammed and can't be used for a minute.",
+  "slime_tool": "oteryn:item.tibia.i12077",
+  "pick": "oteryn:item.tibia.i3456",
+  "sand_creature": "oteryn:creature.scarab",
+  "slime_x": [
+    33306,
+    33369
+  ],
+  "slime_y": [
+    31847,
+    31919
+  ],
+  "slime_floor": -9,
+  "rock": 1791,
+  "action": 40031,
+  "x": 32356,
+  "y": 32074,
+  "floor": -10,
+  "damage_min": 31,
+  "damage_max": 39,
+  "terrain": [
+    197,
+    198,
+    306,
+    324,
+    330,
+    3699,
+    3700,
+    13842,
+    13843,
+    14029,
+    14031,
+    14032
+  ],
+  "gathering": [
+    4012,
+    4325,
+    4026,
+    4063,
+    4098,
+    4138,
+    7442,
+    7444,
+    7445,
+    7446,
+    7237,
+    7200,
+    12558,
+    12559,
+    12560,
+    12561,
+    12562,
+    12563
+  ]
+}
