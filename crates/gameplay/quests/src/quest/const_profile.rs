@@ -186,6 +186,11 @@ macro_rules! profile {
 }
 pub(super) use profile;
 
+crate::quest::const_profile::profile! { "key-families.json";
+    pub(super) QUEST_PREFIX: &'static str = quest_prefix: text,
+    pub(super) PROGRESS_PREFIX: &'static str = progress_prefix: text,
+}
+
 #[cfg(test)]
 mod tests {
     use super::Json;

@@ -2,14 +2,27 @@
 
 use super::{ActorKind, Callback, Storage, Trigger};
 
+crate::quest::const_profile::profile! { "imported-explore.json";
+    CHOSEN: &'static str = chosen: text,
+    AUTHORED: &'static str = authored: text,
+    RETURN_TRACK: &'static str = return_track: text,
+    LEVER_TRACK: &'static str = lever_track: text,
+    VAULT_EXIT: &'static str = vault_exit: text,
+    VAULT_LEVER: &'static str = vault_lever: text,
+    FIRST_STAGE: &'static str = first_stage: text,
+}
+
 /// Chosen exploration is a separate bounded profile, never a fabricated donor citation.
 pub(super) fn admitted(callback: &Callback) -> bool {
-    let Some(tail) = callback.quest.strip_prefix("oteryn:quest.") else {
+    let Some(tail) = callback
+        .quest
+        .strip_prefix(crate::quest::const_profile::QUEST_PREFIX)
+    else {
         return false;
     };
     let prefix = tail.strip_prefix("authored.").map_or_else(
-        || format!("oteryn:quest-progress/chosen-source/{tail}/"),
-        |tail| format!("oteryn:quest-progress/authored/{tail}/"),
+        || format!("{CHOSEN}{tail}/"),
+        |tail| format!("{AUTHORED}{tail}/"),
     );
     let Some(native) = &callback.selector.native else {
         return false;
@@ -80,21 +93,15 @@ pub(super) fn initial(callback: &Callback, storage: &Storage) -> i64 {
     // These native observations share the authored route's zero-based progress.
     if matches!(
         (callback.key.as_str(), storage.track.as_str()),
-        (
-            "oteryn:quest-callback/alawars-vault-exit",
-            "oteryn:quest-progress/alawars-vault/return"
-        ) | (
-            "oteryn:quest-callback/alawars-vault-lever",
-            "oteryn:quest-progress/alawars-vault/lever"
-        )
+        (VAULT_EXIT, RETURN_TRACK) | (VAULT_LEVER, LEVER_TRACK)
     ) {
         return 0;
     }
     let chosen_entry = callback
         .quest
-        .strip_prefix("oteryn:quest.")
+        .strip_prefix(crate::quest::const_profile::QUEST_PREFIX)
         .is_some_and(|quest| {
-            storage.track == format!("oteryn:quest-progress/chosen-source/{quest}/s1")
+            storage.track == format!("{CHOSEN}{quest}/{FIRST_STAGE}")
                 && callback.selector.native.is_some()
                 && callback.requires_world_admission
                 && callback.actor_kind == ActorKind::Player

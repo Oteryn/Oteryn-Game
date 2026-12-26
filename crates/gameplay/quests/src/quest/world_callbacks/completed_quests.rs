@@ -12,7 +12,7 @@ pub(super) fn valid(callback: &super::Callback) -> bool {
             && keys.windows(2).all(|pair| pair[0] < pair[1])
             && keys.iter().all(|key| {
                 key != &callback.quest
-                    && key.starts_with("oteryn:quest.")
+                    && key.starts_with(crate::quest::const_profile::QUEST_PREFIX)
                     && super::super::valid_quest_key(key)
             }))
 }

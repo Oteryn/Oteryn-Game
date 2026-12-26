@@ -270,7 +270,7 @@ fn bind_pairs<'a>(
             .ok_or("legacy World source id")?;
         let world_quest = callback
             .quest
-            .strip_prefix("oteryn:quest.")
+            .strip_prefix(crate::quest::const_profile::QUEST_PREFIX)
             .ok_or("legacy World quest identity")?;
         let source_quest = group.quest_alias.unwrap_or(world_quest);
         if !positions.insert(position)
