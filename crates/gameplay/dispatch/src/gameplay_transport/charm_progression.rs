@@ -33,10 +33,6 @@ use oteryn_protocol_oteryn::charm_progression::{
     self as wire, CharmProgressionAction, CharmProgressionOutcome, CharmProgressionReply,
 };
 
-tokio::task_local! {
-    static GUARD_STAGE: &'static str;
-}
-
 pub(super) async fn observe_guard<T>(
     command_type: u32,
     stage: &'static str,
@@ -50,29 +46,6 @@ pub(super) async fn observe_guard<T>(
     } else {
         guard.await
     }
-}
-
-pub(super) fn guard_recovered(error: &crate::durability::DurabilityError, attempts: u32) {
-    let (Ok(stage), Some(trace)) = (
-        GUARD_STAGE.try_with(|stage| *stage),
-        super::connection::diagnostic_connection_trace(),
-    ) else {
-        return;
-    };
-    let session = super::format_connection_trace(trace);
-    oteryn_error_codes::emit(
-        "oteryn-game-server",
-        &oteryn_error_codes::Line::new(
-            oteryn_error_codes::Level::Warn,
-            "gameplay_transport",
-            "charm_guard_recovered",
-        )
-        .trace(&session)
-        .field("session", oteryn_error_codes::FieldValue::Token(&session))
-        .field("stage", oteryn_error_codes::FieldValue::Token(stage))
-        .field("error", oteryn_error_codes::FieldValue::Token(&format!("{error:?}")))
-        .field("attempts", oteryn_error_codes::FieldValue::U64(u64::from(attempts))),
-    );
 }
 
 /// The canonical Bestiary races and the charm facts over them; `None` when the source does not
@@ -696,6 +669,8 @@ macro_rules! composed_methods {
     };
 }
 pub(super) use composed_methods;
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::GUARD_STAGE;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "charm_progression_tests.rs"]

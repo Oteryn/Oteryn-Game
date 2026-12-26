@@ -15,11 +15,28 @@ release-role = "production"
 test-support = []
 
 [dependencies]
+oteryn-error-codes = { version = "=0.1.0", path = "../../error-codes" }
+oteryn-gameplay-combat = { version = "=0.1.0", path = "../combat" }
+oteryn-gameplay-content = { version = "=0.1.0", path = "../content" }
+oteryn-gameplay-domain = { version = "=0.1.0", path = "../domain" }
 oteryn-gameplay-durability = { version = "=0.1.0", path = "../durability" }
+oteryn-gameplay-encounters = { version = "=0.1.0", path = "../encounters" }
+oteryn-gameplay-entities = { version = "=0.1.0", path = "../entities" }
 oteryn-gameplay-items = { version = "=0.1.0", path = "../items" }
+oteryn-gameplay-monster-ai = { version = "=0.1.0", path = "../monster-ai" }
+oteryn-gameplay-node-files = { version = "=0.1.0", path = "../node-files" }
+oteryn-gameplay-npc = { version = "=0.1.0", path = "../npc" }
+oteryn-gameplay-quests = { version = "=0.1.0", path = "../quests" }
+oteryn-gameplay-social = { version = "=0.1.0", path = "../social" }
 oteryn-gameplay-world = { version = "=0.1.0", path = "../world" }
 oteryn-protocol-oteryn = { version = "=0.1.0", path = "../../protocol-oteryn" }
+oteryn-task-supervisor = { version = "=0.1.0", path = "../../task-supervisor" }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
 tokio.workspace = true
+tokio-rustls.workspace = true
 
 [lints]
 workspace = true

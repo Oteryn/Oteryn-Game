@@ -13,29 +13,11 @@ use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::{ItemUseError, ItemUseInventory, UseQuestion};
 use crate::foundation::{CommandId, CommandRef, RuntimeScopeRefV1};
-use std::{cell::RefCell, future::Future, sync::Arc};
+use std::sync::Arc;
 
-/// The command that no carried owner had answered when its attempt began.
-#[derive(Clone, Copy)]
-struct FreshUse {
-    command: u64,
-    torch: bool,
-}
-
-#[derive(Default)]
-struct Attempt {
-    inventory: Option<(CurrentCharacterItemFence, Arc<ItemUseInventory>)>,
-    fresh: Option<FreshUse>,
-}
-
-tokio::task_local! {
-    static ATTEMPT: RefCell<Attempt>;
-}
-
-/// Every attempt of a command starts without any knowledge.
-pub(super) fn with_use_attempt<F: Future>(future: F) -> impl Future<Output = F::Output> {
-    ATTEMPT.scope(RefCell::default(), future)
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::use_admission::{
+    ATTEMPT, Attempt, FreshUse,
+};
 
 /// A write of the owner that calls this can change what the character carries.
 pub(super) fn forget_use_inventory() {

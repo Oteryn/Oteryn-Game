@@ -94,8 +94,16 @@ impl Dispatch {
     }
 }
 
-impl crate::gameplay_transport::ReceiptOutcome<Dispatch> {
-    pub(super) fn route_if_not_issued(
+/// The route a finished receipt read already decided.
+pub(super) trait DecidedRoute {
+    fn route_if_not_issued(
+        self,
+        write: &mut crate::gameplay_transport::WriteState,
+    ) -> Option<Dispatch>;
+}
+
+impl DecidedRoute for crate::gameplay_transport::ReceiptOutcome<Dispatch> {
+    fn route_if_not_issued(
         self,
         write: &mut crate::gameplay_transport::WriteState,
     ) -> Option<Dispatch> {
