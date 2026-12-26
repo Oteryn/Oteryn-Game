@@ -77,7 +77,7 @@ pub struct GroupProgress {
 }
 
 impl GroupProgress {
-    fn minimum(room: Room) -> usize {
+    pub fn minimum(room: Room) -> usize {
         match room {
             Room::Water => BONUS_TRIAL.water_minimum,
             Room::Corruption => BONUS_TRIAL.corruption_minimum,

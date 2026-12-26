@@ -10,7 +10,7 @@ pub enum DromeHealthLoss {
     Lava,
 }
 impl DromeHealthLoss {
-    pub(in crate::gameplay_transport) fn percent(self) -> u32 {
+    pub fn percent(self) -> u32 {
         match self {
             Self::GoingDown => DROME.going_down,
             Self::ExplodingCorpse => DROME.exploding_corpse,
