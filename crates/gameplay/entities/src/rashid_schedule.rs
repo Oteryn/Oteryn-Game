@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use crate::{MovementFacing, MovementLocalPosition, NpcPlacement, NpcPlacementTable};
 
 /// The catalogue identity whose placement rotates each weekday.
-pub const RASHID_NPC_KEY: &str = "oteryn:npc.rashid";
+pub use oteryn_gameplay_content::content::npc_catalogue::weekday::RASHID_KEY as RASHID_NPC_KEY;
 
 /// Rashid's destination for a Tibia weekday.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,7 +15,8 @@ pub struct RashidDestination {
     pub placement: NpcPlacement,
 }
 
-const fn destination(city: &'static str, x: u16, y: u16, z: i8) -> RashidDestination {
+const fn destination(index: usize) -> RashidDestination {
+    let (city, x, y, z) = oteryn_gameplay_content::content::npc_catalogue::weekday::RASHID[index];
     RashidDestination {
         city,
         placement: NpcPlacement {
@@ -29,13 +30,13 @@ const fn destination(city: &'static str, x: u16, y: u16, z: i8) -> RashidDestina
 
 /// The authored placements in Monday-through-Sunday order.
 pub const RASHID_DESTINATIONS: [RashidDestination; 7] = [
-    destination("Monday", 32_207, 31_155, 7),
-    destination("Tuesday", 32_300, 32_837, 7),
-    destination("Wednesday", 32_577, 32_753, 7),
-    destination("Thursday", 33_066, 32_879, 6),
-    destination("Friday", 33_235, 32_483, 7),
-    destination("Saturday", 33_166, 31_810, 6),
-    destination("Sunday", 32_328, 31_782, 6),
+    destination(0),
+    destination(1),
+    destination(2),
+    destination(3),
+    destination(4),
+    destination(5),
+    destination(6),
 ];
 
 /// Monday-zero weekday of the most recent 10:00 CET/CEST Server Save, the start of a Tibia day.

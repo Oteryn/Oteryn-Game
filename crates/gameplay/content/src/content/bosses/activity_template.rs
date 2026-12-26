@@ -30,8 +30,7 @@ mod soul_war_spawns;
 pub use soul_war_spawns::QualifiedAmbientXmlSpawns;
 
 const HERALD_PATH: &str = "data-global/scripts/quests/targuna/actions_herald_lever.lua";
-const HERALD_CREATURE: &str = "oteryn:creature.herald_of_fire";
-const HERALD_PORTAL: u16 = 25051;
+use herald::source::{HERALD_CREATURE, HERALD_PORTAL};
 
 pub const CRYSTAL_REVISION: &str = "201189f871d23597b82caf88fd611454a2ddefb8";
 pub use crate::content::project::native_spell_world::PinnedActivitySourceRoom;
@@ -74,7 +73,7 @@ impl BossLeverCandidate {
             && self.sha256 == "8fef4f405b5b497c9c1dbc50326e5169f876545107108beee324005f370412db"
             && self.callbacks_known
             && self.required_callbacks == ["TargunaHeraldDeath", "TargunaHeraldImmunity"]
-            && self.source_exit_teleporter == Some([32496, 32661, 15])
+            && self.source_exit_teleporter == Some(herald::source::SOURCE_EXIT)
     }
 
     /// Crystal 201189f actions/bosses_levers/the_primal_manace.lua:2-4:
@@ -280,12 +279,7 @@ impl QualifiedActivityRoomTemplate {
     /// Only the pinned Herald destination is authored on a solid ground tile.
     pub fn permits_forced_entry(&self, cell: LogicalCell) -> bool {
         self.has_herald_callbacks()
-            && cell
-                == (LogicalCell {
-                    x: 32493,
-                    y: 32663,
-                    z: 15,
-                })
+            && [cell.x, cell.y, cell.z] == herald::source::FORCED_ENTRY
             && self.entries.contains(&cell)
     }
 
@@ -812,12 +806,7 @@ impl ContentActivationController {
             if collision != Ok(crate::content::CollisionClass::Walkable)
                 && !(herald
                     && collision == Ok(crate::content::CollisionClass::Blocked)
-                    && position
-                        == (LogicalCell {
-                            x: 32493,
-                            y: 32663,
-                            z: 15,
-                        })
+                    && [position.x, position.y, position.z] == herald::source::FORCED_ENTRY
                     && entries.contains(&position))
             {
                 return Err(R::UnknownPlacement);
@@ -834,7 +823,10 @@ impl ContentActivationController {
         if herald {
             use crate::content::native_gameplay::{NativeItemDestination, NativeItemStackClass};
             let portal = native
-                .item_policy("oteryn:item.tibia.i25051", "definition-r1")
+                .item_policy(
+                    &format!("oteryn:item.tibia.i{HERALD_PORTAL}"),
+                    "definition-r1",
+                )
                 .ok_or(R::SourceHookUnavailable)?;
             let admission = &portal.record().admission;
             if !admission.materializable

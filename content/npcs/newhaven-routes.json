@@ -1,0 +1,24 @@
+{
+  "departures": [
+    [
+      "oteryn:npc.anna",
+      "targuna",
+      [
+        31938,
+        31928,
+        7
+      ],
+      8
+    ],
+    [
+      "oteryn:npc.a_seagull",
+      "rookgaard",
+      [
+        32097,
+        32219,
+        7
+      ],
+      0
+    ]
+  ]
+}

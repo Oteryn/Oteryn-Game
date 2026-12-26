@@ -22,6 +22,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let destination = Path::new(&std::env::var("OUT_DIR")?).join("quest-loot-items.txt");
     std::fs::write(destination, keys.into_iter().collect::<Vec<_>>().join("\n"))?;
     embed_trade_shards()?;
+    compile_constants(&out)?;
     Ok(())
 }
 
@@ -115,5 +116,78 @@ fn embed_trade_shards() -> Result<(), Box<dyn std::error::Error>> {
     }
     let output = Path::new(&std::env::var("OUT_DIR")?).join("trade-shards.txt");
     std::fs::write(output, documents.join("\0"))?;
+    Ok(())
+}
+
+// Public constants and const functions must remain usable in downstream const
+// contexts. Only Rust-declared names and types reach the generated source.
+// Debug on the primitive tuples below quotes and escapes borrowed strings.
+fn compile_constants(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    macro_rules! constants {
+        ($path:literal, $file:literal, $($name:ident: $ty:ty,)+) => {{
+            let path = Path::new("../../../content").join($path);
+            emit_cargo_directive("rerun-if-changed", path.display());
+            let mut fields: serde_json::Map<String, serde_json::Value> =
+                serde_json::from_slice(&std::fs::read(&path)?)?;
+            let mut code = String::new();
+            $(
+                let key = stringify!($name).to_ascii_lowercase();
+                let raw = fields.remove(&key).ok_or_else(||format!("{} missing {key}", $path))?.to_string();
+                let value: $ty = serde_json::from_str(&raw)?;
+                code.push_str(&format!("pub const {}: {} = {value:?};\n", stringify!($name), stringify!($ty)));
+            )+
+            if !fields.is_empty() {
+                return Err(format!("{} has unknown fields", $path).into());
+            }
+            std::fs::write(out.join($file), code)?;
+        }};
+    }
+    constants!("npcs/newhaven-routes.json", "newhaven_routes.rs",
+        DEPARTURES: [(&str, &str, (i32, i32, i16), u32); 2],
+    );
+    constants!("npcs/weekday-destinations.json", "weekday_destinations.rs",
+        RASHID: [(&str, u16, u16, i8); 7],
+        RASHID_KEY: &str,
+    );
+    constants!("encounters/soulpit/layout.json", "soulpit_layout.rs",
+        SOULPIT_BOUNDS: [i32; 6],
+        STAGING: [i32; 2],
+        ENTRY: [i32; 2],
+        EXIT: [i32; 2],
+        BOSS: [i32; 2],
+    );
+    constants!("encounters/bosses/library.json", "library_bosses.rs",
+        BRAINSTEALER: &str,
+        GHULOSH: &str,
+        GHULOSH_TEMPLATE: &str,
+        DEATHGAZE: &str,
+        DEATH_BEAM: &str,
+        BONE_JAW: &str,
+        BOOK: &str,
+        CONCENTRATED_DEATH: &str,
+        DEATH_CALLBACK: &str,
+        BOOK_POSITION: [i32; 3],
+        BRAIN_PARASITE: &str,
+        BRAIN_PARASITE_LIMIT: u32,
+        BONE_JAW_POSITION: [i32; 3],
+        GHULOSH_POSITION: [i32; 3],
+    );
+    constants!("encounters/bosses/herald.json", "herald_layout.rs",
+        INTERVAL_US: u64,
+        DELAY_US: u64,
+        EFFECT: u16,
+        ITEM: &str,
+        UNSTEPPED: u16,
+        STEPPED: u16,
+        HERALD_CREATURE: &str,
+        HERALD_PORTAL: u16,
+        PLATES: [(u16, u16); 3],
+        FIRE_ITEMS: [&str; 3],
+        FIELD_X: [i32; 2],
+        FIELD_Y: [i32; 2],
+        FLOOR: i32,
+        SOURCE_EXIT: [i32; 3],
+        FORCED_ENTRY: [i32; 3],
+    );
     Ok(())
 }

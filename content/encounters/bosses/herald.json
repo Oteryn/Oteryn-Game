@@ -1,0 +1,48 @@
+{
+  "interval_us": 8000000,
+  "delay_us": 1500000,
+  "effect": 53557,
+  "item": "oteryn:item.tibia.i2118",
+  "unstepped": 53096,
+  "stepped": 53095,
+  "herald_creature": "oteryn:creature.herald_of_fire",
+  "herald_portal": 25051,
+  "plates": [
+    [
+      32496,
+      32649
+    ],
+    [
+      32503,
+      32656
+    ],
+    [
+      32496,
+      32663
+    ]
+  ],
+  "fire_items": [
+    "oteryn:item.tibia.i2118",
+    "oteryn:item.tibia.i2119",
+    "oteryn:item.tibia.i2120"
+  ],
+  "field_x": [
+    32492,
+    32500
+  ],
+  "field_y": [
+    32652,
+    32660
+  ],
+  "floor": 15,
+  "source_exit": [
+    32496,
+    32661,
+    15
+  ],
+  "forced_entry": [
+    32493,
+    32663,
+    15
+  ]
+}

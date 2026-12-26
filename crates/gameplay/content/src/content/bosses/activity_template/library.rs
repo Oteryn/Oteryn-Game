@@ -9,21 +9,15 @@ use crate::content::{
     project::ProjectV2AuthoringProfileData,
 };
 
-pub const BRAINSTEALER: &str = "oteryn:creature.the_brainstealer";
-pub const GHULOSH: &str = "oteryn:creature.ghulosh";
-pub const GHULOSH_TEMPLATE: &str = "oteryn:room.boss.ghulosh";
-pub const DEATHGAZE: &str = "oteryn:creature.ghulosh_deathgaze";
-pub const DEATH_BEAM: &str = "oteryn:ability.creature.ghulosh_deathgaze.attack-2";
-pub const BONE_JAW: &str = "oteryn:creature.bone_jaw";
-pub const BOOK: &str = "oteryn:creature.the_book_of_death";
-pub const CONCENTRATED_DEATH: &str = "oteryn:creature.concentrated_death";
-pub const DEATH_CALLBACK: &str = "ghuloshDeath";
-pub const BOOK_POSITION: [i32; 3] = [32755, 32716, 10];
-pub const INITIAL_CREATURES: [(&str, [i32; 3]); 2] =
-    [(BONE_JAW, [32755, 32721, 10]), (BOOK, BOOK_POSITION)];
+include!(concat!(env!("OUT_DIR"), "/library_bosses.rs"));
 
-const BRAIN_PARASITE: &str = "oteryn:creature.brain_parasite";
-const BRAIN_PARASITE_LIMIT: u32 = 2;
+#[test]
+fn library_bosses_loads() {
+    assert!(BRAIN_PARASITE_LIMIT > 0);
+    assert_ne!(BOOK_POSITION, BONE_JAW_POSITION);
+}
+pub const INITIAL_CREATURES: [(&str, [i32; 3]); 2] =
+    [(BONE_JAW, BONE_JAW_POSITION), (BOOK, BOOK_POSITION)];
 
 const BRAIN_LEVER: &str = "data-global/scripts/actions/bosses_levers/the_brainstealer.lua";
 const GHULOSH_LEVER: &str = "data-global/scripts/actions/bosses_levers/ghulosh.lua";
@@ -45,7 +39,7 @@ pub(super) fn resolve_capture(candidate: &mut BossLeverCandidate) {
         // Crystal ghulosh.lua:1,6,9-19,29-32. Record the resolved literal
         // while retaining the custom setup and callbacks in qualification.
         (Some(GHULOSH), GHULOSH_LEVER, GHULOSH_LEVER_HASH) => {
-            candidate.boss_position = Some([32756, 32720, 10]);
+            candidate.boss_position = Some(GHULOSH_POSITION);
             candidate.complete_literal_layout = true;
             candidate.callbacks_known = true;
             candidate.required_callbacks = ["BossLeverOnDeath", DEATH_CALLBACK, "ghuloshThink"]

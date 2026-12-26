@@ -12,7 +12,18 @@ pub const SOULPIT_TEMPLATE_KEY: &str = "oteryn:room.soulpit";
 pub const SOULPIT_TEMPLATE_REVISION: &str = "crystal-201189f-soulpit-r1";
 // MovementLocalPosition and Bundle collision retain source-z=8; map TilePos
 // projects this once to -8 (bundle_spell_tiles::tile_pos / bundle_map_position).
-pub const SOULPIT_BOUNDS: [i32; 6] = [32362, 31132, 32390, 31162, 8, 8];
+pub mod layout {
+
+    include!(concat!(env!("OUT_DIR"), "/soulpit_layout.rs"));
+}
+pub use layout::SOULPIT_BOUNDS;
+#[test]
+fn soulpit_layout_loads() {
+    for [x, y] in [layout::STAGING, layout::ENTRY, layout::EXIT, layout::BOSS] {
+        assert!((SOULPIT_BOUNDS[0]..=SOULPIT_BOUNDS[2]).contains(&x));
+        assert!((SOULPIT_BOUNDS[1]..=SOULPIT_BOUNDS[3]).contains(&y));
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SoulpitTemplateRefusal {
@@ -214,23 +225,23 @@ impl QualifiedSoulpitActivityTemplate {
     }
     pub fn staging_positions(&self) -> [LogicalCell; 5] {
         std::array::from_fn(|slot| LogicalCell {
-            x: 32375,
-            y: 31158 + slot as i32,
-            z: 8,
+            x: layout::STAGING[0],
+            y: layout::STAGING[1] + slot as i32,
+            z: SOULPIT_BOUNDS[4],
         })
     }
     pub fn entry_positions(&self) -> [LogicalCell; 5] {
         std::array::from_fn(|slot| LogicalCell {
-            x: 32373 + slot as i32,
-            y: 31151,
-            z: 8,
+            x: layout::ENTRY[0] + slot as i32,
+            y: layout::ENTRY[1],
+            z: SOULPIT_BOUNDS[4],
         })
     }
     pub const fn exit_position(&self) -> LogicalCell {
         LogicalCell {
-            x: 32373,
-            y: 31158,
-            z: 8,
+            x: layout::EXIT[0],
+            y: layout::EXIT[1],
+            z: SOULPIT_BOUNDS[4],
         }
     }
     pub fn issue_runtime_pin(
@@ -279,9 +290,9 @@ impl ContentActivationController {
             .bounded_bundle_activity_view(
                 SOULPIT_BOUNDS,
                 crate::content::NativeEntryStart {
-                    x: 32373,
-                    y: 31151,
-                    floor: 8,
+                    x: layout::ENTRY[0],
+                    y: layout::ENTRY[1],
+                    floor: SOULPIT_BOUNDS[4] as i16,
                 },
             )
             .ok_or(SoulpitTemplateRefusal::SourceMapUnavailable)?;
@@ -299,9 +310,9 @@ impl ContentActivationController {
             .chain([
                 template.exit_position(),
                 LogicalCell {
-                    x: 32376,
-                    y: 31144,
-                    z: 8,
+                    x: layout::BOSS[0],
+                    y: layout::BOSS[1],
+                    z: SOULPIT_BOUNDS[4],
                 },
             ])
         {
