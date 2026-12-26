@@ -1,0 +1,146 @@
+{
+  "traps": [
+    {
+      "open": 2145,
+      "closed": 2146,
+      "minimum_damage": 50,
+      "maximum_damage": 100,
+      "element": "Physical",
+      "optional_pvp_player_immune": false,
+      "player_immune": false
+    },
+    {
+      "open": 2147,
+      "closed": 2148,
+      "minimum_damage": 50,
+      "maximum_damage": 100,
+      "element": "Physical",
+      "optional_pvp_player_immune": false,
+      "player_immune": false
+    },
+    {
+      "open": 3482,
+      "closed": 3481,
+      "minimum_damage": 15,
+      "maximum_damage": 30,
+      "element": "Physical",
+      "optional_pvp_player_immune": true,
+      "player_immune": false
+    },
+    {
+      "open": 3944,
+      "closed": 3945,
+      "minimum_damage": 15,
+      "maximum_damage": 30,
+      "element": "Earth",
+      "optional_pvp_player_immune": false,
+      "player_immune": false
+    },
+    {
+      "open": 12368,
+      "closed": 12368,
+      "minimum_damage": 0,
+      "maximum_damage": 0,
+      "element": "Physical",
+      "optional_pvp_player_immune": false,
+      "player_immune": true
+    },
+    {
+      "open": 44529,
+      "closed": 44530,
+      "minimum_damage": 50,
+      "maximum_damage": 100,
+      "element": "Physical",
+      "optional_pvp_player_immune": false,
+      "player_immune": false
+    }
+  ],
+  "swimming_ground_ids": [
+    629,
+    630,
+    631,
+    632,
+    633,
+    634,
+    4809,
+    4810,
+    4811,
+    4812,
+    4813,
+    4814
+  ],
+  "sewer_tile": [
+    32482,
+    32170,
+    -14
+  ],
+  "snow_decay_us": 10000000,
+  "long_decay": [
+    2145,
+    2146,
+    44529,
+    44530
+  ],
+  "short_decay": [
+    2147,
+    2148
+  ],
+  "reopen": [
+    2146,
+    2148,
+    3945,
+    44530
+  ],
+  "snow_offset": 15,
+  "pillow_speech": "Faaart!",
+  "bath_item": "oteryn:item.tibia.i26087",
+  "curse": "oteryn:effect.spell.phosphorus_curse.effect-condition-1",
+  "bath": 26087,
+  "plate": 25030,
+  "sewer": 435,
+  "pillow": 2397,
+  "snow": 799,
+  "footprint": 6594,
+  "first_snow": 6580,
+  "last_snow": 6593,
+  "filled_bath": 26100,
+  "empty_bath": 26077,
+  "rift": 53682,
+  "jaw_trap": 3482,
+  "long_us": 10000000,
+  "short_us": 4000000,
+  "bath_exit": 53,
+  "bath_entry": 54,
+  "trap_hit": 11,
+  "pressure": [
+    [
+      419,
+      420
+    ],
+    [
+      431,
+      430
+    ],
+    [
+      452,
+      453
+    ],
+    [
+      563,
+      564
+    ],
+    [
+      549,
+      562
+    ],
+    [
+      10145,
+      10146
+    ]
+  ],
+  "decay": [
+    293,
+    475,
+    1066
+  ]
+}

@@ -2,16 +2,14 @@
 use super::*;
 use crate::foundation::{MovementLocalPosition, MovementPositionSnapshot};
 
-const HOLE: MovementLocalPosition = MovementLocalPosition {
-    x: 32131,
-    y: 31147,
-    floor: 3,
-};
-const LANDING: MovementLocalPosition = MovementLocalPosition {
-    x: 32131,
-    y: 31146,
-    floor: 2,
-};
+fn hole() -> MovementLocalPosition {
+    let (x, y, floor) = CAVE_ROPE.hole;
+    MovementLocalPosition { x, y, floor }
+}
+fn landing() -> MovementLocalPosition {
+    let (x, y, floor) = CAVE_ROPE.landing;
+    MovementLocalPosition { x, y, floor }
+}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn man_in_the_cave_step(
@@ -23,7 +21,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         states: &ChannelSpellStates,
         now: u64,
     ) -> Option<MovementPositionSnapshot> {
-        if step.position() != HOLE
+        if step.position() != hole()
             || states.is_dead(actor)
             || !states.spell_idle(runtime, actor, session)
         {
@@ -34,10 +32,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let room = rooms.gate_monster_ai()?;
         self.active_generation?
             .qualify_published_world_context(room, runtime.content_pin())?;
-        if !special_movement::tile_entries(map, HOLE)?
+        if !special_movement::tile_entries(map, hole())?
             .entries
             .iter()
-            .any(|(_, entry)| matches!(entry.appearance_id, 799 | 6594))
+            .any(|(_, entry)| CAVE_ROPE.snow.contains(&entry.appearance_id))
         {
             return None;
         }
@@ -49,13 +47,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .any(|(candidate, at, session)| {
                     let at = at.position();
                     session.is_none()
-                        && at.floor == LANDING.floor
-                        && (32124..=32142).contains(&at.x)
-                        && (31141..=31153).contains(&at.y)
-                        && runtime.matches_live_creature_identity(
-                            candidate,
-                            b"oteryn:creature.man_in_the_cave",
-                        )
+                        && at.floor == landing().floor
+                        && (CAVE_ROPE.boss_x.0..=CAVE_ROPE.boss_x.1).contains(&at.x)
+                        && (CAVE_ROPE.boss_y.0..=CAVE_ROPE.boss_y.1).contains(&at.y)
+                        && runtime
+                            .matches_live_creature_identity(candidate, CAVE_ROPE.boss.as_bytes())
                 });
         if !boss_present {
             return None;
@@ -82,18 +78,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             actor,
             session,
             step,
-            LANDING,
+            landing(),
             blocked,
             &access,
         )
         .ok()?;
         let arrival = runtime.commit_source_step(proof).ok()?;
         let position = crate::map::overlay::TilePos {
-            x: 32131,
-            y: 31146,
-            floor: -2,
+            x: CAVE_ROPE.effect_tile.0,
+            y: CAVE_ROPE.effect_tile.1,
+            floor: CAVE_ROPE.effect_tile.2,
         };
-        map.facts.emit_movement_effect(position, 11);
+        map.facts.emit_movement_effect(position, CAVE_ROPE.effect);
         let captured_name = self.states.chat.speaker_name(session).and_then(|name| {
             oteryn_protocol_oteryn::entity_names::EntityDisplayName::new(&name).ok()
         });
@@ -102,9 +98,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 speaker: actor,
                 position,
                 talk_type: 36,
-                text: "You have been roped up!".into(),
+                text: CAVE_ROPE.speech.into(),
                 captured_name,
             });
         Some(arrival)
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CaveRope<'a> {
+    hole: (i32, i32, i16),
+    landing: (i32, i32, i16),
+    boss_x: (i32, i32),
+    boss_y: (i32, i32),
+    snow: [u16; 2],
+    boss: &'a str,
+    speech: &'a str,
+    effect_tile: (u16, u16, i8),
+    effect: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static CAVE_ROPE: std::sync::LazyLock<CaveRope<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/movement/cave-rope.json"
+    ))
+    .expect("invalid cave-rope content")
+});
+
+#[test]
+fn loads_cave_rope() {
+    assert!(CAVE_ROPE.hole != CAVE_ROPE.landing);
 }
