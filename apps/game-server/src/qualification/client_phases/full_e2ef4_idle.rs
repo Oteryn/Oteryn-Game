@@ -66,7 +66,7 @@ pub(super) async fn start(clients: &SeamClients<'_>, world: &BundleWorld) -> Tes
     }
     Ok(Idle {
         identity,
-        task: tokio::spawn(stay_idle(client, direction)),
+        task: tokio::spawn(stay_idle(client, direction, clients.url.to_owned())),
     })
 }
 
@@ -105,6 +105,7 @@ fn resting_place(world: &BundleWorld) -> Option<(TilePos, StepDirection)> {
 async fn stay_idle(
     mut client: DevClientSession,
     direction: StepDirection,
+    url: String,
 ) -> Result<Observed, String> {
     let admitted = Instant::now();
     while admitted.elapsed() < BEFORE_STEP {
@@ -164,11 +165,16 @@ async fn stay_idle(
                     "idle-warning: the session ended {removed:?} after the step without it: {end}"
                 )
             })?;
-            if removed < REMOVAL_AFTER || end.contains("server silence") {
+            let closed = matches!(&error, oteryn_dev_client::SessionError::Io(error)
+                if error.kind() == std::io::ErrorKind::UnexpectedEof);
+            if removed < REMOVAL_AFTER || !closed {
                 return Err(format!(
                     "idle-removal: not the removal after 16 minutes: warned={warned:?} ended={removed:?}: {end}"
                 ));
             }
+            logged_out(&url, session)
+                .await
+                .map_err(|error| format!("idle-removal: {error}: ended={removed:?}: {end}"))?;
             return Ok(Observed {
                 session,
                 position,
@@ -189,6 +195,22 @@ async fn stay_idle(
             ));
         }
     }
+}
+
+/// The server commits the logout before it closes the connection. A connection that ends in any
+/// other way leaves the session to its control-loss grace, so this read tells the two apart.
+async fn logged_out(url: &str, session: oteryn_protocol_oteryn::GameSessionId) -> TestResult {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(url).await?;
+    let released: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+         WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
+           AND current_transport_ref IS NULL AND control_loss_epoch IS NULL)",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    harness_support::require_logout_commit(Some(released))
 }
 
 /// Waits for what is left of the idle time, outside every row's budget. The task ends by itself.

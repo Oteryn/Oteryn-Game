@@ -400,7 +400,8 @@ async fn attack_damage(
 ) -> TestResult<(u64, u32, u32)> {
     // Returns the damage frame, the mana before the attack and the mana that the first swing took.
     // The cost is the drop between two served vitals frames, because natural regeneration raises
-    // the same pool between the attack and its damage frame.
+    // the same pool between the attack and its damage frame. A swing can miss, so later swings may
+    // take mana too: every debit is kept, and `swing_cost` allows one per swing the time gives.
     let attacker = own(client)?;
     let victim = target(client)?;
     let before_health = target_health(client, victim).ok_or("target-health-absent")?;
@@ -409,6 +410,7 @@ async fn attack_damage(
         .ok_or("pre-attack-vitals-absent")?
         .mana;
     client.take_events();
+    let opened = tokio::time::Instant::now();
     let reply = client.session_mut().attack_target(Some(&victim)).await?;
     if reply.disposition != AttackIntentDisposition::Ok {
         return Err(format!("attack-reply={reply:?}").into());
@@ -416,15 +418,15 @@ async fn attack_damage(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
     let mut damage_sequence = None;
     let mut last_mana = before_mana;
-    let mut debit = None;
+    let mut debits = Vec::new();
     let mut shown = Vec::new();
     loop {
         client.service_liveness(Duration::from_millis(40)).await?;
         for event in client.take_events() {
             if let SessionEvent::ActorVitals(delta) = &event {
                 let spent = last_mana.saturating_sub(delta.value.mana);
-                if spent > 0 && debit.is_none() {
-                    debit = Some(spent);
+                if spent > 0 {
+                    debits.push(spent);
                 }
                 last_mana = delta.value.mana;
             }
@@ -452,13 +454,14 @@ async fn attack_damage(
                 damage_sequence = Some(delta.server_sequence);
             }
         }
-        if let (Some(sequence), Some(spent)) = (damage_sequence, debit)
+        if let (Some(sequence), false) = (damage_sequence, debits.is_empty())
             && target_health(client, victim).is_none_or(|health| health < before_health)
         {
+            let spent = swing_cost(&debits, most_shots(opened.elapsed())?)?;
             return Ok((sequence, before_mana, spent));
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("damage-or-hp-delta-timeout:attacker={attacker:?}:target={victim:?}:color={color:?}:reply={reply:?}:from={:?}:target-at={:?}:health={before_health}->{:?}:mana={before_mana}->{:?}:debit={debit:?}:shown={shown:?}",
+            return Err(format!("damage-or-hp-delta-timeout:attacker={attacker:?}:target={victim:?}:color={color:?}:reply={reply:?}:from={:?}:target-at={:?}:health={before_health}->{:?}:mana={before_mana}->{:?}:debits={debits:?}:shown={shown:?}",
                 client.world_spatial().actor_position,
                 client.world_entities().and_then(|view| view.get(&victim)).map(|entry| entry.position),
                 target_health(client, victim),
@@ -466,6 +469,14 @@ async fn attack_damage(
             ).into());
         }
     }
+}
+/// The mana of one swing: every debit is the same, and there are no more debits than swings.
+fn swing_cost(debits: &[u32], swings: u64) -> TestResult<u32> {
+    let cost = *debits.first().ok_or("no-mana-debit")?;
+    if u64::try_from(debits.len())? > swings || debits.iter().any(|debit| *debit != cost) {
+        return Err(format!("mana-debits={debits:?}:swings-at-most={swings}").into());
+    }
+    Ok(cost)
 }
 /// The most shots an attack that was open for `open` can have fired: one at once and one more per
 /// full attack interval of the server (`swing` in `gameplay_transport/attack/drain.rs`).
@@ -1004,6 +1015,16 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_mana_debit_needs_its_own_swing_and_the_same_cost() -> TestResult {
+        assert_eq!(swing_cost(&[1], 1)?, 1);
+        assert_eq!(swing_cost(&[2, 2], 2)?, 2);
+        assert!(swing_cost(&[], 1).is_err());
+        assert!(swing_cost(&[1, 1], 1).is_err());
+        assert!(swing_cost(&[1, 2], 2).is_err());
+        Ok(())
+    }
     #[test]
     fn c02_rejects_lost_kill_experience_after_readmission() {
         assert!(durable_rewards_match(105, 105));

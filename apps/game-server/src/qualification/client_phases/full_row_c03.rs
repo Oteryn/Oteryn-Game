@@ -1028,6 +1028,11 @@ async fn brawl(row: &mut Row, client: &mut DevClientSession, town: &Town) -> Tes
         return Err("C03 baseline requires negotiated Analyser hit attribution".into());
     }
 
+    character_prep::declare_seeded(
+        "C03.full",
+        &format!("placed-creatures={BRAWLER},{STATIONARY}"),
+        "the melee and range steps need one known creature on a known tile",
+    );
     go(client, town.world, town.arena).await?;
     let brawler = spawn_north(client, BRAWLER).await?;
     let base = fight(client, brawler, Duration::from_secs(35), |log| {
@@ -1139,6 +1144,11 @@ async fn brawl(row: &mut Row, client: &mut DevClientSession, town: &Town) -> Tes
         fight(client, brawler, Duration::from_secs(60), |_| false).await?;
     }
     // Side by side: the flank north of the arena centre, the target north of the tile east of it.
+    character_prep::declare_seeded(
+        "C03.full",
+        &format!("placed-creatures={FLANK},{STATIONARY}"),
+        "the cleave step needs two creatures without speed side by side",
+    );
     go(client, town.world, town.arena).await?;
     let flank = spawn_north(client, FLANK).await?;
     let east = shifted(town.arena, 1, 0).ok_or("arena east")?;

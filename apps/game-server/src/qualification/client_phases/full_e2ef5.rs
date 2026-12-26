@@ -3201,12 +3201,6 @@ async fn aim_observation(
             // No spell hit arrived in the whole window: the target walked away, nothing compared.
             return Err("monster moved out of view before the comparison ended".into());
         }
-        // The blow was seen. Its HP or removal frame follows the commit of the kill.
-        let until = if expect_hit && damage > after_sequence {
-            until + Duration::from_secs(5)
-        } else {
-            until
-        };
         if tokio::time::Instant::now() >= until {
             if !expect_hit && damage == 0 {
                 return Ok(client.last_server_sequence());
@@ -4040,8 +4034,13 @@ async fn challenge(
                 hits.iter().any(|(other, earlier)| other == source && earlier < last)
             });
             if hurt && let Some(&(source, last)) = twice {
-                // The expiry below has to be shown by the monster that was held.
+                // The expiry below has to be shown by a monster that was seen to be held.
                 monster = source;
+                challenged.retain(|entity| {
+                    let mut shots = hits.iter().filter(|(source, _)| source == entity);
+                    let first = shots.next().map(|(_, sequence)| *sequence);
+                    shots.any(|(_, sequence)| Some(*sequence) != first)
+                });
                 row.pass("challenge-holds", last);
                 break;
             }

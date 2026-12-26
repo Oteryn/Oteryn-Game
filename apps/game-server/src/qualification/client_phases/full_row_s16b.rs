@@ -11,7 +11,7 @@
 //! `character_build` owner:
 //! 1. Admit the node-boot Character with its base vocation; query GeneralStats and
 //!    trained SkillProgress, then walk to Oressa.
-//! 2. Say `hi`, another vocation, `yes` before level 8; require accepted command frames,
+//! 2. Say `hi`, another vocation, `yes` before level 8; require the refusal of `yes`,
 //!    Oressa's level refusal conversation delta, and unchanged build/stat frames.
 //! 3. Walk to authored rat spawns and issue real ATTACK commands until exactly
 //!    level 8, requiring creature removal plus an XP delta after every kill.
@@ -139,16 +139,23 @@ async fn talk(
         .map_err(|error| format!("step NPC {text} encode: {error:?}"))?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let reply = loop {
-        let reply = client.session_mut().gated_command(
+        let reply = character_prep::command_unless_busy(
+            client,
             wire::CAPABILITY_NPC_SERVICE_V1,
             wire::COMMAND_TYPE_NPC_TALK_INTENT,
             &payload,
         ).await?;
-        if reply.status != CommandStatus::Accepted {
-            return Err(format!("step NPC {text} command status={:?} payload={:?}", reply.status, reply.payload).into());
-        }
         let observed = wire::decode_npc_intent_result(&reply.payload)
-            .map_err(|error| format!("step NPC {text} result: {error:?}"))?;
+            .map_err(|error| format!("step NPC {text} result: {error:?} {reply:?}"))?;
+        // The server sends the disposition Rejected with the command status Rejected.
+        let status = if observed == wire::NpcIntentDisposition::Rejected {
+            CommandStatus::Rejected
+        } else {
+            CommandStatus::Accepted
+        };
+        if reply.status != status {
+            return Err(format!("step NPC {text} status and disposition differ: {reply:?}").into());
+        }
         if observed == wire::NpcIntentDisposition::RateLimited && tokio::time::Instant::now() < deadline {
             client.service_liveness(Duration::from_millis(50)).await?;
             client.take_events();
