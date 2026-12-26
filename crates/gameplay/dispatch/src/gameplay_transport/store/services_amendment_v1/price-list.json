@@ -1,0 +1,141 @@
+{
+  "contract_version": 1,
+  "offers": [
+    {
+      "offer_key": "store:blessings:all-regular-1",
+      "currency": "COINS",
+      "unit_price": "130",
+      "max_quantity": 1,
+      "purchasable": true,
+      "units": [
+        {
+          "product_id": "oteryn.store.character_service",
+          "product_version": "1",
+          "unit_kind": "SERVICE",
+          "grant_key": "store:blessings:all-regular-1",
+          "grant_revision": "1",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "offer_key": "store:blessings:all-regular-5",
+      "currency": "COINS",
+      "unit_price": "650",
+      "max_quantity": 1,
+      "purchasable": true,
+      "units": [
+        {
+          "product_id": "oteryn.store.character_service",
+          "product_version": "1",
+          "unit_kind": "SERVICE",
+          "grant_key": "store:blessings:all-regular-5",
+          "grant_revision": "1",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "offer_key": "store:blessings:twist-of-fate-5",
+      "currency": "COINS",
+      "unit_price": "40",
+      "max_quantity": 1,
+      "purchasable": true,
+      "units": [
+        {
+          "product_id": "oteryn.store.character_service",
+          "product_version": "1",
+          "unit_kind": "SERVICE",
+          "grant_key": "store:blessings:twist-of-fate-5",
+          "grant_revision": "1",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "offer_key": "store:death-redemption",
+      "currency": "COINS",
+      "unit_price": "260",
+      "max_quantity": 1,
+      "purchasable": true,
+      "units": [
+        {
+          "product_id": "oteryn.store.character_service",
+          "product_version": "1",
+          "unit_kind": "SERVICE",
+          "grant_key": "store:death-redemption",
+          "grant_revision": "1",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "offer_key": "store:instant-reward-access-30",
+      "currency": "COINS",
+      "unit_price": "100",
+      "max_quantity": 1,
+      "purchasable": true,
+      "units": [
+        {
+          "product_id": "oteryn.store.character_service",
+          "product_version": "1",
+          "unit_kind": "SERVICE",
+          "grant_key": "store:instant-reward-access-30",
+          "grant_revision": "1",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "offer_key": "store:main-character-change",
+      "currency": "COINS",
+      "unit_price": "250",
+      "max_quantity": 1,
+      "purchasable": true,
+      "units": [
+        {
+          "product_id": "oteryn.store.character_service",
+          "product_version": "1",
+          "unit_kind": "SERVICE",
+          "grant_key": "store:main-character-change",
+          "grant_revision": "1",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "offer_key": "store:permanent-weekly-task-expansion",
+      "currency": "COINS",
+      "unit_price": "450",
+      "max_quantity": 1,
+      "purchasable": true,
+      "units": [
+        {
+          "product_id": "oteryn.store.character_service",
+          "product_version": "1",
+          "unit_kind": "SERVICE",
+          "grant_key": "store:permanent-weekly-task-expansion",
+          "grant_revision": "1",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "offer_key": "store:temple-teleport",
+      "currency": "COINS",
+      "unit_price": "15",
+      "max_quantity": 1,
+      "purchasable": true,
+      "units": [
+        {
+          "product_id": "oteryn.store.character_service",
+          "product_version": "1",
+          "unit_kind": "SERVICE",
+          "grant_key": "store:temple-teleport",
+          "grant_revision": "1",
+          "quantity": 1
+        }
+      ]
+    }
+  ]
+}
