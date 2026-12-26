@@ -30,7 +30,7 @@
     },
     {
       "path": "tools/content-schema/imbuement-authoring/samples/imbuement-bindings.json",
-      "sha256": "27f0bd2d9fcd7c9da74d2806456749aa75ee0488a3ced311270891f76450b70e"
+      "sha256": "aacca3c9ebe50cac60c87b9afdb547701dd5293b822f8e20b744c4ea6c2fae67"
     },
     {
       "path": "tools/content-schema/imbuement-authoring/samples/imbuement-combat.json",
@@ -38,7 +38,7 @@
     },
     {
       "path": "tools/content-schema/imbuement-authoring/samples/imbuement-eligibility.json",
-      "sha256": "9c5884cfcfe10995976b4c557d9843e6068803c3b770925cffbb59bdabd4d21e"
+      "sha256": "fe501347aeda545613d1b5c50c7a9cdd694e36515c78c5221eecddb52da7bafa"
     },
     {
       "path": "tools/content-schema/imbuement-authoring/samples/imbuement-sources-2026-10-01.json",
@@ -46,11 +46,11 @@
     },
     {
       "path": "tools/content-schema/imbuement-authoring/samples/imbuements-candidate.json",
-      "sha256": "e504e7e3492c949fea64c5cab982cc9e32f828708ebaf3873d33c376bcb540e7"
+      "sha256": "d5c1e5105a6a9894b7bbe308193b93894690e7c90b921f94d111275c22731f8c"
     },
     {
       "path": "tools/content-schema/imbuement-authoring/samples/missing-item-definitions.json",
-      "sha256": "094856f8e15f58a31ac6e9d78cdbc371df5d65e412a59ad571d919650d8c767a"
+      "sha256": "a330509270088383d3e63f707600eb03cb5be8d95fa5b40f114376f9a1903521"
     },
     {
       "path": "tools/content-schema/imbuement-authoring/samples/missing-item-source-facts.json",
@@ -80,11 +80,11 @@
     },
     {
       "path": "rulesets/items/imbuements/catalogue.json",
-      "sha256": "4791d95c2bc52cc5c7fd500eebe14d252eabd53cde52a935a70523f6f7a64fcf"
+      "sha256": "4b093f3157bd0584ec5d5993d2e4af24f2ebad36170f47fcbfbf443927dd409b"
     },
     {
       "path": "rulesets/items/imbuements/equipment.json",
-      "sha256": "ccd3ed83cfbfda2d4239cf3fe5f4cadf4697dfc9ba4daebcda270599035b06b9"
+      "sha256": "212fe60c0b893a6732489e1c65eafb9a8ac4e1e0e29acaac9506f48c8e87ccad"
     },
     {
       "path": "rulesets/items/imbuements/owner-policy.json",
