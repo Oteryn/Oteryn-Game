@@ -8,6 +8,7 @@
   "reason": "Hidden creature health native client consumer pending.",
   "not_applicable": {
     "state": "The mark is part of the existing entity snapshot and delta.",
+    "protocol": "The mark extends the existing world spatial entity entry.",
     "view": "Extends the creature bars of 0006-world-spatial-entities.",
     "input": "Server-owned entity observations have no client command.",
     "settings": "The source decides which creature hides its health."

@@ -976,7 +976,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if skinning_replacements.contains(&(key, row.item))
                 || matches!(
                     row.item,
-                    306 | 324 | 330 | 13842 | 13843 | 14029 | 14031 | 14032 | 3699 | 3700
+                    197 | 198
+                        | 306
+                        | 324
+                        | 330
+                        | 3699
+                        | 3700
+                        | 13842
+                        | 13843
+                        | 14029
+                        | 14031
+                        | 14032
                 )
                 || u16::try_from(row.item)
                     .ok()
