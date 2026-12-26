@@ -2,6 +2,47 @@
 //! A physical slot can outlive this phase while its immutable SQL drop settles.
 use super::*;
 
+#[derive(serde::Deserialize)]
+enum DeathEvents {
+    Empty,
+    Contains(String),
+    OnlyFirst(String),
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CorpseRule {
+    item: String,
+    events: DeathEvents,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UncreditedCorpses {
+    creatures: std::collections::HashMap<String, CorpseRule>,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static UNCREDITED_CORPSES: std::sync::LazyLock<UncreditedCorpses> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/combat/uncredited-corpses.json"
+        ))
+        .expect("invalid embedded UncreditedCorpses")
+    });
+
+#[test]
+fn loads_uncredited_corpses() {
+    assert!(
+        !UNCREDITED_CORPSES.creatures.is_empty()
+            && UNCREDITED_CORPSES
+                .creatures
+                .values()
+                .all(|row| row.item.starts_with("oteryn:item."))
+    );
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceCreatureDeathSeal {
     actor: ExactActorRef,
@@ -94,47 +135,18 @@ impl SourceCreatureDeathSeal {
         if let Some(rule) = self.events.prepare_reward() {
             return Some(rule.corpse_item);
         }
-        match self.definition_key() {
-            "oteryn:creature.outburst"
-                if self
-                    .events()
-                    .iter()
-                    .any(|event| event.name() == "HeartBossDeath") =>
-            {
-                Some("oteryn:item.tibia.i23564")
+        let rule = UNCREDITED_CORPSES.creatures.get(self.definition_key())?;
+        let events = self.events();
+        let eligible = match &rule.events {
+            DeathEvents::Empty => events.is_empty(),
+            DeathEvents::Contains(name) => events.iter().any(|event| event.name() == name.as_str()),
+            DeathEvents::OnlyFirst(name) => {
+                events.len() == 1
+                    && events[0].registration_index() == 1
+                    && events[0].name() == name.as_str()
             }
-            "oteryn:creature.poor_soul" if self.events().is_empty() => {
-                Some("oteryn:item.tibia.i33891")
-            }
-            "oteryn:creature.murcion" if self.events().is_empty() => {
-                Some("oteryn:item.tibia.i44015")
-            }
-            "oteryn:creature.ichgahal" if self.events().is_empty() => {
-                Some("oteryn:item.tibia.i44018")
-            }
-            "oteryn:creature.vemiath"
-                if self.events().len() == 1
-                    && self.events()[0].registration_index() == 1
-                    && self.events()[0].name() == "VemiathMechanicsDeath" =>
-            {
-                Some("oteryn:item.tibia.i44021")
-            }
-            "oteryn:creature.chagorz"
-                if self.events().len() == 1
-                    && self.events()[0].registration_index() == 1
-                    && self.events()[0].name() == "ChagorzMechanicsDeath" =>
-            {
-                Some("oteryn:item.tibia.i44024")
-            }
-            "oteryn:creature.bakragore"
-                if self.events().len() == 1
-                    && self.events()[0].registration_index() == 1
-                    && self.events()[0].name() == "BakragoreMechanicsDeath" =>
-            {
-                Some("oteryn:item.tibia.i44012")
-            }
-            _ => None,
-        }
+        };
+        eligible.then_some(rule.item.as_str())
     }
     pub fn position(&self) -> MovementLocalPosition {
         self.position

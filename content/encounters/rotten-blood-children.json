@@ -1,0 +1,37 @@
+{
+  "children": {
+    "oteryn:creature.murcion": ["oteryn:creature.mushroom", "oteryn:creature.elder_bloodjaw"],
+    "oteryn:creature.ichgahal": ["oteryn:creature.mushroom", "oteryn:creature.elder_bloodjaw"],
+    "oteryn:creature.vemiath": ["oteryn:creature.pillar_of_dark_energy", "oteryn:creature.elder_bloodjaw"],
+    "oteryn:creature.chagorz": ["oteryn:creature.pillar_of_dark_energy", "oteryn:creature.elder_bloodjaw"],
+    "oteryn:creature.bakragore": [
+      "oteryn:creature.mushroom",
+      "oteryn:creature.elder_bloodjaw",
+      "oteryn:creature.pillar_of_dark_energy",
+      "oteryn:creature.echo_of_murcion",
+      "oteryn:creature.echo_of_ichgahal",
+      "oteryn:creature.echo_of_chagorz",
+      "oteryn:creature.echo_of_vemiath"
+    ]
+  },
+  "icons": {
+    "oteryn:creature.bakragore": "Agony",
+    "oteryn:creature.chagorz": "Agony",
+    "oteryn:creature.vemiath": "Agony",
+    "oteryn:creature.bloated_man_maggot": "Area",
+    "oteryn:creature.converter": "Area",
+    "oteryn:creature.darklight_construct": "Area",
+    "oteryn:creature.darklight_emitter": "Area",
+    "oteryn:creature.darklight_matter": "Area",
+    "oteryn:creature.darklight_source": "Area",
+    "oteryn:creature.darklight_striker": "Area",
+    "oteryn:creature.meandering_mushroom": "Area",
+    "oteryn:creature.mycobiontic_beetle": "Area",
+    "oteryn:creature.oozing_carcass": "Area",
+    "oteryn:creature.rotten_man_maggot": "Area",
+    "oteryn:creature.sopping_carcass": "Area",
+    "oteryn:creature.sopping_corpus": "Area",
+    "oteryn:creature.walking_pillar": "Area",
+    "oteryn:creature.wandering_pillar": "Area"
+  }
+}
