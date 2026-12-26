@@ -129,7 +129,7 @@ pub(super) async fn apply(
             occurrence: request.transaction_id,
             repair: Box::new(audit),
         },
-        fee_gold_units: price,
+        fee_gold_units: u64::from(price),
         transaction_id: request.transaction_id,
         event_id: request.event_id,
         occurred_at_unix_ms: request.occurred_at_unix_ms,

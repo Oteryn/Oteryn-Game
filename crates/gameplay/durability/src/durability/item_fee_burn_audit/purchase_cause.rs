@@ -96,7 +96,7 @@ pub(super) fn check(value: &OneItemFeeBurnV1) -> Result<(), AuditError> {
             check_uuid_v7(&cause.occurrence)
         }
         Some(FeeBurnCauseV1::NpcRepair(repair))
-            if value.fee_gold_units == PRICES.repair
+            if value.fee_gold_units == u64::from(PRICES.repair)
                 && value.lines.len() <= 19
                 && repair.before.as_ref().is_some_and(|item| {
                     item.world_id == value.world_id
@@ -190,7 +190,7 @@ pub(super) struct PurchaseFees {
     pub(super) grade_up: [u64; 5],
     pub(super) reshape: [u64; 3],
     talisman: u64,
-    pub(super) repair: u64,
+    pub(super) repair: u32,
     pub(super) repair_ms: u64,
     pub(super) broken: &'static str,
     pub(super) repaired: &'static str,

@@ -77,7 +77,7 @@ pub(super) fn check_usage(usage: &TransactionResourceUsage) -> Result<(), AuditE
     Ok(())
 }
 
-pub(in crate::durability) fn repair_terms() -> (&'static str, &'static str, u64, u64) {
+pub(in crate::durability) fn repair_terms() -> (&'static str, &'static str, u64, u32) {
     let prices = &super::purchase_cause::PRICES;
     (prices.broken, prices.repaired, prices.repair_ms, prices.repair)
 }
