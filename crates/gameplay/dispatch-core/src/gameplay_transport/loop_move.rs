@@ -843,3 +843,29 @@ pub fn sha256_revision(digest: [u8; 32]) -> String {
     }
     revision
 }
+
+/// Why a lane-held Ground read returned no projection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LaneGroundError {
+    /// Retry outside the lane through the holder FIFO.
+    HolderBusy(super::HolderBusy),
+    /// The projection cannot be built for this scope or pin.
+    Unavailable,
+}
+
+pub struct SourceRelocationControlLost;
+
+/// One move of command 9 through the loop owner. A dead actor, a pending spell commit, another
+/// Channel generation, a fixture World for a Ground move, a session without an item fence or a
+/// unsupported source is refused before any durable write; a Ground cell out
+/// of reach is `TooFar`; a durable failure is `Unknown`.
+/// A transient durability error other than a refused holder checkout, which is
+/// [`super::checkout_outcome`]'s alone.
+pub fn retryable_move_error(error: &crate::durability::DurabilityError) -> bool {
+    use crate::durability::{DurabilityError, SqlxFailureClass};
+    matches!(
+        error,
+        DurabilityError::RootPassDeadlineExceeded
+            | DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+    )
+}

@@ -224,11 +224,15 @@ const CHECKOUT_ROUTES: [(&str, &str); 12] = [
     ("paced_movement.rs", include_str!("paced_movement.rs")),
     (
         "paced_movement/special_movement.rs",
-        include_str!("paced_movement/special_movement.rs"),
+        include_str!(
+            "../../../dispatch-movement/src/gameplay_transport/paced_movement/special_movement.rs"
+        ),
     ),
     (
         "paced_movement/special_movement/door.rs",
-        include_str!("paced_movement/special_movement/door.rs"),
+        include_str!(
+            "../../../dispatch-movement/src/gameplay_transport/paced_movement/special_movement/door.rs"
+        ),
     ),
 ];
 
@@ -269,11 +273,15 @@ const FIFO_CONSUMERS: &[(&str, &str)] = &[
     ("paced_movement.rs", include_str!("paced_movement.rs")),
     (
         "paced_movement/special_movement.rs",
-        include_str!("paced_movement/special_movement.rs"),
+        include_str!(
+            "../../../dispatch-movement/src/gameplay_transport/paced_movement/special_movement.rs"
+        ),
     ),
     (
         "paced_movement/special_movement/door.rs",
-        include_str!("paced_movement/special_movement/door.rs"),
+        include_str!(
+            "../../../dispatch-movement/src/gameplay_transport/paced_movement/special_movement/door.rs"
+        ),
     ),
 ];
 
