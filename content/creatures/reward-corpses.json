@@ -428,5 +428,14 @@
       "oteryn:item.tibia.i33821",
       48
     ]
-  ]
+  ],
+  "tusk_shield_item": "oteryn:item.tibia.i3443",
+  "forge_sliver": "oteryn:item.tibia.i37109",
+  "seacrest_body": "oteryn:item.tibia.i21893",
+  "seacrest_capacity": 36,
+  "soul_war_capacity": 48,
+  "shared_private_capacity": 48,
+  "scenery_creature": "oteryn:creature.zamulosh",
+  "scenery_loot": "oteryn:loot.creature.zamulosh",
+  "scenery_item": "oteryn:item.tibia.i22555"
 }

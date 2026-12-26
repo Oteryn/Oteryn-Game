@@ -12,21 +12,25 @@ use oteryn_gameplay_encounters::bosses::phase_controller::{
 use oteryn_gameplay_quests::quest::world_callbacks::{Position, TimedInteraction, TimedMechanic};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/encounters/bosses/timed-phases.json"),
+    dream_catcher: u16,
+    empty_pole: u16,
+    faceless: Key,
+    spectres: [Key; 3],
+    nightmare: Key,
+);
+
 const FACELESS: [Role; 1] = [Role {
-    creature: "oteryn:creature.faceless_bane",
+    creature: PROFILE.faceless,
     after: 0,
 }];
-const FACELESS_SPECTRES: [&str; 3] = [
-    "oteryn:creature.burster_spectre",
-    "oteryn:creature.gazer_spectre",
-    "oteryn:creature.ripper_spectre",
-];
-const DREAM_CATCHER: u16 = 29276;
-const EMPTY_POLE: u16 = 29275;
+const FACELESS_SPECTRES: [&str; 3] = PROFILE.spectres;
+const DREAM_CATCHER: u16 = PROFILE.dream_catcher;
+const EMPTY_POLE: u16 = PROFILE.empty_pole;
 const SLEEP_EFFECT: u16 = 33;
 
 const NIGHTMARE: [Role; 1] = [Role {
-    creature: "oteryn:creature.the_nightmare_beast",
+    creature: PROFILE.nightmare,
     after: 0,
 }];
 

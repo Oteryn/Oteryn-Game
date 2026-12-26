@@ -64,7 +64,22 @@ pub struct PaidTravelRequest {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct TravelRules {
+pub struct TravelRules {
+    pub(in crate::durability) non_ship_routes: [&'static str; 2],
+    pub harlow_return: &'static str,
+    pub rascalio_cell: (i32, i32, i16),
+    pub ticket_cell: (u16, u16, i8),
+    pub treasure_cell: (u16, u16, i8),
+    pub jack_fate: &'static str,
+    pub storm_route: &'static str,
+    pub wreck_level: u32,
+    pub wreck_cell: (i32, i32, i16),
+
+    cheese: &'static str,
+    yalahar_default: &'static str,
+    yalahar_prefix: &'static str,
+    yalahar_counter: &'static str,
+    yalahar_minimum: i64,
     sail_pass: &'static str,
     fearless: &'static str,
     pelagia: &'static str,
@@ -75,8 +90,8 @@ struct TravelRules {
     chemar: &'static str,
     tiberius: &'static str,
     waverider: &'static str,
-    ticket_route: &'static str,
-    treasure_route: &'static str,
+    pub ticket_route: &'static str,
+    pub treasure_route: &'static str,
     ticket_track: &'static str,
     ticket_seconds: u32,
     ticket_fare: u64,
@@ -85,13 +100,13 @@ struct TravelRules {
     carpet_stage: i64,
     ship_rank: i64,
     discount: u64,
-    harlow: &'static str,
-    introduction_route: &'static str,
+    pub harlow: &'static str,
+    pub introduction_route: &'static str,
 }
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-static TRAVEL_RULES: std::sync::LazyLock<TravelRules> = std::sync::LazyLock::new(|| {
+pub static TRAVEL_RULES: std::sync::LazyLock<TravelRules> = std::sync::LazyLock::new(|| {
     serde_json::from_str(include_str!(
         "../../../../../../content/services/travel/paid-route-rules.json"
     ))
@@ -103,12 +118,16 @@ fn loads_travel_rules() {
     assert!(TRAVEL_RULES.ticket_seconds > 0 && TRAVEL_RULES.ticket_fare > TRAVEL_RULES.discount);
 }
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/services/travel/ghostship.json"),
+    destination: (i32,i32,i16),
+);
+
 impl PaidTravelRequest {
     // Crystal 201189f8, data-global/npc/captain_fearless.lua:85–98.
     pub const GHOSTSHIP_DESTINATION: LastPositionCell = LastPositionCell {
-        x: 33324,
-        y: 32173,
-        floor: 6,
+        x: PROFILE.destination.0,
+        y: PROFILE.destination.1,
+        floor: PROFILE.destination.2,
     };
 
     pub fn is_haunted_darashia(route: &TravelRoute) -> bool {
@@ -155,11 +174,12 @@ async fn quote(
                 FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) carried
                 JOIN game_item_instances item ON item.item_instance_id = carried.item
                 WHERE item.definition_family = 'Item'
-                  AND item.definition_production_key = 'oteryn:item.tibia.i169'
+                  AND item.definition_production_key = $3
                   AND item.lifecycle = 1)",
         )
         .bind(fence.character_id.as_bytes().as_slice())
         .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+        .bind(TRAVEL_RULES.cheese)
         .fetch_one(&mut ***tx)
         .await?;
         if has_cheese && sinbeard { return Ok(Err(TravelRefusal::SinbeardCheese)); }
@@ -213,12 +233,17 @@ async fn quote(
         }
     }
     if route.yalahar_gate || route.yalahar_town_gate.is_some() {
-        let town = route.yalahar_town_gate.as_deref().unwrap_or("ab_dendriel");
-        let track = format!(
-            "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/searoutes_around_yalahar/{town}"
-        );
-        let permitted: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND ((track_key=$2 AND value=1) OR (track_key='oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/searoutes_around_yalahar/towns_counter' AND value>=5)))")
-            .bind(fence.character_id.as_bytes().as_slice()).bind(track).fetch_one(&mut ***tx).await?;
+        let town = route
+            .yalahar_town_gate
+            .as_deref()
+            .unwrap_or(TRAVEL_RULES.yalahar_default);
+        let track = format!("{}{town}", TRAVEL_RULES.yalahar_prefix);
+        let permitted: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND ((track_key=$2 AND value=1) OR (track_key=$3 AND value>=$4)))")
+            .bind(fence.character_id.as_bytes().as_slice())
+            .bind(track)
+            .bind(format!("{}{}", TRAVEL_RULES.yalahar_prefix, TRAVEL_RULES.yalahar_counter))
+            .bind(TRAVEL_RULES.yalahar_minimum)
+            .fetch_one(&mut ***tx).await?;
         if !permitted {
             return Ok(Err(TravelRefusal::UnavailableRoute));
         }
@@ -358,7 +383,7 @@ impl DurabilityRoot {
                     {
                         sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM game_newhaven_travel_receipts WHERE character_id=encode($1,'hex')::uuid AND route=$2 AND arrived_at IS NOT NULL)")
                             .bind(fence.character_id.as_bytes().as_slice())
-                            .bind("oteryn:service.travel.harlow/vengoth")
+                            .bind(format!("{}/{}", TRAVEL_RULES.harlow, TRAVEL_RULES.introduction_route))
                             .fetch_one(&mut **tx).await?
                     } else {
                         false

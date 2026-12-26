@@ -60,7 +60,7 @@ impl EruptionPreludes {
         stamp: crate::foundation::RuntimeWorkStamp,
         now: u64,
     ) -> Result<bool, ()> {
-        if plan.source().creature_key != "oteryn:creature.eruption_of_destruction" {
+        if plan.source().creature_key != super::casts::eruption_creature() {
             return Ok(true);
         }
         let caster = plan.proposal().issuer;

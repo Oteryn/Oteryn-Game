@@ -19,7 +19,8 @@ pub(super) struct MailSupplies {
     pub(super) stamped_letter: &'static str,
     pub(super) parcel: &'static str,
     pub(super) stamped_parcel: &'static str,
-    label: &'static str,
+    pub(super) label: &'static str,
+    pub(super) postman: &'static str,
     letter_limit: u32,
     label_limit: u32,
 }

@@ -14,25 +14,29 @@ mod native_fields;
 const SOURCE: &str = include_str!("../../../../../../content/quests/shared-quest-shops.json");
 const FARMINE: &str = include_str!("../../../../../../content/npcs/farmine-quest-shops.json");
 
-pub const ALBINIUS: &str = "oteryn:npc.albinius";
-pub const BLANK_IMBUEMENT_SCROLL: &str = "oteryn:item.tibia.i51442";
-pub const HEAVY_OLD_TOME: &str = "oteryn:item.tibia.i23986";
-pub const FORGOTTEN_KNOWLEDGE: &str = "oteryn:quest.forgotten_knowledge_quest";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/npcs/quest-shop-requirements.json"),
+    albinius: Key,
+    blank_imbuement_scroll: Key,
+    heavy_old_tome: Key,
+    forgotten_knowledge: Key,
+    ordinary_unlock_value: i64,
+    tomes: Key,
+    telas: Key,
+    shadows: Key,
+    door: Key,
+);
 
-pub const ORDINARY_UNLOCK_VALUE: i64 = 1;
+pub const ALBINIUS: &str = PROFILE.albinius;
+pub const BLANK_IMBUEMENT_SCROLL: &str = PROFILE.blank_imbuement_scroll;
+pub const HEAVY_OLD_TOME: &str = PROFILE.heavy_old_tome;
+pub const FORGOTTEN_KNOWLEDGE: &str = PROFILE.forgotten_knowledge;
+
+pub const ORDINARY_UNLOCK_VALUE: i64 = PROFILE.ordinary_unlock_value;
 
 /// Crystal 201189f8: albinius.lua:73-95 and telas.lua:633-679.
 pub const ORDINARY_REQUIREMENTS: [(&str, &str, &str); 2] = [
-    (
-        ALBINIUS,
-        FORGOTTEN_KNOWLEDGE,
-        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/tomes",
-    ),
-    (
-        "oteryn:npc.telas",
-        "oteryn:quest.shadows_of_yalahar_quest",
-        "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_final",
-    ),
+    (ALBINIUS, FORGOTTEN_KNOWLEDGE, PROFILE.tomes),
+    (PROFILE.telas, PROFILE.shadows, PROFILE.door),
 ];
 
 pub fn ordinary_requirement(npc: &str) -> Option<(&'static str, &'static str)> {

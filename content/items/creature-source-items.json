@@ -41,5 +41,8 @@
     "oteryn:item.tibia.i23726": ["oteryn:item.tibia.i23727"],
     "oteryn:item.tibia.i23727": ["oteryn:item.tibia.i23728"]
   },
-  "timed_transform": ["oteryn:item.tibia.i43590", "oteryn:item.tibia.i43297"]
+  "timed_transform": ["oteryn:item.tibia.i43590", "oteryn:item.tibia.i43297"],
+  "gaz_action": 33542,
+  "portal_action": 50001,
+  "cloak": "oteryn:creature.cloak_of_terror"
 }

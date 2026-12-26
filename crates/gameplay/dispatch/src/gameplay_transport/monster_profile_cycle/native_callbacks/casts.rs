@@ -679,6 +679,10 @@ static CASTS: std::sync::LazyLock<CastsContent> = std::sync::LazyLock::new(|| {
     .expect("invalid encounters/cast-callbacks content")
 });
 
+pub(super) fn eruption_creature() -> &'static str {
+    CASTS.eruption_of_destruction
+}
+
 #[test]
 fn load_casts_content() {
     assert!(!CASTS.abilities.is_empty());

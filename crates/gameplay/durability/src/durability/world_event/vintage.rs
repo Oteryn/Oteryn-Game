@@ -13,11 +13,21 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
-pub const EVENT: &str = "autumn_vintage";
-pub const EMILIE: &str = "oteryn:npc.emilie";
-pub const GRUFFY: &str = "oteryn:npc.gruffy";
-pub const EMILIE_CELL: [u16; 3] = [32358, 32183, 7];
-pub const GRUFFY_CELL: [u16; 3] = [32568, 31582, 8];
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/npcs/vintage.json"),
+    event: Key,
+    emilie: Key,
+    gruffy: Key,
+    emilie_cell: [u16; 3],
+    gruffy_cell: [u16; 3],
+    berries: Key,
+    berry_drop_ppm: u32,
+);
+
+pub const EVENT: &str = PROFILE.event;
+pub const EMILIE: &str = PROFILE.emilie;
+pub const GRUFFY: &str = PROFILE.gruffy;
+pub const EMILIE_CELL: [u16; 3] = PROFILE.emilie_cell;
+pub const GRUFFY_CELL: [u16; 3] = PROFILE.gruffy_cell;
 // Retained mould 7818 and the adjacent pressed winterberry tiles (12258).
 pub fn mould(x: u16, y: u16, z: u16) -> bool {
     z == VINTAGE.floor && y == VINTAGE.mould_y && VINTAGE.mould_x.contains(&x)
@@ -29,7 +39,7 @@ pub fn vat(x: u16, y: u16, z: u16) -> bool {
         && (VINTAGE.vat_y[0]..=VINTAGE.vat_y[1]).contains(&y)
 }
 
-pub const BERRIES: &str = "oteryn:item.tibia.i12252";
+pub const BERRIES: &str = PROFILE.berries;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -558,7 +568,7 @@ pub(super) async fn potion_bonus(
 
 // BR revision 443757 lists these species. One bunch at 10% follows the
 // Winter Wolf fur rate in Crystal 201189f, data-global/monster/mammals/winter_wolf.lua:76-79.
-pub const BERRY_DROP_PPM: u32 = 100_000;
+pub const BERRY_DROP_PPM: u32 = PROFILE.berry_drop_ppm;
 pub fn berry_drop_creature(key: &str) -> bool {
     static CREATURES: std::sync::LazyLock<std::collections::HashSet<&str>> =
         std::sync::LazyLock::new(|| VINTAGE.berry_creatures.iter().copied().collect());

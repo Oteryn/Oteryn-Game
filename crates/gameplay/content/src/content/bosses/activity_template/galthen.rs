@@ -1,8 +1,13 @@
 //! Exact Crystal Galthen BossLever closure; no generic unknown-hook admission.
 use super::*;
 
-pub const YSELDA: &str = "oteryn:creature.megasylvan_yselda";
-pub const SAPLING_PROFILE: &str = "oteryn:creature.carnisylvan_sapling";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../../content/encounters/bosses/galthen-roles.json"),
+    yselda: Key,
+    sapling_profile: Key,
+);
+
+pub const YSELDA: &str = PROFILE.yselda;
+pub const SAPLING_PROFILE: &str = PROFILE.sapling_profile;
 
 // Crystal 201189f item_unmovable.lua:103–106. The map objects occupy the
 // original cells. The live targets use the nearest admitted cell to each.

@@ -383,7 +383,7 @@ pub(super) fn prepare(
     // two remaining souvenirs, retaining the real topic for the commit fence.
     use oteryn_gameplay_quests::quest::dark_trails::message_contains;
     let donor_topic = Topic::from(101);
-    let selection_topic = if context.2 == "oteryn:npc.jorge"
+    let selection_topic = if context.2 == crate::gameplay_transport::npc_command::JORGE
         && topic.number == 1
         && ["love elixir", "chaos critical dice"]
             .iter()
@@ -477,7 +477,7 @@ fn close_delivered_parcel(
     context: &Context,
     reply: &mut NpcTalkOutcome,
 ) {
-    if context.2 == "oteryn:npc.gnome_trooper"
+    if context.2 == crate::gameplay_transport::npc_command::GNOME_TROOPER
         && let Some(conversation) = &mut reply.conversation
         && let Some(npc) = chat.engaged(session)
         && chat.end_engagement(session, npc)
@@ -653,7 +653,7 @@ pub(super) async fn apply(
         unknown: true,
         ..rejected()
     };
-    if step.context.2 == "oteryn:npc.cledwyn"
+    if step.context.2 == crate::gameplay_transport::npc_command::CLEDWYN
         && step.transition.is_none()
         && step.next_topic == Some(Topic::from(3))
     {

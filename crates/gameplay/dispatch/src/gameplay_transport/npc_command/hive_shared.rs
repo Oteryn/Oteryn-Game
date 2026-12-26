@@ -10,7 +10,7 @@ use oteryn_gameplay_world_change::{counter::CounterKind, owner::is_active};
 
 mod scent;
 
-pub(super) const NPC: &str = "oteryn:npc.orockle";
+pub(super) const NPC: &str = crate::gameplay_transport::npc_command::OROCKLE;
 
 pub(super) async fn scent_offer_open(
     admission: &ComposedFreshAdmission<'_, '_, '_>,

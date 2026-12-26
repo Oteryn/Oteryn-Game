@@ -25,7 +25,7 @@ static TRAVORA_SELLERS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::
         .callbacks
         .into_iter()
         .map(|row| row.npc)
-        .filter(|npc| npc != "oteryn:npc.captain_tiberius")
+        .filter(|npc| npc != crate::gameplay_transport::npc_command::CAPTAIN_TIBERIUS)
         .collect();
     sellers.sort_unstable();
     sellers

@@ -178,7 +178,7 @@ impl DurabilityRoot {
                 let mut placement = scope.map.to_vec(); placement.extend(plan.target().key.to_be_bytes());
                 let tuple = tx.tuple();
                 let envelope = crate::durability::item_craft::audit::encode_map_harvest(fence, command,
-                    json!({"quest":"oteryn:quest.elemental_spheres_quest","altar":plan.recipe().altar,"corpse":corpse.instance,
+                    json!({"quest":crate::durability::quest_world_callback::QUEST_ITEMS.elemental_spheres,"altar":plan.recipe().altar,"corpse":corpse.instance,
                         "state_revision":corpse.state_revision,"quantity_before":1,"quantity_after":0,"content_digest":scope.content,"scope_generation":scope.scope_generation,"readset":readset,"placement":placement,"reset_epoch":reset,
                         "move_transaction":moved.transaction_id,"creature":plan.recipe().creature}),
                     &transaction,&event,occurred,tuple.tuple())?;

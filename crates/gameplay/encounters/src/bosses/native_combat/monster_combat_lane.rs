@@ -918,7 +918,9 @@ impl MonsterCombatLane {
                 callback_casts.push(source)
             }
         }
-        let smelly_source = if creature.key == "oteryn:creature.smelly_cheese" {
+        let smelly_source = if creature.key
+            == crate::bosses::smelly_cheese::smelly_encounter_dispatch::CREATURE
+        {
             Some(
                 oteryn_gameplay_encounters::bosses::smelly_cheese::smelly_encounter_dispatch::SourceSmelly::qualify(
                     draft,

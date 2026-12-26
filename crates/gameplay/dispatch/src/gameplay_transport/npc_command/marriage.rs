@@ -274,9 +274,9 @@ pub(super) async fn apply(
         )
     };
     let (Some(ring), Some(outfit_box), Some(engraved)) = (
-        definition("oteryn:item.tibia.i3004"),
-        definition("oteryn:item.tibia.i9586"),
-        definition("oteryn:item.tibia.i9585"),
+        definition(crate::durability::npc_marriage::RING),
+        definition(crate::durability::npc_marriage::OUTFIT_BOX),
+        definition(crate::durability::npc_marriage::ENGRAVED),
     ) else {
         return rejected();
     };

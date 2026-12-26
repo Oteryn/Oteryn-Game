@@ -200,6 +200,42 @@ impl crate::content::native_gameplay::NativeGameplayState {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PrepareHeals {
+    events: [(String, String, u32, String); 2],
+    #[serde(rename = "marker_sub_id")]
+    _marker_sub_id: u32,
+    #[serde(rename = "marker_duration_ms")]
+    _marker_duration_ms: u32,
+}
+
+static PREPARE_HEALS: std::sync::LazyLock<Result<PrepareHeals, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/encounters/prepare-death-heals.json"
+        ))
+    });
+
+#[test]
+fn prepare_heals_loads() -> Result<(), &'static serde_json::Error> {
+    let data = PREPARE_HEALS.as_ref()?;
+    assert!(data.events.iter().all(|(_, _, heal, _)| *heal > 0));
+    Ok(())
+}
+
+impl QualifiedSoulWarHealthPolicy {
+    pub fn prepare_death_heal(&self) -> Option<i64> {
+        PREPARE_HEALS
+            .as_ref()
+            .ok()?
+            .events
+            .iter()
+            .find(|(key, _, _, _)| key == &self.key)
+            .map(|(_, _, heal, _)| i64::from(*heal))
+    }
+}
+
 /// Immutable event registration DATA, never permission to mutate an actor.
 #[cfg(any(test, feature = "test-support"))]
 mod w01_prepare_death;

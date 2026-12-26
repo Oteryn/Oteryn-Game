@@ -10,6 +10,7 @@ use std::collections::HashMap;
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Lines<'a> {
+    arito: &'a str,
     greeting: &'a str,
     farewell: &'a str,
     passage: &'a str,
@@ -895,7 +896,7 @@ impl NpcTalkBook {
                 (greet.into(), messages.farewell.clone(), None, keywords)
             } else if let Some(lines) = row.and_then(|row| row.late_opening.as_ref()) {
                 lines.messages(&npc.name)
-            } else if reference.key == "oteryn:npc.arito" {
+            } else if reference.key == LINES.arito {
                 (
                     crate::quest_greetings::ARITO_GREETING.into(),
                     crate::quest_greetings::ARITO_FAREWELL.into(),

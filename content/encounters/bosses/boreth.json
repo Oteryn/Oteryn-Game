@@ -8,5 +8,6 @@
     31482
   ],
   "floor": 1,
-  "target": "oteryn:creature.plaguethrower"
+  "target": "oteryn:creature.plaguethrower",
+  "creature": "oteryn:creature.boreth"
 }

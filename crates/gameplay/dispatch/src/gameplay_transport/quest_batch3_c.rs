@@ -56,7 +56,8 @@ pub(super) fn capture(
     let Ok(damage_shares) = runtime.all_source_player_damage_shares(entry.target) else {
         return Vec::new();
     };
-    let herald = entry.creature == "oteryn:creature.herald_of_fire";
+    let herald = entry.creature
+        == crate::content::bosses::activity_template::herald::HeraldFireFieldAttack::CREATURE;
     let herald_party = herald
         .then(|| match runtime.herald_periodic_parties(entry.target) {
             Some(views) => views
@@ -155,7 +156,7 @@ pub(super) fn capture(
                             callback: callback.clone(),
                             death: entry.facts.death,
                         },
-                        None if rule.creature == "oteryn:creature.herald_of_fire"
+                        None if rule.creature == crate::content::bosses::activity_template::herald::HeraldFireFieldAttack::CREATURE
                             && matches!(
                                 scope,
                                 crate::foundation::RuntimeScopeRefV1::Instance { .. }

@@ -809,6 +809,11 @@ mod calendar_tests {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::durability) struct NpcHandoffs {
+    pub(in crate::durability) cape_status: &'static str,
+    pub(in crate::durability) cape_progress: &'static str,
+    pub(in crate::durability) cape_claim: &'static str,
+    pub(in crate::durability) trophy_claim: &'static str,
+
     pub(in crate::durability) tereban: &'static str,
     pub(in crate::durability) pemaret: &'static str,
     pub(in crate::durability) materials: [u32; 8],

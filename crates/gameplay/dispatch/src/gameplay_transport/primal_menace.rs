@@ -104,7 +104,11 @@ fn admit_source_creature(
     Some(actor)
 }
 
-const PLUNDER_PATRIARCH_KEY: &str = "oteryn:creature.plunder_patriarch";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/encounters/bosses/primal-adds.json"),
+    plunder_patriarch_key: Key,
+);
+
+const PLUNDER_PATRIARCH_KEY: &str = PROFILE.plunder_patriarch_key;
 
 /// Crystal creature.lua:1-34 with radius 4: the first ring around the death that has a free
 /// tile, and on that ring the tile nearest the player. Radius 0 is the dying creature's own

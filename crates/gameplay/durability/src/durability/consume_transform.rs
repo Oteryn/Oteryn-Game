@@ -47,8 +47,17 @@ pub(in crate::durability) use house::{completion_kit, transform_allowed};
 pub(super) use house::native_rotation_key;
 pub use house::{HouseActionContext, HouseDecorationBaseItem, HouseReceiptContext, is_placed_house_rotatable};
 
-pub const CRYSTAL_PACKAGE: &str = "oteryn:item.tibia.i15802";
-const UNPACK_CRYSTAL: &str = "oteryn:bigfoot.unpack-crystal";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/consume-recipes.json"),
+    unpacked_crystal: Key,
+    neck_slot: Key,
+    ring_slot: Key,
+    crystal_package: Key,
+    unpack_crystal: Key,
+    secret_agent_jam: Key,
+);
+
+pub const CRYSTAL_PACKAGE: &str = PROFILE.crystal_package;
+const UNPACK_CRYSTAL: &str = PROFILE.unpack_crystal;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -111,7 +120,7 @@ fn crystal_plan(
     })
 }
 
-const SECRET_AGENT_JAM: &str = "oteryn:tool.secret-agent-jam";
+const SECRET_AGENT_JAM: &str = PROFILE.secret_agent_jam;
 
 #[derive(Debug, Clone)]
 pub struct ConsumeTransformRequest {
@@ -638,8 +647,8 @@ async fn write<C: ItemLoopContent>(
         (!matches!(ground, ActionContext::DispenserHouseTarget(_))).then_some(ground_fences.permit);
     let world = fence.runtime_scope.world_id();
     // The Character fence/root lock precedes item locks and equipment admission.
-    let source = sqlx::query("SELECT to_jsonb(i) AS before_item,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,uuid_send(coalesce(e.parent_item_instance_id,n.parent_item_instance_id)) AS parent,coalesce(e.placement_ordinal,n.placement_ordinal,h.slot,1)::text AS ordinal,CASE WHEN h.item_instance_id IS NOT NULL THEN 2 WHEN n.item_instance_id IS NOT NULL THEN 4 ELSE 1 END AS custody,CASE WHEN h.item_instance_id IS NOT NULL THEN to_jsonb(h) WHEN n.item_instance_id IS NOT NULL THEN to_jsonb(n) ELSE to_jsonb(e) END AS source_location FROM game_item_instances i LEFT JOIN game_item_container_entries e ON e.item_instance_id=i.item_instance_id AND e.character_id=encode($2,'hex')::uuid LEFT JOIN game_item_container_slots b ON b.character_id=e.character_id AND b.item_instance_id=e.parent_item_instance_id LEFT JOIN game_item_nested_entries n ON n.item_instance_id=i.item_instance_id LEFT JOIN LATERAL game_item_loop_owner(n.parent_item_instance_id) owner ON n.item_instance_id IS NOT NULL LEFT JOIN game_character_equipment_slots h ON h.item_instance_id=i.item_instance_id AND h.character_id=encode($2,'hex')::uuid AND (h.slot=1 OR $4 OR (h.slot=10 AND i.definition_production_key IN ('oteryn:item.tibia.i23734','oteryn:item.tibia.i23738')) OR (h.slot=2 AND i.definition_production_key='oteryn:item.tibia.i22767') OR (h.slot=9 AND i.definition_production_key='oteryn:item.tibia.i9392')) AND h.world_id=i.world_id WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($3,'hex')::uuid AND i.lifecycle=1 AND ((e.world_id=i.world_id AND b.world_id=i.world_id) OR h.item_instance_id IS NOT NULL OR (n.world_id=i.world_id AND owner.owner_character=encode($2,'hex')::uuid AND owner.depth BETWEEN 0 AND 7)) FOR UPDATE OF i")
-        .bind(request.source.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(matches!(ground, ActionContext::CakeBaker(_))).fetch_optional(&mut ***tx).await?;
+    let source = sqlx::query("SELECT to_jsonb(i) AS before_item,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,uuid_send(coalesce(e.parent_item_instance_id,n.parent_item_instance_id)) AS parent,coalesce(e.placement_ordinal,n.placement_ordinal,h.slot,1)::text AS ordinal,CASE WHEN h.item_instance_id IS NOT NULL THEN 2 WHEN n.item_instance_id IS NOT NULL THEN 4 ELSE 1 END AS custody,CASE WHEN h.item_instance_id IS NOT NULL THEN to_jsonb(h) WHEN n.item_instance_id IS NOT NULL THEN to_jsonb(n) ELSE to_jsonb(e) END AS source_location FROM game_item_instances i LEFT JOIN game_item_container_entries e ON e.item_instance_id=i.item_instance_id AND e.character_id=encode($2,'hex')::uuid LEFT JOIN game_item_container_slots b ON b.character_id=e.character_id AND b.item_instance_id=e.parent_item_instance_id LEFT JOIN game_item_nested_entries n ON n.item_instance_id=i.item_instance_id LEFT JOIN LATERAL game_item_loop_owner(n.parent_item_instance_id) owner ON n.item_instance_id IS NOT NULL LEFT JOIN game_character_equipment_slots h ON h.item_instance_id=i.item_instance_id AND h.character_id=encode($2,'hex')::uuid AND (h.slot=1 OR $4 OR (h.slot=10 AND i.definition_production_key IN ($5,$6)) OR (h.slot=2 AND i.definition_production_key=$7) OR (h.slot=9 AND i.definition_production_key=$8)) AND h.world_id=i.world_id WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($3,'hex')::uuid AND i.lifecycle=1 AND ((e.world_id=i.world_id AND b.world_id=i.world_id) OR h.item_instance_id IS NOT NULL OR (n.world_id=i.world_id AND owner.owner_character=encode($2,'hex')::uuid AND owner.depth BETWEEN 0 AND 7)) FOR UPDATE OF i")
+        .bind(request.source.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(matches!(ground, ActionContext::CakeBaker(_))).bind(oteryn_gameplay_items::novelty_items::GHOSTSILVER_LANTERN_KEYS[0]).bind(oteryn_gameplay_items::novelty_items::GHOSTSILVER_LANTERN_KEYS[1]).bind(PROFILE.neck_slot).bind(PROFILE.ring_slot).fetch_optional(&mut ***tx).await?;
     let Some(source) = source else {
         return Ok(ConsumeTransformResult::refused(UseDisposition::StaleState));
     };
@@ -1530,8 +1539,8 @@ async fn persist_action(
         .bind(native.source_digest().as_slice()).bind(source_location).bind(i64::from(plan.source_count)).bind(&audit_context).bind(audit_commitment).execute(&mut ***tx).await?;
     super::consume_transform_cosmetics::apply(tx, fence, request, plan, &transaction).await?;
     if plan.recipe == UNPACK_CRYSTAL {
-        sqlx::query("UPDATE game_item_instances SET definition_production_key='oteryn:item.tibia.i15801',last_transaction_id=$2::uuid WHERE item_instance_id=encode($1,'hex')::uuid")
-            .bind(request.source.as_slice()).bind(&transaction).execute(&mut ***tx).await?;
+        sqlx::query("UPDATE game_item_instances SET definition_production_key=$3,last_transaction_id=$2::uuid WHERE item_instance_id=encode($1,'hex')::uuid")
+            .bind(request.source.as_slice()).bind(&transaction).bind(PROFILE.unpacked_crystal).execute(&mut ***tx).await?;
     }
     if source_kind == 5 {
         house::apply_in_transaction(tx, &transaction).await?;

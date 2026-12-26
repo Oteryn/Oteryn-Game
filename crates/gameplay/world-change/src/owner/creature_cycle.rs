@@ -139,7 +139,18 @@ impl<const N: usize> Group<N> {
         }
     }
 }
-const GROUPS: ([Group<3>; 2], [Group<4>; 2]) = {
+struct HorseStation {
+    stable: [Group<3>; 2],
+    escaped: [Group<4>; 2],
+    duration_hours: u16,
+    wave_hours: u16,
+    start_roll: u16,
+    start_outcomes: u16,
+    return_roll: u16,
+    return_outcomes: u16,
+    return_appearance: u16,
+}
+const STATION: HorseStation = {
     let mut r = crate::daily::Facts(include_str!(
         "../../../../../content/encounters/world-changes/horse-station.json"
     ));
@@ -148,8 +159,32 @@ const GROUPS: ([Group<3>; 2], [Group<4>; 2]) = {
     let stable = Group::pair(&mut r);
     r.field("escaped");
     let escaped = Group::pair(&mut r);
+    r.field("duration_hours");
+    let duration_hours = r.number();
+    r.field("wave_hours");
+    let wave_hours = r.number();
+    r.field("start_roll");
+    let start_roll = r.number();
+    r.field("start_outcomes");
+    let start_outcomes = r.number();
+    r.field("return_roll");
+    let return_roll = r.number();
+    r.field("return_outcomes");
+    let return_outcomes = r.number();
+    r.field("return_appearance");
+    let return_appearance = r.number();
     r.finish();
-    (stable, escaped)
+    HorseStation {
+        stable,
+        escaped,
+        duration_hours,
+        wave_hours,
+        start_roll,
+        start_outcomes,
+        return_roll,
+        return_outcomes,
+        return_appearance,
+    }
 };
 const HOUR_MS: i64 = 3_600_000;
 
@@ -157,17 +192,17 @@ const HOUR_MS: i64 = 3_600_000;
 // horse_station.lua:44-76, and npc/palomino.lua:56-163.
 pub const HORSE_STATION: Rule = Rule {
     key: "horse_station",
-    duration_ms: 24 * HOUR_MS,
-    wave_ms: 3 * HOUR_MS,
-    start_roll: 3,
-    start_outcomes: 10,
-    return_roll: 1,
-    return_outcomes: 30,
+    duration_ms: STATION.duration_hours as i64 * HOUR_MS,
+    wave_ms: STATION.wave_hours as i64 * HOUR_MS,
+    start_roll: STATION.start_roll as u64,
+    start_outcomes: STATION.start_outcomes as u64,
+    return_roll: STATION.return_roll as u64,
+    return_outcomes: STATION.return_outcomes as u64,
     fallback_at_reset: true,
-    return_appearance: 31159,
-    return_creature: GROUPS.0[0].creatures[0].0,
-    stable: &[GROUPS.0[0].cohort(), GROUPS.0[1].cohort()],
-    escaped: &[GROUPS.1[0].cohort(), GROUPS.1[1].cohort()],
+    return_appearance: STATION.return_appearance,
+    return_creature: STATION.stable[0].creatures[0].0,
+    stable: &[STATION.stable[0].cohort(), STATION.stable[1].cohort()],
+    escaped: &[STATION.escaped[0].cohort(), STATION.escaped[1].cohort()],
 };
 
 pub const HORSE_STATION_STABLED: &str = "horse_station/stabled";

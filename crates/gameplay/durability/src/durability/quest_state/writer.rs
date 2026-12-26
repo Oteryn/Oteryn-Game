@@ -15,7 +15,7 @@ mod personal_event_tests;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct WriterFacts {
+pub(super) struct WriterFacts {
     iceberg_world: &'static str,
     iceberg: &'static str,
     crossing: &'static str,
@@ -28,7 +28,12 @@ struct WriterFacts {
     hoard: &'static str,
     chip: &'static str,
     clearing: &'static str,
-    spike: &'static str,
+    pub(super) grizzly: &'static str,
+    pub(super) inquisition: &'static str,
+    pub(super) inquisition_track: &'static str,
+    pub(super) orchid_count: &'static str,
+    pub(super) lost_brother: &'static str,
+    pub(super) spike: &'static str,
     chest: &'static str,
     brooch: &'static str,
     entered: &'static str,
@@ -37,7 +42,7 @@ struct WriterFacts {
 
 // These embedded selectors are required for both admission and receipt replay.
 #[allow(clippy::expect_used)]
-static WRITER: std::sync::LazyLock<WriterFacts> = std::sync::LazyLock::new(|| {
+pub(super) static WRITER: std::sync::LazyLock<WriterFacts> = std::sync::LazyLock::new(|| {
     serde_json::from_str(include_str!(
         "../../../../../../content/quests/native-facts/transition-writer.json"
     ))

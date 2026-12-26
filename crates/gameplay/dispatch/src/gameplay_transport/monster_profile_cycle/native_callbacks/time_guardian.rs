@@ -9,9 +9,10 @@ use crate::foundation::owner_timer::{
     CatchUpPolicy, FamilyPolicy, OwnerClock, OwnerTimerLane, SemanticTimeMicros, TimerFamily,
 };
 mod returns;
-const BASE: &[u8] = b"oteryn:creature.the_time_guardian";
-const FIRE: &[u8] = b"oteryn:creature.the_blazing_time_guardian";
-const ICE: &[u8] = b"oteryn:creature.the_freezing_time_guardian";
+use oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven as forms;
+const BASE: &[u8] = forms::BASE.as_bytes();
+const FIRE: &[u8] = forms::BLAZING.as_bytes();
+const ICE: &[u8] = forms::FREEZING.as_bytes();
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Family;
 impl TimerFamily for Family {

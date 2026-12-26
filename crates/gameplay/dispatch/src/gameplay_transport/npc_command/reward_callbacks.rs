@@ -416,6 +416,10 @@ pub(super) async fn prefer_source_start(
     }
 }
 
+pub(in crate::gameplay_transport) fn iriana_npc() -> &'static str {
+    DIALOGUE.iriana
+}
+
 /// Complete a greeting accepted by local chat using the addressed dialogue writer.
 pub(in crate::gameplay_transport) async fn local_iriana_greeting(
     admission: &ComposedFreshAdmission<'_, '_, '_>,

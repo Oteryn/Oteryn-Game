@@ -200,6 +200,10 @@ static NEWHAVEN: std::sync::LazyLock<Newhaven<'static>> = std::sync::LazyLock::n
     data
 });
 
+pub fn newhaven_quiver() -> u32 {
+    NEWHAVEN.quiver
+}
+
 #[test]
 fn loads_newhaven() {
     std::sync::LazyLock::force(&NEWHAVEN);

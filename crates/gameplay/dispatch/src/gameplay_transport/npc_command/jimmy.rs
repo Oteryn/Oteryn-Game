@@ -118,6 +118,10 @@ static ROOFTOP: std::sync::LazyLock<Rooftop<'static>> = std::sync::LazyLock::new
     .expect("invalid jimmy-rooftop content")
 });
 
+pub(in crate::gameplay_transport) fn npc() -> &'static str {
+    ROOFTOP.npc
+}
+
 #[test]
 fn loads_rooftop() {
     assert!(ROOFTOP.x.0 <= ROOFTOP.x.1);

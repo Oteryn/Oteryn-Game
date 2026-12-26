@@ -4,7 +4,21 @@ use oteryn_gameplay_domain::domain::condition::ConditionValues;
 
 use crate::item_use_achievement::Counted;
 
-pub const DURATION_MS: u32 = 10 * 60 * 1_000;
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/items/condition-potion-effects.json"),
+    duration_ms: u32,
+    shield_ms: u32,
+    achievement_total: u32,
+    berserk: (i32,i32,i32,i32,i32),
+    berserk_achievement: Key,
+    mastermind: (i32,i32,i32,i32,i32),
+    mastermind_achievement: Key,
+    bullseye: (i32,i32,i32,i32,i32),
+    bullseye_achievement: Key,
+    transcendence: (i32,i32,i32,i32,i32),
+    transcendence_achievement: Key,
+);
+
+pub const DURATION_MS: u32 = PROFILE.duration_ms;
 /// The donor passes undefined bare JeanPierre* globals to lua_tonumber: nil becomes zero.
 /// lua_enums.cpp:479-483 exports only AttrSubId_*; lua_functions_loader.hpp:74-88 is unchecked.
 /// All four therefore replace the same slot. Using the intended 4/5/6 would change the donor.
@@ -75,10 +89,10 @@ impl ConditionPotion {
 
     pub const fn values(self) -> ConditionValues {
         let (magic_level, fist, melee, distance, shielding) = match self {
-            Self::Berserk => (0, 0, 5, 0, -10),
-            Self::Mastermind => (3, 0, 0, 0, 0),
-            Self::Bullseye => (0, 0, 0, 5, -10),
-            Self::Transcendence => (0, 4, 0, 0, 0),
+            Self::Berserk => PROFILE.berserk,
+            Self::Mastermind => PROFILE.mastermind,
+            Self::Bullseye => PROFILE.bullseye,
+            Self::Transcendence => PROFILE.transcendence,
         };
         ConditionValues::SpellSkills {
             duration_ms: DURATION_MS,
@@ -94,12 +108,12 @@ impl ConditionPotion {
     pub const fn achievement(self) -> Counted {
         Counted {
             key: match self {
-                Self::Berserk => "oteryn:achievement/berserker",
-                Self::Mastermind => "oteryn:achievement/mastermind",
-                Self::Bullseye => "oteryn:achievement/sharpshooter",
-                Self::Transcendence => "oteryn:achievement/inner_peace",
+                Self::Berserk => PROFILE.berserk_achievement,
+                Self::Mastermind => PROFILE.mastermind_achievement,
+                Self::Bullseye => PROFILE.bullseye_achievement,
+                Self::Transcendence => PROFILE.transcendence_achievement,
             },
-            total: 100,
+            total: PROFILE.achievement_total,
         }
     }
 }
@@ -144,7 +158,7 @@ impl PotionCondition {
         match self {
             Self::Skill(_) => DURATION_MS,
             Self::Antidote => 0,
-            Self::MagicShield => 60_000,
+            Self::MagicShield => PROFILE.shield_ms,
         }
     }
 
@@ -153,7 +167,7 @@ impl PotionCondition {
             Self::Skill(potion) => Some(potion.values()),
             Self::Antidote => None,
             Self::MagicShield => Some(ConditionValues::ManaShield {
-                duration_ms: 60_000,
+                duration_ms: PROFILE.shield_ms,
             }),
         }
     }

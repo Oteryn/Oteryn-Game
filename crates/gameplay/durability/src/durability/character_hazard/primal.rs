@@ -16,10 +16,13 @@ use oteryn_gameplay_encounter_rules::hazard::unlocked_after_primal_menace;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row, Transaction};
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/encounters/bosses/primal-completion.json"),
+    primal_menace_killed_track: Key,
+);
+
 /// Crystal 201189f, data-global/scripts/quests/the_primal_ordeal/
 /// creaturescripts_the_primal_menace_killed.lua:10-12: completion is independent of Hazard gain.
-pub const PRIMAL_MENACE_KILLED_TRACK: &str =
-    "oteryn:quest-progress/quest/u12_90/primal_ordeal/bosses/the_primal_menace_killed";
+pub const PRIMAL_MENACE_KILLED_TRACK: &str = PROFILE.primal_menace_killed_track;
 type Result<T> = std::result::Result<T, CharacterProgressionError>;
 
 struct Contributor {

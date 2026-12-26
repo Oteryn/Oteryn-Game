@@ -18,6 +18,7 @@
     "PossessedTree"
   ],
   "outburst_tile": [[32234, 31285, 14]],
+  "capsule_heal": [25000, 35000],
   "ragiaz_tiles": [[33485, 32333, 14], [33487, 32333, 14]],
   "summons": [
     "oteryn:creature.unbound_blightwalker",

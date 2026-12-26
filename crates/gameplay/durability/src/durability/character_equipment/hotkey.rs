@@ -240,8 +240,8 @@ pub(super) async fn resolve(
     {
         Vec::new()
     } else {
-        sqlx::query("SELECT n.placement_ordinal::text,i.item_instance_id::text,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity FROM game_item_character_inbox_locations l JOIN game_item_instances p ON p.item_instance_id=l.item_instance_id JOIN game_item_nested_entries n ON n.parent_item_instance_id=p.item_instance_id JOIN game_item_instances i ON i.item_instance_id=n.item_instance_id WHERE l.character_id=encode($1,'hex')::uuid AND l.world_id=encode($2,'hex')::uuid AND p.definition_production_key='oteryn:item.tibia.i23721' AND i.lifecycle=1 ORDER BY n.placement_ordinal DESC LIMIT 500 FOR UPDATE OF i")
-        .bind(snapshot.character.as_slice()).bind(authority.world.as_slice()).fetch_all(&mut **tx).await?
+        sqlx::query("SELECT n.placement_ordinal::text,i.item_instance_id::text,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity FROM game_item_character_inbox_locations l JOIN game_item_instances p ON p.item_instance_id=l.item_instance_id JOIN game_item_nested_entries n ON n.parent_item_instance_id=p.item_instance_id JOIN game_item_instances i ON i.item_instance_id=n.item_instance_id WHERE l.character_id=encode($1,'hex')::uuid AND l.world_id=encode($2,'hex')::uuid AND p.definition_production_key=$3 AND i.lifecycle=1 ORDER BY n.placement_ordinal DESC LIMIT 500 FOR UPDATE OF i")
+        .bind(snapshot.character.as_slice()).bind(authority.world.as_slice()).bind(crate::durability::item_loop_move::CUSTODY_ITEMS.pouch).fetch_all(&mut **tx).await?
     };
     let pouch_entries: Vec<_> = pouch_rows
         .into_iter()
@@ -357,8 +357,8 @@ pub(super) async fn lock_nested_source(
             })
             .and_then(|id| uuid(id).ok());
         if let Some(root) = root {
-            sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM game_item_character_inbox_locations l JOIN game_item_instances p ON p.item_instance_id=l.item_instance_id WHERE l.character_id=encode($1,'hex')::uuid AND l.world_id=encode($2,'hex')::uuid AND l.item_instance_id=encode($3,'hex')::uuid AND p.definition_production_key='oteryn:item.tibia.i23721')")
-                .bind(authority.fence.character_id.as_bytes().as_slice()).bind(authority.world.as_slice()).bind(root.as_slice()).fetch_one(&mut **tx).await?
+            sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM game_item_character_inbox_locations l JOIN game_item_instances p ON p.item_instance_id=l.item_instance_id WHERE l.character_id=encode($1,'hex')::uuid AND l.world_id=encode($2,'hex')::uuid AND l.item_instance_id=encode($3,'hex')::uuid AND p.definition_production_key=$4)")
+                .bind(authority.fence.character_id.as_bytes().as_slice()).bind(authority.world.as_slice()).bind(root.as_slice()).bind(crate::durability::item_loop_move::CUSTODY_ITEMS.pouch).fetch_one(&mut **tx).await?
         } else {
             false
         }
@@ -368,8 +368,8 @@ pub(super) async fn lock_nested_source(
     if !backpack_path && !pouch_path {
         return Err(rejected("equipment carried ancestry"));
     }
-    let source=sqlx::query("SELECT e.parent_item_instance_id::text,e.placement_ordinal::text FROM game_item_nested_entries e CROSS JOIN LATERAL game_item_loop_owner(e.parent_item_instance_id) o WHERE e.item_instance_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid AND o.owner_character=encode($3,'hex')::uuid AND o.depth BETWEEN 1 AND 7 UNION ALL SELECT e.parent_item_instance_id::text,e.placement_ordinal::text FROM game_item_nested_entries e JOIN game_item_character_inbox_locations l ON l.item_instance_id=e.parent_item_instance_id JOIN game_item_instances p ON p.item_instance_id=l.item_instance_id WHERE e.item_instance_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid AND l.character_id=encode($3,'hex')::uuid AND p.definition_production_key='oteryn:item.tibia.i23721' LIMIT 1")
-        .bind(item.as_slice()).bind(authority.world.as_slice()).bind(authority.fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?.ok_or(rejected("equipment carried ancestry"))?;
+    let source=sqlx::query("SELECT e.parent_item_instance_id::text,e.placement_ordinal::text FROM game_item_nested_entries e CROSS JOIN LATERAL game_item_loop_owner(e.parent_item_instance_id) o WHERE e.item_instance_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid AND o.owner_character=encode($3,'hex')::uuid AND o.depth BETWEEN 1 AND 7 UNION ALL SELECT e.parent_item_instance_id::text,e.placement_ordinal::text FROM game_item_nested_entries e JOIN game_item_character_inbox_locations l ON l.item_instance_id=e.parent_item_instance_id JOIN game_item_instances p ON p.item_instance_id=l.item_instance_id WHERE e.item_instance_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid AND l.character_id=encode($3,'hex')::uuid AND p.definition_production_key=$4 LIMIT 1")
+        .bind(item.as_slice()).bind(authority.world.as_slice()).bind(authority.fence.character_id.as_bytes().as_slice()).bind(crate::durability::item_loop_move::CUSTODY_ITEMS.pouch).fetch_optional(&mut **tx).await?.ok_or(rejected("equipment carried ancestry"))?;
     Ok((
         uuid(source.try_get("parent_item_instance_id")?)?,
         number(source.try_get("placement_ordinal")?)?,

@@ -2,7 +2,9 @@
 use std::sync::Arc;
 
 use super::ComposedFreshAdmission;
-use crate::content::bosses::activity_template::herald::{HeraldFireFieldAttack, HeraldRedFloors};
+use crate::content::bosses::activity_template::herald::{
+    HERALD_AREA, HeraldFireFieldAttack, HeraldRedFloors,
+};
 use crate::durability::{
     creature_source_items::{HeraldFieldClear, HeraldFieldRefresh},
     spell_owner_commit::SpellLanePermit,
@@ -364,30 +366,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         true
     }
 }
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct HeraldAreaContent {
-    z: i8,
-    x: [u16; 2],
-    y: [u16; 2],
-    fires: Vec<u16>,
-    center_x: i32,
-    center_y: i32,
-    radius: u32,
-    speech: &'static str,
-}
-
-// Invalid embedded content is a build defect.
-#[allow(clippy::expect_used)]
-static HERALD_AREA: std::sync::LazyLock<HeraldAreaContent> = std::sync::LazyLock::new(|| {
-    let content: HeraldAreaContent = serde_json::from_str(include_str!(
-        "../../../../../content/encounters/herald-floor-reset.json"
-    ))
-    .expect("invalid encounters/herald-floor-reset content");
-    assert!(content.z > 0 && content.x[0] <= content.x[1] && content.y[0] <= content.y[1]);
-    content
-});
 
 #[test]
 fn load_herald_area_content() {

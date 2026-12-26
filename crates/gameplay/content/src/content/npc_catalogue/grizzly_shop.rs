@@ -10,7 +10,11 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
 
-pub const NPC: &str = "oteryn:npc.grizzly_adams";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/npcs/grizzly-vendor.json"),
+    npc: Key,
+);
+
+pub const NPC: &str = PROFILE.npc;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]

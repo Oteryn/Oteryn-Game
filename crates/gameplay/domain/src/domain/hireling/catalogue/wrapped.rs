@@ -1,7 +1,7 @@
 //! Furniture targets from the complete Crystal201189f native Item capture.
 //! `items.hpp:168-170` / `game.cpp:2761-2767`: every buyable isWrappable target
 //! is delivered as decoration kit23398 with its original unWrapId.
-pub const DECORATION_KIT_ITEM_ID: u32 = 23398;
+pub const DECORATION_KIT_ITEM_ID: u32 = super::PROFILE.decoration_kit;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]

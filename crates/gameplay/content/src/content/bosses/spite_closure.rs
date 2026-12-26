@@ -6,7 +6,11 @@ use super::activity_template::BossLeverCandidate;
 use crate::content::native_gameplay::NativeGameplayState;
 use serde::Deserialize;
 
-const SPITE_KEY: &str = "oteryn:creature.goshnar_s_spite";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/creatures/spite-form.json"),
+    spite: Key,
+);
+
+pub const SPITE_KEY: &str = PROFILE.spite;
 
 /// Source setup capability consumed only by the fresh Instance spawn owner.
 #[derive(Debug)]

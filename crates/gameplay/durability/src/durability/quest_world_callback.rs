@@ -504,13 +504,13 @@ pub(super) async fn consume_reward_inputs(
     keys.sort_unstable();
     keys.dedup();
     let rows=sqlx::query("SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item,c.location,c.kind,i.quantity,i.definition_production_key,(SELECT f.fluid_subtype FROM game_item_fluid_states f WHERE f.item_instance_id=i.item_instance_id) AS fluid_subtype FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$4::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=ANY($3::text[])
-        AND (i.definition_production_key NOT IN ('oteryn:item.tibia.i4837','oteryn:item.tibia.i169')
+        AND (i.definition_production_key NOT IN ($5,$6)
              OR EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules p
                 WHERE p.item_instance_id=i.item_instance_id
                   AND p.definition_production_key=i.definition_production_key
                   AND p.expires_at_unix_ms>floor(extract(epoch FROM statement_timestamp())*1000)::bigint))
         ORDER BY i.item_instance_id LIMIT 501 FOR UPDATE OF i")
-        .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(&keys).bind(fish_id).fetch_all(&mut **tx).await?;
+        .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(&keys).bind(fish_id).bind(QUEST_ITEMS.timed_reward).bind(QUEST_ITEMS.timed_trade).fetch_all(&mut **tx).await?;
     let selected_source = if let Some(use_) = carried_use {
         let selected = sqlx::types::Uuid::from_bytes(use_.source).to_string();
         let Some(row) = rows.iter().find(|row| {
@@ -2204,6 +2204,13 @@ pub use ground_stack::fixture_matches as fixture_ground_stack_matches;
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::durability) struct QuestItems {
+    pub(in crate::durability) timed_trade: &'static str,
+    pub(in crate::durability) soul_orb: &'static str,
+    carrot: &'static str,
+    koshei_corpse: &'static str,
+    fire_bug_source: [u16; 4],
+    pub(in crate::durability) bigfoot: &'static str,
+    pub(in crate::durability) elemental_spheres: &'static str,
     pub(in crate::durability) renown: &'static str,
     pub(in crate::durability) bones: &'static str,
     pub(in crate::durability) frosty: &'static str,
@@ -2236,6 +2243,17 @@ pub(in crate::durability) static QUEST_ITEMS: std::sync::LazyLock<QuestItems> =
         ))
         .expect("invalid items/quest-item-requirements.json")
     });
+
+pub fn koshei_corpse() -> &'static str {
+    QUEST_ITEMS.koshei_corpse
+}
+pub fn frosty_npc() -> &'static str {
+    QUEST_ITEMS.frosty
+}
+
+pub fn dragon_corpse_quest() -> &'static str {
+    QUEST_ITEMS.dragon_corpse
+}
 
 #[test]
 fn loads_quest_items() {

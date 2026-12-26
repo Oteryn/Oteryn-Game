@@ -16,7 +16,7 @@ impl Offer {
     }
 }
 
-pub(super) const CYCLOPS: &str = "oteryn:npc.a_sweaty_cyclops";
+pub(super) const CYCLOPS: &str = crate::gameplay_transport::npc_command::A_SWEATY_CYCLOPS;
 
 /// Crystal checks the unlocked smithing branches before the amulet service.
 pub(super) fn keyword(text: &str, unlocked: bool) -> &str {

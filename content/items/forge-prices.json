@@ -7,6 +7,9 @@
   "normal_transfer_dust": 100,
   "convergence_transfer_dust": 160,
   "normal_fusion_success_percent": 50,
+  "boosted_success_percent": 65,
+  "protection_percent": 50,
+  "action_delay_ms": 490,
   "prices": [
     [1, 1, 25000, 1, 0, 0],
     [2, 1, 750000, 1, 0, 0],

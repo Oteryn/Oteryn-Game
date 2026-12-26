@@ -113,7 +113,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(BossRoomDefeatDecision::Recorded { .. })
-                if creature == "oteryn:creature.herald_of_fire" =>
+                if creature == crate::content::bosses::activity_template::herald::HeraldFireFieldAttack::CREATURE =>
             {
                 self.publish_source_death_portal(creature).await
             }
@@ -223,7 +223,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         if self
-            .record_activity_boss_defeat("oteryn:creature.herald_of_fire", death, at)
+            .record_activity_boss_defeat(
+                crate::content::bosses::activity_template::herald::HeraldFireFieldAttack::CREATURE,
+                death,
+                at,
+            )
             .await
             && self
                 .runtime

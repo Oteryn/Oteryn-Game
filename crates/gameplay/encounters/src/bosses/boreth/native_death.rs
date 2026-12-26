@@ -5,6 +5,7 @@ oteryn_gameplay_world::map::content_constants! {
     y: (i32,i32),
     floor: i16,
     target: Key,
+    creature: Key,
 }
 
 use oteryn_gameplay_entities::carrier::Slot;
@@ -36,7 +37,7 @@ impl BorethCarrierExt for ChannelRuntimeV1 {
         boreth: ExactActorRef,
     ) -> Result<BorethDeathResult, CarrierError> {
         let owner = self.borrow_combat_death();
-        if owner.creature_target_identity(boreth)? != b"oteryn:creature.boreth" {
+        if owner.creature_target_identity(boreth)? != FACTS.creature.as_bytes() {
             return Err(CarrierError::NotCreature);
         }
         let (death, _) = owner.projected_death(boreth)?;

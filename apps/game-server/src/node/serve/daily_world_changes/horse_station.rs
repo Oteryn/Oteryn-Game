@@ -19,6 +19,13 @@ oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content
     source: Key,
     stable: [([u16;3],[u16;3],[(Key,usize);3]);2],
     escaped: [([u16;3],[u16;3],[(Key,usize);4]);2],
+    duration_hours: u16,
+    wave_hours: u16,
+    start_roll: u16,
+    start_outcomes: u16,
+    return_roll: u16,
+    return_outcomes: u16,
+    return_appearance: u16,
 );
 
 #[test]
@@ -29,7 +36,14 @@ fn loads_horse_station() -> Result<(), serde_json::Error> {
     assert_eq!(
         source,
         serde_json::json!({
-            "source":PROFILE.source, "stable":PROFILE.stable,"escaped":PROFILE.escaped
+            "source":PROFILE.source, "stable":PROFILE.stable,"escaped":PROFILE.escaped,
+            "duration_hours": PROFILE.duration_hours,
+            "wave_hours": PROFILE.wave_hours,
+            "start_roll": PROFILE.start_roll,
+            "start_outcomes": PROFILE.start_outcomes,
+            "return_roll": PROFILE.return_roll,
+            "return_outcomes": PROFILE.return_outcomes,
+            "return_appearance": PROFILE.return_appearance,
         })
     );
     Ok(())
@@ -49,6 +63,14 @@ const fn stable(index: usize) -> Stable {
 
 pub(crate) const STABLES: [Stable; 2] = {
     let _ = (PROFILE.source, PROFILE.escaped);
+    let rule = oteryn_gameplay_world_change::owner::creature_cycle::HORSE_STATION;
+    assert!(PROFILE.duration_hours as i64 * 3_600_000 == rule.duration_ms);
+    assert!(PROFILE.wave_hours as i64 * 3_600_000 == rule.wave_ms);
+    assert!(PROFILE.start_roll as u64 == rule.start_roll);
+    assert!(PROFILE.start_outcomes as u64 == rule.start_outcomes);
+    assert!(PROFILE.return_roll as u64 == rule.return_roll);
+    assert!(PROFILE.return_outcomes as u64 == rule.return_outcomes);
+    assert!(PROFILE.return_appearance == rule.return_appearance);
     [stable(0), stable(1)]
 };
 

@@ -5,6 +5,10 @@ use super::*;
 use crate::foundation::ChannelRuntimeV1;
 use oteryn_gameplay_entities::CarrierError;
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/creatures/source-target.json"),
+    bloodjaw: Key,
+);
+
 impl CreatureAiTable {
     /// Consume the Elder Bloodjaw's source onThink selection under the current owner.
     pub fn set_current_bloodjaw_target(
@@ -15,7 +19,7 @@ impl CreatureAiTable {
         target: ExactActorRef,
         now_us: u64,
     ) -> Result<bool, CarrierError> {
-        const KEY: &str = "oteryn:creature.elder_bloodjaw";
+        const KEY: &str = PROFILE.bloodjaw;
         if !runtime.owner_fence()?.accepts_stamp(stamp) {
             return Err(CarrierError::WrongScope);
         }

@@ -269,6 +269,7 @@ oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/items
     effect: u16,
     cue: Key,
 );
+pub const GHOSTSILVER_LANTERN_KEYS: [&str; 2] = PROFILE.keys;
 pub const GHOSTSILVER_LANTERN_UNLIT: u32 = PROFILE.unlit;
 
 #[test]

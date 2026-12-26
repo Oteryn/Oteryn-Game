@@ -15,7 +15,7 @@ struct Contact {
     merchant: bool,
 }
 
-const FROSTY: &str = "oteryn:npc.frosty";
+use crate::durability::quest_world_callback::frosty_npc;
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ConditionalContent {
@@ -83,9 +83,9 @@ impl ConditionalNpcSpawns {
             let floor = -z;
             let boot = boot.filter(|boot| boot.admits(contact.npc))?;
             let position = TilePos { x, y, floor };
-            let placement = if contact.npc == FROSTY {
+            let placement = if contact.npc == frosty_npc() {
                 // The compiled NPC frame retains the approved cell and direction.
-                let placement = boot.placement_at(FROSTY, position)?;
+                let placement = boot.placement_at(frosty_npc(), position)?;
                 if !enterable(position)
                     && !bundle.is_some_and(|world| frosty_solid_contact(world, position))
                 {
@@ -154,7 +154,7 @@ fn frosty_solid_contact(world: &BundleWorld, position: TilePos) -> bool {
             records.iter().any(|record| {
                 let declaration = &record["declaration"];
                 let cell = &declaration["cell"];
-                declaration["npc"] == FROSTY
+                declaration["npc"] == frosty_npc()
                     && declaration["block_solid_contact"] == true
                     && cell["x"] == x
                     && cell["y"] == y
@@ -189,7 +189,7 @@ mod tests {
         use std::ffi::OsStr;
 
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let (x, y, _) = CALENDAR.contacts[0].position.resolve(FROSTY);
+        let (x, y, _) = CALENDAR.contacts[0].position.resolve(frosty_npc());
         let project = source::project_regions(&root, &[(x / 256, y / 256)])?;
         let authored = project
             .families

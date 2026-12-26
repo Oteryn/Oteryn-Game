@@ -111,3 +111,27 @@ fn herald_layout_loads() {
     assert_eq!(source::FIRE_ITEMS.first(), Some(&source::ITEM));
     assert_eq!(source::SOURCE_EXIT[2], source::FLOOR);
 }
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HeraldAreaContent {
+    pub z: i8,
+    pub x: [u16; 2],
+    pub y: [u16; 2],
+    pub fires: Vec<u16>,
+    pub center_x: i32,
+    pub center_y: i32,
+    pub radius: u32,
+    pub speech: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static HERALD_AREA: std::sync::LazyLock<HeraldAreaContent> = std::sync::LazyLock::new(|| {
+    let content: HeraldAreaContent = serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/herald-floor-reset.json"
+    ))
+    .expect("invalid encounters/herald-floor-reset content");
+    assert!(content.z > 0 && content.x[0] <= content.x[1] && content.y[0] <= content.y[1]);
+    content
+});

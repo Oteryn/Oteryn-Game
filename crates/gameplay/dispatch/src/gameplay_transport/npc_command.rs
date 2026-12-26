@@ -11,6 +11,41 @@
 //! against the server catalogue and the connection commits it as one durable NPC trade
 //! (NPC-TRADE-1). Nothing here is durable.
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/npcs/conversation-actors.json"),
+    a_sweaty_cyclops: Key,
+    ambassador_manop: Key,
+    captain_tiberius: Key,
+    captain_waverider: Key,
+    cledwyn: Key,
+    enpa_deia_pema: Key,
+    gnome_trooper: Key,
+    jorge: Key,
+    lucius: Key,
+    orockle: Key,
+    rapanaio_boat: Key,
+    rapanaio_isle_of_evil: Key,
+    rascalio: Key,
+    viola: Key,
+    default_backpack: Key,
+    viola_item: Key,
+);
+pub(super) const A_SWEATY_CYCLOPS: &str = PROFILE.a_sweaty_cyclops;
+pub(super) const AMBASSADOR_MANOP: &str = PROFILE.ambassador_manop;
+pub(super) const CAPTAIN_TIBERIUS: &str = PROFILE.captain_tiberius;
+pub(super) const CAPTAIN_WAVERIDER: &str = PROFILE.captain_waverider;
+pub(super) const CLEDWYN: &str = PROFILE.cledwyn;
+pub(super) const ENPA_DEIA_PEMA: &str = PROFILE.enpa_deia_pema;
+pub(super) const GNOME_TROOPER: &str = PROFILE.gnome_trooper;
+pub(super) const JORGE: &str = PROFILE.jorge;
+pub(super) const LUCIUS: &str = PROFILE.lucius;
+pub(super) const OROCKLE: &str = PROFILE.orockle;
+pub(super) const RAPANAIO_BOAT: &str = PROFILE.rapanaio_boat;
+pub(super) const RAPANAIO_ISLE_OF_EVIL: &str = PROFILE.rapanaio_isle_of_evil;
+pub(super) const RASCALIO: &str = PROFILE.rascalio;
+pub(super) const VIOLA: &str = PROFILE.viola;
+pub(super) const DEFAULT_BACKPACK: &str = PROFILE.default_backpack;
+pub(super) const VIOLA_ITEM: &str = PROFILE.viola_item;
+
 use crate::gameplay_transport::npc_command::dialogue::services::TEXT as LINES;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
@@ -1361,7 +1396,7 @@ pub(super) async fn npc_bank_talk(
     let parcel_site =
         service_context::npc_in_talk_range(&runtime, actor, session, intent.npc_actor)
             .filter(|npc| {
-                npc.key == "oteryn:npc.gnome_trooper"
+                npc.key == GNOME_TROOPER
                     && admission.states.chat.engaged(session) != Some(npc.actor)
                     && admission
                         .states
@@ -1564,7 +1599,7 @@ pub(super) async fn npc_bank_talk(
     let context =
         conversations.current_npc(&admission.states.chat, &runtime, actor, session, &intent);
     if let Some((_, _, npc)) = &context
-        && npc == "oteryn:npc.a_sweaty_cyclops"
+        && npc == A_SWEATY_CYCLOPS
         && reward_callbacks::Offer::cyclops_service_message(&intent.text)
         && admission
             .states
@@ -1582,12 +1617,12 @@ pub(super) async fn npc_bank_talk(
         reward_callbacks::needs_facts(admission, actor, command, &intent, &runtime);
     if context
         .as_ref()
-        .is_some_and(|context| context.2 == "oteryn:npc.jimmy")
+        .is_some_and(|context| context.2 == jimmy::npc())
         && admission
             .states
             .chat
             .npc_talk()
-            .and_then(|book| book.get("oteryn:npc.jimmy"))
+            .and_then(|book| book.get(jimmy::npc()))
             .is_some_and(|entry| entry.matches_greeting(&intent.text))
     {
         drop(runtime);
@@ -1752,7 +1787,7 @@ pub(super) async fn npc_bank_talk(
         &intent,
         &runtime,
         |context, _, _, _| {
-            if context.2 != "oteryn:npc.lucius" {
+            if context.2 != LUCIUS {
                 return None;
             }
             let reply = match intent.text.trim().to_ascii_lowercase().as_str() {

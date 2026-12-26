@@ -119,6 +119,7 @@ mod arena;
 mod backpack_outputs;
 pub mod boss_reward;
 mod cake;
+pub use cake::BRUTUS;
 mod charges;
 mod claimed;
 mod contents;

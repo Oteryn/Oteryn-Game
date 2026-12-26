@@ -6,8 +6,13 @@ use crate::content::native_gameplay::{
 };
 use crate::content::{ProjectV2AuthoringProfileData, ReferenceItemField};
 
-pub const PRIMAL_MENACE_KEY: &str = "oteryn:creature.the_primal_menace";
-pub const FUNGOSAURUS_KEY: &str = "oteryn:creature.fungosaurus";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/encounters/bosses/primal-roles.json"),
+    primal_menace_key: Key,
+    fungosaurus_key: Key,
+);
+
+pub const PRIMAL_MENACE_KEY: &str = PROFILE.primal_menace_key;
+pub const FUNGOSAURUS_KEY: &str = PROFILE.fungosaurus_key;
 // One roster supplies both data qualification and actual native scheduled spawns.
 // Invalid embedded branches are a build defect.
 #[allow(clippy::expect_used)]

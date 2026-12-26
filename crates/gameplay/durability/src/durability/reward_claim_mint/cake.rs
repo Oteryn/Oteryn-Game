@@ -126,15 +126,15 @@ impl DurabilityRoot {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct BrutusRewards {
-    items: [u32; 3],
-    cupcakes: [u32; 3],
-    npc: &'static str,
+pub struct BrutusRewards {
+    pub items: [u32; 3],
+    pub cupcakes: [u32; 3],
+    pub npc: &'static str,
 }
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-static BRUTUS: std::sync::LazyLock<BrutusRewards> = std::sync::LazyLock::new(|| {
+pub static BRUTUS: std::sync::LazyLock<BrutusRewards> = std::sync::LazyLock::new(|| {
     serde_json::from_str(include_str!(
         "../../../../../../content/npcs/brutus-rewards.json"
     ))

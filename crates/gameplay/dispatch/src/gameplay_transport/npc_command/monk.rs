@@ -35,8 +35,8 @@ pub(super) fn prepare(
         command.game_session_id,
         intent,
     )?;
-    let manop = context.2 == "oteryn:npc.ambassador_manop";
-    if !manop && context.2 != "oteryn:npc.enpa_deia_pema" {
+    let manop = context.2 == crate::gameplay_transport::npc_command::AMBASSADOR_MANOP;
+    if !manop && context.2 != crate::gameplay_transport::npc_command::ENPA_DEIA_PEMA {
         return None;
     }
     let text = intent.text.trim().to_ascii_lowercase();

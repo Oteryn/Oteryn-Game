@@ -41,7 +41,7 @@ pub(super) fn prepare(
         command.game_session_id,
         intent,
     )?;
-    if context.2 != "oteryn:npc.viola" {
+    if context.2 != crate::gameplay_transport::npc_command::VIOLA {
         return None;
     }
     let text = intent.text.trim().to_ascii_lowercase();
@@ -173,13 +173,13 @@ pub(super) async fn apply(
     };
     let Some(revision) = native
         .item_index()
-        .and_then(|index| index.revision("oteryn:item.tibia.i3572"))
+        .and_then(|index| index.revision(crate::gameplay_transport::npc_command::VIOLA_ITEM))
     else {
         return rejected();
     };
     let output = crate::durability::item_mint::TypedDefinitionRef {
         family: "Item".into(),
-        production_key: "oteryn:item.tibia.i3572".into(),
+        production_key: crate::gameplay_transport::npc_command::VIOLA_ITEM.into(),
         revision_ref: revision.into(),
     };
     let mut slot = admission

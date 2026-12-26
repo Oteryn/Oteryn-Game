@@ -2,7 +2,11 @@
 use super::super::DurabilityError;
 use sqlx::{Row, postgres::PgRow};
 
-pub const HIRELING_LAMP_KEY: &str = "oteryn:item.tibia.i29432";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/items/hireling-lamp.json"),
+    hireling_lamp_key: Key,
+);
+
+pub const HIRELING_LAMP_KEY: &str = PROFILE.hireling_lamp_key;
 pub const MAX_HIRELINGS: usize = 10;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
