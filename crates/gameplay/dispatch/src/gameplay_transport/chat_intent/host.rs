@@ -18,6 +18,9 @@ pub(in crate::gameplay_transport) use super::super::command_write::{
 pub(in crate::gameplay_transport) use super::super::connection::{
     AdmissionRefusal, AdmittedSession, FreshAdmissionAuthority, diagnostic_connection_trace,
 };
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(in crate::gameplay_transport) use super::super::first;
 pub(in crate::gameplay_transport) use super::super::grizzly_kills::native_goals::session as grizzly_session;
 pub(in crate::gameplay_transport) use super::super::house_transfer::current_house_actor;
 pub(in crate::gameplay_transport) use super::super::item_ref_admission::pinned_index;
@@ -33,7 +36,6 @@ pub(in crate::gameplay_transport) use super::super::npc_talk::{
     NpcTalkBook, TalkNpc, render_dialogue, talk as npc_talk,
 };
 pub(in crate::gameplay_transport) use super::super::npc_trade_command::derived;
-pub(in crate::gameplay_transport) use super::super::npc_voice::NpcVoiceProposal;
 pub(in crate::gameplay_transport) use super::super::pvp_live::{logout_blocked, retryable_pvp};
 pub(in crate::gameplay_transport) use super::super::quest_kill_objectives::{
     apply_in_transaction as apply_kill_objectives, boss_objective_recipients,
@@ -46,7 +48,7 @@ pub(in crate::gameplay_transport) use super::super::use_receipt_recovery::HouseG
 pub(in crate::gameplay_transport) use super::super::world_event::stall_commit;
 pub(in crate::gameplay_transport) use super::super::{
     AdmissionRetryBudget, CheckoutOutcome, ComposedFreshAdmission, canonical_uuid,
-    checkout_outcome, first, flag_busy, flag_lane_checkout, format_connection_trace, item_fence_of,
+    checkout_outcome, flag_busy, flag_lane_checkout, format_connection_trace, item_fence_of,
     lock_runtime_and_spell_states, operator_event, park_command, periodic_read_contention,
     report_checkout_failure, transient_preparation,
 };

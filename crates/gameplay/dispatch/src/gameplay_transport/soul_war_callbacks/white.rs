@@ -3,33 +3,7 @@ use super::super::soul_war_scene as scene;
 use super::*;
 use oteryn_gameplay_entities::carrier::soul_war::SoulWarSpawnSource;
 
-#[derive(Debug, Default)]
-pub(in crate::gameplay_transport) struct WhiteTileState {
-    pub(in crate::gameplay_transport) restores: Vec<scene::SourceGround>,
-    top_orders: std::collections::BTreeMap<u16, u8>,
-    damage_targets: Option<Vec<(ExactActorRef, crate::foundation::GameSessionId, bool)>>,
-}
-impl WhiteTileState {
-    pub(in crate::gameplay_transport) fn for_room(
-        room: &QualifiedNativeEntryRoom,
-    ) -> Result<Self, ()> {
-        bounds(room)?;
-        Ok(Self {
-            top_orders: scene::source_top_orders(room)?,
-            ..Default::default()
-        })
-    }
-}
-fn bounds(
-    room: &QualifiedNativeEntryRoom,
-) -> Result<(std::ops::RangeInclusive<i32>, std::ops::RangeInclusive<i32>), ()> {
-    use crate::content::bosses::activity_template::PinnedActivitySourceRoom as Role;
-    match room.pinned_activity_source_room() {
-        Some(Role::GoshnarsMalice) => Ok((33699..=33718, 31590..=31607)),
-        Some(Role::GoshnarsMegalomania) => Ok((33701..=33719, 31626..=31642)),
-        _ => Err(()),
-    }
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::white::bounds;
 
 pub(super) fn grounded_arena_cells(
     room: &QualifiedNativeEntryRoom,

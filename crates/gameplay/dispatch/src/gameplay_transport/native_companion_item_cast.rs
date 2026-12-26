@@ -8,6 +8,8 @@ use crate::durability::spell_item_transaction as item_tx;
 use crate::durability::spell_items_abi::{DurableCorpseReservation, SpellItemOperation};
 use crate::spell::companion_lifecycle::{AcquisitionOwnerFacts, CompanionSpawnReservation};
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_combat_cast::native_companion_item_cast::{PreparedCorpseCompanionState, PreparedDirectCompanionState};
+
 const SUCCESS_EFFECT: &str = "appearance:effect/magic_blue";
 const SUMMON_SPAWN_EFFECT: &str = "appearance:effect/teleport";
 
@@ -41,11 +43,6 @@ fn refused(
         note_refused(stage, cause);
         disposition
     }
-}
-#[derive(Debug)]
-pub(super) struct PreparedDirectCompanionState {
-    pub(super) reservation: crate::spell::companion_lifecycle::DirectCompanionReservation,
-    pub(super) restrictions: AcquisitionOwnerFacts,
 }
 
 /// The cast wrapper checks the caster's skull before entering the callback.
@@ -864,14 +861,6 @@ fn prepare_corpse_spawn(
         return reject();
     }
     Ok(spawn)
-}
-
-#[derive(Debug)]
-pub(super) struct PreparedCorpseCompanionState {
-    pub(super) target: TilePosition,
-    pub(super) spawn: CompanionSpawnReservation,
-    pub(super) restrictions: AcquisitionOwnerFacts,
-    pub(super) group: FamiliarGroupSnapshot,
 }
 
 pub(super) fn current_restrictions(

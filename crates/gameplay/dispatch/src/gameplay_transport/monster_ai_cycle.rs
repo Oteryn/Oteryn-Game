@@ -84,16 +84,6 @@ fn spite_step_allows_cycle(result: Result<bool, KillDrainError>) -> bool {
     }
 }
 
-impl ChannelSpellStates {
-    pub(super) fn next_monster_ai_due_us(&self, runtime: &ChannelRuntimeV1) -> u64 {
-        self.encounter_phases
-            .next_fire_due_us(runtime)
-            .into_iter()
-            .chain(runtime.activity_boss_form_due_us())
-            .fold(self.next_monster_ai_pass_us, u64::min)
-    }
-}
-
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn monster_ai_room(&self) -> Option<&QualifiedNativeEntryRoom> {
         self.rooms().gate_monster_ai()

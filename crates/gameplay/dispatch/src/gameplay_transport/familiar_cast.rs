@@ -15,9 +15,6 @@ use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence,
 };
 use crate::foundation::{ExactActorRef, GameSessionId};
-use crate::spell::cast::PlayerSpellState;
-use crate::spell::combat_batch::SpellAnchor;
-use crate::spell::companion_lifecycle::PreparedFamiliar;
 use crate::spell::owned_cast_facts::{
     AccessProjections, CastFactsBinding, CurrentProjection, OwnedCastFacts,
 };
@@ -49,146 +46,6 @@ pub fn familiar_owner_lock_measurement() -> (u64, u64) {
     )
 }
 
-/// Source config/account projection. A registered owner supplies actual authenticated VIP/God
-/// and server configuration with its independent revision and expiry; missing is unavailable.
-#[derive(Debug, Clone, PartialEq)]
-pub struct FamiliarSourceSettings {
-    benefit_use: FamiliarBenefitUse,
-    pub account_at_least_god: bool,
-    pub premium: bool,
-    pub premium_revision: u64,
-    pub familiar_minutes: i64,
-    pub vip: bool,
-    pub vip_reduction_minutes: i64,
-    pub cooldown_rate: f32,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FamiliarBenefitUse {
-    CurrentEligibility,
-    RestoreDenied,
-    RestoreWithoutPremium,
-    NotApplicableEnd,
-}
-#[derive(Debug, Clone)]
-pub struct PreparedFamiliarCast {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    command_id: u64,
-    intent: SpellCastIntent,
-    spell_index: NonZeroU32,
-    fence: CurrentCharacterGameplayFence,
-    request: FamiliarStateRequest,
-    familiar: PreparedFamiliar,
-    before: PlayerSpellState,
-    paid: PlayerSpellState,
-    anchor: SpellAnchor,
-    facts_binding: CastFactsBinding,
-    settings: CurrentProjection<FamiliarSourceSettings>,
-    training: PreparedPlayerTraining,
-    touches: Option<crate::foundation::QualifiedCompanionTouches>,
-    physical: Option<crate::foundation::StagedSpellBatch>,
-}
-/// Exact genuine actor-end intent retained before a possibly ambiguous durable write.
-#[derive(Debug, Clone, PartialEq)]
-pub struct PreparedFamiliarLogout {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    end: FamiliarActorEnd,
-    fence: CurrentCharacterGameplayFence,
-    request: FamiliarStateRequest,
-    before: PlayerSpellState,
-}
-impl PreparedFamiliarLogout {
-    pub(in crate::gameplay_transport) fn belongs_to(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        end: FamiliarActorEnd,
-    ) -> bool {
-        self.actor == actor && self.session == session && self.end == end
-    }
-}
-#[cfg(test)]
-impl PreparedFamiliarLogout {
-    pub(in crate::gameplay_transport) fn test_original(
-        &self,
-    ) -> (
-        FamiliarActorEnd,
-        CurrentCharacterGameplayFence,
-        FamiliarStateRequest,
-    ) {
-        (self.end, self.fence, self.request.clone())
-    }
-
-    pub(in crate::gameplay_transport) fn test_set_fence(
-        &mut self,
-        fence: CurrentCharacterGameplayFence,
-    ) {
-        self.fence = fence;
-    }
-}
-#[cfg(test)]
-impl PreparedFamiliarLogout {
-    /// The retained save of an earlier actor end whose outcome stayed unknown.
-    pub(in crate::gameplay_transport) fn retained(
-        actor: ExactActorRef,
-        session: GameSessionId,
-        end: FamiliarActorEnd,
-        fence: CurrentCharacterGameplayFence,
-        before: PlayerSpellState,
-        policy_digest: [u8; 32],
-    ) -> Result<Self, String> {
-        use crate::durability::character_familiar::{
-            DurableFamiliarState, FamiliarStateOccurrence,
-        };
-        let after = DurableFamiliarState {
-            last_logout_unix: 1,
-            ..DurableFamiliarState::default()
-        };
-        Ok(Self {
-            actor,
-            session,
-            end,
-            fence,
-            request: FamiliarStateRequest {
-                occurrence: FamiliarStateOccurrence::from_bytes(end.occurrence(actor, session))
-                    .map_err(|error| format!("{error:?}"))?,
-                before: DurableFamiliarState::default(),
-                after,
-                content_revision: "content:1".into(),
-                policy_revision: "policy:1".into(),
-                policy_digest,
-            },
-            before,
-        })
-    }
-}
-/// The genuine actor end a familiar save belongs to: the expired grace of the exact control-loss
-/// epoch, or LOGOUT-WIRE-1's own logout of an ACTIVE session on its exact current transport.
-/// A logout is keyed by its release's transition id too: an attempt answered `BUSY` after its
-/// save committed leaves the session running, and the next attempt saves under its own
-/// occurrence (#2127 Codex P2 4279467193).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::gameplay_transport) enum FamiliarActorEnd {
-    GraceExpiry(u64),
-    Logout(crate::foundation::AuthenticatedTransportRefV1, u64),
-}
-impl FamiliarActorEnd {
-    pub(in crate::gameplay_transport) fn occurrence(
-        self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-    ) -> [u8; 16] {
-        match self {
-            Self::GraceExpiry(epoch) => nonce(b"oteryn:familiar-logout:v1", actor, session, epoch),
-            Self::Logout(transport, attempt) => {
-                let mut key = transport.to_bytes().to_vec();
-                key.extend_from_slice(&attempt.to_be_bytes());
-                nonce_bytes(b"oteryn:familiar-logout-intent:v1", actor, session, &key)
-            }
-        }
-    }
-}
 /// Whether the durable session row read for a familiar save proves `end`: a non-terminal row at
 /// the exact control-loss epoch for a grace expiry, an ACTIVE row on the exact current transport
 /// for a logout. A resumed ACTIVE row keeps its last control-loss epoch, so a logout ignores it.
@@ -295,37 +152,6 @@ pub(in crate::gameplay_transport) fn prune_familiar_returns(
         }
     }
 }
-impl ChannelSpellStates {
-    pub fn has_pending_familiar(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
-        self.has_pending_familiar_cast(actor, session)
-            || self.has_retained_familiar_logout(actor, session)
-    }
-    /// A paid or lifecycle familiar commit whose outcome is unknown.
-    pub(super) fn has_pending_familiar_cast(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-    ) -> bool {
-        self.pending_familiars
-            .iter()
-            .any(|v| v.is_for(actor, session))
-            || self
-                .pending_familiar_lifecycle
-                .iter()
-                .any(|v| v.actor == actor && v.session == session)
-    }
-    /// An actor-end save whose outcome is unknown. Only the next actor end resolves it: a later
-    /// logout attempt's release or the grace expiry supersedes it (`save_familiar_logout`).
-    pub(in crate::gameplay_transport) fn has_retained_familiar_logout(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-    ) -> bool {
-        self.pending_familiar_logouts
-            .iter()
-            .any(|v| v.actor == actor && v.session == session)
-    }
-}
 
 // Only a matched private original uses this absence-preserving adapter. An access
 // failure supplies no Premium/learning/Wheel facts; the source writer then resolves
@@ -389,41 +215,10 @@ use crate::spell::companion_lifecycle::{
 use crate::spell::delayed_execution::{
     CastBinding, ScheduleRequest, SpellTimerOccurrence, TimerPayload,
 };
-use crate::spell::mana_training::PreparedPlayerTraining;
 use crate::spell::{Execution, OperationalCastFacts};
 use oteryn_gameplay_spell_rules::native_companions::{CompanionFacts, FamiliarEvent};
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
 use sha2::{Digest, Sha256};
-fn nonce(tag: &[u8], actor: ExactActorRef, session: GameSessionId, command: u64) -> [u8; 16] {
-    nonce_bytes(tag, actor, session, &command.to_be_bytes())
-}
-fn nonce_bytes(tag: &[u8], actor: ExactActorRef, session: GameSessionId, key: &[u8]) -> [u8; 16] {
-    let hash = Sha256::new()
-        .chain_update(tag)
-        .chain_update(actor.placement_identity())
-        .chain_update(session.as_bytes())
-        .chain_update(key)
-        .finalize();
-    let mut id = [0; 16];
-    id.copy_from_slice(&hash[..16]);
-    id[6] = (id[6] & 15) | 0x70;
-    id[8] = (id[8] & 63) | 0x80;
-    id
-}
-fn current_owner(
-    runtime: &crate::foundation::ChannelRuntimeV1,
-    fence: &CurrentCharacterGameplayFence,
-    actor: ExactActorRef,
-    session: GameSessionId,
-) -> bool {
-    let b = runtime.binding();
-    fence.game_session_id == session
-        && fence.runtime_scope == b.runtime_scope()
-        && fence.scope_ownership_generation == b.scope_generation()
-        && runtime
-            .player_control_facts(actor, session)
-            .is_ok_and(|v| v.control_loss.is_none())
-}
 fn definite_familiar_rejection(
     error: &crate::durability::character_progression::CharacterProgressionError,
 ) -> bool {
@@ -2196,52 +1991,6 @@ impl<
     }
 }
 
-/// Retained actual owner-event intent. It contains immutable preparation/snapshots only,
-/// never admission authority or a second creature owner; a retry revalidates current owners.
-#[derive(Debug, Clone)]
-pub struct PreparedFamiliarLifecycle {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    spell_index: NonZeroU32,
-    fence: CurrentCharacterGameplayFence,
-    request: Option<FamiliarStateRequest>,
-    familiar: crate::spell::companion_lifecycle::PreparedLifecycleFamiliar,
-    before: PlayerSpellState,
-    login_successor: Option<PlayerSpellState>,
-    facts_binding: CastFactsBinding,
-    settings: CurrentProjection<FamiliarSourceSettings>,
-    affected_actors: Vec<ExactActorRef>,
-    source_event_id: [u8; 16],
-    source_binding_digest: [u8; 32],
-    reservation: Option<crate::foundation::SourceActorReservation>,
-}
-impl crate::foundation::source_reservation_seal::Sealed for PreparedFamiliarLifecycle {}
-impl crate::foundation::SourceActorReservationProof for PreparedFamiliarLifecycle {
-    fn owner(&self) -> (ExactActorRef, GameSessionId) {
-        (self.actor, self.session)
-    }
-    fn event_identity(&self) -> [u8; 16] {
-        self.source_event_id
-    }
-    fn source_binding_digest(&self) -> [u8; 32] {
-        self.source_binding_digest
-    }
-    fn affected_actors(&self) -> &[ExactActorRef] {
-        &self.affected_actors
-    }
-    fn current_for(&self, runtime: &crate::foundation::ChannelRuntimeV1) -> bool {
-        current_owner(runtime, &self.fence, self.actor, self.session)
-            && runtime.content_pin().server_artifact_digest() == self.facts_binding.content_digest
-            && runtime
-                .owner_fence()
-                .is_ok_and(|f| f.accepts_stamp(self.familiar.binding().stamp()))
-            && self
-                .familiar
-                .validate_current(runtime, self.familiar.owner_facts())
-                .is_ok()
-    }
-}
-
 /// Only server owner callbacks pass these actual source results. None is a wire command.
 pub enum FamiliarOwnerEvent<'a> {
     Login(
@@ -3210,6 +2959,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 }
 
 pub use oteryn_gameplay_spell_rules::familiar_cast::base_familiar_vocation;
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::familiar_cast::{FamiliarBenefitUse, current_owner, nonce};
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::familiar_cast::{FamiliarSourceSettings, PreparedFamiliarCast, PreparedFamiliarLifecycle, PreparedFamiliarLogout};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::familiar_cast::FamiliarActorEnd;
 
 /// Immutable explicit ordinary Game-group observation, minted only by the fenced persisted
 /// group's actual committed initializer/read. Root separately checks current actor/session/

@@ -2,25 +2,10 @@
 //! Entry, movement and later think occurrences cannot replace its causal key.
 use super::*;
 use crate::durability::quest_state::rotten_flame::BakFirstThinkClaim;
-use crate::durability::quest_state::rotten_flame::{
-    PreparedBakEssences, phase::BakPhasePublication,
-};
+use crate::durability::quest_state::rotten_flame::PreparedBakEssences;
 
-#[derive(Debug)]
-pub(super) struct Pending {
-    claim: Arc<BakFirstThinkClaim>,
-    pub(super) occurrence: ThinkOccurrence,
-    pub(super) started_us: u64,
-    pub(super) resolved: bool,
-    pub(super) sources: Sources,
-    publication: Option<Arc<BakPhasePublication>>,
-}
-#[derive(Debug, Clone)]
-pub(super) struct Sources {
-    pub(super) spawn: Arc<RottenBloodSpawnSource>,
-    pub(super) portal: Arc<crate::durability::creature_source_items::RottenPortalSource>,
-    pub(super) icon: Arc<RottenBloodIconSource>,
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::advanced::bak_preparation::{Pending, Sources};
+
 pub(in crate::gameplay_transport) fn before_drive(
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,

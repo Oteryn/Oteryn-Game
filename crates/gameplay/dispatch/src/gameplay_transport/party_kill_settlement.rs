@@ -16,7 +16,9 @@ use crate::durability::{
     spell_item_transaction as item_tx,
     spell_owner_commit::SpellLanePermit,
 };
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, RuntimeScopeRefV1};
+use crate::foundation::{ChannelRuntimeV1, RuntimeScopeRefV1};
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::party_kill_settlement::SharedLootRecipients;
 
 pub(super) struct SettledPartyXp {
     pub xp: Result<ExperienceCommitOutcome, CombatDeathRewardXpError>,
@@ -24,12 +26,6 @@ pub(super) struct SettledPartyXp {
     /// LEVELUP-LIVE-1: every member whose award crossed a level boundary.
     pub leveled: Vec<crate::domain::CharacterId>,
     pub shared_loot: Option<SharedLootRecipients>,
-}
-
-#[derive(Debug, Clone)]
-pub(super) struct SharedLootRecipients {
-    pub party_id: [u8; 16],
-    pub members: Vec<(ExactActorRef, GameSessionId)>,
 }
 
 fn rejected() -> CharacterProgressionError {

@@ -7,14 +7,12 @@ mod build_mechanics;
 #[path = "../../../apps/game-server/build_mounts.rs"]
 mod build_mounts;
 mod build_pg_shards;
-mod build_reflection;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
     build_authored_bindings::generate_r4_entries(&root, &out, &["npc-offers"])?;
     build_mechanics::generate(&root, &out)?;
-    build_reflection::generate(&root, &out)?;
     build_mounts::mount_directory(
         "src/gameplay_transport/connection/routing",
         "mechanic_routing_modules.rs",

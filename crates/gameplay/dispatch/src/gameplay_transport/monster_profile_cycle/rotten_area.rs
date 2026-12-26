@@ -2,193 +2,28 @@
 use super::*;
 use crate::ai_think::summon_plan::ReservedNativeThinkBatch;
 use crate::content::QualifiedPublishedWorldContext;
-use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::quest_state::rotten_area::{
     CurrentRottenAreaPlayerFacts, PreparedRottenAreaRead, QualifiedRottenAreaSource,
-    QualifiedRottenAreaTarget, QualifiedRottenAreaThink, prepare_current_rotten_area_read,
+    QualifiedRottenAreaThink, prepare_current_rotten_area_read,
     read_prepared_rotten_area_players_in_transaction,
 };
-use crate::foundation::{ExactActorRef, GameSessionId};
+use crate::foundation::ExactActorRef;
 use oteryn_gameplay_encounters::bosses::rotten_blood::{
     RoomPosition,
     area_icons::{
-        self, RottenAreaCurrentFacts, RottenAreaEffect, RottenAreaIcon, RottenAreaIconOwner,
-        RottenAreaPlayer, RottenParty,
+        self, RottenAreaCurrentFacts, RottenAreaEffect, RottenAreaIcon, RottenAreaPlayer,
+        RottenParty,
     },
 };
-use oteryn_gameplay_entities::carrier::rotten_blood::{RottenBloodIconKey, RottenBloodIconSource};
-use oteryn_gameplay_entities::carrier::runtime_actor_source_reservation::{
-    SourceActorReservation, SourceActorReservationProof, source_reservation_seal,
-};
+use oteryn_gameplay_entities::carrier::rotten_blood::RottenBloodIconKey;
+use oteryn_gameplay_entities::carrier::runtime_actor_source_reservation::SourceActorReservationProof;
 use sha2::{Digest, Sha256};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::rotten_area::{CohortProof, Effect, Job, Pending};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::rotten_area::SharedCache;
 
 pub(in crate::gameplay_transport) type CacheKey = ([u8; 16], [u8; 32], u64);
-#[derive(Debug, Clone)]
-struct Alias {
-    login: [u8; 32],
-    value: u64,
-    touched: u64,
-    touched_us: u64,
-}
-#[derive(Debug, Clone, Default)]
-pub(in crate::gameplay_transport) struct CacheData {
-    owner: RottenAreaIconOwner,
-    aliases: Vec<Alias>,
-    next_alias: u64,
-}
-impl CacheData {
-    pub(in crate::gameplay_transport) fn empty(&self) -> bool {
-        self.aliases.is_empty()
-    }
-    pub(in crate::gameplay_transport) fn gc(&mut self, now_us: u64) {
-        self.aliases.retain(|alias| {
-            now_us.saturating_sub(alias.touched_us) < area_icons::PARTY_CACHE_SECONDS * 1_000_000
-        });
-        let identities = self
-            .aliases
-            .iter()
-            .map(|alias| alias.value)
-            .collect::<Vec<_>>();
-        self.owner.retain_cached_identities(&identities);
-    }
-    fn alias(&mut self, login: [u8; 32], now: u64, now_us: u64) -> Option<u64> {
-        if login == [0; 32] {
-            return None;
-        }
-        if let Some(alias) = self.aliases.iter_mut().find(|a| a.login == login) {
-            alias.touched = now;
-            alias.touched_us = now_us;
-            return Some(alias.value);
-        }
-        let value = self.next_alias.checked_add(1)?;
-        self.aliases.try_reserve(1).ok()?;
-        self.aliases.push(Alias {
-            login,
-            value,
-            touched: now,
-            touched_us: now_us,
-        });
-        self.next_alias = value;
-        Some(value)
-    }
-}
-/// Pure source weak caches and one continuation claim, never icon/KV state.
-#[derive(Debug, Default)]
-pub(in crate::gameplay_transport) struct SharedCache {
-    pub(in crate::gameplay_transport) data: CacheData,
-    pub(in crate::gameplay_transport) busy: Option<[u8; 16]>,
-    version: u64,
-}
-#[derive(Debug, Clone)]
-struct CohortProof {
-    targets: Vec<QualifiedRottenAreaTarget>,
-    affected: Vec<ExactActorRef>,
-    event: [u8; 16],
-    binding: [u8; 32],
-}
-impl CohortProof {
-    fn new(targets: Vec<QualifiedRottenAreaTarget>) -> Option<Self> {
-        let first = targets.first()?;
-        let parent = *first.affected_actors().first()?;
-        let event = first.event_identity();
-        let mut affected = Vec::new();
-        affected
-            .try_reserve_exact(targets.len().checked_add(1)?)
-            .ok()?;
-        affected.push(parent);
-        let mut hash = Sha256::new();
-        hash.update(b"oteryn:rotten-area-native-cohort:v1");
-        for target in &targets {
-            if target.affected_actors() != [parent] || affected.contains(&target.actor()) {
-                return None;
-            }
-            affected.push(target.actor());
-            hash.update(target.event_identity());
-            hash.update(target.source_binding_digest());
-        }
-        Some(Self {
-            targets,
-            affected,
-            event,
-            binding: hash.finalize().into(),
-        })
-    }
-}
-impl source_reservation_seal::Sealed for CohortProof {}
-impl SourceActorReservationProof for CohortProof {
-    fn owner(&self) -> (ExactActorRef, GameSessionId) {
-        (self.targets[0].actor(), self.targets[0].session())
-    }
-    fn event_identity(&self) -> [u8; 16] {
-        self.event
-    }
-    fn source_binding_digest(&self) -> [u8; 32] {
-        self.binding
-    }
-    fn affected_actors(&self) -> &[ExactActorRef] {
-        &self.affected
-    }
-    fn current_for(&self, runtime: &ChannelRuntimeV1) -> bool {
-        self.targets.iter().all(|t| t.current_for(runtime))
-    }
-}
-#[derive(Debug, Clone)]
-struct Job {
-    actor: ExactActorRef,
-    fence: CurrentCharacterGameplayFence,
-    input: QualifiedRottenAreaThink,
-}
-#[derive(Debug, Clone, Copy)]
-struct Effect {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    value: RottenAreaEffect,
-}
-#[derive(Debug)]
-struct Pending {
-    proof: CohortProof,
-    reservation: Option<SourceActorReservation>,
-    icon: Arc<RottenBloodIconSource>,
-    cache: Arc<Mutex<SharedCache>>,
-    version: u64,
-    data: CacheData,
-    jobs: Vec<Job>,
-    effects: Vec<Effect>,
-    job_cursor: usize,
-    effect_cursor: usize,
-    read: bool,
-    read_plan: PreparedRottenAreaRead,
-    scope: crate::foundation::RuntimeScopeRefV1,
-    generation: u64,
-    now_us: u64,
-}
-#[derive(Debug, Default)]
-pub(in crate::gameplay_transport) struct AreaState {
-    pending: Option<Pending>,
-    completed: Vec<(ExactActorRef, u64)>,
-}
-impl AreaState {
-    fn complete(&mut self, actor: ExactActorRef, sequence: u64) {
-        self.completed.retain(|(old, _)| *old != actor);
-        self.completed.push((actor, sequence));
-    }
-    pub(in crate::gameplay_transport) fn pending(&self) -> bool {
-        self.pending.is_some()
-    }
-    pub(in crate::gameplay_transport) fn pending_for(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-    ) -> bool {
-        self.pending.as_ref().is_some_and(|p| {
-            p.proof
-                .targets
-                .iter()
-                .any(|t| t.actor() == actor && t.session() == session)
-        })
-    }
-}
 fn position(at: [i32; 3]) -> Option<RoomPosition> {
     Some(RoomPosition {
         x: at[0],

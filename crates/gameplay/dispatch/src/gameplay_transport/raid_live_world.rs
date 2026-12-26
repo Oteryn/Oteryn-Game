@@ -5,7 +5,7 @@ mod feroxa_map;
 mod feroxa_spectators;
 mod pale_count;
 pub(in crate::gameplay_transport) use feroxa_spectators::FeroxaSpectators;
-pub(super) use pale_count::{PaleCountAccess, PaleCountBlocker};
+pub(super) use pale_count::PaleCountBlocker;
 
 use super::{AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome, ComposedFreshAdmission};
 use crate::content::QualifiedNativeEntryRoom;

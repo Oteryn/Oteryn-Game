@@ -151,7 +151,6 @@ mod map_ladder;
 mod mining;
 mod monk_save;
 mod monster_ai_cycle;
-mod monster_combat_states;
 mod monster_plan;
 mod monster_profile_cycle;
 #[allow(
@@ -241,7 +240,7 @@ mod soul_war_callbacks;
 mod soul_war_cloak_blood;
 mod soul_war_entry;
 mod soul_war_malice;
-mod soul_war_scene;
+use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_scene;
 mod soul_war_world;
 mod soul_war_world_raid;
 mod soulpit;
@@ -693,19 +692,18 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::{
     ACCEPT_ERROR_PAUSE, AdmissionRetryBudget, AuthorizedRespawn, COMMAND_HOLDER_WINDOW,
     ChannelOwnedLossSource, DeathCommit, EXPIRY_ATTEMPTS, EXPIRY_MAX_BACKOFF, EXPIRY_SLACK,
     FRESH_ADMISSION_ROUNDS, FenceHold, FenceStep, FirstEntryExpectation, HOLD_STEP,
-    HOLDER_RETRY_FLOOR, LaneStepError, MAX_ENTRY_FRAME_WITHOUT_UNIT, PARK_COMMAND,
-    PLAYER_LEVEL_UNTIL_PROGRESSION_OWNER, PositionWait, PreparedRequest, QUEST_OBLIGATION_RETRY,
-    QUEST_RETRY_CADENCE, QUEST_UNREAD_RETRY, RECONCILE_ATTEMPTS, RECONCILE_BACKOFF,
-    ReconciliationDisposition, ReleaseAttempt, SQL_RETRY_UNTIL, SessionDeath, SettledRespawn,
-    TerminalRelease, TransitionFence, UnendedSettle, account_achievements_reply,
-    achievement_notification, achievement_watermark, admitted_respawn_consumed, canonical_uuid,
-    death_commit_refusal, death_flush_permits_settle, detect_parked_command,
-    durability_error_token, earned_notice, ends_session, familiar_login_first_entry, first,
-    first_entry_authority_is_current, flag_checkout_ref, flag_lane_checkout,
-    format_connection_trace, fresh_grant_refusal, holder_attempt, holder_wait_guarded,
-    item_command_retry_deadline, log_monster_target_protection_start, observe_parking,
-    operation_deadline, operator_event, operator_event_with_trace, owns_fresh_session,
-    park_command, park_step, pending_holder_busy, periodic_read_contention,
+    HOLDER_RETRY_FLOOR, LaneStepError, MAX_ENTRY_FRAME_WITHOUT_UNIT, PARK_COMMAND, PositionWait,
+    PreparedRequest, QUEST_OBLIGATION_RETRY, QUEST_RETRY_CADENCE, QUEST_UNREAD_RETRY,
+    RECONCILE_ATTEMPTS, RECONCILE_BACKOFF, ReconciliationDisposition, ReleaseAttempt,
+    SQL_RETRY_UNTIL, SessionDeath, SettledRespawn, TerminalRelease, TransitionFence, UnendedSettle,
+    account_achievements_reply, achievement_notification, achievement_watermark,
+    admitted_respawn_consumed, canonical_uuid, death_commit_refusal, death_flush_permits_settle,
+    detect_parked_command, durability_error_token, earned_notice, ends_session,
+    familiar_login_first_entry, first, first_entry_authority_is_current, flag_checkout_ref,
+    flag_lane_checkout, format_connection_trace, fresh_grant_refusal, holder_attempt,
+    holder_wait_guarded, item_command_retry_deadline, log_monster_target_protection_start,
+    observe_parking, operation_deadline, operator_event, operator_event_with_trace,
+    owns_fresh_session, park_command, park_step, pending_holder_busy, periodic_read_contention,
     place_authorized_respawn_at, player_death_request, post_entry_checkout_refusal,
     post_entry_progression_refusal, progression_pass_refused, record_callback_resume_refusal,
     record_entry_decision, record_entry_decision_with_holder, record_join_progress,

@@ -17,12 +17,6 @@ use crate::spell::executable_catalog::{AbilityProfile, DefinitionRef};
 use crate::spell::native_combat::{CombatPlan, Element, MagnitudePlan};
 use sha2::Digest;
 
-#[derive(Debug, Clone)]
-pub(super) struct OrdinaryItemCreation {
-    pub(super) position: TilePosition,
-    pub(super) item: DefinitionRef,
-}
-
 fn caster_front(
     caster: TilePosition,
     facing: Option<MovementFacing>,
@@ -492,6 +486,8 @@ use preparation::prepare_inner;
 pub(in crate::gameplay_transport) use preparation::{
     Aim, aim, aim_point, aimed_origin, planned_reads,
 };
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_combat_cast::ordinary_combat::OrdinaryItemCreation;
 
 struct Output {
     batch: OwnerCombatBatch,

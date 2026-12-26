@@ -2,15 +2,7 @@
 use super::*;
 use oteryn_gameplay_quests::quest::native_kill_goals as goals;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Recipient {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    character: [u8; 16],
-    lease_generation: u64,
-    goals: Vec<String>,
-    source: crate::durability::quest_state::kill_objectives::NativeObjectiveDeath,
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::grizzly_kills::native_goals::Recipient;
 
 pub(super) fn active(tracks: &std::collections::BTreeMap<String, i64>) -> Vec<String> {
     goals::load()

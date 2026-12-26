@@ -5,7 +5,7 @@ use crate::durability::{
     spell_item_transaction::SpellItemAuthority,
     world_party::ingress::{self, HuntChange, HuntPrice, HuntSettings},
 };
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, PartySnapshot};
+use crate::foundation::{ChannelRuntimeV1, PartySnapshot};
 use crate::gameplay_transport::analyser::AnalyserStreams;
 use oteryn_protocol_oteryn::{
     analyser_party::{HuntInterval, HuntRequest, Member, Price, ValuationSource},
@@ -16,28 +16,9 @@ use sqlx::{Postgres, Transaction};
 use std::{
     collections::{BTreeMap, BTreeSet},
     num::NonZeroU32,
-    sync::Arc,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::gameplay_transport) struct Boundary {
-    party: [u8; 16],
-    interval: u64,
-    membership_order: u64,
-}
-
-impl Boundary {
-    pub(in crate::gameplay_transport) fn same_membership(self, other: Self) -> bool {
-        self.party == other.party && self.membership_order == other.membership_order
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(in crate::gameplay_transport) struct LocalMember {
-    pub actor: ExactActorRef,
-    pub session: GameSessionId,
-    pub boundary: Boundary,
-}
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::analyser_party::shared::{Boundary, LocalMember, Measurement};
 
 pub(in crate::gameplay_transport) struct Context<'a> {
     pub runtime: &'a ChannelRuntimeV1,
@@ -45,8 +26,6 @@ pub(in crate::gameplay_transport) struct Context<'a> {
     pub index: &'a ItemDefinitionIndex,
     pub request: &'a HuntRequest,
 }
-
-pub(in crate::gameplay_transport) type Measurement = (Totals, Option<Arc<ItemDefinitionIndex>>);
 
 pub(in crate::gameplay_transport) struct Plan {
     settings: HuntSettings,

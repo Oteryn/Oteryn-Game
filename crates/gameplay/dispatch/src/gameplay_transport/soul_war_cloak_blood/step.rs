@@ -7,21 +7,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-#[derive(Debug)]
-pub(in crate::gameplay_transport) struct PendingBloodStep {
-    source: CloakBloodPlayerStep,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    maximum_health: u32,
-    cell: (i32, i32, i16),
-    applied: AtomicUsize,
-}
-#[cfg(test)]
-impl PendingBloodStep {
-    pub(in crate::gameplay_transport) fn source_for_test(&self) -> &CloakBloodPlayerStep {
-        &self.source
-    }
-}
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_cloak_blood::step::PendingBloodStep;
 
 #[allow(
     clippy::too_many_arguments,

@@ -3,53 +3,12 @@
 //! accepted the line (`ChatDisposition::Ok`), carries the sender's admitted name and the text as
 //! the relay carried it, and goes out on the sender's next CHAT refresh, never to anyone else.
 use super::*;
+#[cfg(test)]
+#[allow(unused_imports)]
 use crate::chat::EGRESS_MAX_LINES;
+#[cfg(test)]
+#[allow(unused_imports)]
 use oteryn_protocol_oteryn::chat::line_extended::PrivateEcho;
-
-impl ChatRuntime {
-    /// Queues the echo of an accepted private line of `session`. The queue keeps the newest
-    /// `EGRESS_MAX_LINES`; an unknown session, an invalid name or text queues nothing.
-    pub(in crate::gameplay_transport) fn push_private_echo(
-        &self,
-        session: GameSessionId,
-        recipient_name: &str,
-        text: &str,
-    ) -> bool {
-        let (Ok(recipient), Ok(text)) =
-            (CharacterName::parse(recipient_name), ChatText::parse(text))
-        else {
-            return false;
-        };
-        let Ok(mut sessions) = self.sessions.lock() else {
-            return false;
-        };
-        let Some(entry) = sessions.get_mut(&session) else {
-            return false;
-        };
-        if entry.echoes.len() >= EGRESS_MAX_LINES {
-            entry.echoes.pop_front();
-        }
-        entry.echoes.push_back(PrivateEcho {
-            speaker_name: entry.name.clone(),
-            recipient_name: recipient.as_str().to_owned(),
-            text: text.as_str().to_owned(),
-        });
-        true
-    }
-
-    /// The oldest undelivered echo of `session`.
-    pub(in crate::gameplay_transport) fn next_private_echo(
-        &self,
-        session: GameSessionId,
-    ) -> Option<PrivateEcho> {
-        self.sessions
-            .lock()
-            .ok()?
-            .get_mut(&session)?
-            .echoes
-            .pop_front()
-    }
-}
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used, reason = "test fixtures")]

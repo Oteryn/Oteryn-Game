@@ -3,78 +3,8 @@ use super::super::ComposedFreshAdmission;
 use super::*;
 use crate::foundation::GameSessionId;
 
-#[derive(Debug, Default)]
-pub(super) struct FifthCadence {
-    actors: Vec<(ExactActorRef, GameSessionId, Option<u64>, u8)>,
-}
-impl FifthCadence {
-    fn observe(
-        &mut self,
-        runtime: &ChannelRuntimeV1,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        now: u64,
-    ) -> bool {
-        self.actors.retain(|(actor, session, _, _)| {
-            runtime.player_control_facts(*actor, *session).is_ok()
-        });
-        let index = if let Some(index) = self
-            .actors
-            .iter()
-            .position(|(a, s, _, _)| *a == actor && *s == session)
-        {
-            index
-        } else {
-            self.actors.push((actor, session, None, 0));
-            self.actors.len() - 1
-        };
-        let (_, _, previous, count) = &mut self.actors[index];
-        if previous.is_some_and(|previous| now.saturating_sub(previous) < 1_000_000) {
-            return false;
-        }
-        // A late actual callback contributes one interval, never invented ticks.
-        *previous = Some(now);
-        *count += 1;
-        if *count < 10 {
-            return false;
-        }
-        *count = 0;
-        true
-    }
-}
-/// Constructed only immediately after the canonical scoped Quest reader below;
-/// a public DTO or a client-supplied taint count cannot manufacture this value.
-pub(in crate::gameplay_transport) struct QualifiedFifthTaint {
-    binding: taints::Binding,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    now: u64,
-    geometry: taints::Geometry,
-    count: u8,
-    revision: u64,
-}
-impl QualifiedFifthTaint {
-    pub(in crate::gameplay_transport) fn permits(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        now: u64,
-        revision: u64,
-    ) -> bool {
-        self.revision == revision
-            && self.count >= 5
-            && self.binding == taints::binding(runtime)
-            && self.actor == actor
-            && self.session == session
-            && self.now == now
-            && runtime.owner_fence().is_ok()
-            && runtime.player_control_facts(actor, session).is_ok()
-            && runtime
-                .read_actor_position(actor)
-                .is_ok_and(|p| self.geometry.contains(p.position()))
-    }
-}
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::taint_five::QualifiedFifthTaint;
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn tick_soul_war_fifth_taint(
         &self,

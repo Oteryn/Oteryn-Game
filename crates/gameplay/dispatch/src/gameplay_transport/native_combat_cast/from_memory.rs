@@ -21,7 +21,6 @@ use super::super::{SpellCastOutcome, observe_vitals};
 use super::*;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::monster_turn_facts::MonsterTurnFacts;
-use crate::durability::spell_items_abi::{InventoryCustody, SpellItemOperation};
 use crate::gameplay_transport::attack::ChannelAttackStates;
 use crate::gameplay_transport::composed_admission::current_item_actor;
 use crate::gameplay_transport::monster_profile_cycle::memory_turn::reads_memory;
@@ -153,36 +152,6 @@ const fn is_own_refusal(disposition: SpellCastDisposition) -> bool {
             | SpellCastDisposition::NotEnoughMana
             | SpellCastDisposition::NotEnoughSoul
     )
-}
-
-impl PreparedNativeCombatCast {
-    /// Nothing stored belongs to this cast but its receipt.
-    fn stores_nothing(&self) -> bool {
-        self.timers.is_none()
-            && self.training_request().is_none()
-            && self.corpse_companion.is_none()
-            && self.direct_companion.is_none()
-            && self.carried_target.is_none()
-            && self.field_policy_revision.is_none()
-            && self.item_operations.is_empty()
-            && self.item_creations.is_empty()
-    }
-}
-
-impl PendingNativeCast {
-    /// Whether what the cast read about its caster is still stored after its COMMIT. A rune out of
-    /// a bag is nothing that a cast reads.
-    pub(super) fn writes_only_its_receipt(&self) -> bool {
-        let from_a_bag = |operation: &SpellItemOperation| {
-            matches!(operation, SpellItemOperation::ConsumeInventory(source)
-                if matches!(source.custody, InventoryCustody::Container { .. }))
-        };
-        (self.request.operations.is_empty()
-            || (self.legacy.is_some() && self.request.operations.iter().all(from_a_bag)))
-            && self.prepared.training_request().is_none()
-            && self.prepared.corpse_companion.is_none()
-            && self.prepared.direct_companion.is_none()
-    }
 }
 
 /// Whether the hit of a rune advances a quest of its caster. Such a hit is captured with the

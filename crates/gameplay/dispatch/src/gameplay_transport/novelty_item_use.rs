@@ -8,29 +8,19 @@ use crate::durability::consume_transform::{
 };
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::foundation::{CommandId, CommandRef, ExactActorRef, MovementLocalPosition};
+use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::gameplay_transport::actor_spell::NoveltyEffectRequest;
 use oteryn_gameplay_items::novelty_items::{
     self, GHOSTSILVER_LANTERN_UNLIT, NoveltyEffects, NoveltyKind,
 };
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget};
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::novelty_item_use::lantern_feedback;
+
 #[path = "novelty_ground_use.rs"]
 mod ground;
 #[path = "novelty_item_pending.rs"]
 mod pending;
-
-#[derive(Debug)]
-pub(super) struct PendingItemEffect {
-    pub actor: ExactActorRef,
-    pub fence: CurrentCharacterItemFence,
-    pub request: ConsumeTransformRequest,
-    pub effects: NoveltyEffects,
-    pub lantern_clue: Option<&'static str>,
-    pub cue_position: crate::foundation::MovementLocalPosition,
-    pub before_revision: u64,
-    pub after: Option<crate::spell::cast::PlayerSpellState>,
-    pub death: Option<super::actor_spell::PlayerDeath>,
-}
 
 #[cfg(test)]
 tokio::task_local! {
@@ -582,14 +572,4 @@ pub(super) fn carries_lantern_key(
         )
         .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
         .any(|item| item.definition.production_key == "oteryn:item.tibia.i23733")
-}
-
-pub(super) fn lantern_feedback(at: MovementLocalPosition, has_key: bool) -> &'static str {
-    if at.floor.abs_diff(10) >= 2 || at.x.abs_diff(32891) >= 2 || at.y.abs_diff(31619) >= 2 {
-        "The lantern begins to glow as you polish it."
-    } else if has_key {
-        "The lantern reveals a hidden door. You have the key to open it."
-    } else {
-        "The lantern reveals a hidden door. You need its key to open it."
-    }
 }

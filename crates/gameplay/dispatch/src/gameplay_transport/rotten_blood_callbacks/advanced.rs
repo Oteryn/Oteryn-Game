@@ -3,7 +3,14 @@ use super::*;
 use oteryn_gameplay_encounters::bosses::rotten_blood::{
     bakragore_think as bak, chagorz_think as chag, vemiath_think as vem,
 };
-use oteryn_gameplay_entities::carrier::rotten_blood::{RottenBloodIconKey, RottenBloodIconSource};
+use oteryn_gameplay_entities::carrier::rotten_blood::RottenBloodIconKey;
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::advanced::{AdvancedBoss, AdvancedEffect, Engine, center};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::advanced::DueKind;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::advanced::AgonyCommit;
+
 pub(super) mod bak_preparation;
 mod effects;
 mod footprints;
@@ -12,15 +19,6 @@ mod plan;
 mod portals;
 pub(super) mod step;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum DueKind {
-    Effects,
-    Massive,
-    PortalCycle,
-    PortalItem,
-    Footprint,
-    BakFirstThink,
-}
 #[derive(Debug, Clone)]
 struct Player {
     actor: ExactActorRef,
@@ -29,269 +27,6 @@ struct Player {
     position: RoomPosition,
     max_health: u32,
     taint: u8,
-}
-#[derive(Debug, Clone)]
-enum Engine {
-    Vemiath {
-        think: vem::VemiathThinkOwner,
-        agony: chag::AgonyStacks,
-    },
-    Chagorz(chag::ChagorzThinkOwner),
-    Bakragore {
-        think: bak::BakragoreThinkOwner,
-        agony: chag::AgonyStacks,
-    },
-}
-#[derive(Debug)]
-struct AdvancedBoss {
-    actor: ExactActorRef,
-    key: String,
-    source: Arc<RottenBloodSpawnSource>,
-    last: Option<u64>,
-    engine: Engine,
-    players: Vec<(ExactActorRef, GameSessionId, u64)>,
-    next_player: u64,
-    teleport: chag::TeleportCycle,
-    essence_count: Option<u8>,
-    portal_source: Arc<crate::durability::creature_source_items::RottenPortalSource>,
-    portal_ordinal: u64,
-    paused: bool,
-}
-#[derive(Debug, Clone)]
-enum AdvancedEffect {
-    Spawn {
-        source: Arc<RottenBloodSpawnSource>,
-        parent: ExactActorRef,
-        sequence: u64,
-        ordinal: u64,
-        key: &'static str,
-        around: RoomPosition,
-        offset: u8,
-        close: bool,
-    },
-    Icon {
-        source: Arc<RottenBloodIconSource>,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        count: u8,
-    },
-    Damage {
-        source: Arc<RottenBloodIconSource>,
-        boss: ExactActorRef,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        amount: u32,
-    },
-    Transform {
-        at: RoomPosition,
-        from: u16,
-        to: u16,
-    },
-}
-#[cfg(test)]
-#[derive(Debug, Clone, Copy)]
-pub(super) struct AgonyCommit {
-    pub(super) actor: ExactActorRef,
-    pub(super) before: u32,
-    pub(super) after: u32,
-    pub(super) amount: u32,
-}
-#[derive(Debug, Default)]
-pub(in crate::gameplay_transport) struct AdvancedCallbacks {
-    bosses: Vec<AdvancedBoss>,
-    pending: VecDeque<(u64, AdvancedEffect)>,
-    pending_due: Option<u64>,
-    portals: Vec<portals::Pending>,
-    active_portals: Vec<Arc<crate::durability::creature_source_items::RottenPortalCallback>>,
-    steps: Vec<step::PendingStep>,
-    massive: Vec<massive::Pending>,
-    paused_centres: Vec<RoomPosition>,
-    footprints: Vec<footprints::Pending>,
-    first_think: Option<bak_preparation::Pending>,
-    #[cfg(test)]
-    commits: Vec<AgonyCommit>,
-    #[cfg(test)]
-    massive_commits: Vec<(ExactActorRef, u8, u32, u32, u32)>,
-}
-impl AdvancedCallbacks {
-    #[cfg(test)]
-    pub(super) fn portal_clock_for_test(&self, actor: ExactActorRef) -> Option<PortalClockForTest> {
-        let boss = self.bosses.iter().find(|boss| boss.actor == actor)?;
-        Some(PortalClockForTest {
-            cycle_due: boss
-                .teleport
-                .next_at_ms()
-                .and_then(|due| due.checked_mul(1000)),
-            think_sequence: boss.last,
-            callbacks: self
-                .portals
-                .iter()
-                .map(|pending| {
-                    (
-                        pending.original_due,
-                        pending.callback.due_us(),
-                        pending.callback.is_create(),
-                    )
-                })
-                .collect(),
-        })
-    }
-    pub(super) fn next_source_due(
-        &self,
-        runtime: &ChannelRuntimeV1,
-    ) -> Result<Option<(u64, DueKind)>, ()> {
-        let movement = runtime.pending_rotten_movement(1).map_err(|_| ())?;
-        Ok(self
-            .pending
-            .front()
-            .map(|(due, _)| (*due, DueKind::Effects))
-            .into_iter()
-            .chain(
-                self.massive
-                    .iter()
-                    .map(|pending| (pending.due_us, DueKind::Massive)),
-            )
-            .chain(
-                self.portals
-                    .iter()
-                    .map(|pending| (pending.original_due, DueKind::PortalItem)),
-            )
-            .chain(
-                self.footprints
-                    .iter()
-                    .map(|pending| (pending.due_us(), DueKind::Footprint)),
-            )
-            .chain(
-                movement
-                    .first()
-                    .map(|pending| (pending.observed_us(), DueKind::Footprint)),
-            )
-            .chain(
-                self.first_think
-                    .as_ref()
-                    .map(|pending| (pending.started_us, DueKind::BakFirstThink)),
-            )
-            .chain(self.bosses.iter().filter_map(|boss| {
-                boss.teleport
-                    .next_at_ms()
-                    .and_then(|due| due.checked_mul(1000))
-                    .map(|due| (due, DueKind::PortalCycle))
-            }))
-            .min_by_key(|(due, _)| *due))
-    }
-    pub(super) fn pending_for_player(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
-        self.first_think.is_some()
-            || self.footprints.iter().any(footprints::Pending::blocking)
-            || step::pending_for(&self.steps, actor, session)
-    }
-    pub(super) fn critical_scope_pending(&self) -> bool {
-        self.footprints.iter().any(footprints::Pending::blocking)
-            || !self.steps.is_empty()
-            || self
-                .first_think
-                .as_ref()
-                .is_some_and(|pending| !pending.resolved)
-    }
-    #[cfg(test)]
-    pub(super) fn massive_commit_for_test(
-        &self,
-        actor: ExactActorRef,
-        phase: u8,
-    ) -> Option<(u32, u32, u32)> {
-        self.massive_commits
-            .iter()
-            .rev()
-            .find_map(|(target, stage, amount, before, after)| {
-                (*target == actor && *stage == phase).then_some((*amount, *before, *after))
-            })
-    }
-    #[cfg(test)]
-    pub(super) fn massive_state_for_test(
-        &self,
-        centre: RoomPosition,
-        actor: ExactActorRef,
-    ) -> super::MassiveStateForTest {
-        let mut deadlines: Vec<_> = self
-            .massive
-            .iter()
-            .filter(|pending| pending.centre == centre)
-            .map(|pending| (pending.phase, pending.due_us))
-            .collect();
-        deadlines.sort_unstable();
-        super::MassiveStateForTest {
-            deadlines,
-            paused: self.paused_centres.contains(&centre),
-            commits: self
-                .massive_commits
-                .iter()
-                .filter(|(target, ..)| *target == actor)
-                .count(),
-        }
-    }
-    #[cfg(test)]
-    pub(in crate::gameplay_transport) fn source_state_for_test(
-        &self,
-    ) -> Vec<(String, Option<u64>, Option<u8>)> {
-        self.bosses
-            .iter()
-            .map(|b| (b.key.clone(), b.last, b.essence_count))
-            .collect()
-    }
-    pub(super) fn next_due_time(&self) -> Option<u64> {
-        self.pending_due
-            .into_iter()
-            .chain(self.portals.iter().map(|p| p.callback.due_us()))
-            .chain(self.footprints.iter().map(|p| p.due_us()))
-            .chain(self.massive.iter().map(|pending| pending.due_us))
-            .chain(self.first_think.as_ref().map(|pending| pending.started_us))
-            .chain(
-                self.bosses
-                    .iter()
-                    .filter_map(|b| b.teleport.next_at_ms().map(|t| t.saturating_mul(1000))),
-            )
-            .min()
-    }
-    pub(super) fn actual_bakragore_essence_count(&self, target: ExactActorRef) -> Result<u8, ()> {
-        if self
-            .first_think
-            .as_ref()
-            .is_some_and(|pending| pending.occurrence.actor == target)
-        {
-            return Err(());
-        }
-        let Some(boss) = self
-            .bosses
-            .iter()
-            .find(|boss| boss.actor == target && boss.key == bak::BAKRAGORE_KEY)
-        else {
-            // No source FIRST Think ran: storage88888 is still unset. Entry or
-            // a later global flame read must not invent a count for this death.
-            return Ok(0);
-        };
-        boss.essence_count.filter(|count| *count <= 4).ok_or(())
-    }
-
-    pub(super) fn reset_mechanics_death_flags(&mut self, key: &str) -> Result<(), ()> {
-        if !matches!(
-            key,
-            vem::VEMIATH_KEY | chag::CHAGORZ_KEY | bak::BAKRAGORE_KEY
-        ) {
-            return Err(());
-        }
-        // The source resets both named pause flags. Its GlobalRottenBloodStates
-        // cleanup is distinct from each monster file's local bossStates timer:
-        // preserve the local90s cycle, physical portals and retained callback tails.
-        massive::set_paused(self, center(key), false);
-        Ok(())
-    }
-    #[cfg(test)]
-    pub(super) fn agony_commit(&self, actor: ExactActorRef) -> Option<AgonyCommit> {
-        self.commits
-            .iter()
-            .rev()
-            .find(|c| c.actor == actor)
-            .copied()
-    }
 }
 fn source_room(
     key: &str,
@@ -302,13 +37,6 @@ fn source_room(
         chag::CHAGORZ_KEY => Some(Room::Chagorz),
         bak::BAKRAGORE_KEY => Some(Room::Bakragore),
         _ => None,
-    }
-}
-fn center(key: &str) -> RoomPosition {
-    match key {
-        vem::VEMIATH_KEY => vem::VEMIATH_ROOM_CENTRE,
-        chag::CHAGORZ_KEY => chag::CHAGORZ_ROOM_CENTRE,
-        _ => bak::BAKRAGORE_ROOM_CENTRE,
     }
 }
 #[allow(
@@ -730,53 +458,4 @@ async fn drive_thinks(
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-impl super::RottenBloodCallbacks {
-    pub(in crate::gameplay_transport) fn portal_diagnostics_for_test(
-        &self,
-        runtime: &ChannelRuntimeV1,
-    ) -> Vec<String> {
-        let a = &self.advanced;
-        let mut rows = vec![format!(
-            "pending_effects={} pending_due={:?} portal_queue={} active_portals={} steps={} first_think={}",
-            a.pending.len(),
-            a.pending_due,
-            a.portals.len(),
-            a.active_portals.len(),
-            a.steps.len(),
-            a.first_think.is_some()
-        )];
-        for boss in &a.bosses {
-            rows.push(format!(
-                "boss={:?} key={} last={:?} deadline_ms={:?} paused={} current={:?}",
-                boss.actor,
-                boss.key,
-                boss.last,
-                boss.teleport.next_at_ms(),
-                boss.paused,
-                runtime
-                    .companion_snapshot(boss.actor)
-                    .map(|s| (s.health, s.position))
-            ));
-        }
-        if let Ok(census) = runtime.positioned_actor_census() {
-            for (actor, position, session) in census {
-                if session.is_some() {
-                    continue;
-                }
-                if let Ok(s) = runtime.companion_snapshot(actor) {
-                    rows.push(format!(
-                        "native={:?} key={} health={} at={:?}",
-                        actor,
-                        s.state.policy.definition_key,
-                        s.health,
-                        position.position()
-                    ));
-                }
-            }
-        }
-        rows
-    }
 }

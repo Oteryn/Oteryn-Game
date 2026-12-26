@@ -1,94 +1,15 @@
 //! Real reserved Mushroom thinks, retained fuse, normal HP and native visual owner.
 use super::*;
 use crate::creature_damage_spell::native_event::{
-    MushroomThinkSource, NativeCreatureEventDamagePlan, prepare_native_creature_damage,
+    MushroomThinkSource, prepare_native_creature_damage,
 };
 use crate::map::boot::BundleCollisionIndexExt;
 use oteryn_gameplay_encounters::bosses::rotten_blood::{RoomTarget, mushroom_think as rule};
 
-#[derive(Debug)]
-struct Tracked {
-    actor: ExactActorRef,
-    source: MushroomThinkSource,
-    owner: rule::MushroomThinkOwner,
-    last: Option<u64>,
-    pending: Option<PreparedExplosion>,
-}
-impl Tracked {
-    fn fresh_draft(&self) -> Result<Self, ()> {
-        if self.pending.is_some() {
-            return Err(());
-        }
-        Ok(Self {
-            actor: self.actor,
-            source: self.source.clone(),
-            owner: self.owner.clone(),
-            last: self.last,
-            pending: None,
-        })
-    }
-}
-#[derive(Debug)]
-enum Hit {
-    SelfVisual(Option<crate::map::facts::CreatureVisualCue>),
-    Player(
-        Box<NativeCreatureEventDamagePlan>,
-        Option<crate::map::facts::CreatureVisualCue>,
-    ),
-    Creature {
-        target: ExactActorRef,
-        amount: u32,
-        target_atom: String,
-        occurrence: String,
-        binding: Vec<u8>,
-        cue: Option<crate::map::facts::CreatureVisualCue>,
-    },
-}
-#[derive(Debug)]
-struct PreparedExplosion {
-    cues: Vec<crate::map::facts::CreatureVisualCue>,
-    hits: Vec<Hit>,
-    cursor: usize,
-}
-#[derive(Debug, Default)]
-pub(super) struct Mushrooms {
-    tracked: Vec<Tracked>,
-    #[cfg(test)]
-    pause_after_player_commit: bool,
-}
-impl Mushrooms {
-    #[cfg(test)]
-    pub(super) fn pause_after_player_commit_for_test(&mut self) {
-        self.pause_after_player_commit = true;
-    }
-    #[cfg(test)]
-    pub(super) fn progress_for_test(&self) -> Option<super::MushroomProgressForTest> {
-        self.tracked.iter().find_map(|tracked| {
-            let pending = tracked.pending.as_ref()?;
-            Some(super::MushroomProgressForTest {
-                actor: tracked.actor,
-                original_due: tracked.owner.explode_at(1)?.checked_mul(1000)?,
-                cursor: pending.cursor,
-                total: pending.hits.len(),
-                players: pending
-                    .hits
-                    .iter()
-                    .filter_map(|hit| match hit {
-                        Hit::Player(plan, _) => Some(plan.target()),
-                        _ => None,
-                    })
-                    .collect(),
-            })
-        })
-    }
-    pub(super) fn next_due_time(&self) -> Option<u64> {
-        self.tracked
-            .iter()
-            .filter_map(|m| m.owner.explode_at(1))
-            .map(|ms| ms.saturating_mul(1000))
-            .min()
-    }
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::mushroom::{
+    Hit, PreparedExplosion, Tracked,
+};
+
 fn position(runtime: &ChannelRuntimeV1, actor: ExactActorRef) -> Option<MovementLocalPosition> {
     Some(runtime.read_actor_position(actor).ok()?.position())
 }

@@ -3,25 +3,10 @@ use crate::content::LogicalCell;
 use crate::durability::raid_runner::RaidStepIdentity;
 use crate::map::floor::{BundleDoors, CellBlocker, prepare_quest_encounter_ejection};
 use oteryn_gameplay_encounter_rules::raid::{
-    PALE_COUNT_EXIT_DELAY_MS, PALE_COUNT_OPEN_DELAY_MS, PALE_COUNT_RAID, PaleCountLair,
-    RaidCatalogue, RaidPosition,
+    PALE_COUNT_RAID, PaleCountLair, RaidCatalogue, RaidPosition,
 };
 
-#[derive(Clone, Copy, Debug)]
-pub(in crate::gameplay_transport) struct PaleCountAccess {
-    lair: PaleCountLair,
-    identity: RaidStepIdentity,
-    deadline: Option<i64>,
-}
-
-impl PaleCountAccess {
-    fn open(self, now: i64) -> bool {
-        self.deadline.is_some_and(|close| {
-            let open = close - PALE_COUNT_EXIT_DELAY_MS + PALE_COUNT_OPEN_DELAY_MS;
-            (open..close).contains(&now)
-        })
-    }
-}
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::pale_count::PaleCountAccess;
 
 pub(in crate::gameplay_transport) struct PaleCountBlocker<'a> {
     pub inner: &'a dyn CellBlocker,

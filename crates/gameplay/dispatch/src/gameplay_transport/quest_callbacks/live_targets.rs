@@ -2,30 +2,16 @@
 use super::*;
 use crate::durability::item_use::ItemUseError;
 use crate::gameplay_transport::mount_taming::quest_objects;
-use oteryn_gameplay_quests::quest::live_targets::{self, LiveTarget};
+use oteryn_gameplay_quests::quest::live_targets;
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_quests::quest::live_targets::LiveTarget;
 use oteryn_protocol_oteryn::world_object::{UseIntent, encode_item_use_intent};
 
-fn place(at: TilePos) -> Position {
-    Position {
-        x: at.x,
-        y: at.y,
-        floor: at.floor,
-    }
-}
-
-/// A row for the rest belongs to no object until `use_unmatched_tool` has put it on one.
-pub(super) fn matches(map: &BundleMap, callback: &Callback, row: &LiveTarget, key: u64) -> bool {
-    let Some((at, _)) = crate::map::view::placement_of(key) else {
-        return false;
-    };
-    if map.facts.base_hidden(key) {
-        return false;
-    }
-    if row.takes_the_rest() {
-        return callback.selector.position == Some(place(at));
-    }
-    current_form(map, key).is_some_and(|shown| row.takes(shown))
-}
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::live_targets::matches;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::live_targets::place;
 
 /// The magic effect of such a row shows on the object.
 pub(super) fn show_effect(map: &BundleMap, callback: &Callback, at: TilePos) {

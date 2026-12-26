@@ -9,6 +9,8 @@ use oteryn_gameplay_combat_rules::resolution::equipped_offence::{
 };
 use sha2::Digest;
 
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::equipped_offence::HitModifiers;
+
 /// The attacker's installed offence and the current swing's event bonus.
 pub(in crate::gameplay_transport) fn attacker_offence(
     states: &ChannelSpellStates,
@@ -107,13 +109,6 @@ pub(in crate::gameplay_transport) fn critical_swing(
         (damage, false)
     };
     Some((i64::from(damage), fatal))
-}
-
-#[derive(Debug, Clone, Copy, Default)]
-pub(in crate::gameplay_transport) struct HitModifiers {
-    pub(super) critical: bool,
-    pub(super) fatal: bool,
-    pub(super) perfect_shot: bool,
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {

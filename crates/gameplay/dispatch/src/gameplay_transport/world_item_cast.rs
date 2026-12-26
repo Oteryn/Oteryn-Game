@@ -6,8 +6,8 @@ use super::native_combat_cast::{
     is_cast_contention, still_owns_cast,
 };
 use super::{
-    ChannelSpellStates, PlayerBatchPreflight, SpellCastIntent, SpellCastOutcome,
-    check_committed_owner_batch, install_owner_batch, stage_player_batch,
+    ChannelSpellStates, SpellCastIntent, SpellCastOutcome, check_committed_owner_batch,
+    install_owner_batch, stage_player_batch,
 };
 use crate::ability::{AbilityOccurrence, RevisionSet};
 use crate::content::{QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState};
@@ -17,15 +17,10 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_items_abi::*;
 use crate::durability::spell_owner_commit::{SpellLanePermit, SpellWriterPass};
 use crate::durability::{DurabilityError, spell_item_transaction as items};
-use crate::foundation::{
-    ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, StagedSpellBatch,
-};
-use crate::spell::cast::{
-    OwnerCastRefusal, PlayerSpellState, prepare_native_owner_cast_with_caster,
-};
+use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
+use crate::spell::cast::{OwnerCastRefusal, prepare_native_owner_cast_with_caster};
 use crate::spell::combat_batch::OwnerCombatBatch;
 use crate::spell::harmony::HarmonyMultiplier;
-use crate::spell::mana_training::PreparedPlayerTraining;
 use crate::spell::native::{Facts, Plan};
 use crate::spell::owned_cast_facts::OwnedCastFacts;
 use crate::spell::{Execution, OperationalCastFacts, SpellDefinition};
@@ -42,24 +37,7 @@ mod from_memory;
 mod grant_reads;
 use grant_reads::GrantReads;
 
-#[derive(Debug)]
-pub struct PreparedWorldItemCast {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    intent: SpellCastIntent,
-    fence: CurrentCharacterGameplayFence,
-    before: PlayerSpellState,
-    paid: PlayerSpellState,
-    position: crate::foundation::MovementPositionSnapshot,
-    owned: OwnedCastFacts,
-    batch: OwnerCombatBatch,
-    request: SpellItemTransactionRequest,
-    training: PreparedPlayerTraining,
-    physical: StagedSpellBatch,
-    player: PlayerBatchPreflight,
-    presentation: super::super::spell_presentations::PreparedPresentation,
-    connection_trace: Option<[u8; 16]>,
-}
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::world_item_cast::PreparedWorldItemCast;
 
 struct CommittedConjureCooldown {
     started: SemanticTimeMicros,
@@ -655,14 +633,6 @@ async fn prepare_item_grant(
         presentation,
         connection_trace: super::super::connection::diagnostic_connection_trace(),
     })
-}
-
-impl ChannelSpellStates {
-    pub fn has_pending_world_items(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
-        self.pending_world_items
-            .iter()
-            .any(|p| p.is_for(actor, session))
-    }
 }
 
 /// Moves a parked world-item attempt into its caster's marker for the resolution (§1.6).

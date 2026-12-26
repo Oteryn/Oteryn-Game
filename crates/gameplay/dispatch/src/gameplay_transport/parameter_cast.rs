@@ -9,8 +9,8 @@ use super::native_combat_cast::{
     is_cast_contention, still_owns_cast,
 };
 use super::{
-    ChannelSpellStates, PlayerBatchPreflight, SpellCastOutcome, check_committed_owner_batch,
-    commit_owner_batch, install_owner_batch, stage_player_batch,
+    ChannelSpellStates, SpellCastOutcome, check_committed_owner_batch, commit_owner_batch,
+    install_owner_batch, stage_player_batch,
 };
 use crate::ability::{AbilityOccurrence, RevisionSet};
 use crate::content::{QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState};
@@ -22,12 +22,10 @@ use crate::durability::spell_owner_commit::{SpellLanePermit, SpellWriterPass};
 use crate::durability::{DurabilityError, spell_item_transaction as items};
 use crate::foundation::{
     ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
-    StagedSpellBatch,
 };
-use crate::spell::cast::{PlayerSpellState, prepare_native_callback_owner_cast_with_caster};
+use crate::spell::cast::prepare_native_callback_owner_cast_with_caster;
 use crate::spell::combat_batch::OwnerCombatBatch;
 use crate::spell::harmony::HarmonyMultiplier;
-use crate::spell::mana_training::PreparedPlayerTraining;
 use crate::spell::native_house_movement::{HouseList, HouseMovementPlan};
 use crate::spell::owned_cast_facts::OwnedCastFacts;
 use crate::spell::{Execution, OperationalCastFacts, SpellDefinition};
@@ -46,6 +44,10 @@ tokio::task_local! {
 }
 
 pub use oteryn_gameplay_spell_rules::parameter_cast::{named_player_spell, native_key};
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::parameter_cast::ParameterInstallation;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::parameter_cast::PreparedParameterCast;
+
 #[allow(
     clippy::large_enum_variant,
     reason = "transient owner result; boxing would add an allocation to the owner turn"
@@ -247,31 +249,6 @@ impl ParameterCastDispatch {
     fn bare(cast: NativeCastDispatch) -> Self {
         Self { cast, result: None }
     }
-}
-#[derive(Debug)]
-pub struct PreparedParameterCast {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    intent: ParameterSpellCastIntent,
-    fence: CurrentCharacterGameplayFence,
-    before: PlayerSpellState,
-    position: crate::foundation::MovementPositionSnapshot,
-    owned: OwnedCastFacts,
-    batch: OwnerCombatBatch,
-    definition: crate::durability::item_mint::TypedDefinitionRef,
-    result: ParameterSpellCastResult,
-    result_bytes: Vec<u8>,
-    /// The paid installation; `None` for a result-only cast.
-    installation: Option<ParameterInstallation>,
-    relocation: Option<crate::foundation::QualifiedSpellRelocation>,
-}
-#[derive(Debug)]
-struct ParameterInstallation {
-    request: SpellItemTransactionRequest,
-    training: PreparedPlayerTraining,
-    paid: PlayerSpellState,
-    physical: StagedSpellBatch,
-    player: PlayerBatchPreflight,
 }
 /// The verdict refusal of a new grant; the guarded writer returns it only without a receipt.
 const PARAMETER_NEW_GRANT_REFUSED: &str = "current new grant access";
@@ -929,13 +906,6 @@ async fn prepare_parameter(
         installation,
         relocation,
     })
-}
-impl ChannelSpellStates {
-    pub fn has_pending_parameters(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
-        self.pending_parameters
-            .iter()
-            .any(|p| p.is_for(actor, session))
-    }
 }
 /// Moves a parked parameter attempt into its caster's marker for the resolution (§1.6).
 pub fn restore_parked_parameter(

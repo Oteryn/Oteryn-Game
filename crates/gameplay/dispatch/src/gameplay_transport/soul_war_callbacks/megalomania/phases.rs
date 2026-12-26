@@ -4,70 +4,23 @@ use super::*;
 use crate::gameplay_transport::source_names::{SourceNameRole, SourceNamedActor, creature_named};
 use crate::movement::monster_map::MonsterMap;
 use crate::movement::source_placement::SourcePlacementPlan;
-use oteryn_gameplay_encounters::bosses::goshnars_megalomania::{Effect, Form, Megalomania};
+use oteryn_gameplay_encounters::bosses::goshnars_megalomania::{Effect, Form};
 use oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal;
-use std::collections::{BTreeMap, VecDeque};
 
 mod death;
 mod timer;
-pub(in crate::gameplay_transport) use death::CopiedDeath;
+pub(in crate::gameplay_transport) use death::{CopiedDeath, CopiedDeathSettlement};
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::megalomania::phases::{
+    ASPECT, Capture, PendingAspect,
+};
+
 const NAME: &str = "Goshnar's Megalomania";
-const ASPECT: &str = "oteryn:creature.aspect_of_power";
 const HOME: MovementLocalPosition = MovementLocalPosition {
     x: 33710,
     y: 31634,
     floor: 14,
 };
-
-#[derive(Debug)]
-enum Capture {
-    Aspect(SourcePlacementPlan),
-    Boss(ExactActorRef),
-}
-#[derive(Debug)]
-struct PendingAspect {
-    begin: SourceCreatureDeathSeal,
-    boss: Option<ExactActorRef>,
-    green: bool,
-}
-#[derive(Debug, Default)]
-pub(super) struct Phases {
-    clock: Megalomania,
-    revision: u64,
-    token: u64,
-    captures: BTreeMap<u64, Capture>,
-    pending: VecDeque<(u64, Effect)>,
-    aspect: Option<PendingAspect>,
-    completed_aspect: Option<SourceCreatureDeathSeal>,
-    cleanup: Option<Vec<ExactActorRef>>,
-    disappeared: bool,
-}
-impl Phases {
-    pub(super) fn at_birth() -> Self {
-        let mut owner = Self::default();
-        owner.clock.spawned();
-        owner
-    }
-    pub(super) fn next_due_ms(&self) -> Option<u64> {
-        self.pending
-            .front()
-            .map(|(due, _)| *due)
-            .into_iter()
-            .chain(self.clock.next_due_ms())
-            .min()
-    }
-    fn next_token(&mut self, runtime: &ChannelRuntimeV1) -> Result<u64, ()> {
-        if self.captures.len() >= runtime.actor_slot_capacity().checked_add(4).ok_or(())? {
-            return Err(());
-        }
-        self.token = self.token.checked_add(1).ok_or(())?;
-        Ok(self.token)
-    }
-    fn changed(&mut self) -> Result<(), ()> {
-        self.revision = self.revision.checked_add(1).ok_or(())?;
-        Ok(())
-    }
-}
 
 fn form(key: &str) -> Option<Form> {
     match key {
