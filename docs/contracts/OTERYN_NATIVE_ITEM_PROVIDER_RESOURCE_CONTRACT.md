@@ -1,16 +1,18 @@
 # Native Item provider resource contract
 
-- Version: 2
-- Decision: ITEMCAP, owner-approved 2026-12-03
+- Version: 3
+- Decision: ITEMCAP, version 2 owner-approved 2026-12-03; the version 3 record limit is
+  proposed and needs the owner's approval before it merges
 - Applies to: native gameplay Item profile input, supplement composition, and server artifact decoding
 
 ## Limits
 
-The composed provider admits at most **12,639 distinct Item identities**. On
+The composed provider admits at most **12,700 distinct Item identities**. On
 staging `c78e4800fdc4b2c5e2f9d6535c0f6d8d0cb1b607`, the base provider and its
 supplements compose to 10,818 distinct identities. The Reference admission audit
 found 1,821 additional portable candidates. The limit reserves space for that
-entire cohort. Each record independently requires its exact identity, supported
+entire cohort (12,639) and 61 more for the Market wares that the Global client added
+later: the merged sources compose to 12,654. Each record independently requires its exact identity, supported
 mechanics, and custody evidence before it can enter the provider.
 
 The Item profile section admits at most **24 MiB (25,165,824 bytes)** of
@@ -29,6 +31,8 @@ encoded sizes, the admission cohort, and the loader boundary tests.
 
 ## Changelog
 
+- **v3, proposed 2026-12-26** — Increased the composed Item limit from 12,639 to
+  12,700. The byte limit stays at 24 MiB.
 - **v2, 2026-12-03** — Increased the composed Item limit from 10,818 to 12,639
   and the Item section limit from 20 MiB to 24 MiB for ITEMCAP.
 - **v1, staging c78e4800** — The native gameplay loader enforced 10,818

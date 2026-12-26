@@ -97,9 +97,9 @@ const LEGACY_ITEM_PROFILE_ENCODING_LIMIT: usize = 16 * 1024 * 1024;
 // serving Creature provider. Keep this bound separate from all other profiles.
 const MAX_CREATURE_PROFILES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
-/// Native Item provider resource contract v2: 10,818 staging identities
-/// plus the full cohort of 1,821 portable Reference candidates.
-const MAX_ITEM_RECORDS: usize = 12_639;
+/// Native Item provider resource contract v3: the 12,639 identities of v2
+/// plus room for the Market wares the client added later.
+const MAX_ITEM_RECORDS: usize = 12_700;
 const LIMITS: [usize; 5] = [
     super::production::FIRST_PRODUCTION_MAX_SERVER_ARTIFACT_BYTES,
     MAX_CATALOG,
@@ -4078,8 +4078,8 @@ mod tests {
 
     #[test]
     fn itemcap_loader_enforces_the_full_cohort_record_boundary() -> Result<(), ContentError> {
-        // Staging's 10,818 identities plus the 1,821 separately counted candidates.
-        const CONTRACT_RECORDS: usize = 12_639;
+        // Stated here on its own: the limit of the resource contract, version 3.
+        const CONTRACT_RECORDS: usize = 12_700;
         let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../content/spells.manifest.json");
         let baseline = qualify_native_entry_room(test_source(1).unwrap().world_id).unwrap();
