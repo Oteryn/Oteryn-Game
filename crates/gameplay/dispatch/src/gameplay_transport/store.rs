@@ -63,6 +63,8 @@ pub use service_worker::{
 };
 #[path="store/services.rs"] mod services;
 pub use receipt_outbox::{drain_prey_store_recovery, run_prey_store_recovery, run_retained_store_reconciliation, run_store_receipt_outbox};
+#[path = "store/drinks.rs"]
+mod drinks;
 #[path = "store/hireling.rs"]
 mod hireling;
 #[path = "store/inbox.rs"]
@@ -692,6 +694,9 @@ async fn catalogue_page(
     };
 let tier=services::visible_xp_tier(owner,admitted,catalogue).await;
     rows.retain(|row| character_services::visible(&row.key, admitted)&&catalogue.visible(&row.key,tier));
+    let reader = drinks::reader(owner, admitted).await;
+    let native = owner.active_generation.and_then(|generation| generation.native_gameplay());
+    rows.retain(|row| drinks::offered(native, catalogue, row, reader));
     if rows.iter().any(|row| row.key == TWIST_OF_FATE_OFFER)
         && !twist_of_fate_available(owner, admitted).await?
     {
