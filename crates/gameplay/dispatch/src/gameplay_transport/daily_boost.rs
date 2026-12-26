@@ -1,6 +1,5 @@
 //! BOOSTED-1: the committed World/server-save choice shared by queries, kills and home spawns.
 use super::task_board::host::{AdmittedSession, ComposedFreshAdmission};
-use crate::content::ProjectV2AuthoringProfileData;
 use crate::durability::{DurabilityError, daily_boost::DailyBoostBinding};
 use crate::foundation::RuntimeScopeRefV1;
 use oteryn_protocol_oteryn::daily_boost as wire;
@@ -41,49 +40,6 @@ pub(super) fn offered(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) fn daily_boost_pools(&self) -> (Vec<String>, Vec<String>) {
-        let mut creatures = Vec::new();
-        let mut bosses = Vec::new();
-        if let Some(native) = self
-            .active_generation
-            .and_then(crate::content::ActiveGeneration::native_gameplay)
-        {
-            for record in &native.creature_profiles().records {
-                let ProjectV2AuthoringProfileData::Creature(profile) = &record.profile.data else {
-                    continue;
-                };
-                if profile.bestiary.is_some()
-                    && profile.bosstiary.is_none()
-                    && profile.familiar.is_none()
-                    && !profile.details.as_ref().is_some_and(|d| {
-                        d.bosstiary.is_some()
-                            || d.system_eligibility.reward_boss
-                            || d.summoning.is_familiar
-                    })
-                {
-                    creatures.push(record.profile.target.key.clone());
-                }
-                if profile
-                    .bosstiary
-                    .as_ref()
-                    .map(|b| b.category.as_str())
-                    .or_else(|| {
-                        profile
-                            .details
-                            .as_ref()?
-                            .bosstiary
-                            .as_ref()
-                            .map(|b| b.category.as_str())
-                    })
-                    .is_some_and(|category| category.eq_ignore_ascii_case("archfoe"))
-                {
-                    bosses.push(record.profile.target.key.clone());
-                }
-            }
-        }
-        (creatures, bosses)
-    }
-
     pub(super) async fn initialize_daily_boost(&self) -> Result<(), ()> {
         self.load_daily_boost(
             false,

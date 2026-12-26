@@ -24,19 +24,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: CurrentCharacterItemFence,
         receipt: HouseCommandReceipt,
     ) {
-        if matches!(
-            fence.runtime_scope,
-            crate::foundation::RuntimeScopeRefV1::Instance { .. }
-        ) && self.states.command_ingress.pending(command)
-        {
-            self.states.command_ingress.set_use_receipt(
-                command,
-                Some(UseReceipt::HouseCommand(
-                    fence,
-                    std::sync::Arc::new(receipt),
-                )),
-            );
-        }
+        self.owners.mark_house_command(command, fence, receipt)
     }
 
     pub(super) async fn read_house_command_receipt(

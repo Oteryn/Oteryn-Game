@@ -7,40 +7,6 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admis
     FAMILIAR_LOGIN_CHECKOUT, FamiliarLoginCheckoutProbe,
 };
 
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static FRESH_ENTRY_BARRIER: std::sync::Arc<FreshEntryBarrier>;
-    pub(super) static FRESH_COMMIT_START_BARRIER: std::sync::Arc<FreshCommitStartBarrier>;
-    pub(super) static FRESH_COMMIT_ACK_BARRIER:
-        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-    pub(super) static FRESH_SPELL_ADMISSION_BARRIER:
-        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-}
-
-#[cfg(test)]
-#[derive(Default)]
-pub(super) struct FreshCommitStartBarrier {
-    pub(super) ready: tokio::sync::Notify,
-    pub(super) proceed: tokio::sync::Notify,
-    pub(super) unavailable_once: std::sync::atomic::AtomicBool,
-    pub(super) after_premium_refusal: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
-    pub(super) prepared: std::sync::Mutex<
-        Option<(
-            crate::durability::fresh_admission_composition::FreshAdmissionComposition,
-            FreshAdmissionCommitRequestV1,
-        )>,
-    >,
-}
-
-#[cfg(test)]
-#[derive(Default)]
-pub(super) struct FreshEntryBarrier {
-    pub(super) resolving: tokio::sync::Notify,
-    pub(super) writer_locked: tokio::sync::Notify,
-    pub(super) finished_resolving: tokio::sync::Notify,
-    pub(super) writer_released: tokio::sync::Notify,
-}
-
 /// Monster casts that take the spell lane while first entry proves its loaded state.
 #[cfg(test)]
 #[derive(Default)]
@@ -71,7 +37,7 @@ mod npc;
 mod objects;
 #[cfg(test)]
 pub(super) use objects::{DOOR_OPERAND_BARRIER, KEY_INVENTORY_CHECKOUT};
-mod premium;
+use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::premium;
 mod progression;
 mod quest;
 mod release;
@@ -87,3 +53,10 @@ mod wheel_gift;
 mod world_map;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::current_item_actor;
+
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::{
+    FRESH_COMMIT_ACK_BARRIER, FRESH_COMMIT_START_BARRIER, FRESH_ENTRY_BARRIER,
+    FRESH_SPELL_ADMISSION_BARRIER, FreshCommitStartBarrier, FreshEntryBarrier,
+};

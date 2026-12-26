@@ -35,28 +35,6 @@ impl Drop for InitialVitalsHold<'_> {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    async fn tutorial_vocation_in_area(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        fence: &crate::durability::character_progression::CurrentCharacterGameplayFence,
-    ) -> Option<bool> {
-        if self.states.spell_states.lock().await.is_dead(actor) {
-            return None;
-        }
-        let runtime = self.runtime.lock().await;
-        let binding = runtime.binding();
-        if fence.runtime_scope != binding.runtime_scope()
-            || fence.scope_ownership_generation != binding.scope_generation()
-            || runtime.owner_fence().is_err()
-            || runtime.player_control_facts(actor, session).is_err()
-        {
-            return None;
-        }
-        let at = runtime.read_actor_position(actor).ok()?;
-        Some(super::tutorial_session::tutorial_cell(at.position()))
-    }
-
     async fn newhaven_kit_has_room(
         &self,
         actor: ExactActorRef,

@@ -5,9 +5,7 @@ use super::task_board::host::ComposedFreshAdmission;
 use super::task_board::host::Part;
 use super::task_board::host::Unsaved;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
-use crate::durability::imbuement::{
-    ImbuementCheckpoint, ImbuementCheckpointOutcome, ImbuementElapsed,
-};
+use crate::durability::imbuement::{ImbuementCheckpoint, ImbuementCheckpointOutcome};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_gameplay_dispatch_core::gameplay_transport::imbuement_clock::ImbuementCheckpointFailure;
@@ -33,81 +31,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session: Option<GameSessionId>,
     ) -> ImbuementAvailability {
-        let origin = self.clock_origin;
-        #[cfg(test)]
-        let test_time = self.states.test_owner_time.clone();
-        ImbuementAvailability {
-            clocks: self.states.timed_items.imbuement_clock_handle(),
-            session,
-            now: Box::new(move || {
-                super::task_board::host::owner_time(
-                    origin,
-                    #[cfg(test)]
-                    &test_time,
-                )
-                .get()
-            }),
-        }
+        self.owners.imbuement_availability(session)
     }
 
-    pub(super) fn equipment_move_imbuement_debits(
-        &self,
-        session: GameSessionId,
-        removed: &[[u8; 16]],
-    ) -> Vec<ImbuementElapsed> {
-        let mut clocks = self.states.timed_items.imbuement_clocks();
-        clocks.get_mut(&session).map_or_else(Vec::new, |clock| {
-            clock.move_debits(self.owner_now().get(), removed)
-        })
-    }
-
-    pub(super) fn commit_moved_imbuements(&self, session: GameSessionId, removed: &[[u8; 16]]) {
-        if removed.is_empty() {
-            return;
-        }
-        let timed = &self.states.timed_items;
-        if let Some(clock) = timed.imbuement_clocks().get_mut(&session) {
-            clock.retire_moved_worn(removed);
-            clock.revision = timed.next_imbuement_revision();
-        }
-    }
-
-    /// Prove the staged read still belongs to the same actor, scope, lease and transport.
     pub(super) fn imbuement_fence_scope(
         states: &super::task_board::host::ChannelSpellStates,
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         fence: CurrentCharacterItemFence,
     ) -> Option<bool> {
-        runtime.owner_fence().ok()?;
-        let session = fence.game_session_id;
-        let (scope, generation, lease, house) =
-            if let Ok(state) = runtime.house_actor_state(actor, session) {
-                (state.scope, state.generation, state.lease, true)
-            } else {
-                // Checkpointing also serves the physically retained reconnect-grace actor.
-                let (held_session, lease) = runtime.present_player_lease(actor).ok()?;
-                if held_session != session {
-                    return None;
-                }
-                let binding = runtime.binding();
-                (
-                    binding.runtime_scope(),
-                    binding.scope_generation(),
-                    lease,
-                    false,
-                )
-            };
-        if scope != fence.runtime_scope
-            || generation != fence.scope_ownership_generation
-            || lease.character_id().as_bytes() != fence.character_id.as_bytes()
-            || lease.generation() != fence.character_lease_generation
-        {
-            return None;
-        }
-        states
-            .current_cooldown_transport(actor, session, fence.connection_generation.get())
-            .then_some(house)
+        AdmissionOwners::imbuement_fence_scope(states, runtime, actor, fence)
     }
 
     #[cfg(test)]

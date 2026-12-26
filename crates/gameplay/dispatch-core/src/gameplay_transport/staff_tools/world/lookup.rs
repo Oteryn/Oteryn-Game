@@ -1,7 +1,9 @@
+//! Core part of `gameplay_transport::staff_tools::world::lookup`, moved unchanged from `oteryn-gameplay-dispatch`.
+
 use super::*;
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn staff_runtime_snapshot(&self) -> Option<Vec<StaffActorProof>> {
+impl AdmissionOwners<'_, '_, '_> {
+    pub async fn staff_runtime_snapshot(&self) -> Option<Vec<StaffActorProof>> {
         let runtime = self.runtime.lock().await;
         Some(
             runtime
@@ -25,12 +27,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .collect(),
         )
     }
-    pub(super) async fn staff_actor(&self, character: &str) -> Option<StaffActorProof> {
+    pub async fn staff_actor(&self, character: &str) -> Option<StaffActorProof> {
         let observed = self.staff_runtime_snapshot().await?;
         self.staff_actor_from_snapshot(character, None, &observed)
             .await
     }
-    pub(super) async fn staff_actor_from_snapshot(
+    pub async fn staff_actor_from_snapshot(
         &self,
         character: &str,
         pinned: Option<&crate::durability::staff::StaffWorldEffectTarget>,

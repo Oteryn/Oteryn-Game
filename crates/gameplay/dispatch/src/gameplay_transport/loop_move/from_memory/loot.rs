@@ -78,30 +78,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Some(LoopMoveResult::Refused(LoopMoveRefusal::Rejected))
     }
 
-    /// The copy of the corpse that all players take from.
-    async fn corpse_copy(
-        &self,
-        journal: &ChannelJournal,
-        fence: CurrentCharacterItemFence,
-        corpse: [u8; 16],
-    ) -> Option<Arc<CorpseCopy>> {
-        if let Some(known) = journal.corpse(corpse) {
-            return Some(known);
-        }
-        let read = journal.begin_corpse_read(corpse)?;
-        let stored = self
-            .root
-            .read_corpse_copy(self.character, fence.runtime_scope, corpse)
-            .await
-            .ok()??;
-        let copy = Arc::new(stored.copy);
-        // The window began before the answer, so it ends here a little later than it does there.
-        let free = Instant::now() + stored.exclusive;
-        journal
-            .keep_corpse(read, Arc::clone(&copy), free)
-            .then_some(copy)
-    }
-
     /// What is carried and the most that it may weigh. The first loot reads both, and with
     /// nothing unsaved: what weighs but is not in the copy is known to the stored rows only.
     pub(super) async fn carried_up_to(

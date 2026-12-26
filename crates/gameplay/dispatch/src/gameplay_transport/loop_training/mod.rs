@@ -30,26 +30,6 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_tr
 pub(in  crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::{LOGOUT_TRAINING_FENCE_BARRIER, TRAINING_RELEASE_FENCE_BARRIER};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Read the existing exercise owner; offline training already ends the online session
-    /// through ordinary logout and therefore cannot accrue online idle time.
-    pub(in crate::gameplay_transport) async fn idle_training(
-        &self,
-        admitted: AdmittedSession,
-    ) -> Option<bool> {
-        let Some(exercise) = self
-            .states
-            .training
-            .exercise_session(admitted.game_session_id)
-            .await
-        else {
-            return Some(false);
-        };
-        match &exercise.lock().await.run {
-            Some(run) => run.matches_session(admitted),
-            None => Some(false),
-        }
-    }
-
     async fn training_target(
         &self,
         actor: ExactActorRef,

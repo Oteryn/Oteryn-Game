@@ -1,5 +1,6 @@
 //! What an observer sees of the requested players.
 pub mod command_replay;
+pub mod familiar;
 
 use super::ConnectionIdentifiers;
 use super::connection::UseCommand;
@@ -128,5 +129,49 @@ pub fn selection(selection: &wire::Selection) -> AppearanceSelection<String> {
         colours: selection.colours,
         addons: selection.addons,
         mount_key: selection.mount_key.clone(),
+    }
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    pub async fn rented_mount(
+        &self,
+        fence: CurrentCharacterGameplayFence,
+        content: &NativeCosmeticsView,
+    ) -> Result<Option<(u32, u16, std::time::Instant)>, crate::durability::DurabilityError> {
+        if !matches!(
+            fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Channel { .. }
+        ) {
+            return Ok(None);
+        }
+        // Anchor the local deadline before the durable read so latency cannot extend a lease.
+        let observed = std::time::Instant::now();
+        let rental = self
+            .root
+            .station_horse_rental(self.character, self.holder, fence)
+            .await?;
+        Ok(rental.and_then(|(variant, seconds)| {
+            let key = oteryn_gameplay_quests::quest::authored_bindings::HORSE_RENTAL_MOUNTS
+                .get(usize::from(variant))?;
+            let (mount, bonus, _) = content.mount_metadata(key)?;
+            Some((
+                mount,
+                bonus,
+                observed.checked_add(std::time::Duration::from_secs(seconds))?,
+            ))
+        }))
+    }
+
+    pub fn appearance_context(&self) -> Option<(wire::Context, NativeCosmeticsView)> {
+        let generation = self.active_generation?;
+        let native = generation.native_gameplay()?;
+        let view = native.cosmetics()?.clone();
+        Some((
+            wire::Context {
+                content_generation: generation.identity().client_artifact_digest(),
+                cosmetics_digest: view.document_sha256(),
+            },
+            view,
+        ))
     }
 }

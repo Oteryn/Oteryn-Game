@@ -7,7 +7,7 @@ use super::super::super::house_query::host::{
 };
 use super::super::super::house_query::host::{CastFactsLoad, load_character_cast_facts};
 use crate::durability::fresh_admission::FreshAdmissionStore;
-use crate::foundation::{GameSessionId, GameSessionState, RuntimeScopeRefV1};
+use crate::foundation::{GameSessionState, RuntimeScopeRefV1};
 
 #[path = "source_progression/recovery.rs"]
 mod recovery;
@@ -105,123 +105,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             })
             .await
-    }
-
-    /// Called only after the parent proves the real committed destination ack.
-    /// These maps contain projection data, never session, lease or write grants.
-    /// Lock all owners before moving anything; an unknown lock leaves them intact.
-    pub(in crate::gameplay_transport::house_transfer) fn move_house_source_progression(
-        &self,
-        source: GameSessionId,
-        destination: GameSessionId,
-    ) -> Result<(), AdmissionRefusal> {
-        if source == destination {
-            return Err(AdmissionRefusal::Rejected);
-        }
-        let mut progression = self
-            .states
-            .progression_sessions
-            .lock()
-            .map_err(|_| AdmissionRefusal::Unavailable)?;
-        let mut quests = self
-            .states
-            .quest_sessions
-            .lock()
-            .map_err(|_| AdmissionRefusal::Unavailable)?;
-        let mut wheel = self
-            .states
-            .wheel_sessions
-            .lock()
-            .map_err(|_| AdmissionRefusal::Unavailable)?;
-        let mut atelier = self
-            .states
-            .atelier_sessions
-            .lock()
-            .map_err(|_| AdmissionRefusal::Unavailable)?;
-        let mut proficiencies = self
-            .states
-            .proficiencies
-            .lock()
-            .map_err(|_| AdmissionRefusal::Unavailable)?;
-        // An already moved source is idempotent. Never overwrite another
-        // destination's independently installed data with an old source copy.
-        if (progression.contains_key(&source) && progression.contains_key(&destination))
-            || (quests.contains_key(&source) && quests.contains_key(&destination))
-            || (wheel.contains_key(&source) && wheel.contains_key(&destination))
-            || (atelier.contains_key(&source) && atelier.contains_key(&destination))
-            || (proficiencies.contains_key(&source) && proficiencies.contains_key(&destination))
-            || proficiencies
-                .get(&source)
-                .is_some_and(|state| state.checkpoint.is_some())
-        {
-            return Err(AdmissionRefusal::Unavailable);
-        }
-        if let Some(data) = progression.remove(&source) {
-            progression.insert(destination, data);
-        }
-        if let Some(data) = quests.remove(&source) {
-            quests.insert(destination, data);
-        }
-        if let Some(data) = wheel.remove(&source) {
-            wheel.insert(destination, data);
-        }
-        if let Some(data) = atelier.remove(&source) {
-            atelier.insert(destination, data);
-        }
-        if let Some(data) = proficiencies.remove(&source) {
-            proficiencies.insert(destination, data);
-        }
-        Ok(())
-    }
-
-    /// The recovery caller proves the immutable handoff source and has already
-    /// installed the current destination observations. Retire only data left by
-    /// a surviving process; the old command namespace has its own owner.
-    pub(super) fn cleanup_house_source_progression(
-        &self,
-        source: GameSessionId,
-        destination: GameSessionId,
-    ) -> Result<(), AdmissionRefusal> {
-        if source == destination {
-            return Err(AdmissionRefusal::Rejected);
-        }
-        let mut progression = self
-            .states
-            .progression_sessions
-            .lock()
-            .map_err(|_| AdmissionRefusal::Unavailable)?;
-        let mut quests = self
-            .states
-            .quest_sessions
-            .lock()
-            .map_err(|_| AdmissionRefusal::Unavailable)?;
-        let mut wheel = self
-            .states
-            .wheel_sessions
-            .lock()
-            .map_err(|_| AdmissionRefusal::Unavailable)?;
-        let mut atelier = self
-            .states
-            .atelier_sessions
-            .lock()
-            .map_err(|_| AdmissionRefusal::Unavailable)?;
-        let mut proficiencies = self
-            .states
-            .proficiencies
-            .lock()
-            .map_err(|_| AdmissionRefusal::Unavailable)?;
-        if proficiencies
-            .get(&source)
-            .is_some_and(|state| state.checkpoint.is_some())
-        {
-            return Err(AdmissionRefusal::Unavailable);
-        }
-        progression.remove(&source);
-        quests.remove(&source);
-        wheel.remove(&source);
-        atelier.remove(&source);
-        proficiencies.remove(&source);
-        Ok(())
     }
 }
 

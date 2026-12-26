@@ -228,24 +228,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         result
     }
-    async fn release_house_dummy(&self, run: &Run) {
-        let Some(key) = run.house_dummy else { return };
-        let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
-        let Ok(Some(fence)) = budget
-            .retry_durability("exercise_dummy_release", || {
-                self.training_fence_durable(run.fence)
-            })
-            .await
-        else {
-            return;
-        };
-        let _ = budget
-            .retry_durability("exercise_dummy_release", || {
-                self.root
-                    .release_exercise_dummy(self.character, self.holder, fence, key)
-            })
-            .await;
-    }
     async fn advance_exercise(&self, run: &mut Run, stop: bool, now: u64) -> Option<Advance> {
         let unix_now = current_unix_micros();
         // LOOPTRAIN1-RL-CATCHUP-TICKS applies at either cadence.

@@ -28,7 +28,7 @@ use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::map_door::use_key_observed;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::map_door::{
-    doorway_occupied, reachable, use_door, use_key_checked, use_owned_door,
+    doorway_occupied, reachable, use_door, use_owned_door,
 };
 
 #[cfg(test)]

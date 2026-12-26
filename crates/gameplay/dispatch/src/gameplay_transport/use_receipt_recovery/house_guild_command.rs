@@ -1,7 +1,7 @@
 //! Read-only settlement of retained House and Guild command ordinals.
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::use_receipt_recovery::house_guild_command::HouseGuildCommandReceipt;
 
-use super::{CommandRef, ComposedFreshAdmission, UseReceipt};
+use super::{CommandRef, ComposedFreshAdmission};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::ControlLossEpochRefV1;
 use oteryn_protocol_oteryn::{guild_bank, guild_war, house, house_move_out};
@@ -13,13 +13,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: CurrentCharacterItemFence,
         request: HouseGuildCommandReceipt,
     ) {
-        self.states.command_ingress.set_use_receipt(
-            command,
-            Some(UseReceipt::HouseGuildCommand(
-                fence,
-                std::sync::Arc::new(request),
-            )),
-        );
+        self.owners
+            .retain_house_guild_command(command, fence, request)
     }
 
     pub(super) async fn read_house_guild_command_receipt(

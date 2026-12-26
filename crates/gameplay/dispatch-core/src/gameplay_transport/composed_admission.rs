@@ -1,13 +1,21 @@
 //! Core part of `gameplay_transport::composed_admission`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod achievements;
 pub mod admission;
 pub mod combat;
 pub mod control_loss;
+pub mod death;
 pub mod death_handover;
 pub mod items;
+pub mod npc;
+pub mod objects;
 pub mod premium;
 pub mod progression;
+pub mod spells;
+pub mod vitals;
 pub mod wheel;
+pub mod wheel_gift;
+pub mod world_map;
 
 use super::actor_spell::ChannelSpellStates;
 use super::*;
@@ -176,4 +184,38 @@ pub struct FamiliarLoginCheckoutProbe {
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
     pub static FAMILIAR_LOGIN_CHECKOUT: FamiliarLoginCheckoutProbe;
+}
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    pub static FRESH_ENTRY_BARRIER: std::sync::Arc<FreshEntryBarrier>;
+    pub static FRESH_COMMIT_START_BARRIER: std::sync::Arc<FreshCommitStartBarrier>;
+    pub static FRESH_COMMIT_ACK_BARRIER:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+    pub static FRESH_SPELL_ADMISSION_BARRIER:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Default)]
+pub struct FreshCommitStartBarrier {
+    pub ready: tokio::sync::Notify,
+    pub proceed: tokio::sync::Notify,
+    pub unavailable_once: std::sync::atomic::AtomicBool,
+    pub after_premium_refusal: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+    pub prepared: std::sync::Mutex<
+        Option<(
+            crate::durability::fresh_admission_composition::FreshAdmissionComposition,
+            FreshAdmissionCommitRequestV1,
+        )>,
+    >,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Default)]
+pub struct FreshEntryBarrier {
+    pub resolving: tokio::sync::Notify,
+    pub writer_locked: tokio::sync::Notify,
+    pub finished_resolving: tokio::sync::Notify,
+    pub writer_released: tokio::sync::Notify,
 }

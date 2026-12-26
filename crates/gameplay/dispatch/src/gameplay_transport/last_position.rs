@@ -71,17 +71,18 @@ use super::{ComposedFreshAdmission, operator_event, respawn_cell, respawn_cell_a
 #[allow(unused_imports)]
 use crate::domain::CharacterRevision;
 use crate::durability::DB_PASS_DEADLINE;
-use crate::durability::character_build::BuildOccurrence;
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::durability::character_death::ConsumedRespawn;
 #[cfg(test)]
 #[allow(unused_imports)]
+use crate::durability::character_last_position::LastPositionRecord;
+#[cfg(test)]
+#[allow(unused_imports)]
 use crate::durability::character_last_position::StoredLastPosition;
 use crate::durability::character_last_position::{
     FinalLastPosition, HouseLastPosition, LAST_POSITION_WRITE_BATCH, LastPositionCell,
-    LastPositionRecord, LastPositionWrite, LastVitals, PeriodicLastPosition,
-    ScopedPeriodicLastPosition,
+    LastPositionWrite, LastVitals, PeriodicLastPosition, ScopedPeriodicLastPosition,
 };
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::fresh_admission::FreshAdmissionStore;
@@ -107,6 +108,8 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::{
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::AdmissionPosition;
 use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::cell_of;
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::Capture;
 
 /// The batches of a pass in which every tracked session of a Channel is due.
 const MAX_WRITE_BATCHES: usize = MAX_TRACKED_SESSIONS.div_ceil(LAST_POSITION_WRITE_BATCH);
@@ -250,39 +253,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         failed
     }
-    async fn has_training_to_flush(&self, session: GameSessionId, actor: ExactActorRef) -> bool {
-        // Exercise can take the runtime lock while holding its session owner.
-        if self.has_exercise_run(session, actor).await {
-            return true;
-        }
-        let runtime = self.runtime.lock().await;
-        if runtime.player_control_facts(actor, session).is_ok() {
-            // Proficiency progresses independently of spell training. Queued deaths may
-            // still owe this contributor credit when shutdown takes its first snapshot.
-            let pending = self.states.proficiencies.lock().map_or(true, |states| {
-                states
-                    .get(&session)
-                    .is_some_and(|state| state.checkpoint_due(self.owner_now().get(), true))
-            });
-            if pending
-                || !self
-                    .states
-                    .attack
-                    .lock()
-                    .await
-                    .kills()
-                    .proficiency_principals(session)
-                    .is_empty()
-            {
-                return true;
-            }
-        }
-        self.states
-            .spell_states
-            .lock()
-            .await
-            .has_training_to_flush(&runtime, actor, session)
-    }
 }
 
 #[cfg(test)]
@@ -330,16 +300,6 @@ enum Captured {
     Held(&'static str),
     /// The actor has no current position in the pinned context.
     Gone,
-}
-
-/// One captured position: its record and the sequence it was captured with.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Capture {
-    record: LastPositionRecord,
-    house: Option<HouseLastPosition>,
-    write_sequence: u64,
-    at: Instant,
-    pending_vocation_refill: Option<BuildOccurrence>,
 }
 
 const fn position_of(cell: LastPositionCell) -> MovementLocalPosition {

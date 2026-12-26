@@ -278,25 +278,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map(Some)
     }
 
-    async fn current_kooldown_aid_receipt(
-        &self,
-        retry: &AdmissionRetryBudget<'_>,
-        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-        command: CommandRef,
-        wire: &[u8],
-    ) -> Result<bool, ItemUseError> {
-        retry_cube_read(retry, "kooldown_aid_current_receipt", || {
-            self.root.read_current_kooldown_aid_receipt(
-                self.character,
-                self.holder,
-                fence,
-                command,
-                wire.to_vec(),
-            )
-        })
-        .await
-    }
-
     async fn commit_kooldown_attempt(
         &self,
         actor: ExactActorRef,

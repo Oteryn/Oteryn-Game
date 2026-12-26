@@ -76,3 +76,24 @@ impl AdmissionOwners<'_, '_, '_> {
             .is_some_and(|run| run.actor == actor)
     }
 }
+
+impl AdmissionOwners<'_, '_, '_> {
+    pub async fn release_house_dummy(&self, run: &Run) {
+        let Some(key) = run.house_dummy else { return };
+        let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
+        let Ok(Some(fence)) = budget
+            .retry_durability("exercise_dummy_release", || {
+                self.training_fence_durable(run.fence)
+            })
+            .await
+        else {
+            return;
+        };
+        let _ = budget
+            .retry_durability("exercise_dummy_release", || {
+                self.root
+                    .release_exercise_dummy(self.character, self.holder, fence, key)
+            })
+            .await;
+    }
+}

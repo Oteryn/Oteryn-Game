@@ -1,8 +1,11 @@
+//! Core part of `gameplay_transport::cyclopedia_character::holdings`, moved unchanged from `oteryn-gameplay-dispatch`.
+
 use super::*;
 use crate::content::ReferenceItemField::Known;
 use std::collections::BTreeMap;
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn cyclopedia_holdings(
+
+impl AdmissionOwners<'_, '_, '_> {
+    pub async fn cyclopedia_holdings(
         &self,
         admitted: AdmittedSession,
         payload: &[u8],
