@@ -2,7 +2,7 @@
 use super::*;
 use crate::foundation::MovementPositionSnapshot;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 pub enum RottenMassiveKind {
     Energy,
     Agony,
@@ -75,27 +75,24 @@ impl RottenMassiveSource {
         {
             return Err(AttackError::InvalidPlan);
         }
-        let (key, y, kind) = match snapshot.state.policy.definition_key.as_str() {
-            "oteryn:creature.vemiath" => {
-                ("oteryn:creature.vemiath", 32335, RottenMassiveKind::Energy)
-            }
-            "oteryn:creature.chagorz" => {
-                ("oteryn:creature.chagorz", 32366, RottenMassiveKind::Energy)
-            }
-            "oteryn:creature.bakragore" => {
-                ("oteryn:creature.bakragore", 32397, RottenMassiveKind::Agony)
-            }
-            _ => return Err(AttackError::InvalidPlan),
-        };
+        let data = MASSIVE_ATTACKS
+            .as_ref()
+            .map_err(|_| AttackError::InvalidPlan)?;
+        let (key, y, kind) = data
+            .rooms
+            .iter()
+            .find(|(key, _, _)| *key == snapshot.state.policy.definition_key)
+            .ok_or(AttackError::InvalidPlan)?;
+        let (key, kind) = (key.as_str(), *kind);
         let at = runtime
             .read_actor_position(actor)
             .map_err(|_| AttackError::StaleIssuer)?
             .position();
         if snapshot.state.master.is_some()
             || runtime.native_summon_master(actor).is_some()
-            || at.floor != 15
-            || at.x.abs_diff(33043) > 15
-            || at.y.abs_diff(y) > 15
+            || at.floor != data.floor
+            || at.x.abs_diff(data.x) > data.radius
+            || at.y.abs_diff(*y) > data.radius
         {
             return Err(AttackError::InvalidPlan);
         }
@@ -202,7 +199,10 @@ impl RottenMassiveSource {
         if maximum == 0 || health > maximum || revision == 0 {
             return Err(AttackError::InvalidPlan);
         }
-        let percent = if self.phase == 1 { 15_u64 } else { 25_u64 };
+        let percent = MASSIVE_ATTACKS
+            .as_ref()
+            .map_err(|_| AttackError::InvalidPlan)?
+            .percent[usize::from(self.phase != 1)];
         let requested = u32::try_from((u64::from(maximum) * percent).div_ceil(100))
             .map_err(|_| AttackError::NumericOverflow)?;
         let occurrence = self.occurrence(target);
@@ -368,4 +368,29 @@ impl RottenMassiveDamagePlan {
     pub fn source_sequence(&self) -> u64 {
         self.source.due_us
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MassiveAttacks {
+    rooms: Vec<(String, i32, RottenMassiveKind)>,
+    x: i32,
+    floor: i16,
+    radius: u32,
+    percent: [u64; 2],
+}
+
+static MASSIVE_ATTACKS: std::sync::LazyLock<Result<MassiveAttacks, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/encounters/rotten-massive.json"
+        ))
+    });
+
+#[test]
+fn massive_attacks_loads() -> Result<(), &'static serde_json::Error> {
+    let data = MASSIVE_ATTACKS.as_ref()?;
+    assert!(!data.rooms.is_empty());
+    assert!(data.percent.iter().all(|value| *value <= 100));
+    Ok(())
 }

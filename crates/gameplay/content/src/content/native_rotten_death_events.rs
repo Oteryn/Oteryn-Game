@@ -7,14 +7,25 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, OnceLock};
 
-const COVERED_KEYS: &[&str] = &[
-    "oteryn:creature.bakragore",
-    "oteryn:creature.chagorz",
-    "oteryn:creature.ichgahal",
-    "oteryn:creature.murcion",
-    "oteryn:creature.mushroom",
-    "oteryn:creature.vemiath",
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RottenDeaths {
+    creatures: [String; 6],
+}
+
+static ROTTEN_DEATHS: std::sync::LazyLock<Result<RottenDeaths, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/encounters/rotten-death-events.json"
+        ))
+    });
+
+#[test]
+fn rotten_deaths_loads() -> Result<(), &'static serde_json::Error> {
+    let data = ROTTEN_DEATHS.as_ref()?;
+    assert!(data.creatures.is_sorted());
+    Ok(())
+}
 const FROZEN_SOURCE_SHA256: &str =
     "fd21849dd13decf03b015c7d64692ae6380e50b45f5c61e59e00060c45c7309d";
 const RAW: &[u8] = include_bytes!(
@@ -101,14 +112,16 @@ fn capture() -> Option<&'static Capture> {
 }
 
 pub(crate) fn requires_native_death_events(key: &str) -> bool {
-    COVERED_KEYS.contains(&key)
+    ROTTEN_DEATHS
+        .as_ref()
+        .is_ok_and(|data| data.creatures.iter().any(|value| value == key))
 }
 
 pub(crate) fn death_event_policies(
     document: &CreatureProfilesDocument,
     outer: [u8; 32],
 ) -> Vec<Arc<QualifiedNativeDeathEvents>> {
-    let Some(capture) = capture() else {
+    let (Some(capture), Ok(data)) = (capture(), ROTTEN_DEATHS.as_ref()) else {
         return Vec::new();
     };
     if outer == [0; 32]
@@ -118,13 +131,13 @@ pub(crate) fn death_event_policies(
         || capture.source_revision != "201189f871d23597b82caf88fd611454a2ddefb8"
         || document.source_definitions_sha256.as_deref()
             != Some(capture.source_definitions_sha256.as_str())
-        || capture.records.len() != COVERED_KEYS.len()
+        || capture.records.len() != data.creatures.len()
         || capture.sources.len() != 9
         || !capture
             .records
             .iter()
             .map(|row| row.creature_key.as_str())
-            .eq(COVERED_KEYS.iter().copied())
+            .eq(data.creatures.iter().map(String::as_str))
     {
         return Vec::new();
     }
