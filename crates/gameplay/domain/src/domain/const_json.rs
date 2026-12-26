@@ -86,6 +86,34 @@ impl ConstJson {
         }
     }
 
+    /// Skip an array and return its length.
+    pub const fn skip_array(&mut self) -> usize {
+        self.token(b'[');
+        if self.peek() == b']' {
+            self.at += 1;
+            return 0;
+        }
+        let mut length = 1;
+        let mut depth = 0;
+        loop {
+            match self.peek() {
+                b'"' => {
+                    self.text();
+                    continue;
+                }
+                b'[' | b'{' => depth += 1,
+                b']' if depth == 0 => {
+                    self.at += 1;
+                    return length;
+                }
+                b']' | b'}' => depth -= 1,
+                b',' if depth == 0 => length += 1,
+                _ => {}
+            }
+            self.at += 1;
+        }
+    }
+
     const fn unsigned(&mut self, maximum: u64) -> u64 {
         self.peek();
         let bytes = self.json.as_bytes();
@@ -179,6 +207,19 @@ mod tests {
         assert!(!json.boolean());
         json.token(b'}');
         json.finish();
+    }
+
+    #[test]
+    fn counts_the_elements_of_a_skipped_array() {
+        for (document, length) in [
+            ("[]", 0),
+            ("[[1, 2], [3, 4]]", 2),
+            ("[{\"a\": \"],\"}, 5]", 2),
+        ] {
+            let mut json = ConstJson::new(document);
+            assert_eq!(json.skip_array(), length);
+            json.finish();
+        }
     }
 
     #[test]
