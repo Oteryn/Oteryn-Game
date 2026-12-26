@@ -124,7 +124,13 @@ impl CompanionTurn<'_> {
             return None;
         }
         let cells = self.room.movement_cells();
-        let doors = crate::map::floor::BundleDoors(&self.map?.facts);
+        // A World without a bundle map has no doors that could stand in the way.
+        let no_doors = std::collections::BTreeSet::<LogicalCell>::new();
+        let closed: &dyn crate::map::floor::CellBlocker = match self.map {
+            Some(map) => &map.facts,
+            None => &no_doors,
+        };
+        let doors = crate::map::floor::BundleDoors(closed);
         let sees =
             |from, to| crate::movement::relocate::creature_sight_clear(cells, &doors, from, to);
         if (source.area.is_none() || source.needs_target) && !sees(from, to) {

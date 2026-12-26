@@ -84,9 +84,7 @@ pub(super) fn source_world_positions_with_door(
 ) -> TestResult<crate::map::boot::BundleWorld> {
     let rows: Vec<_> = choices.iter().map(|(_, y, _)| (*y, appearance)).collect();
     // A player walks round a chest, not over it, so an open row lies south of the chests.
-    // A key door keeps the single row: it is the only way to its chest.
-    let height = if native.is_some() { 1 } else { 2 };
-    source_world_rectangle_positions(chest, choices, appearance, height, 2, &[], &rows, native)
+    source_world_rectangle_positions(chest, choices, appearance, 2, 2, &[], &rows, native)
 }
 
 pub(super) fn source_world_rectangle(
