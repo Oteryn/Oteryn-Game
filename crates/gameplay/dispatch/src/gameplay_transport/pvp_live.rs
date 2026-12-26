@@ -18,6 +18,7 @@ use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef};
 use crate::spell::combat_batch::OwnerCombatBatch;
 use crate::world_runtime::LocalObjectRuntime;
 pub use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::PendingPvpHit;
+#[cfg(any(test, feature = "test-support"))]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::faults;
 use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::park;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::selected_player;
