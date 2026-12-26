@@ -2006,6 +2006,69 @@
       "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
     },
     {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "current": "e2c6faa7fb83c73fccf1262f753f66c310340634ef0ad933f836b734ec67c9df",
+      "previous": [
+        "91f101f8fde3b40d48238b22be7692e1cdca8b48e1b984a6721a32cd3962c10d"
+      ],
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "current": "8544871368bdde7dc78b66c6a5e97cd3b326949bcffc044272a6358adf0d0c86",
+      "previous": [
+        "843046f2213171891a909857b018c211063547dbf871b25852838260e13ca934"
+      ],
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "current": "c9f876f18d33bcc5e148d8e0e89172561c50455e1be67cccd72e75030e3a7acd",
+      "previous": [
+        "21c0a577a9ad4e906dab2f1a81ca60127c3c37cb8c031df4fafeeaa9a72cd184"
+      ],
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "current": "331926c8de6656860588d4d5afddc54b626bc68729a1a53332d19f57d3ec7dad",
+      "previous": [
+        "f8af03dc54dafba9eabf82270507f9950e1d228aa7f4a3d8a030493f8f8419d6"
+      ],
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "current": "953ce46ce85a988c0ccac79e1e259c2f22c760c57fce0b10f7f5af76483232ff",
+      "previous": [
+        "39800538b3c20a790038acdaa408a97c5a082006d8a7aad33e5dff54720024bb"
+      ],
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "current": "c89c612f97cb1432dad032e8547ce766cb4fbd3d6584a056aaaab7603ad02940",
+      "previous": [
+        "9b3ceab7affc7d990a0cee19c8b7d32af276d397b377e03eabdbb87d58ec67c6"
+      ],
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "current": "5aed568e44407cc49f6c33d12062c9fb1f96a292967c8c8ffa09eae975d22686",
+      "previous": [
+        "066113b1d9de04a9356f96e1b3bd107c39ec8dfece29fd1721cc1ec38f21bf59"
+      ],
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
       "kind": "native_gameplay",
       "quest": "oteryn:quest.the_new_frontier_quest",
       "current": "61034f9e3365c8817d659f8ffa59a0f21e404d2a41dfc6099a48a5cedd71018f",
@@ -2919,6 +2982,167 @@
       "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
     },
     {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "unit": "91f101f8fde3b40d48238b22be7692e1cdca8b48e1b984a6721a32cd3962c10d",
+      "train": "e2c6faa7fb83c73fccf1262f753f66c310340634ef0ad933f836b734ec67c9df",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "unit": "843046f2213171891a909857b018c211063547dbf871b25852838260e13ca934",
+      "train": "8544871368bdde7dc78b66c6a5e97cd3b326949bcffc044272a6358adf0d0c86",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "unit": "df8620ae335fac321af2ba24877b93a4dd7ba4b410285246f243446e96d1baaf",
+      "train": "8544871368bdde7dc78b66c6a5e97cd3b326949bcffc044272a6358adf0d0c86",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "unit": "21c0a577a9ad4e906dab2f1a81ca60127c3c37cb8c031df4fafeeaa9a72cd184",
+      "train": "c9f876f18d33bcc5e148d8e0e89172561c50455e1be67cccd72e75030e3a7acd",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "unit": "c298cddb7a619c8b51be6e6df8a4ffa2e23fee4950aa2a7cfe46b5a0a83d776c",
+      "train": "c9f876f18d33bcc5e148d8e0e89172561c50455e1be67cccd72e75030e3a7acd",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "2c5453b476d04277fef5fcb9a0816805c039d3361eea70bf28ffda1846693c8f",
+      "train": "331926c8de6656860588d4d5afddc54b626bc68729a1a53332d19f57d3ec7dad",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "69a1b3cfaa0d7f3b921da0ea7bb3bafd1de62a22e484e4c333541ba29c9b2a79",
+      "train": "331926c8de6656860588d4d5afddc54b626bc68729a1a53332d19f57d3ec7dad",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620",
+      "train": "331926c8de6656860588d4d5afddc54b626bc68729a1a53332d19f57d3ec7dad",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "e7b93071256675e0761e1f327fdedbd5aa17626185b4c01dec3d8dfe505cb6a9",
+      "train": "331926c8de6656860588d4d5afddc54b626bc68729a1a53332d19f57d3ec7dad",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "f8af03dc54dafba9eabf82270507f9950e1d228aa7f4a3d8a030493f8f8419d6",
+      "train": "331926c8de6656860588d4d5afddc54b626bc68729a1a53332d19f57d3ec7dad",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "unit": "2c3b037dd13d724ea7b0371afc5756318c94d91285bfc6620aa710bb3005899f",
+      "train": "953ce46ce85a988c0ccac79e1e259c2f22c760c57fce0b10f7f5af76483232ff",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "unit": "39800538b3c20a790038acdaa408a97c5a082006d8a7aad33e5dff54720024bb",
+      "train": "953ce46ce85a988c0ccac79e1e259c2f22c760c57fce0b10f7f5af76483232ff",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "unit": "4c96930f43d73c762b1f0e546c0f71aa11a24a504fbde760e03327b4e0db74ce",
+      "train": "953ce46ce85a988c0ccac79e1e259c2f22c760c57fce0b10f7f5af76483232ff",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "unit": "574ac9da5dbd660644de67c2c22bd2c21e4314612322b3b2c1c4e942878bbd3d",
+      "train": "953ce46ce85a988c0ccac79e1e259c2f22c760c57fce0b10f7f5af76483232ff",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "unit": "6fab101ececa5d8f2672f1cb05dcf595c9d56d2795e6fcd12f10205ad09a7395",
+      "train": "953ce46ce85a988c0ccac79e1e259c2f22c760c57fce0b10f7f5af76483232ff",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "unit": "cbc0d3c2dfe847aa97daad45f4d322331ea90416ed774d5dddfc4cc7b4567281",
+      "train": "953ce46ce85a988c0ccac79e1e259c2f22c760c57fce0b10f7f5af76483232ff",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "unit": "98c56662279e833a7eb8ac51c9b7f50617da843296f61af6b8d3a69d306464b5",
+      "train": "c89c612f97cb1432dad032e8547ce766cb4fbd3d6584a056aaaab7603ad02940",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "unit": "9b3ceab7affc7d990a0cee19c8b7d32af276d397b377e03eabdbb87d58ec67c6",
+      "train": "c89c612f97cb1432dad032e8547ce766cb4fbd3d6584a056aaaab7603ad02940",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "unit": "066113b1d9de04a9356f96e1b3bd107c39ec8dfece29fd1721cc1ec38f21bf59",
+      "train": "5aed568e44407cc49f6c33d12062c9fb1f96a292967c8c8ffa09eae975d22686",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "unit": "22db0b0b39a6a299def5ea0466fd0def68f98d9ccba6e209ae2108ecefec0a6b",
+      "train": "5aed568e44407cc49f6c33d12062c9fb1f96a292967c8c8ffa09eae975d22686",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "unit": "35328c473d439745f7ca3c139c55427797ba7e21f6323ceba1f819c6ab681584",
+      "train": "5aed568e44407cc49f6c33d12062c9fb1f96a292967c8c8ffa09eae975d22686",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "unit": "e5f4033817cca4c9f267379f185fa7c6ed2f2ec755544abc132221dc9b49b0a2",
+      "train": "5aed568e44407cc49f6c33d12062c9fb1f96a292967c8c8ffa09eae975d22686",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "unit": "fccf411202ebb611755a2198fd560bcf4aab2f25d70ab874d7403373e20714ac",
+      "train": "5aed568e44407cc49f6c33d12062c9fb1f96a292967c8c8ffa09eae975d22686",
+      "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
       "kind": "authored_gameplay",
       "quest": "oteryn:quest.bored_mini_world_change",
       "current": "fdd442fa935b131c13ee941c9f04b7fcf879c8a3f9c401e41e33832351a72dcf",
@@ -3546,6 +3770,24 @@
         "oteryn:quest-progress/wrath-city/prisoners",
         "oteryn:quest-progress/wrath-city/supplies"
       ]
+    },
+    {
+      "kind": "daily_npc",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "active": "8544871368bdde7dc78b66c6a5e97cd3b326949bcffc044272a6358adf0d0c86",
+      "current_npc": "fde3ffe6f1c9df8a4177e3b495ad61f89ce157680bf9391378176df9b2526571",
+      "previous": "f4aea058bd9f28e4c1f12b44413cc4f37ad6ad8488246bc66626f8d7b497ddc8",
+      "added_tracks": [
+        "oteryn:quest-progress/bigfoot-daily/crystal-packages-opened"
+      ]
+    },
+    {
+      "kind": "daily_npc",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "active": "8544871368bdde7dc78b66c6a5e97cd3b326949bcffc044272a6358adf0d0c86",
+      "current_npc": "fde3ffe6f1c9df8a4177e3b495ad61f89ce157680bf9391378176df9b2526571",
+      "previous": "dfe6bb5c8b930d54b72eec6ac8092638ec142437e0e9277984770e617641bf6e",
+      "added_tracks": []
     }
   ]
 }
