@@ -2,6 +2,34 @@
 //!
 //! The changed item is the source of the receipt and the tool its second input, as for the
 //! rust remover. One roll per command decides, so a replay returns the first result.
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/repair-tools.json"),
+    muck_remover: u32,
+    string_of_mending: u32,
+    moonlight_crystals: u32,
+    blockhit: (Key,u16),
+    green_rings: (Key,u16),
+    magic_green: (Key,u16),
+);
+
+#[test]
+fn loads_repair_tools() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/items/repair-tools.json"
+    ))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "muck_remover": PROFILE.muck_remover,
+            "string_of_mending": PROFILE.string_of_mending,
+            "moonlight_crystals": PROFILE.moonlight_crystals,
+            "blockhit": PROFILE.blockhit,
+            "green_rings": PROFILE.green_rings,
+            "magic_green": PROFILE.magic_green,
+        })
+    );
+    Ok(())
+}
+
 use super::item_uses::{Cue, effects, output};
 use super::{
     AchievementProgress, NativeGameplayState, NoveltyEffects, NoveltyKind, NoveltyPlan,
@@ -9,13 +37,13 @@ use super::{
 };
 
 const DRAW: u8 = 4;
-const MUCK_REMOVER: u32 = 16_101;
-const STRING_OF_MENDING: u32 = 20_208;
-const MOONLIGHT_CRYSTALS: u32 = 22_083;
+const MUCK_REMOVER: u32 = PROFILE.muck_remover;
+const STRING_OF_MENDING: u32 = PROFILE.string_of_mending;
+const MOONLIGHT_CRYSTALS: u32 = PROFILE.moonlight_crystals;
 
-const BLOCKHIT: Cue = ("canary.appearance:effect/blockhit", 4);
-const GREEN_RINGS: Cue = ("canary.appearance:effect/green-rings", 9);
-const MAGIC_GREEN: Cue = ("canary.appearance:effect/magic-green", 15);
+const BLOCKHIT: Cue = PROFILE.blockhit;
+const GREEN_RINGS: Cue = PROFILE.green_rings;
+const MAGIC_GREEN: Cue = PROFILE.magic_green;
 
 /// muck_remover.lua:1-11: the last roll of 1..=9999 of each product.
 const MUCK: [(u64, u32, u32); 9] = [

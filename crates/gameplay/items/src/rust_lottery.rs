@@ -4,8 +4,6 @@ use crate::item_craft::{CookingConversion, output_definition};
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_domain::domain::item_definition::TypedDefinitionRef;
 
-const RUST_REMOVER: &str = "oteryn:item.tibia.i9016";
-
 const RUST: &[(u32, &[(u32, u32)])] = &[
     (
         8894,
@@ -96,6 +94,7 @@ const RUST: &[(u32, &[(u32, u32)])] = &[
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Lottery<'a> {
+    rust_remover: &'a str,
     ticket: &'a str,
     blood: &'a str,
     prize: u32,
@@ -109,7 +108,13 @@ static LOTTERY: std::sync::LazyLock<Lottery<'static>> = std::sync::LazyLock::new
         "../../../../content/items/lottery-ticket.json"
     ))
     .expect("invalid lottery-ticket content");
-    assert!(data.odds > 0 && data.prize > 0 && !data.ticket.is_empty() && !data.blood.is_empty());
+    assert!(
+        data.rust_remover.starts_with("oteryn:item.tibia.i")
+            && data.odds > 0
+            && data.prize > 0
+            && !data.ticket.is_empty()
+            && !data.blood.is_empty()
+    );
     data
 });
 
@@ -178,8 +183,10 @@ pub fn rust_conversion(
     rusty: &TypedDefinitionRef,
     draw: u64,
 ) -> Option<CookingConversion> {
-    (tool.production_key == RUST_REMOVER && admitted(native, tool) && admitted(native, rusty))
-        .then_some(())?;
+    (tool.production_key == LOTTERY.rust_remover
+        && admitted(native, tool)
+        && admitted(native, rusty))
+    .then_some(())?;
     let rusty_id = rusty
         .production_key
         .strip_prefix("oteryn:item.tibia.i")?
