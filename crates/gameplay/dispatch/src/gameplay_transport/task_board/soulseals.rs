@@ -1,14 +1,11 @@
 //! T114: one-use authorization, authoritative catalogue, and atomic solo entry.
+use super::host::{AdmittedSession, ConnectionIdentifiers, SecureIdentifiers, UseCommand};
 use super::{ComposedFreshAdmission, TaskBoardReply};
 use crate::content::ProjectV2AuthoringProfileData;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::task_board::SoulsealFight;
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef};
-use crate::gameplay_transport::{
-    SecureIdentifiers,
-    connection::{AdmittedSession, ConnectionIdentifiers, UseCommand},
-};
 use oteryn_protocol_oteryn::task_board::{self as board, soulpit as wire};
 use std::{collections::BTreeMap, sync::Mutex};
 #[derive(Clone)]
@@ -176,12 +173,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return refused("Fight content unavailable");
         };
-        let Some(current) = crate::gameplay_transport::character_gameplay_fence::current(
-            self,
-            admitted.game_session_id,
-            false,
-        )
-        .await
+        let Some(current) = super::host::current(self, admitted.game_session_id, false).await
         else {
             return refused("Session no longer current");
         };
@@ -323,7 +315,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if !ready {
                     return refused("Entry requires the Soulpit entrance slot, alive and idle");
                 }
-                let request = crate::gameplay_transport::soulpit::SoulpitEntryIntent {
+                let request = super::host::SoulpitEntryIntent {
                     actor,
                     command: UseCommand {
                         game_session_id: admitted.game_session_id,
@@ -331,11 +323,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         item_fence: Some(fence),
                     },
                     encoded_intent: payload.into(),
-                    selected: Some(
-                        crate::gameplay_transport::soulpit::SoulpitSelection::Soulseals {
-                            species: fight.species,
-                        },
-                    ),
+                    selected: Some(super::host::SoulpitSelection::Soulseals {
+                        species: fight.species,
+                    }),
                 };
                 match self.enter_shared_soulpit(request).await {
                     Ok(Some(result))

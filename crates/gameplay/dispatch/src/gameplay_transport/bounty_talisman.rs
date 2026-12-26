@@ -2,10 +2,10 @@
 //! comments 6542770501 and 6542842489. Damage and life leech have independent
 //! 15%/10% activation draws; retries use the original physical occurrence.
 
+use super::host::ComposedFreshAdmission;
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::task_board::BountyTalismanSnapshot;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
-use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::spell::combat_batch::{OwnerCombatBatch, OwnerCombatChange};
 use oteryn_gameplay_combat_rules::elite_bounty;
 use oteryn_simulation_determinism::{
@@ -95,9 +95,9 @@ pub(in crate::gameplay_transport) fn apply_spell_bonuses_with_leech(
     snapshot: &BountyTalismanSnapshot,
     root: &GameplayDecisionRoot,
     occurrence: DecisionOccurrenceId,
-    leech_inputs: &mut [crate::gameplay_transport::item_spell_augments::leech_projection::Target],
+    leech_inputs: &mut [super::host::Target],
     (states, mut owner): (
-        &crate::gameplay_transport::actor_spell::ChannelSpellStates,
+        &super::host::ChannelSpellStates,
         Option<&mut crate::spell::magnitude_owner::PreparedMagnitudeOwner>,
     ),
 ) -> Option<Vec<SpellLeech>> {
@@ -173,7 +173,7 @@ pub(in crate::gameplay_transport) fn apply_spell_bonuses_with_leech(
     Some(leech)
 }
 
-impl crate::gameplay_transport::actor_spell::ChannelSpellStates {
+impl super::host::ChannelSpellStates {
     pub(in crate::gameplay_transport) fn set_elite_bounty(
         &mut self,
         runtime: &ChannelRuntimeV1,

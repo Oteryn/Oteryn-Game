@@ -1,9 +1,9 @@
 //! Server-owned eligible-time sampling. The spell lane serializes equipment moves,
 //! checkpoints and release; no client command or capability advances these clocks.
-use super::ComposedFreshAdmission;
-use super::channel_journal::Unsaved;
-use super::owner_copy::Part;
-use super::timed_item_clock::ClockCheckpointError;
+use super::task_board::host::ClockCheckpointError;
+use super::task_board::host::ComposedFreshAdmission;
+use super::task_board::host::Part;
+use super::task_board::host::Unsaved;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::imbuement::{
     EquippedImbuement, ImbuementCheckpoint, ImbuementCheckpointOutcome, ImbuementElapsed,
@@ -817,7 +817,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             clocks: self.states.timed_items.imbuement_clock_handle(),
             session,
             now: Box::new(move || {
-                super::monk_save::owner_time(
+                super::task_board::host::owner_time(
                     origin,
                     #[cfg(test)]
                     &test_time,
@@ -851,7 +851,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Prove the staged read still belongs to the same actor, scope, lease and transport.
     pub(super) fn imbuement_fence_scope(
-        states: &super::actor_spell::ChannelSpellStates,
+        states: &super::task_board::host::ChannelSpellStates,
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         fence: CurrentCharacterItemFence,

@@ -12,10 +12,9 @@ mod metadata;
 use std::sync::LazyLock;
 
 use super::charm::native::{CharmConnectionContent, NativeCharmProgressionPort, receipt_outcome};
-use super::guild_intent::GuildReply;
-use super::{
-    AdmissionRetryBudget, ComposedFreshAdmission, capabilities::OfferedCapability,
-    connection::AdmittedSession,
+use super::task_board::host::GuildReply;
+use super::task_board::host::{
+    AdmissionRetryBudget, AdmittedSession, ComposedFreshAdmission, OfferedCapability,
 };
 use crate::content::ProjectEvidenceLimits;
 use crate::domain::bestiary::BestiaryRace;
@@ -55,11 +54,11 @@ pub(super) async fn observe_guard<T>(
 pub(super) fn guard_recovered(error: &crate::durability::DurabilityError, attempts: u32) {
     let (Ok(stage), Some(trace)) = (
         GUARD_STAGE.try_with(|stage| *stage),
-        super::connection::diagnostic_connection_trace(),
+        super::task_board::host::diagnostic_connection_trace(),
     ) else {
         return;
     };
-    let session = super::format_connection_trace(trace);
+    let session = super::task_board::host::format_connection_trace(trace);
     oteryn_error_codes::emit(
         "oteryn-game-server",
         &oteryn_error_codes::Line::new(
@@ -175,8 +174,9 @@ pub(super) fn fee_change(
     backpack: Option<&crate::durability::item_transfer::CharacterBackpack>,
     item_instance_ids: [[u8; 16]; 2],
 ) -> Option<FeeChangeFacts> {
-    let (gold, platinum, crystal) = super::npc_command::bank_coin_definitions(admission, runtime)?;
-    let index = super::item_ref_admission::pinned_index(runtime, admission.active_generation)?;
+    let (gold, platinum, crystal) =
+        super::task_board::host::bank_coin_definitions(admission, runtime)?;
+    let index = super::task_board::host::pinned_index(runtime, admission.active_generation)?;
     let fallback = crate::durability::item_mint::TypedDefinitionRef {
         family: "Item".into(),
         production_key: "oteryn:item.tibia.i2854".into(),
@@ -186,7 +186,7 @@ pub(super) fn fee_change(
         .active_generation
         .and_then(crate::content::ActiveGeneration::native_gameplay)?;
     let definition = backpack.map_or(&fallback, |b| &b.backpack.definition);
-    let backpack = super::item_ref_admission::generation_item_facts(native, definition).ok()?;
+    let backpack = super::task_board::host::generation_item_facts(native, definition).ok()?;
     Some(FeeChangeFacts {
         item_instance_ids,
         gold,
@@ -243,7 +243,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let budget = AdmissionRetryBudget::for_command(self.root);
         let current = match budget
             .retry_durability("charm_session", || {
-                super::character_gameplay_fence::current_once(self, admitted.game_session_id, false)
+                super::task_board::host::current_once(self, admitted.game_session_id, false)
             })
             .await
         {
@@ -261,10 +261,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.states.command_ingress.bind_use_receipt(
             CommandRef::new(admitted.game_session_id, id),
             payload,
-            super::session_ingress::UseReceipt::Charm(fence),
+            super::task_board::host::UseReceipt::Charm(fence),
         );
         let derive =
-            |tag: &[u8]| super::npc_trade_command::derived(tag, admitted.game_session_id, id.get());
+            |tag: &[u8]| super::task_board::host::derived(tag, admitted.game_session_id, id.get());
         let backpack = if matches!(
             action,
             CharmProgressionAction::Remove { .. } | CharmProgressionAction::ResetAll
@@ -387,7 +387,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             CharmProgressionAction::Remove { .. } => "charm_remove",
             CharmProgressionAction::ResetAll => "charm_reset_all",
         };
-        let occurred_at_unix_ms = super::npc_trade_command::unix_ms_now();
+        let occurred_at_unix_ms = super::task_board::host::unix_ms_now();
         let action_result = budget
             .retry_durability(stage, || {
                 let port = &port;
@@ -445,7 +445,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(DurabilityError::CommitOutcomeUnknown) => {
                 // The write may have committed: neither a refusal nor busy is true. Keep the
                 // original open for `recover_charm_progression` and stop its old assignments.
-                super::command_write::record_unresolved();
+                super::task_board::host::record_unresolved();
                 self.install_charm_views(admitted, actor, fence.character_id, None)
                     .await;
                 return GuildReply::Unavailable;
@@ -513,7 +513,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .ok()?;
         let ready = {
             let runtime = self.runtime.lock().await;
-            super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_some()
+            super::task_board::host::pinned_index(&runtime, self.active_generation).is_some()
                 && self
                     .active_generation
                     .and_then(|active| active.native_gameplay())
@@ -637,7 +637,7 @@ fn command_occurrence(
     session: crate::foundation::GameSessionId,
     command: CommandId,
 ) -> Option<CharmCommandOccurrence> {
-    CharmCommandOccurrence::from_bytes(super::npc_trade_command::derived(
+    CharmCommandOccurrence::from_bytes(super::task_board::host::derived(
         b"charm-progression:occurrence",
         session,
         command.get(),

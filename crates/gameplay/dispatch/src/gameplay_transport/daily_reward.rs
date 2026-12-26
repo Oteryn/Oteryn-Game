@@ -1,8 +1,8 @@
 //! DAILY-1: real admitted commands and shrine USE. The spell lane holds position
 //! stable through a claim; the native Root independently fences every DB pass.
-use super::ComposedFreshAdmission;
-use super::capabilities::OfferedCapability;
-use super::connection::{FreshAdmissionAuthority, UseCommand, UseOutcome};
+use super::task_board::host::ComposedFreshAdmission;
+use super::task_board::host::OfferedCapability;
+use super::task_board::host::{FreshAdmissionAuthority, UseCommand, UseOutcome};
 use crate::content::daily_reward::DailyRewardContent;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::daily_reward_claim::{
@@ -157,17 +157,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let mut runtime = self.runtime.lock().await;
         if runtime.player_control_facts(actor, session).is_err()
-            || super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_none()
+            || super::task_board::host::pinned_index(&runtime, self.active_generation).is_none()
         {
             return false;
         }
-        if let Some(at) = super::bundle_map_position::bundle_map_position(
-            &mut runtime,
-            self.movement_cells(),
-            actor,
-        ) {
+        if let Some(at) =
+            super::task_board::host::bundle_map_position(&mut runtime, self.movement_cells(), actor)
+        {
             let Some(index) =
-                super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+                super::task_board::host::pinned_index(&runtime, self.active_generation)
             else {
                 return false;
             };
@@ -199,7 +197,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     reference,
                                 ) = facts.definition
                                 && let Some(definition) =
-                                    super::item_look::typed_definition(index, reference)
+                                    super::task_board::host::typed_definition(index, reference)
                                 && content.shrine_source_ids.iter().any(|id| {
                                     definition.production_key == format!("oteryn:item.tibia.i{id}")
                                 })
@@ -301,7 +299,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (
                     runtime.player_control_facts(actor, command.game_session_id)
                         .is_ok_and(|facts| facts.control_loss.is_none()),
-                    super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+                    super::task_board::host::pinned_index(&runtime, self.active_generation)
                         .is_some(),
                 )
             };
@@ -338,9 +336,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // busy holder longer than one command window, without the lane other casts need.
         let permit = (!query).then_some(permit);
         let budget = if query {
-            super::AdmissionRetryBudget::for_initial_read(self.root)
+            super::task_board::host::AdmissionRetryBudget::for_initial_read(self.root)
         } else {
-            super::AdmissionRetryBudget::for_command(self.root)
+            super::task_board::host::AdmissionRetryBudget::for_command(self.root)
         };
         let view = loop {
             match self
@@ -350,18 +348,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 Ok(view) => break view,
                 Err(error) => {
-                    super::operator_event(&format!(
+                    super::task_board::host::operator_event(&format!(
                         "event=daily_reward_refused phase=reward_view error={error:?} command_id={}",
                         command.command_id,
                     ));
                     let transient = matches!(&error, DailyRewardClaimError::Durability(error)
-                        if super::transient_preparation(error));
+                        if super::task_board::host::transient_preparation(error));
                     // The unopened shrine cannot grant a reward. Keep typed
                     // authority/receipt outcomes when the durable view is readable.
                     if shrine_required && transient {
                         return refusal(4);
                     }
-                    if transient && budget.retries_unavailable(super::AdmissionRefusal::Unavailable).await {
+                    if transient
+                        && budget
+                            .retries_unavailable(
+                                super::task_board::host::AdmissionRefusal::Unavailable,
+                            )
+                            .await
+                    {
                         continue;
                     }
                     return if remote_query { None } else { refusal(5) };
@@ -458,7 +462,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 fence,
                 request,
                 plan,
-                &super::spell_premium_coordinator::DailyRewardPremium(self.premium_coordinator),
+                &super::task_board::host::DailyRewardPremium(self.premium_coordinator),
             )
             .await;
         slot.observe_committed_action();
@@ -487,7 +491,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Err(DailyRewardClaimError::InstantAccessUnavailable) => refusal(4),
             Err(DailyRewardClaimError::Durability(error)) => {
-                super::flag_checkout(error);
+                super::task_board::host::flag_checkout(error);
                 refusal(5)
             }
             Err(_) => refusal(5),

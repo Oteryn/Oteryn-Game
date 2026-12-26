@@ -1,5 +1,5 @@
 //! Read-only catalogue from the real Atelier owner and executed modifier calculations.
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::task_board::host::{AdmittedSession, ComposedFreshAdmission};
 use oteryn_gameplay_progression::{wheel::base_vocation, wheel_gem_data::WheelGemData};
 use oteryn_protocol_oteryn::gem_presentation as wire;
 #[path = "gem_presentation/catalogue.rs"]

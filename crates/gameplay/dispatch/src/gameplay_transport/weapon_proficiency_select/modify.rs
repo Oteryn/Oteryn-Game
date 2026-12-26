@@ -305,7 +305,7 @@ pub(in crate::gameplay_transport) async fn execute(
         {
             return None;
         }
-        super::super::actor_spell::qualified_protection_zone(
+        super::super::task_board::host::qualified_protection_zone(
             &mut runtime,
             owner.movement_cells(),
             actor,

@@ -1,4 +1,4 @@
-use super::super::{checkout_outcome, operator_event, park_command};
+use super::super::task_board::host::{checkout_outcome, operator_event, park_command};
 use super::*;
 use crate::durability::daily_reward_delivery::ReturnerOutcome;
 impl ComposedFreshAdmission<'_, '_, '_> {

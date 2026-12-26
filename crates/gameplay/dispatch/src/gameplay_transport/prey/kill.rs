@@ -1,10 +1,10 @@
 //! PREY-DIFF: one receipt-fenced measurement descendant of the existing kill queue.
+use super::super::task_board::host::PendingKillSettlement;
 use super::*;
 use crate::combat::{CombatDeathRewardLootError, CommittedCorpseLoot};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::character_revision_sequencer::RevisionSlot;
 use crate::durability::prey::loot_value;
-use crate::gameplay_transport::kill_reward::PendingKillSettlement;
 use sha2::{Digest, Sha256};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
