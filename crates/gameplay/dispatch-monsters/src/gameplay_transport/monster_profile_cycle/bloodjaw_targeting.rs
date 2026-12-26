@@ -1,14 +1,14 @@
 //! Current player-owned vocation/vitals -> donor Bloodjaw priority -> native AI owner.
-use super::*;
 use crate::ai_think::CreatureAiTable;
-use crate::foundation::ExactActorRef;
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
+use crate::gameplay_transport::host::ChannelSpellStates;
 use oteryn_gameplay_content::content::spell_data::Vocation;
 use oteryn_gameplay_encounters::bosses::rotten_blood::{
     RoomPosition,
     elder_bloodjaw_think::{BloodjawCandidate, ELDER_BLOODJAW_KEY, best_target},
 };
 
-pub(super) struct PlayerFacts {
+pub struct PlayerFacts {
     actor: ExactActorRef,
     vocation: Vocation,
     health: u32,
@@ -16,7 +16,7 @@ pub(super) struct PlayerFacts {
 }
 
 /// Missing owner facts withhold this callback; never rank an incomplete roster.
-pub(super) fn current_players(
+pub fn current_players(
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
 ) -> Option<Vec<PlayerFacts>> {
@@ -46,7 +46,8 @@ pub(super) fn current_players(
     Some(players)
 }
 
-pub(super) fn retarget(
+#[allow(clippy::result_unit_err)]
+pub fn retarget(
     runtime: &mut ChannelRuntimeV1,
     table: &mut CreatureAiTable,
     actor: ExactActorRef,

@@ -9,7 +9,7 @@ use crate::foundation::{
     ActorConditionTransition, ApplicationFacts, ConditionDefinition, ConditionSource,
     ConditionSourceKind, ConditionValues, MovementFacing,
 };
-use crate::gameplay_transport::attack::creature_blow::SpellBlow;
+use crate::gameplay_transport::host::SpellBlow;
 use crate::player_lethal::PlayerHitKind;
 use oteryn_gameplay_content::content::creature_attack_geometry::Facing;
 
@@ -25,11 +25,7 @@ impl CompanionTurn<'_> {
     ) {
         if proposal.list == ScheduleList::Defence {
             use crate::gameplay_transport::monster_profile_cycle::source_heals;
-            let turn = source_heals::DefenceTurn {
-                native: self.content,
-                room: self.room,
-                now: self.now.get(),
-            };
+            let turn = source_heals::DefenceTurn::new(self.content, self.room, self.now.get());
             source_heals::defend_companion(runtime, &mut states.native_self_heals, &turn, proposal);
             return;
         }

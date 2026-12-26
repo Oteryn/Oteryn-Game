@@ -20,7 +20,7 @@ fn area(position: MovementLocalPosition) -> (i64, i64) {
     )
 }
 
-pub(super) struct PlayerAreas {
+pub struct PlayerAreas {
     players: Vec<MovementLocalPosition>,
     /// Per area, the players in it and in the eight around it, in ascending index. A pass asks
     /// for every creature of the World, so the asking is one lookup and the nine are paid once
@@ -30,7 +30,7 @@ pub(super) struct PlayerAreas {
 
 impl PlayerAreas {
     /// The index of a player is its place in `players`. Floors are left to the exact check.
-    pub(super) fn new(players: impl IntoIterator<Item = MovementLocalPosition>) -> Self {
+    pub fn new(players: impl IntoIterator<Item = MovementLocalPosition>) -> Self {
         let players = players.into_iter().collect::<Vec<_>>();
         let mut near = HashMap::<_, Vec<usize>>::new();
         for (index, player) in players.iter().enumerate() {
@@ -45,11 +45,11 @@ impl PlayerAreas {
     }
 
     /// How far a cell of an area lies from the area's centre, at most.
-    pub(super) const CENTRE_REACH: u16 = (AREA_TILES / 2) as u16;
+    pub const CENTRE_REACH: u16 = (AREA_TILES / 2) as u16;
 
     /// The centre of every area a player stands in or next to, each once: together they hold
     /// every creature that sees a player.
-    pub(super) fn centres(&self) -> impl Iterator<Item = MovementLocalPosition> + '_ {
+    pub fn centres(&self) -> impl Iterator<Item = MovementLocalPosition> + '_ {
         self.near.keys().filter_map(|(x, y)| {
             let centre = |area: i64| i32::try_from(area * AREA_TILES + AREA_TILES / 2).ok();
             Some(MovementLocalPosition {
@@ -62,12 +62,12 @@ impl PlayerAreas {
 
     /// Every player within `AREA_TILES` of `position` on both axes, and some farther ones, in
     /// ascending index.
-    pub(super) fn near(&self, position: MovementLocalPosition) -> &[usize] {
+    pub fn near(&self, position: MovementLocalPosition) -> &[usize] {
         self.near.get(&area(position)).map_or(&[], Vec::as_slice)
     }
 
     /// Whether the native view of a creature at `creature` holds any player.
-    pub(super) fn any_seen_native(&self, creature: MovementLocalPosition) -> bool {
+    pub fn any_seen_native(&self, creature: MovementLocalPosition) -> bool {
         self.near(creature).iter().any(|index| {
             self.players
                 .get(*index)

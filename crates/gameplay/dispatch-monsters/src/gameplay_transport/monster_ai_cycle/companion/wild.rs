@@ -6,7 +6,7 @@ use super::*;
 impl CompanionTurn<'_> {
     /// The melee of the wild monsters that thought this turn and hold a creature as target, and
     /// the spells the monsters chose for one.
-    pub(in super::super) fn wild_attacks(
+    pub fn wild_attacks(
         &self,
         runtime: &mut ChannelRuntimeV1,
         states: &mut ChannelSpellStates,
