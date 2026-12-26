@@ -1,0 +1,11 @@
+//! The social features of the gameplay transport: guilds, the Team Finder and shared experience.
+//!
+//! The module tree mirrors `oteryn-gameplay-dispatch`, which registers the commands and implements
+//! `SocialHost`. This crate depends on no other feature and never on `oteryn-gameplay-dispatch`.
+
+pub mod gameplay_transport;
+
+use oteryn_gameplay_domain::domain;
+use oteryn_gameplay_durability::durability;
+use oteryn_gameplay_entities as foundation;
+use oteryn_gameplay_spell::spell;

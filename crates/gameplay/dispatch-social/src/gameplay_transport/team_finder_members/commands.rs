@@ -1,10 +1,10 @@
 //! Fenced dispatch for the existing Team Finder owner and ordinary party invitation.
-use super::super::chat_intent::host::{AdmittedSession, ComposedFreshAdmission};
 use super::actor::{actor_is_current, party_target};
 use super::handles::{HandleKind, SessionTeamFinderView};
 use super::projection::{DatabaseResult, project};
 use crate::durability::{DurabilityError, spell_item_transaction as item_tx, team_finder};
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::host::{AdmittedSession, SocialHost, SocialOwner};
 use oteryn_protocol_oteryn::team_finder_members::*;
 use sha2::{Digest, Sha256};
 
@@ -90,8 +90,8 @@ impl Intent {
     }
 }
 
-pub(in crate::gameplay_transport) async fn execute(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn execute(
+    owner: &SocialOwner<'_, '_, '_, '_, impl SocialHost>,
     admitted: AdmittedSession,
     command_id: u64,
     command_type: u32,
@@ -123,10 +123,10 @@ pub(in crate::gameplay_transport) async fn execute(
     let fence = admitted.item_fence?;
     let actor = admitted.runtime_actor?;
     let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
-    let permit = super::super::chat_intent::host::flag_lane_checkout(
-        owner.try_spell_lane_permit().await.checkout_outcome(),
+    let permit = crate::gameplay_transport::host::flag_lane_checkout(
+        owner.host.try_spell_lane_permit().await.checkout_outcome(),
     )?;
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     let _ = super::RUNTIME_WAIT.try_with(|notify| notify.notify_one());
     let runtime = owner.runtime.lock().await;
     if !actor_is_current(&runtime, admitted) {
@@ -149,7 +149,7 @@ pub(in crate::gameplay_transport) async fn execute(
     hash.update(command_type.to_be_bytes());
     hash.update(payload);
     let binding = hash.finalize().into();
-    let pass = super::super::chat_intent::host::flag_lane_checkout(
+    let pass = crate::gameplay_transport::host::flag_lane_checkout(
         owner.root.checkout_semantic_pass().checkout_outcome(),
     )?;
     let mut context = (owner, runtime.as_deref());
@@ -191,7 +191,7 @@ pub(in crate::gameplay_transport) async fn execute(
                         let rows = team_finder::browse_in_transaction(
                             &mut tx, &authority, target.map(|t| t.character), limit,
                             || owner.team_finder_premium_current(admitted.game_session_id)
-                                .then(|| owner.team_finder_premium_accounts()),
+                                .then(|| owner.host.team_finder_premium_accounts()),
                         ).await.map_err(|_| DurabilityError::Unavailable)?;
                         rows.map_or_else(|| DatabaseResult::Mutation(rejected()), DatabaseResult::Browse)
                     },
@@ -224,14 +224,17 @@ pub(in crate::gameplay_transport) async fn execute(
             };
             let notice = member_notice(&result, intent, target);
             if matches!(&result, DatabaseResult::Mutation(receipt) if !receipt.replayed) {
-                owner.states.command_ingress.remember_team_finder_notice(admitted, command_id, notice.clone());
+                owner.host.remember_team_finder_notice(admitted, command_id, notice.clone());
             }
             crate::gameplay_transport::team_finder_leader::commit(tx, deadline, command_id).await?;
             Ok((result, notice))
         })
     }).await.ok()?;
     let (outcome, notice) = outcome;
-    if let Some(notice) = owner.states.command_ingress.take_team_finder_notice(admitted, command_id).or(notice)
+    if let Some(notice) = owner
+        .host
+        .take_team_finder_notice(admitted, command_id)
+        .or(notice)
         && matches!(&outcome, DatabaseResult::Mutation(receipt) if receipt.accepted)
     {
         notice.publish(owner, admitted);
@@ -264,7 +267,9 @@ fn member_notice(
     };
     Some(TeamFinderNotice {
         actor_text,
-        peer_text: intent.feedback().unwrap_or("A request to join your team was withdrawn."),
+        peer_text: intent
+            .feedback()
+            .unwrap_or("A request to join your team was withdrawn."),
         peers: receipt.changed.then_some(target).into_iter().collect(),
         legacy,
     })

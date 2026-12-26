@@ -1,11 +1,11 @@
 //! GUILD-EMBLEM-1: Tibia's guild emblem of each positioned player, relative to the session's
 //! character, from the durable guild membership and guild-war owner.
-use super::chat_intent::host::{AdmittedSession, ComposedFreshAdmission};
+use crate::gameplay_transport::host::{AdmittedSession, SocialHost, SocialOwner};
 use oteryn_protocol_oteryn::guild_emblem::{CAPABILITY_GUILD_EMBLEM_V1, GuildEmblem};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn observe_own_guild_emblems(
+impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
+    pub async fn observe_own_guild_emblems(
         &self,
         admitted: AdmittedSession,
     ) -> Option<Vec<GuildEmblem>> {
@@ -69,7 +69,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let known = if in_house {
             None
         } else {
-            self.states.owner_copies.guild_emblems(&fence, &viewed)
+            self.host.owner_copies().guild_emblems(&fence, &viewed)
         };
         let emblems = match known {
             Some(emblems) => emblems,
@@ -79,7 +79,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     self.character,
                     self.holder,
                     fence,
-                    self.resident_origin(admitted).await,
+                    self.host.resident_origin(admitted).await,
                     viewed,
                 )
                 .await

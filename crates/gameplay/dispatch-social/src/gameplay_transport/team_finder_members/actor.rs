@@ -1,6 +1,6 @@
 //! Current runtime facts consumed alongside the durable session-generation fence.
-use super::super::chat_intent::host::AdmittedSession;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, RuntimeScopeRefV1};
+use crate::gameplay_transport::host::AdmittedSession;
 
 pub(super) fn actor_is_current(runtime: &ChannelRuntimeV1, admitted: AdmittedSession) -> bool {
     let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
