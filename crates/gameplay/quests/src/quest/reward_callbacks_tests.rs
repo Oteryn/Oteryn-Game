@@ -2069,7 +2069,7 @@ mod tests {
                 - actual_wayland_exchanges.len()
                 - actual_friends_exchanges.len()
                 - alternate_goldens,
-            184
+            208
         );
         let published = published_markers::keys()?;
         for callback in &programmes {

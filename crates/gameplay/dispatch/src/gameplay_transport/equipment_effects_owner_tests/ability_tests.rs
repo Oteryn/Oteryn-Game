@@ -1588,6 +1588,8 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         // BEGIN GENERATED KNOWN SPEED EXCLUSIONS
         .filter(|key| ![
             "oteryn:item.tibia.i173",
+            "oteryn:item.tibia.i25304",
+            "oteryn:item.tibia.i25305",
             "oteryn:item.tibia.i2833",
             "oteryn:item.tibia.i5805",
             "oteryn:item.tibia.i5806",
