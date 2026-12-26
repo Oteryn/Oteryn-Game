@@ -10,7 +10,7 @@
 use super::{
     AdmissionRetryBudget, ComposedFreshAdmission,
     owner_copy::AccessCopy,
-    spell_access_facts::{AccessFactsError, CurrentSpellAccessOwner, owner_registration},
+    spell_access_facts::{AccessFactsError, CurrentSpellAccessOwner},
 };
 use crate::domain::premium::PremiumGate;
 #[cfg(test)]
@@ -49,9 +49,6 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordin
     PremiumActivation, PremiumDelivery, RegisteredPremiumClock, RegisteredSpellAccessOwner,
     SpellPremiumCoordinator, clock_registration,
 };
-
-impl owner_registration::Registered for RegisteredSpellAccessOwner {}
-impl owner_registration::Registered for Arc<RegisteredSpellAccessOwner> {}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     async fn current_premium_binding(
