@@ -155,7 +155,20 @@ pub enum ArenaPitResetOutcome {
     GroundBusy,
 }
 
+/// The most items that one transaction of a reset retires. A full player body has 551; all of
+/// it in one took about two seconds, in which the item owner served nobody else.
+const ARENA_RESET_BATCH_ITEMS: usize = 100;
+
+/// One transaction of a reset.
+enum ResetBatch {
+    Ended(ArenaPitResetOutcome),
+    More,
+}
+
 impl DurabilityRoot {
+    /// Retire the observed top items of the pit in batches, each under the same current fence and
+    /// pit lease. What one batch committed stays retired: the next one, also that of a later call,
+    /// goes on with what is left. `Applied` is the answer only after the last batch.
     pub async fn retire_arena_pit_items(
         &self,
         permit: &SpellLanePermit,
@@ -190,51 +203,114 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        let state = state.clone();
-        let mut context = permit;
-        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, permit| {
-            Box::pin(async move {
-                let mut tx = begin_type2_transaction(holder, deadline).await?;
-                assert_recovery_fence(&mut tx, &recovery).await?;
-                lock_admission_relations(&mut tx).await?;
-                if let Err(error) = assert_item_only_fence(&mut tx, &fence.item_fence(), &node).await? {
-                    return Ok(Err(error));
-                }
-                if !lock_reset_custody(&mut tx, fence, &state).await? {
-                    return Ok(Ok(ArenaPitResetOutcome::Refused));
-                }
-                let binding: Option<Vec<u8>> = sqlx::query_scalar(
-                    "INSERT INTO game_arena_pit_item_resets(world_id,channel_id,run_id,pit,rank,character_id,
-                         game_session_id,scope_generation,expires_at_ms)
-                     VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,$5,
-                         encode($6,'hex')::uuid,encode($7,'hex')::uuid,$8::text::numeric,$9)
-                     ON CONFLICT(binding) DO NOTHING RETURNING binding",
-                )
-                .bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice())
-                .bind(state.run.as_slice()).bind(i16::from(state.pit)).bind(i16::from(state.rank))
-                .bind(fence.character_id.as_bytes().as_slice()).bind(state.session.as_slice())
-                .bind(state.scope_generation.to_string()).bind(state.deadline_ms)
-                .fetch_optional(&mut **tx).await?;
-                if let Some(binding) = binding {
-                    let visit = ArenaResetVisit {
-                        fence,
-                        state,
-                        binding: binding.try_into().map_err(|_| DurabilityError::InvalidStoredState)?,
-                    };
-                    if !items.is_empty() && !sqlx::query_scalar::<_, bool>(
-                        "SELECT pg_try_advisory_xact_lock(hashtextextended(encode($1,'hex') || encode($2,'hex'),33))",
+        let items = std::sync::Arc::new(items);
+        loop {
+            let recovery = recovery.clone();
+            let node = node.clone();
+            let state = state.clone();
+            let items = std::sync::Arc::clone(&items);
+            let mut context = permit;
+            let batch = self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, permit| {
+                Box::pin(async move {
+                    let mut tx = begin_type2_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    if let Err(error) = assert_item_only_fence(&mut tx, &fence.item_fence(), &node).await? {
+                        return Ok(Err(error));
+                    }
+                    if !lock_reset_custody(&mut tx, fence, &state).await? {
+                        return Ok(Ok(ResetBatch::Ended(ArenaPitResetOutcome::Refused)));
+                    }
+                    let (ended, last): (bool, i16) = sqlx::query_as(
+                        "SELECT coalesce(bool_or(batch=0),false),coalesce(max(batch),0::smallint)
+                         FROM game_arena_pit_item_resets WHERE run_id=encode($1,'hex')::uuid AND pit=$2",
                     )
-                    .bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice())
-                    .fetch_one(&mut **tx).await? {
-                        return Ok(Ok(ArenaPitResetOutcome::GroundBusy));
+                    .bind(state.run.as_slice()).bind(i16::from(state.pit))
+                    .fetch_one(&mut **tx).await?;
+                    if ended {
+                        tx.commit(deadline).await?;
+                        return Ok(Ok(ResetBatch::Ended(ArenaPitResetOutcome::Applied)));
                     }
-                    for item in items {
-                        crate::durability::item_decay_retire::arena_reset::retire_top(&mut tx, permit, &node, &visit, item).await?;
+                    let mut more = false;
+                    if !items.is_empty() {
+                        let number = last.checked_add(1).ok_or(DurabilityError::InvalidStoredState)?;
+                        let visit = ArenaResetVisit {
+                            fence,
+                            binding: insert_reset(&mut tx, (*world_id.as_bytes(), *channel_id.as_bytes()), fence, &state, number).await?,
+                            state: state.clone(),
+                        };
+                        if !sqlx::query_scalar::<_, bool>(
+                            "SELECT pg_try_advisory_xact_lock(hashtextextended(encode($1,'hex') || encode($2,'hex'),33))",
+                        )
+                        .bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice())
+                        .fetch_one(&mut **tx).await? {
+                            return Ok(Ok(ResetBatch::Ended(ArenaPitResetOutcome::GroundBusy)));
+                        }
+                        let mut room = ARENA_RESET_BATCH_ITEMS;
+                        for item in items.iter() {
+                            if room == 0 {
+                                more = true;
+                                break;
+                            }
+                            let retired = crate::durability::item_decay_retire::arena_reset::retire_top(
+                                &mut tx, permit, &node, &visit, item, room,
+                            ).await?;
+                            room = room.saturating_sub(retired.items);
+                            if !retired.whole {
+                                more = true;
+                                break;
+                            }
+                        }
                     }
-                }
-                tx.commit(deadline).await?;
-                Ok(Ok(ArenaPitResetOutcome::Applied))
-            })
-        }).await?
+                    if !more {
+                        insert_reset(&mut tx, (*world_id.as_bytes(), *channel_id.as_bytes()), fence, &state, 0).await?;
+                    }
+                    tx.commit(deadline).await?;
+                    Ok(Ok(if more {
+                        ResetBatch::More
+                    } else {
+                        ResetBatch::Ended(ArenaPitResetOutcome::Applied)
+                    }))
+                })
+            }).await?;
+            match batch {
+                Ok(ResetBatch::Ended(outcome)) => return Ok(outcome),
+                Ok(ResetBatch::More) => {}
+                Err(error) => return Err(error),
+            }
+        }
     }
+}
+
+/// Write the row of one batch of this visit, or with number 0 that of its end, and return the
+/// binding that its receipts carry. The deferred guard of the row asks for the live pit lease.
+async fn insert_reset(
+    tx: &mut crate::durability::item_mint_audit::Type2Transaction<'_>,
+    (world, channel): ([u8; 16], [u8; 16]),
+    fence: CurrentCharacterGameplayFence,
+    state: &MatchState,
+    number: i16,
+) -> Result<[u8; 32], DurabilityError> {
+    let binding: Vec<u8> = sqlx::query_scalar(
+        "INSERT INTO game_arena_pit_item_resets(world_id,channel_id,run_id,pit,rank,character_id,
+             game_session_id,scope_generation,expires_at_ms,batch)
+         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,$5,
+             encode($6,'hex')::uuid,encode($7,'hex')::uuid,$8::text::numeric,$9,$10)
+         RETURNING binding",
+    )
+    .bind(world.as_slice())
+    .bind(channel.as_slice())
+    .bind(state.run.as_slice())
+    .bind(i16::from(state.pit))
+    .bind(i16::from(state.rank))
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(state.session.as_slice())
+    .bind(state.scope_generation.to_string())
+    .bind(state.deadline_ms)
+    .bind(number)
+    .fetch_one(&mut ***tx)
+    .await?;
+    binding
+        .try_into()
+        .map_err(|_| DurabilityError::InvalidStoredState)
 }
