@@ -1,6 +1,17 @@
 //! Transfer only the existing actor's combat observations. This grants no House
 //! attack authority and never moves a kill occurrence or its captured principal.
-use super::*;
+#[cfg(test)]
+use crate::foundation::GameSessionId;
+#[cfg(test)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
+#[cfg(test)]
+use oteryn_protocol_oteryn::attack::{FightMode as WireFightMode, FightModes};
+#[cfg(test)]
+use oteryn_simulation_determinism::SemanticTimeMicros;
+#[cfg(test)]
+use std::sync::Arc;
+#[cfg(test)]
+use tokio::time::{Duration, Instant};
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]
@@ -10,7 +21,7 @@ mod tests {
     #[test]
     fn house_handoff_keeps_combat_modes_and_actor_deadlines() {
         let (runtime, actor, source) =
-            crate::gameplay_transport::actor_spell::tests::runtime_with_player(144);
+            oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::test_runtime::runtime_with_player(144);
         let destination =
             GameSessionId::decode(&[0, 0, 0, 0, 0, 1, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 197])
                 .expect("destination");

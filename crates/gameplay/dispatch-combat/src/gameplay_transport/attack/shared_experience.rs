@@ -1,8 +1,13 @@
-use super::*;
+#[cfg(test)]
+use crate::foundation::GameSessionId;
+#[cfg(test)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
+#[cfg(test)]
+use oteryn_simulation_determinism::SemanticTimeMicros;
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::shared_experience::aggressive_monster;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::attack::shared_experience::aggressive_monster;
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 #[allow(clippy::expect_used)]
 mod shared_experience_activity_tests {
     use super::*;
@@ -11,7 +16,7 @@ mod shared_experience_activity_tests {
     #[test]
     fn activity_uses_current_native_lease_and_two_minute_window_without_future_credit() {
         let (mut runtime, actor, session) =
-            crate::gameplay_transport::actor_spell::tests::runtime_with_player(0x71);
+            oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::test_runtime::runtime_with_player(0x71);
         let mut raw = [1; 16];
         raw[6] = 0x70;
         raw[8] = 0x80;
@@ -67,7 +72,7 @@ mod shared_experience_activity_tests {
     #[test]
     fn unbound_actor_has_no_activity_and_out_of_order_event_does_not_rewind_it() {
         let (mut runtime, actor, session) =
-            crate::gameplay_transport::actor_spell::tests::runtime_with_player(0x72);
+            oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::test_runtime::runtime_with_player(0x72);
         let mut states = ChannelAttackStates::default();
         let entry = states.entry(&runtime, actor, session).expect("entry");
         assert!(
