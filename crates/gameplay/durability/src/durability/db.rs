@@ -580,6 +580,12 @@ fn finish_wait(waits: &mut Vec<PendingWait>, waiter: Site, now: Instant) -> Opti
         .then_some(wait)
 }
 
+/// Whether `wait` is worth a report. A background pass never waits: it leaves a busy holder and
+/// asks again at its next tick, so one refusal followed by a checkout measures that cadence.
+fn worth_reporting(wait: &PendingWait, background: bool) -> bool {
+    !background || wait.attempts > 1
+}
+
 fn holder_wait_line(wait: &PendingWait, waited: Duration) -> oteryn_error_codes::Line<'static> {
     oteryn_error_codes::Line::new(oteryn_error_codes::Level::Warn, "durability", "holder_wait")
         .field(
@@ -666,6 +672,7 @@ fn record_checkout(waiter: Site, now: Instant, trace: Option<[u8; 16]>) {
         .lock()
         .ok()
         .and_then(|mut waits| finish_wait(&mut waits, waiter, now))
+        .filter(|wait| worth_reporting(wait, holder_queue::is_background()))
     else {
         return;
     };
