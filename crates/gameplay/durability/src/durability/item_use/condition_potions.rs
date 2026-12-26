@@ -1,6 +1,7 @@
 //! Q4/Q6: the existing item-use burn and a reserved real skill-condition application commit
 //! together. The immutable application receipt resolves a lost acknowledgement; it is not a
 //! second condition store. The retained actual owner batch keeps its original semantic expiry.
+use crate::durability::consume_transform::FLASKS;
 use super::*;
 use crate::foundation::runtime_actor_spell_types::{OwnerCombatChange, PlayerBatchProof};
 use crate::foundation::{
@@ -52,7 +53,7 @@ impl PreparedConditionPotion {
                 PotionCondition::Antidote,
             ) => {
                 definition.family == "Item"
-                    && definition.production_key == "oteryn:item.tibia.i285"
+                    && definition.production_key == FLASKS.antidote
                     && definition.revision_ref == "definition-r1"
             }
             (ItemUseFlaskPlan::None, PotionCondition::Skill(_) | PotionCondition::MagicShield) => {

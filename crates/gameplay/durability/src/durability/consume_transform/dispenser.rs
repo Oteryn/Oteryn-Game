@@ -298,14 +298,15 @@ fn source_id(key: &str) -> Option<u32> {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Flasks {
+pub(in crate::durability) struct Flasks {
+    pub(in crate::durability) antidote: &'static str,
     first: u32,
     last: u32,
 }
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-static FLASKS: std::sync::LazyLock<Flasks> = std::sync::LazyLock::new(|| {
+pub(in crate::durability) static FLASKS: std::sync::LazyLock<Flasks> = std::sync::LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../../../../content/items/dispenser-flasks.json"))
         .expect("invalid items/dispenser-flasks.json")
 });

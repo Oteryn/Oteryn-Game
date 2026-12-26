@@ -960,6 +960,8 @@ mod tests;
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::durability) struct CraftItems {
+    pub(in crate::durability) basic_fragment: &'static str,
+    pub(in crate::durability) supreme_fragment: &'static str,
     pub(in crate::durability) imbuement_target: &'static str,
     pub(in crate::durability) soil: &'static str,
     pub(in crate::durability) station: u16,

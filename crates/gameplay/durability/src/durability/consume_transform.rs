@@ -26,6 +26,7 @@ mod cake;
 pub mod carried_demand;
 pub use cake::CakeBakerContext;
 mod dispenser;
+pub(in crate::durability) use dispenser::FLASKS;
 #[path = "consume_transform_ground.rs"]
 mod ground;
 #[path = "consume_transform_planting.rs"]
