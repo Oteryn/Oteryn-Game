@@ -898,6 +898,19 @@ def capture(root=ROOT, ids=None, *, item_ids=None, profile_bytes=None):
         bindings,
         selected,
     )["records"]
+    # The worn Cledwyn rows are built from the donor alone, so they need the
+    # Global client modifiers that the native profiles already carry.
+    from import_cyclopedia_global import load_capture
+    from native_item_consumer_facts import complete_client_modifiers
+
+    complete_client_modifiers(
+        [
+            record
+            for record in records
+            if int(record["production_binding"]["external_id"]) in CLEDWYN_WORN
+        ],
+        load_capture(root),
+    )
     return {
         "schema": "OTERYN_QENGINE_REWARD_ITEM_PROFILES/v1",
         "producer": "tools/content-migration/qengine_reward_item_profiles.py",
