@@ -2,6 +2,8 @@
 use super::ComposedFreshAdmission;
 use super::connection::{FreshAdmissionAuthority, UseCommand};
 use crate::durability::character_progression::CharacterProgressionError;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::stall_commit;
 use oteryn_protocol_oteryn::world_event::decode_world_event_query;
 
 /// None is an unknown/unavailable commit: disconnect without a terminal result.
@@ -209,18 +211,4 @@ fn memorial_feedback(names: &[String]) -> String {
     }
     line.push('.');
     line
-}
-
-#[cfg(test)]
-pub(super) async fn stall_commit<F: std::future::Future>(
-    fault: &'static tokio::task::LocalKey<std::cell::Cell<bool>>,
-    commit: F,
-) -> F::Output {
-    if fault.try_with(|_| ()).is_ok() {
-        let (result, stalled) = crate::durability::with_stalled_commit_response(commit).await;
-        fault.with(|reached| reached.set(stalled));
-        result
-    } else {
-        commit.await
-    }
 }
