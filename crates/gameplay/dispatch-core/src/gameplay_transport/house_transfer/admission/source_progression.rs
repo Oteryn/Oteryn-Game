@@ -1,7 +1,20 @@
 //! Core part of `gameplay_transport::house_transfer::admission::source_progression`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod recovery;
+
 use super::super::super::house_query::host::AdmissionRefusal;
+use super::super::super::house_query::host::AdmissionRetryBudget;
+use super::super::super::house_query::host::AdmittedSession;
+use super::super::super::house_query::host::RECONCILE_ATTEMPTS;
+use super::super::super::house_query::host::RECONCILE_BACKOFF;
+use super::super::super::house_query::host::SessionProgressionBinding;
+use super::super::super::house_query::host::character_progression_binding;
+use super::super::super::house_query::host::item_fence_of;
+use super::super::super::house_query::host::operator_event;
+use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::GameSessionId;
+use crate::foundation::GameSessionState;
+use crate::foundation::RuntimeScopeRefV1;
 use crate::gameplay_transport::AdmissionOwners;
 
 impl AdmissionOwners<'_, '_, '_> {
@@ -121,4 +134,76 @@ impl AdmissionOwners<'_, '_, '_> {
         proficiencies.remove(&source);
         Ok(())
     }
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    /// The same progression owner as ordinary admission, before any other source
+    /// participant advances the root. first_entry carries no authority here.
+    pub async fn bind_house_source_progression(
+        &self,
+        source: &AdmittedSession,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> Result<(), AdmissionRefusal> {
+        budget.retry_unavailable(async || {
+            current_source(self, source).await?;
+            let Some(content) = self.active_generation.and_then(|active| active.progression()) else {
+                return Ok(());
+            };
+            let binding = Box::pin(character_progression_binding::bind_character_progression(
+                character_progression_binding::ProgressionDurable {
+                    root: self.root, character: self.character, holder: self.holder,
+                },
+                |profile, ruleset, revision| content.policy_for(profile, ruleset, revision).ok(),
+                || self.current_quest_fence(source.game_session_id),
+                character_progression_binding::ProgressionRounds {
+                    attempts: RECONCILE_ATTEMPTS, backoff: RECONCILE_BACKOFF,
+                },
+            )).await;
+            match binding {
+                character_progression_binding::ProgressionBinding::Bound(policy) => {
+                    let binding = std::sync::Arc::new(SessionProgressionBinding::from_content(*policy));
+                    self.states.progression_sessions.lock().map_err(|_| AdmissionRefusal::Unavailable)?
+                        .insert(source.game_session_id, binding);
+                    Ok(())
+                }
+                character_progression_binding::ProgressionBinding::Unbound(unbound) => {
+                    operator_event(&format!("progression_unbound reason={}", unbound.reason()));
+                    if unbound == character_progression_binding::ProgressionUnbound::InitializationUnavailable {
+                        Err(AdmissionRefusal::Unavailable)
+                    } else {
+                        // Preserve ordinary admission's explicit unbound policy.
+                        Ok(())
+                    }
+                }
+            }
+        }).await
+    }
+}
+
+/// This is an independently current pre-handoff session, not a forged
+/// AdmittedSession.first_entry status. Every native writer repeats its own fence.
+pub async fn current_source(
+    owner: &AdmissionOwners<'_, '_, '_>,
+    source: &AdmittedSession,
+) -> Result<(), AdmissionRefusal> {
+    let fence = source.item_fence.ok_or(AdmissionRefusal::Unavailable)?;
+    let controller = source.controller.ok_or(AdmissionRefusal::Unavailable)?;
+    if source.world_id != owner.world_id
+        || source.channel_id != owner.channel_id
+        || fence.game_session_id != source.game_session_id
+        || fence.runtime_scope != RuntimeScopeRefV1::channel(owner.world_id, owner.channel_id)
+    {
+        return Err(AdmissionRefusal::Rejected);
+    }
+    let (current, _) = FreshAdmissionStore::from_root(owner.root.clone())
+        .current_session_at(source.game_session_id)
+        .await
+        .map_err(|_| AdmissionRefusal::Unavailable)?;
+    if current.session_state() != GameSessionState::Active
+        || current.current_transport() != Some(controller.transport)
+        || item_fence_of(current) != Some(fence)
+    {
+        return Err(AdmissionRefusal::Rejected);
+    }
+    Ok(())
 }

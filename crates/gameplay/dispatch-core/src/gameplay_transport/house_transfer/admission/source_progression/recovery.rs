@@ -1,21 +1,29 @@
 //! Lost handoff acknowledgement reconstructs observations, never source writes.
-use super::super::super::super::house_query::host::{
-    AdmissionRefusal, AdmissionRetryBudget, AdmittedSession, ComposedFreshAdmission,
-    ProgressionUnbound, QuestSession, SessionProgressionBinding, item_fence_of, operator_event,
-};
-use crate::domain::{CharacterId, CharacterRevision};
+
+use super::super::super::super::house_query::host::AdmissionRefusal;
+use super::super::super::super::house_query::host::AdmissionRetryBudget;
+use super::super::super::super::house_query::host::AdmittedSession;
+use super::super::super::super::house_query::host::ProgressionUnbound;
+use super::super::super::super::house_query::host::QuestSession;
+use super::super::super::super::house_query::host::SessionProgressionBinding;
+use super::super::super::super::house_query::host::item_fence_of;
+use super::super::super::super::house_query::host::operator_event;
+use crate::domain::CharacterId;
+use crate::domain::CharacterRevision;
 use crate::durability::DurabilityError;
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::house_scope_handoff::HouseId;
-use crate::foundation::{ChannelRuntimeV1, GameSessionState};
+use crate::foundation::ChannelRuntimeV1;
+use crate::foundation::GameSessionState;
+use crate::gameplay_transport::AdmissionOwners;
 use std::sync::Arc;
 
-impl ComposedFreshAdmission<'_, '_, '_> {
+impl AdmissionOwners<'_, '_, '_> {
     /// The parent has recovered an actual committed House destination while
     /// holding its existing spell lane. The retired source is never reopened.
     /// Each durable read below is Character-owned and grants no gameplay fence.
-    pub(in crate::gameplay_transport::house_transfer::admission) async fn restore_house_progression_views(
+    pub async fn restore_house_progression_views(
         &self,
         admitted: &AdmittedSession,
     ) -> Result<(), AdmissionRefusal> {
@@ -151,7 +159,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 /// The exact progression owner's read conditions, without its revision-1
 /// initializer. An absent/stale/context-mismatched row binds no policy.
 async fn read_progression_view(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &AdmissionOwners<'_, '_, '_>,
     character: CharacterId,
     revision: CharacterRevision,
 ) -> Result<Option<Arc<SessionProgressionBinding>>, AdmissionRefusal> {
@@ -217,7 +225,7 @@ fn log_unbound(reason: ProgressionUnbound) {
 }
 
 async fn current_house(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &AdmissionOwners<'_, '_, '_>,
     admitted: &AdmittedSession,
 ) -> Result<(), AdmissionRefusal> {
     let fence = admitted.item_fence.ok_or(AdmissionRefusal::Unavailable)?;
@@ -240,7 +248,7 @@ async fn current_house(
 }
 
 fn house_matches(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &AdmissionOwners<'_, '_, '_>,
     runtime: &ChannelRuntimeV1,
     admitted: &AdmittedSession,
 ) -> bool {
