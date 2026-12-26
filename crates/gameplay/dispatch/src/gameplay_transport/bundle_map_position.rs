@@ -1,5 +1,8 @@
 //! Domain-17 composition under the booted reset epoch.
 use super::*;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::bundle_map_position::{
+    BundleMapPosition, bundle_map_position,
+};
 
 /// MAP-CUTOVER-1b: domain 17 of the bundle World `movement_cells` carry, at `actor`'s current
 /// position in `runtime`; `None` on a fixture World or when the actor has no current position.
@@ -16,18 +19,21 @@ pub(super) fn bundle_world_map(
     Some(at.update(view, items, None, 0, &[]))
 }
 
-/// What domain 17 needs from the Channel runtime: the bundle map, the actor's native position
-/// and the content generation. It is read under the runtime lock; the view update that composes
-/// and encodes the window runs after the lock is released (§1.4).
-pub(super) struct BundleMapPosition<'a> {
-    pub(super) map: &'a crate::map::boot::BundleMap,
-    pub(super) at: ActorPosition,
-    pub(super) content_generation: [u8; 32],
-}
-
-impl BundleMapPosition<'_> {
+/// The view update of a position. The Ground items belong to the loop, so it stays out of the core.
+trait UpdateView {
     /// The view update over the bundle map and, when given, the Channel's loop Ground items
     /// (ITEM-LOOP-1).
+    fn update(
+        &self,
+        view: &mut world_map::SessionMapView,
+        items: &mut item_view::SessionItemView,
+        ground: Option<&loop_move::LoopGroundOverlay>,
+        reset_epoch: u64,
+        training_targets: &[std::num::NonZeroU32],
+    ) -> Result<Option<world_map::MapUpdate>, world_map::MapViewError>;
+}
+
+impl UpdateView for BundleMapPosition<'_> {
     fn update(
         &self,
         view: &mut world_map::SessionMapView,
@@ -61,34 +67,6 @@ impl BundleMapPosition<'_> {
             }
         }
     }
-}
-
-/// The bundle map and `actor`'s current native position in `runtime`; `None` on a fixture World
-/// or when the actor has no current position.
-pub(super) fn bundle_map_position<'a>(
-    runtime: &mut ChannelRuntimeV1,
-    movement_cells: &'a NativeEntryMovementCells,
-    actor: ExactActorRef,
-) -> Option<BundleMapPosition<'a>> {
-    let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
-        movement_cells.index()
-    else {
-        return None;
-    };
-    let snapshot = runtime.borrow_movement_position().read(actor).ok()?;
-    if snapshot.context() != runtime.pinned_movement_context() {
-        return None;
-    }
-    let position = snapshot.position();
-    Some(BundleMapPosition {
-        map: index.map(),
-        at: ActorPosition {
-            x: position.x,
-            y: position.y,
-            floor: position.floor.checked_neg()?,
-        },
-        content_generation: runtime.content_pin().client_artifact_digest(),
-    })
 }
 
 pub(super) async fn observe(

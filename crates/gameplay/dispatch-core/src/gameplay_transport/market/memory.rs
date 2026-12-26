@@ -34,19 +34,19 @@ const ROWS: usize = 32;
 const LAST_BOOK_PAGE: u32 = 21;
 
 /// One offer as a look shows it, from the memory or from a read.
-pub(super) struct Shown {
-    pub(super) id: [u8; 16],
-    pub(super) definition: Arc<StoredItemDefinition>,
-    pub(super) side: Side,
-    pub(super) amount: u32,
-    pub(super) price: u64,
-    pub(super) state: u8,
-    pub(super) anonymous: bool,
+pub struct Shown {
+    pub id: [u8; 16],
+    pub definition: Arc<StoredItemDefinition>,
+    pub side: Side,
+    pub amount: u32,
+    pub price: u64,
+    pub state: u8,
+    pub anonymous: bool,
 }
 
 impl Shown {
     /// `filled` is the amount of one execution in the history of a Character.
-    pub(super) fn stored((offer, filled): (Offer, Option<u32>)) -> Self {
+    pub fn stored((offer, filled): (Offer, Option<u32>)) -> Self {
         Self {
             id: *offer.id.as_bytes(),
             side: offer.side,
@@ -62,7 +62,7 @@ impl Shown {
         }
     }
 
-    pub(super) fn row(&self, definition: u32) -> MarketRow {
+    pub fn row(&self, definition: u32) -> MarketRow {
         MarketRow {
             offer: self.id,
             definition,
@@ -390,10 +390,10 @@ fn offset(page: u32) -> Option<usize> {
 
 /// A leaf lock, never held across an await.
 #[derive(Default)]
-pub(in crate::gameplay_transport) struct MarketMemory {
+pub struct MarketMemory {
     market: Mutex<Market>,
     /// A placement may match more offers, or an offer has run out: the jobs of the World are due.
-    pub(super) jobs: Notify,
+    pub jobs: Notify,
 }
 
 impl MarketMemory {
@@ -412,24 +412,24 @@ impl MarketMemory {
 
     /// Takes what a transaction of this Channel committed, or saw when it was refused.
     /// Before the first read nothing is kept: that read finds it, or the round after it does.
-    pub(super) fn learn(&self, changes: MarketChanges) {
+    pub fn learn(&self, changes: MarketChanges) {
         if let Some(mut market) = self.lock().filter(|market| market.clock.is_some()) {
             market.take(changes);
         }
     }
 
     /// Lets the jobs of the World run now, beside every player.
-    pub(super) fn ask_for_jobs(&self) {
+    pub fn ask_for_jobs(&self) {
         self.jobs.notify_one();
     }
 
     /// The ware of an open offer. It never changes.
-    pub(super) fn ware_of(&self, offer: Id) -> Option<Arc<StoredItemDefinition>> {
+    pub fn ware_of(&self, offer: Id) -> Option<Arc<StoredItemDefinition>> {
         Some(Arc::clone(&self.known()?.offers.get(&offer)?.ware))
     }
 
     /// One page of the offers of an item, all buy offers before the sell offers.
-    pub(super) fn offers_of(&self, definition: &str, page: u32) -> Option<Vec<Shown>> {
+    pub fn offers_of(&self, definition: &str, page: u32) -> Option<Vec<Shown>> {
         let market = self.known()?;
         let now = market.now_us()?;
         let Some(book) = market.books.get(definition) else {
@@ -447,7 +447,7 @@ impl MarketMemory {
 
     /// One page of the open offers of a Character, and whether one of them has run out and still
     /// waits for the job that ends it.
-    pub(super) fn own_offers(&self, character: Id, page: u32) -> Option<(Vec<Shown>, bool)> {
+    pub fn own_offers(&self, character: Id, page: u32) -> Option<(Vec<Shown>, bool)> {
         let market = self.known()?;
         let now = market.now_us()?;
         let mut run_out = false;
@@ -477,11 +477,7 @@ impl MarketMemory {
 
     /// One page of the book of an item, up to 32 offers per side, whether another page follows,
     /// and the prices of the item.
-    pub(super) fn book(
-        &self,
-        definition: &str,
-        page: u32,
-    ) -> Option<(Vec<Shown>, bool, Statistics)> {
+    pub fn book(&self, definition: &str, page: u32) -> Option<(Vec<Shown>, bool, Statistics)> {
         if page > LAST_BOOK_PAGE {
             return None;
         }
@@ -501,19 +497,19 @@ impl MarketMemory {
     }
 
     /// The prices of the last 30 days.
-    pub(super) fn statistics(&self, definition: &str) -> Option<Statistics> {
+    pub fn statistics(&self, definition: &str) -> Option<Statistics> {
         self.known()?.statistics(definition)
     }
 
     /// Forgets everything before a new fill.
-    pub(super) fn clear(&self) {
+    pub fn clear(&self) {
         if let Some(mut market) = self.lock() {
             *market = Market::default();
         }
     }
 
     /// Takes one read. False when the World has more than the memory may hold.
-    pub(super) fn take_read(&self, now_us: i64, changes: MarketChanges) -> bool {
+    pub fn take_read(&self, now_us: i64, changes: MarketChanges) -> bool {
         self.lock().is_some_and(|mut market| {
             market.clock = Some((now_us, Instant::now()));
             market.take(changes);
@@ -521,13 +517,13 @@ impl MarketMemory {
         })
     }
 
-    pub(super) fn end_round(&self, started: Instant) {
+    pub fn end_round(&self, started: Instant) {
         if let Some(mut market) = self.lock() {
             market.end_round(started);
         }
     }
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 #[path = "memory_tests.rs"]
 mod tests;

@@ -1,8 +1,8 @@
 //! The reply of a Market mutation, as the command sends it and as its receipt sends it again.
-use super::host::SelectedCapabilities;
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use oteryn_protocol_oteryn::market::{self as wire, MarketReply};
 
-pub(in crate::gameplay_transport) fn encode_mutation_reply(
+pub fn encode_mutation_reply(
     selected: SelectedCapabilities,
     reply: &MarketReply,
 ) -> Option<Vec<u8>> {

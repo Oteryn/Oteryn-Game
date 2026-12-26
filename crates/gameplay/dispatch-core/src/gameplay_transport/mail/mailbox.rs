@@ -1,6 +1,6 @@
 //! The mailboxes of the map: which tile holds one, and which of them belong to the Royal Mail.
-use super::host::typed_definition;
 use crate::content::item_ref::ItemDefinitionIndex;
+use crate::gameplay_transport::item_look::typed_definition;
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_durability::durability::mail::MailPostTarget;
 use oteryn_protocol_oteryn::world_map::MapDefinition;
@@ -19,28 +19,28 @@ const MAILBOX_KEYS: [&str; 6] = [
 // Tibia Fandom /wiki/Mailbox, Royal Mailboxes (locked). The World placement
 // regions identify the mailbox tiles at the listed pins and landmarks.
 // Ordinary boxes share the same appearances, so access is a placement property.
-pub(super) const ROYAL_MAILBOX_JSON: &str =
+pub const ROYAL_MAILBOX_JSON: &str =
     include_str!("../../../../../../content/quests/royal-mailboxes.json");
 
 #[derive(serde::Deserialize)]
-#[cfg_attr(test, derive(serde::Serialize))]
+#[cfg_attr(any(test, feature = "test-support"), derive(serde::Serialize))]
 #[serde(deny_unknown_fields)]
-pub(super) struct RoyalMailboxes {
+pub struct RoyalMailboxes {
     schema: u8,
-    pub(super) tiles: Vec<RoyalMailbox>,
+    pub tiles: Vec<RoyalMailbox>,
 }
 
 #[derive(serde::Deserialize)]
-#[cfg_attr(test, derive(serde::Serialize))]
+#[cfg_attr(any(test, feature = "test-support"), derive(serde::Serialize))]
 #[serde(deny_unknown_fields)]
-pub(super) struct RoyalMailbox {
+pub struct RoyalMailbox {
     x: u16,
     y: u16,
     floor: i8,
     landmark: String,
 }
 
-pub(super) fn parse_royal_mailboxes(text: &str) -> Result<RoyalMailboxes, String> {
+pub fn parse_royal_mailboxes(text: &str) -> Result<RoyalMailboxes, String> {
     let doc: RoyalMailboxes = serde_json::from_str(text).map_err(|e| e.to_string())?;
     if doc.schema != 1 || doc.tiles.is_empty() {
         return Err("invalid royal mailbox catalogue".into());
@@ -60,14 +60,14 @@ pub(super) fn parse_royal_mailboxes(text: &str) -> Result<RoyalMailboxes, String
     Ok(doc)
 }
 
-pub(super) fn royal_mailboxes() -> Result<&'static RoyalMailboxes, &'static String> {
+pub fn royal_mailboxes() -> Result<&'static RoyalMailboxes, &'static String> {
     static BOXES: std::sync::OnceLock<Result<RoyalMailboxes, String>> = std::sync::OnceLock::new();
     BOXES
         .get_or_init(|| parse_royal_mailboxes(ROYAL_MAILBOX_JSON))
         .as_ref()
 }
 
-pub(super) fn reachable_mailbox(pos: TilePos, key: u64) -> Option<MailPostTarget> {
+pub fn reachable_mailbox(pos: TilePos, key: u64) -> Option<MailPostTarget> {
     // Never treat a locked mailbox as ordinary if its catalogue is invalid.
     let boxes = royal_mailboxes().ok()?;
     if boxes
@@ -83,7 +83,7 @@ pub(super) fn reachable_mailbox(pos: TilePos, key: u64) -> Option<MailPostTarget
 
 /// The mailbox a move onto `pos` posts into: the topmost unhidden one,
 /// as Canary `Tile::getMailbox` (`tile.cpp:298`) takes the last mailbox of the tile.
-pub(in crate::gameplay_transport) fn mailbox_at(
+pub fn mailbox_at(
     map: &crate::map::boot::BundleMap,
     index: &ItemDefinitionIndex,
     pos: TilePos,
@@ -95,7 +95,7 @@ pub(in crate::gameplay_transport) fn mailbox_at(
 
 /// The ordinals of `pos`'s unhidden top-level base entries whose admitted definition is a
 /// mailbox, ascending.
-pub(super) fn mailbox_ordinals(
+pub fn mailbox_ordinals(
     map: &crate::map::boot::BundleMap,
     index: &ItemDefinitionIndex,
     pos: TilePos,

@@ -20,11 +20,11 @@ use super::item_ref_admission::{NativeItemWeights, definition_ref, pinned_index}
 use super::item_view::{ItemKey, ViewItem};
 use super::timed_item_clock::ClockCheckpointError;
 use super::{FreshAdmissionStore, GameSessionId, GameSessionState};
-use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ReferenceItemField, ReferenceItemTarget};
 use crate::domain::timed_item_host::resolve_timed_definition;
 use crate::durability::character_equipment::{self, EquipmentMoveContent};
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::native_for_move;
 use oteryn_protocol_oteryn::item_view::{EquipmentSlot, durable_slot, wire_slot};
 
 #[path = "equipment_effects_owner.rs"]
@@ -175,23 +175,6 @@ pub(super) fn durable_move(request: EquipmentMove) -> Option<character_equipment
         from_slot,
         to_slot,
     })
-}
-
-/// The pre-durable checks of one move, under the caller's runtime lock: a living actor with no
-/// pending spell commit, and a Channel content pin that is the generation whose policies decide
-/// the move. `None` refuses it before any durable read.
-pub(super) fn native_for_move<'g>(
-    runtime: &ChannelRuntimeV1,
-    generation: Option<&'g crate::content::ActiveGeneration>,
-    dead: bool,
-    pending_spell_commit: bool,
-) -> Option<&'g NativeGameplayState> {
-    if dead || pending_spell_commit {
-        return None;
-    }
-    pinned_index(runtime, generation)?;
-    let native = generation?.native_gameplay()?;
-    (native.source_digest() == runtime.content_pin().server_artifact_digest()).then_some(native)
 }
 
 /// The equipment of `game_session_id`'s Character under the current item fence, with the
