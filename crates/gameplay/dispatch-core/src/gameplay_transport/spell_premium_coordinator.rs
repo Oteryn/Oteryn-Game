@@ -681,3 +681,62 @@ fn auction_snapshot_current(
 
 /// Promotion and Wheel share the native gate's transaction-scoped Premium decision.
 pub struct DailyRewardPremium<'a>(pub Option<&'a SpellPremiumCoordinator>);
+
+impl super::AdmissionOwners<'_, '_, '_> {
+    /// PREM-WIRE-1: the Premium gate of `account` (PREMIUM-ACTIVATION-0 §1.2) for MAGIC-CAST-1
+    /// §4.6, GUILD-1 and HOUSE-1a: see [`SpellPremiumCoordinator::with_premium_gate`]. A node
+    /// without the Premium reads gives `NotCurrent`.
+    ///
+    /// # Errors
+    /// Only when `operation` ran with `NotActivated` and its transaction did not commit.
+    pub async fn with_premium_gate<T, F>(
+        &self,
+        account: [u8; 16],
+        operation: F,
+    ) -> Result<T, DurabilityError>
+    where
+        T: Send,
+        F: PremiumGateOperation<T>,
+    {
+        match self.premium_coordinator {
+            Some(coordinator) => {
+                PremiumGateOwner::with_premium_gate(coordinator, account, operation).await
+            }
+            None => Ok(run_delivered(operation, PremiumStatus::NotCurrent).await),
+        }
+    }
+
+    /// The multi-account Premium gate: see [`SpellPremiumCoordinator::with_premium_batch_gate`].
+    /// Every account is `NotCurrent` on a node without the Premium reads.
+    ///
+    /// # Errors
+    /// Only when `operation` ran with `NotActivated` and its transaction did not commit.
+    pub async fn with_premium_batch_gate<T, F>(
+        &self,
+        accounts: &[[u8; 16]],
+        operation: F,
+    ) -> Result<T, DurabilityError>
+    where
+        T: Send,
+        F: PremiumBatchGateOperation<T>,
+    {
+        match self.premium_coordinator {
+            Some(coordinator) => {
+                PremiumGateOwner::with_premium_batch_gate(coordinator, accounts, operation).await
+            }
+            None => {
+                let statuses = accounts.iter().map(|_| PremiumStatus::NotCurrent).collect();
+                Ok(operation(statuses, None).await)
+            }
+        }
+    }
+
+    /// The Premium gate of `account` for a consumer with no pre-delivery rule (Premium areas,
+    /// purchases, chat): open only for `Current`. Closed on a node without the Premium reads.
+    pub async fn premium_gate(&self, account: [u8; 16]) -> PremiumGate {
+        match self.premium_coordinator {
+            Some(coordinator) => coordinator.premium_gate(account).await,
+            None => PremiumGate::CLOSED,
+        }
+    }
+}
