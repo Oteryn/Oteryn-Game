@@ -1,6 +1,5 @@
 //! Native appearance commands. Retained intents never rebase at a newer Character root.
-#[path = "appearance_change/catalogue.rs"]
-pub(super) mod catalogue;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::appearance_change::catalogue;
 use oteryn_gameplay_dispatch_core::gameplay_transport::appearance_change::command_replay;
 #[path = "appearance_change/familiar.rs"]
 mod familiar;

@@ -1,6 +1,5 @@
 use super::*;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::control_loss::retained_loss_ended;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::control_loss::{
@@ -435,63 +434,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             admitted,
             committed,
             refused,
-        )
-        .await
-    }
-
-    /// A timed-out listener may have left the durable decision unpublished.
-    /// Recover that decision only for its original controller and exact actor.
-    async fn retry_loss_publication(
-        &self,
-        store: &FreshAdmissionStore,
-        budget: &AdmissionRetryBudget<'_>,
-        current: GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>,
-        admitted: AdmittedSession,
-        cause: ControlLossCauseV1,
-    ) -> ControlLossResult {
-        let (Some(actor), Some(controller)) = (admitted.runtime_actor, admitted.controller) else {
-            return ControlLossResult::NotApplicable;
-        };
-        let session = current.current_game_session_id();
-        if session != admitted.game_session_id
-            || current.current_connection_generation().get()
-                != admitted.continuity.connection_generation
-            || admitted
-                .item_fence
-                .is_some_and(|fence| item_fence_of(current) != Some(fence))
-        {
-            return ControlLossResult::NotApplicable;
-        }
-        let Some(epoch) = current.current_control_loss_epoch() else {
-            return ControlLossResult::NotApplicable;
-        };
-        let original = match budget
-            .retry_durability("loss_publication_receipt", async || {
-                store.owning_loss(session, epoch).await
-            })
-            .await
-        {
-            Ok(Some((original, _))) => original,
-            Ok(None) => return ControlLossResult::NotApplicable,
-            Err(_) => return ControlLossResult::Unknown,
-        };
-        if original.observation.session.current_transport() != Some(controller.transport)
-            || original.observation.account_presence.account_id()
-                != canonical_uuid(&controller.account_id)
-            || original.observation.cause != cause
-        {
-            return ControlLossResult::NotApplicable;
-        }
-        if let Some(result) = retained_loss_ended(&original, current) {
-            return result;
-        }
-        self.reconcile_loss_publication(
-            store,
-            &original,
-            actor,
-            Some(admitted),
-            true,
-            ControlLossResult::Refused,
         )
         .await
     }

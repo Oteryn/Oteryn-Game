@@ -4,8 +4,11 @@ use super::*;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::source_names::NativeHealthNamesFrame;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::source_names::SourceNameRole;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::source_names::{
-    NativeHealthNamesData, SourceNameRole, creature_named,
+    NativeHealthNamesData, creature_named,
 };
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
