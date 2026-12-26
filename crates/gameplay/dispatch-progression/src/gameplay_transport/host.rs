@@ -1,5 +1,6 @@
 //! Everything that the progression uses from the rest of the transport. The other files of this
 //! feature name no module outside it, except in tests.
+use crate::domain::CharacterId;
 use crate::domain::premium::PremiumGate;
 use crate::durability::DurabilityError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -7,10 +8,14 @@ use crate::durability::item_use::{ItemUseError, ItemUseInventory};
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::ExactActorRef;
 use crate::foundation::{CommandRef, GameSessionId};
+use crate::gameplay_transport::daily_reward::DailyRewardSessions;
+use crate::gameplay_transport::task_board::CachedCatalogue;
 use oteryn_gameplay_dispatch_core::gameplay_transport::SessionProgressionBinding;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
+use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::OwnerCopies;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_admission::QuestSession;
 use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_proficiency::WeaponProficiencyDispatch;
 use oteryn_protocol_oteryn::charm_progression::catalogue::Page;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -19,6 +24,7 @@ use std::future::Future;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
+pub(crate) use crate::durability::{CheckoutOutcome, CheckoutResult};
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::qualified_protection_zone;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::training_save::TrainingSave;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::battle_instinct_status::actor_is_current;
@@ -28,6 +34,7 @@ pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::bundle_map_pos
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::OfferedCapability;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::character_gameplay_fence::current;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::character_gameplay_fence::current_once;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::canonical_races;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::fee_change;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::test_use_writer;
@@ -44,6 +51,7 @@ pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
 };
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::death_protection::query_fence;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::guild_intent::GuildReply;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::typed_definition;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::{
     NativeItemWeights, pinned_index,
 };
@@ -56,16 +64,24 @@ pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::{
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_trade_command::{
     derived, unix_ms_now,
 };
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::{Part, Whose};
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::UseReceipt;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator::DailyRewardPremium;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::ClockCheckpointError;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::use_admission::rules_out;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_proficiency_receipt::house_origin;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{
+    AdmissionOwners, flag_checkout, transient_preparation,
+};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{
     AdmissionRetryBudget, checkout_outcome, park_command,
 };
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{
     SecureIdentifiers, item_fence_of, operator_event, post_entry_progression_refusal,
+};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{
+    flag_lane_checkout, report_checkout_failure, without_command_parking,
 };
 pub(crate) use oteryn_gameplay_items::item_ref_admission::generation_item_facts;
 
@@ -138,4 +154,33 @@ pub trait ProgressionHost: Sync {
     ) -> impl Future<Output = bool>;
     fn drain_kill_rewards(&self, session: GameSessionId) -> impl Future<Output = DrainOutcome>;
     fn queued_spell_lane(&self) -> impl Future<Output = Result<SpellLanePermit, DurabilityError>>;
+    /// Never held over an await.
+    fn daily_rewards(&self) -> &DailyRewardSessions;
+    fn install_resting_area(&self, session: GameSessionId, actor: ExactActorRef, streak: u32);
+    fn player_trade_transitioning(&self, session: GameSessionId) -> bool;
+    fn refresh_quest_session(
+        &self,
+        session: GameSessionId,
+        insert: bool,
+    ) -> impl Future<Output = ()>;
+    /// Commits the authored quest steps `keys` of `command`.
+    fn commit_quest_keys(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        keys: Vec<String>,
+        park_on_busy: bool,
+    ) -> impl Future<Output = bool>;
+    fn forget_kill_copy(&self, session: GameSessionId);
+    fn mark_title_refresh(&self, character: CharacterId);
+    fn owner_copies(&self) -> &OwnerCopies;
+    /// Never held over an await.
+    fn quest_sessions(&self) -> &std::sync::Mutex<HashMap<GameSessionId, QuestSession>>;
+    fn reload_quest_copy(&self, session: GameSessionId) -> impl Future<Output = ()>;
+    fn schedule_quest_refresh(&self, session: GameSessionId);
+    /// Never held over an await.
+    fn task_board_catalogue_cache(&self) -> &std::sync::Mutex<Option<CachedCatalogue>>;
+    fn task_board_lane_after_kills(
+        &self,
+    ) -> impl Future<Output = CheckoutOutcome<Option<SpellLanePermit>>>;
 }

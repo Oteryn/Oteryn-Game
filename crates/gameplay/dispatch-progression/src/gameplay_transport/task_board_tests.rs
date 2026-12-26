@@ -210,7 +210,8 @@ fn full_actions_preserve_legacy_reply_and_retire_fixed_task_mutations() {
 }
 
 #[test]
-fn retired_talisman_purchase_preserves_historical_receipt_binding() -> Result<(), Box<dyn std::error::Error>> {
+fn retired_talisman_purchase_preserves_historical_receipt_binding()
+-> Result<(), Box<dyn std::error::Error>> {
     let payload = wire::full::encode_request(&wire::full::Request {
         action: 17,
         selection: 0,
@@ -279,7 +280,8 @@ fn finished_weekly_results_require_negotiation_and_do_not_change_balances() {
 #[test]
 fn task_board_markers_require_matching_bestiary_generation_and_completion() {
     let mut commit = committed();
-    let races = super::super::charm_progression::canonical_races().expect("canonical Bestiary");
+    let races = crate::gameplay_transport::charm_progression::canonical_races()
+        .expect("canonical Bestiary");
     let [race, incomplete, unavailable, ..] = races else {
         unreachable!("canonical Bestiary has at least three races");
     };
@@ -378,14 +380,17 @@ fn task_board_markers_require_matching_bestiary_generation_and_completion() {
     );
 }
 
-
 #[test]
 fn task_board_staging_body_has_unknown_rarity_and_no_markers() {
     let mut commit = committed();
-    let races = super::super::charm_progression::canonical_races().expect("canonical Bestiary");
+    let races = crate::gameplay_transport::charm_progression::canonical_races()
+        .expect("canonical Bestiary");
     let race = &races[0];
     let generation = [1; 32];
-    commit.view.bestiary_counts.insert(race.key().into(), race.final_kill_threshold());
+    commit
+        .view
+        .bestiary_counts
+        .insert(race.key().into(), race.final_kill_threshold());
     let mut staging = serde_json::to_value(rules::TaskBoardData::default()).expect("board body");
     staging["bounty"]["state"] = "Selection".into();
     staging["bounty"]["offers"] = serde_json::json!([{
@@ -398,7 +403,12 @@ fn task_board_staging_body_has_unknown_rarity_and_no_markers() {
         "deliveries": [], "finished": false
     });
     commit.view.data = serde_json::from_value(staging).expect("staging Task Board body");
-    assert_eq!(commit.view.data.bounty.offers[0].rarity_bonus_raised_grade, None);
-    assert_eq!(projection::markers(&commit, Some((generation, races)), |_, _| true),
-        wire::full::Markers::default());
+    assert_eq!(
+        commit.view.data.bounty.offers[0].rarity_bonus_raised_grade,
+        None
+    );
+    assert_eq!(
+        projection::markers(&commit, Some((generation, races)), |_, _| true),
+        wire::full::Markers::default()
+    );
 }

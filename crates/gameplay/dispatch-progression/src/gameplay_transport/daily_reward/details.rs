@@ -1,12 +1,12 @@
 use super::*;
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in crate::gameplay_transport) async fn daily_details(
+impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
+    pub async fn daily_details(
         &self,
         actor: ExactActorRef,
         command: UseCommand,
         kind: u32,
     ) -> Option<Vec<u8>> {
-        let (_, content) = self.daily_content()?;
+        let (_, content) = daily_content(self)?;
         let fence = command.item_fence?;
         let command_ref = CommandRef::new(
             command.game_session_id,

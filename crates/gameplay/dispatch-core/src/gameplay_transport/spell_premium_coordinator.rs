@@ -678,3 +678,6 @@ fn auction_snapshot_current(
             && now.upper_us() < snapshot.effective_until_us,
     )
 }
+
+/// Promotion and Wheel share the native gate's transaction-scoped Premium decision.
+pub struct DailyRewardPremium<'a>(pub Option<&'a SpellPremiumCoordinator>);

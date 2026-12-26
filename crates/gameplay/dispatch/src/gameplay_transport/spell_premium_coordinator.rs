@@ -13,12 +13,9 @@ use super::{
     spell_access_facts::{AccessFactsError, CurrentSpellAccessOwner, owner_registration},
 };
 use crate::domain::premium::{PremiumGate, PremiumStatus};
-mod promotion_gate;
 
-pub(super) struct DailyRewardPremium<'a>(pub(super) Option<&'a SpellPremiumCoordinator>);
 #[cfg(test)]
 use crate::durability::premium_activation_latch::PremiumActivationLatch;
-use crate::durability::premium_activation_latch::PremiumGateTx;
 #[cfg(test)]
 use crate::durability::premium_fence::PremiumAccountRecord;
 use crate::durability::{DurabilityError, item_transfer::CurrentCharacterItemFence};
@@ -44,6 +41,7 @@ pub use crate::durability::premium_activation_latch::{
     PremiumBatchGateOperation, PremiumGateOperation,
 };
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator::DailyRewardPremium;
 use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator::run_delivered;
 
 #[cfg(test)]

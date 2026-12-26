@@ -1,10 +1,10 @@
 //! Observe an accepted native programme after its receipt commits.
-use super::host::{ComposedFreshAdmission, UseCommand};
 use crate::foundation::ExactActorRef;
+use crate::gameplay_transport::host::{ProgressionHost, ProgressionOwner, UseCommand};
 use oteryn_gameplay_quests::quest::authored_bindings::Trigger;
 
-pub(in crate::gameplay_transport) async fn after_acceptance(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn after_acceptance(
+    owner: &ProgressionOwner<'_, '_, '_, '_, impl ProgressionHost>,
     actor: ExactActorRef,
     command: UseCommand,
 ) -> bool {
@@ -15,7 +15,7 @@ pub(in crate::gameplay_transport) async fn after_acceptance(
         return true;
     };
     let keys = {
-        let Ok(sessions) = owner.states.quest_sessions.lock() else {
+        let Ok(sessions) = owner.host.quest_sessions().lock() else {
             return false;
         };
         let Some(copy) = sessions
@@ -50,10 +50,13 @@ pub(in crate::gameplay_transport) async fn after_acceptance(
             .collect()
     };
     // Root independently verifies this exact command's immutable native receipt.
-    super::host::commit_keys(owner, actor, command, keys, true).await
+    owner
+        .host
+        .commit_quest_keys(actor, command, keys, true)
+        .await
 }
 
-pub(in crate::gameplay_transport) fn recovery_can_complete(quest_entry_committed: bool) -> bool {
+pub fn recovery_can_complete(quest_entry_committed: bool) -> bool {
     quest_entry_committed
 }
 
