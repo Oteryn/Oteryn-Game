@@ -13,6 +13,10 @@ const EXPECTED: [(&str, i64); 5] = [
     ("oteryn:creature.scissorion", 1393),
 ];
 
+/// Half-second rounds of one opponent's fight.
+const MINIMUM_ROUNDS: usize = 26;
+const MAXIMUM_ROUNDS: usize = 120;
+
 pub(super) fn assert_wave(
     runtime: &ChannelRuntimeV1,
     targets: &[ExactActorRef],
@@ -155,7 +159,39 @@ pub(super) async fn assert_combat(
         let mut was_hidden = false;
         let mut revealed_by_attack = false;
         let mut paralyze = false;
-        for _ in 0..26 {
+        // Entry 0 is delegated to the melee owner and the last entry goes to
+        // the Item owner. These entries must reach the real spell owner.
+        let spells = match role {
+            DromeCreatureRole::Domestikion => 4,
+            DromeCreatureRole::Hoodinion => 5,
+            DromeCreatureRole::Mearidion => 3,
+            DromeCreatureRole::Murmillion => 2,
+            DromeCreatureRole::Scissorion => 1,
+        };
+        for round in 0..MAXIMUM_ROUNDS {
+            // A beam is due once in eight seconds and is not cast while the opponent
+            // stands diagonally to the player. Its steps follow the content digest,
+            // so the fight goes on until every authored spell had its turn.
+            if round >= MINIMUM_ROUNDS {
+                let states = owner.states.spell_states.lock().await;
+                let every_spell_was_cast = (1..=spells).all(|entry| {
+                    if (role, entry) == (DromeCreatureRole::Hoodinion, 2) {
+                        states.monster_chains.as_ref().is_some_and(|chains| {
+                            chains
+                                .retained_attack_hit_for_test(opponent, entry)
+                                .is_some()
+                        })
+                    } else {
+                        states
+                            .monster_spells
+                            .retained_attack_outcome_for_test(opponent, entry)
+                            .is_some()
+                    }
+                });
+                if every_spell_was_cast {
+                    break;
+                }
+            }
             let before = {
                 let runtime = owner.runtime.lock().await;
                 let mut states = owner.states.spell_states.lock().await;
@@ -200,15 +236,6 @@ pub(super) async fn assert_combat(
         assert!(damage, "{} delivered no native damage", role.key());
         {
             let states = owner.states.spell_states.lock().await;
-            // Entry 0 is delegated to the melee owner and the last entry goes to
-            // the Item owner. These entries must reach the real spell owner.
-            let spells = match role {
-                DromeCreatureRole::Domestikion => 4,
-                DromeCreatureRole::Hoodinion => 5,
-                DromeCreatureRole::Mearidion => 3,
-                DromeCreatureRole::Murmillion => 2,
-                DromeCreatureRole::Scissorion => 1,
-            };
             for entry in 1..=spells {
                 if (role, entry) == (DromeCreatureRole::Hoodinion, 2) {
                     let chain = states
