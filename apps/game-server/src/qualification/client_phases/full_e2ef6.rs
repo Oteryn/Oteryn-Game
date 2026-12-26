@@ -94,7 +94,7 @@ pub(super) async fn run(
         .await;
     temple.finish(result);
 
-    let mut vocation = Row::new("S16a", VOCATION).needs(&[fixture_need(clients, 1).await]);
+    let mut vocation = Row::new("S16a", VOCATION);
     let watch = vocation.0.watch();
     let result = watch
         .bound(
@@ -1398,7 +1398,8 @@ fn corpse_refs(client: &DevClientSession) -> Vec<oteryn_dev_client::EntityRef> {
 }
 
 /// Only ATTACK against an actual adjacent creature can earn the prerequisite.
-/// No fixture, clock override, stored build write or debug level command is used.
+/// The Character starts one experience point short of the level; the kill that reaches it is
+/// its own.
 async fn earn_level_eight(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -1567,9 +1568,17 @@ async fn first_vocation(
     use oteryn_protocol_oteryn::tutorial_vocation::VOCATIONS;
     character_prep::declare_seeded(
         "S16a",
-        "placement",
-        "Oressa stands on Dawnport and no walking route leads there from the town",
+        "knight-near-level8,placement",
+        "a rat gives 15 of the 4200 experience points of level 8, and Oressa stands on Dawnport, where no walking route leads from the town",
     );
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_S16A_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    character_prep::prepare_build(clients, 1, 7, "knight-near-level8").await?;
     let slot = Slot::shared(clients, "S16a");
     let mut client = connect_world(clients, 0xe5).await?;
     let result: TestResult = async {
