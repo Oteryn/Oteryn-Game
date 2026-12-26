@@ -15,19 +15,31 @@ use oteryn_simulation_determinism::{
 };
 use sha2::{Digest, Sha256};
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::source_heals::{cast_effect, only_shows};
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::source_heals::{
+    cast_effect, only_shows,
+};
 
 /// What the casts of one pass read: the activated content, the map and the clock.
-pub(in crate::gameplay_transport) struct DefenceTurn<'a> {
-    pub(in crate::gameplay_transport) native: &'a NativeGameplayState,
-    pub(in crate::gameplay_transport) room: &'a crate::content::QualifiedNativeEntryRoom,
-    pub(in crate::gameplay_transport) now: u64,
+pub struct DefenceTurn<'a> {
+    native: &'a NativeGameplayState,
+    room: &'a crate::content::QualifiedNativeEntryRoom,
+    now: u64,
+}
+
+impl<'a> DefenceTurn<'a> {
+    pub const fn new(
+        native: &'a NativeGameplayState,
+        room: &'a crate::content::QualifiedNativeEntryRoom,
+        now: u64,
+    ) -> Self {
+        Self { native, room, now }
+    }
 }
 
 /// Casts the defences that the thinks of this pass chose (Crystal monster.cpp:1352-1372). Only an
 /// awake creature thinks, so a sleeping one costs nothing here, and nothing is written but the
 /// creature's own slot.
-pub(super) fn execute(
+pub fn execute(
     runtime: &mut ChannelRuntimeV1,
     ledger: &mut CreatureSelfHealLedger,
     content: &mut Option<[u8; 32]>,
@@ -75,7 +87,7 @@ fn casts_for_itself(runtime: &ChannelRuntimeV1, actor: ExactActorRef) -> bool {
 }
 
 /// The healing defence a monster chose, whatever its species.
-pub(in crate::gameplay_transport) fn apply(
+pub fn apply(
     runtime: &mut ChannelRuntimeV1,
     ledger: &mut CreatureSelfHealLedger,
     native: &NativeGameplayState,
@@ -195,7 +207,7 @@ fn show_cast(
     let Some(tile) = runtime
         .read_actor_position(proposal.issuer)
         .ok()
-        .and_then(|at| super::native_callbacks::visual_position(at.position()))
+        .and_then(|at| crate::gameplay_transport::host::visual_position(at.position()))
     else {
         return;
     };
@@ -242,7 +254,7 @@ fn shows_itself(
 }
 
 /// Casts the defence that the think of a player's creature chose.
-pub(in crate::gameplay_transport) fn defend_companion(
+pub fn defend_companion(
     runtime: &mut ChannelRuntimeV1,
     ledger: &mut CreatureSelfHealLedger,
     turn: &DefenceTurn<'_>,
@@ -384,7 +396,7 @@ fn prepare(
 
 /// Run source think rules against current creature positions and the same
 /// authoritative tile transaction used for movement and combat.
-pub(in crate::gameplay_transport) async fn execute_tile_ticks(
+pub async fn execute_tile_ticks(
     runtime: &mut ChannelRuntimeV1,
     ledger: &mut CreatureSelfHealLedger,
     native: &NativeGameplayState,
@@ -484,7 +496,7 @@ pub(in crate::gameplay_transport) async fn execute_tile_ticks(
         if result.applied
             && result.health_after > result.health_before
             && let NativeMovementCollisionIndex::Bundle(bundle) = room.movement_cells().index()
-            && let Some(position) = super::native_callbacks::visual_position(position)
+            && let Some(position) = crate::gameplay_transport::host::visual_position(position)
         {
             let name = profile.details.as_ref().and_then(|details| {
                 oteryn_protocol_oteryn::entity_names::EntityDisplayName::new(&details.display_name)
@@ -505,7 +517,7 @@ pub(in crate::gameplay_transport) async fn execute_tile_ticks(
     next_tick
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 mod tests {
     use super::{apply, apply_condition, cast_effect, casts_for_itself};
     use crate::ai_think::profile_schedule::ScheduleList;
@@ -666,7 +678,7 @@ mod tests {
             .map_err(debug)?;
         let hide = proposal(native, JELLYFISH, jellyfish, 0, 7)?;
         assert!(apply_condition(&mut runtime, native, &hide, now).is_some());
-        let states = crate::gameplay_transport::actor_spell::ChannelSpellStates::default();
+        let states = crate::gameplay_transport::host::ChannelSpellStates::default();
         let hidden = |runtime: &ChannelRuntimeV1, now| {
             let now = SemanticTimeMicros::from_micros(now);
             states.native_actor_invisible(runtime, jellyfish, None, now)

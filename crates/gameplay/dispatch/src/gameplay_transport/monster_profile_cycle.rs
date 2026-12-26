@@ -10,139 +10,25 @@ use crate::movement::monster_map::CurrentMonsterMap;
 use oteryn_simulation_determinism::GameplayDecisionRoot;
 use std::sync::Arc;
 
-mod bloodjaw_targeting;
 pub(super) mod memory_turn;
 pub(super) mod native_callbacks;
 pub(super) mod physical_spell;
 pub(in crate::gameplay_transport) mod retained;
 pub(in crate::gameplay_transport) mod rotten_area;
-pub(super) mod rotten_waves;
-pub(super) mod source_heals;
 pub(super) mod source_items;
 mod turn;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::turn_catalogue;
-
-pub(super) fn publish_native_facing(
-    runtime: &mut ChannelRuntimeV1,
-    table: &crate::ai_think::CreatureAiTable,
-    actor: crate::foundation::ExactActorRef,
-) {
-    let Some(state) = table.state(actor) else {
-        return;
-    };
-    if !state.profile().is_native() {
-        return;
-    }
-    let Ok(expected) = runtime.read_actor_position(actor) else {
-        return;
-    };
-    let facing = match state.attack_facing() {
-        crate::movement::CardinalStep::North => crate::foundation::MovementFacing::North,
-        crate::movement::CardinalStep::East => crate::foundation::MovementFacing::East,
-        crate::movement::CardinalStep::South => crate::foundation::MovementFacing::South,
-        crate::movement::CardinalStep::West => crate::foundation::MovementFacing::West,
-        crate::movement::CardinalStep::NorthEast | crate::movement::CardinalStep::NorthWest => {
-            crate::foundation::MovementFacing::North
-        }
-        crate::movement::CardinalStep::SouthEast | crate::movement::CardinalStep::SouthWest => {
-            crate::foundation::MovementFacing::South
-        }
-    };
-    if expected.facing() == Some(facing) {
-        return;
-    }
-    // Publish the source AI turn through the same pose owner as ordinary turns.
-    // This neither moves the actor nor changes its last translation revision.
-    let _ = runtime
-        .borrow_movement_position()
-        .commit_turn(expected, facing);
-}
-
-// Source overlays admit only callbacks bound to the exact live creature and
-// current native content; Soul War's overlay additionally requires an Instance.
-fn accepts_source_overlay(
-    runtime: &ChannelRuntimeV1,
-    native: &NativeGameplayState,
-    actor: crate::foundation::ExactActorRef,
-    ability: &crate::content::ProjectV2DefinitionRef,
-) -> bool {
-    if native.source_digest() != runtime.content_pin().server_artifact_digest() {
-        return false;
-    }
-    let Ok(key) = runtime.current_live_creature_identity(actor) else {
-        return false;
-    };
-    let Ok(key) = std::str::from_utf8(key) else {
-        return false;
-    };
-    let mut records = native.creature_records(key);
-    let Some(record) = records.next() else {
-        return false;
-    };
-    records.next().is_none()
-        && (native
-            .omrafir_source_attacks(&record.profile.target)
-            .is_some_and(|source| source.accepts_ability(ability))
-            || (matches!(
-                runtime.binding().runtime_scope(),
-                crate::foundation::RuntimeScopeRefV1::Instance { .. }
-            ) && native
-                .soul_war_source_attacks(&record.profile.target)
-                .is_some_and(|source| source.accepts_ability(ability))))
-}
-
+use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_profile_cycle::{
+    accepts_source_overlay, bloodjaw_targeting,
+};
 #[cfg(test)]
-tokio::task_local! {
-    static NATIVE_PROFILE_TEST_SEED: [u8; 32];
-}
-
-#[cfg(test)]
-pub(super) fn native_ai_seed_for_test(seed: [u8; 32]) -> [u8; 32] {
-    NATIVE_PROFILE_TEST_SEED
-        .try_with(|seed| *seed)
-        .unwrap_or(seed)
-}
-
-#[cfg(test)]
-pub(super) async fn with_native_ai_seed<T>(
-    seed: [u8; 32],
-    turn: impl std::future::Future<Output = T>,
-) -> T {
-    NATIVE_PROFILE_TEST_SEED.scope(seed, turn).await
-}
-
-#[cfg(test)]
-pub(super) async fn with_main_native_ai_seed<T>(turn: impl std::future::Future<Output = T>) -> T {
-    // Replay the native think sequence from main 294cc0a4.
-    const SEED: [u8; 32] = [
-        0x24, 0x71, 0x97, 0xb3, 0x23, 0x78, 0xb6, 0x60, 0xc0, 0x91, 0xe3, 0x4f, 0x45, 0x56, 0x0d,
-        0x9d, 0xfa, 0x46, 0xa5, 0x46, 0x73, 0x01, 0x18, 0xe8, 0x6a, 0xe7, 0xb9, 0xca, 0x43, 0x3b,
-        0x73, 0x75,
-    ];
-    with_native_ai_seed(SEED, turn).await
-}
-
-#[cfg(test)]
-pub(super) fn native_owner_turn(
-    room: &QualifiedNativeEntryRoom,
-    phase: &'static str,
-    class: &'static str,
-) {
-    use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
-    if matches!(
-        room.pinned_activity_source_room(),
-        Some(PinnedActivitySourceRoom::Primal | PinnedActivitySourceRoom::Bakragore)
-    ) {
-        let line = oteryn_error_codes::Line::new(
-            oteryn_error_codes::Level::Info,
-            "gameplay_transport",
-            "native_owner_turn",
-        )
-        .field("phase", oteryn_error_codes::FieldValue::Token(phase))
-        .field("class", oteryn_error_codes::FieldValue::Token(class));
-        oteryn_error_codes::emit("oteryn-game-server", &line);
-    }
-}
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_profile_cycle::{
+    native_ai_seed_for_test, native_owner_turn, with_main_native_ai_seed, with_native_ai_seed,
+};
+pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_profile_cycle::{
+    native_think_root, publish_native_facing, rotten_waves, source_heals,
+};
 
 type ProfileSqlResult = (
     Option<u64>,
@@ -167,13 +53,6 @@ pub(super) const PROFILES_PER_PASS: usize = 32;
 tokio::task_local! {
     pub(super) static PROFILE_CHECKOUT_BARRIER:
         Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-}
-
-pub(super) fn native_think_root(native: &NativeGameplayState) -> GameplayDecisionRoot {
-    let seed = native.source_digest();
-    #[cfg(test)]
-    let seed = native_ai_seed_for_test(seed);
-    GameplayDecisionRoot::from_bytes(seed)
 }
 
 pub(super) enum ProfileTurnStop {
