@@ -1,0 +1,38 @@
+[
+  {
+    "type": "item-appearances",
+    "file": "item-appearances-20261225.dat"
+  },
+  {
+    "type": "sprite",
+    "file": "sprites-49567da7eca348de9c6907fec9f9e3a18564aa81604662dbf64789f35c9d7322.bmp.lzma",
+    "spritetype": 0,
+    "firstspriteid": 246622,
+    "lastspriteid": 246765,
+    "area": 0
+  },
+  {
+    "type": "sprite",
+    "file": "sprites-e53a1197d606d1c8a73451218b14bad7787fbb1d6dd73cfdc158ae20032fab18.bmp.lzma",
+    "spritetype": 0,
+    "firstspriteid": 246766,
+    "lastspriteid": 246909,
+    "area": 0
+  },
+  {
+    "type": "sprite",
+    "file": "sprites-beede38b871a6a752db1b9eb1a57d3380b8d94efdcd5186ab0ce70598c6598dc.bmp.lzma",
+    "spritetype": 0,
+    "firstspriteid": 246910,
+    "lastspriteid": 247053,
+    "area": 0
+  },
+  {
+    "type": "sprite",
+    "file": "sprites-9541cdf9fe2bcc4986eebf8b64ffa0655ef12415bb0897c441bf89c7688c973d.bmp.lzma",
+    "spritetype": 0,
+    "firstspriteid": 247054,
+    "lastspriteid": 247177,
+    "area": 0
+  }
+]

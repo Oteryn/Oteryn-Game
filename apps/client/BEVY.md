@@ -43,11 +43,12 @@ Supply both roots explicitly:
   `fonts/verdanab.ttf`. The installer supplies a bundled Oteryn theme with
   Bevy's built-in font.
 - `OTERYN_ASSET_DIR`: the matching pinned Oteryn world-asset root. Before starting
-  sign-in, the client validates the pinned manifest, catalog and appearance
-  metadata. Sprite sheets retain the existing lazy verification.
-  This root contains both `content/assets/files/` and
-  `imports/official/client-assets/15.30/manifest.json` (normally the checkout root),
-  rather than pointing directly at the files directory.
+  sign-in, the client verifies both pinned manifests, both catalogues, appearance
+  data and the four item supplement sheets. Base sheets are verified on demand.
+  Use the checkout root or ship the same layout with `content/assets/files/`
+  and both `manifest.json` and `item-supplement-20261225.manifest.json` under
+  `imports/official/client-assets/15.30/`. Include all six files listed in the
+  supplement inventory in the asset directory.
 
 On Linux/macOS, after the approved test connection environment is loaded:
 

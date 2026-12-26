@@ -7,22 +7,18 @@ fn read_appearances(store: &AssetStore, file: &str) -> Result<AppearancesMsg, As
 }
 
 impl AppearanceIndex {
-    /// Loads the verified base file and optional object-only supplement.
+    /// Loads the verified base file and required object-only supplement.
     pub fn load(store: &AssetStore, catalog: &Catalog) -> Result<Self, AssetError> {
         let file = catalog.appearances_file();
         let message = read_appearances(store, file)?;
-        let supplement = if let Some(name) = catalog.item_appearances_file.as_deref() {
-            let extra = read_appearances(store, name)?;
-            if !extra.outfit.is_empty() || !extra.effect.is_empty() || !extra.missile.is_empty() {
-                return Err(AssetError::Malformed {
-                    file: name.to_owned(),
-                    reason: "item supplement contains non-object appearances".into(),
-                });
-            }
-            Some((name, extra.object))
-        } else {
-            None
-        };
+        let name = catalog.item_appearances_file.as_str();
+        let extra = read_appearances(store, name)?;
+        if !extra.outfit.is_empty() || !extra.effect.is_empty() || !extra.missile.is_empty() {
+            return Err(AssetError::Malformed {
+                file: name.to_owned(),
+                reason: "item supplement contains non-object appearances".into(),
+            });
+        }
         let convert_all = |entries: Vec<AppearanceMsg>,
                            extra: Option<(&str, Vec<AppearanceMsg>)>| {
             let mut converted = HashMap::with_capacity(entries.len());
@@ -58,7 +54,7 @@ impl AppearanceIndex {
             .collect();
         Ok(Self {
             moving_outfits,
-            objects: convert_all(message.object, supplement)?,
+            objects: convert_all(message.object, Some((name, extra.object)))?,
             outfits: convert_all(message.outfit, None)?,
             effects: convert_all(message.effect, None)?,
             missiles: convert_all(message.missile, None)?,

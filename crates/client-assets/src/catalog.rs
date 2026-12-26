@@ -2,7 +2,8 @@ use crate::error::AssetError;
 use crate::store::{AssetStore, MAX_CATALOG_BYTES, is_plain_file_name};
 use serde::Deserialize;
 
-const CATALOG_FILE: &str = "catalog-content.json";
+const ITEM_CATALOG: &str = "catalog-item-supplement-20261225.json";
+pub(crate) const CATALOG_FILE: &str = "catalog-content.json";
 
 /// Sprite sheet cell layouts, from the catalogue `spritetype` 0-3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,46 +63,24 @@ struct RawEntry {
     spritetype: Option<u32>,
 }
 
-/// The verified `catalog-content.json`: the appearances file name and the sprite sheets.
+/// The verified base and item catalogues, sharing one non-overlapping sheet index.
 #[derive(Debug, Clone)]
 pub struct Catalog {
     appearances_file: String,
-    pub(crate) item_appearances_file: Option<String>,
+    pub(crate) item_appearances_file: String,
     sheets: Vec<SpriteSheetDescriptor>,
 }
 
 impl Catalog {
     pub fn load(store: &AssetStore) -> Result<Self, AssetError> {
-        let bytes = store.read_verified(CATALOG_FILE, MAX_CATALOG_BYTES)?;
+        let mut sheets = Vec::new();
+        let appearances_file = load_catalog(store, CATALOG_FILE, "appearances", &mut sheets)?;
+        let item_appearances_file =
+            load_catalog(store, ITEM_CATALOG, "item-appearances", &mut sheets)?;
         let malformed = |reason: String| AssetError::Malformed {
-            file: CATALOG_FILE.to_owned(),
+            file: ITEM_CATALOG.to_owned(),
             reason,
         };
-        let raw: Vec<RawEntry> =
-            serde_json::from_slice(&bytes).map_err(|error| malformed(error.to_string()))?;
-        let mut appearances_file = None;
-        let mut item_appearances_file = None;
-        let mut sheets = Vec::new();
-        for entry in raw {
-            match entry.kind.as_deref() {
-                Some(kind @ ("appearances" | "item-appearances")) => {
-                    let file = entry
-                        .file
-                        .filter(|file| is_plain_file_name(file))
-                        .ok_or_else(|| malformed("appearances entry has no usable file".into()))?;
-                    let slot = if kind == "appearances" {
-                        &mut appearances_file
-                    } else {
-                        &mut item_appearances_file
-                    };
-                    if slot.replace(file).is_some() {
-                        return Err(malformed(format!("duplicate {kind} entry")));
-                    }
-                }
-                Some("sprite") => sheets.push(sheet_descriptor(entry, &malformed)?),
-                _ => {}
-            }
-        }
         sheets.sort_by_key(|sheet| (sheet.first_sprite_id, sheet.last_sprite_id));
         for pair in sheets.windows(2) {
             if pair[1].first_sprite_id <= pair[0].last_sprite_id {
@@ -115,8 +94,7 @@ impl Catalog {
             }
         }
         Ok(Self {
-            appearances_file: appearances_file
-                .ok_or_else(|| malformed("no appearances entry".into()))?,
+            appearances_file,
             item_appearances_file,
             sheets,
         })
@@ -142,6 +120,45 @@ impl Catalog {
         let candidate = self.sheets.get(upper.checked_sub(1)?)?;
         (sprite_id <= candidate.last_sprite_id).then_some(candidate)
     }
+}
+
+fn load_catalog(
+    store: &AssetStore,
+    name: &str,
+    kind: &str,
+    sheets: &mut Vec<SpriteSheetDescriptor>,
+) -> Result<String, AssetError> {
+    let bytes = store.read_verified(name, MAX_CATALOG_BYTES)?;
+    let malformed = |reason: String| AssetError::Malformed {
+        file: name.to_owned(),
+        reason,
+    };
+    let raw: Vec<RawEntry> =
+        serde_json::from_slice(&bytes).map_err(|error| malformed(error.to_string()))?;
+    let mut appearances = None;
+    for entry in raw {
+        match entry.kind.as_deref() {
+            Some("sprite") => {
+                let sheet = sheet_descriptor(entry, &malformed)?;
+                if name == ITEM_CATALOG {
+                    // Fail at startup if any part of the small supplement is missing or altered.
+                    store.read_verified(&sheet.file, crate::store::MAX_COMPRESSED_SHEET_BYTES)?;
+                }
+                sheets.push(sheet);
+            }
+            Some(value) if value == kind => {
+                let file = entry
+                    .file
+                    .filter(|file| is_plain_file_name(file))
+                    .ok_or_else(|| malformed(format!("{kind} entry has no usable file")))?;
+                if appearances.replace(file).is_some() {
+                    return Err(malformed(format!("duplicate {kind} entry")));
+                }
+            }
+            _ => {}
+        }
+    }
+    appearances.ok_or_else(|| malformed(format!("no {kind} entry")))
 }
 
 fn sheet_descriptor(
