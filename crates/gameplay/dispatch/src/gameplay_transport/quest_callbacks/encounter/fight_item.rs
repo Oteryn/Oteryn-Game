@@ -366,6 +366,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let states = self.states.spell_states.lock().await;
             states.encounter_phases.paid_uses.lost(LOST_USES_PER_PASS)
         };
+        self.settle_uses(lost).await;
+    }
+
+    /// The open uses of one session, before it ends or its player moves to another owner.
+    /// `false`: one of them is still open.
+    pub(in crate::gameplay_transport) async fn settle_lost_uses_of(
+        &self,
+        session: GameSessionId,
+    ) -> bool {
+        let lost = {
+            let states = self.states.spell_states.lock().await;
+            states.encounter_phases.paid_uses.lost_of(session)
+        };
+        self.settle_uses(lost).await;
+        let states = self.states.spell_states.lock().await;
+        !states.encounter_phases.paid_uses.owes(session)
+    }
+
+    async fn settle_uses(&self, lost: Vec<PaidUse>) {
         for lost in lost {
             // Each receipt has its own turn: on a slow store the turn of the caller may end
             // before the first one is read, in every pass again.

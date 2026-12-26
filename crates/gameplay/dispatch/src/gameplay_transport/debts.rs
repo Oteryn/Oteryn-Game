@@ -4,6 +4,7 @@
 use super::ComposedFreshAdmission;
 use super::last_position::LastPositionFlush;
 use super::operator_event;
+use crate::foundation::GameSessionId;
 use oteryn_foundation::CancellationToken;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -52,6 +53,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Box::pin(self.settle_script_debts(session, true)).await;
         }
         charges.saturating_add(self.open_debts().await)
+    }
+
+    /// Settle what this session owes while its fence still holds: taken fight items, cooldowns of
+    /// dead bosses and what quest scripts owe. Every end of a session and every move of its
+    /// player to another owner asks this. An error names what is still open, and the caller comes
+    /// again. `last`: see [`ComposedFreshAdmission::settle_script_debts`].
+    pub(super) async fn settle_session_debts(
+        &self,
+        session: GameSessionId,
+        last: bool,
+    ) -> Result<(), &'static str> {
+        if !Box::pin(self.settle_lost_uses_of(session)).await {
+            return Err("fight_items");
+        }
+        if !Box::pin(self.settle_kill_charges(session)).await {
+            return Err("boss_cooldowns");
+        }
+        if !Box::pin(self.settle_script_debts(session, last)).await {
+            return Err("quest_script_debts");
+        }
+        Ok(())
+    }
+
+    /// The same for players who move between a Channel and an Instance. The move may still be
+    /// refused, so no debt ends unpaid here.
+    pub(super) async fn settle_moving_sessions(
+        &self,
+        sessions: &[GameSessionId],
+    ) -> Result<(), &'static str> {
+        for session in sessions {
+            if !Box::pin(self.end_door_calls(*session)).await {
+                return Err("boss_door_calls");
+            }
+            self.settle_session_debts(*session, false).await?;
+        }
+        Ok(())
     }
 
     async fn open_debts(&self) -> usize {

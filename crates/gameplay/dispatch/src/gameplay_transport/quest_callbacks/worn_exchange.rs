@@ -1,18 +1,21 @@
 //! The worn items that a quest script changes: one becomes another in its slot, or falls to the
 //! ground. Both are durable writes of the server. They never wait for the unsaved play of the
 //! player: a write that meets some asks for its save and comes again with the next turn.
+use super::script_debts::DebtKey;
 use super::scripts::place_of;
 use super::*;
 use crate::durability::equipment_policy_abi::EquipmentPolicyLookup as _;
 use crate::durability::worn_item_exchange::{WornItemExchange, WornItemExchanged};
+use crate::gameplay_transport::ReceiptOutcome;
 use crate::gameplay_transport::channel_journal::Unsaved;
+use crate::gameplay_transport::connection::FreshAdmissionAuthority as _;
 use crate::gameplay_transport::item_move::{LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget};
 use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::loop_move::move_loop_item_with_house_capacity;
 use crate::gameplay_transport::owner_copy::Part;
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_quests::quest::quest_scripts;
-use oteryn_protocol_oteryn::item_view::WorldTilePosition;
+use oteryn_protocol_oteryn::item_view::{ItemMoveOutcome, WorldTilePosition};
 
 /// Both items are known and go to the same place on the body.
 fn exchangeable(native: &NativeGameplayState, from: &str, to: &str) -> bool {
@@ -107,13 +110,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         true
     }
 
-    /// Whether nothing is left to do. The item takes the way of a player who drops it.
+    /// Whether nothing is left to do. The item takes the way of a player who drops it. `named`
+    /// is the item of an earlier try whose answer may be lost: its receipt decides first, because
+    /// the item is worn no more and the player may have moved away.
     pub(super) async fn drop_worn(
         &self,
         (actor, session): (ExactActorRef, GameSessionId),
         command: CommandRef,
         items: &'static [String],
+        (debt, named): (DebtKey, Option<[u8; 16]>),
     ) -> bool {
+        let fence = match self.current_quest_fence_durable(session).await {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return true,
+            Err(_) => return false,
+        };
+        let using = UseCommand {
+            game_session_id: session,
+            command_id: command.command_id().get(),
+            item_fence: Some(fence.item_fence()),
+        };
+        if named.is_some() {
+            match Box::pin(self.probe_loop_move_receipt(actor, using)).await {
+                Ok(ReceiptOutcome::Committed(ItemMoveOutcome::Moved)) => {
+                    self.states.tutorial_sessions.inventory_changed(session);
+                    return true;
+                }
+                // Nothing fell, so the item is still there.
+                Ok(ReceiptOutcome::NotIssued | ReceiptOutcome::Committed(_)) => {}
+                Ok(ReceiptOutcome::ReceiptReadFailed(_) | ReceiptOutcome::IssuedUnknown(_))
+                | Err(_) => return false,
+            }
+        }
         // The rows are older than the gear until its save.
         if self.states.owes_worn(session) {
             return false;
@@ -121,39 +149,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(worn) = self.worn_equipment(actor, session).await else {
             return false;
         };
-        let Some((item, slot)) = worn
+        let mut falling = worn
             .items
             .iter()
-            .find(|item| items.contains(&item.definition.production_key))
-            .map(|item| (item.item_instance_id, item.slot))
-        else {
+            .filter(|item| items.contains(&item.definition.production_key))
+            .map(|item| (item.item_instance_id, item.slot));
+        let first = falling.next();
+        let again = first
+            .into_iter()
+            .chain(falling)
+            .find(|(item, _)| Some(*item) == named);
+        let Some((item, slot)) = again.or(first) else {
             return true;
         };
+        // A player on his way to another owner stands nowhere for a moment.
         let Some(at) = place_of(&*self.runtime.lock().await, actor) else {
-            return true;
+            return false;
         };
         if !self.states.player_trades.physical(session, Some(item)) {
             return false;
         }
-        let fence = match self.current_quest_fence_durable(session).await {
-            Ok(Some(fence)) => fence,
-            Ok(None) => return true,
-            Err(_) => return false,
-        };
         let Some(writing) = self
             .states
             .server_item_write(session, Part::All, Unsaved::RefuseAny)
         else {
             return false;
         };
+        if !self.name_debt_item(debt, Some(item)) {
+            return false;
+        }
         let moved = Box::pin(move_loop_item_with_house_capacity(
             self,
             actor,
-            UseCommand {
-                game_session_id: session,
-                command_id: command.command_id().get(),
-                item_fence: Some(fence.item_fence()),
-            },
+            using,
             LoopMove {
                 item: ItemKey::Instance(item),
                 count: None,
@@ -176,7 +204,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 true
             }
             // The player or the item changed meanwhile, so the next try looks again.
-            LoopMoveResult::Refused(LoopMoveRefusal::Stale | LoopMoveRefusal::Rejected) => false,
+            LoopMoveResult::Refused(LoopMoveRefusal::Stale | LoopMoveRefusal::Rejected) => {
+                self.name_debt_item(debt, None);
+                false
+            }
             LoopMoveResult::Refused(_) | LoopMoveResult::TooFar => true,
             // The receipt of the same command tells the next try what this one did.
             LoopMoveResult::Busy

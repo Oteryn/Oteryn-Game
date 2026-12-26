@@ -1763,9 +1763,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(super) async fn settle_paid_quest_callbacks(&self, session: GameSessionId) -> bool {
-        if !self.settle_kill_charges(session).await
-            || !Box::pin(self.settle_script_debts(session, false)).await
-        {
+        if self.settle_session_debts(session, false).await.is_err() {
             return false;
         }
         if self.has_pending_paid_quest_callback(session) {

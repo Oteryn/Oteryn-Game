@@ -130,6 +130,19 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         let destination = attempt.destination.clone();
         let source_view = self.runtime_view(&source);
         let destination_view = self.runtime_view(&destination);
+        // The sources lose their fence with the commit. A script may have come to owe something
+        // since the preparation; it is paid first, while the list still takes the save.
+        if attempt.receipt.is_none() {
+            let moving: Vec<_> = attempt
+                .sources
+                .iter()
+                .map(|source| source.game_session_id)
+                .collect();
+            source_view
+                .settle_moving_sessions(&moving)
+                .await
+                .map_err(Stage)?;
+        }
         // Before the lanes and the slots, because the save of the list needs them.
         let leavers: Vec<_> = attempt
             .request

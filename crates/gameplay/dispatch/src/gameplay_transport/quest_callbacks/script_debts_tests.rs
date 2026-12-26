@@ -98,6 +98,27 @@ fn one_payer_has_a_debt_and_a_lost_answer_is_remembered() -> TestResult {
 }
 
 #[test]
+fn the_named_item_stays_until_a_try_proves_that_nothing_changed() -> TestResult {
+    let mut debts = ScriptDebts::default();
+    let owed = owed(Debt::Drop(&[]), 1)?;
+    debts.owe(owed.clone());
+    let key = first_key(&debts, owed.session)?;
+    let named = |debts: &mut ScriptDebts| match debts.lease(key, 0) {
+        Lease::Yours { item, .. } => Ok(item),
+        _ => Err("lease"),
+    };
+    assert_eq!(named(&mut debts)?, None);
+    debts.name_item(key, Some([7; 16]));
+    debts.put_off(key, Payment::Later, 0);
+    debts.owe(owed);
+    assert_eq!(debts.len(), 1, "the named item makes no second debt");
+    assert_eq!(named(&mut debts)?, Some([7; 16]), "its answer may be lost");
+    debts.name_item(key, None);
+    assert_eq!(named(&mut debts)?, None);
+    Ok(())
+}
+
+#[test]
 fn a_worn_item_holds_an_end_for_a_bounded_time() -> TestResult {
     let mut debts = ScriptDebts::default();
     let owed = owed(Debt::Exchange("a", "b"), 1)?;

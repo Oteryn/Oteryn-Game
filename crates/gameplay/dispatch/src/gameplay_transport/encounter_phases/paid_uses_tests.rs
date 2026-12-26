@@ -41,7 +41,13 @@ fn a_use_is_lost_only_when_nobody_writes_it() -> TestResult {
     let writer = open(b"use").ok_or("first writer")?;
     assert!(!writer.repeated);
     assert!(uses.lost(8).is_empty(), "its writer still waits");
+    let session = first.game_session_id();
+    assert!(uses.owes(session), "a use on its way is open");
+    assert!(uses.lost_of(session).is_empty());
     drop(writer);
+    assert_eq!(uses.lost_of(session).len(), 1);
+    let other = GameSessionId::decode(&uuid(9))?;
+    assert!(!uses.owes(other) && uses.lost_of(other).is_empty());
     let lost = uses.lost(8).pop().ok_or("lost use")?;
     assert_eq!(lost.wire, b"use");
     assert!(uses.is_lost(&lost));
@@ -55,6 +61,7 @@ fn a_use_is_lost_only_when_nobody_writes_it() -> TestResult {
     assert!(open(b"other").is_none(), "one command names one use");
     uses.close(first);
     assert!(!uses.holds(first));
+    assert!(!uses.owes(session));
     assert!(uses.lost(8).is_empty());
     Ok(())
 }

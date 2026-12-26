@@ -106,6 +106,9 @@ struct Open {
     owed: Owed,
     /// A payment has started, so its answer may be lost.
     tried: bool,
+    /// The worn item that an earlier try named. The answer to that try may be lost, so its
+    /// receipt is read before another item is looked for.
+    item: Option<[u8; 16]>,
     failed: u32,
     failed_at_end: u8,
     /// Alive while somebody pays.
@@ -121,6 +124,7 @@ enum Lease {
     Yours {
         owed: Owed,
         tried: bool,
+        item: Option<[u8; 16]>,
         payer: Arc<()>,
     },
 }
@@ -147,6 +151,7 @@ impl ScriptDebts {
             Open {
                 owed,
                 tried: false,
+                item: None,
                 failed: 0,
                 failed_at_end: 0,
                 payer: Weak::new(),
@@ -196,6 +201,7 @@ impl ScriptDebts {
         Lease::Yours {
             owed: open.owed.clone(),
             tried: open.tried,
+            item: open.item,
             payer,
         }
     }
@@ -204,6 +210,14 @@ impl ScriptDebts {
     fn start(&mut self, key: DebtKey) {
         if let Some(open) = self.open.get_mut(&key) {
             open.tried = true;
+        }
+    }
+
+    /// Remember the item before the write that names it. `None`: that write proved that it
+    /// changed nothing.
+    fn name_item(&mut self, key: DebtKey, item: Option<[u8; 16]>) {
+        if let Some(open) = self.open.get_mut(&key) {
+            open.item = item;
         }
     }
 
@@ -266,10 +280,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// One try. `None`: another payer has it.
     async fn pay_script_debt(&self, key: DebtKey) -> Option<Payment> {
         let now = self.owner_now().get();
-        let (owed, tried, _payer) = match self.with_script_debts(|debts| debts.lease(key, now))? {
+        let lease = self.with_script_debts(|debts| debts.lease(key, now))?;
+        let (owed, tried, item, _payer) = match lease {
             Lease::Gone => return Some(Payment::Paid),
             Lease::Busy => return None,
-            Lease::Yours { owed, tried, payer } => (owed, tried, payer),
+            Lease::Yours {
+                owed,
+                tried,
+                item,
+                payer,
+            } => (owed, tried, item, payer),
         };
         let player = (owed.actor, owed.session);
         // The writes of items are repeated until nothing is left to do.
@@ -283,7 +303,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 of_items(Box::pin(self.exchange_worn(player, owed.command, (*from, *to))).await)
             }
             Debt::Drop(items) => {
-                of_items(Box::pin(self.drop_worn(player, owed.command, *items)).await)
+                of_items(Box::pin(self.drop_worn(player, owed.command, *items, (key, item))).await)
             }
         };
         // Nothing waits between the last script of a payment and this.
@@ -292,6 +312,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Payment::Refused | Payment::Later => debts.put_off(key, payment, now),
         });
         Some(payment)
+    }
+
+    /// See [`ScriptDebts::name_item`]. `false`: it cannot be remembered, so nothing may be written.
+    pub(super) fn name_debt_item(&self, key: DebtKey, item: Option<[u8; 16]>) -> bool {
+        self.with_script_debts(|debts| debts.name_item(key, item))
+            .is_some()
     }
 
     /// The player's own fenced transaction. A repeat for the same trigger writes nothing.
@@ -460,7 +486,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// The session no longer owns its character, so nothing can be written for it any more.
-    fn close_script_debts(&self, session: GameSessionId) {
+    pub(in crate::gameplay_transport) fn close_script_debts(&self, session: GameSessionId) {
         let closed = self
             .with_script_debts(|debts| {
                 let before = debts.len();
@@ -468,9 +494,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 before - debts.len()
             })
             .unwrap_or_default();
-        super::super::operator_event(&format!(
-            "event=quest_script_debt_lost reason=session count={closed}"
-        ));
+        if closed > 0 {
+            super::super::operator_event(&format!(
+                "event=quest_script_debt_lost reason=session count={closed}"
+            ));
+        }
     }
 
     pub(in crate::gameplay_transport) fn script_debtors(&self) -> BTreeSet<GameSessionId> {
