@@ -145,6 +145,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             turn.await
         }
         .ok()?;
+        drop(budget);
         let worn = Arc::new(copies.worn_read(read.worn));
         if worn.equipment().content_digest != digest {
             return None;
