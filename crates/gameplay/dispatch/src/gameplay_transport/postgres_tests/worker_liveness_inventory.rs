@@ -36,7 +36,7 @@ const INVENTORY: &[Worker] = &[
     Worker {
         name: "Store delivery status",
         owner: "run_store_delivery_status_reconciliation",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/store/delivery_status.rs",
+        source: "crates/gameplay/dispatch-store/src/gameplay_transport/store/delivery_status.rs",
         line: 9,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/gpo13_store_delivery_status.rs",
@@ -47,31 +47,31 @@ const INVENTORY: &[Worker] = &[
     Worker {
         name: "Store purchase answer recovery",
         owner: "recover_cosmetic",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs",
-        line: 398,
+        source: "crates/gameplay/dispatch-store/src/gameplay_transport/store/receipt_outbox.rs",
+        line: 404,
         case: None,
         finding: "",
     },
     Worker {
         name: "Store receipts",
         owner: "run_v1_receipt_outbox",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs",
-        line: 32,
+        source: "crates/gameplay/dispatch-store/src/gameplay_transport/store/receipt_outbox.rs",
+        line: 35,
         case: None,
         finding: "",
     },
     Worker {
         name: "Store restore reconciliation",
         owner: "run_retained_store_reconciliation",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs",
-        line: 116,
+        source: "crates/gameplay/dispatch-store/src/gameplay_transport/store/receipt_outbox.rs",
+        line: 123,
         case: None,
         finding: "",
     },
     Worker {
         name: "Store reopened services",
         owner: "reopened_store_services",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/store/service_worker.rs",
+        source: "crates/gameplay/dispatch-store/src/gameplay_transport/store/service_worker.rs",
         line: 785,
         case: None,
         finding: "",
@@ -79,7 +79,7 @@ const INVENTORY: &[Worker] = &[
     Worker {
         name: "Store service purchases",
         owner: "settle_purchases",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/store/service_worker.rs",
+        source: "crates/gameplay/dispatch-store/src/gameplay_transport/store/service_worker.rs",
         line: 556,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_service_worker.rs",
@@ -90,7 +90,7 @@ const INVENTORY: &[Worker] = &[
     Worker {
         name: "Store service receipts",
         owner: "publish_pending",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/store/service_worker.rs",
+        source: "crates/gameplay/dispatch-store/src/gameplay_transport/store/service_worker.rs",
         line: 489,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_service_worker.rs",

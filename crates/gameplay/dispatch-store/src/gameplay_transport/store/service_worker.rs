@@ -447,7 +447,7 @@ async fn publish_page(
 
 /// The state that the Store outbox worker keeps between its ticks.
 #[derive(Default)]
-pub(in crate::gameplay_transport) struct Worker {
+pub struct Worker {
     receipts: Option<String>,
     purchases: [u8; 16],
     ticks: u32,
@@ -486,7 +486,7 @@ impl Worker {
         }
     }
 
-    pub(in crate::gameplay_transport) async fn publish_pending(
+    pub async fn publish_pending(
         &mut self,
         root: &DurabilityRoot,
         authority: Authority<'_, '_, '_>,
@@ -553,7 +553,7 @@ impl Worker {
 
     /// Settle one page of service purchases that hold a reservation without a
     /// decision.
-    pub(in crate::gameplay_transport) async fn settle_purchases(
+    pub async fn settle_purchases(
         &mut self,
         root: &DurabilityRoot,
         authority: Authority<'_, '_, '_>,
@@ -651,8 +651,8 @@ pub(super) fn conflict(purchase: [u8; 16]) -> Unsettled {
 }
 
 /// What a restart does.
-#[cfg(test)]
-pub(in crate::gameplay_transport) fn forget_conflict(purchase: &[u8; 16]) {
+#[cfg(any(test, feature = "test-support"))]
+pub fn forget_conflict(purchase: &[u8; 16]) {
     if let Ok(mut conflicted) = CONFLICTED.lock() {
         conflicted.remove(purchase);
     }
@@ -887,7 +887,7 @@ pub async fn restore_store_services(
     }
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -6,10 +6,10 @@ const PERMANENT_SLOT: &str = "store:permanent-prey-slot";
 const LIST_EXPANSION: &str = "store:prey-list-expansion";
 
 pub(super) async fn recover_on_open(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
 ) {
-    if let Some(platform) = &owner.store {
+    if let Some(platform) = owner.host.store() {
         for (offer, product) in [
             (PERMANENT_SLOT, PreyStoreProduct::PermanentSlot),
             (LIST_EXPANSION, PreyStoreProduct::ListExpansion),
@@ -20,7 +20,7 @@ pub(super) async fn recover_on_open(
 }
 
 async fn recover_pending(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     platform: &StorePlatform,
     admitted: AdmittedSession,
     offer: &str,
@@ -46,7 +46,13 @@ async fn recover_pending(
         Some(purchase) => Some(purchase),
         None => owner
             .root
-            .pending_prey_store_purchase(account, *character.as_bytes(), world, product, retry.is_none())
+            .pending_prey_store_purchase(
+                account,
+                *character.as_bytes(),
+                world,
+                product,
+                retry.is_none(),
+            )
             .await
             .inspect_err(purchase_recovery::flag)
             .ok()?,
@@ -59,9 +65,7 @@ async fn recover_pending(
     }
 
     // Opening the Store waited for no save, but this purchase writes.
-    if retry.is_none()
-        && owner.save_before_stored_items(&admitted.item_fence?).await == StoredItems::Behind
-    {
+    if retry.is_none() && owner.host.stored_items_behind(&admitted.item_fence?).await {
         return None;
     }
 
@@ -119,8 +123,10 @@ async fn recover_pending(
             .inspect_err(purchase_recovery::flag)
             .ok()?;
     }
-    finish(owner, platform, admitted, &binding, journal, fence, product, state,
-    ).await
+    finish(
+        owner, platform, admitted, &binding, journal, fence, product, state,
+    )
+    .await
 }
 
 pub(super) fn product(offer_key: &str) -> Option<PreyStoreProduct> {
@@ -137,7 +143,7 @@ pub(super) enum Resume {
 }
 
 pub(super) async fn resume(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     platform: &StorePlatform,
     admitted: AdmittedSession,
     request: &wire::StorePurchaseRequest,
@@ -149,7 +155,8 @@ pub(super) async fn resume(
     let fence = gameplay_fence(owner, admitted).await?;
     let account = admitted.controller?.account_id;
     let binding = rules::PurchaseStoreOffer {
-        purchase_request_id: rules::PurchaseRequestId::from_bytes(request.purchase_request_id).ok()?,
+        purchase_request_id: rules::PurchaseRequestId::from_bytes(request.purchase_request_id)
+            .ok()?,
         account_id: crate::domain::AccountId::from_bytes(account).ok()?,
         character_id: fence.character_id,
         offer_key: request.offer_key.clone(),
@@ -158,23 +165,43 @@ pub(super) async fn resume(
         currency: rules::CurrencyKind::TibiaCoin,
     };
     let journal = journal_for(&binding);
-    let Some(retained) = owner.root.read_prey_store_purchase(
-        owner.character, owner.holder, fence, journal.clone(), product,
-    ).await.inspect_err(purchase_recovery::flag).ok()? else {
+    let Some(retained) = owner
+        .root
+        .read_prey_store_purchase(
+            owner.character,
+            owner.holder,
+            fence,
+            journal.clone(),
+            product,
+        )
+        .await
+        .inspect_err(purchase_recovery::flag)
+        .ok()?
+    else {
         // A bare journal without a reservation is never enough to debit after restore.
-        let recovered = recover_pending(owner, platform, admitted, &request.offer_key, product, Some(journal),
-        ).await?;
-        return Some(if matches!(recovered, Resume::Fresh)
-            && owner.store_purchases == StorePurchaseMode::DisabledRestoredBackup
-        {
-            Resume::Completed(refusal(wire::StorePurchaseCode::PurchaseDisabled))
-        } else {
-            recovered
-        },
+        let recovered = recover_pending(
+            owner,
+            platform,
+            admitted,
+            &request.offer_key,
+            product,
+            Some(journal),
+        )
+        .await?;
+        return Some(
+            if matches!(recovered, Resume::Fresh)
+                && owner.host.store_purchases() == StorePurchaseMode::DisabledRestoredBackup
+            {
+                Resume::Completed(refusal(wire::StorePurchaseCode::PurchaseDisabled))
+            } else {
+                recovered
+            },
         );
     };
-    finish(owner, platform, admitted, &binding, journal, fence, product, retained,
-    ).await
+    finish(
+        owner, platform, admitted, &binding, journal, fence, product, retained,
+    )
+    .await
 }
 
 fn journal_for(binding: &rules::PurchaseStoreOffer) -> PurchaseRequest {
@@ -186,9 +213,12 @@ fn journal_for(binding: &rules::PurchaseStoreOffer) -> PurchaseRequest {
     }
 }
 
-#[allow(clippy::too_many_arguments, reason = "the recovery owner passes its exact journal, fence and product")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the recovery owner passes its exact journal, fence and product"
+)]
 async fn finish(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     platform: &StorePlatform,
     admitted: AdmittedSession,
     binding: &rules::PurchaseStoreOffer,
@@ -205,19 +235,42 @@ async fn finish(
             // Reconcile its original request id and immutable quote, never create a new id.
             let unit_kind = platform_unit_kind(&binding.catalog_revision, &binding.offer_key)?;
             let answer = request_platform_purchase(
-                owner, platform, binding, &journal, *admitted.world_id.as_bytes(), "COINS", unit_kind,
-            ).await?;
-            retain_platform_answer(owner, binding, &journal, &answer, Some(fence)).await.ok()?
+                owner,
+                platform,
+                binding,
+                &journal,
+                *admitted.world_id.as_bytes(),
+                "COINS",
+                unit_kind,
+            )
+            .await?;
+            retain_platform_answer(owner, binding, &journal, &answer, Some(fence))
+                .await
+                .ok()?
         }
     };
     let answer: RetainedAnswer = serde_json::from_slice(&saved).ok()?;
     let code = answer.code()?;
     if code != wire::StorePurchaseCode::Accepted {
-        owner.root.release_refused_prey_store_purchase(owner.character, owner.holder, fence, journal, product,
-            ).await.inspect_err(purchase_recovery::flag).ok()?;
+        owner
+            .root
+            .release_refused_prey_store_purchase(
+                owner.character,
+                owner.holder,
+                fence,
+                journal,
+                product,
+            )
+            .await
+            .inspect_err(purchase_recovery::flag)
+            .ok()?;
         return Some(Resume::Completed(refusal(code)));
     }
-    purchase_recovery::platform(binding, &journal, *admitted.world_id.as_bytes(), "COINS",
+    purchase_recovery::platform(
+        binding,
+        &journal,
+        *admitted.world_id.as_bytes(),
+        "COINS",
         platform_unit_kind(&binding.catalog_revision, &binding.offer_key)?,
     );
     purchase_recovery::platform_sent();
@@ -228,8 +281,15 @@ async fn finish(
             .map(Resume::Completed);
     }
     let (order_id, operation_id) = delivery_ids(&answer)?;
-    deliver(owner, platform, admitted, binding, &answer.operation_ids[0], product,
-    ).await?;
+    deliver(
+        owner,
+        platform,
+        admitted,
+        binding,
+        &answer.operation_ids[0],
+        product,
+    )
+    .await?;
     Some(Resume::Completed(wire::StorePurchaseResult {
         code,
         order_id: Some(order_id),
@@ -239,17 +299,22 @@ async fn finish(
 
 /// The permanent offer has one entitlement effect, so its accepted order has one operation.
 pub(super) fn delivery_ids(answer: &RetainedAnswer) -> Option<([u8; 16], [u8; 16])> {
-    let [operation] = answer.operation_ids.as_slice() else { return None; };
+    let [operation] = answer.operation_ids.as_slice() else {
+        return None;
+    };
     let canonical = |text: &str| {
         let bytes = uuid_bytes(text)?;
-        (bytes[6] >> 4 == 7 && bytes[8] & 0xc0 == 0x80 && uuid_text(&bytes) == text).then_some(bytes)
+        (bytes[6] >> 4 == 7 && bytes[8] & 0xc0 == 0x80 && uuid_text(&bytes) == text)
+            .then_some(bytes)
     };
-    Some((canonical(answer.order_id.as_deref()?)?, canonical(operation)?,
+    Some((
+        canonical(answer.order_id.as_deref()?)?,
+        canonical(operation)?,
     ))
 }
 
 pub(super) async fn deliver(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     platform: &StorePlatform,
     admitted: AdmittedSession,
     binding: &rules::PurchaseStoreOffer,
@@ -260,8 +325,15 @@ pub(super) async fn deliver(
     if super::retained_delivery(owner, binding, operation, *admitted.world_id.as_bytes()).await? {
         return Some(());
     }
-    let intent = platform.lock().await.read_intent(crate::native_admission_source::store::OperationKind::Deliver, operation,
-        ).await.ok()?;
+    let intent = platform
+        .lock()
+        .await
+        .read_intent(
+            crate::native_admission_source::store::OperationKind::Deliver,
+            operation,
+        )
+        .await
+        .ok()?;
     let account_id = *binding.account_id.as_bytes();
     let world_id = *admitted.world_id.as_bytes();
     if intent.quantity != Some(1)
@@ -279,14 +351,23 @@ pub(super) async fn deliver(
     // a newer catalogue here would strand an accepted old operation or change its effect.
     let slot_purchase = (product == PreyStoreProduct::PermanentSlot)
         .then_some(*binding.purchase_request_id.as_bytes());
-    let receipt = owner.deliver_prey_store(admitted, crate::durability::prey::PreyStoreDelivery {
-        operation_id, account_id, world_id, fulfilment_unit_id: intent.entitlement_id.clone(),
-    }, slot_purchase,
-        ).await?;
+    let receipt = owner
+        .host
+        .deliver_prey_store(
+            admitted,
+            crate::durability::prey::PreyStoreDelivery {
+                operation_id,
+                account_id,
+                world_id,
+                fulfilment_unit_id: intent.entitlement_id.clone(),
+            },
+            slot_purchase,
+        )
+        .await?;
     publish(owner, platform, operation_id, &intent, &receipt).await
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -295,7 +376,9 @@ mod tests {
         let order = "01010101-0101-7101-8101-010101010101";
         let operation = "02020202-0202-7202-8202-020202020202";
         let answer = RetainedAnswer {
-            result: "ACCEPTED".into(), order_id: Some(order.into()), operation_ids: vec![operation.into()],
+            result: "ACCEPTED".into(),
+            order_id: Some(order.into()),
+            operation_ids: vec![operation.into()],
         };
         assert!(delivery_ids(&answer).is_some());
         for field in 0..7 {

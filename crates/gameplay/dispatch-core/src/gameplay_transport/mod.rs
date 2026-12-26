@@ -19,6 +19,7 @@ pub mod depot;
 pub mod equipment_move;
 pub mod fresh_evidence;
 pub mod hosted;
+pub mod house_wrap;
 pub mod imbuement_clock;
 pub mod item_craft;
 pub mod item_look;

@@ -1,0 +1,36 @@
+[package]
+name = "oteryn-gameplay-dispatch-store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.oteryn]
+category = "gameplay"
+release-role = "production"
+
+[features]
+test-support = ["oteryn-gameplay-dispatch-core/test-support", "oteryn-gameplay-durability/test-support"]
+
+[dependencies]
+oteryn-error-codes = { version = "=0.1.0", path = "../../error-codes" }
+oteryn-gameplay-content = { version = "=0.1.0", path = "../content" }
+oteryn-gameplay-dispatch-core = { version = "=0.1.0", path = "../dispatch-core" }
+oteryn-gameplay-domain = { version = "=0.1.0", path = "../domain" }
+oteryn-gameplay-durability = { version = "=0.1.0", path = "../durability" }
+oteryn-gameplay-economy = { version = "=0.1.0", path = "../economy" }
+oteryn-gameplay-entities = { version = "=0.1.0", path = "../entities" }
+oteryn-gameplay-items = { version = "=0.1.0", path = "../items" }
+oteryn-gameplay-native-admission-source = { version = "=0.1.0", path = "../native-admission-source" }
+oteryn-gameplay-spell = { version = "=0.1.0", path = "../spell" }
+oteryn-protocol-oteryn = { version = "=0.1.0", path = "../../protocol-oteryn" }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["raw_value"] }
+sha2.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

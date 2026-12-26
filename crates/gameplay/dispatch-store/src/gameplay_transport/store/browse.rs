@@ -28,7 +28,7 @@ fn recently_added(preview: Option<&(u8, String)>) -> bool {
 }
 
 pub(super) async fn execute(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
     q: &Query,
     recent: bool,
@@ -38,7 +38,9 @@ pub(super) async fn execute(
         let runtime = owner.runtime.lock().await;
         runtime
             .player_control_facts(
-                admitted.runtime_actor.ok_or(RefusalDetail::AuthorityChanged)?,
+                admitted
+                    .runtime_actor
+                    .ok_or(RefusalDetail::AuthorityChanged)?,
                 admitted.game_session_id,
             )
             .map_err(|_| RefusalDetail::AuthorityChanged)?;
@@ -50,21 +52,33 @@ pub(super) async fn execute(
         return Err(RefusalDetail::CatalogueUnavailable);
     }
     let mut catalogues = vec![
-        CATALOGUE.as_ref().ok_or(RefusalDetail::CatalogueUnavailable)?,
-        COSMETIC_CATALOGUE.as_ref().ok_or(RefusalDetail::CatalogueUnavailable)?,
-        BLESSING_CATALOGUE.as_ref().ok_or(RefusalDetail::CatalogueUnavailable)?,
+        CATALOGUE
+            .as_ref()
+            .ok_or(RefusalDetail::CatalogueUnavailable)?,
+        COSMETIC_CATALOGUE
+            .as_ref()
+            .ok_or(RefusalDetail::CatalogueUnavailable)?,
+        BLESSING_CATALOGUE
+            .as_ref()
+            .ok_or(RefusalDetail::CatalogueUnavailable)?,
     ];
     if admitted.continuity.selected_capabilities.contains(250) {
-        catalogues.push(HIRELING_CATALOGUE.as_ref().ok_or(RefusalDetail::CatalogueUnavailable)?);
+        catalogues.push(
+            HIRELING_CATALOGUE
+                .as_ref()
+                .ok_or(RefusalDetail::CatalogueUnavailable)?,
+        );
     }
     let mut products = Vec::new();
     let mut offer_orders = BTreeMap::new();
     let prey_v2 = super::prey_v2::sells(owner, admitted).await;
     let reader = super::drinks::reader(owner, admitted).await;
     for catalogue in catalogues {
-let tier=services::visible_xp_tier(owner,admitted,catalogue).await;
+        let tier = services::visible_xp_tier(owner, admitted, catalogue).await;
         for offer in catalogue.entries() {
-            if !catalogue.visible(&offer.key,tier)|| !character_services::visible(&offer.key, admitted) {
+            if !catalogue.visible(&offer.key, tier)
+                || !character_services::visible(&offer.key, admitted)
+            {
                 continue;
             }
             if prey_v2 && service_worker::prey_service(catalogue.rules.revision(), &offer.key) {
@@ -115,16 +129,33 @@ let tier=services::visible_xp_tier(owner,admitted,catalogue).await;
     };
     let mut page = project_in_view(products, q, &ranks, &offer_orders, cursor_domain)?;
     // Reuse the accepted Platform balance projection; never synthesize a commercial balance.
-    let account = uuid_text(&admitted.controller.ok_or(RefusalDetail::AuthorityChanged)?.account_id);
-    let mut client = owner.store.as_ref().ok_or(RefusalDetail::Unavailable)?.lock().await;
-    let balances = client.balance(&account).await.inspect_err(purchase_recovery::flag_protocol).map_err(|_| RefusalDetail::Unavailable)?;
+    let account = uuid_text(
+        &admitted
+            .controller
+            .ok_or(RefusalDetail::AuthorityChanged)?
+            .account_id,
+    );
+    let mut client = owner
+        .host
+        .store()
+        .ok_or(RefusalDetail::Unavailable)?
+        .lock()
+        .await;
+    let balances = client
+        .balance(&account)
+        .await
+        .inspect_err(purchase_recovery::flag_protocol)
+        .map_err(|_| RefusalDetail::Unavailable)?;
     let [balance] = balances.balances.as_slice() else {
         return Err(RefusalDetail::Unavailable);
     };
     if balance.currency != "COINS" {
         return Err(RefusalDetail::Unavailable);
     }
-    page.total = balance.available.parse().map_err(|_| RefusalDetail::Unavailable)?;
+    page.total = balance
+        .available
+        .parse()
+        .map_err(|_| RefusalDetail::Unavailable)?;
     page.transferable = 0;
     page.transferable_known = false;
     drop(client);
@@ -133,7 +164,9 @@ let tier=services::visible_xp_tier(owner,admitted,catalogue).await;
         let runtime = owner.runtime.lock().await;
         runtime
             .player_control_facts(
-                admitted.runtime_actor.ok_or(RefusalDetail::AuthorityChanged)?,
+                admitted
+                    .runtime_actor
+                    .ok_or(RefusalDetail::AuthorityChanged)?,
                 admitted.game_session_id,
             )
             .map_err(|_| RefusalDetail::AuthorityChanged)?;
@@ -169,12 +202,16 @@ fn artwork(
         // The admitted production binding supplies the public object identity; never
         // reinterpret the sorted wire definition reference as an appearance number.
         let profile = native.item_profiles().find(|p| {
-            p.authoring.item.key == *item_key
-                || p.production_definition.production_key == *item_key
+            p.authoring.item.key == *item_key || p.production_definition.production_key == *item_key
         })?;
         let look = profile.production_binding.external_id.parse::<u32>().ok()?;
-        if look == 0 { return None; }
-        return Some(Artwork { kind: 1, looks: [look; 2] });
+        if look == 0 {
+            return None;
+        }
+        return Some(Artwork {
+            kind: 1,
+            looks: [look; 2],
+        });
     }
 
     if let Some(h) = catalogue.hireling(&offer.key) {
@@ -247,7 +284,11 @@ fn project_in_view(
     keys.remove("featured");
     for key in keys {
         let parent = key.rsplit_once('.').map_or("", |r| r.0).to_owned();
-        let label = title(key.rsplit('.').next().ok_or(RefusalDetail::InvalidRequest)?);
+        let label = title(
+            key.rsplit('.')
+                .next()
+                .ok_or(RefusalDetail::InvalidRequest)?,
+        );
         categories.push(Category {
             key,
             parent,
@@ -286,14 +327,24 @@ fn project_in_view(
             4 => c.offer.price.cmp(&a.offer.price),
             _ => std::cmp::Ordering::Equal,
         };
-        order.then_with(|| {
-            if q.sort == 0 {
-                offer_orders.get(&a.offer.offer_key).copied().unwrap_or(u16::MAX)
-                    .cmp(&offer_orders.get(&c.offer.offer_key).copied().unwrap_or(u16::MAX))
-            } else {
-                std::cmp::Ordering::Equal
-            }
-        }).then_with(|| a.offer.offer_key.cmp(&c.offer.offer_key))
+        order
+            .then_with(|| {
+                if q.sort == 0 {
+                    offer_orders
+                        .get(&a.offer.offer_key)
+                        .copied()
+                        .unwrap_or(u16::MAX)
+                        .cmp(
+                            &offer_orders
+                                .get(&c.offer.offer_key)
+                                .copied()
+                                .unwrap_or(u16::MAX),
+                        )
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
+            .then_with(|| a.offer.offer_key.cmp(&c.offer.offer_key))
     });
     let mut digest = Sha256::new();
     digest.update(cursor_domain);
@@ -328,11 +379,16 @@ fn project_in_view(
     let offset = if q.cursor.is_empty() {
         0
     } else {
-        let (hash, offset) = q.cursor.split_once(':').ok_or(RefusalDetail::InvalidCursor)?;
+        let (hash, offset) = q
+            .cursor
+            .split_once(':')
+            .ok_or(RefusalDetail::InvalidCursor)?;
         if hash != signature {
             return Err(RefusalDetail::InvalidCursor);
         }
-        offset.parse::<usize>().map_err(|_| RefusalDetail::InvalidCursor)?
+        offset
+            .parse::<usize>()
+            .map_err(|_| RefusalDetail::InvalidCursor)?
     };
     if offset > products.len() || offset % 32 != 0 {
         return Err(RefusalDetail::InvalidCursor);
@@ -353,6 +409,6 @@ fn project_in_view(
     page.encode().map_err(|_| RefusalDetail::Unavailable)?;
     Ok(page)
 }
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 #[path = "browse/tests.rs"]
 mod tests;

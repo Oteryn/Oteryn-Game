@@ -61,7 +61,7 @@ The settlement is the one of the `SERVICE` profile:
 
 ## 4. Fixtures
 
-`crates/gameplay/dispatch/src/gameplay_transport/store/services_amendment_v1/`:
+`crates/gameplay/dispatch-store/src/gameplay_transport/store/services_amendment_v1/`:
 
 - `price-list.json`: the eight offers with their prices, in the form of the S-5 price list;
 - `intent.<service>.json`: the `DELIVER` intent of each key;

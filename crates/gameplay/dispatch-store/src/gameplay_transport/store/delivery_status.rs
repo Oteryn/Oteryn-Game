@@ -22,7 +22,7 @@ pub async fn run_store_delivery_status_reconciliation(
     }
 }
 
-pub(in crate::gameplay_transport) async fn reconcile_delivery_status_page(
+pub async fn reconcile_delivery_status_page(
     root: &DurabilityRoot,
     client: &mut StoreClient,
     cursor: &OperationCursor,
