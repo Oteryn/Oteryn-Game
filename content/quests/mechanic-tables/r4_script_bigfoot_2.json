@@ -47,6 +47,13 @@
       "require": [
         {
           "check": {
+            "object": {
+              "appearance": 15830
+            }
+          }
+        },
+        {
+          "check": {
             "track": {
               "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_mushroom_digger",
               "minimum": 1,
@@ -894,6 +901,32 @@
                   "to": 1
                 }
               }
+            },
+            {
+              "check": {
+                "any": [
+                  {
+                    "object": {
+                      "appearance": 15705
+                    }
+                  },
+                  {
+                    "object": {
+                      "appearance": 15706
+                    }
+                  },
+                  {
+                    "object": {
+                      "appearance": 15707
+                    }
+                  },
+                  {
+                    "object": {
+                      "appearance": 15708
+                    }
+                  }
+                ]
+              }
             }
           ],
           "otherwise": "skip",
@@ -918,6 +951,32 @@
                   "to": 2
                 }
               }
+            },
+            {
+              "check": {
+                "any": [
+                  {
+                    "object": {
+                      "appearance": 15705
+                    }
+                  },
+                  {
+                    "object": {
+                      "appearance": 15706
+                    }
+                  },
+                  {
+                    "object": {
+                      "appearance": 15707
+                    }
+                  },
+                  {
+                    "object": {
+                      "appearance": 15708
+                    }
+                  }
+                ]
+              }
             }
           ],
           "otherwise": "skip",
@@ -941,6 +1000,32 @@
                   "from": 3,
                   "to": 3
                 }
+              }
+            },
+            {
+              "check": {
+                "any": [
+                  {
+                    "object": {
+                      "appearance": 15705
+                    }
+                  },
+                  {
+                    "object": {
+                      "appearance": 15706
+                    }
+                  },
+                  {
+                    "object": {
+                      "appearance": 15707
+                    }
+                  },
+                  {
+                    "object": {
+                      "appearance": 15708
+                    }
+                  }
+                ]
               }
             }
           ],
