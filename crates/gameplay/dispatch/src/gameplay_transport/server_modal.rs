@@ -244,10 +244,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .is_some()
         {
             return Some(ServerModalOutcome::Receipt(
-                super::store::purchase_recovery::execute(
-                    self, admitted, command_id, kind, payload, None,
-                )
-                .await,
+                super::store::execute_purchase(self, admitted, command_id, kind, payload, None)
+                    .await,
             ));
         }
         let runtime = self.runtime.lock().await;

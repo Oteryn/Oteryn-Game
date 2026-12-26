@@ -75,6 +75,11 @@ mod inbox;
 mod item_refund;
 pub(super) use catalogue::RuntimeCatalogue;
 use catalogue::currency_text;
+pub(super) use claim::{Recovery as ClaimRecovery, recover as recover_claim};
+pub(super) use purchase_recovery::{
+    Recovery as PurchaseRecovery, execute as execute_purchase, purchase_refusal,
+    recover as recover_purchase,
+};
 
 /// The node's Platform Store client; `None` refuses every purchase as disabled.
 pub type StorePlatform = Arc<tokio::sync::Mutex<StoreClient>>;

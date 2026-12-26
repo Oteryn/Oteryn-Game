@@ -85,11 +85,11 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     Skinning(Vec<u8>),
     StoreClaim(
         CurrentCharacterItemFence,
-        super::super::store::claim::Recovery,
+        super::super::store::ClaimRecovery,
     ),
     StorePurchase(
         CurrentCharacterItemFence,
-        super::super::store::purchase_recovery::Recovery,
+        super::super::store::PurchaseRecovery,
     ),
     TaskBoard,
     Terrain,
@@ -388,7 +388,7 @@ impl SessionCommands {
         fence: CurrentCharacterItemFence,
         command_type: u32,
         wire: &[u8],
-    ) -> Option<super::super::store::purchase_recovery::Recovery> {
+    ) -> Option<super::super::store::PurchaseRecovery> {
         let commands = self.0.lock().ok()?;
         let state = commands.get(&command.game_session_id())?.lock().ok()?;
         let pending = state.pending_use.as_ref()?;
@@ -406,8 +406,8 @@ impl SessionCommands {
         fence: CurrentCharacterItemFence,
         command_type: u32,
         wire: &[u8],
-        create: impl FnOnce() -> super::super::store::purchase_recovery::Recovery,
-    ) -> Option<super::super::store::purchase_recovery::Recovery> {
+        create: impl FnOnce() -> super::super::store::PurchaseRecovery,
+    ) -> Option<super::super::store::PurchaseRecovery> {
         let commands = self.0.lock().ok()?;
         let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
         if !state.active || state.pending_delivery?.command != command.command_id().get() {
