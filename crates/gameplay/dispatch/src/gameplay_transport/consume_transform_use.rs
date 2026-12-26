@@ -9,9 +9,6 @@ use oteryn_gameplay_items::novelty_items::{
 };
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
 
-const RUST_REMOVER: &str = "oteryn:item.tibia.i9016";
-const LOTTERY_TICKET: &str = "oteryn:item.tibia.i5957";
-
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static CONSUME_TRANSFORM_LOST_ACK: ();
@@ -124,7 +121,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             request.source = source_id;
             request.target = Some(target_id);
         } else if direct.is_some()
-            && (key == RUST_REMOVER || is_repair_tool(key))
+            && (key == TRANSFORMS.rust_remover || is_repair_tool(key))
             && !backpack
                 .entries
                 .iter()
@@ -249,10 +246,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let native = self.active_generation?.native_gameplay()?;
         let fence = command.item_fence?;
         if super::use_admission::rules_out(command, Some(item), |definition| {
-            matches!(
-                definition.production_key.as_str(),
-                LOTTERY_TICKET | "oteryn:item.tibia.i6558"
-            )
+            TRANSFORMS
+                .tickets
+                .contains(&definition.production_key.as_str())
         }) {
             return None;
         }
@@ -266,10 +262,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .iter()
             .find(|entry| entry.item.item_instance_id == id);
         if carried.is_some_and(|entry| {
-            !matches!(
-                entry.item.definition.production_key.as_str(),
-                LOTTERY_TICKET | "oteryn:item.tibia.i6558"
-            )
+            !TRANSFORMS
+                .tickets
+                .contains(&entry.item.definition.production_key.as_str())
         }) {
             return None;
         }
@@ -388,4 +383,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TransformsContent {
+    rust_remover: &'static str,
+    tickets: Vec<&'static str>,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TRANSFORMS: std::sync::LazyLock<TransformsContent> = std::sync::LazyLock::new(|| {
+    let content: TransformsContent = serde_json::from_str(include_str!(
+        "../../../../../content/items/consume-transforms.json"
+    ))
+    .expect("invalid items/consume-transforms content");
+
+    content
+});
+
+#[test]
+fn load_transforms_content() {
+    assert!(!TRANSFORMS.rust_remover.is_empty());
 }

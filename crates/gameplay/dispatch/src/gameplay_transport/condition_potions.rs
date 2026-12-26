@@ -120,7 +120,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 inventory,
                 item,
                 &ReferenceItemField::Known(ReferenceItemTarget {
-                    key: "oteryn:item.tibia.i285".to_owned(),
+                    key: POTIONS.flask.to_owned(),
                     revision: "definition-r1".to_owned(),
                 }),
             )?
@@ -176,7 +176,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .ok_or(UseDisposition::Rejected)?;
         let facts = state.character_facts();
         if !potion.allows_base_vocation(vocation_name(facts.vocation))
-            || (potion == PotionCondition::MagicShield && facts.level < 14)
+            || (potion == PotionCondition::MagicShield && facts.level < POTIONS.shield_level)
             || !requirements_met(&record.semantics.use_requirements, facts)
         {
             return Err(UseDisposition::RequirementNotMet);
@@ -499,3 +499,26 @@ fn take_fault(point: u8) -> bool {
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "condition_potions_tests.rs"]
 mod tests;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PotionsContent {
+    flask: &'static str,
+    shield_level: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static POTIONS: std::sync::LazyLock<PotionsContent> = std::sync::LazyLock::new(|| {
+    let content: PotionsContent = serde_json::from_str(include_str!(
+        "../../../../../content/items/condition-potion-use.json"
+    ))
+    .expect("invalid items/condition-potion-use content");
+
+    content
+});
+
+#[test]
+fn load_potions_content() {
+    assert!(!POTIONS.flask.is_empty());
+}

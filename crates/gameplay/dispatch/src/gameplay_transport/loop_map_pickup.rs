@@ -801,17 +801,7 @@ pub(in crate::gameplay_transport) fn prepare_map_item_mint(
         return Err(stale);
     };
     let ground_push = matches!(destination, LoopDestination::Ground(_));
-    if key_number.is_some()
-        && !matches!(
-            definition.production_key.as_str(),
-            "oteryn:item.tibia.i2968"
-                | "oteryn:item.tibia.i2969"
-                | "oteryn:item.tibia.i2970"
-                | "oteryn:item.tibia.i2971"
-                | "oteryn:item.tibia.i2972"
-                | "oteryn:item.tibia.i2973"
-        )
-    {
+    if key_number.is_some() && !PICKUP.keys.contains(&definition.production_key.as_str()) {
         return Err(stale);
     }
     if !oteryn_gameplay_items::map_pickup::whole_quantity_requested(quantity, request.count) {
@@ -1066,4 +1056,25 @@ fn mint_error(error: MapItemMintError) -> LoopMoveResult {
             LoopMoveResult::Unknown
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PickupContent {
+    keys: Vec<&'static str>,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PICKUP: std::sync::LazyLock<PickupContent> = std::sync::LazyLock::new(|| {
+    let content: PickupContent =
+        serde_json::from_str(include_str!("../../../../../content/items/map-keys.json"))
+            .expect("invalid items/map-keys content");
+
+    content
+});
+
+#[test]
+fn load_pickup_content() {
+    assert!(!PICKUP.keys.is_empty());
 }

@@ -48,10 +48,13 @@ pub(super) fn reply(
     let writable = native.mail_text_policy(definition).is_ok();
     let max_length = match profile.max_text_length {
         Known(max_length @ 1..=MAX_TEXT_LENGTH) => max_length,
-        _ if !writable && matches!(
-            definition.production_key.as_str(),
-            "oteryn:item.tibia.i21932" | "oteryn:item.tibia.i21933"
-        ) => u32::try_from(text.chars().count().max(1)).ok()?,
+        _ if !writable
+            && INSCRIPTIONS
+                .read_only
+                .contains(&definition.production_key.as_str()) =>
+        {
+            u32::try_from(text.chars().count().max(1)).ok()?
+        }
         _ => return None,
     };
     let reply = Reply {
@@ -232,4 +235,26 @@ mod tests {
         assert!(reply(native, &unknown, String::new()).is_none());
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InscriptionsContent {
+    read_only: Vec<&'static str>,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static INSCRIPTIONS: std::sync::LazyLock<InscriptionsContent> = std::sync::LazyLock::new(|| {
+    let content: InscriptionsContent = serde_json::from_str(include_str!(
+        "../../../../../content/items/inscriptions.json"
+    ))
+    .expect("invalid items/inscriptions content");
+
+    content
+});
+
+#[test]
+fn load_inscriptions_content() {
+    assert!(!INSCRIPTIONS.read_only.is_empty());
 }
