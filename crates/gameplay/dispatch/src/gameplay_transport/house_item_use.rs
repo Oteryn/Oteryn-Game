@@ -1,8 +1,7 @@
 //! The House item use of `oteryn-gameplay-dispatch-house`, and the House map that players see.
-use super::ComposedFreshAdmission;
+use super::{ComposedFreshAdmission, WriteState};
 use super::connection::{AdmittedSession, UseCommand, UseOutcome};
 use super::item_view::{ItemKey, SessionItemView};
-use super::session_ingress::WriteState;
 use super::world_map::{HouseMapEntry, MapUpdate, MapViewError, MapViewSource, SessionMapView};
 use crate::durability::consume_transform::{
     ConsumeTransformRequest, ConsumeTransformResult, HouseActionContext,
