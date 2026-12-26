@@ -875,6 +875,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session: Option<GameSessionId>,
     ) -> bool {
+        // The Channel's own pass also ends the item uses that nobody repeats.
+        if session.is_none() {
+            self.settle_lost_uses().await;
+        }
         let admission = || {
             self.states
                 .quest_callbacks

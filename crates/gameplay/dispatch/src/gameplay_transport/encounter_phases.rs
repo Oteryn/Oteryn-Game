@@ -24,6 +24,8 @@ use crackler_vortex::CracklerRoom;
 mod cradle;
 mod grave_danger;
 use grave_danger::Grave;
+mod paid_uses;
+pub(super) use paid_uses::{PaidEffect, PaidUse};
 mod rebirth;
 mod shared_deaths;
 mod stage;
@@ -250,6 +252,8 @@ impl Fight {
 pub(super) struct Registry {
     pub(super) active: Mutex<Vec<ActivePhase>>,
     pub(super) shared_deaths: shared_deaths::SharedDeaths,
+    /// Items that a fight takes, until their durable answer is known.
+    pub(super) paid_uses: paid_uses::PaidUses,
     /// Boss cooldowns owed for a kill, until each player's own turn writes them.
     kill_charges: Mutex<Vec<KillCharge>>,
     /// Players on the doors of open rooms, until each one's own turn answers.

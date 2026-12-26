@@ -25,8 +25,6 @@ const AGAIN_US: u64 = 1_000_000;
 /// So often a failing step is tried before the fight goes on without it.
 const MAX_TRIES: u8 = 10;
 const MAX_KILL_CHARGES_PER_DEATH: usize = 64;
-/// An item use that never came back from its durable write frees its place after this time.
-const CLAIM_US: u64 = 30_000_000;
 /// How long a door waits for the cooldown of a player before it asks again.
 const DOOR_US: u64 = 30_000_000;
 
@@ -113,13 +111,13 @@ pub(in crate::gameplay_transport) enum ItemAnswer {
     Refused(Option<&'static str>),
 }
 
-/// An accepted item use whose item is being taken.
+/// An accepted item use whose item is being taken. It has no time limit: only the durable
+/// answer frees its place (see [`super::paid_uses`]).
 #[derive(Debug)]
 struct Claim {
     command: CommandRef,
     rule: usize,
     at: MovementLocalPosition,
-    until_us: u64,
 }
 
 #[derive(Debug)]
@@ -566,7 +564,6 @@ impl RoomFight {
             }
         };
         let (rule, at, now) = (wanted.rule, wanted.at, offer.now_us);
-        self.claims.retain(|claim| offer.now_us < claim.until_us);
         if self
             .claims
             .iter()
@@ -606,7 +603,6 @@ impl RoomFight {
             command: offer.command,
             rule,
             at,
-            until_us: offer.now_us.saturating_add(CLAIM_US),
         });
         Some(ItemAnswer::Claimed)
     }
