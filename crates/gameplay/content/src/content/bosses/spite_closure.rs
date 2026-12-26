@@ -85,7 +85,7 @@ pub(super) fn qualify(
         "../../../../../../tools/content-schema/native-gameplay/crystal-endgame-regions.json"
     ))
     .ok()?;
-    if source.tiles.len() != 3683
+    if source.tiles.len() != crate::content::project::native_spell_world::endgame_tile_count()?
         || source.tiles.iter().any(|tile| {
             low.iter()
                 .zip(tile.source_position)

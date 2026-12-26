@@ -1931,6 +1931,10 @@ struct SourceRegions {
     lobby_tiles: usize,
 }
 
+pub(crate) fn endgame_tile_count() -> Option<usize> {
+    Some(SOURCE_REGIONS.as_ref().ok()?.endgame_tiles)
+}
+
 static SOURCE_REGIONS: std::sync::LazyLock<Result<SourceRegions, serde_json::Error>> =
     std::sync::LazyLock::new(|| {
         serde_json::from_str(include_str!(

@@ -114,7 +114,7 @@ fn capture() -> Option<&'static Capture> {
 pub(crate) fn requires_native_death_events(key: &str) -> bool {
     ROTTEN_DEATHS
         .as_ref()
-        .is_ok_and(|data| data.creatures.iter().any(|value| value == key))
+        .map_or(true, |data| data.creatures.iter().any(|value| value == key))
 }
 
 pub(crate) fn death_event_policies(
