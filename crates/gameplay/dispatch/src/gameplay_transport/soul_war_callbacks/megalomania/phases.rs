@@ -12,7 +12,6 @@ mod death;
 mod timer;
 pub(in crate::gameplay_transport) use death::CopiedDeath;
 const NAME: &str = "Goshnar's Megalomania";
-const ASPECT: &str = "oteryn:creature.aspect_of_power";
 const HOME: MovementLocalPosition = MovementLocalPosition {
     x: 33710,
     y: 31634,
@@ -71,9 +70,9 @@ impl Phases {
 
 fn form(key: &str) -> Option<Form> {
     match key {
-        PURPLE => Some(Form::Purple),
-        "oteryn:creature.goshnar_s_megalomania_green" => Some(Form::Green),
-        "oteryn:creature.goshnar_s_megalomania_blue" => Some(Form::Blue),
+        key if key == FORMS[0] => Some(Form::Purple),
+        key if key == FORMS[1] => Some(Form::Green),
+        key if key == FORMS[2] => Some(Form::Blue),
         _ => None,
     }
 }
@@ -241,12 +240,7 @@ fn consume_aspect(
         if boss == owner.boss {
             owner.last_form = Form::Green;
         }
-        speech(
-            runtime,
-            room,
-            boss,
-            "THE DEATH OF ASPECTS DIMINISHES GOSHNAR'S POWER AND HE TURNS VULNERABLE!",
-        );
+        speech(runtime, room, boss, MEGA_RULES.vulnerable);
     }
     owner.phases.completed_aspect = Some(begin.clone());
     owner.phases.aspect = None;
@@ -326,12 +320,7 @@ fn publish_timer(
                         if boss.actor == owner.boss {
                             owner.last_form = Form::Blue;
                         }
-                        speech(
-                            runtime,
-                            room,
-                            boss.actor,
-                            "ENOUGH! I WILL MAKE YOU SUFFER FOR YOUR INSOLENCE! NOW - I - WILL - ANIHILATE - YOU!",
-                        );
+                        speech(runtime, room, boss.actor, MEGA_RULES.rage);
                         owner
                             .phases
                             .captures
@@ -360,12 +349,7 @@ fn publish_timer(
                         if boss.actor == owner.boss {
                             owner.last_form = Form::Purple;
                         }
-                        speech(
-                            runtime,
-                            room,
-                            boss.actor,
-                            "GOSHNAR REGAINED ENOUGH POWER TO TURN INVULNERABLE AGAIN!",
-                        );
+                        speech(runtime, room, boss.actor, MEGA_RULES.restored);
                     }
                 }
                 Effect::RespawnAspect(token) => {
@@ -379,8 +363,9 @@ fn publish_timer(
                         )
                         .map_err(|_| ())?;
                     let mut ordinal = 32;
-                    let look = 1303 + draw(runtime, owner.boss, token, 5, &mut ordinal);
-                    if look > 1307 {
+                    let look =
+                        MEGA_RULES.first_look + draw(runtime, owner.boss, token, 5, &mut ordinal);
+                    if look > MEGA_RULES.last_look {
                         return Err(());
                     }
                     if let Some(at) = selected

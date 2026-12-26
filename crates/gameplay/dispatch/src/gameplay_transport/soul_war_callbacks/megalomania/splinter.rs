@@ -2,8 +2,6 @@
 //! 120 seconds. setType does not invoke the replacement's onSpawn callback.
 use super::*;
 
-const LESSER: &str = "oteryn:creature.lesser_splinter_of_madness";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct PreparedSplinter {
     pub(super) actor: ExactActorRef,
@@ -26,7 +24,7 @@ pub(super) fn next(
         .source_registered_creature_census()
         .map_err(|_| ())?
     {
-        if source_actor(runtime, native, actor).as_deref() != Some(LESSER) {
+        if source_actor(runtime, native, actor).as_deref() != Some(MEGA_RULES.lesser) {
             continue;
         }
         if let Some(due_us) = runtime.soul_war_splinter_due_us(actor).map_err(|_| ())? {

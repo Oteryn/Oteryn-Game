@@ -8,13 +8,9 @@ use std::sync::Arc;
 pub(in crate::gameplay_transport) mod phases;
 pub(in crate::gameplay_transport) mod sanity;
 pub(in crate::gameplay_transport) mod splinter;
-const PURPLE: &str = "oteryn:creature.goshnar_s_megalomania_purple";
 pub(super) const ASPECT: &str = "oteryn:creature.aspect_of_power";
-const FORMS: [&str; 3] = [
-    PURPLE,
-    "oteryn:creature.goshnar_s_megalomania_green",
-    "oteryn:creature.goshnar_s_megalomania_blue",
-];
+pub(super) static FORMS: std::sync::LazyLock<[&str; 3]> =
+    std::sync::LazyLock::new(|| MEGA_RULES.forms);
 #[derive(Debug)]
 pub(super) struct MegalomaniaCallbacks {
     boss: ExactActorRef,
@@ -100,20 +96,20 @@ impl MegalomaniaCallbacks {
         use crate::content::bosses::activity_template::PinnedActivitySourceRoom as Role;
         if room.pinned_activity_source_room() != Some(Role::GoshnarsMegalomania)
             || !qualifies_source(runtime, native)
-            || source_actor(runtime, native, boss).as_deref() != Some(PURPLE)
+            || source_actor(runtime, native, boss).as_deref() != Some(FORMS[0])
             || runtime
                 .read_actor_position(boss)
                 .map_err(|_| ())?
                 .position()
                 != (MovementLocalPosition {
-                    x: 33710,
-                    y: 31634,
-                    floor: 14,
+                    x: SOUL_ROOMS.megalomania_center.0,
+                    y: SOUL_ROOMS.megalomania_center.1,
+                    floor: SOUL_ROOMS.megalomania_center.2,
                 })
             || runtime.content_pin().frame_binding_digest() != room.frame_binding().digest()
             || runtime.map_revision_digest() != room.map_revision_digest()
             || super::super::soul_war_scene::source_map(room)
-                .and_then(|map| map.facts.movement_item_facts(409))
+                .and_then(|map| map.facts.movement_item_facts(SOUL_ROOMS.white))
                 .is_none()
         {
             return Err(());
@@ -125,9 +121,9 @@ impl MegalomaniaCallbacks {
                 boss,
                 ASPECT,
                 MovementLocalPosition {
-                    x: 33710,
-                    y: 31635,
-                    floor: 14,
+                    x: MEGA_RULES.aspect_spawn.0,
+                    y: MEGA_RULES.aspect_spawn.1,
+                    floor: MEGA_RULES.aspect_spawn.2,
                 },
                 |_, position| {
                     super::super::soul_war_scene::current_ground(room, position).map(|_| true)
@@ -268,7 +264,7 @@ pub(super) async fn drive(
                         speaker: owner.boss,
                         position,
                         talk_type: 36,
-                        text: "FEEL THE POWER OF MY WRATH!!".into(),
+                        text: MEGA_RULES.wrath.into(),
                         captured_name,
                     });
             }
@@ -296,7 +292,11 @@ pub(super) async fn drive(
                 if flood.stage == FloodStage::AwaitingCommit {
                     return Ok(());
                 }
-                Some((execution_now / 1000).checked_add(8000).ok_or(())?)
+                Some(
+                    (execution_now / 1000)
+                        .checked_add(MEGA_RULES.revert_ms)
+                        .ok_or(())?,
+                )
             } else {
                 None
             };
@@ -335,4 +335,34 @@ pub(super) async fn drive(
     })();
     states.soul_war_callbacks.megalomania = Some(owner);
     result
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MegaRules<'a> {
+    lesser: &'a str,
+    forms: [&'a str; 3],
+    wrath: &'a str,
+    vulnerable: &'a str,
+    rage: &'a str,
+    restored: &'a str,
+    necromantic_focus: &'a str,
+    revert_ms: u64,
+    first_look: u32,
+    last_look: u32,
+    aspect_spawn: (i32, i32, i16),
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static MEGA_RULES: std::sync::LazyLock<MegaRules<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/soul-war-megalomania.json"
+    ))
+    .expect("invalid soul-war-megalomania content")
+});
+
+#[test]
+fn loads_mega_rules() {
+    assert!(MEGA_RULES.first_look <= MEGA_RULES.last_look);
 }

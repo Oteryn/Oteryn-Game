@@ -22,23 +22,31 @@ impl WhiteTileState {
 }
 fn bounds(
     room: &QualifiedNativeEntryRoom,
-) -> Result<(std::ops::RangeInclusive<i32>, std::ops::RangeInclusive<i32>), ()> {
+) -> Result<
+    (
+        std::ops::RangeInclusive<i32>,
+        std::ops::RangeInclusive<i32>,
+        i16,
+    ),
+    (),
+> {
     use crate::content::bosses::activity_template::PinnedActivitySourceRoom as Role;
-    match room.pinned_activity_source_room() {
-        Some(Role::GoshnarsMalice) => Ok((33699..=33718, 31590..=31607)),
-        Some(Role::GoshnarsMegalomania) => Ok((33701..=33719, 31626..=31642)),
+    let (x0, y0, x1, y1, z) = match room.pinned_activity_source_room() {
+        Some(Role::GoshnarsMalice) => Ok(SOUL_ROOMS.malice),
+        Some(Role::GoshnarsMegalomania) => Ok(SOUL_ROOMS.megalomania),
         _ => Err(()),
-    }
+    }?;
+    Ok((x0..=x1, y0..=y1, z))
 }
 
 pub(super) fn grounded_arena_cells(
     room: &QualifiedNativeEntryRoom,
 ) -> Result<Vec<MovementLocalPosition>, ()> {
-    let (xs, ys) = bounds(room)?;
+    let (xs, ys, floor) = bounds(room)?;
     Ok(xs
         .flat_map(|x| {
             ys.clone()
-                .map(move |y| MovementLocalPosition { x, y, floor: 14 })
+                .map(move |y| MovementLocalPosition { x, y, floor })
         })
         .filter(|&cell| scene::current_ground(room, cell).is_some())
         .collect())
@@ -61,18 +69,18 @@ pub(in crate::gameplay_transport) fn apply(
     {
         return Err(());
     }
-    let (xs, ys) = bounds(room)?;
+    let (xs, ys, floor) = bounds(room)?;
     if states.soul_war_callbacks.white.damage_targets.is_none() {
         let census = runtime.positioned_actor_census().map_err(|_| ())?;
         let mut targets = Vec::new();
         // Exact source zones, soul_war.lua:345-348/466-469; captures also include their lobbies.
         for x in xs.clone() {
             for y in ys.clone() {
-                let at = MovementLocalPosition { x, y, floor: 14 };
+                let at = MovementLocalPosition { x, y, floor };
                 let Some(ground) = scene::current_ground(room, at) else {
                     continue;
                 };
-                if ground.appearance_id == 409 {
+                if ground.appearance_id == SOUL_ROOMS.white {
                     continue;
                 }
                 if let Some(top) = runtime.current_top_actor_on_cell(at).map_err(|_| ())?
@@ -132,21 +140,23 @@ pub(in crate::gameplay_transport) fn apply(
     let owner = &states.soul_war_callbacks.white;
     for x in xs.clone() {
         for y in ys.clone() {
-            let at = MovementLocalPosition { x, y, floor: 14 };
+            let at = MovementLocalPosition { x, y, floor };
             if let Some(tile) = scene::current_tile(room, at)
                 && tile
                     .entries
                     .first()
-                    .is_some_and(|entry| entry.facts.appearance_id == 410)
+                    .is_some_and(|entry| entry.facts.appearance_id == SOUL_ROOMS.dark)
                 && tile.entries.iter().all(|entry| {
-                    ![32906, 33066, 33067, 33068, 33069, 33070].contains(&entry.facts.appearance_id)
+                    !SOUL_ROOMS
+                        .protected_tiles
+                        .contains(&entry.facts.appearance_id)
                         && owner
                             .top_orders
                             .get(&entry.facts.appearance_id)
                             .is_some_and(|order| !matches!(order, 1 | 3))
                 })
             {
-                let _ = scene::emit_effect(room, at, 167);
+                let _ = scene::emit_effect(room, at, SOUL_ROOMS.effect);
             }
         }
     }
@@ -160,7 +170,9 @@ pub(in crate::gameplay_transport) fn apply(
             y: i32::from(original.position.y),
             floor: -i16::from(original.position.floor),
         };
-        if scene::current_ground(room, at).is_some_and(|ground| ground.appearance_id == 409) {
+        if scene::current_ground(room, at)
+            .is_some_and(|ground| ground.appearance_id == SOUL_ROOMS.white)
+        {
             if !map
                 .facts
                 .transform_movement_item_facts(original.key, original.facts)
@@ -191,27 +203,23 @@ pub(in crate::gameplay_transport) fn create(
         match room.pinned_activity_source_room() {
             Some(Role::GoshnarsMalice) => (
                 RoomPosition {
-                    x: 33709,
-                    y: 31599,
-                    floor: 14,
+                    x: SOUL_ROOMS.malice_center.0,
+                    y: SOUL_ROOMS.malice_center.1,
+                    floor: SOUL_ROOMS.malice_center.2,
                 },
                 b"srx3:malice:white-tiles:v1",
                 "soul_war_malice_white_tiles",
-                &["oteryn:creature.goshnar_s_malice"],
+                &[SOUL_ROOMS.goshnar_s_malice],
             ),
             Some(Role::GoshnarsMegalomania) => (
                 RoomPosition {
-                    x: 33710,
-                    y: 31634,
-                    floor: 14,
+                    x: SOUL_ROOMS.megalomania_center.0,
+                    y: SOUL_ROOMS.megalomania_center.1,
+                    floor: SOUL_ROOMS.megalomania_center.2,
                 },
                 b"srx3:megalomania:white-tiles:v1",
                 "soul_war_megalomania_white_tiles",
-                &[
-                    "oteryn:creature.goshnar_s_megalomania_purple",
-                    "oteryn:creature.goshnar_s_megalomania_green",
-                    "oteryn:creature.goshnar_s_megalomania_blue",
-                ],
+                &*megalomania::FORMS,
             ),
             _ => return Err(()),
         };
@@ -270,7 +278,7 @@ pub(in crate::gameplay_transport) fn create(
         };
         // A Flood can resume the same publication after updating earlier cells.
         if room.pinned_activity_source_room() == Some(Role::GoshnarsMegalomania)
-            && ground.appearance_id == 409
+            && ground.appearance_id == SOUL_ROOMS.white
         {
             continue;
         }

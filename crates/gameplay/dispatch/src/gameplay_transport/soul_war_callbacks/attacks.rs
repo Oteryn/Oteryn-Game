@@ -86,10 +86,8 @@ impl SoulWarAttacks {
 }
 fn in_zone(kind: Kind, p: MovementLocalPosition) -> bool {
     match kind {
-        Kind::CrueltyElemental => {
-            p.floor == 7 && (33847..=33864).contains(&p.x) && (31858..=31874).contains(&p.y)
-        }
-        _ => p.floor == 14 && (33701..=33719).contains(&p.x) && (31626..=31642).contains(&p.y),
+        Kind::CrueltyElemental => taints::in_boss(Room::GoshnarsCruelty, p),
+        _ => taints::in_boss(Room::GoshnarsMegalomania, p),
     }
 }
 fn shape(blue: bool) -> Vec<(i32, i32)> {
@@ -405,7 +403,7 @@ fn accept_retained(
             .ok_or(())?;
         selected = Some((actor, session));
         telegraph = Some(at);
-        now.checked_add(7_000_000).ok_or(())?
+        now.checked_add(SOUL_ROOMS.telegraph_us).ok_or(())?
     };
     let owner = &mut states.soul_war_callbacks.attacks;
     if owner.scheduled.len() >= 64 {
@@ -562,8 +560,8 @@ fn apply_outfit(
         "srx3:soul-war:elemental-outfit",
         1,
         crate::foundation::ConditionValues::Outfit {
-            duration_ms: 7000,
-            look_type: 242,
+            duration_ms: SOUL_ROOMS.duration_ms,
+            look_type: SOUL_ROOMS.outfit,
         },
     )
     .and_then(|d| d.with_appearance(appearance.selection())) else {

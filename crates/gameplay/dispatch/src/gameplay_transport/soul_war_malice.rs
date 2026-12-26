@@ -15,18 +15,14 @@ use oteryn_gameplay_encounters::bosses::{
 use oteryn_gameplay_entities::carrier::soul_war::{SoulWarCreatureChange, SoulWarSpawnSource};
 use std::sync::Arc;
 
-const BOSS: &str = "oteryn:creature.goshnar_s_malice";
-const CAGE: &str = "oteryn:creature.soul_cage";
-const CENTER: RoomPosition = RoomPosition {
-    x: 33709,
-    y: 31599,
-    floor: 14,
-};
-const CAGE_AT: MovementLocalPosition = MovementLocalPosition {
-    x: 33709,
-    y: 31596,
-    floor: 14,
-};
+fn center() -> RoomPosition {
+    let (x, y, floor) = MALICE_RULES.center;
+    RoomPosition { x, y, floor }
+}
+fn cage_at() -> MovementLocalPosition {
+    let (x, y, floor) = MALICE_RULES.cage_at;
+    MovementLocalPosition { x, y, floor }
+}
 
 #[derive(Debug)]
 pub(super) struct MaliceCallbacks {
@@ -45,15 +41,15 @@ impl MaliceCallbacks {
     ) -> Result<Self, ()> {
         if room.pinned_activity_source_room() != Some(PinnedActivitySourceRoom::GoshnarsMalice)
             || !shared::qualifies_source(runtime, native)
-            || shared::source_actor(runtime, native, boss).as_deref() != Some(BOSS)
+            || shared::source_actor(runtime, native, boss).as_deref() != Some(MALICE_RULES.boss)
             || runtime.content_pin().frame_binding_digest() != room.frame_binding().digest()
             || runtime.map_revision_digest() != room.map_revision_digest()
             || !runtime.read_actor_position(boss).is_ok_and(|at| {
                 at.position()
                     == MovementLocalPosition {
-                        x: CENTER.x,
-                        y: CENTER.y,
-                        floor: CENTER.floor,
+                        x: center().x,
+                        y: center().y,
+                        floor: center().floor,
                     }
             })
             || scene::source_map(room)
@@ -135,7 +131,8 @@ fn cage(runtime: &ChannelRuntimeV1, native: &NativeGameplayState) -> Option<Exac
         .into_iter()
         .find_map(|(actor, _, session)| {
             (session.is_none()
-                && shared::source_actor(runtime, native, actor).as_deref() == Some(CAGE))
+                && shared::source_actor(runtime, native, actor).as_deref()
+                    == Some(MALICE_RULES.cage))
             .then_some(actor)
         })
 }
@@ -223,7 +220,17 @@ async fn apply(
             MaliceEffect::SpawnCage => {
                 // Lua schedules removal even if the forced create returns nil.
                 let _ = shared::spawn_source_child(
-                    runtime, room, native, map, &source, boss, CAGE, CAGE_AT, true, now, sequence,
+                    runtime,
+                    room,
+                    native,
+                    map,
+                    &source,
+                    boss,
+                    MALICE_RULES.cage,
+                    cage_at(),
+                    true,
+                    now,
+                    sequence,
                 )
                 .await;
             }
@@ -277,7 +284,7 @@ pub(super) fn prepare_due_timer(
     })
 }
 pub(super) fn due_timer_cells() -> [MovementLocalPosition; 1] {
-    [CAGE_AT]
+    [cage_at()]
 }
 
 /// Synchronous publication while the detached read transaction still holds
@@ -323,7 +330,7 @@ pub(super) fn publish_due_timer(
     {
         return Err(());
     }
-    if effects.contains(&MaliceEffect::SpawnCage) && map.blocks_solid(CAGE_AT).is_none() {
+    if effects.contains(&MaliceEffect::SpawnCage) && map.blocks_solid(cage_at()).is_none() {
         return Err(());
     }
     if effects.contains(&MaliceEffect::BuffMalice)
@@ -337,13 +344,13 @@ pub(super) fn publish_due_timer(
             MaliceEffect::SpawnCage => {
                 // This source create is forced. A proved existing centre is
                 // sufficient even when occupied/solid; absent is not a tile.
-                if map.blocks_solid(CAGE_AT).is_none() {
+                if map.blocks_solid(cage_at()).is_none() {
                     return Err(());
                 }
                 let _ = runtime.spawn_soul_war_child_from_source(
                     &source,
-                    CAGE,
-                    CAGE_AT,
+                    MALICE_RULES.cage,
+                    cage_at(),
                     |current, _| map.matches(current).then_some(true),
                 );
             }
@@ -380,4 +387,27 @@ pub(super) fn publish_due_timer(
     }
     states.soul_war_callbacks.malice.as_mut().ok_or(())?.clock = next;
     Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MaliceRules<'a> {
+    boss: &'a str,
+    cage: &'a str,
+    center: (i32, i32, i16),
+    cage_at: (i32, i32, i16),
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static MALICE_RULES: std::sync::LazyLock<MaliceRules<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/soul-war-malice.json"
+    ))
+    .expect("invalid soul-war-malice content")
+});
+
+#[test]
+fn loads_malice_rules() {
+    assert!(MALICE_RULES.center != MALICE_RULES.cage_at);
 }

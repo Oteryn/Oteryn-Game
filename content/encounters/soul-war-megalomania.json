@@ -1,0 +1,21 @@
+{
+  "lesser": "oteryn:creature.lesser_splinter_of_madness",
+  "forms": [
+    "oteryn:creature.goshnar_s_megalomania_purple",
+    "oteryn:creature.goshnar_s_megalomania_green",
+    "oteryn:creature.goshnar_s_megalomania_blue"
+  ],
+  "wrath": "FEEL THE POWER OF MY WRATH!!",
+  "vulnerable": "THE DEATH OF ASPECTS DIMINISHES GOSHNAR'S POWER AND HE TURNS VULNERABLE!",
+  "rage": "ENOUGH! I WILL MAKE YOU SUFFER FOR YOUR INSOLENCE! NOW - I - WILL - ANIHILATE - YOU!",
+  "restored": "GOSHNAR REGAINED ENOUGH POWER TO TURN INVULNERABLE AGAIN!",
+  "necromantic_focus": "oteryn:creature.necromantic_focus",
+  "revert_ms": 8000,
+  "first_look": 1303,
+  "last_look": 1307,
+  "aspect_spawn": [
+    33710,
+    31635,
+    14
+  ]
+}

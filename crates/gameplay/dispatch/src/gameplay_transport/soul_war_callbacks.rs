@@ -417,9 +417,10 @@ fn sphere_cell_has_boss(
 }
 
 fn in_greed(position: MovementLocalPosition) -> bool {
-    position.floor == 14
-        && (33737..=33755).contains(&position.x)
-        && (31658..=31673).contains(&position.y)
+    taints::in_boss(
+        crate::content::bosses::activity_template::PinnedActivitySourceRoom::GoshnarsGreed,
+        position,
+    )
 }
 
 fn soul_damage(root: [u8; 32], actor: ExactActorRef, sequence: u64, ordinal: u64) -> u32 {
@@ -572,12 +573,7 @@ pub(super) async fn spawn_source_child(
     now: u64,
     event: u64,
 ) -> Option<ExactActorRef> {
-    if forced
-        != matches!(
-            child,
-            greed_model::SOUL_SPHERE | "oteryn:creature.soul_cage"
-        )
-    {
+    if forced != (child == greed_model::SOUL_SPHERE || child == SOUL_ROOMS.soul_cage) {
         return None;
     }
     let center_admits = map.read(runtime, center).await;
@@ -806,4 +802,48 @@ mod tests {
             .map_err(|_| "source witness test thread failed")??;
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SoulRooms<'a> {
+    greed: (i32, i32, i32, i32, i16),
+    malice: (i32, i32, i32, i32, i16),
+    spite: (i32, i32, i32, i32, i16),
+    hatred: (i32, i32, i32, i32, i16),
+    cruelty: (i32, i32, i32, i32, i16),
+    megalomania: (i32, i32, i32, i32, i16),
+    brachiodemon: (i32, i32, i16, i32, i32, i16),
+    bony_sea_devil: (i32, i32, i16, i32, i32, i16),
+    cloak_of_terror: (i32, i32, i16, i32, i32, i16),
+    branchy_crawler: (i32, i32, i16, i32, i32, i16),
+    many_faces: (i32, i32, i16, i32, i32, i16),
+    malice_center: (i32, i32, i16),
+    megalomania_center: (i32, i32, i16),
+    soul_cage: &'a str,
+    mushroom: &'a str,
+    goshnar_s_malice: &'a str,
+    dreadful_harvester: &'a str,
+    protected_tiles: [u16; 6],
+    white: u16,
+    dark: u16,
+    effect: u16,
+    outfit: u32,
+    duration_ms: u32,
+    telegraph_us: u64,
+    taint_check_us: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static SOUL_ROOMS: std::sync::LazyLock<SoulRooms<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/soul-war-rooms.json"
+    ))
+    .expect("invalid soul-war-rooms content")
+});
+
+#[test]
+fn loads_soul_rooms() {
+    assert!(SOUL_ROOMS.white != SOUL_ROOMS.dark);
 }

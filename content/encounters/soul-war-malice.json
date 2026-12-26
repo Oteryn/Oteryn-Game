@@ -1,0 +1,14 @@
+{
+  "boss": "oteryn:creature.goshnar_s_malice",
+  "cage": "oteryn:creature.soul_cage",
+  "center": [
+    33709,
+    31599,
+    14
+  ],
+  "cage_at": [
+    33709,
+    31596,
+    14
+  ]
+}
