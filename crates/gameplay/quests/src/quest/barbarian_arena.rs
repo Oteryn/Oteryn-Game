@@ -6,13 +6,17 @@
 //! These are proposals, not write authority. The production owner must separately
 //! retain the current exclusive pit lease and native most-damage attribution.
 
-use crate::quest::native_facts::facts;
-facts! {
-    "../../../../../content/quests/native-facts/arena-victory.json",
-    pub KICK_AFTER_SECONDS: u64,
-    RADIUS: u32,
-    VICTORY: text,
+mod settings {
+    use crate::quest::native_facts::facts;
+    facts! {
+        "../../../../../content/quests/native-facts/arena-victory.json",
+        pub KICK_AFTER_SECONDS: u64,
+        pub(super) RADIUS: u32,
+        pub(super) VICTORY: text,
+    }
 }
+pub use settings::KICK_AFTER_SECONDS;
+use settings::{RADIUS, VICTORY};
 
 #[test]
 fn loads_arena_victory() -> Result<(), serde_json::Error> {

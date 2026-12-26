@@ -1,13 +1,17 @@
 //! Crystal 201189f Dreamer's Challenge physical puzzle controls.
 use super::world_callbacks::{Callback, Position, Trigger};
 
-use crate::quest::native_facts::facts;
-facts! {
-    "../../../../../content/quests/native-facts/dreamer-exits.json",
-    pub WALL_EXIT: text,
-    pub BOARD_EXIT: text,
-    BOARD_FLOOR: i8,
+mod settings {
+    use crate::quest::native_facts::facts;
+    facts! {
+        "../../../../../content/quests/native-facts/dreamer-exits.json",
+        pub WALL_EXIT: text,
+        pub BOARD_EXIT: text,
+        pub(super) BOARD_FLOOR: i8,
+    }
 }
+use settings::BOARD_FLOOR;
+pub use settings::{BOARD_EXIT, WALL_EXIT};
 
 #[test]
 fn loads_dreamer_exits() -> Result<(), serde_json::Error> {

@@ -1,12 +1,15 @@
 //! Falcon Bastion's six accepted 24-hour random reward sources.
 use sha2::{Digest, Sha256};
 
-use crate::quest::native_facts::facts;
-facts! {
-    "../../../../../content/quests/native-facts/falcon-claims.json",
-    pub COOLDOWN_MS: i64,
-    pub CLAIM_PREFIX: text,
+mod settings {
+    use crate::quest::native_facts::facts;
+    facts! {
+        "../../../../../content/quests/native-facts/falcon-claims.json",
+        pub COOLDOWN_MS: i64,
+        pub CLAIM_PREFIX: text,
+    }
 }
+pub use settings::{CLAIM_PREFIX, COOLDOWN_MS};
 
 #[test]
 fn loads_falcon_claims() -> Result<(), serde_json::Error> {

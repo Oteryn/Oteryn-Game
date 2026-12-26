@@ -2,13 +2,16 @@
 //! Crystal marks the raid odds, blocks, population and refill period as estimates.
 use super::Position;
 
-use crate::quest::native_facts::facts;
-facts! {
-    "../../../../../../content/quests/native-facts/stag-raid.json",
-    pub RAID_CHANCE_PERCENT: u8,
-    pub REFILL_MS: u64,
-    pub HARPIES_PER_BLOCK: usize,
+mod settings {
+    use crate::quest::native_facts::facts;
+    facts! {
+        "../../../../../../content/quests/native-facts/stag-raid.json",
+        pub RAID_CHANCE_PERCENT: u8,
+        pub REFILL_MS: u64,
+        pub HARPIES_PER_BLOCK: usize,
+    }
 }
+pub use settings::{HARPIES_PER_BLOCK, RAID_CHANCE_PERCENT, REFILL_MS};
 
 #[test]
 fn loads_stag_raid() -> Result<(), serde_json::Error> {
