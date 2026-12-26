@@ -28,16 +28,12 @@ fn script() -> Result<&'static Script, serde_json::Error> {
 fn turn(seed: u8, command: u64) -> Result<Turn, String> {
     let (_, actor, session) = runtime_with_player(seed);
     let id = CommandId::new(command).map_err(|error| format!("{error:?}"))?;
-    Ok(Turn {
-        actor,
-        session,
-        command: CommandRef::new(session, id),
-        at: Position {
-            x: 1000,
-            y: 1000,
-            floor: -7,
-        },
-    })
+    let at = Position {
+        x: 1000,
+        y: 1000,
+        floor: -7,
+    };
+    Ok(Turn::of_player(actor, CommandRef::new(session, id), at))
 }
 
 #[test]
@@ -111,8 +107,8 @@ fn a_waiting_step_and_a_credit_give_the_next_wake() -> TestResult {
     assert!(scripts.running.is_empty());
     let owed = Owed {
         callback: ROW,
-        session: first.session,
-        command: first.command,
+        session: first.session.ok_or("session")?,
+        command: first.command().ok_or("command")?,
         tries: 1,
         due_us: 700,
     };
@@ -156,7 +152,7 @@ fn the_first_failing_condition_gives_the_refusal() -> TestResult {
     );
     let turn = Turn {
         actor,
-        session,
+        session: Some(session),
         ..turn(0x75, 1)?
     };
     let scripts = Scripts::default();
@@ -165,6 +161,7 @@ fn the_first_failing_condition_gives_the_refusal() -> TestResult {
         "oteryn:at" => Some(1_000),
         _ => None,
     };
+    let waits = BossWaits::from([("oteryn:boss.fixture", 0), ("oteryn:boss.waiting", 90)]);
     let look = Look {
         map: index.map(),
         runtime: &runtime,
@@ -173,6 +170,7 @@ fn the_first_failing_condition_gives_the_refusal() -> TestResult {
         track: &track,
         clock_s: Some(1_030),
         now_us: 1,
+        waits: &waits,
     };
     let conditions: Vec<Condition> = serde_json::from_value(json!([
         {"check": {"track": {"track": "oteryn:mission", "minimum": 7}}, "message": "early"},
@@ -180,7 +178,11 @@ fn the_first_failing_condition_gives_the_refusal() -> TestResult {
         {"check": {"level": {"maximum": 0}}, "not": true, "message": "level"},
         {"check": {"unlocked": {"lock": "test"}}, "message": "locked"},
         {"check": {"timer": {"track": "oteryn:at", "after_s": 60}}, "message": "wait"},
-        {"check": {"track": {"track": "oteryn:unknown", "minimum": 1}}, "not": true, "message": "unread"}
+        {"check": {"track": {"track": "oteryn:unknown", "minimum": 1}}, "not": true, "message": "unread"},
+        {"check": {"boss_ready": {"boss": "oteryn:boss.fixture"}}, "message": "first boss"},
+        {"check": {"outfit": {"looks": [5]}}, "not": true, "message": "look"},
+        {"check": {"boss_ready": {"boss": "oteryn:boss.waiting"}}, "message": "second boss"},
+        {"check": {"boss_ready": {"boss": "oteryn:boss.unread"}}, "not": true, "message": "third"}
     ]))?;
     let message = |conditions: &[Condition]| {
         failing(&look, &turn, conditions).and_then(|condition| condition.message.clone())
@@ -189,5 +191,41 @@ fn the_first_failing_condition_gives_the_refusal() -> TestResult {
     assert_eq!(message(&conditions).as_deref(), Some("wait"));
     // A value that cannot be read never lets the player pass.
     assert_eq!(message(&conditions[5..]).as_deref(), Some("unread"));
+    assert_eq!(message(&conditions[6..]).as_deref(), Some("second boss"));
+    assert_eq!(message(&conditions[9..]).as_deref(), Some("third"));
+    Ok(())
+}
+
+#[test]
+fn a_repeated_script_waits_its_whole_time() {
+    let mut scripts = Scripts::default();
+    assert!(scripts.take_repeats(&[1_000, 3_000], 0).is_empty());
+    assert_eq!(scripts.next_due_us(), Some(1_000_000));
+    assert!(scripts.take_repeats(&[1_000, 3_000], 999_999).is_empty());
+    assert_eq!(scripts.take_repeats(&[1_000, 3_000], 1_000_000), [0]);
+    // A late cycle runs each script once, not once for each time that it missed.
+    assert_eq!(scripts.take_repeats(&[1_000, 3_000], 9_000_000), [0, 1]);
+    assert_eq!(scripts.next_due_us(), Some(10_000_000));
+}
+
+#[test]
+fn a_credit_without_a_player_is_bound_to_each_player() -> TestResult {
+    let (first, second) = (turn(0x75, 1)?, turn(0x76, 1)?);
+    let own = second.session.ok_or("session")?;
+    assert_eq!(
+        first.command_for(own).game_session_id(),
+        first.session.ok_or("session")?
+    );
+    let creature = Turn {
+        session: None,
+        ..first
+    };
+    assert_eq!(creature.command(), None);
+    assert_eq!(creature.command_for(own).game_session_id(), own);
+    assert_eq!(creature.command_for(own).command_id(), first.id);
+    let mut scripts = Scripts::default();
+    scripts.pass(ROW, &creature, std::iter::once(script()?), 10);
+    assert!(scripts.passed.is_empty() && scripts.locks.is_empty());
+    assert!(scripts.first_run(ROW, &creature));
     Ok(())
 }

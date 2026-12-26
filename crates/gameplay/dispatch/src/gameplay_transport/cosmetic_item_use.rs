@@ -1193,6 +1193,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(outcome(UseDisposition::Committed)));
         }
+        let Some(scripted) = self
+            .admit_reward_scripts(&callback.key, actor, command_ref, intent)
+            .await
+        else {
+            return Ok(Some(outcome(UseDisposition::Rejected)));
+        };
         // Some of these uses take the corpse with what is in it. The lane is held, so the use is
         // tried again while loot from it is unsaved.
         let used: Vec<_> = match target {
@@ -1289,6 +1295,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             UseDisposition::Rejected
         };
+        self.settle_reward_scripts(scripted, disposition).await;
         Ok(Some(outcome(disposition)))
     }
 }

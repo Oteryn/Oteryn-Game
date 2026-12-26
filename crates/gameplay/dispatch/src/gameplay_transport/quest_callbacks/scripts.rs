@@ -3,6 +3,7 @@
 //! Locks and waiting steps are Channel memory. A restart drops both, and the map comes back as its
 //! file shows it, so a change that a later step would have undone is gone as well. Nothing that a
 //! player keeps waits here except a due credit, which is tried again while the Channel runs.
+use super::script_actors::{facing, roll};
 use super::*;
 use crate::durability::quest_state::SourceStepOccurrence;
 use crate::gameplay_transport::paced_movement::special_movement::tile_entries;
@@ -24,9 +25,35 @@ const SECOND_US: u64 = 1_000_000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Turn {
     pub(super) actor: ExactActorRef,
-    pub(super) session: GameSessionId,
-    pub(super) command: CommandRef,
+    /// Nobody when a creature or the clock started it.
+    pub(super) session: Option<GameSessionId>,
+    pub(super) id: CommandId,
     pub(super) at: Position,
+    /// The tile that a creature came from.
+    pub(super) from: Option<Position>,
+}
+
+impl Turn {
+    pub(super) fn of_player(actor: ExactActorRef, command: CommandRef, at: Position) -> Self {
+        Self {
+            actor,
+            session: Some(command.game_session_id()),
+            id: command.command_id(),
+            at,
+            from: None,
+        }
+    }
+
+    fn command(&self) -> Option<CommandRef> {
+        self.session
+            .map(|session| CommandRef::new(session, self.id))
+    }
+
+    /// The command that a credit of this player is bound to: the one of the trigger, or the
+    /// player's own when no player started the script.
+    fn command_for(&self, session: GameSessionId) -> CommandRef {
+        CommandRef::new(self.session.unwrap_or(session), self.id)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -42,7 +69,9 @@ fn lock_key(lock: &str, scope: LockScope, turn: &Turn) -> LockKey {
     let owner = match scope {
         LockScope::Shared => LockOwner::Shared,
         LockScope::Tile => LockOwner::Tile(turn.at),
-        LockScope::Player => LockOwner::Player(turn.session),
+        LockScope::Player => turn
+            .session
+            .map_or(LockOwner::Tile(turn.at), LockOwner::Player),
     };
     (lock.to_owned(), owner)
 }
@@ -80,6 +109,8 @@ pub(super) struct Scripts {
     owed: BTreeMap<u64, Owed>,
     passed: BTreeMap<GameSessionId, Passed>,
     next: u64,
+    /// When each repeated script runs next, in the order of the rows.
+    repeats: Vec<u64>,
 }
 
 impl Scripts {
@@ -106,9 +137,11 @@ impl Scripts {
     }
 
     fn knows(&self, callback: &str, turn: &Turn) -> bool {
-        self.passed
-            .get(&turn.session)
-            .is_some_and(|passed| passed.command == turn.command && passed.callback == callback)
+        turn.command().is_some_and(|command| {
+            self.passed
+                .get(&command.game_session_id())
+                .is_some_and(|passed| passed.command == command && passed.callback == callback)
+        })
     }
 
     /// Takes the locks of the trigger, so that a second player who comes before the commit finds
@@ -120,6 +153,9 @@ impl Scripts {
         scripts: impl Iterator<Item = &'a Script>,
         now_us: u64,
     ) {
+        let Some(command) = turn.command() else {
+            return;
+        };
         let mut locks = Vec::new();
         for (lock, scope, for_ms) in scripts.flat_map(Script::first_locks) {
             let key = lock_key(lock, scope, turn);
@@ -130,9 +166,9 @@ impl Scripts {
             self.passed.clear();
         }
         self.passed.insert(
-            turn.session,
+            command.game_session_id(),
             Passed {
-                command: turn.command,
+                command,
                 callback: callback.to_owned(),
                 ran: false,
                 locks,
@@ -141,11 +177,14 @@ impl Scripts {
     }
 
     /// The row did not commit: its locks open again, unless somebody renewed them.
-    fn fail(&mut self, callback: &str, turn: &Turn) {
+    pub(super) fn fail(&mut self, callback: &str, turn: &Turn) {
         if !self.knows(callback, turn) {
             return;
         }
-        let Some(passed) = self.passed.remove(&turn.session) else {
+        let Some(passed) = turn
+            .session
+            .and_then(|session| self.passed.remove(&session))
+        else {
             return;
         };
         for (key, until) in passed.locks {
@@ -157,12 +196,12 @@ impl Scripts {
 
     /// Whether the steps after this commit still have to run.
     fn first_run(&mut self, callback: &str, turn: &Turn) -> bool {
-        match self.passed.get_mut(&turn.session) {
-            Some(passed) if passed.command == turn.command && passed.callback == callback => {
-                !std::mem::replace(&mut passed.ran, true)
-            }
-            _ => true,
+        if !self.knows(callback, turn) {
+            return true;
         }
+        turn.session
+            .and_then(|session| self.passed.get_mut(&session))
+            .is_none_or(|passed| !std::mem::replace(&mut passed.ran, true))
     }
 
     fn has_due(&self, now_us: u64) -> bool {
@@ -190,7 +229,25 @@ impl Scripts {
         let running = self.running.iter().map(|running| running.due_us);
         running
             .chain(self.owed.values().map(|owed| owed.due_us))
+            .chain(self.repeats.iter().copied())
             .min()
+    }
+
+    /// The numbers of the repeated scripts that are due. The first call only starts the clock.
+    pub(super) fn take_repeats(&mut self, intervals_ms: &[u32], now_us: u64) -> Vec<usize> {
+        let next = |ms: u32| now_us.saturating_add(u64::from(ms) * 1_000);
+        if self.repeats.len() != intervals_ms.len() {
+            self.repeats = intervals_ms.iter().map(|ms| next(*ms)).collect();
+            return Vec::new();
+        }
+        let mut due = Vec::new();
+        for (number, (at, ms)) in self.repeats.iter_mut().zip(intervals_ms).enumerate() {
+            if *at <= now_us {
+                *at = next(*ms);
+                due.push(number);
+            }
+        }
+        due
     }
 }
 
@@ -209,9 +266,13 @@ struct Look<'a> {
     track: &'a dyn Fn(&str) -> Option<i64>,
     clock_s: Option<i64>,
     now_us: u64,
+    waits: &'a BossWaits,
 }
 
-fn place_of(runtime: &ChannelRuntimeV1, actor: ExactActorRef) -> Option<Position> {
+/// The seconds until the player may fight a boss again. A boss that could not be read is absent.
+pub(super) type BossWaits = BTreeMap<&'static str, u64>;
+
+pub(super) fn place_of(runtime: &ChannelRuntimeV1, actor: ExactActorRef) -> Option<Position> {
     let at = native(runtime.read_actor_position(actor).ok()?.position())?;
     Some(Position {
         x: at.x,
@@ -221,7 +282,7 @@ fn place_of(runtime: &ChannelRuntimeV1, actor: ExactActorRef) -> Option<Position
 }
 
 /// The players and creatures in the area. A player has a session.
-fn inside(
+pub(super) fn inside(
     runtime: &ChannelRuntimeV1,
     area: &Area,
 ) -> Vec<(ExactActorRef, Position, Option<GameSessionId>)> {
@@ -261,7 +322,11 @@ fn reached(
             .into_iter()
             .filter_map(|(actor, _, session)| Some((actor, session?)))
             .collect(),
-        None => vec![(turn.actor, turn.session)],
+        None => turn
+            .session
+            .map(|session| (turn.actor, session))
+            .into_iter()
+            .collect(),
     };
     players.retain(|(actor, session)| {
         !states.is_dead(*actor) && runtime.player_control_facts(*actor, *session).is_ok()
@@ -287,7 +352,7 @@ fn creatures_inside(
         .collect()
 }
 
-fn shows(map: &BundleMap, position: Position, appearance: u16) -> bool {
+pub(super) fn shows(map: &BundleMap, position: Position, appearance: u16) -> bool {
     tile_entries(map, local(position)).is_some_and(|tile| {
         tile.entries
             .iter()
@@ -314,7 +379,7 @@ fn check(look: &Look<'_>, turn: &Turn, check: &Check) -> Option<bool> {
         } => between((look.track)(track)?, *minimum, *maximum),
         Check::Timer { track, after_s } => elapsed((look.track)(track)?, *after_s, look.clock_s?),
         Check::Level { minimum, maximum } => {
-            let state = look.states.get(look.runtime, turn.actor, turn.session)?;
+            let state = look.states.get(look.runtime, turn.actor, turn.session?)?;
             between(state.character_facts().level, *minimum, *maximum)
         }
         Check::Inside(area) => area.contains(place_of(look.runtime, turn.actor)?),
@@ -333,6 +398,15 @@ fn check(look: &Look<'_>, turn: &Turn, check: &Check) -> Option<bool> {
         Check::Unlocked { lock, scope } => !look
             .scripts
             .is_locked(&lock_key(lock, *scope, turn), look.now_us),
+        Check::Roll { from, to, of } => (*from..=*to).contains(&roll(look.runtime, turn, *of)?),
+        Check::Facing(way) => facing(look.runtime, turn.actor)? == *way,
+        Check::Outfit { looks } => look
+            .states
+            .get(look.runtime, turn.actor, turn.session?)?
+            .owned_conditions()
+            .outfit_at(look.now_us)
+            .is_some_and(|worn| looks.contains(&worn)),
+        Check::BossReady { boss } => *look.waits.get(boss.as_str())? == 0,
     })
 }
 
@@ -395,7 +469,7 @@ fn remove(map: &BundleMap, position: Position, appearance: u16) {
     }
 }
 
-type Guards<'a, 'b> = (&'a mut ChannelRuntimeV1, &'b mut ChannelSpellStates);
+pub(super) type Guards<'a, 'b> = (&'a mut ChannelRuntimeV1, &'b mut ChannelSpellStates);
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// The value that the player's current copy shows. The row itself reads the stored one again.
@@ -424,6 +498,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         (runtime, states): (&ChannelRuntimeV1, &ChannelSpellStates),
         turn: &Turn,
         conditions: &'a [Condition],
+        waits: &BossWaits,
     ) -> Result<(), Option<&'a Condition>> {
         if conditions.is_empty() {
             return Ok(());
@@ -436,20 +511,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             runtime,
             states,
             scripts: &scripts,
-            track: &|track| self.shown_track(turn.session, track),
+            track: &|track| self.shown_track(turn.session?, track),
             clock_s: self.world_seconds(),
             now_us: self.owner_now().get(),
+            waits,
         };
         failing(&look, turn, conditions).map_or(Ok(()), |condition| Err(Some(condition)))
     }
 
     /// Tells the player why, and answers whether the scripts let the trigger go on.
-    fn admits(
+    pub(super) fn admits(
         &self,
         map: &BundleMap,
-        (runtime, states): (&ChannelRuntimeV1, &ChannelSpellStates),
+        (runtime, states): Guards<'_, '_>,
         turn: &Turn,
         script: &Script,
+        waits: &BossWaits,
     ) -> bool {
         let room = self
             .states
@@ -461,16 +538,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             super::super::operator_event("event=quest_script_refused reason=full");
             return false;
         }
-        match self.first_failing(map, (runtime, states), turn, &script.require) {
+        match self.first_failing(map, (&*runtime, &*states), turn, &script.require, waits) {
             Ok(()) => true,
             Err(refusal) => {
-                if let Some(message) = refusal.and_then(|refusal| refusal.message.as_deref()) {
-                    self.states.chat.push_quest_feedback(turn.session, message);
-                }
-                if let Some(effect) = refusal.and_then(|refusal| refusal.effect)
-                    && let Some(at) = place_of(runtime, turn.actor)
-                {
-                    map.facts.emit_movement_effect(tile(at), effect);
+                if let (Some(refusal), Some(session)) = (refusal, turn.session) {
+                    self.refuse((runtime, states), map, (turn, session), refusal, waits);
                 }
                 false
             }
@@ -487,7 +559,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(map) = self.bundle_map() else {
             return false;
         };
-        let (runtime, states) = self.lock_callback_guards().await;
+        let waits = self.boss_waits(turn, scripts).await;
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
         let known = self
             .states
             .quest_callbacks
@@ -499,7 +572,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if !scripts
             .iter()
-            .all(|script| self.admits(map, (&runtime, &states), turn, script))
+            .all(|script| self.admits(map, (&mut runtime, &mut states), turn, script, &waits))
         {
             return false;
         }
@@ -540,19 +613,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
-    /// Every step that no callback row owns.
+    /// Every step that no callback row owns. Answers where the player stands then.
     pub(super) async fn step_scripts(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
         origin: MovementPositionSnapshot,
         entered: MovementPositionSnapshot,
-    ) {
+    ) -> MovementPositionSnapshot {
         if origin.position() == entered.position() {
-            return;
+            return entered;
         }
         let Some(at) = native(entered.position()) else {
-            return;
+            return entered;
         };
         let at = Position {
             x: at.x,
@@ -561,31 +634,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let scripts = quest_scripts::at_step(at);
         if scripts.is_empty() {
-            return;
+            return entered;
         }
         let (Some(map), Some(command)) = (
             self.bundle_map(),
             step_command(actor, session, entered.revision(), self.reset_epoch),
         ) else {
-            return;
+            return entered;
         };
-        let turn = Turn {
-            actor,
-            session,
-            command,
-            at,
-        };
-        let (mut runtime, mut states) = self.lock_callback_guards().await;
-        if states.is_dead(actor) || runtime.read_actor_position(actor) != Ok(entered) {
-            return;
+        // Chosen before the first one runs: a script that turns the tile to its next form must
+        // not start the script of that form in the same step.
+        let chosen: Vec<&'static Script> = scripts
+            .iter()
+            .filter(|(step, _)| step.appearance.is_none_or(|shown| shows(map, at, shown)))
+            .map(|(_, script)| *script)
+            .collect();
+        if chosen.is_empty() {
+            return entered;
         }
-        for (step, script) in scripts {
-            if step.appearance.is_none_or(|shown| shows(map, at, shown))
-                && self.admits(map, (&runtime, &states), &turn, script)
-            {
+        let turn = Turn::of_player(actor, command, at);
+        let waits = self.boss_waits(&turn, &chosen).await;
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
+        for script in chosen {
+            // A script that took the player away ends the others of this tile.
+            if states.is_dead(actor) || runtime.read_actor_position(actor) != Ok(entered) {
+                break;
+            }
+            if self.admits(map, (&mut runtime, &mut states), &turn, script, &waits) {
                 self.start_script((&mut runtime, &mut states), map, script, turn);
             }
         }
+        runtime.read_actor_position(actor).unwrap_or(entered)
     }
 
     /// An item used on an object that has no callback row for it. The first script that knows the
@@ -655,23 +734,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .find(|(tool, _)| tool.takes(&item.definition.production_key, at, shown))
             })
             .map(|(_, script)| *script)?;
-        let turn = Turn {
-            actor,
-            session: command.game_session_id,
-            command: CommandRef::new(
-                command.game_session_id,
-                CommandId::new(command.command_id).ok()?,
-            ),
-            at,
-        };
+        let session = command.game_session_id;
+        let command = CommandRef::new(session, CommandId::new(command.command_id).ok()?);
+        let turn = Turn::of_player(actor, command, at);
+        let waits = self.boss_waits(&turn, &[script]).await;
         let (mut runtime, mut states) = self.lock_callback_guards().await;
         let near = place_of(&runtime, actor).is_some_and(|player| {
             player.floor == at.floor && player.x.abs_diff(at.x) <= 1 && player.y.abs_diff(at.y) <= 1
         });
         if !near
             || states.is_dead(actor)
-            || !states.spell_idle(&runtime, actor, turn.session)
-            || !self.admits(map, (&runtime, &states), &turn, script)
+            || !states.spell_idle(&runtime, actor, session)
+            || !self.admits(map, (&mut runtime, &mut states), &turn, script, &waits)
         {
             return Some(UseOutcome::rejected());
         }
@@ -682,7 +756,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
     }
 
-    fn start_script(
+    pub(super) fn start_script(
         &self,
         guards: Guards<'_, '_>,
         map: &BundleMap,
@@ -719,7 +793,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return;
             }
             let holds = self
-                .first_failing(map, (runtime, states), &running.turn, &step.only_if)
+                .first_failing(
+                    map,
+                    (&*runtime, &*states),
+                    &running.turn,
+                    &step.only_if,
+                    &BossWaits::new(),
+                )
                 .is_ok();
             if holds {
                 for (number, action) in step.actions.iter().enumerate() {
@@ -729,6 +809,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         &running.turn,
                         action,
                         (running.step, number),
+                        due_us,
                     );
                 }
             } else if step.otherwise == Otherwise::Cancel {
@@ -745,6 +826,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         turn: &Turn,
         action: &'static Action,
         place: (usize, usize),
+        due_us: u64,
     ) {
         let now = self.owner_now().get();
         match action {
@@ -843,7 +925,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Action::Harm { harm, area } => {
                 let (step, number) = place;
-                let mut occurrence = turn.command.command_id().get().to_be_bytes().to_vec();
+                let mut occurrence = turn.id.get().to_be_bytes().to_vec();
                 occurrence.extend_from_slice(&step.to_be_bytes());
                 occurrence.extend_from_slice(&number.to_be_bytes());
                 for player in reached(runtime, states, turn, area.as_ref()) {
@@ -880,12 +962,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 scope,
                 for_ms,
             } => {
+                // From the time of the step, so that a later step of this script which waits as
+                // long finds the lock open.
                 if let Ok(mut scripts) = self.states.quest_callbacks.scripts.lock() {
-                    scripts.lock(lock_key(lock, *scope, turn), *for_ms, now);
+                    scripts.lock(lock_key(lock, *scope, turn), *for_ms, due_us);
                 }
             }
-            Action::Credit { callback, area } => {
-                let players = reached(runtime, states, turn, area.as_ref());
+            Action::Credit {
+                callback,
+                area,
+                behind,
+            } => {
+                let left = turn
+                    .from
+                    .filter(|_| *behind)
+                    .map(|at| Area { from: at, to: at });
+                let players = reached(runtime, states, turn, left.as_ref().or(area.as_ref()));
                 let Ok(mut scripts) = self.states.quest_callbacks.scripts.lock() else {
                     return;
                 };
@@ -893,7 +985,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let kept = scripts.owe(Owed {
                         callback,
                         session,
-                        command: turn.command,
+                        command: turn.command_for(session),
                         tries: CREDIT_TRIES,
                         due_us: now,
                     });
@@ -903,11 +995,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 states.owner_wake.notify_one();
             }
+            Action::Move { to, area, effect } => {
+                for player in reached(runtime, states, turn, area.as_ref()) {
+                    let target = place_of(runtime, player.0).and_then(|at| to.resolve(at));
+                    let Some(target) = target else { continue };
+                    if self.move_player((&mut *runtime, &mut *states), map, player, target)
+                        && let Some(effect) = effect
+                    {
+                        map.facts.emit_movement_effect(tile(target), *effect);
+                    }
+                }
+            }
+            Action::Become {
+                creatures,
+                area,
+                to,
+                health,
+                effect,
+            } => {
+                for (actor, at, _) in creatures_inside(runtime, creatures, area) {
+                    match self.change_creature(runtime, (actor, to), *health, now) {
+                        Ok(()) => {
+                            if let Some(effect) = effect {
+                                map.facts.emit_movement_effect(tile(at), *effect);
+                            }
+                        }
+                        Err(error) => super::super::operator_event(&format!(
+                            "event=quest_script_form_refused reason={error:?}"
+                        )),
+                    }
+                }
+            }
         }
     }
 
     /// Called by the source owner cycle, bounded by the waiting scripts and credits.
     pub(super) async fn run_due_scripts(&self) {
+        self.run_creature_scripts().await;
+        self.run_repeated_scripts().await;
         let now = self.owner_now().get();
         let (steps, credits) = {
             let Ok(scripts) = self.states.quest_callbacks.scripts.lock() else {

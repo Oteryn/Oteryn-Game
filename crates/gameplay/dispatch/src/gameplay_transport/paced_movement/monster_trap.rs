@@ -52,6 +52,9 @@ pub(in crate::gameplay_transport) fn apply_monster_trap_steps(
         if !runtime.contains_live_creature(step.actor) {
             continue;
         }
+        crate::gameplay_transport::quest_callbacks::script_actors::note_creature_step(
+            states, runtime, step,
+        );
         states
             .encounter_phases
             .creature_step(runtime, &map.facts, step.actor, step.to, now);
