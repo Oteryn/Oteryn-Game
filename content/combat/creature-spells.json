@@ -34,5 +34,10 @@
     "oteryn:creature.hazardous_phantom",
     "oteryn:creature.turbulent_elemental"
   ],
-  "dispel_casters": ["oteryn:creature.blue_djinn", "oteryn:creature.green_djinn"]
+  "dispel_casters": ["oteryn:creature.blue_djinn", "oteryn:creature.green_djinn"],
+  "fear_ability": "oteryn:ability.spell.soulwars_fear",
+  "dispel_ability": "oteryn:ability.spell.djinn_cancel_invisibility",
+  "composed_matrix": "oteryn:ability.creature.nibblemaw.attack-3",
+  "untyped_creature": "oteryn:creature.angry_sugar_fairy",
+  "untyped_indices": [1, 2]
 }

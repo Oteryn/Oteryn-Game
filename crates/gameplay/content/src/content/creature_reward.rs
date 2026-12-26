@@ -229,12 +229,9 @@ impl CreatureRewardTable {
                         _ => false,
                     })));
                 // Canary monster.lua equipmentBags, constants.lua:8-10 @47dfd51f.
-                let bag = matches!(
-                    item.production_definition.production_key.as_str(),
-                    "oteryn:item.tibia.i34109"
-                        | "oteryn:item.tibia.i39546"
-                        | "oteryn:item.tibia.i43895"
-                );
+                let bag = REWARD_RULES
+                    .equipment_bags
+                    .contains(&item.production_definition.production_key);
                 if equipment || bag {
                     self.daily_boss_equipment
                         .insert(item.production_definition.production_key.clone());
@@ -382,7 +379,7 @@ fn lower_loot_entries(
     let mut lowered = Vec::with_capacity(entries.len());
     for entry in entries {
         // A shared native Item profile grants this drop only to source-bound tables.
-        if !admits_tusk_shield && entry.item.key == "oteryn:item.tibia.i3443" {
+        if !admits_tusk_shield && entry.item.key == REWARD_RULES.tusk_shield_item {
             continue;
         }
         let Some(facts) = items.get(&entry.item).filter(|facts| facts.materializable) else {
@@ -699,7 +696,7 @@ impl CreatureRewardTable {
         let forge_sliver = section
             .items
             .iter()
-            .find(|facts| facts.item.key == "oteryn:item.tibia.i37109" && facts.materializable)
+            .find(|facts| facts.item.key == REWARD_RULES.forge_sliver && facts.materializable)
             .map(|facts| LootTableEntry {
                 item: facts.item.lower(),
                 min_count: 1,
@@ -786,6 +783,11 @@ impl CreatureRewardTable {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RewardRules {
+    equipment_bags: Vec<String>,
+    tusk_shield_item: String,
+    forge_sliver: String,
+    extra_capacity: HashMap<String, u32>,
+    private_scenery: HashMap<String, (String, String)>,
     soul_war: HashMap<String, (String, bool)>,
     exact_corpses: HashMap<String, String>,
     quest_capacity: HashMap<String, u16>,
@@ -802,6 +804,14 @@ static REWARD_RULES: std::sync::LazyLock<RewardRules> = std::sync::LazyLock::new
         "../../../../../content/combat/creature-rewards.json"
     ))
     .expect("invalid embedded RewardRules")
+});
+
+static SOUL_WAR_BODIES: LazyLock<HashSet<&str>> = LazyLock::new(|| {
+    REWARD_RULES
+        .soul_war
+        .values()
+        .map(|(item, _)| item.as_str())
+        .collect()
 });
 
 #[test]
@@ -985,7 +995,7 @@ fn verified_source_corpses(
             && record.admission.legal_destinations.contains(&NativeItemDestination::Ground)
             && matches!(&record.semantics.stack, F::Known(value) if value.stackable == F::Known(false));
         if !common { return false; }
-        let source_48 = REWARD_RULES.soul_war.values().any(|(item, _)| item == &definition.production_key)
+        let source_48 = SOUL_WAR_BODIES.contains(definition.production_key.as_str())
             && record.admission.legal_destinations == [NativeItemDestination::Ground]
             && matches!(&record.semantics.classification, F::Known(value) if value.item_type == F::Known(ReferenceItemType::Container))
             && matches!(&record.semantics.physical, F::Known(value)
@@ -1117,9 +1127,8 @@ fn row(
                     || (1..=maximum_corpse_capacity).contains(capacity)
                     // Source capacity36 belongs only to this exact Seacrest
                     // body; the independent runtime loot-entry limit stays30.
-                    || (*capacity == 36
-                        && corpse.key == "oteryn:item.tibia.i21893"
-                        && corpse.revision == "definition-r1")
+                    || (corpse.revision == "definition-r1"
+                        && REWARD_RULES.extra_capacity.get(&corpse.key) == Some(capacity))
                     || (*capacity == 48
                         && verified_source_corpses.contains(&corpse.key)
                         && source_soul_war_corpse_pair(creature, profile, &corpse))
@@ -1157,17 +1166,18 @@ fn row(
             // Keep the exact source roll in the Loot section, but exclude this
             // fixed scenery from Zamulosh's private Item settlement.
             let carried_entries;
-            let entries = if private_reward
-                && creature == "oteryn:creature.zamulosh"
-                && reference.key == "oteryn:loot.creature.zamulosh"
-                && reference.revision == "definition-r1"
-            {
+            let scenery = REWARD_RULES
+                .private_scenery
+                .get(creature)
+                .filter(|(key, _)| {
+                    private_reward && key == &reference.key && reference.revision == "definition-r1"
+                });
+            let entries = if let Some((_, excluded)) = scenery {
                 carried_entries = table
                     .entries
                     .iter()
                     .filter(|entry| {
-                        entry.item.key != "oteryn:item.tibia.i22555"
-                            || entry.item.revision != "definition-r1"
+                        &entry.item.key != excluded || entry.item.revision != "definition-r1"
                     })
                     .cloned()
                     .collect::<Vec<_>>();

@@ -3,6 +3,11 @@ use std::collections::BTreeMap;
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CreatureSpells {
+    fear_ability: String,
+    dispel_ability: String,
+    composed_matrix: String,
+    untyped_creature: String,
+    untyped_indices: Vec<usize>,
     variant_counts: std::collections::HashMap<String, usize>,
     hermit_defenders: Vec<String>,
     fear_casters: Vec<String>,
@@ -753,7 +758,7 @@ impl SpellSource {
             return Err(AttackError::UnsupportedShape);
         }
         let windup = if let Some(w) = &d.windup {
-            if e.ability.key != "oteryn:ability.spell.soulwars_fear"
+            if e.ability.key != CREATURE_SPELLS.fear_ability
                 || !CREATURE_SPELLS.fear_casters.contains(&creature.key)
                 || w.delay_ms != 2000
                 || w.caster_asset_binding.as_str() != "canary.appearance:effect/ghost_smoke"
@@ -779,7 +784,7 @@ impl SpellSource {
         let mut conditions = Vec::new();
         let mut appearances = Vec::new();
         let mut presentation_only = false;
-        let dispel_invisible = e.ability.key == "oteryn:ability.spell.djinn_cancel_invisibility"
+        let dispel_invisible = e.ability.key == CREATURE_SPELLS.dispel_ability
             && CREATURE_SPELLS.dispel_casters.contains(&creature.key)
             && d.variants.is_empty()
             && d.windup.is_none()
@@ -931,7 +936,7 @@ impl SpellSource {
         // ComposedSource seals the Crystal matrix and schedule. Older content
         // generations still use the ordinary beam.
         if executable_index.is_none()
-            && e.ability.key == "oteryn:ability.creature.nibblemaw.attack-3"
+            && e.ability.key == CREATURE_SPELLS.composed_matrix
             && matches!(d.area, Some(ProjectV2AbilityArea::Matrix { .. }))
         {
             return Err(AttackError::UnsupportedShape);
@@ -994,8 +999,8 @@ impl SpellSource {
         let Some(Data::Effect(ep)) = map.get(effect).copied() else {
             return Err(AttackError::InvalidSource);
         };
-        let known_none_source = creature.key == "oteryn:creature.angry_sugar_fairy"
-            && matches!(index, 1 | 2)
+        let known_none_source = creature.key == CREATURE_SPELLS.untyped_creature
+            && CREATURE_SPELLS.untyped_indices.contains(&index)
             && ep.damage_type == "untyped";
         if !known_none_source
             && !matches!(
