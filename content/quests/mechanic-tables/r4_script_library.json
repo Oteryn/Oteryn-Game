@@ -2,12 +2,102 @@
   "schema": 1,
   "rows": [
     {
+      "kind": "harm_ward",
+      "key": "oteryn:harm-ward/secret-library/blazing-rose",
+      "creature": "oteryn:creature.the_blazing_rose",
+      "worn": [
+        "oteryn:item.tibia.i28494"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_lament_asuras/creaturescripts_asuras_mechanic.lua:18-23,33-37,45-50",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/the_lament_asuras/creaturescripts_asuras_mechanic.lua:18-23,33-37,45-50"
+      ]
+    },
+    {
+      "kind": "harm_ward",
+      "key": "oteryn:harm-ward/secret-library/diamond-blossom",
+      "creature": "oteryn:creature.the_diamond_blossom",
+      "worn": [
+        "oteryn:item.tibia.i3566",
+        "oteryn:item.tibia.i3379",
+        "oteryn:item.tibia.i3388",
+        "oteryn:item.tibia.i8039",
+        "oteryn:item.tibia.i8053",
+        "oteryn:item.tibia.i8064",
+        "oteryn:item.tibia.i22534",
+        "oteryn:item.tibia.i3381",
+        "oteryn:item.tibia.i7991",
+        "oteryn:item.tibia.i3380",
+        "oteryn:item.tibia.i10439",
+        "oteryn:item.tibia.i3564"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_lament_asuras/creaturescripts_asuras_mechanic.lua:1-32,45-50",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/the_lament_asuras/creaturescripts_asuras_mechanic.lua:1-32,45-50"
+      ]
+    },
+    {
+      "kind": "harm_ward",
+      "key": "oteryn:harm-ward/secret-library/lily-of-night",
+      "creature": "oteryn:creature.the_lily_of_night",
+      "timer": {
+        "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/asuras/fragrance",
+        "lasts_s": 600
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_lament_asuras/creaturescripts_asuras_mechanic.lua:18-23,38-50",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/the_lament_asuras/creaturescripts_asuras_mechanic.lua:18-23,38-50",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_lament_asuras/actions_fragrance.lua:3-12",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/the_lament_asuras/actions_fragrance.lua:3-12"
+      ]
+    },
+    {
       "kind": "quest_script",
       "key": "oteryn:quest-script/secret-library/asura-door-orchid",
       "on": {
         "callback": "oteryn:quest-callback/engenc/asura/orchid/library-door"
       },
       "require": [
+        {
+          "check": {
+            "players": {
+              "area": {
+                "from": {
+                  "x": 32962,
+                  "y": 32674,
+                  "floor": -2
+                },
+                "to": {
+                  "x": 32962,
+                  "y": 32674,
+                  "floor": -2
+                }
+              },
+              "at_least": 1
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "creatures": {
+              "area": {
+                "from": {
+                  "x": 32962,
+                  "y": 32674,
+                  "floor": -2
+                },
+                "to": {
+                  "x": 32962,
+                  "y": 32674,
+                  "floor": -2
+                }
+              },
+              "at_least": 1
+            }
+          },
+          "not": true
+        },
         {
           "check": {
             "track": {
@@ -44,6 +134,46 @@
         "callback": "oteryn:quest-callback/engenc/asura/orchid-exit/door"
       },
       "require": [
+        {
+          "check": {
+            "players": {
+              "area": {
+                "from": {
+                  "x": 32959,
+                  "y": 32679,
+                  "floor": -2
+                },
+                "to": {
+                  "x": 32959,
+                  "y": 32679,
+                  "floor": -2
+                }
+              },
+              "at_least": 1
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "creatures": {
+              "area": {
+                "from": {
+                  "x": 32959,
+                  "y": 32679,
+                  "floor": -2
+                },
+                "to": {
+                  "x": 32959,
+                  "y": 32679,
+                  "floor": -2
+                }
+              },
+              "at_least": 1
+            }
+          },
+          "not": true
+        },
         {
           "check": {
             "track": {
@@ -165,38 +295,286 @@
     },
     {
       "kind": "quest_script",
-      "key": "oteryn:quest-script/secret-library/raft-hint",
+      "key": "oteryn:quest-script/secret-library/dark-knowledge-death",
       "on": {
-        "step": {
-          "positions": [
-            {
-              "x": 32034,
-              "y": 32456,
-              "floor": -7
-            },
-            {
-              "x": 32034,
-              "y": 32457,
-              "floor": -7
-            }
-          ],
-          "appearance": 7272
+        "death": {
+          "creatures": [
+            "oteryn:creature.dark_knowledge"
+          ]
         }
       },
       "require": [],
       "then": [
         {
-          "after_ms": 0,
-          "only_if": [
+          "do": [
             {
-              "track": {
-                "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/small_islands/boat_stages",
-                "minimum": 2,
-                "maximum": 2
+              "place": {
+                "appearance": 28488
               }
             }
-          ],
-          "otherwise": "skip",
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/library_area/creaturescripts_lokathmor.lua:1-12",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/library_area/creaturescripts_lokathmor.lua:1-12"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/ghulosh-cooldown",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/ghulosh-cooldown"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.ghulosh"
+            }
+          },
+          "message": "You are still exhausted from your last battle."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/library_area/movements_timers.lua:1-5,21-30,36-37",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1129-1135",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/gorzindel-cooldown",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/gorzindel-cooldown"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.gorzindel"
+            }
+          },
+          "message": "You are still exhausted from your last battle."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/library_area/movements_timers.lua:1-5,21-30,36-37",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1129-1135",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/lokathmor-cooldown",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/lokathmor-cooldown"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.lokathmor"
+            }
+          },
+          "message": "You are still exhausted from your last battle."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/library_area/movements_timers.lua:1-5,21-30,36-37",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1129-1135",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/mazzinor-cooldown",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/mazzinor-cooldown"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.mazzinor"
+            }
+          },
+          "message": "You are still exhausted from your last battle."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/library_area/movements_timers.lua:1-5,21-30,36-37",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1129-1135",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/oberon-cooldown-33296-31287",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/oberon-cooldown-33296-31287"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.grand_master_oberon"
+            }
+          },
+          "message": "You are still exhausted from your last battle."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/movements_boss_entrance.lua:28-45,52-53",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:993-1008"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/oberon-cooldown-33296-31288",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/oberon-cooldown-33296-31288"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.grand_master_oberon"
+            }
+          },
+          "message": "You are still exhausted from your last battle."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/movements_boss_entrance.lua:28-45,52-53",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:993-1008"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/oberon-cooldown-33297-31287",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/oberon-cooldown-33297-31287"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.grand_master_oberon"
+            }
+          },
+          "message": "You are still exhausted from your last battle."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/movements_boss_entrance.lua:28-45,52-53",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:993-1008"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/oberon-cooldown-33297-31289",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/oberon-cooldown-33297-31289"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.grand_master_oberon"
+            }
+          },
+          "message": "You are still exhausted from your last battle."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/movements_boss_entrance.lua:28-45,52-53",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:993-1008"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/oberon-cooldown-33298-31287",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/oberon-cooldown-33298-31287"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.grand_master_oberon"
+            }
+          },
+          "message": "You are still exhausted from your last battle."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/movements_boss_entrance.lua:28-45,52-53",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:993-1008"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/oberon-cooldown-33298-31288",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/oberon-cooldown-33298-31288"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.grand_master_oberon"
+            }
+          },
+          "message": "You are still exhausted from your last battle."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/movements_boss_entrance.lua:28-45,52-53",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:993-1008"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/oberon-cooldown-33298-31289",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/oberon-cooldown-33298-31289"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.grand_master_oberon"
+            }
+          },
+          "message": "You are still exhausted from your last battle."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/movements_boss_entrance.lua:28-45,52-53",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:993-1008"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/raft-32456-hint",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/raft-32456-hint"
+      },
+      "require": [],
+      "then": [
+        {
           "do": [
             {
               "message": {
@@ -215,83 +593,316 @@
     },
     {
       "kind": "quest_script",
-      "key": "oteryn:quest-script/secret-library/wreck-hint",
+      "key": "oteryn:quest-script/secret-library/raft-32457-hint",
       "on": {
-        "step": {
-          "positions": [
+        "callback": "oteryn:quest-callback/secret-library/raft-32457-hint"
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
             {
-              "x": 32026,
-              "y": 32468,
-              "floor": -7
-            },
-            {
-              "x": 32025,
-              "y": 32468,
-              "floor": -7
-            },
-            {
-              "x": 32024,
-              "y": 32468,
-              "floor": -7
-            },
-            {
-              "x": 32018,
-              "y": 32467,
-              "floor": -7
-            },
-            {
-              "x": 32017,
-              "y": 32467,
-              "floor": -7
-            },
-            {
-              "x": 32023,
-              "y": 32468,
-              "floor": -7
-            },
-            {
-              "x": 32022,
-              "y": 32468,
-              "floor": -7
-            },
-            {
-              "x": 32021,
-              "y": 32468,
-              "floor": -7
-            },
-            {
-              "x": 32019,
-              "y": 32468,
-              "floor": -7
-            },
-            {
-              "x": 32020,
-              "y": 32468,
-              "floor": -7
-            },
-            {
-              "x": 32018,
-              "y": 32468,
-              "floor": -7
+              "message": {
+                "text": "Witout any points of orientation you will never find your way back. Try to find a way to improve your navigation."
+              }
             }
-          ],
-          "appearance": 4515
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:18-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1122-1128",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:18-31",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:781-787"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/wild-knowledge-death",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.wild_knowledge"
+          ]
         }
       },
       "require": [],
       "then": [
         {
-          "after_ms": 0,
-          "only_if": [
+          "do": [
             {
-              "track": {
-                "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/small_islands/boat_stages",
-                "minimum": 1,
-                "maximum": 1
+              "place": {
+                "appearance": 28673,
+                "for_ms": 60000
               }
             }
-          ],
-          "otherwise": "skip",
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/library_area/creaturescripts_mazzinor.lua:1-19",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/library_area/creaturescripts_mazzinor.lua:1-19"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/wreck-01-hint",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/wreck-01-hint"
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "message": {
+                "text": "There are still some loose planks and hawsers. You can't use the raft like this, it will sink for sure."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/wreck-02-hint",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/wreck-02-hint"
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "message": {
+                "text": "There are still some loose planks and hawsers. You can't use the raft like this, it will sink for sure."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/wreck-03-hint",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/wreck-03-hint"
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "message": {
+                "text": "There are still some loose planks and hawsers. You can't use the raft like this, it will sink for sure."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/wreck-04-hint",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/wreck-04-hint"
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "message": {
+                "text": "There are still some loose planks and hawsers. You can't use the raft like this, it will sink for sure."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/wreck-05-hint",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/wreck-05-hint"
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "message": {
+                "text": "There are still some loose planks and hawsers. You can't use the raft like this, it will sink for sure."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/wreck-06-hint",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/wreck-06-hint"
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "message": {
+                "text": "There are still some loose planks and hawsers. You can't use the raft like this, it will sink for sure."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/wreck-07-hint",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/wreck-07-hint"
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "message": {
+                "text": "There are still some loose planks and hawsers. You can't use the raft like this, it will sink for sure."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/wreck-08-hint",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/wreck-08-hint"
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "message": {
+                "text": "There are still some loose planks and hawsers. You can't use the raft like this, it will sink for sure."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/wreck-09-hint",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/wreck-09-hint"
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "message": {
+                "text": "There are still some loose planks and hawsers. You can't use the raft like this, it will sink for sure."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/wreck-10-hint",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/wreck-10-hint"
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "message": {
+                "text": "There are still some loose planks and hawsers. You can't use the raft like this, it will sink for sure."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/wreck-11-hint",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/wreck-11-hint"
+      },
+      "require": [],
+      "then": [
+        {
           "do": [
             {
               "message": {
