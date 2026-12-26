@@ -642,7 +642,7 @@ fn every_cast_writer_runs_its_pass_under_a_cancel_safe_guard() {
         "../../crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs",
         "../../crates/gameplay/dispatch/src/gameplay_transport/world_item_cast.rs",
         "../../crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs",
-        "../../crates/gameplay/dispatch/src/gameplay_transport/familiar_cast.rs",
+        "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/familiar_cast.rs",
     ] {
         let raw = fs::read_to_string(root().join(file)).expect("source");
         let text = collapse(&raw).replace(' ', "");
@@ -677,7 +677,7 @@ fn no_cast_writer_awaits_after_its_window_gives_up_the_attempt() {
         "../../crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs",
         "../../crates/gameplay/dispatch/src/gameplay_transport/world_item_cast.rs",
         "../../crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs",
-        "../../crates/gameplay/dispatch/src/gameplay_transport/familiar_cast.rs",
+        "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/familiar_cast.rs",
     ] {
         let raw = fs::read_to_string(root().join(file)).expect("source");
         let text = collapse(&raw).replace(' ', "");
@@ -717,7 +717,7 @@ fn no_cast_writer_awaits_after_its_window_gives_up_the_attempt() {
         .expect("native records the installed cast under the guard");
     // A cast from memory records through the same function, which takes no lock of its own.
     let shared = fs::read_to_string(root().join(
-        "../../crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast/from_memory.rs",
+        "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast/from_memory.rs",
     ))
     .expect("source");
     let shared = collapse(&shared).replace(' ', "");
@@ -725,7 +725,7 @@ fn no_cast_writer_awaits_after_its_window_gives_up_the_attempt() {
         .find("fnrecord_installed_cast(")
         .expect("the shared record of an installed cast");
     let kills = shared[at..]
-        .find("self.record_spell_kills_locked(attack,states,runtime,std::iter::once(batch));")
+        .find("self.host.record_spell_kills_locked(attack,states,runtime,std::iter::once(batch));")
         .expect("an installed cast records its kills under the caller's guards");
     assert!(
         !shared[at..at + kills].contains(".await") && !shared[at..at + kills].contains(".lock("),
