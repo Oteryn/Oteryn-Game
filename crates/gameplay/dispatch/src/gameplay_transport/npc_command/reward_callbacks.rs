@@ -1973,16 +1973,16 @@ fn jorge_matches_souvenir_and_all_replica_names_in_messages() -> Result<(), Stri
             .clone()
             .filter(|callback| callback.topic == 1)
             .count(),
-        78
+        102
     );
     assert_eq!(
         exchanges
             .clone()
             .filter(|callback| callback.topic == 101)
             .count(),
-        39
+        51
     );
-    assert_eq!(exchanges.clone().count(), 117);
+    assert_eq!(exchanges.clone().count(), 153);
     for callback in exchanges {
         for word in &callback.keywords {
             assert!(
