@@ -102,6 +102,17 @@
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Arena portal step refused because the arena gate is busy; character_id is the connection-trace form, not a raw identity."
     },
     {
+      "event": "arrival_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "cause"
+      ],
+      "codes": [],
+      "note": "The arrival, respawn or tutorial step that left a committed first entry not playable, and its closed cause. The join then ends with join_refused phase=held_unplayable. No player identity."
+    },
+    {
       "event": "attack_target_condition_gated",
       "level": "info",
       "span": false,

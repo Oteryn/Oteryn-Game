@@ -2625,6 +2625,9 @@ const fn progression_pass_refused(
 
 /// Names the arrival step that leaves a first entry not playable.
 fn refuse_arrival(stage: &'static str, cause: impl std::fmt::Display) -> bool {
+    operator_event(&format!(
+        "event=arrival_refused stage={stage} cause={cause}"
+    ));
     connection::join_recovery::retain_entry_refusal(stage, cause);
     connection::join_recovery::retain_primary_entry_refusal();
     false

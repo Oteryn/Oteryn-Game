@@ -171,39 +171,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> bool {
-        let generation = {
-            let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
-            runtime
-                .house_actor_state(actor, session)
-                .is_err()
-                .then(|| states.cooldown_transport_generation(actor, session))
-        };
-        if let Some(generation) = generation
-            && let Some(copy) = self
-                .states
-                .owner_copies
-                .pvp(session)
-                .filter(|copy| copy.fence.connection_generation.get() == generation)
-            && self
-                .apply_pvp_locks(actor, session, false, Some(generation), generation, copy)
-                .await
-                .is_ok()
-        {
-            return true;
-        }
-        self.refresh_pvp_locks(actor, session).await
+        self.apply_copied_pvp_locks(actor, session).await
+            || self.refresh_pvp_locks(actor, session).await
     }
 
+    /// Applies the channel's copy while it is proven and read under the current connection.
+    async fn apply_copied_pvp_locks(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        let generation = {
+            let runtime = self.runtime.lock().await;
+            if runtime.house_actor_state(actor, session).is_ok() {
+                return false;
+            }
+            let states = self.states.spell_states.lock().await;
+            states.cooldown_transport_generation(actor, session)
+        };
+        let Some(copy) = self
+            .states
+            .owner_copies
+            .pvp(session)
+            .filter(|copy| copy.fence.connection_generation.get() == generation)
+        else {
+            return false;
+        };
+        self.apply_pvp_locks(actor, session, false, Some(generation), generation, copy)
+            .await
+            .is_ok()
+    }
+
+    /// The refresh of a logout: the channel's copy while it is proven, otherwise the stored row.
     pub(in crate::gameplay_transport) async fn refresh_pvp_locks_for_logout(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Result<(), crate::durability::DurabilityError> {
+        if self.apply_copied_pvp_locks(actor, session).await {
+            return Ok(());
+        }
+        let now = tokio::time::Instant::now();
         let deadline = operation_deadline(crate::durability::ROOT_RECOVERY_WINDOW);
-        // Let checkout exhaustion return its holder error before the logout
-        // watchdog can cancel the read and classify the outcome as unknown.
-        let retry_deadline = tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW;
+        // The read keeps its place for the holder through the logout's own window: passes that
+        // waited before it must not refuse the logout. It leaves one command window each to the
+        // terminal release and to the settlement that lifts its fence, so that checkout
+        // exhaustion returns its holder error before the logout watchdog can cancel the read
+        // and classify the outcome as unknown.
+        let retry_deadline = deadline
+            .checked_sub(COMMAND_HOLDER_WINDOW * 2)
+            .filter(|at| *at > now)
+            .unwrap_or_else(|| deadline.min(now + COMMAND_HOLDER_WINDOW));
         self.refresh_pvp_locks_with_deadlines(actor, session, None, deadline, retry_deadline)
             .await
     }
