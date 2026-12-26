@@ -2852,6 +2852,25 @@ async fn a_planned_stop_saves_the_loot_that_lies_there() {
     assert_eq!(store.with(|durable| durable.items.clone()), [id(1)]);
 }
 
+/// The store has a place for one body only. The stop saves the newer one and says that it left the
+/// other, because the end of the list alone looks like a stop that lost nothing.
+#[tokio::test(start_paused = true)]
+async fn a_planned_stop_says_how_many_bodies_it_left() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    load(&journal, A);
+    leave_lying(&journal, (1, A), (CORPSE, &[81]), 0).expect("a kill");
+    seconds(1).await;
+    leave_lying(&journal, (2, A), (91, &[92]), 0).expect("a kill");
+    let stored = crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE - 513;
+    leave_lying(&journal, (3, A), (93, &[]), stored).expect("an empty body is no loss");
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    shutdown.cancel();
+    let end = journal.run(&store, &owner, &sequencer, &shutdown).await;
+    assert_eq!(end, RunEnd::Saved);
+    assert_eq!(store.with(|durable| durable.items.clone()), [id(2)]);
+    owner.with(|reports| assert!(reports.contains(&SaveReport::BodiesLeft { bodies: 1 })));
+}
+
 /// The store refuses the corpse for good. Who took from it loses that. A body that nobody touched
 /// stays, unless its killer is gone.
 #[tokio::test(start_paused = true)]

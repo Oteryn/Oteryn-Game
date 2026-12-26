@@ -369,6 +369,16 @@
       "note": "The release after channel_session_closed did not finish; the end of the session's grace releases it."
     },
     {
+      "event": "channel_stop_bodies_left",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "bodies"
+      ],
+      "codes": [],
+      "note": "A planned stop saves only the newest bodies with loot; bodies counts the older ones that were not saved. Nothing that a player took or did is lost with them."
+    },
+    {
       "event": "charm_guard_recovered",
       "level": "warn",
       "span": false,
