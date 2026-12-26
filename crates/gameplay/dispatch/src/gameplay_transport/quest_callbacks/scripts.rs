@@ -152,6 +152,18 @@ fn between<T: PartialOrd>(value: T, minimum: Option<T>, maximum: Option<T>) -> b
     minimum.is_none_or(|minimum| value >= minimum) && maximum.is_none_or(|maximum| value <= maximum)
 }
 
+fn spawn_on_entry(
+    runtime: &mut ChannelRuntimeV1,
+    turn: &Turn,
+    creature: &str,
+) -> Option<ExactActorRef> {
+    let health = runtime.companion_policy(creature).ok()?.maximum_health;
+    runtime
+        .commit_quest_creature_spawn(&[(creature, health, local(turn.at))])
+        .ok()?
+        .pop()
+}
+
 /// Whether the time in this track is so many seconds old.
 fn elapsed(stored: i64, after_s: u32, clock_s: i64) -> bool {
     stored <= 0 || clock_s >= stored.saturating_add(i64::from(after_s))
@@ -512,9 +524,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if states.is_dead(actor) || runtime.read_actor_position(actor) != Ok(entered) {
                 break;
             }
-            if self.admits(map, (&mut runtime, &mut states), &turn, script, &waits) {
-                self.start_script((&mut runtime, &mut states), map, script, turn.clone());
+            if !self.admits(map, (&mut runtime, &mut states), &turn, script, &waits) {
+                continue;
             }
+            // The player's current position proves the landing. A nearest-free
+            // search would always move the ambush off the occupied tile.
+            if let quest_scripts::On::Step(step) = &script.on
+                && let Some(key) = &step.spawn
+                && (!self.prepare_quest_spawn(&mut runtime)
+                    || spawn_on_entry(&mut runtime, &turn, key).is_none())
+            {
+                continue;
+            }
+            self.start_script((&mut runtime, &mut states), map, script, turn.clone());
         }
         runtime.read_actor_position(actor).unwrap_or(entered)
     }

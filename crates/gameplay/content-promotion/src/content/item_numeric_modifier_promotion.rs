@@ -13,7 +13,7 @@ pub const ITEM_NUMERIC_MODIFIER_PACKET: &[u8] = include_bytes!(
     "../../../../../docs/agents/evidence/OTV2-20261002-item-numeric-modifier17-promotion-v1.json"
 );
 pub const ITEM_NUMERIC_MODIFIER_PACKET_SHA256: &str =
-    "a023d8776ef0461b687ce9e15ba4b78d76cf07f897d82f1ef5c94742daeaac4c";
+    "7fc62ebb9305f6db3b0be00a7c11da637312dab833c07c86e12ff47f430172bc";
 // Use the embedded evidence as the baseline even when qualifying candidate bytes.
 // A malformed pinned packet is a build defect.
 #[allow(clippy::expect_used)]

@@ -224,6 +224,11 @@ pub(super) async fn challenge_caster(
     {
         return admit_row(clients, tag, 0).await;
     }
+    character_prep::declare_seeded(
+        "C17d",
+        "level-100-knight,promotion-price-in-crystal-coins",
+        "level, vocation and the promotion price are fixtures; the promotion is bought from the live King",
+    );
     let starter = admit_row(clients, tag, 0).await?;
     let mut knight = provisioning::provision_profile(starter, clients, 0, 100, "knight").await?;
     let coin = crate::domain::currency::Coin::Crystal;
@@ -2568,7 +2573,9 @@ async fn combat_row(
         let mut client = if id == "C17d" {
             let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
             let metadata = served_walk(&bytes)?;
-            challenge_caster(clients, world, &metadata.npcs, tag).await?
+            challenge_caster(clients, world, &metadata.npcs, tag)
+                .await
+                .map_err(|error| verdict::not_started("fixture-prepared", &*error))?
         } else {
             admit_row(clients, tag, character).await?
         };

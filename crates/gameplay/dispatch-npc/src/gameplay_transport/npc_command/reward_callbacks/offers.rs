@@ -499,3 +499,34 @@ fn twenty_miles_assist_is_offered_only_at_the_confirmation_stage()
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[test]
+fn unsafe_release_compass_offer_routes_to_the_paid_confirmation() -> Result<(), String> {
+    let npc = "oteryn:npc.andrew_lyze";
+    let offers = embedded().ok_or("offers")?;
+    let next = |topic, word: &str| {
+        offers
+            .offers
+            .iter()
+            .find(|o| {
+                o.npc == npc
+                    && o.reward_order == Some(RewardOrder::Before)
+                    && o.matches_topic(topic)
+                    && o.matches_keyword(word)
+            })
+            .map(|o| o.next_topic)
+    };
+    assert_eq!(next(0, "compass"), Some(50));
+    assert_eq!(next(50, "sell"), Some(51));
+    assert_eq!(next(0, "sell"), None);
+    let rows = reward_callbacks::load()?;
+    let sale = rows
+        .iter()
+        .find(|c| c.npc == npc && c.topic == 51 && c.matches_keyword("yes"))
+        .ok_or("sale")?;
+    assert!(sale.repeatable);
+    assert_eq!(sale.failure_topic, Some(0));
+    assert_eq!(next(sale.next_topic, "down"), Some(0));
+    Ok(())
+}

@@ -3547,6 +3547,7 @@
       "key": "oteryn:quest-script/dream-courts/spider-ambush",
       "on": {
         "step": {
+          "spawn": "oteryn:creature.lucifuga_aranea",
           "positions": [
             {
               "x": 32772,
@@ -3659,12 +3660,11 @@
       "require": [
         {
           "check": {
-            "track": {
-              "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/has_bait",
-              "minimum": 1,
-              "maximum": 1
+            "timer": {
+              "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/has_bait"
             }
-          }
+          },
+          "not": true
         },
         {
           "check": {
@@ -3683,11 +3683,6 @@
                 "lock": "dream-courts/spider",
                 "scope": "tile",
                 "for_ms": 60000
-              }
-            },
-            {
-              "spawn": {
-                "creature": "oteryn:creature.lucifuga_aranea"
               }
             }
           ]
