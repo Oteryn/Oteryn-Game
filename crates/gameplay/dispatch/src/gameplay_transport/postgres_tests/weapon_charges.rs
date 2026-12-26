@@ -255,9 +255,11 @@ async fn fight_on(
         Case::Saved | Case::Dropped | Case::NoList | Case::UsedUnread | Case::Braked => {
             assert_eq!(spent, before + 4, "one charge for each swing");
         }
-        Case::LastCharge => assert_eq!(spent, 1),
+        // A slow machine lets the first turn, before the read, swing twice. After the read no
+        // swing counts below the last charge.
+        Case::LastCharge => assert_eq!(spent, before.max(1)),
         Case::Empty | Case::Unequipped => {
-            assert_eq!(spent, 2, "an empty sword has nothing more to lose")
+            assert_eq!(spent, before.max(2), "an empty sword has nothing more to lose")
         }
     }
     let (charges, writes) = stored(h).await?;

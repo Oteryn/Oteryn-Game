@@ -1305,6 +1305,17 @@ async fn assert_red_floors(
         } else {
             [Some(53096); 3]
         };
+        if i == 2 {
+            // The step tries the reset at once. A dropped pass leaves it to the monster cycle.
+            for _ in 0..5 {
+                if appearances() == expected {
+                    break;
+                }
+                owner.root.await_ready().await?;
+                let permit = owner.spell_lane.acquire().await.map_err(|_| "Herald lane")?;
+                owner.drain_herald_floor_reset(&permit).await;
+            }
+        }
         assert_eq!(appearances(), expected, "Crystal red-floor StepIn state");
         // The step can cancel an optional ground read; its dropped pass returns the holder
         // in the background, and this fixture has no node pump to wait for it.
