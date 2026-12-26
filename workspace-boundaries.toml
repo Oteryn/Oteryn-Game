@@ -145,7 +145,6 @@ oteryn-synthetic-client-harness = ["oteryn-client","oteryn-client-runtime","oter
 oteryn-gameplay-dispatch = ["oteryn-client-runtime","oteryn-client-ui","oteryn-dev-client","oteryn-session","oteryn-world-bundle-compiler"]
 oteryn-game-server = ["oteryn-admin-agent","oteryn-analytics-worker","oteryn-client","oteryn-dev-client","oteryn-game-server","oteryn-gameplay-content-promotion","oteryn-world-bundle-compiler"]
 oteryn-client-simulation = ["oteryn-foundation"]
-oteryn-gameplay-dispatch-movement = ["oteryn-world-bundle"]
 oteryn-gameplay-content = ["oteryn-world-bundle-compiler"]
 oteryn-gameplay-combat-rules = ["oteryn-protocol-oteryn","oteryn-test-support"]
 oteryn-gameplay-social-rules = ["oteryn-protocol-oteryn"]
