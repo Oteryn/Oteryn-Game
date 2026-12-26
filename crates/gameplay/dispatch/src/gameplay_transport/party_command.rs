@@ -1,5 +1,5 @@
 //! Basic party commands on the existing physical owner, session fence and World writer.
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::chat_intent::host::{AdmittedSession, ComposedFreshAdmission};
 use crate::durability::{DurabilityError, spell_item_transaction as item_tx, world_party};
 use crate::foundation::{CommandId, CommandRef, PartyAction};
 use oteryn_gameplay_domain::domain::carrier_values::CarrierError;
@@ -194,7 +194,7 @@ pub(super) fn is_unavailable(payload: &[u8]) -> bool {
     bytes(PartyDisposition::Unavailable).is_some_and(|refused| refused == payload)
 }
 fn unavailable(step: &'static str) -> Option<Vec<u8>> {
-    super::operator_event(&format!("event=party_refused step={step}"));
+    super::chat_intent::host::operator_event(&format!("event=party_refused step={step}"));
     bytes(PartyDisposition::Unavailable)
 }
 
@@ -202,7 +202,7 @@ fn unavailable(step: &'static str) -> Option<Vec<u8>> {
 struct PartyAttempt {
     busy: bool,
     hunt_commit_attempted: bool,
-    hunt_plan: Option<(super::analyser_party::shared::Plan, [u8; 16])>,
+    hunt_plan: Option<(super::chat_intent::host::Plan, [u8; 16])>,
     hunt_fence_released: bool,
 }
 
@@ -230,7 +230,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return reply;
         }
-        let retry = super::AdmissionRetryBudget::for_command(self.root);
+        let retry = super::chat_intent::host::AdmissionRetryBudget::for_command(self.root);
         let mut attempt = PartyAttempt::default();
         loop {
             attempt.busy = false;
@@ -258,7 +258,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let _ = resume.await;
             }
             if !retry
-                .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                .retries_unavailable(super::chat_intent::host::AdmissionRefusal::Unavailable)
                 .await
             {
                 view.refuse_hunt(RefusalDetail::Busy);
@@ -310,7 +310,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(presence) = presence else {
             return PartyLook::NotCurrent;
         };
-        let retry = super::AdmissionRetryBudget::for_command(self.root);
+        let retry = super::chat_intent::host::AdmissionRetryBudget::for_command(self.root);
         let source = loop {
             let error = match self
                 .root
@@ -321,11 +321,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(None) => return PartyLook::NotCurrent,
                 Err(error) => error,
             };
-            if !super::command_write::database_unreadable(&error) {
+            if !super::chat_intent::host::database_unreadable(&error) {
                 return PartyLook::Answer(unavailable("party_look"));
             }
             if retry
-                .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                .retries_unavailable(super::chat_intent::host::AdmissionRefusal::Unavailable)
                 .await
             {
                 continue;
@@ -335,7 +335,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if crate::durability::checkout_refusal_ended_attempt(true).is_some() {
                     unavailable("holder_busy_deadline")
                 } else {
-                    super::operator_event("event=party_refused step=party_look_busy");
+                    super::chat_intent::host::operator_event(
+                        "event=party_refused step=party_look_busy",
+                    );
                     Some(COMMAND_BUSY_REFUSAL.to_vec())
                 },
             );
@@ -398,7 +400,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
         runtime: &crate::foundation::ChannelRuntimeV1,
-        states: &super::actor_spell::ChannelSpellStates,
+        states: &super::chat_intent::host::ChannelSpellStates,
         source: &world_party::ingress::PartyIngressView,
     ) -> Option<BTreeMap<[u8; 16], [u32; 5]>> {
         let mut effects = BTreeMap::new();
@@ -441,7 +443,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .flat_map(|m| &m.list)
             .map(|row| row.entity)
             .collect();
-        let appearance = super::appearance_change::observation::observe(
+        let appearance = super::chat_intent::host::observe(
             self,
             actor,
             admitted.game_session_id,
@@ -507,7 +509,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
-        use super::analyser_party::shared;
+        use super::chat_intent::host::shared;
         use oteryn_protocol_oteryn::analyser_party::HuntRequest;
         #[cfg(test)]
         if FULL_PARTY_HUNT_HANDLES.try_with(|()| ()).is_ok() {
@@ -662,11 +664,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.states.command_ingress.bind_use_receipt(
                 reference,
                 &payload,
-                super::session_ingress::UseReceipt::PartyHunt { fence, binding },
+                super::chat_intent::host::UseReceipt::PartyHunt { fence, binding },
             );
         }
         let hunt_index = if hunt {
-            Some(super::item_ref_admission::pinned_index(
+            Some(super::chat_intent::host::pinned_index(
                 &runtime,
                 self.active_generation,
             )?)
@@ -693,18 +695,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && PARTY_HUNT_BUSY_RETRY.try_with(|barrier| barrier.borrow().is_some())
                         == Ok(true)
                 {
-                    return super::CheckoutOutcome::Busy(crate::durability::HolderBusy::for_test());
+                    return super::chat_intent::host::CheckoutOutcome::Busy(
+                        crate::durability::HolderBusy::for_test(),
+                    );
                 }
                 checkout()
             };
             let pass = match checkout() {
-                super::CheckoutOutcome::Acquired(pass) => pass,
-                super::CheckoutOutcome::Busy(_) => {
+                super::chat_intent::host::CheckoutOutcome::Acquired(pass) => pass,
+                super::chat_intent::host::CheckoutOutcome::Busy(_) => {
                     attempt.busy = true;
                     return bytes(PartyDisposition::Unavailable);
                 }
-                super::CheckoutOutcome::Failed(error) => {
-                    super::report_checkout_failure(&error);
+                super::chat_intent::host::CheckoutOutcome::Failed(error) => {
+                    super::chat_intent::host::report_checkout_failure(&error);
                     return unavailable("holder_acquire");
                 }
             };
@@ -762,7 +766,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     match world_party::ingress::read_hunt_receipt(&mut tx, &authority, binding).await {
                         Ok(Some(payload)) => {
-                            super::command_write::record_unresolved();
+                            super::chat_intent::host::record_unresolved();
                             **step = "hunt_boundary_recovery";
                             let streams = &owner.states.analyser;
                             let installed = if let Some((plan, receipt)) = hunt_plan.as_ref()
@@ -791,7 +795,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         Ok(None) => {}
                         Err(reason) => {
                             if reason == RefusalDetail::Unavailable {
-                                super::command_write::record_unresolved();
+                                super::chat_intent::host::record_unresolved();
                             }
                             tx.rollback().await?;
                             return Ok(Err(reason));
@@ -832,15 +836,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     **step = "hunt_commit";
                     let committed = crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await;
                     if matches!(&committed, Err(DurabilityError::CommitOutcomeUnknown)) {
-                        super::command_write::record_unresolved();
+                        super::chat_intent::host::record_unresolved();
                     }
                     committed?;
                     #[cfg(test)]
                     if LOSE_PARTY_HUNT_COMMIT_ACK.try_with(|lose| lose.replace(false)).unwrap_or(false) {
-                        super::command_write::record_unresolved();
+                        super::chat_intent::host::record_unresolved();
                         return Err(DurabilityError::CommitOutcomeUnknown);
                     }
-                    super::command_write::record_unresolved();
+                    super::chat_intent::host::record_unresolved();
                     **step = "hunt_boundary_install";
                     let (plan, receipt) = hunt_plan.as_ref().ok_or(DurabilityError::InvalidStoredState)?;
                     if plan.apply_committed(&owner.states.analyser, *receipt).is_none()
@@ -898,7 +902,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(Ok(None)) if let Some((payload, snapshot)) = hunt_reply => {
                 let _ = runtime.project_world_party(actor, admitted.game_session_id, snapshot);
                 self.states.kill_copies.forget_all();
-                super::command_write::record_committed();
+                super::chat_intent::host::record_committed();
                 view.hunt_reply = Some(Ok(payload));
                 None
             }
@@ -961,7 +965,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let hunt_reply = match shared_hunt {
                         Some(mut plan) => plan.finish(&projected, index),
                         None => match &view.hunt_request {
-                            Some(HuntRequest::Legacy(prices)) => super::analyser_party::project(
+                            Some(HuntRequest::Legacy(prices)) => super::chat_intent::host::project(
                                 &runtime,
                                 &self.states.analyser,
                                 &hunt_members,

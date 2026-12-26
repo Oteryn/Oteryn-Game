@@ -1,6 +1,6 @@
 //! S04a presence: World hints are advisory; only current fenced SQL truth is disclosed.
-use super::ComposedFreshAdmission;
-use super::connection::AdmittedSession;
+use super::chat_intent::host::AdmittedSession;
+use super::chat_intent::host::ComposedFreshAdmission;
 use crate::chat::{ChatText, relay::RelayDestination};
 use crate::domain::character_name::CharacterName;
 use crate::durability::vip_presence::VipPresenceRow;
@@ -294,7 +294,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(relay) = self.states.chat.relay() else {
             return;
         };
-        let evidence = online_session.map(|session| super::canonical_uuid(session.as_bytes()));
+        let evidence = online_session
+            .map(|session| super::chat_intent::host::canonical_uuid(session.as_bytes()));
         let (Ok(name), Ok(text)) = (
             CharacterName::parse("Game"),
             ChatText::parse(evidence.as_deref().unwrap_or("presence")),

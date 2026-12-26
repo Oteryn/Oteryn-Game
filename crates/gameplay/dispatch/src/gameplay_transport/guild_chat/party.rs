@@ -1,5 +1,5 @@
 //! Party uses the existing World relay and the Party owner's durable membership.
-use super::super::ComposedFreshAdmission;
+use super::super::chat_intent::host::ComposedFreshAdmission;
 use super::*;
 use crate::chat::{ChatText, relay::RelayDestination};
 use oteryn_protocol_oteryn::{chat::ChatLine, chat::party_room::CAPABILITY_CHAT_PARTY_ROOM_V1};

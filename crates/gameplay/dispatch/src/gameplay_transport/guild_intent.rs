@@ -1,6 +1,6 @@
 //! Basic Guild wire composition. Only native Guild writers decide roles and durable effects.
-use super::connection::{AdmissionRefusal, AdmittedSession};
-use super::{AdmissionRetryBudget, ComposedFreshAdmission};
+use super::chat_intent::host::{AdmissionRefusal, AdmittedSession};
+use super::chat_intent::host::{AdmissionRetryBudget, ComposedFreshAdmission};
 use crate::domain::{
     CharacterId,
     guild::{GuildId, GuildName},
@@ -46,7 +46,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let house_custody_current = |runtime: &ChannelRuntimeV1| {
             guild_session_current(runtime, admitted, fence)
                 && admitted.runtime_actor.is_some_and(|actor| {
-                    super::house_transfer::current_house_actor(
+                    super::chat_intent::host::current_house_actor(
                         runtime,
                         actor,
                         admitted.game_session_id,
@@ -186,7 +186,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let command = CommandRef::new(admitted.game_session_id, id);
         let derived = |tag: &[u8]| {
-            super::npc_trade_command::derived(tag, admitted.game_session_id, command_id)
+            super::chat_intent::host::derived(tag, admitted.game_session_id, command_id)
         };
         let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
             return GuildReply::Unavailable;
@@ -460,7 +460,7 @@ fn guild_session_current(
 fn failure(error: GuildError) -> GuildReply {
     match error {
         GuildError::Unavailable(error) if error.is_holder_unavailable() => {
-            super::command_write::record_prewrite_read_error(&error);
+            super::chat_intent::host::record_prewrite_read_error(&error);
             GuildReply::Unavailable
         }
         GuildError::InvalidInput | GuildError::NotCurrent | GuildError::ConflictingOccurrence => {
@@ -473,9 +473,9 @@ fn failure(error: GuildError) -> GuildReply {
 }
 
 pub(super) fn offer_guild_text(
-    base: &[super::capabilities::OfferedCapability],
+    base: &[super::chat_intent::host::OfferedCapability],
     available: bool,
-) -> Vec<super::capabilities::OfferedCapability> {
+) -> Vec<super::chat_intent::host::OfferedCapability> {
     base.iter()
         .copied()
         .filter(|offer| available || offer.id != wire::CAPABILITY_GUILD_TEXT_V1)

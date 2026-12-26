@@ -1,8 +1,5 @@
 //! Party spell feedback uses the existing private CHAT-2 egress and capability gating.
-use super::{
-    ComposedFreshAdmission,
-    actor_spell::{SpellCastIntent, SpellCastOutcome},
-};
+use super::chat_intent::host::{ComposedFreshAdmission, SpellCastIntent, SpellCastOutcome};
 use crate::foundation::GameSessionId;
 use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
 

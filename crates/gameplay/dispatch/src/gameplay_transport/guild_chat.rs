@@ -1,5 +1,5 @@
 //! GUILD-CHAT-1 composition on the existing chat relay and Guild owner.
-use super::connection::AdmittedSession;
+use super::chat_intent::host::AdmittedSession;
 use crate::durability::{
     DurabilityError, DurabilityRoot, guild::GuildError, item_transfer::CurrentCharacterItemFence,
 };
@@ -30,7 +30,7 @@ struct LineKept;
 /// cannot block the queue for good.
 fn custody_is_transient(error: &GuildError) -> bool {
     matches!(error, GuildError::Unavailable(error)
-        if super::pvp_live::retryable_pvp(error))
+        if super::chat_intent::host::retryable_pvp(error))
 }
 
 /// A chat command is never parked, so a busy holder is waited for here, outside the runtime lock
@@ -44,7 +44,7 @@ where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<Result<T, ChatDisposition>, DurabilityError>>,
 {
-    super::AdmissionRetryBudget::for_command(root)
+    super::chat_intent::host::AdmissionRetryBudget::for_command(root)
         .retry_durability(stage, step)
         .await
         .unwrap_or(Err(ChatDisposition::ChatUnavailable))

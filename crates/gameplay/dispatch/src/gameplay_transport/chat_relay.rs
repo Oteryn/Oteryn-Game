@@ -36,7 +36,7 @@ use sqlx::Row as _;
 use sqlx::postgres::{PgConnectOptions, PgListener, PgPool, PgPoolOptions};
 
 use super::chat_intent::ChatRuntime;
-use super::{first, operator_event};
+use super::chat_intent::host::{first, operator_event};
 use crate::chat::ChatText;
 use crate::chat::relay::{
     OutgoingLine, RelayDestination, RelayError, RelayKey, RelayKeyRing, ReplayWindow, channel_name,

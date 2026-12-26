@@ -1,7 +1,7 @@
 //! S04b private channels extend the existing World relay and durable session owners.
 //! Runtime state is only negotiated bindings and last shown metadata; egress uses the shared bound.
-use super::ComposedFreshAdmission;
-use super::connection::AdmittedSession;
+use super::chat_intent::host::AdmittedSession;
+use super::chat_intent::host::ComposedFreshAdmission;
 use crate::chat::ChatText;
 use crate::domain::premium::PremiumStatus;
 use crate::durability::{
@@ -326,7 +326,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
         fence: CurrentCharacterItemFence,
-        retry: &super::AdmissionRetryBudget<'_>,
+        retry: &super::chat_intent::host::AdmissionRetryBudget<'_>,
     ) {
         if let Ok(view) = retry
             .retry_command_guard(async || {
@@ -363,7 +363,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(result(ChatDisposition::Rejected));
         };
         // Replay before any current Premium gate, mute, spam token or new relay publication.
-        let retry = super::AdmissionRetryBudget::for_foreground_command(self.root).ok()?;
+        let retry =
+            super::chat_intent::host::AdmissionRetryBudget::for_foreground_command(self.root)
+                .ok()?;
         let prepared = match retry
             .retry_command_guard(async || {
                 self.root
