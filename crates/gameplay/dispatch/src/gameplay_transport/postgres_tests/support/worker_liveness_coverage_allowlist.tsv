@@ -25,7 +25,7 @@ market projection by	crates/gameplay/durability/src/durability/market/projection
 monster turn facts	crates/gameplay/dispatch/src/gameplay_transport/monster_profile_cycle/memory_turn.rs:108	Refreshes one copy for one room and takes no queued rows. Needs a failed refresh followed by a successful one.
 Platform stream transport	crates/gameplay/social/src/platform_streams.rs:948	Needs a scripted signed Platform stream spanning a refusal and a later page.
 produce	crates/gameplay/durability/src/durability/item_forge_live/inventory.rs:552	Builds a single Forge output plan. No separate queued consumer drives this function.
-publish activity raid presence	crates/gameplay/dispatch/src/gameplay_transport/gameplay_idle_presence.rs:226	Needs two activity owners and a durable publication observer.
+publish activity raid presence	crates/gameplay/dispatch/src/gameplay_transport/gameplay_idle_presence.rs:58	Needs two activity owners and a durable publication observer.
 read bazaar audit	crates/gameplay/durability/src/durability/bazaar/audit.rs:49	Needs two retained audit envelopes and a production acknowledgement consumer.
 read extra sources	crates/gameplay/durability/src/durability/highscore_snapshot.rs:619	Needs eligible and refused supplementary source records in one snapshot cut.
 read paid scroll scenes	crates/gameplay/durability/src/durability/quest_world_callback/paid_projection.rs:147	Reads scenes for a single projection. Needs a composed pagination case.
@@ -37,9 +37,9 @@ recover departed activity pass	crates/gameplay/dispatch/src/gameplay_transport/a
 refresh due quest sessions	crates/gameplay/dispatch/src/gameplay_transport/composed_admission/quest.rs:23	Needs two positioned sessions with independent pending refresh registrations.
 release retired holder sessions	crates/gameplay/durability/src/durability/fresh_admission/retired_holder_release.rs:76	Needs a retired registration with two independently fenced sessions.
 remaining	crates/gameplay/durability/src/durability/reward_claim_mint/boss_reward/store.rs:263	Reads the remaining entries of one private reward. Needs a reward claim caller fixture.
-retained activity returns	crates/gameplay/dispatch/src/gameplay_transport/native_activity_return.rs:251	Needs two retained transfer attempts with independent commit receipts.
+retained activity returns	crates/gameplay/dispatch/src/gameplay_transport/native_activity_return.rs:221	Needs two retained transfer attempts with independent commit receipts.
 retire registered activity units	crates/gameplay/dispatch/src/gameplay_transport/activity_lifecycle.rs:178	Needs one permanently ineligible room and an independently retireable room.
-return shared soulpit	crates/gameplay/dispatch/src/gameplay_transport/soulpit/handoff_owner.rs:476	Needs two participants in one Instance with separate Channel return outcomes.
+return shared soulpit	crates/gameplay/dispatch/src/gameplay_transport/soulpit/handoff_owner.rs:517	Needs two participants in one Instance with separate Channel return outcomes.
 run	apps/game-server/src/node/recovery_locator.rs:119	Needs two independently recoverable Characters under the node recovery locator.
 run raid effects with clock	crates/gameplay/dispatch/src/gameplay_transport/raid_live.rs:930	Needs scripted clock ticks over two separately acknowledged raid firings.
 Store purchase answer recovery	crates/gameplay/dispatch-store/src/gameplay_transport/store/receipt_outbox.rs:404	Needs retained purchase and Platform answer fixtures crossing a page boundary.

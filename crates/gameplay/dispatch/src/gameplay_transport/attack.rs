@@ -71,7 +71,6 @@ use crate::durability::character_proficiency::ProficiencyDefinitions;
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::foundation::CommandId;
-#[cfg(test)]
 use crate::foundation::CommandRef;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
 use crate::movement::CardinalStep;

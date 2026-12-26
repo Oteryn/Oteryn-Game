@@ -1,4 +1,3 @@
-#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::perfect_shot::damage;
 
 #[cfg(test)]
