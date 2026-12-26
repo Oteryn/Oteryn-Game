@@ -127,6 +127,7 @@ mod tests {
             keys: Vec::new(),
             fluids: Default::default(),
             bound: Default::default(),
+            torches: Default::default(),
         }
     }
 

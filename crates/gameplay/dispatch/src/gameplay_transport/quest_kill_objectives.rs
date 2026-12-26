@@ -101,14 +101,11 @@ pub(super) fn capture(
         }
     }
     if let Some(rule) = oteryn_gameplay_quests::quest::source_deaths::overlord(&entry.creature) {
-        let Ok(census) = runtime.positioned_actor_census() else {
+        let Ok(census) = runtime.positioned_player_census() else {
             return;
         };
         // Eligibility is physical damage plus the bound lease, never a quest-cache read.
         for (actor, _, session) in census {
-            let Some(session) = session else {
-                continue;
-            };
             let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
                 continue;
             };
@@ -224,10 +221,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
                 .collect();
             let actor = runtime
-                .positioned_actor_census()
+                .positioned_player_census()
                 .ok()?
                 .into_iter()
-                .find(|(_, _, observed)| *observed == Some(session))?
+                .find(|(_, _, observed)| *observed == session)?
                 .0;
             let lease = runtime.bound_attacker_lease(actor, session).ok()?;
             Some(Snapshot {

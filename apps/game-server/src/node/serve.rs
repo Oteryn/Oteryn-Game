@@ -5282,12 +5282,21 @@ async fn boot_and_serve(
     }
     // D3 step 9: three loops under one shutdown token.
     let shutdown = CancellationToken::new();
+    crate::gameplay_transport::set_monster_planning(
+        config.scope.monster_planning().ok_or(BootError::Serve)?,
+    );
     let listener_config = GameplayListenerConfig {
         bulletin_source,
         server_motd: config.server_motd.clone(),
         certificates: material.gameplay_chain.clone(),
         private_key: material.gameplay_key.clone_key(),
         max_connections: usize::try_from(config.listener.max_connections)
+            .map_err(|_| BootError::Serve)?,
+        max_players: config
+            .scope
+            .max_players
+            .map(usize::try_from)
+            .transpose()
             .map_err(|_| BootError::Serve)?,
         max_handshake_units: usize::try_from(config.listener.max_handshake_units)
             .map_err(|_| BootError::Serve)?,

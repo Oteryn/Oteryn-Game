@@ -1,8 +1,8 @@
 //! Food and potions through the real command loop while no save runs at all.
 use super::*;
 use crate::durability::channel_batch::{
-    ChannelSave, ChannelStore, DurableChannelStore, GROUP_TIME, OpenFailure, SaveOutcome,
-    SaveSession,
+    ChannelSave, ChannelStore, DurableChannelStore, GROUP_TIME, LastSaves, OpenFailure,
+    SaveOutcome, SaveSession,
 };
 use crate::gameplay_transport::channel_journal::{ChannelJournal, RunEnd};
 use crate::gameplay_transport::container_view::ContainerObservation;
@@ -21,12 +21,16 @@ struct Noted<'a, 'f, 's> {
 }
 
 impl ChannelStore for Noted<'_, '_, '_> {
+    fn streams(&self) -> usize {
+        self.store.streams()
+    }
+
     async fn open(
         &self,
         scope: crate::foundation::RuntimeScopeRefV1,
         generation: crate::foundation::ScopeOwnershipGeneration,
         deadline: tokio::time::Instant,
-    ) -> Result<u64, OpenFailure> {
+    ) -> Result<LastSaves, OpenFailure> {
         self.store.open(scope, generation, deadline).await
     }
 

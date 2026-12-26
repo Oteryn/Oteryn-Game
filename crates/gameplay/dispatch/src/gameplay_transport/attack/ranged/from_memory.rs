@@ -277,7 +277,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return false;
         };
         let queued = self.states.owner_copies.shoot(attempt.session, &spent, || {
-            journal.record_shot(shot).is_ok()
+            journal.record_beside(shot).is_ok()
         });
         if queued {
             // The client's arrow count follows with the live inventory projection.

@@ -2345,7 +2345,7 @@ impl DamageSpellOwner {
         };
         let tiles = source.target_tiles(fp, tp, facing)?;
         let census = runtime
-            .positioned_actor_census()
+            .positioned_actors_around(tiles.iter().copied(), false)
             .map_err(|_| AttackError::StaleTarget)?;
         let root = GameplayDecisionRoot::from_bytes(source.content_digest);
         let mut cancelled = Vec::new();

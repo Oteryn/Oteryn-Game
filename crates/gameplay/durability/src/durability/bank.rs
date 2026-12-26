@@ -43,7 +43,9 @@ use super::item_mint::TypedDefinitionRef;
 use super::item_mint_audit::{ITEM_LIFECYCLE_LIVE, check_technical_text, check_uuid_v7};
 use super::item_transfer::{CurrentCharacterItemFence, ItemDefinitionFacts, ItemStackClass};
 use super::item_transfer_audit::ITEM_LIFECYCLE_RETIRED;
-use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation, scope_key};
+use super::runtime_scope_assignment::{
+    NodeIncarnationProof, observe_current_incarnation, prove_current_incarnation, scope_key,
+};
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::CharacterId;
 use crate::domain::character_name::CharacterName;
@@ -554,11 +556,11 @@ impl DurabilityRoot {
                             && stored.npc_identity == source.npc_identity && stored.npc_key == source.npc_key && stored.npc_generation == source.npc_generation
                             && stored.catalogue_revision == source.catalogue_revision && stored.prompt_generation == source.prompt_generation { Ok(()) } else { Err(BankError::ConflictingOccurrence) });
             }
-            if robbery_suspended(&mut tx, &fence, Some(&source.npc_key)).await? {
+            if robbery_suspended(&mut tx, &fence, Some(&source.npc_key), Facts::Locked).await? {
                 return Ok(Err(BankError::Suspended));
             }
-            let Some(acting) = hireling::acting_npc_fence(&mut tx, &node, &fence, Some(&source.npc_key)).await? else { return Ok(Err(BankError::AuthorityRejected)); };
-            if let Err(error) = lock_acting_root(&mut tx, &acting).await { return nested_bank_error(error); }
+            let Some(acting) = hireling::acting_npc_fence(&mut tx, &node, &fence, Some(&source.npc_key), Facts::Locked).await? else { return Ok(Err(BankError::AuthorityRejected)); };
+            if let Err(error) = lock_acting_root(&mut tx, &acting, Facts::Locked).await { return nested_bank_error(error); }
             let world_id=acting.world_id; let channel_id=acting.channel_id;
             sqlx::query("INSERT INTO game_npc_bank_confirmations (game_session_id, command_id, character_id, world_id, npc_identity, npc_generation, catalogue_revision, prompt_generation, operation_occurrence_id, request_binding, frozen_request, recipient_name, npc_key, origin_channel_id, origin_scope_generation, origin_connection_generation, origin_character_lease_generation, origin_node_id, origin_node_registration_revision) VALUES (encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,$6::text::numeric,$7::text::numeric,$8::text::numeric,encode($9,'hex')::uuid,$10,$11,$12,$13,encode($14,'hex')::uuid,$15::text::numeric,$16::text::numeric,$17::text::numeric,encode($18,'hex')::uuid,$19::text::numeric)")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(source.command.command_id().get().to_string())
@@ -588,7 +590,8 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         command: CommandRef,
     ) -> Result<Option<BankNpcCompletion>> {
-        self.resume_npc_bank_inner(authority, node, fence, command, None, None).await
+        self.resume_npc_bank_inner(authority, node, fence, command, None, None)
+            .await
     }
 
     pub async fn resume_house_npc_bank(
@@ -599,7 +602,8 @@ impl DurabilityRoot {
         command: CommandRef,
         epoch: crate::foundation::ControlLossEpochRefV1,
     ) -> Result<Option<BankNpcCompletion>> {
-        self.resume_npc_bank_inner(authority, node, fence, command, Some(epoch), None).await
+        self.resume_npc_bank_inner(authority, node, fence, command, Some(epoch), None)
+            .await
     }
 
     /// Recover the frozen request of an original talk reservation. Check the
@@ -612,7 +616,8 @@ impl DurabilityRoot {
         command: CommandRef,
         original_npc: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
     ) -> Result<Option<BankNpcCompletion>> {
-        self.resume_npc_bank_inner(authority, node, fence, command, None, original_npc).await
+        self.resume_npc_bank_inner(authority, node, fence, command, None, original_npc)
+            .await
     }
 
     async fn resume_npc_bank_inner(
@@ -679,18 +684,28 @@ async fn npc_bank_suspension(
     tx: &mut PgConnection,
     command: CommandRef,
 ) -> std::result::Result<bool, DurabilityError> {
-    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_npc_bank_robbery_suspensions
-        WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric)")
-        .bind(command.game_session_id().as_bytes().as_slice())
-        .bind(command.command_id().get().to_string()).fetch_one(tx).await?)
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_npc_bank_robbery_suspensions
+        WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric)",
+    )
+    .bind(command.game_session_id().as_bytes().as_slice())
+    .bind(command.command_id().get().to_string())
+    .fetch_one(tx)
+    .await?)
 }
 
 async fn robbery_suspended(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: &CurrentCharacterItemFence,
     npc_key: Option<&str>,
+    facts: Facts,
 ) -> std::result::Result<bool, DurabilityError> {
-    super::world_event::bank_robbery::bank_suspended(tx, fence.runtime_scope.world_id(), npc_key).await
+    use super::world_event::bank_robbery::{bank_suspended, observe_bank_suspended};
+    let world = fence.runtime_scope.world_id();
+    match facts {
+        Facts::Locked => bank_suspended(tx, world, npc_key).await,
+        Facts::Observed => observe_bank_suspended(tx, world, npc_key).await,
+    }
 }
 
 async fn lock_npc_bank_command(
@@ -780,7 +795,8 @@ impl DurabilityRoot {
         recipient_name: Option<CharacterName>,
         npc_key: String,
     ) -> Result<BankNpcPreview> {
-        self.preview_bank(authority, node, fence, coins, recipient_name, Some(npc_key)).await
+        self.preview_bank(authority, node, fence, coins, recipient_name, Some(npc_key))
+            .await
     }
 
     /// Exact active Hireling and character-wide Banker entitlement, under named House custody.
@@ -810,72 +826,156 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| BankError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_ready_semantic_pass().await?.run(move |holder, deadline| {
-            Box::pin(async move {
-                let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                assert_recovery_fence(&mut tx, &recovery).await?;
-                lock_admission_relations(&mut tx).await?;
-                if robbery_suspended(&mut tx, &fence, npc_key.as_deref()).await? {
-                    return Ok(Err(BankError::Suspended));
-                }
-                let Some(acting) = hireling::acting_npc_fence(&mut tx,&node,&fence,npc_key.as_deref()).await? else {
-                    return Ok(Err(BankError::AuthorityRejected));
-                };
-                if let Err(error) = lock_acting_root(&mut tx, &acting).await {
-                    return nested_bank_error(error);
-                }
-                let eligible_coins = if let Some(coins) = coins {
-                    let backpack = match lock_backpack(&mut tx, &acting, &coins, true).await {
-                        Ok(backpack) => backpack,
-                        Err(error) => return nested_bank_error(error),
-                    };
-                    backpack.map_or(Some(0), |backpack| backpack.coins.iter().try_fold(0_u64,
-                        |total, (stack, _, _)| total.checked_add(u64::from(stack.quantity) * stack.coin.worth())
-                    )).ok_or(DurabilityError::InvalidStoredState)?
-                } else { 0 };
-                // Both values come from one snapshot. The sole held personal bid is indexed
-                // by Account and World, and its escrow has already been debited from balance.
-                let (balance, house_reserved): (i64, i64) = sqlx::query_as(
-                    "SELECT COALESCE((SELECT balance FROM game_account_bank_balances
-                       WHERE account_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid),0),
-                            COALESCE((SELECT escrow_gold FROM game_house_bids
-                       WHERE account_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
-                         AND state=1 AND guild_id IS NULL),0)"
-                ).bind(acting.account_id.as_slice()).bind(acting.world_id.as_bytes().as_slice())
-                    .fetch_one(&mut *tx).await?;
-                let balance = u64::try_from(balance).map_err(|_| DurabilityError::InvalidStoredState)?;
-                let house_reserved = u64::try_from(house_reserved).map_err(|_| DurabilityError::InvalidStoredState)?;
-                let junior = is_junior(starter_island_fact(acting.character_id));
-                let mut recipient = None;
-                let mut recipient_refusal = None;
-                if let Some(name) = recipient_name {
-                    let row = sqlx::query(
-                        "SELECT character_id::text, account_id::text, name FROM game_character_roots WHERE world_id = encode($1,'hex')::uuid AND name_key = $2 AND lifecycle = 1"
-                    ).bind(acting.world_id.as_bytes().as_slice()).bind(name.comparison_key())
-                        .fetch_optional(&mut *tx).await?;
-                    match row {
-                        None => recipient_refusal = Some(BankResult::UnknownRecipient),
-                        Some(row) => {
-                            let id = CharacterId::from_bytes(uuid_text(&row.try_get::<String,_>("character_id")?)?)
-                                .map_err(|_| DurabilityError::InvalidStoredState)?;
-                            let account = uuid_text(&row.try_get::<String,_>("account_id")?)?;
-                            if account == acting.account_id {
-                                recipient_refusal = Some(BankResult::SameAccount);
-                            } else if is_junior(starter_island_fact(id)) {
-                                recipient_refusal = Some(BankResult::RecipientCannotReceiveTransfers);
-                            } else {
-                                let name = CharacterName::parse(&row.try_get::<String,_>("name")?)
-                                    .map_err(|_| DurabilityError::InvalidStoredState)?;
-                                recipient = Some((id, name));
-                            }
-                        }
-                    }
-                }
-                // Read-only: dropping the transaction releases all current-fact locks.
-                Ok(Ok(BankNpcPreview { balance, house_reserved, eligible_coins, junior, recipient, recipient_refusal }))
+        // A Hireling's service proves the House access under its rows, so it stays with the writer.
+        if matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. }) {
+            return self
+                .run_look(recovery, move |tx| {
+                    Box::pin(async move {
+                        read_preview(
+                            tx,
+                            &node,
+                            &fence,
+                            coins.as_ref(),
+                            recipient_name,
+                            npc_key.as_deref(),
+                            Facts::Observed,
+                        )
+                        .await
+                    })
+                })
+                .await?;
+        }
+        self.issue_ready_semantic_pass()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    // Read-only: dropping the transaction releases all current-fact locks.
+                    read_preview(
+                        &mut tx,
+                        &node,
+                        &fence,
+                        coins.as_ref(),
+                        recipient_name,
+                        npc_key.as_deref(),
+                        Facts::Locked,
+                    )
+                    .await
+                })
             })
-        }).await?
+            .await?
     }
+}
+
+/// How a step reads the facts it shares with the money writer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Facts {
+    /// Under their row locks, for a writer.
+    Locked,
+    /// As of the snapshot of a prompt, which takes no lock and authorizes nothing.
+    Observed,
+}
+
+impl Facts {
+    /// `sql` with its closing row lock, or without it for an observation.
+    fn sql(self, sql: &'static str, row_lock: &str) -> &'static str {
+        match self {
+            Self::Locked => sql,
+            Self::Observed => sql.trim_end_matches(row_lock),
+        }
+    }
+}
+
+/// The facts of one bank prompt.
+async fn read_preview(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    coins: Option<&BankCoinFacts>,
+    recipient_name: Option<CharacterName>,
+    npc_key: Option<&str>,
+    facts: Facts,
+) -> std::result::Result<Result<BankNpcPreview>, DurabilityError> {
+    if robbery_suspended(tx, fence, npc_key, facts).await? {
+        return Ok(Err(BankError::Suspended));
+    }
+    let Some(acting) = hireling::acting_npc_fence(tx, node, fence, npc_key, facts).await? else {
+        return Ok(Err(BankError::AuthorityRejected));
+    };
+    if let Err(error) = lock_acting_root(tx, &acting, facts).await {
+        return nested_bank_error(error);
+    }
+    let eligible_coins = if let Some(coins) = coins {
+        let backpack = match lock_backpack(tx, &acting, coins, true, facts).await {
+            Ok(backpack) => backpack,
+            Err(error) => return nested_bank_error(error),
+        };
+        backpack
+            .map_or(Some(0), |backpack| {
+                backpack
+                    .coins
+                    .iter()
+                    .try_fold(0_u64, |total, (stack, _, _)| {
+                        total.checked_add(u64::from(stack.quantity) * stack.coin.worth())
+                    })
+            })
+            .ok_or(DurabilityError::InvalidStoredState)?
+    } else {
+        0
+    };
+    // Both values come from one snapshot. The sole held personal bid is indexed
+    // by Account and World, and its escrow has already been debited from balance.
+    let (balance, house_reserved): (i64, i64) = sqlx::query_as(
+        "SELECT COALESCE((SELECT balance FROM game_account_bank_balances
+           WHERE account_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid),0),
+                COALESCE((SELECT escrow_gold FROM game_house_bids
+           WHERE account_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+             AND state=1 AND guild_id IS NULL),0)",
+    )
+    .bind(acting.account_id.as_slice())
+    .bind(acting.world_id.as_bytes().as_slice())
+    .fetch_one(&mut **tx)
+    .await?;
+    let balance = u64::try_from(balance).map_err(|_| DurabilityError::InvalidStoredState)?;
+    let house_reserved =
+        u64::try_from(house_reserved).map_err(|_| DurabilityError::InvalidStoredState)?;
+    let junior = is_junior(starter_island_fact(acting.character_id));
+    let mut recipient = None;
+    let mut recipient_refusal = None;
+    if let Some(name) = recipient_name {
+        let row = sqlx::query(
+            "SELECT character_id::text, account_id::text, name FROM game_character_roots WHERE world_id = encode($1,'hex')::uuid AND name_key = $2 AND lifecycle = 1"
+        ).bind(acting.world_id.as_bytes().as_slice()).bind(name.comparison_key())
+            .fetch_optional(&mut **tx).await?;
+        match row {
+            None => recipient_refusal = Some(BankResult::UnknownRecipient),
+            Some(row) => {
+                let id =
+                    CharacterId::from_bytes(uuid_text(&row.try_get::<String, _>("character_id")?)?)
+                        .map_err(|_| DurabilityError::InvalidStoredState)?;
+                let account = uuid_text(&row.try_get::<String, _>("account_id")?)?;
+                if account == acting.account_id {
+                    recipient_refusal = Some(BankResult::SameAccount);
+                } else if is_junior(starter_island_fact(id)) {
+                    recipient_refusal = Some(BankResult::RecipientCannotReceiveTransfers);
+                } else {
+                    let name = CharacterName::parse(&row.try_get::<String, _>("name")?)
+                        .map_err(|_| DurabilityError::InvalidStoredState)?;
+                    recipient = Some((id, name));
+                }
+            }
+        }
+    }
+    Ok(Ok(BankNpcPreview {
+        balance,
+        house_reserved,
+        eligible_coins,
+        junior,
+        recipient,
+        recipient_refusal,
+    }))
 }
 
 fn nested_bank_error<T>(error: BankError) -> std::result::Result<Result<T>, DurabilityError> {
@@ -935,7 +1035,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| BankError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_ready_semantic_pass().await?
+        self.issue_ready_semantic_pass()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -1102,8 +1203,9 @@ async fn bank_operation_with_npc(
     if let Some(record) = load_operation(tx, occurrence, &binding).await? {
         return Ok(BankOperationOutcome::Replayed(record));
     }
-    let suspended = robbery_suspended(tx, fence, npc_key).await?;
-    let Some(acting) = hireling::acting_npc_fence(tx, node, fence, npc_key).await? else {
+    let suspended = robbery_suspended(tx, fence, npc_key, Facts::Locked).await?;
+    let Some(acting) = hireling::acting_npc_fence(tx, node, fence, npc_key, Facts::Locked).await?
+    else {
         return Err(BankError::AuthorityRejected);
     };
     if suspended {
@@ -1124,6 +1226,7 @@ async fn acting_fence(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     node: &NodeIncarnationProof,
     fence: &CurrentCharacterItemFence,
+    facts: Facts,
 ) -> std::result::Result<Option<Acting>, DurabilityError> {
     let RuntimeScopeRefV1::Channel {
         world_id,
@@ -1132,7 +1235,7 @@ async fn acting_fence(
     else {
         return Ok(None);
     };
-    let session = sqlx::query(
+    let session = sqlx::query(facts.sql(
         "SELECT account_id::text FROM game_durability_reconnect_sessions \
          WHERE game_session_id = encode($1,'hex')::uuid \
            AND character_id = encode($2,'hex')::uuid \
@@ -1145,7 +1248,8 @@ async fn acting_fence(
            AND character_lease_generation = $6::text::numeric(20,0) \
            AND scope_ownership_generation = $7::text::numeric(20,0) \
            AND session_state IN (1,2) FOR SHARE",
-    )
+        " FOR SHARE",
+    ))
     .bind(fence.game_session_id.as_bytes().as_slice())
     .bind(fence.character_id.as_bytes().as_slice())
     .bind(world_id.as_bytes().as_slice())
@@ -1162,7 +1266,7 @@ async fn acting_fence(
 
     let key = scope_key(world_id, channel_id);
     let fact = node.fact();
-    let assignment = sqlx::query(
+    let assignment = sqlx::query(facts.sql(
         "SELECT 1 FROM game_runtime_scope_assignments \
          WHERE scope_key = $1 AND world_id = encode($2,'hex')::uuid \
            AND channel_id = encode($3,'hex')::uuid AND state = 1 \
@@ -1170,7 +1274,8 @@ async fn acting_fence(
            AND holder_node_id = encode($5,'hex')::uuid \
            AND holder_registration_revision = $6::text::numeric(20,0) \
          FOR SHARE",
-    )
+        " FOR SHARE",
+    ))
     .bind(key.as_slice())
     .bind(world_id.as_bytes().as_slice())
     .bind(channel_id.as_bytes().as_slice())
@@ -1179,7 +1284,11 @@ async fn acting_fence(
     .bind(fact.registration_revision().to_string())
     .fetch_optional(&mut **tx)
     .await?;
-    if assignment.is_none() || !prove_current_incarnation(tx, node).await? {
+    let current_incarnation = match facts {
+        Facts::Locked => prove_current_incarnation(tx, node).await?,
+        Facts::Observed => observe_current_incarnation(tx, node).await?,
+    };
+    if assignment.is_none() || !current_incarnation {
         return Ok(None);
     }
 
@@ -1226,11 +1335,16 @@ async fn acting_fence(
 
 /// The root step of a deposit or withdrawal: the acting root FOR UPDATE, live, of the fenced
 /// Account and World.
-async fn lock_acting_root(connection: &mut PgConnection, acting: &Acting) -> Result<()> {
-    let root = sqlx::query(
+async fn lock_acting_root(
+    connection: &mut PgConnection,
+    acting: &Acting,
+    facts: Facts,
+) -> Result<()> {
+    let root = sqlx::query(facts.sql(
         "SELECT account_id::text, world_id::text FROM game_character_roots \
           WHERE character_id = encode($1,'hex')::uuid AND lifecycle = 1 FOR UPDATE",
-    )
+        " FOR UPDATE",
+    ))
     .bind(acting.character_id.as_bytes().as_slice())
     .fetch_optional(&mut *connection)
     .await?
@@ -1325,6 +1439,7 @@ async fn lock_backpack(
     acting: &Acting,
     coins: &BankCoinFacts,
     inputs: bool,
+    facts: Facts,
 ) -> Result<Option<Backpack>> {
     let backpack = sqlx::query(
         "SELECT i.item_instance_id::text, i.definition_family, i.definition_production_key, \
@@ -1352,7 +1467,7 @@ async fn lock_backpack(
         .and_then(|capacity| usize::try_from(capacity).ok())
         .ok_or(BankError::InvalidInput)?;
     let item_instance_id = uuid_text(&backpack.try_get::<String, _>("item_instance_id")?)?;
-    let entries = sqlx::query(
+    let entries = sqlx::query(facts.sql(
         "SELECT i.item_instance_id::text, e.placement_ordinal::text, i.world_id::text, \
                 i.definition_family, i.definition_production_key, i.definition_revision_ref, \
                 i.quantity, i.lifecycle \
@@ -1360,7 +1475,8 @@ async fn lock_backpack(
            JOIN game_item_instances i ON i.item_instance_id = e.item_instance_id \
           WHERE e.parent_item_instance_id = encode($1,'hex')::uuid \
           ORDER BY e.placement_ordinal DESC FOR UPDATE OF i",
-    )
+        " FOR UPDATE OF i",
+    ))
     .bind(item_instance_id.as_slice())
     .fetch_all(&mut *connection)
     .await?;
@@ -1978,11 +2094,12 @@ async fn deposit(
     binding: &[u8],
 ) -> Result<BankOperationRecord> {
     let request = BankRequest::Deposit(deposit.clone());
-    lock_acting_root(tx, acting).await?;
+    lock_acting_root(tx, acting, Facts::Locked).await?;
     if is_junior(starter_island_fact(acting.character_id)) {
         return refuse(tx, acting, &request, binding, BankResult::JuniorAccount).await;
     }
-    let Some(backpack) = lock_backpack(tx, acting, &deposit.coins, true).await? else {
+    let Some(backpack) = lock_backpack(tx, acting, &deposit.coins, true, Facts::Locked).await?
+    else {
         return refuse(tx, acting, &request, binding, BankResult::InsufficientCoins).await;
     };
     let stacks: Vec<CoinStack> = backpack.coins.iter().map(|(stack, _, _)| *stack).collect();
@@ -2183,11 +2300,12 @@ async fn withdraw(
     binding: &[u8],
 ) -> Result<BankOperationRecord> {
     let request = BankRequest::Withdraw(withdraw.clone());
-    lock_acting_root(tx, acting).await?;
+    lock_acting_root(tx, acting, Facts::Locked).await?;
     if is_junior(starter_island_fact(acting.character_id)) {
         return refuse(tx, acting, &request, binding, BankResult::JuniorAccount).await;
     }
-    let Some(backpack) = lock_backpack(tx, acting, &withdraw.coins, false).await? else {
+    let Some(backpack) = lock_backpack(tx, acting, &withdraw.coins, false, Facts::Locked).await?
+    else {
         return refuse(tx, acting, &request, binding, BankResult::NoRoom).await;
     };
     let first_ordinal = backpack.highest_ordinal.checked_add(1).unwrap_or(0);
@@ -2271,7 +2389,7 @@ async fn transfer(
     ids.sort_unstable_by_key(|id| *id.as_bytes());
     for id in ids {
         if id == acting.character_id {
-            lock_acting_root(tx, acting).await?;
+            lock_acting_root(tx, acting, Facts::Locked).await?;
             sender_ok = true;
         } else {
             recipient = sqlx::query(

@@ -1,7 +1,7 @@
 //! The ammunition of shots that hit already and whose use is not saved yet.
 //!
 //! A shot out of a quiver is an entry of the list of the Channel
-//! ([`super::super::channel_journal::ChannelJournal::record_shot`]). Until its save the stored
+//! ([`super::super::channel_journal::ChannelJournal::record_beside`]). Until its save the stored
 //! stack still has the unit. This ledger holds what each such stack really has, and every read
 //! of a worn quiver goes through it. It outlives a dropped copy. A row goes once a proof read
 //! shows the stored stack at its revision or later.

@@ -469,6 +469,16 @@ fn preview_uses_actual_account_world_custody_and_private_recipient_resolution() 
         assert_eq!(preview.eligible_coins, 0);
         assert_eq!(preview.recipient_refusal, Some(BankResult::SameAccount));
         assert!(preview.recipient.is_none());
+        // The same prompt is answered while a writer has the only write connection.
+        let reads = h.root.clone().with_test_read_connections(1);
+        let held = h.root.issue_ready_semantic_pass().await.map_err(debug)?;
+        let looked = reads
+            .preview_npc_bank(&a, &h.node, fence()?, Some(coins()), None)
+            .await
+            .map_err(debug)?;
+        drop(held);
+        drop(reads);
+        assert_eq!((looked.balance, looked.eligible_coins), (100, 0));
         let unknown = domain::character_name::CharacterName::parse("Unknown Hero")
             .expect("valid unresolved name");
         let preview = h

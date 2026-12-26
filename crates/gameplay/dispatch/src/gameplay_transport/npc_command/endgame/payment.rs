@@ -77,7 +77,7 @@ async fn prepare_with_domain(
         )
     };
     let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(admission.root);
-    let current = super::super::read_npc_backpack(admission, fence.character_id, &budget)
+    let current = super::super::observe_npc_backpack(admission, fence.character_id, &budget)
         .await
         .map_err(|error| Box::new(error.reply(intent, command, "quest_purchase_backpack")))?;
     let native = admission

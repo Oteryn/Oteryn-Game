@@ -108,7 +108,7 @@ impl ReadPreparedMonsterMap {
             }
             let at = cell.prepared().position();
             let tile = match cell.qualified_tile() {
-                Some(tile) => merge_current_tile(room, content, at, tile, cell.items())?,
+                Some(tile) => merge_current_tile(room, content, at, tile, &cell.items().items)?,
                 None => Tile {
                     ground_clear: false,
                     admits: false,

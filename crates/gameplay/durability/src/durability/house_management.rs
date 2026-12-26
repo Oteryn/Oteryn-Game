@@ -4,11 +4,14 @@ mod acl_read;
 pub use acl_read::{HouseAclQuery, HouseAclView};
 mod query;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::character_progression::{assert_item_only_fence, numeric_u64};
+use super::character_progression::{assert_item_only_fence, numeric_u64, observe_item_only_fence};
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
-use super::house_hireling::fence::{active_house_session_account, assert_house_loss_fence};
+use super::house_hireling::fence::{
+    active_house_session_account, assert_house_loss_fence, observe_active_house_session,
+    observe_house_access,
+};
 use super::house_scope_handoff::HouseId;
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;

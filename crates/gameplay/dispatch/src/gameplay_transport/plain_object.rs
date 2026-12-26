@@ -46,6 +46,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let object = match (&intent.target, &intent.use_with_map_item) {
             (UseTarget::WorldObject(object), None) => Some(object),
+            (UseTarget::Item(_), None) => {
+                return self
+                    .use_torch_from_memory(actor, command, intent, source)
+                    .await;
+            }
             (UseTarget::Item(_) | UseTarget::ItemByDefinition(_), Some(_)) => None,
             _ => return None,
         };

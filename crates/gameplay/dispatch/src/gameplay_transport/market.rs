@@ -1,11 +1,16 @@
 //! MARKET_V1 with depot-admitted trading and location-independent price statistics.
 use super::ComposedFreshAdmission;
 use super::connection::AdmittedSession;
-use crate::durability::market::{MARKET_REQUEST_BUDGET, MarketMutation, market_retryable};
+use crate::durability::market::{
+    MARKET_REQUEST_BUDGET, MarketMutation, Offer, OfferState, Side, StoredItemDefinition,
+    market_retryable,
+};
 use crate::foundation::{CommandId, CommandRef, RuntimeScopeRefV1};
 use oteryn_protocol_oteryn::market::{self as wire, MarketReply, MarketRow};
-use oteryn_protocol_oteryn::market_details::Query;
+use oteryn_protocol_oteryn::market_details::{Query, Statistics};
+use std::collections::BTreeMap;
 use std::num::NonZeroU32;
+use std::sync::Arc;
 use tokio::time::{Instant, timeout_at};
 
 // The existing retryable Market code. A personal page with its original
@@ -13,6 +18,62 @@ use tokio::time::{Instant, timeout_at};
 const BUSY: u8 = 15;
 #[path = "market/details.rs"]
 mod details;
+#[path = "market/memory.rs"]
+pub(super) mod memory;
+
+/// One offer as a look shows it, from the memory or from a read.
+struct Shown {
+    id: [u8; 16],
+    definition: Arc<StoredItemDefinition>,
+    side: Side,
+    amount: u32,
+    price: u64,
+    state: u8,
+    anonymous: bool,
+}
+
+impl Shown {
+    /// `filled` is the amount of one execution in the history of a Character.
+    fn stored((offer, filled): (Offer, Option<u32>)) -> Self {
+        Self {
+            id: *offer.id.as_bytes(),
+            side: offer.side,
+            amount: filled.unwrap_or(offer.remaining),
+            price: offer.piece_price,
+            state: match offer.state {
+                OfferState::Open => 1,
+                OfferState::Ended(_) => 2,
+                OfferState::CreditHeld(_) => 5,
+            },
+            anonymous: offer.anonymous,
+            definition: Arc::new(offer.definition),
+        }
+    }
+
+    fn row(&self, definition: u32) -> MarketRow {
+        MarketRow {
+            offer: self.id,
+            definition,
+            side: match self.side {
+                Side::Buy => 1,
+                Side::Sell => 2,
+            },
+            amount: self.amount,
+            price: self.price,
+            state: self.state,
+            anonymous: self.anonymous,
+        }
+    }
+}
+
+/// What the Market window shows beside the catalogue of the content.
+#[derive(Default)]
+struct View {
+    statistics: Statistics,
+    depot: Arc<BTreeMap<String, u64>>,
+    book: Vec<Shown>,
+    has_next: bool,
+}
 
 macro_rules! authority_methods {
     () => {
@@ -219,7 +280,7 @@ pub(super) async fn execute(
         return refusal(9);
     }
     let statistics = matches!(query, Some(Query::Statistics { .. }));
-    let Admission { native, town, .. } = match prove(owner, admitted, statistics, None) {
+    let Admission { native, town, artwork_digest } = match prove(owner, admitted, statistics, None) {
         Ok(proof) => proof,
         Err(code) => return refusal(code),
     };
@@ -238,8 +299,41 @@ pub(super) async fn execute(
     {
         return refusal(14);
     }
+    let memory = &owner.states.market;
+    let copies = &owner.states.owner_copies;
+    if request.action <= 4 {
+        // A look writes nothing that a copy of the session holds.
+        copies.keep_after_command(admitted.game_session_id);
+    }
     let read_failure = |error| refusal(if market_retryable(&error) { BUSY } else { 9 });
     if let Some(query) = query {
+        let known = match &query {
+            Query::Statistics { .. } => {
+                memory.statistics(&definition.as_ref()?.production_key).map(|statistics| View {
+                    statistics,
+                    ..View::default()
+                })
+            }
+            Query::Book { page, .. } => {
+                memory.book(&definition.as_ref()?.production_key, *page).map(
+                    |(book, has_next, statistics)| View {
+                        statistics,
+                        book,
+                        has_next,
+                        ..View::default()
+                    },
+                )
+            }
+            Query::Catalogue { .. } => {
+                copies.market_stock(admitted.game_session_id, town?).map(|depot| View {
+                    depot,
+                    ..View::default()
+                })
+            }
+        };
+        if let Some(view) = known {
+            return details::project(native, query, view, artwork_digest.filter(|_| presentation));
+        }
         let (key, page, catalogue) = match &query {
             Query::Statistics { .. } => (Some(definition?.production_key), None, Vec::new()),
             Query::Book { page, .. } => (Some(definition?.production_key), Some(*page), Vec::new()),
@@ -263,8 +357,18 @@ pub(super) async fn execute(
             Ok(current) => current,
             Err(code) => return refusal(code),
         };
-        let artwork_digest = if presentation { current.artwork_digest } else { None };
-        return details::project(current.native, query, projection, artwork_digest);
+        let depot = Arc::new(projection.depot);
+        if let (Query::Catalogue { .. }, Some(town)) = (&query, town) {
+            copies.keep_market_stock(admitted.game_session_id, town, Arc::clone(&depot));
+        }
+        let view = View {
+            statistics: projection.statistics,
+            depot,
+            book: projection.book.into_iter().map(|offer| Shown::stored((offer, None))).collect(),
+            has_next: projection.has_next,
+        };
+        let artwork_digest = current.artwork_digest.filter(|_| presentation);
+        return details::project(current.native, query, view, artwork_digest);
     }
     if request.action >= 5 && crate::durability::bank::fee_payer_is_junior(fence.character_id) {
         return refusal(13);
@@ -272,10 +376,11 @@ pub(super) async fn execute(
     if matches!(request.action, 5..=8) {
         // This is world maintenance. The character mutation re-proves its
         // admission inside its own transaction after waiting for SQL locks.
-        if let Err(error) = owner.root.advance_market_by(
+        match owner.root.advance_market_by(
             owner.character, owner.holder, admitted.world_id, end,
         ).await {
-            return read_failure(error);
+            Ok((_, changes)) => memory.learn(changes),
+            Err(error) => return read_failure(error),
         }
         let premium_account = if matches!(request.action, 5 | 6) {
             let Some(account) = owner.session_account(admitted.game_session_id) else {
@@ -295,21 +400,29 @@ pub(super) async fn execute(
             None
         };
         if request.action == 8 {
-            let offers = match owner.root.query_market_by(
-                owner.character, owner.holder, fence, request, String::new(), (end, &|| true),
-            ).await {
-                Ok(page) => page.offers,
-                Err(error) => return read_failure(error),
+            // The memory only names the ware, which never changes. Whether the offer still
+            // stands is decided by the transaction that locks it.
+            let ware = match memory.ware_of(request.offer) {
+                Some(ware) => ware,
+                None => {
+                    let offers = match owner.root.query_market_by(
+                        owner.character, owner.holder, fence, request, String::new(), end,
+                    ).await {
+                        Ok(page) => page.offers,
+                        Err(error) => return read_failure(error),
+                    };
+                    let Some((offer, _)) = offers.into_iter().next() else {
+                        return refusal(6);
+                    };
+                    Arc::new(offer.definition)
+                }
             };
-            let Some((offer, _)) = offers.first() else {
-                return refusal(6);
-            };
-            let Some(reference) = index.definition_ref(
-                offer.definition.family(), offer.definition.key(), offer.definition.revision(),
-            ) else {
+            let Some(reference) =
+                index.definition_ref(ware.family(), ware.key(), ware.revision())
+            else {
                 return refusal(14);
             };
-            if !marketable(native, offer.definition.key(), offer.definition.revision()) {
+            if !marketable(native, ware.key(), ware.revision()) {
                 return refusal(14);
             }
             definition = super::item_look::typed_definition(index, reference);
@@ -346,9 +459,9 @@ pub(super) async fn execute(
                     owner.character, owner.holder, fence, mutation, end, &current,
                 ).await;
         }
-        let reply = match committed {
+        let (reply, changes) = match committed {
             // A refusal without a stored outcome (action 0) cannot settle an unknown commit.
-            Ok(reply) if !unknown || reply.action != 0 => reply,
+            Ok((reply, changes)) if !unknown || reply.action != 0 => (reply, changes),
             Err(error) if !unknown && market_retryable(&error) => return refusal(BUSY),
             // Preserve command replay when the mutation cannot supply a receipt.
             unresolved => {
@@ -362,30 +475,45 @@ pub(super) async fn execute(
                 return None;
             }
         };
+        memory.learn(changes);
         if reply.code == 1 && matches!(request.action, 5 | 6) {
             // Placement has committed. Matching can also resume on the World
             // scheduler, so its availability cannot invalidate this receipt.
-            let _ = owner.root.advance_market_by(
+            if let Ok((_, changes)) = owner.root.advance_market_by(
                 owner.character, owner.holder, admitted.world_id, end,
-            ).await;
+            ).await {
+                memory.learn(changes);
+            }
+            memory.ask_for_jobs();
         }
         return encode_mutation_reply(admitted.continuity.selected_capabilities, &reply);
     }
-    let page = match owner.root.query_market_by(
-        owner.character,
-        owner.holder,
-        fence,
-        request,
-        definition.map(|d| d.production_key).unwrap_or_default(),
-        (end, &|| reprove(None).is_ok()),
-    ).await {
-        Ok(page) => page,
-        Err(error) => return read_failure(error),
+    let key = definition.map(|d| d.production_key).unwrap_or_default();
+    let known = match request.action {
+        1 => Some((Vec::new(), false)),
+        2 => memory.offers_of(&key, request.page).map(|offers| (offers, false)),
+        3 => memory.own_offers(*fence.character_id.as_bytes(), request.page),
+        // The history of a Character has no bound and is asked for seldom, so it is read.
+        _ => None,
     };
-    if let Err(code) = reprove(None) {
-        return refusal(code);
-    }
-    let index = native.item_index()?;
+    let (offers, settlement_pending) = match known {
+        Some(known) => known,
+        None => {
+            let page = match owner.root.query_market_by(
+                owner.character, owner.holder, fence, request, key, end,
+            ).await {
+                Ok(page) => page,
+                Err(error) => return read_failure(error),
+            };
+            if let Err(code) = reprove(None) {
+                return refusal(code);
+            }
+            if page.settlement_pending {
+                memory.ask_for_jobs();
+            }
+            (page.offers.into_iter().map(Shown::stored).collect(), page.settlement_pending)
+        }
+    };
     let mut rows = Vec::new();
     if request.action == 1 {
         let mut seen = 0_u32;
@@ -414,35 +542,19 @@ pub(super) async fn execute(
             }
         }
     } else {
-        for (offer, filled) in page.offers {
+        for offer in offers {
             let definition = &offer.definition;
             let Some(reference) =
                 index.definition_ref(definition.family(), definition.key(), definition.revision())
             else {
                 continue;
             };
-            rows.push(MarketRow {
-                offer: *offer.id.as_bytes(),
-                definition: reference.get(),
-                side: if offer.side == crate::durability::market::Side::Buy {
-                    1
-                } else {
-                    2
-                },
-                amount: filled.unwrap_or(offer.remaining),
-                price: offer.piece_price,
-                state: match offer.state {
-                    crate::durability::market::OfferState::Open => 1,
-                    crate::durability::market::OfferState::Ended(_) => 2,
-                    crate::durability::market::OfferState::CreditHeld(_) => 5,
-                },
-                anonymous: offer.anonymous,
-            });
+            rows.push(offer.row(reference.get()));
         }
     }
     wire::encode_reply(&MarketReply {
         action: request.action,
-        code: if page.settlement_pending { BUSY } else { 1 },
+        code: if settlement_pending { BUSY } else { 1 },
         offer: [0; 16],
         rows,
     })

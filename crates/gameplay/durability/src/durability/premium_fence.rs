@@ -27,7 +27,6 @@
 //! Every outcome returns the durable view after the transaction. The caller authorizes benefit
 //! only from that view (fence before authorize, §6.3); this module holds no Premium policy.
 
-use crate::durability::db::commit_semantic_read;
 use super::db::{IssuedSemanticPass, begin_semantic_transaction, commit_semantic_transaction};
 use super::{DurabilityError, DurabilityRoot};
 use sha2::{Digest, Sha256};
@@ -242,14 +241,10 @@ impl DurabilityRoot {
         })).await
     }
     pub async fn load_premium_with_profile_b_hint(&self,account:[u8;16])->Result<(PremiumAccountRecord,u64),DurabilityError>{
-        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
-            let mut tx=begin_semantic_transaction(holder,deadline).await?;
-            let record=match account_fence(&mut tx,account,false).await? {
-                Some((high,conflicting))=>PremiumAccountRecord{fence:Some(view(&mut tx,account,high,conflicting).await?),conflicting},
-                None=>PremiumAccountRecord{fence:None,conflicting:semantic_conflict(&mut tx,account).await?},
-            };
-            let hint=profile_b_hint(&mut tx,account).await?;
-            commit_semantic_read(tx,deadline).await?;Ok((record,hint))
+        self.run_unfenced_look(move|tx|Box::pin(async move {
+            let record=account_record(tx,account).await?;
+            let hint=profile_b_hint(tx,account).await?;
+            Ok((record,hint))
         })).await
     }
 
@@ -274,32 +269,31 @@ impl DurabilityRoot {
             .await
     }
 
-    /// The durable Premium state of one account.
+    /// The durable Premium state of one account. A look: a busy write holder must not make a
+    /// paying account look Free.
     pub async fn load_premium_fence(
         &self,
         account_id: [u8; 16],
     ) -> Result<PremiumAccountRecord, DurabilityError> {
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let record = match account_fence(&mut tx, account_id, false).await? {
-                        Some((high, conflicting)) => PremiumAccountRecord {
-                            fence: Some(view(&mut tx, account_id, high, conflicting).await?),
-                            conflicting,
-                        },
-                        None => PremiumAccountRecord {
-                            fence: None,
-                            conflicting: semantic_conflict(&mut tx, account_id).await?,
-                        },
-                    };
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(record)
-                })
-            })
+        self.run_unfenced_look(move |tx| Box::pin(account_record(tx, account_id)))
             .await
     }
+}
+
+async fn account_record(
+    tx: &mut Tx<'_>,
+    account: [u8; 16],
+) -> Result<PremiumAccountRecord, DurabilityError> {
+    Ok(match account_fence(tx, account, false).await? {
+        Some((high, conflicting)) => PremiumAccountRecord {
+            fence: Some(view(tx, account, high, conflicting).await?),
+            conflicting,
+        },
+        None => PremiumAccountRecord {
+            fence: None,
+            conflicting: semantic_conflict(tx, account).await?,
+        },
+    })
 }
 
 /// Serialize every Premium write of one account, whether or not it has a fence row yet.

@@ -1,11 +1,15 @@
-//! The transaction of one background save of a channel: every changed owner of its scope at once.
+//! The transaction of one background save of a channel: every changed owner of one part of its list.
 //!
-//! The unit is a consistent prefix of the ordered changes of the channel, never one character
-//! alone. An item that went from one character to another is then in one transaction for both, or
-//! its new owner is saved later than the old one. The keys always name the scope, so with several
-//! write connections all saves of one scope use one connection, in the order of their calls, and
-//! a scope with an unanswered COMMIT waits until the outcome is known. A save of one character
-//! without its scope cannot be expressed here.
+//! The unit is a set of ordered changes of the channel to which everything belongs that they could
+//! depend on and that is not saved yet. An item that went from one character to another is then in
+//! one transaction for both, or its new owner is saved later than the old one. The keys name every
+//! character whose rows the save writes and every item that it changes, so two saves without a
+//! common owner run beside each other, in one process and in several, and an owner with an
+//! unanswered COMMIT waits until the outcome is known.
+//!
+//! The scope itself is an owner only of the save that opens its numbers. All others read the rows
+//! of their scope `FOR SHARE`, and a login that counts the players of the channel writes no row of
+//! a save.
 //!
 //! The operation takes its own locks, the recovery gate before the admission relations, so that a
 //! save has the one lock order of all writers (`channel_batch/store.rs`).
@@ -33,6 +37,7 @@ const RETURN_POLL: Duration = Duration::from_millis(20);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChannelSaveKeys {
     scope: RuntimeScopeRefV1,
+    stream: u8,
     characters: Vec<CharacterId>,
     items: Vec<ItemInstanceId>,
 }
@@ -52,9 +57,18 @@ impl ChannelSaveKeys {
         }
         Ok(Self {
             scope,
+            stream: 0,
             characters,
             items,
         })
+    }
+
+    /// The same save under another stream of save numbers. With several write connections each
+    /// stream of a scope has its own.
+    #[must_use]
+    pub const fn in_stream(mut self, stream: u8) -> Self {
+        self.stream = stream;
+        self
     }
 
     #[must_use]
@@ -75,12 +89,20 @@ impl ChannelSaveKeys {
     fn pass_keys(&self) -> PassKeys {
         let characters = self.characters.iter().map(|id| *id.as_bytes());
         let items = self.items.iter().map(|id| *id.as_bytes());
+        let scope = (self.characters.is_empty()).then(|| PassKey::scope(self.scope));
         PassKeys::new(
             characters
                 .map(PassKey::Character)
-                .chain([PassKey::scope(self.scope)])
+                .chain(scope)
                 .chain(items.map(PassKey::Item)),
         )
+    }
+
+    fn lane(&self) -> LaneUse {
+        let scope = PassKey::scope(self.scope).number();
+        LaneUse::Background {
+            home: scope.wrapping_add(u64::from(self.stream)),
+        }
     }
 }
 
@@ -92,8 +114,8 @@ pub enum ChannelSaveOutcome<T> {
     /// Nothing of this save was written, and nothing of it can appear later. The error tells a
     /// transient refusal (repeat the save) from one that repeating cannot change.
     Refused(DurabilityError),
-    /// The COMMIT was sent and its answer is not known. The next save of the same scope starts
-    /// only after the lost server process has ended, so it reads a final answer in its own rows.
+    /// The COMMIT was sent and its answer is not known. The next save of the same owners
+    /// goes on only after the lost transaction has ended, so it reads a final answer in its rows.
     Unknown,
 }
 
@@ -111,8 +133,7 @@ struct SaveRun<T, F> {
 impl DurabilityRoot {
     /// Run one save in one transaction: wait in turn, BEGIN, `operation`, COMMIT. The operation
     /// begins with the recovery gate and [`super::lock_admission_relations`], which also takes the
-    /// locks of the scope and of its characters where there are several write connections. There a
-    /// save that forgets it cannot commit.
+    /// locks of the characters. A save that forgets it cannot commit.
     ///
     /// `deadline` bounds the wait and the transaction together; the transaction is also bounded
     /// by the ordinary pass deadline. The save waits for its connection, so it is refused at
@@ -161,7 +182,7 @@ impl DurabilityRoot {
             + Send
             + 'static,
     {
-        let issued = self.issue_owned_pass_by(keys.pass_keys(), LaneUse::Background, deadline);
+        let issued = self.issue_owned_pass_by(keys.pass_keys(), keys.lane(), deadline);
         let pass = match issued.await {
             Ok(pass) => pass,
             Err(error) => return ChannelSaveOutcome::Refused(error),
@@ -195,14 +216,17 @@ impl DurabilityRoot {
     /// that every item writer takes before all other locks. With a `lane` its permit lives from
     /// before BEGIN until the transaction has ended, and the operation gets it.
     ///
-    /// The item writers name their owners themselves, so this save uses the connection on which
-    /// the admission relations are locked exclusively, however many write connections there are.
+    /// What an item writer locks or counts beyond the rows of the Character that it acts for is
+    /// the Ground and the corpses of its Channel. Those have the owner lock 33 of the Channel in
+    /// the database, and a saver sends one save under the spell lane at a time. So the Characters
+    /// are enough as owners here too.
     ///
     /// Nobody waits for a connection while he has the lane, and nobody waits for the lane while he
     /// has a connection: the players who hold the lane need one. So a busy root gives the lane
     /// back, and both are tried again.
     pub async fn run_channel_item_save<T, F>(
         &self,
+        keys: &ChannelSaveKeys,
         lane: Option<&SpellLane>,
         deadline: Instant,
         operation: F,
@@ -219,13 +243,14 @@ impl DurabilityRoot {
         if holder_wait_forbidden() {
             return ChannelSaveOutcome::Refused(DurabilityError::HolderBusy(HolderBusy(())));
         }
-        let save = Box::pin(self.items_once(lane, deadline, operation));
+        let save = Box::pin(self.items_once(keys, lane, deadline, operation));
         self.without_holder_reservation(Self::with_holder_owner(save))
             .await
     }
 
     async fn items_once<T, F>(
         &self,
+        keys: &ChannelSaveKeys,
         lane: Option<&SpellLane>,
         deadline: Instant,
         operation: F,
@@ -241,11 +266,11 @@ impl DurabilityRoot {
     {
         let issued = match lane {
             None => self
-                .issue_ready_semantic_pass_by(deadline)
+                .issue_owned_pass_by(keys.pass_keys(), keys.lane(), deadline)
                 .await
                 .map(|pass| (pass, None)),
             Some(lane) => self
-                .pass_under(lane, deadline)
+                .pass_under(keys, lane, deadline)
                 .await
                 .map(|(pass, permit)| (pass, Some(Arc::new(permit)))),
         };
@@ -295,8 +320,12 @@ impl DurabilityRoot {
     /// The price: while this waits for the lane, a returned connection stays idle for up to two
     /// `IDLE_RESERVATION` (20 ms) before others get it, also he who has the lane. So there is no
     /// circle, and those who wait for the lane before this save are the only ones who come first.
+    ///
+    /// With several write connections the place is for a run of shared passes, and the connection
+    /// is the one of the save's stream. That one is opened here without the lane.
     async fn pass_under(
         &self,
+        keys: &ChannelSaveKeys,
         lane: &SpellLane,
         deadline: Instant,
     ) -> Result<(IssuedSemanticPass, SpellLanePermit), DurabilityError> {
@@ -306,12 +335,17 @@ impl DurabilityRoot {
             let Ok(Ok(permit)) = tokio::time::timeout_at(deadline, lane.acquire()).await else {
                 return Err(DurabilityError::HolderBusy(HolderBusy(())));
             };
-            match self.try_issue_semantic_pass_by(deadline) {
+            let pass = self
+                .try_issue_owned_pass_by(keys.pass_keys(), keys.lane(), deadline)
+                .await;
+            match pass {
                 Ok(pass) => return Ok((pass, permit)),
                 Err(error) if error.is_holder_unavailable() && Instant::now() < deadline => {}
                 Err(error) => return Err(error),
             }
             drop(permit);
+            self.open_save_lane(&keys.pass_keys(), keys.lane(), deadline)
+                .await;
             let now = Instant::now();
             let poll = (now + RETURN_POLL).min(deadline);
             if !self.wait_holder_turn(now, poll).await {

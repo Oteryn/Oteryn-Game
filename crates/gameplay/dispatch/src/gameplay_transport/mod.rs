@@ -148,6 +148,7 @@ mod mining;
 mod monk_save;
 mod monster_ai_cycle;
 mod monster_combat_states;
+mod monster_plan;
 mod monster_profile_cycle;
 #[allow(
     dead_code,
@@ -185,6 +186,7 @@ mod party_xp_command;
 mod plain_object;
 mod platform_jail;
 mod player_death_items;
+mod player_limit;
 mod premium_overview;
 mod primal_callbacks;
 mod primal_entry;
@@ -268,6 +270,7 @@ mod tibiadrome;
 mod timed_item;
 mod timed_item_clock;
 mod timed_item_content;
+mod timed_item_save;
 mod timed_item_use;
 mod timed_item_wire;
 mod torch_lifecycle;
@@ -307,6 +310,7 @@ pub use list_saver::LIST_SAVED_AT_STOP;
 pub use npc_command::validate_quest_reward_offers;
 pub use npc_talk::NpcTalkBook;
 pub use paced_movement::{AutoWalkRoute, AutoWalkTarget};
+pub use player_limit::ChannelPlayerLimit;
 pub use promotion_login::PremiumSessions;
 pub use quest_callbacks::load_step_content;
 pub use raid_notices::ChannelBroadcastRefusal;
@@ -436,7 +440,12 @@ impl ListenerLimits {
     /// Whether one more connection may be accepted, with `open` connections of which
     /// `entering` are not past their admission.
     fn has_room(&self, open: usize, entering: usize) -> bool {
-        entering < self.connections && open < 2 * self.connections
+        entering < self.connections && open < Self::open_for(self.connections)
+    }
+
+    /// All open connections, players online included, beside `connections` before admission.
+    const fn open_for(connections: usize) -> usize {
+        connections.saturating_mul(2)
     }
 
     pub fn new(
@@ -567,6 +576,9 @@ pub struct GameplayListenerConfig {
     /// Connections before admission, at most the registered 256. As many players again may be
     /// online without taking a place from the next login.
     pub max_connections: usize,
+    /// The configured players of the Channel, at most [`ChannelPlayerLimit::MAX`]. Without it the
+    /// Channel keeps [`ChannelPlayerLimit::DEFAULT`] and nothing more is checked.
+    pub max_players: Option<usize>,
     /// At most the registered 64.
     pub max_handshake_units: usize,
     /// Bound on the wait for a handshake unit, TLS and the entry frame of one connection.
@@ -1019,6 +1031,9 @@ const PLAYER_LEVEL_UNTIL_PROGRESSION_OWNER: u32 = 1;
 
 /// The backoff before pending obligations are requested again (QUEST-STATE-0 §5.4).
 const QUEST_OBLIGATION_RETRY: Duration = Duration::from_secs(60);
+/// A session load that the database did not answer is due again at the next owner cadence
+/// instead of after [`QUEST_OBLIGATION_RETRY`].
+const QUEST_UNREAD_RETRY: Duration = Duration::from_secs(1);
 /// How often the owner looks for sessions whose quest backoff has passed.
 const QUEST_RETRY_CADENCE: Duration = Duration::from_secs(10);
 
@@ -2610,6 +2625,9 @@ const fn progression_pass_refused(
 
 /// Names the arrival step that leaves a first entry not playable.
 fn refuse_arrival(stage: &'static str, cause: impl std::fmt::Display) -> bool {
+    operator_event(&format!(
+        "event=arrival_refused stage={stage} cause={cause}"
+    ));
     connection::join_recovery::retain_entry_refusal(stage, cause);
     connection::join_recovery::retain_primary_entry_refusal();
     false
@@ -2980,6 +2998,7 @@ pub use crate::spell::spell_presentations;
 pub use connection::SERVER_SCHEMA_REVISION;
 #[cfg(any(test, feature = "test-support"))]
 pub use monster_ai_cycle::drive_owner_spawns;
+pub use monster_plan::{MonsterPlanning, set_monster_planning};
 
 #[cfg(test)]
 #[test]

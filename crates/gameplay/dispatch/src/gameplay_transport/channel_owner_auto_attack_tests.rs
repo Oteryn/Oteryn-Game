@@ -8,6 +8,7 @@ mod attack_chase_budget_tests;
 mod attack_player_block_tests;
 mod distance_accuracy_tests;
 mod momentum_tests;
+mod swing_claim_tests;
 
 use super::*;
 use crate::content::native_gameplay::{

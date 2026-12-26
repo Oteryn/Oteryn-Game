@@ -72,7 +72,15 @@ async fn stored_backpack(
 ) -> TestResult<Option<CharacterBackpack>> {
     let until = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        h.root.await_ready().await.map_err(debug)?;
+        // The client shares its task with the served connection, whose passes may forbid this
+        // task to wait for the holder. The connection needs the turn to finish such a pass.
+        match h.root.await_ready().await {
+            Err(error) if error.is_holder_unavailable() && tokio::time::Instant::now() < until => {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                continue;
+            }
+            ready => ready.map_err(debug)?,
+        }
         match h.root.read_character_backpack(authority, character).await {
             Err(ItemTransferError::Unavailable(error))
                 if error.is_holder_unavailable() && tokio::time::Instant::now() < until => {}

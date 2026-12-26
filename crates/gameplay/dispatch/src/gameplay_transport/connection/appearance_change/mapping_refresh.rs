@@ -4,6 +4,7 @@ use crate::gameplay_transport::appearance_change::observation::Observation;
 use crate::gameplay_transport::appearance_change::observation::ObservationError::{
     self, HolderBusy, Unavailable,
 };
+use crate::gameplay_transport::tcp_tls::queue_frame as write_frame;
 use oteryn_protocol_oteryn::world_spatial_entities::WorldSpatialEntitiesDelta;
 
 impl SessionAppearance {

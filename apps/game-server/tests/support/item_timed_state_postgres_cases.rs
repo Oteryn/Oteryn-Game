@@ -1069,7 +1069,7 @@ fn the_checkpoint_shape_at_max_and_max_plus_one() -> TestResult {
         let usage = TimedShape::Checkpoint.usage();
         assert_eq!(usage.touched_item_instances, 1);
         assert_eq!(TimedShape::Checkpoint.check(&usage), Ok(()));
-        // Max + 1: a second item checkpointed in the same physical transaction is refused.
+        // Max + 1: one action never checkpoints a second item.
         assert!(
             TimedShape::Checkpoint
                 .check(&TimedShapeUsage {
@@ -1106,25 +1106,38 @@ fn the_checkpoint_shape_at_max_and_max_plus_one() -> TestResult {
             ),
             uuid(SECOND_RING),
         );
-        let two = format!(
-            "{}UPDATE game_item_timed_states SET remaining_ms = 1000, state_revision = 2 \
-              WHERE item_instance_id = {};{second}",
-            raw_record(
-                RING,
-                1,
-                1,
-                3,
-                full,
-                ("NULL", "1199000"),
-                ("NULL", "1000", "NULL")
-            ),
-            uuid(RING),
-        );
-        assert_eq!(timed.runtime_sql(two).await?.as_deref(), Some("23514"));
+        // The saver writes many actions in one physical transaction (migration 5283), so the
+        // checkpoints of two items stand together there, and a second one of the same item does not.
+        let mut first = String::new();
+        for (revision, transaction, before, after) in
+            [(1, 3, 1_199_000, 1_198_000), (2, 5, 1_198_000, 1_197_000)]
+        {
+            let (left, before) = (after.to_string(), before.to_string());
+            let step = format!(
+                "{}UPDATE game_item_timed_states SET remaining_ms = {left}, state_revision = {} \
+                  WHERE item_instance_id = {};",
+                raw_record(
+                    RING,
+                    revision,
+                    1,
+                    transaction,
+                    full,
+                    ("NULL", &before),
+                    ("NULL", &left, "NULL")
+                ),
+                revision + 1,
+                uuid(RING),
+            );
+            if revision == 1 {
+                first = step;
+            } else {
+                let twice = format!("{first}{step}");
+                assert_eq!(timed.runtime_sql(twice).await?.as_deref(), Some("23514"));
+            }
+        }
         assert_eq!(timed.records().await?, 1);
-        // Either write alone is admitted.
-        assert_eq!(timed.runtime_sql(second).await?, None);
-        assert_eq!(timed.records().await?, 2);
+        assert_eq!(timed.runtime_sql(format!("{first}{second}")).await?, None);
+        assert_eq!(timed.records().await?, 3);
         timed.cleanup().await
     })
 }

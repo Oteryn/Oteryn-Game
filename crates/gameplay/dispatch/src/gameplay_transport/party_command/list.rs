@@ -15,13 +15,10 @@ pub(super) fn project(
         return result;
     };
     let own = own.position();
-    let Ok(census) = runtime.positioned_actor_census() else {
+    let Ok(census) = runtime.positioned_player_census() else {
         return result;
     };
     for (actor, position, session) in census {
-        let Some(session) = session else {
-            continue;
-        };
         let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
             continue;
         };
