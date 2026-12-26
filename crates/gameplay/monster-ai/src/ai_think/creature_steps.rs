@@ -4,7 +4,6 @@ use super::movement_goal::{MovementGoal, NearCounter, destination};
 use super::targeting::TargetCandidate;
 use crate::ai::PathProposal;
 use crate::content::{LogicalCell, NativeEntryMovementCells};
-use crate::foundation::owner_timer::{OwnerTimerLane, TimerFamily};
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, MovementLocalPosition, MovementPositionSnapshot,
 };
@@ -18,15 +17,11 @@ mod creature_goal_adoption;
 mod creature_paths;
 mod creature_step_choice;
 mod creature_step_timer;
+mod planned_route;
+pub(super) mod step_lane;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct StepFamily;
-impl TimerFamily for StepFamily {
-    fn registered_maximum(self) -> usize {
-        1
-    }
-}
-pub(super) type StepTimers = OwnerTimerLane<StepFamily, ExactActorRef>;
+pub(super) use planned_route::PathAnswer;
+pub(super) use step_lane::StepLane;
 
 #[derive(Debug)]
 pub(super) struct CreatureMotion {
@@ -39,6 +34,8 @@ pub(super) struct CreatureMotion {
     pub(super) content: [u8; 32],
     pub(super) navigation: [u8; 32],
     pub(super) pending: Option<u64>,
+    /// When the route just taken was asked for: its first step counts from then.
+    pub(super) route_asked: Option<u64>,
     pub(super) route: Option<PathProposal>,
     pub(super) cursor: usize,
     pub(super) expected: Option<MovementPositionSnapshot>,
@@ -57,6 +54,7 @@ impl Default for CreatureMotion {
             content: [0; 32],
             navigation: [0; 32],
             pending: None,
+            route_asked: None,
             route: None,
             cursor: 0,
             expected: None,
@@ -74,6 +72,7 @@ impl CreatureMotion {
     fn stop(&mut self) {
         self.goal = MovementGoal::Stand;
         self.pending = None;
+        self.route_asked = None;
         self.route = None;
         self.expected = None;
         self.target_snapshot = None;
@@ -105,20 +104,33 @@ impl CreatureAiTable {
             || cells.scope().generation_digest != runtime.content_pin().server_artifact_digest()
             || navigation != runtime.content_pin().map_revision_digest()
         {
-            for entry in self.entries.values_mut() {
-                entry.motion.stop();
+            for key in self.entries.keys() {
+                if let Some(entry) = self.entries.get_mut(&key) {
+                    entry.motion.stop();
+                }
             }
             self.step_timers = None;
             return None;
         }
         self.forget_dead(runtime);
-        self.refresh_goals(runtime, cells, blocking, None, navigation, now, source);
-        self.drain_creature_paths(runtime, cells, blocking, now, budget, player_waiting);
+        let all = self.entries.keys();
+        self.refresh_goals(
+            &all, runtime, cells, blocking, None, navigation, now, source,
+        );
+        if self.plans.on {
+            let order = self.waiting_routes();
+            budget.declare_creatures(order.len());
+            self.take_planned_routes(runtime, &order, now, budget, player_waiting, |at, _| {
+                admits(cells, blocking, None, at)
+            });
+        } else {
+            self.drain_creature_paths(runtime, cells, blocking, now, budget, player_waiting);
+        }
         let _ = self.fire_steps_through(
             runtime, cells, blocking, None, source, ground, root, players, now, now,
         );
-        let mut next = self.entries.values().filter_map(|e| e.motion.due).min();
-        if self.entries.values().any(|e| e.motion.pending.is_some()) {
+        let mut next = self.entries.first_step(|_| true);
+        if self.entries.path_waits() {
             let window = (now / crate::movement::path_budget::PATH_WINDOW_US)
                 .checked_add(1)
                 .and_then(|window| {

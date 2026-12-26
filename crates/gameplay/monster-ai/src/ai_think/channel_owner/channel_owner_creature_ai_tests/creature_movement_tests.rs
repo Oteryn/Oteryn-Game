@@ -156,8 +156,6 @@ fn timer_lane_has_one_deadline_and_idle_cancels_it() {
 
 #[test]
 fn repeated_owner_inputs_do_not_request_twice_and_a_third_ai_timer_is_refused() {
-    use crate::ai_think::creature_steps::StepFamily;
-    use crate::foundation::owner_timer::{OwnerTimerError, SemanticTimeMicros};
     let mut channel = Channel::new();
     let creature = channel.admit(at(110, 100), 0);
     channel.thinks(0, true);
@@ -171,22 +169,9 @@ fn repeated_owner_inputs_do_not_request_twice_and_a_third_ai_timer_is_refused() 
     assert_eq!(channel.table.pending(), 1);
     let stamp = channel.runtime.issue_owner_work().expect("owner stamp");
     let fence = channel.runtime.owner_fence().expect("current owner");
-    assert_eq!(
-        channel
-            .table
-            .step_timers
-            .as_mut()
-            .expect("step lane")
-            .schedule(
-                fence,
-                stamp,
-                StepFamily,
-                channel.player,
-                Some(creature),
-                SemanticTimeMicros::from_micros(1)
-            ),
-        Err(OwnerTimerError::PendingLimitReached)
-    );
+    let lane = channel.table.step_timers.as_mut().expect("step lane");
+    assert!(!lane.schedule(fence, stamp, creature, 1));
+    assert_eq!(lane.pending_len(), 1);
 }
 
 #[test]

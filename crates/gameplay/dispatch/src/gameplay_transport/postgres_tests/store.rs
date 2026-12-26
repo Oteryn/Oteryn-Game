@@ -1341,6 +1341,31 @@ fn scenario_with_answer(case: Case) -> TestResult {
             Some(&1),
             "replay must not inflate popularity"
         );
+        // Opening the Store and its history is answered while a writer has the only write
+        // connection.
+        let account = admitted.controller.ok_or("Store account")?.account_id;
+        let reads = harness.root.clone().with_test_read_connections(1);
+        let held = harness.root.issue_ready_semantic_pass().await?;
+        let looked = reads.store_popularity(vec![SWORD.into()]).await;
+        let history = reads.store_purchase_history_page(account, None, 33).await;
+        let fence = reads
+            .observe_current_gameplay_fence(owner.character, admitted.game_session_id, false)
+            .await;
+        let fence = fence.map_err(debug)?.ok_or("Store session fence")?;
+        let tokens = reads
+            .read_cosmetic_token_balance(owner.character, owner.holder, fence)
+            .await;
+        let tier = reads.read_store_xp_tier(owner.character, owner.holder, fence).await;
+        let twist = reads
+            .store_twist_of_fate_available(owner.character, owner.holder, fence)
+            .await;
+        drop(held);
+        drop(reads);
+        assert_eq!(looked.map_err(debug)?, ranks);
+        assert_eq!(history.map_err(debug)?.len(), 1);
+        assert_eq!(tokens.map_err(debug)?, 0);
+        assert!(tier.is_ok(), "{tier:?}");
+        assert!(twist.is_ok(), "{twist:?}");
         let permissions:(bool,bool)=sqlx::query_as("SELECT has_table_privilege('oteryn_game_runtime','game_store_offer_popularity','SELECT'),has_table_privilege('oteryn_game_runtime','game_store_offer_popularity','UPDATE,INSERT,DELETE')").fetch_one(&harness.pool).await?;
         assert_eq!(permissions, (true, false));
 

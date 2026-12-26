@@ -2,6 +2,7 @@
 mod monster_push;
 #[cfg(test)]
 mod movement_script_tests;
+pub mod planned_path;
 pub use monster_push::{
     MonsterPushPreparation, MonsterPushStep, PlannedMonsterPush, apply_planned_monster_push,
 };
@@ -68,6 +69,22 @@ pub struct MonsterMap {
     map: [u8; 32],
     tiles: BTreeMap<(i32, i32, i16), Option<Tile>>,
     source_steps: source_ground_step::SourceStepTiles,
+}
+impl Tile {
+    fn admits_monster(&self, push_items: bool) -> bool {
+        self.admits || (push_items && self.admits_after_item_push)
+    }
+
+    fn field_path_cost(&self, walks_on: [bool; 3]) -> u32 {
+        use oteryn_gameplay_domain::domain::condition::DotElement;
+        let avoided = match self.field {
+            Some(DotElement::Fire) => !walks_on[0],
+            Some(DotElement::Energy) => !walks_on[1],
+            Some(DotElement::Poison) => !walks_on[2],
+            _ => false,
+        };
+        if avoided { 180 } else { 0 }
+    }
 }
 impl MonsterMap {
     pub fn matches(&self, runtime: &ChannelRuntimeV1) -> bool {
@@ -180,14 +197,7 @@ impl MonsterMap {
     /// CREATURE-AI-0 §5.2: a harmful field costs 180 for a profile that
     /// avoids its element. It remains traversable when no cheaper route exists.
     pub fn field_path_cost(&self, at: MovementLocalPosition, walks_on: [bool; 3]) -> Option<u32> {
-        use oteryn_gameplay_domain::domain::condition::DotElement;
-        let avoided = match self.tile(at)?.field {
-            Some(DotElement::Fire) => !walks_on[0],
-            Some(DotElement::Energy) => !walks_on[1],
-            Some(DotElement::Poison) => !walks_on[2],
-            _ => false,
-        };
-        Some(if avoided { 180 } else { 0 })
+        Some(self.tile(at)?.field_path_cost(walks_on))
     }
     fn tile(&self, at: MovementLocalPosition) -> Option<Tile> {
         self.tiles.get(&(at.x, at.y, at.floor)).copied().flatten()
@@ -1331,7 +1341,7 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
                 std::borrow::Cow::Borrowed(fact.qualified_tile())
             }
         };
-        merge_current_tile(self.room, self.content, at, &tile, items)
+        merge_current_tile(self.room, self.content, at, &tile, &items.items)
             .map(Some)
             .ok_or(SpellItemError::Rejected("current tile collision evidence"))
     }
@@ -1393,7 +1403,7 @@ fn merge_current_tile(
     content: &NativeGameplayState,
     at: MovementLocalPosition,
     tile: &crate::content::QualifiedSpellTile,
-    items: &crate::durability::spell_items_abi::DurableTileItems,
+    items: &[crate::durability::spell_items_abi::DurableTileItem],
 ) -> Option<Tile> {
     let mut solid = tile.flags().block_solid;
     let mut solid_after_push = solid;
@@ -1410,7 +1420,7 @@ fn merge_current_tile(
             z: i32::from(at.floor),
         },
     );
-    for item in &items.items {
+    for item in items {
         let policy = content.item_policy(
             &item.definition.production_key,
             &item.definition.revision_ref,

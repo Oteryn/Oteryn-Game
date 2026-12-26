@@ -8,6 +8,11 @@ use super::spell_item_transaction::{
 };
 use super::spell_items_abi::{QualifiedItemDefinition, SpellItemTransactionRequest};
 use sqlx::{Postgres, Row, Transaction};
+use std::time::Duration;
+
+/// No further due item is begun after this. A pass has two seconds for everything, and one that
+/// runs out of them keeps nothing: on a slow database a long queue would begin again for ever.
+const DUE_TIME: Duration = Duration::from_millis(500);
 
 pub async fn schedule_minted_item_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
@@ -128,6 +133,8 @@ pub(super) async fn is_one_due(
 pub struct DueItems {
     pub changed: usize,
     pub carried: usize,
+    /// The time ended before the due items did.
+    pub rest: bool,
 }
 
 /// Executes original source deadlines on the one actual Item store. Inventory
@@ -189,7 +196,13 @@ pub async fn drain_due_items_in_transaction(
       ORDER BY p.expires_at_unix_ms,i.item_instance_id LIMIT $4 FOR UPDATE OF i,p"#)
         .bind(world.as_slice()).bind(channel.as_slice()).bind(authority.generation().to_string()).bind(i64::try_from(limit).map_err(|_|SpellItemError::Rejected("Item timer batch bound"))?).fetch_all(&mut **tx).await?;
     let (mut changed, mut carried) = (0, 0);
+    let mut rest = false;
+    let started = tokio::time::Instant::now();
     for row in rows {
+        if changed > 0 && started.elapsed() >= DUE_TIME {
+            rest = true;
+            break;
+        }
         let item: String = row.try_get("item_instance_id")?;
         let transaction: String = row.try_get("transaction_id")?;
         let event: String = row.try_get("event_id")?;
@@ -291,6 +304,7 @@ pub async fn drain_due_items_in_transaction(
     Ok(DueItems {
         changed: changed + floor + torches,
         carried: carried + scrolls + torches,
+        rest,
     })
 }
 
@@ -327,7 +341,7 @@ pub async fn drain_due_field_chains_in_transaction(
 }
 
 /// Returns the next eligible deadline's distance from the database clock,
-/// within the owner's one-second polling horizon.
+/// within the owner's one-second polling horizon. It is zero when the time of the pass ended first.
 pub(super) async fn drain_field_chains_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemScopeAuthority,
@@ -345,7 +359,11 @@ pub(super) async fn drain_field_chains_in_transaction(
     let channel = authority.channel_bytes();
     let instance = authority.runtime_scope().instance_id();
     let mut changed = 0;
+    let started = tokio::time::Instant::now();
     while changed < limit {
+        if changed > 0 && started.elapsed() >= DUE_TIME {
+            return Ok((changed, Some(0)));
+        }
         let rows=sqlx::query(r#"SELECT i.item_instance_id::text,i.state_revision::text,i.quantity,p.source_stage,
        p.target_family,p.target_production_key,p.target_revision,g.stack_ordinal,
        p.expires_at_unix_ms-floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS due_in_ms,

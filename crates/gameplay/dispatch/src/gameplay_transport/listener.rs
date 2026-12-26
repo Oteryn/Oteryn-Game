@@ -1,8 +1,23 @@
 use super::*;
 use tokio::io::AsyncWriteExt;
 
-async fn shutdown_tls(stream: &mut tokio_rustls::server::TlsStream<TcpStream>) {
-    let _ = tokio::time::timeout(Duration::from_millis(250), stream.shutdown()).await;
+/// Sends what is queued and then the end of the TLS session. False when the peer did not take
+/// it in time.
+async fn shutdown_tls(stream: &mut IoStream) -> bool {
+    tokio::time::timeout(Duration::from_millis(250), stream.shutdown())
+        .await
+        .is_ok()
+}
+
+/// Ends the socket of a connection before its place in the listener is free, and with it the
+/// task that owns the socket.
+async fn end_socket(stream: IoStream, socket: Option<IoTask>, in_time: bool) {
+    drop(stream);
+    match socket {
+        Some(socket) if in_time => socket.closed().await,
+        Some(socket) => socket.abandon().await,
+        None => {}
+    }
 }
 use oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1;
 use std::{
@@ -12,7 +27,15 @@ use std::{
 };
 use tokio::sync::watch;
 
+mod io_task;
+mod wakes;
+use io_task::{IoStream, IoTask};
+use wakes::{Tracked, Wakes};
+
 type LossKey = (GameSessionId, u64);
+
+/// The loss and grace work of one ended admitted connection.
+type Lifecycle<'a> = Pin<Box<dyn Future<Output = ()> + 'a>>;
 
 tokio::task_local! {
     static LOSS_SIGNALS: RefCell<HashMap<LossKey, std::sync::Weak<LossSignal>>>;
@@ -191,7 +214,7 @@ pub(super) async fn reconnect_checkpoint(point: ReconnectCheckpoint) {
 /// One accepted connection. It holds a pre-admission place until `past_admission`.
 struct OpenConnection<'a> {
     past_admission: Rc<Cell<bool>>,
-    work: Pin<Box<dyn Future<Output = Option<EndedConnection>> + 'a>>,
+    work: Tracked<Pin<Box<dyn Future<Output = Option<EndedConnection>> + 'a>>>,
 }
 
 fn entering_connections(connections: &[OpenConnection<'_>]) -> usize {
@@ -253,11 +276,14 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
     O: ConnectionObserver,
 {
     let units = Semaphore::new(limits.handshake_units);
+    // A wake of one connection or lifecycle polls only that one; everything else here polls
+    // with the waker of the listener itself.
+    let wakes = Wakes::default();
     let mut connections: Vec<OpenConnection<'_>> = Vec::new();
     // Loss/grace lifecycles of ended admitted connections. They hold no socket
     // and at most one exists per admitted session, so they stay outside the
     // connection budget; shutdown cancels them.
-    let mut lifecycles: Vec<Pin<Box<dyn Future<Output = ()> + '_>>> = Vec::new();
+    let mut lifecycles: Vec<Tracked<Lifecycle<'_>>> = Vec::new();
     let mut stopping = pin!(async {
         match drain {
             Some(drain) => {
@@ -272,6 +298,8 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
     let mut accept_pause: Option<Pin<Box<tokio::time::Sleep>>> = None;
     let listener = poll_fn(|context| {
         let poll_started = std::time::Instant::now();
+        let measured = node_metrics::listener_poll_started();
+        wakes.listen(context);
         if !stopped && stopping.as_mut().poll(context).is_ready() {
             stopped = true;
             if drain.and_then(|drain| drain.reset()).is_some() {
@@ -291,10 +319,9 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
             match listener.poll_accept(context) {
                 Poll::Ready(Ok((stream, _))) => {
                     let past_admission = Rc::new(Cell::new(false));
-                    entering += 1;
-                    connections.push(OpenConnection {
-                        past_admission: Rc::clone(&past_admission),
-                        work: Box::pin(DurabilityRoot::with_holder_owner(serve_accepted(
+                    let admitted = Rc::clone(&past_admission);
+                    let work: Pin<Box<dyn Future<Output = Option<EndedConnection>> + '_>> =
+                        Box::pin(DurabilityRoot::with_holder_owner(serve_accepted(
                             stream,
                             tls,
                             &units,
@@ -305,7 +332,11 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
                             shutdown,
                             drain,
                             past_admission,
-                        ))),
+                        )));
+                    entering += 1;
+                    connections.push(OpenConnection {
+                        past_admission: admitted,
+                        work: wakes.track(work),
                     });
                 }
                 Poll::Ready(Err(_)) => {
@@ -318,25 +349,29 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
             }
         }
         let was_full = !limits.has_room(connections.len(), entering);
-        connections.retain_mut(
-            |connection| match timed_poll(connection.work.as_mut(), context) {
+        connections.retain_mut(|connection| {
+            let polled = connection
+                .work
+                .poll_woken(|work, context| timed_poll(work.as_mut(), context));
+            match polled {
                 Poll::Pending => true,
                 Poll::Ready(lost) => {
                     if let Some(EndedConnection { lost, publication }) = lost
                         && !loss_drain_elapsed
                     {
-                        let mut lifecycle = Box::pin(DurabilityRoot::with_holder_owner(
+                        let lifecycle: Lifecycle<'_> = Box::pin(DurabilityRoot::with_holder_owner(
                             run_control_loss_lifecycle(authority, lost, shutdown, publication),
                         ));
+                        let mut lifecycle = wakes.track(lifecycle);
                         // Registers the lifecycle's first wake-up.
-                        if lifecycle.as_mut().poll(context).is_pending() {
+                        if poll_lifecycle(&mut lifecycle).is_pending() {
                             lifecycles.push(lifecycle);
                         }
                     }
                     false
                 }
-            },
-        );
+            }
+        });
         if was_full
             && limits.has_room(connections.len(), entering_connections(&connections))
             && !stopped
@@ -348,7 +383,7 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
         if loss_drain_elapsed {
             lifecycles.clear();
         } else {
-            lifecycles.retain_mut(|lifecycle| lifecycle.as_mut().poll(context).is_pending());
+            lifecycles.retain_mut(|lifecycle| poll_lifecycle(lifecycle).is_pending());
         }
         let polled = poll_started.elapsed();
         if polled >= LISTENER_POLL_REPORT {
@@ -359,6 +394,7 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
                 lifecycles.len(),
             ));
         }
+        node_metrics::listener_polled(measured, connections.len());
         if stopped && connections.is_empty() && lifecycles.is_empty() {
             Poll::Ready(())
         } else {
@@ -377,6 +413,10 @@ const LISTENER_POLL_REPORT: Duration = Duration::from_millis(500);
 /// the reset. Boot recovery owns any remaining work after the holder ends.
 const RESET_LOSS_DRAIN_WINDOW: Duration = Duration::from_secs(SAME_SESSION_GRACE_SECONDS as u64)
     .saturating_add(crate::durability::ROOT_RECOVERY_WINDOW.saturating_mul(2));
+
+fn poll_lifecycle(lifecycle: &mut Tracked<Lifecycle<'_>>) -> Poll<()> {
+    lifecycle.poll_woken(|lifecycle, context| lifecycle.as_mut().poll(context))
+}
 
 /// Polls one connection and reports a poll that kept the shared listener task (NBDIAG-6).
 fn timed_poll(
@@ -500,16 +540,23 @@ where
     let entry_started = tokio::time::Instant::now();
     let entry_step = std::sync::atomic::AtomicU8::new(0);
     let handshake_expired = std::sync::atomic::AtomicBool::new(false);
+    let mut socket = None;
     let entry = async {
         let unit = units.acquire().await.ok()?;
         entry_step.store(1, std::sync::atomic::Ordering::Relaxed);
+        // From here the socket and its TLS session belong to a task on the workers. This future
+        // reads and writes only the bounded memory between them.
+        let (mut stream, task) = io_task::spawn(
+            tcp_tls::accept_tls(stream, tls.clone()),
+            trace.map(format_connection_trace),
+        );
+        socket = Some(task);
         // A silent peer must not keep the unit from others for the whole entry deadline.
-        let handshake = tcp_tls::accept_tls(stream, tls.clone());
-        let Ok(accepted) = tokio::time::timeout(handshake_deadline, handshake).await else {
+        let Ok(accepted) = tokio::time::timeout(handshake_deadline, stream.opened()).await else {
             handshake_expired.store(true, std::sync::atomic::Ordering::Relaxed);
             return None;
         };
-        let mut stream = accepted.ok()?;
+        accepted.ok()?;
         entry_step.store(2, std::sync::atomic::Ordering::Relaxed);
         // A peer may connect ahead and speak later. It waits without a unit until the entry
         // deadline; only a large frame takes one again, before its buffer is allocated.
@@ -569,6 +616,9 @@ where
             ),
             trace,
         );
+        if let Some(socket) = socket {
+            socket.closed().await;
+        }
         observer.ended(ConnectionEnd::TransportFailed);
         return None;
     };
@@ -576,13 +626,20 @@ where
         operator_event_with_trace(&format!("event=connection_entry_slow ms={entry_ms}"), trace);
     }
     if super::world_login_info::route(&mut stream, &frame, authority).await {
-        shutdown_tls(&mut stream).await;
+        let in_time = shutdown_tls(&mut stream).await;
+        end_socket(stream, socket, in_time).await;
         return None;
     }
     // The owning authority's decision is never cancelled midway.
     if cast_observer::ingress(&frame) {
         if let Some(node) = authority.cast_node() {
+            stream.flush_when_queued();
             let _ = cast_observer::serve(stream, &frame, node, shutdown, unit).await;
+        } else {
+            drop(stream);
+        }
+        if let Some(socket) = socket {
+            socket.closed().await;
         }
         observer.ended(ConnectionEnd::AdmissionRefused(
             connection::AdmissionRefusal::Unavailable,
@@ -741,7 +798,7 @@ where
     } = failure;
     let definite_failure = failure.is_some();
     // An unserved disconnect here is a listener shutdown without a retiring reset.
-    if matches!(
+    let in_time = if matches!(
         (&end, served),
         (
             ConnectionEnd::AdmittedThenLoggedOut(_)
@@ -750,9 +807,11 @@ where
             _
         ) | (ConnectionEnd::AdmittedThenDisconnected(_), false)
     ) {
-        shutdown_tls(&mut stream).await;
-    }
-    drop(stream);
+        shutdown_tls(&mut stream).await
+    } else {
+        true
+    };
+    end_socket(stream, socket, in_time).await;
     report_transport_close(&end, served, admit_started.elapsed(), trace);
     if published && let Some(failure) = failure {
         operator_event_with_trace(

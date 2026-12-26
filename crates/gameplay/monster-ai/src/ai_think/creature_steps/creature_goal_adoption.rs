@@ -5,6 +5,7 @@ impl CreatureAiTable {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn refresh_goals(
         &mut self,
+        keys: &[[u8; 16]],
         runtime: &mut ChannelRuntimeV1,
         cells: &NativeEntryMovementCells,
         blocking: &dyn CellBlocker,
@@ -13,7 +14,10 @@ impl CreatureAiTable {
         now: u64,
         source: &dyn CurrentCreatureSpeedReader,
     ) {
-        for entry in self.entries.values_mut() {
+        for key in keys {
+            let Some(entry) = self.entries.get_mut(key) else {
+                continue;
+            };
             let Some(report) = entry.state.last.as_ref() else {
                 continue;
             };

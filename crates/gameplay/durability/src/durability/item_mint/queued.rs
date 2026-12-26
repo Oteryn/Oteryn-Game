@@ -257,7 +257,7 @@ impl PlannedKillCorpse {
             touches,
             Arc::new(QueuedKillCorpse(self)),
         )
-        .alone_under(lane)
+        .under_lane(lane)
         .beside_the_carried()
         .with_corpse(shown))
     }

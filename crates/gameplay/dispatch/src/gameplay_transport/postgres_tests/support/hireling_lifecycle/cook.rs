@@ -558,6 +558,13 @@ impl Client {
         let length=usize::try_from(self.stream.read_u32().await?)?;assert!(length<=1 <<20);
         let mut frame=vec![0;length];self.stream.read_exact(&mut frame).await?;
         let envelope=decode_wire_envelope(&frame).map_err(debug)?;
+        // A client that answers no probe is taken as gone after three of them.
+        if envelope.message_type()==MessageType::LivenessProbe {
+            let probe=oteryn_protocol_oteryn::decode_liveness_probe(envelope.payload()).map_err(debug)?;
+            let ack=oteryn_protocol_oteryn::encode_liveness_ack(self.generation,probe,0).map_err(debug)?;
+            self.stream.write_u32(u32::try_from(ack.len())?).await?;
+            self.stream.write_all(&ack).await?;
+        }
         if envelope.message_type()==MessageType::SnapshotChunk {
             let (_,domains)=oteryn_protocol_oteryn::decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
             for domain in domains {

@@ -419,8 +419,7 @@ fn only_experience(entry: &PendingKillSettlement) -> bool {
 /// Every Character with a body here, and its session.
 fn local_characters(runtime: &ChannelRuntimeV1) -> Option<BTreeMap<CharacterId, GameSessionId>> {
     let mut local = BTreeMap::new();
-    for (actor, _, session) in runtime.positioned_actor_census().ok()? {
-        let Some(session) = session else { continue };
+    for (actor, _, session) in runtime.positioned_player_census().ok()? {
         let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
             continue;
         };

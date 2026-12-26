@@ -241,14 +241,13 @@ pub(in crate::gameplay_transport) fn publish_party_loot(
         return;
     }
     let (name, creature) = creature;
-    let Ok(census) = runtime.positioned_actor_census() else {
+    let Ok(census) = runtime.positioned_player_census() else {
         return;
     };
     // A peer can have published the party's new mode or roster while this read was in flight.
     let party = census
         .iter()
         .filter_map(|&(actor, _, session)| {
-            let session = session?;
             let lease = runtime.bound_attacker_lease(actor, session).ok()?;
             let current = runtime.cached_world_party(actor, session).ok().flatten()?;
             (current.world == party.world
@@ -272,7 +271,6 @@ pub(in crate::gameplay_transport) fn publish_party_loot(
     let peers: Vec<_> = census
         .into_iter()
         .filter_map(|(actor, _, session)| {
-            let session = session?;
             if session == principal.session {
                 return None;
             }
@@ -468,11 +466,10 @@ fn party_loot_recipients(
         return Vec::new();
     };
     runtime
-        .positioned_actor_census()
+        .positioned_player_census()
         .unwrap_or_default()
         .into_iter()
         .filter_map(|(actor, _, session)| {
-            let session = session?;
             let lease = runtime.bound_attacker_lease(actor, session).ok()?;
             party
                 .members

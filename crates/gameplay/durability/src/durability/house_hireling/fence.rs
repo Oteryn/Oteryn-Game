@@ -1,9 +1,12 @@
 //! Named-House inventory authority for Hireling services. An activity Instance is never a House.
 use super::super::DurabilityError;
-use super::super::character_progression::{assert_item_only_fence, numeric_u64};
+use super::super::character_progression::{
+    assert_item_only_fence, numeric_u64, observe_item_only_fence,
+};
 use super::super::house_scope_handoff::HouseId;
 use super::super::item_transfer::CurrentCharacterItemFence;
 use super::super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation};
+use crate::domain::CharacterId;
 use crate::foundation::RuntimeScopeRefV1;
 use sqlx::{Postgres, Row, Transaction};
 
@@ -50,19 +53,43 @@ pub(crate) async fn active_house_session_account(
     node: &NodeIncarnationProof,
     fence: &CurrentCharacterItemFence,
 ) -> Result<Option<String>, DurabilityError> {
+    check_active_house_session(tx, node, fence, true).await
+}
+
+/// The same active House controller from a consistent read-only snapshot.
+pub(in crate::durability) async fn observe_active_house_session(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+) -> Result<bool, DurabilityError> {
+    Ok(check_active_house_session(tx, node, fence, false)
+        .await?
+        .is_some())
+}
+
+async fn check_active_house_session(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    lock: bool,
+) -> Result<Option<String>, DurabilityError> {
     if !matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. }) {
         return Ok(None);
     }
-    let session = sqlx::query(
-        "SELECT account_id::text, uuid_send(origin_channel_id) AS origin
+    let sql = "SELECT account_id::text, uuid_send(origin_channel_id) AS origin
          FROM game_durability_reconnect_sessions
          WHERE game_session_id=encode($1,'hex')::uuid AND runtime_scope_kind=2
            AND runtime_scope_house_key IS NOT NULL
-           AND session_state=2 AND current_transport_ref IS NOT NULL FOR SHARE",
-    )
-    .bind(fence.game_session_id.as_bytes().as_slice())
-    .fetch_optional(&mut **tx)
-    .await?;
+           AND session_state=2 AND current_transport_ref IS NOT NULL FOR SHARE";
+    let sql = if lock {
+        sql
+    } else {
+        sql.trim_end_matches(" FOR SHARE")
+    };
+    let session = sqlx::query(sql)
+        .bind(fence.game_session_id.as_bytes().as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
     let Some(session) = session else {
         return Ok(None);
     };
@@ -70,7 +97,7 @@ pub(crate) async fn active_house_session_account(
     let origin = origin
         .try_into()
         .map_err(|_| DurabilityError::InvalidStoredState)?;
-    if assert_house_custody_fence(tx, node, fence, origin)
+    if check_house_custody_fence(tx, node, fence, origin, lock)
         .await?
         .is_none()
     {
@@ -204,6 +231,58 @@ pub(crate) async fn assert_house_inventory_fence(
         return Ok(false);
     };
     lock_house_inventory_access(tx, node, fence, &current).await
+}
+
+/// The role that the current ACL gives one Character in one open House, without a lock.
+pub(in crate::durability) async fn observe_house_access(
+    tx: &mut Transaction<'_, Postgres>,
+    house: &HouseId,
+    character: CharacterId,
+) -> Result<Option<String>, DurabilityError> {
+    Ok(sqlx::query_scalar(
+        "SELECT role FROM game_house_access_observed(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)
+         WHERE content_fenced IS FALSE AND role IN('OWNER','SUBOWNER','GUEST')",
+    )
+    .bind(house.world_id().as_bytes().as_slice())
+    .bind(house.house_key())
+    .bind(character.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
+/// [`assert_house_inventory_fence`] for a look: the same facts from its one snapshot.
+pub(in crate::durability) async fn observe_house_inventory_fence(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    origin_channel: [u8; 16],
+) -> Result<bool, DurabilityError> {
+    let Some(house) = observe_house_custody_fence(tx, node, fence, origin_channel).await? else {
+        return Ok(false);
+    };
+    Ok(observe_house_access(tx, &house, fence.character_id)
+        .await?
+        .is_some())
+}
+
+/// [`assert_inventory_fence`] for a look.
+pub(in crate::durability) async fn observe_inventory_fence(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    origin_channel: [u8; 16],
+) -> Result<bool, DurabilityError> {
+    match fence.runtime_scope {
+        RuntimeScopeRefV1::Channel { channel_id, .. }
+            if *channel_id.as_bytes() == origin_channel =>
+        {
+            Ok(observe_item_only_fence(tx, fence, node).await?.is_ok())
+        }
+        RuntimeScopeRefV1::Instance { .. } => {
+            observe_house_inventory_fence(tx, node, fence, origin_channel).await
+        }
+        _ => Ok(false),
+    }
 }
 
 /// Lock and check the ACL after proving current named-House custody.

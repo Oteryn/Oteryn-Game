@@ -1,6 +1,7 @@
 //! Actual Channel periodic turns join fenced tile reads to the existing player
 //! condition store. A historical field creator is never a current PvP grant.
 use super::super::ComposedFreshAdmission;
+use super::super::node_metrics::{RuntimeUser, wait_runtime};
 use super::{ChannelSpellStates, qualified_protection_zone};
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ReferenceItemField, ReferenceItemType};
@@ -443,7 +444,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let seasonal_deadline = self.seasonal_regeneration_deadline();
         // Lock order (§1.2): the lane before any Channel guard.
         let permit = self.optional_spell_lane_permit().await?;
-        let mut runtime = self.runtime.lock().await;
+        let wait = wait_runtime(RuntimeUser::Conditions);
+        let mut runtime = wait.held(self.runtime.lock().await);
         let mut states = self.states.spell_states.lock().await;
         // The paid lever reserves these actors until the encounter owner publishes.
         if self.source_boss_publishing(session) || states.has_pending_spell_commit(actor, session) {

@@ -1146,7 +1146,7 @@ impl DurabilityRoot {
         let node = node.clone();
 
         let mut weight_context = weights;
-        self.issue_semantic_pass_in_turn()
+        self.issue_payment_pass()
             .await?
             .run_with_context(&mut weight_context,move |holder, deadline, weights| {
                 Box::pin(async move {

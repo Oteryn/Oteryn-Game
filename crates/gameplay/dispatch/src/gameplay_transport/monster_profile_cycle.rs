@@ -20,6 +20,7 @@ pub(super) mod rotten_waves;
 pub(super) mod source_heals;
 pub(super) mod source_items;
 mod turn;
+pub(super) mod turn_catalogue;
 
 pub(super) fn publish_native_facing(
     runtime: &mut ChannelRuntimeV1,

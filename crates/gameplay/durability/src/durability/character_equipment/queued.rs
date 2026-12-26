@@ -12,6 +12,7 @@ use super::super::item_mint_audit::Type2Transaction;
 use super::super::item_queue::{
     QueuedFuture, QueuedItem, QueuedItemError, QueuedItemWrite, QueuedWriteContext,
 };
+use super::super::item_timed_runtime::WornTime;
 use super::super::item_transfer::{BackpackEntry, InventoryItem, ItemStackClass};
 use super::super::item_use::ItemUseInventory;
 use super::*;
@@ -19,14 +20,48 @@ use oteryn_gameplay_domain::domain::equipment_policy_abi::{
     EquipmentClaims, QualifiedEquipmentPolicy,
 };
 use std::sync::Arc;
+use std::time::Instant;
 
 /// When the player is answered.
 pub(super) enum MoveTime<'a> {
     /// After this transaction. The store makes the ids, and what leaves the gear pays the last
     /// time of its imbuements.
     Now(Option<&'a EquipmentImbuementDebits<'a>>),
-    /// Before it. Nothing with an imbuement or a time of its own is moved.
-    Before(&'a PreparedWornMove),
+    /// Before it, at this moment. Nothing with an imbuement is moved. The last time of what
+    /// leaves the gear is written already.
+    Before {
+        prepared: &'a PreparedWornMove,
+        at: Instant,
+    },
+}
+
+/// The moment of a move that was answered at `at`, for its receipt. The clock of the store and that
+/// of this process may differ, so only the time since then is taken from here. The caller has
+/// locked the root of the Character, and its last recorded moment never comes after this one.
+pub(super) async fn stored_moment(
+    tx: &mut Transaction<'_, Postgres>,
+    character: [u8; 16],
+    at: Instant,
+) -> Result<i64> {
+    let age = i64::try_from(at.elapsed().as_millis())
+        .map_err(|_| rejected("equipment move of long ago"))?;
+    Ok(sqlx::query_scalar(
+        "SELECT GREATEST(floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint - $2, \
+                (SELECT max(moved_at_unix_ms) FROM game_character_equipment_receipts \
+                  WHERE character_id = encode($1,'hex')::uuid AND moved_at_unix_ms IS NOT NULL))",
+    )
+    .bind(character.as_slice())
+    .bind(age)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
+/// The ids of a move, and the session that asks for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WornMoveIds {
+    pub session: [u8; 16],
+    pub transaction: [u8; 16],
+    pub event: [u8; 16],
 }
 
 /// What memory fixed when it answered.
@@ -121,6 +156,8 @@ pub struct WearFacts {
     pub state_revision: u64,
     /// It has no imbuement and no time or charges of its own.
     pub bare: bool,
+    /// The time that is left of an item that was worn before. It has no imbuement and no charges.
+    pub time: Option<u64>,
 }
 
 /// A move of gear that memory may answer.
@@ -135,6 +172,27 @@ pub struct PlannedWornMove {
 }
 
 impl PlannedWornMove {
+    /// The id of the transaction that will write it.
+    #[must_use]
+    pub const fn transaction(&self) -> [u8; 16] {
+        self.prepared.transaction
+    }
+
+    /// The item that the move puts on.
+    #[must_use]
+    pub fn put_on(&self) -> Option<[u8; 16]> {
+        self.request.to_slot.map(|_| self.request.item)
+    }
+
+    /// The item that the move takes off.
+    #[must_use]
+    pub fn taken_off(&self) -> Option<[u8; 16]> {
+        match self.request.from_slot {
+            Some(_) => Some(self.request.item),
+            None => self.prepared.replaced.map(|(item, _)| item),
+        }
+    }
+
     /// The items that the move puts on or takes off.
     #[must_use]
     pub fn moved(&self) -> Vec<[u8; 16]> {
@@ -144,13 +202,16 @@ impl PlannedWornMove {
     }
 
     /// The entry of the list, and what the Character carries after it. `press` is the hotkey that
-    /// asked for the move. Its receipt keeps the words of the command.
+    /// asked for the move. Its receipt keeps the words of the command. `last` is the time that
+    /// [`Self::taken_off`] was worn and that no entry has yet, under the id of this move. It is
+    /// written with the move.
     #[must_use]
     pub fn into_queued<C: EquipmentMoveContent + Send + Sync + 'static>(
         self,
         fence: &CurrentCharacterItemFence,
         command: CommandRef,
         press: Option<&HotkeyPress>,
+        last: Option<WornTime>,
         content: Arc<C>,
     ) -> (QueuedItem, ItemUseInventory) {
         let moved = self.moved();
@@ -168,6 +229,8 @@ impl PlannedWornMove {
             resolved,
             asked,
             prepared: self.prepared,
+            at: Instant::now(),
+            last,
         };
         let entry = QueuedItem::new(self.prepared.transaction, fence, touches, Arc::new(write))
             .changing_only(moved)
@@ -176,7 +239,8 @@ impl PlannedWornMove {
     }
 }
 
-/// An item that is only itself: no container, no ammunition, and nothing that runs out.
+/// An item that is only itself: no container, no ammunition, and no charges. It may run out while
+/// it is worn. An item that burns wherever it is stays with its owner.
 fn plain(
     content: &impl EquipmentMoveContent,
     definition: &TypedDefinitionRef,
@@ -188,7 +252,9 @@ fn plain(
         && !content.is_quiver_item(key, revision)
         && !content.is_ammunition_item(key, revision)
         && !content.is_timed_item(key, revision)
-        && content.full_timed_values(definition).is_none()
+        && content
+            .full_timed_values(definition)
+            .is_none_or(|full| full.charges().is_none())
 }
 
 /// Whether both copies name the same gear.
@@ -204,14 +270,15 @@ fn same_gear(carried: &ItemUseInventory, worn: &EquipmentSnapshot) -> bool {
 }
 
 /// Plan one move between a slot and the main backpack. `facts` are those of an item that is put
-/// on. `wearer` gives level and vocation key, and is asked only when the item has such a rule.
+/// on. What runs out while it is worn starts with the move. `wearer` gives level and vocation key,
+/// and is asked only when the item has such a rule.
 /// `None`: its owner decides, and nothing has happened.
 pub fn plan_worn_move(
     (carried, worn): (&ItemUseInventory, &EquipmentSnapshot),
     content: &impl EquipmentMoveContent,
     (request, facts): (EquipmentMove, Option<WearFacts>),
     wearer: impl FnOnce() -> Option<(u64, &'static str)>,
-    ids: impl FnOnce() -> Option<([u8; 16], [u8; 16])>,
+    ids: impl FnOnce() -> Option<WornMoveIds>,
 ) -> Option<PlannedWornMove> {
     let bag = carried.backpack.as_ref()?;
     if worn.content_digest != content.source_digest()
@@ -254,6 +321,8 @@ pub fn plan_worn_move(
         );
         Some(())
     };
+    // The stored time of what is put on, if it runs out.
+    let mut starts = None;
     let (ordinal, replaced) = match (request.from_slot, request.to_slot) {
         (Some(from), None) => {
             let old = worn
@@ -280,7 +349,6 @@ pub fn plan_worn_move(
             (ordinal, None)
         }
         (None, Some(slot)) => {
-            let facts = facts.filter(|facts| facts.bare)?;
             let source = bag
                 .entries
                 .iter()
@@ -297,6 +365,11 @@ pub fn plan_worn_move(
             {
                 return None;
             }
+            let runs_out = content.full_timed_values(&item.definition).is_some();
+            let facts = facts.filter(|facts| {
+                facts.bare || runs_out && facts.time.is_some_and(|left| left > 0)
+            })?;
+            starts = runs_out.then_some(facts.time);
             let proposed = claims(&policy, slot).ok()?;
             let mut replaced = None;
             for old in &worn.items {
@@ -348,7 +421,25 @@ pub fn plan_worn_move(
         })
         .collect();
     inventory.backpack.as_mut()?.entries = entries;
-    let (transaction, event) = ids()?;
+    let WornMoveIds {
+        session,
+        transaction,
+        event,
+    } = ids()?;
+    if let Some(time) = starts
+        && let Some(item) = after
+            .items
+            .iter_mut()
+            .find(|item| item.item_instance_id == request.item)
+    {
+        item.wear = Some(EquipmentWear {
+            placement: transaction,
+            placement_session: Some(session),
+            placement_age_ms: None,
+            checkpoint_age_ms: None,
+            stored_remaining_ms: time.map(Some),
+        });
+    }
     Some(PlannedWornMove {
         request,
         prepared: PreparedWornMove {
@@ -373,6 +464,10 @@ struct QueuedWornMove<C> {
     /// What the player asked for. The receipt is bound to it.
     asked: EquipmentIntent,
     prepared: PreparedWornMove,
+    /// When the player was answered.
+    at: Instant,
+    /// The last time that the item it takes off was worn.
+    last: Option<WornTime>,
 }
 
 impl<C> std::fmt::Debug for QueuedWornMove<C> {
@@ -383,6 +478,7 @@ impl<C> std::fmt::Debug for QueuedWornMove<C> {
             .field("asked", &self.asked)
             .field("request", &self.request)
             .field("prepared", &self.prepared)
+            .field("last", &self.last)
             .finish_non_exhaustive()
     }
 }
@@ -425,7 +521,18 @@ impl<C: EquipmentMoveContent + Send + Sync + 'static> QueuedWornMove<C> {
         {
             return Err(rejected("equipment changed since memory"));
         }
-        let time = MoveTime::Before(&self.prepared);
+        if let Some(last) = &self.last {
+            last.write(tx, fence.character_id)
+                .await
+                .map_err(|error| match error {
+                    QueuedItemError::Unavailable(error) => EquipmentError::Durability(error),
+                    QueuedItemError::Refused => rejected("equipment last worn time"),
+                })?;
+        }
+        let time = MoveTime::Before {
+            prepared: &self.prepared,
+            at: self.at,
+        };
         apply_resolved_equipment_in_transaction(
             tx,
             &authority,
@@ -473,12 +580,16 @@ impl DurabilityRoot {
             Box::pin(async move {
                 let mut tx =
                     super::super::db::begin_observation_transaction(connection, deadline).await?;
-                let row: Option<(i16, String, bool)> = sqlx::query_as(
+                let row: Option<(i16, String, bool, Option<i64>)> = sqlx::query_as(
                     "SELECT COALESCE((SELECT t.tier FROM game_item_tiers t WHERE t.item_instance_id=i.item_instance_id),0)::smallint, \
                             i.state_revision::text, \
-                            NOT EXISTS(SELECT 1 FROM game_item_imbuements m WHERE m.item_instance_id=i.item_instance_id) \
-                        AND NOT EXISTS(SELECT 1 FROM game_item_active_timed_states s WHERE s.item_instance_id=i.item_instance_id) \
+                            m.item_instance_id IS NULL AND s.charges IS NULL AND s.remaining_ms IS NULL AND s.deadline_at IS NULL, \
+                            CASE WHEN m.item_instance_id IS NULL AND s.charges IS NULL AND s.deadline_at IS NULL \
+                                 THEN s.remaining_ms END \
                        FROM game_item_instances i \
+                       LEFT JOIN game_item_timed_states s ON s.item_instance_id=i.item_instance_id \
+                       LEFT JOIN LATERAL (SELECT b.item_instance_id FROM game_item_imbuements b \
+                                           WHERE b.item_instance_id=i.item_instance_id LIMIT 1) m ON true \
                       WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1",
                 )
                 .bind(item.as_slice())
@@ -486,13 +597,17 @@ impl DurabilityRoot {
                 .fetch_optional(&mut *tx)
                 .await?;
                 super::super::db::commit_semantic_read(tx, deadline).await?;
-                row.map(|(tier, revision, bare)| -> std::result::Result<_, DurabilityError> {
+                row.map(|(tier, revision, bare, time)| -> std::result::Result<_, DurabilityError> {
                     Ok(WearFacts {
                         tier: u8::try_from(tier).map_err(|_| DurabilityError::InvalidStoredState)?,
                         state_revision: revision
                             .parse()
                             .map_err(|_| DurabilityError::InvalidStoredState)?,
                         bare,
+                        time: time
+                            .map(u64::try_from)
+                            .transpose()
+                            .map_err(|_| DurabilityError::InvalidStoredState)?,
                     })
                 })
                 .transpose()

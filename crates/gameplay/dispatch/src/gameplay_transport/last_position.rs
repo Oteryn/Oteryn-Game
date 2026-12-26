@@ -103,7 +103,7 @@ const NEXT_DUE: Duration = LAST_POSITION_WRITE_INTERVAL.saturating_sub(WRITE_PAS
 /// player admission (`SPAWN_ACTIVATION_PLAYER_HEADROOM`, the D128 target of 500 concurrent
 /// players per Channel). Not the listener's connection limit: a track outlives its socket while
 /// the actor is held for reconnect, and a freed connection admits another character.
-const MAX_TRACKED_SESSIONS: usize = 500;
+pub(super) const MAX_TRACKED_SESSIONS: usize = 500;
 
 /// The batches of a pass in which every tracked session of a Channel is due.
 const MAX_WRITE_BATCHES: usize = MAX_TRACKED_SESSIONS.div_ceil(LAST_POSITION_WRITE_BATCH);
@@ -132,6 +132,10 @@ const _: () = assert!(MAX_WRITE_PASS.as_millis() <= WRITE_PASS_SLACK.as_millis()
 const _: () = assert!(MAX_WRITE_LAG.as_millis() <= WRITE_PASS_SLACK.as_millis());
 // A track outlives its socket, so the tracked sessions may exceed the open connections.
 const _: () = assert!(MAX_TRACKED_SESSIONS > super::MAX_CONNECTIONS);
+// The spawns leave a slot free for every player the Channel may be configured for.
+const _: () = assert!(
+    MAX_TRACKED_SESSIONS <= oteryn_gameplay_entities::carrier::SPAWN_ACTIVATION_PLAYER_HEADROOM
+);
 
 /// The longest the writer sleeps, so a newly tracked session is seen without a wake-up.
 const WRITER_MAX_SLEEP: Duration = super::QUEST_RETRY_CADENCE;

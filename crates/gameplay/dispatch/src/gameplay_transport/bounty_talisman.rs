@@ -180,14 +180,14 @@ impl crate::gameplay_transport::actor_spell::ChannelSpellStates {
         session: GameSessionId,
         race: Option<&str>,
     ) {
-        self.elite_bounties.retain(|(actor, id, _)| {
-            *id != session && runtime.player_control_facts(*actor, *id).is_ok()
-        });
+        // Another session's row ends when its reader finds no live state, or when a player joins.
+        self.elite_bounties.remove(&session);
         if let Some(race) = race
             && let Ok(Some((actor, _))) = runtime.positioned_player_for_session(session)
             && runtime.player_control_facts(actor, session).is_ok()
         {
-            self.elite_bounties.push((actor, session, race.to_owned()));
+            self.elite_bounties
+                .insert(session, (actor, race.to_owned()));
         }
     }
     /// The condition owner has already qualified the tick. Historical race facts
@@ -216,30 +216,16 @@ impl crate::gameplay_transport::actor_spell::ChannelSpellStates {
             self.elite_bounty(runtime, target, session, race)
         } else {
             // Older live-source conditions have an exact placement label but no history.
-            runtime.visible_entities().creatures.iter().any(|creature| {
-                provenance.source.as_deref()
-                    == Some(
-                        format!(
-                            "creature:{}",
-                            creature
-                                .actor
-                                .placement_identity()
-                                .iter()
-                                .map(|byte| format!("{byte:02x}"))
-                                .collect::<String>()
-                        )
-                        .as_str(),
-                    )
-                    && runtime
-                        .companion_snapshot(creature.actor)
-                        .is_ok_and(|source| {
-                            self.elite_bounty(
-                                runtime,
-                                target,
-                                session,
-                                &source.state.policy.definition_key,
-                            )
-                        })
+            let named = provenance.source.as_deref().and_then(placement_label);
+            named.is_some_and(|named| {
+                runtime
+                    .placed_actor_named(named)
+                    .filter(|source| runtime.contains_live_creature(*source))
+                    .and_then(|source| runtime.companion_snapshot(source).ok())
+                    .is_some_and(|source| {
+                        let race = &source.state.policy.definition_key;
+                        self.elite_bounty(runtime, target, session, race)
+                    })
             })
         };
         if elite {
@@ -258,8 +244,53 @@ impl crate::gameplay_transport::actor_spell::ChannelSpellStates {
         self.get(runtime, actor, session).is_some()
             && self
                 .elite_bounties
-                .iter()
-                .any(|(present, id, key)| *present == actor && *id == session && key == race)
+                .get(&session)
+                .is_some_and(|(present, key)| *present == actor && key == race)
+    }
+}
+
+/// The placement identity in a `creature:<32 lowercase hex digits>` label.
+pub(in crate::gameplay_transport) fn placement_label(source: &str) -> Option<[u8; 16]> {
+    let digits = source.strip_prefix("creature:")?;
+    if digits.len() != 32
+        || !digits
+            .bytes()
+            .all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return None;
+    }
+    let mut identity = [0; 16];
+    for (byte, pair) in identity
+        .iter_mut()
+        .zip(digits.as_bytes().as_chunks::<2>().0)
+    {
+        *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
+    }
+    Some(identity)
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::placement_label;
+
+    #[test]
+    fn a_placement_label_is_exactly_its_written_form() {
+        let digits: String = (0..16_u8)
+            .map(|byte| format!("{:02x}", byte * 17))
+            .collect();
+        assert_eq!(
+            placement_label(&format!("creature:{digits}")),
+            Some(std::array::from_fn(|byte| byte as u8 * 17))
+        );
+        for other in [
+            format!("creature:{}", digits.to_uppercase()),
+            format!("creature:{digits}0"),
+            format!("creature:+{}", &digits[1..]),
+            format!("player:{digits}"),
+            "creature:field:{}".to_owned(),
+        ] {
+            assert_eq!(placement_label(&other), None, "{other}");
+        }
     }
 }
 

@@ -55,7 +55,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
     ) -> Option<WorldSpatialObservation> {
-        let mut runtime = self.runtime.lock().await;
+        let wait = wait_runtime(RuntimeUser::View);
+        let mut runtime = wait.held(self.runtime.lock().await);
         if let Some((_, state)) = runtime.house_observer(actor).ok()? {
             return self.wire_observation(
                 &runtime,
@@ -87,17 +88,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<world_spatial::ChannelEntities> {
         use world_spatial::VisibleKind;
         let own_session = if forecasts {
-            self.runtime
-                .lock()
-                .await
-                .positioned_melee_player_census()
-                .ok()
-                .and_then(|census| {
-                    census
-                        .into_iter()
-                        .find(|(a, _, _)| *a == actor)
-                        .map(|(_, _, session)| session)
-                })
+            self.runtime.lock().await.positioned_player_session(actor)
         } else {
             None
         };
@@ -106,12 +97,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let legacy = if forecasts {
+        let source_world = self
+            .rooms()
+            .gate_source_world()
+            .is_some_and(|room| room.source_world().is_some());
+        // A World Bundle answers from its own doors; nothing is copied for it.
+        let legacy = if forecasts && !source_world && self.bundle_map().is_none() {
             self.door.lock().await.blocking_cells().clone()
         } else {
             std::collections::BTreeSet::new()
         };
-        let runtime = self.runtime.lock().await;
+        let wait = wait_runtime(RuntimeUser::View);
+        let runtime = wait.held(self.runtime.lock().await);
         let states = self.states.spell_states.lock().await;
         let now = self.owner_now();
         if let Some(mut view) =
@@ -132,15 +129,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(view);
         }
         let frame = self.wire_position_frame(&runtime)?;
-        let origin = runtime.read_actor_position(actor).ok()?.position();
+        let at = runtime.read_actor_position(actor).ok()?.position();
         // Everything below is limited to the observer's screen by `in_view`.
-        let visible = runtime.visible_entities_near(origin, VIEW_REACH);
+        let visible = runtime.visible_entities_near(at, VIEW_REACH);
         if !visible.players.iter().any(|entry| entry.actor == actor) {
             return None;
         }
         let origin =
-            crate::movement::interest::VisibilityPosition::new(origin.x, origin.y, origin.floor)
-                .ok()?;
+            crate::movement::interest::VisibilityPosition::new(at.x, at.y, at.floor).ok()?;
         let in_view = |position: crate::foundation::MovementLocalPosition| {
             crate::movement::interest::VisibilityPosition::new(
                 position.x,
@@ -151,7 +147,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::movement::interest::VisibilitySettings::REFERENCE.can_see(origin, position)
             })
         };
-        let mut corpses = item_ref_admission::visible_corpses(&runtime, self.active_generation);
+        let mut corpses = item_ref_admission::visible_corpses_near(
+            &runtime,
+            self.active_generation,
+            at,
+            VIEW_REACH,
+        );
         let corpse_identities: std::collections::BTreeSet<_> =
             corpses.iter().map(|corpse| corpse.identity).collect();
         let held_targets = self.states.attack.lock().await.kills().held_targets();
@@ -210,7 +211,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // of distant creatures; none need per-connection enrichment.
         // Reuse the same spell-state guard for visibility, source icons and
         // LIGHTS; never reacquire the held mutex during this projection.
-        let census = runtime.positioned_melee_player_census().ok();
+        // Both censuses once per view and only of the players around the observer: the whole
+        // Channel read for each of N observers would cost N times N.
+        let census = runtime.positioned_players_near(at, VIEW_REACH, true).ok();
+        let members = first_by_key(
+            census
+                .iter()
+                .flatten()
+                .map(|(actor, _, session)| (slot_key(*actor), *session)),
+        );
+        let in_control = first_by_key(
+            runtime
+                .positioned_players_near(at, VIEW_REACH, false)
+                .iter()
+                .flatten()
+                .map(|(actor, _, session)| (slot_key(*actor), *session)),
+        );
         let timira = visible
             .players
             .iter()
@@ -239,11 +255,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .map(|(kind, entry)| {
             let creature = runtime.companion_snapshot(entry.actor).ok();
             let player_state = if kind == VisibleKind::Player {
-                census.as_ref().and_then(|members| {
-                    let (_, _, session) =
-                        members.iter().find(|(actor, _, _)| *actor == entry.actor)?;
-                    states.get(&runtime, entry.actor, *session)
-                })
+                members
+                    .get(&slot_key(entry.actor))
+                    .and_then(|session| states.get(&runtime, entry.actor, *session))
             } else {
                 None
             };
@@ -270,15 +284,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &runtime,
                     kind,
                     entry.actor,
+                    in_control.get(&slot_key(entry.actor)).copied(),
                     player_state.and_then(|state| state.soul_war_torment_icon_count()),
                     timira.as_ref().is_some_and(|sessions| {
                         timira_charge_room(entry.position)
-                            && census
-                                .as_ref()
-                                .and_then(|members| {
-                                    let (_, _, session) = members
-                                        .iter()
-                                        .find(|(actor, _, _)| *actor == entry.actor)?;
+                            && members
+                                .get(&slot_key(entry.actor))
+                                .and_then(|session| {
                                     let session = *session;
                                     let copy = sessions.get(&session)?.copy.as_ref()?;
                                     let shared =
@@ -348,11 +360,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && let Some(motion) = &mut own.motion
         {
             let (none, doors);
-            let blocking: &dyn crate::map::floor::CellBlocker = if self
-                .rooms()
-                .gate_source_world()
-                .is_some_and(|room| room.source_world().is_some())
-            {
+            let blocking: &dyn crate::map::floor::CellBlocker = if source_world {
                 none = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
                 &none
             } else if let Some(map) = self.bundle_map() {
@@ -447,12 +455,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
+/// Names an actor inside the one runtime scope and generation a view is taken from.
+const fn slot_key(actor: ExactActorRef) -> (u32, u64) {
+    (actor.actor_local_id(), actor.actor_local_generation())
+}
+
+/// Each key with its first value, as a search of the list from its start finds it.
+fn first_by_key<K: Ord, V>(
+    list: impl IntoIterator<Item = (K, V)>,
+) -> std::collections::BTreeMap<K, V> {
+    let mut first = std::collections::BTreeMap::new();
+    for (key, value) in list {
+        first.entry(key).or_insert(value);
+    }
+    first
+}
+
 /// Source metadata is projected under the same current physical-owner lock as
-/// position and health. It carries no authority to change the source state.
+/// position and health. It carries no authority to change the source state. `session` is the
+/// player's while it holds control.
 fn source_icons(
     runtime: &ChannelRuntimeV1,
     kind: world_spatial::VisibleKind,
     actor: ExactActorRef,
+    session: Option<GameSessionId>,
     torment: Option<u16>,
     red_shield: bool,
 ) -> oteryn_protocol_oteryn::world_spatial_entities::NativeCreatureIcons {
@@ -462,11 +488,8 @@ fn source_icons(
     let icons: Vec<_> = match kind {
         world_spatial::VisibleKind::Player => {
             let keys = runtime.rotten_blood_keyed_icons(actor).unwrap_or_default();
-            let hazard = runtime.positioned_player_census().ok().and_then(|census| {
-                let (_, _, session) = census
-                    .iter()
-                    .find(|(candidate, _, _)| *candidate == actor)?;
-                oteryn_gameplay_combat::hazard::effective_level(runtime, actor, *session)
+            let hazard = session.and_then(|session| {
+                oteryn_gameplay_combat::hazard::effective_level(runtime, actor, session)
             });
             project_player_source_icons(keys, hazard, torment, red_shield)
         }
@@ -622,3 +645,7 @@ mod source_icon_tests {
         assert_eq!(actual, vec![(0, 2, 0), (0, 2, 24), (0, 22, 12)]);
     }
 }
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[path = "world_map_member_tests.rs"]
+mod member_tests;

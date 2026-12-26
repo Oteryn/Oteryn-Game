@@ -187,9 +187,13 @@ pub(super) struct SessionClock {
     pub(super) refresh_equipment: bool,
     pub(super) equipment_move_refresh_pending: bool,
     pub(super) serial: u64,
+    /// Who the wear is saved for through the list. `None` in a House.
+    pub(super) listed: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
 }
 #[derive(Default)]
 pub(super) struct ItemClock {
+    /// What the list has to know of an item that only runs out by time.
+    pub(super) runs_out: Option<crate::durability::item_timed_state::TimedDefinitionFacts>,
     pub(super) placement: Option<[u8; 16]>,
     pub(super) retired: bool,
     pub(super) regeneration: Option<oteryn_gameplay_progression::regeneration::WornRegeneration>,

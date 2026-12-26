@@ -8,8 +8,8 @@ use crate::domain::progression::{
 };
 use crate::durability::bestiary_progress::{BestiaryCredit, BestiaryKillOccurrence};
 use crate::durability::channel_batch::{
-    ChannelBatch, ChannelBatchId, ChannelSave, ChannelStore, GROUP_TIME, KillMember, OpenFailure,
-    SaveOutcome, SaveRefusal, SaveRefusalReason, SavedBatch,
+    ChannelBatch, ChannelBatchId, ChannelSave, ChannelStore, GROUP_TIME, KillMember, LastSaves,
+    OpenFailure, SAVE_STREAMS, SaveOutcome, SaveRefusal, SaveRefusalReason, SavedBatch,
 };
 use crate::durability::character_build::{BuildFormula, BuildOccurrence, DurableBuildState};
 use crate::durability::character_condition_snapshot::CharacterConditionSnapshot;
@@ -251,6 +251,7 @@ fn inventory(sign: u16) -> ItemUseInventory {
         keys: vec![([9; 16], sign)],
         fluids: BTreeMap::new(),
         bound: Default::default(),
+        torches: Default::default(),
     }
 }
 
@@ -292,8 +293,19 @@ enum Fault {
 /// What is durable.
 #[derive(Default)]
 struct Durable {
+    /// How many saves with a number were committed.
     number: u64,
-    id: Option<ChannelBatchId>,
+    /// The last number and identity in each stream.
+    last: BTreeMap<u8, u64>,
+    ids: BTreeMap<u8, ChannelBatchId>,
+    /// How many saves the store takes at once. 0 is one.
+    streams: usize,
+    /// How many more times the store cannot be opened.
+    closed: usize,
+    /// The saves on their way: the stream, and the Characters and items that each one has.
+    out: Vec<(u8, Vec<[u8; 16]>)>,
+    /// The most saves that were on their way at once.
+    most_out: usize,
     totals: BTreeMap<CharacterId, i64>,
     positions: BTreeMap<CharacterId, i32>,
     /// The Characters with stored conditions.
@@ -341,6 +353,25 @@ impl Store {
 }
 
 impl Durable {
+    /// No two saves on their way may share an owner, or the later one could be committed first.
+    fn begin(&mut self, save: &ChannelSave) {
+        let batch = save.batch.iter().flat_map(|batch| &batch.characters);
+        let actors = save.items.iter().map(|item| item.session.character);
+        let owners: Vec<_> = batch
+            .map(|save| save.session.character)
+            .chain(actors)
+            .map(|character| *character.as_bytes())
+            .chain(save.items.iter().flat_map(|item| item.touches.clone()))
+            .collect();
+        for (stream, others) in &self.out {
+            assert_ne!(*stream, save.stream, "one save of a stream at a time");
+            assert!(owners.iter().all(|owner| !others.contains(owner)));
+        }
+        self.out.push((save.stream, owners));
+        self.most_out = self.most_out.max(self.out.len());
+        assert!(self.most_out <= self.streams.max(1));
+    }
+
     /// The batch is written last, so the refusal of an item action comes before its own.
     fn refusal(&self, save: &ChannelSave) -> Option<SaveRefusal> {
         save.items
@@ -386,7 +417,8 @@ impl Durable {
         );
         match &save.batch {
             Some(batch) => {
-                let items = self.id.and_then(|id| batch.id.items_of(id));
+                let id = self.ids.get(&save.stream);
+                let items = id.and_then(|id| batch.id.items_of(*id));
                 assert!(items.is_none_or(|items| items == count));
                 items
             }
@@ -408,7 +440,7 @@ impl Durable {
     /// The whole save or nothing, as one transaction. An action with a receipt changes nothing.
     fn apply(&mut self, save: &ChannelSave) {
         if let Some(batch) = &save.batch {
-            self.apply_batch(batch);
+            self.apply_batch(save.stream, batch);
         }
         for item in &save.items {
             if !self.items.contains(&item.id) {
@@ -417,8 +449,10 @@ impl Durable {
         }
     }
 
-    fn apply_batch(&mut self, batch: &ChannelBatch) {
-        assert_eq!(batch.number, self.number + 1, "one save after the other");
+    fn apply_batch(&mut self, stream: u8, batch: &ChannelBatch) {
+        let last = self.last.entry(stream).or_default();
+        assert_eq!(batch.number, *last + 1, "one save after the other");
+        *last = batch.number;
         for save in &batch.characters {
             let character = save.session.character;
             if let Some(group) = &save.experience {
@@ -443,8 +477,8 @@ impl Durable {
             );
             self.deaths.push(kill.death_key.clone());
         }
-        self.number = batch.number;
-        self.id = Some(batch.id);
+        self.number += 1;
+        self.ids.insert(stream, batch.id);
     }
 }
 
@@ -457,23 +491,38 @@ fn item_changed(item: [u8; 16]) -> SaveRefusal {
 }
 
 impl ChannelStore for Store {
+    fn streams(&self) -> usize {
+        self.with(|durable| durable.streams.max(1))
+    }
+
     async fn open(
         &self,
         _: RuntimeScopeRefV1,
         _: ScopeOwnershipGeneration,
         _: Instant,
-    ) -> Result<u64, OpenFailure> {
+    ) -> Result<LastSaves, OpenFailure> {
         self.with(|durable| {
+            // The saves of an owner that is gone are gone too.
+            durable.out.clear();
             if durable.replaced {
                 return Err(OpenFailure::LostRight);
             }
-            Ok(durable.number)
+            if durable.closed > 0 {
+                durable.closed -= 1;
+                return Err(OpenFailure::Later);
+            }
+            let mut last = [0; SAVE_STREAMS];
+            for (stream, number) in &durable.last {
+                last[usize::from(*stream)] = *number;
+            }
+            Ok(last)
         })
     }
 
     async fn save(&self, save: &ChannelSave, _: Instant) -> SaveOutcome {
         assert!(save.valid(), "the owner sends only well formed saves");
         let (latency, written) = self.with(|durable| {
+            durable.begin(save);
             durable.sends += 1;
             durable.groups.push(save.items.len());
             let written = durable.written(save);
@@ -482,6 +531,7 @@ impl ChannelStore for Store {
         });
         tokio::time::sleep(latency).await;
         self.with(|durable| {
+            durable.out.retain(|(stream, _)| *stream != save.stream);
             if durable
                 .down_until
                 .is_some_and(|until| Instant::now() < until)
@@ -553,6 +603,32 @@ impl ChannelOwner for Owner {
             .unwrap_or_else(PoisonError::into_inner)
             .push(report);
     }
+}
+
+/// An owner that knows one position and tells it when it is asked.
+struct Walker;
+
+impl ChannelOwner for Walker {
+    async fn collect(&self, journal: &ChannelJournal) {
+        journal
+            .record_position(session(A), position(1, 100))
+            .expect("the list is open");
+    }
+
+    fn report(&self, _: SaveReport) {}
+}
+
+/// The database does not answer at first while the node stops already. The last position of the
+/// player is still asked for before the stop closes the list.
+#[tokio::test(start_paused = true)]
+async fn a_stop_before_the_store_opens_saves_the_last_values() {
+    let (journal, store) = (journal(), Store::default());
+    store.with(|durable| durable.closed = 2);
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    shutdown.cancel();
+    let end = journal.run(&store, &Walker, &sequencer, &shutdown).await;
+    assert_eq!(end, RunEnd::Saved);
+    assert_eq!(store.with(|durable| durable.number), 1);
 }
 
 /// Run `play` beside the saver. The saver is gone when it returns, as in a crash.
@@ -1231,8 +1307,8 @@ async fn a_full_channel_is_saved_in_a_few_groups() {
     assert_eq!(store.total(A), 50);
 }
 
-/// What one transaction can prove only once ends a group: the same stack, and the equipment of one
-/// Character.
+/// What one transaction can prove only once waits for the next group: the same stack, and the
+/// equipment of one Character. Whoever shares nothing with it does not wait.
 #[tokio::test(start_paused = true)]
 async fn a_group_changes_nothing_twice() {
     let (journal, store, owner) = (journal(), Store::default(), Owner::default());
@@ -1245,7 +1321,11 @@ async fn a_group_changes_nothing_twice() {
     beside(&journal, &store, &owner, seconds(6)).await;
     assert_eq!(
         store.with(|durable| std::mem::take(&mut durable.groups)),
-        [2, 2]
+        [3, 1]
+    );
+    assert_eq!(
+        store.with(|durable| durable.items.clone()),
+        [1, 2, 4, 3].map(id)
     );
 
     let worn = |number, actor, stack| {
@@ -1260,17 +1340,17 @@ async fn a_group_changes_nothing_twice() {
     assert_eq!(store.with(|durable| durable.groups.clone()), [2, 1]);
 }
 
-/// The saver holds the spell lane for one action only. What stands beside it in the list goes out
-/// in saves of its own, in the same order, and in the same round.
+/// The saver takes the spell lane once for all actions that need it. What the same Character did
+/// before and after them goes out in saves without the lane, in the same order and round.
 #[tokio::test(start_paused = true)]
-async fn an_action_under_the_spell_lane_is_saved_alone() {
+async fn actions_under_the_spell_lane_share_a_save_of_their_own() {
     let (journal, store, owner) = (journal(), Store::default(), Owner::default());
     let mut memory = Memory::new();
     load(&journal, A);
     let lane = SpellLane::for_scope(scope());
     let loot = |number, stack| {
         let from = journal.carried(session(A)).expect("loaded");
-        let taken = item(number, A, &[stack]).alone_under(lane.clone());
+        let taken = item(number, A, &[stack]).under_lane(lane.clone());
         journal.record_item(taken, &from, inventory(u16::from(number)))
     };
     act(&journal, 1, A, &[50]).expect("potion");
@@ -1282,9 +1362,96 @@ async fn an_action_under_the_spell_lane_is_saved_alone() {
     beside(&journal, &store, &owner, seconds(6)).await;
     store.with(|durable| {
         assert_eq!(durable.items, (1..=5).map(id).collect::<Vec<_>>());
-        assert_eq!(durable.groups, [2, 1, 1, 1]);
-        assert_eq!(durable.sends, 4);
+        assert_eq!(durable.groups, [2, 2, 1]);
+        assert_eq!(durable.sends, 3);
     });
+}
+
+/// Loot, drops, pickups and corpses of many players do not cut the groups of the others: one save
+/// under the lane and one without it. A step fits both, a kill only the second.
+#[tokio::test(start_paused = true)]
+async fn a_mixed_round_is_one_save_under_the_lane_and_one_without() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    let mut memory = Memory::new();
+    for actor in [A, B, C] {
+        load(&journal, actor);
+    }
+    open(&journal, &[83, 84]);
+    drop_on(&journal, (1, A, 60), 1);
+    act(&journal, 2, B, &[50]).expect("potion");
+    take_now(&journal, 3, A, 83).expect("loot");
+    act(&journal, 4, C, &[51]).expect("rune");
+    drop_on(&journal, (5, A, 61), 1);
+    journal
+        .record_position(session(A), position(1, 100))
+        .expect("step");
+    memory.kill(&journal, &[C], 5).expect("kill");
+    beside(&journal, &store, &owner, seconds(6)).await;
+    store.with(|durable| {
+        assert_eq!(durable.items, [1, 3, 5, 2, 4].map(id));
+        assert_eq!(durable.groups, [3, 2]);
+        assert_eq!(durable.positions[&session(A).character], 100);
+        assert_eq!(durable.number, 2, "both had plain entries");
+    });
+    assert_eq!(store.total(C), 5);
+}
+
+/// One loot in the middle of a group is refused. The others of the group are saved, and only what
+/// depends on it goes.
+#[tokio::test(start_paused = true)]
+async fn a_refused_loot_in_a_group_drops_only_what_depends_on_it() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.bad_item = Some(id(2)));
+    for actor in [A, B, C] {
+        load(&journal, actor);
+    }
+    drop_on(&journal, (1, A, 60), 1);
+    let from = journal.carried(session(B)).expect("loaded");
+    let loot = item(2, B, &[85, 90])
+        .changing_only(vec![id(85)])
+        .under_lane(SpellLane::for_scope(scope()));
+    journal
+        .record_item(loot, &from, inventory(2))
+        .expect("refused later");
+    drop_on(&journal, (3, C, 61), 1);
+    act(&journal, 4, B, &[52]).expect("of the same Character");
+    pick_up_on(&journal, (5, A, 61)).expect("what C dropped");
+    beside(&journal, &store, &owner, seconds(6)).await;
+    assert_eq!(
+        store.with(|durable| durable.items.clone()),
+        [1, 3, 5].map(id)
+    );
+    assert_eq!(owner.dropped(), [(vec![session(B).character], 2)]);
+    assert_eq!(journal.ending(session(A)), None);
+    assert_eq!(journal.ending(session(C)), None);
+}
+
+/// The answer to a group of Ground and corpse actions is lost. The same group goes out again and
+/// takes effect once, and the pickup of a drop in it follows behind.
+#[tokio::test(start_paused = true)]
+async fn an_unknown_commit_of_a_group_under_the_lane_is_settled_as_a_whole() {
+    for fault in [Fault::LostBefore, Fault::LostAfter] {
+        let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+        store.with(|durable| durable.faults = [fault].into());
+        for actor in [A, B, C] {
+            load(&journal, actor);
+        }
+        slay(&journal, (1, A), &[81]).expect("a kill");
+        drop_on(&journal, (2, B, 60), 1);
+        journal
+            .record_position(session(C), position(1, 100))
+            .expect("step");
+        pick_up_on(&journal, (3, C, 60)).expect("pickup");
+        take_now(&journal, 4, B, 81).expect("loot");
+        beside(&journal, &store, &owner, seconds(6)).await;
+        store.with(|durable| {
+            assert_eq!(durable.items, [1, 2, 3, 4].map(id), "{fault:?}");
+            assert_eq!(durable.groups, [2, 2, 2], "{fault:?}: unchanged");
+            assert_eq!(durable.number, 1, "{fault:?}");
+        });
+        assert!(owner.dropped().is_empty());
+        assert!(journal.unsaved_pickups().is_empty());
+    }
 }
 
 /// A command asks for a revision slot while it holds the lane. So the saver never asks for the
@@ -1295,7 +1462,7 @@ async fn an_action_under_the_spell_lane_needs_no_revision_slot() {
     let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
     load(&journal, A);
     let from = journal.carried(session(A)).expect("loaded");
-    let taken = item(1, A, &[50]).alone_under(SpellLane::for_scope(scope()));
+    let taken = item(1, A, &[50]).under_lane(SpellLane::for_scope(scope()));
     journal
         .record_item(taken, &from, inventory(1))
         .expect("loot");
@@ -1595,6 +1762,37 @@ async fn a_group_that_is_too_slow_becomes_smaller() {
     }
 }
 
+/// The list keeps to the configured number of item actions, and counts what it did.
+#[tokio::test(start_paused = true)]
+async fn the_size_of_a_group_is_a_setting() {
+    for (group_items, groups) in [(1, vec![1; 4]), (3, vec![3, 1]), (64, vec![4])] {
+        let timing = Timing {
+            group_items,
+            ..Timing::default()
+        };
+        let journal = ChannelJournal::new(true, scope(), generation(), rules(), timing);
+        let (store, owner) = (Store::default(), Owner::default());
+        load(&journal, A);
+        for number in 1..=4 {
+            act(&journal, number, A, &[50 + number]).expect("potion");
+        }
+        let count = u64::try_from(groups.len()).expect("a few");
+        for x in 1..=3 {
+            journal
+                .record_position(session(A), position(1, x))
+                .expect("position");
+        }
+        let waiting = journal.take_figures().expect("on");
+        assert_eq!((waiting.produced, waiting.saved), (5, 0), "one position");
+        beside(&journal, &store, &owner, seconds(10)).await;
+        assert_eq!(store.with(|durable| durable.groups.clone()), groups);
+        let done = journal.take_figures().expect("on");
+        assert_eq!((done.produced, done.saved, done.groups), (0, 5, count));
+        assert_eq!(done.oldest, Duration::ZERO);
+        assert!(done.lag.percentile(99) >= Duration::from_secs(4));
+    }
+}
+
 /// The members are slow. The group ends behind the third one with what stood in the list up to
 /// there, and the rest goes out next, also when the answer of the COMMIT is lost.
 #[tokio::test(start_paused = true)]
@@ -1711,12 +1909,12 @@ async fn a_shot_stands_beside_the_carried_items() {
     load(&journal, A);
     let before = journal.carried(session(A)).expect("loaded");
     assert_eq!(
-        journal.record_shot(item(1, A, &[70, 71])),
+        journal.record_beside(item(1, A, &[70, 71])),
         Err(NotRecorded::Differs),
         "another action needs the copy"
     );
-    journal.record_shot(shot(1)).expect("first");
-    journal.record_shot(shot(2)).expect("second");
+    journal.record_beside(shot(1)).expect("first");
+    journal.record_beside(shot(2)).expect("second");
     let after = journal.carried(session(A)).expect("still known");
     assert!(Arc::ptr_eq(&before, &after));
     journal.forget_carried(session(A).character);
@@ -1732,7 +1930,7 @@ async fn a_shot_stands_beside_the_carried_items() {
     let other = journal.write_carried(own, Unsaved::OvertakeAllBut(&[id(72)]));
     assert!(other.is_some(), "another stack");
     assert_eq!(
-        journal.record_shot(shot(3)),
+        journal.record_beside(shot(3)),
         Err(NotRecorded::Differs),
         "the server writes"
     );
@@ -1778,11 +1976,13 @@ async fn no_shot_comes_under_a_stored_command() {
     let own = session(A).game_session;
     let shot = |number, actor| item(number, actor, &[70 + actor]).beside_the_carried();
     journal.begin_command(own);
-    assert_eq!(journal.record_shot(shot(1, A)), Err(NotRecorded::Differs));
-    journal.record_shot(shot(2, B)).expect("B gave no command");
+    assert_eq!(journal.record_beside(shot(1, A)), Err(NotRecorded::Differs));
+    journal
+        .record_beside(shot(2, B))
+        .expect("B gave no command");
     journal.end_command(own);
     journal
-        .record_shot(shot(1, A))
+        .record_beside(shot(1, A))
         .expect("the command is over");
 }
 
@@ -1970,7 +2170,10 @@ fn take(
     (number, actor, entry): (u8, u8, u8),
     from: (&Arc<ItemUseInventory>, &Arc<CorpseCopy>),
 ) -> Result<(), NotRecorded> {
-    let loot = item(number, actor, &[entry, CORPSE]).alone_under(SpellLane::for_scope(scope()));
+    // The corpse is read and not changed, as in the store.
+    let loot = item(number, actor, &[entry, CORPSE])
+        .changing_only(vec![id(entry)])
+        .under_lane(SpellLane::for_scope(scope()));
     let mut left = CorpseCopy::clone(from.1);
     left.entries
         .retain(|lying| lying.item.item_instance_id != id(entry));
@@ -2017,7 +2220,7 @@ async fn of_two_looters_one_gets_the_item() {
     beside(&journal, &store, &owner, seconds(6)).await;
     store.with(|durable| {
         assert_eq!(durable.items, [id(1), id(3)]);
-        assert_eq!(durable.groups, [1, 1], "the lane is held for one loot");
+        assert_eq!(durable.groups, [2], "one corpse, two items, one save");
     });
 }
 
@@ -2038,8 +2241,8 @@ async fn loot_of_several_corpses_is_recorded_whole_or_not_at_all() {
     let shown = || [CORPSE, OTHER].map(|corpse| journal.corpse(id(corpse)).expect("open"));
     let take_all = |number: u8, held: [Arc<CorpseCopy>; 2]| {
         let carried = journal.carried(session(A)).expect("loaded");
-        let loot = item(number, A, &[81, 82, 91, CORPSE, OTHER])
-            .alone_under(SpellLane::for_scope(scope()));
+        let loot =
+            item(number, A, &[81, 82, 91, CORPSE, OTHER]).under_lane(SpellLane::for_scope(scope()));
         let corpses = held
             .into_iter()
             .map(|held| {
@@ -2235,7 +2438,7 @@ fn drop_on(journal: &ChannelJournal, (number, actor, seed): (u8, u8, u8), cell: 
     let from = journal.carried(session(actor)).expect("loaded");
     let dropped = item(number, actor, &[seed])
         .dropping(lying)
-        .alone_under(SpellLane::for_scope(scope()));
+        .under_lane(SpellLane::for_scope(scope()));
     journal
         .record_item(dropped, &from, inventory(u16::from(number)))
         .expect("drop");
@@ -2283,7 +2486,7 @@ async fn a_drop_is_shown_until_it_is_saved() {
     assert_eq!(journal.drops_lost(), 0);
     store.with(|durable| {
         assert_eq!(durable.items, [id(1), id(2)]);
-        assert_eq!(durable.groups, [1, 1], "the lane is held for one drop");
+        assert_eq!(durable.groups, [2], "the lane is held once");
     });
 }
 
@@ -2308,7 +2511,7 @@ fn lift(
     let from = journal.carried(session(actor)).expect("loaded");
     let lifted = item(number, actor, &[seed])
         .lifting(drop)
-        .alone_under(SpellLane::for_scope(scope()));
+        .under_lane(SpellLane::for_scope(scope()));
     journal.record_item(lifted, &from, inventory(u16::from(number)))
 }
 
@@ -2346,7 +2549,7 @@ async fn a_drop_that_is_picked_up_is_shown_to_nobody() {
     assert_eq!(journal.drops_lost(), 0);
     store.with(|durable| {
         assert_eq!(durable.items, [id(1), id(2), id(4), id(5)]);
-        assert_eq!(durable.groups, [1; 4], "each under the lane, alone");
+        assert_eq!(durable.groups, [1; 4], "one item moves once in a save");
     });
     // The drop is saved, so the item belongs to the stored Ground and its writers.
     assert_eq!(lift(&journal, (6, B, 60), seen), Err(NotRecorded::Differs));
@@ -2401,7 +2604,7 @@ fn slay(
         .chain(entries.iter().copied())
         .collect();
     let killed = item(number, actor, &touches)
-        .alone_under(SpellLane::for_scope(scope()))
+        .under_lane(SpellLane::for_scope(scope()))
         .beside_the_carried()
         .with_corpse(NewCorpse {
             copy: Arc::new(corpse(entries)),
@@ -2427,7 +2630,11 @@ async fn the_corpse_of_a_kill_is_looted_before_its_save() {
     beside(&journal, &store, &owner, seconds(6)).await;
     store.with(|durable| {
         assert_eq!(durable.items, [id(1), id(2)]);
-        assert_eq!(durable.groups, [1, 1], "the lane is held for one of them");
+        assert_eq!(
+            durable.groups,
+            [1, 1],
+            "the MINT proves what the loot takes"
+        );
     });
     assert!(journal.unsaved_corpses().is_empty());
     assert_eq!(lies_in_the_corpse(&journal), Some(vec![id(82)]));
@@ -2523,4 +2730,349 @@ async fn a_corpse_of_a_kill_and_a_writer_of_corpses_wait_for_each_other() {
     .await;
     assert_eq!(store.with(|durable| durable.items.clone()), [id(2)]);
     assert!(journal.write_corpses(Corpses::Any).is_some());
+}
+
+/// The next save of `stream`, of everything that waits now.
+fn cut(journal: &ChannelJournal, stream: u8) -> Option<ChannelSave> {
+    let mut list = journal.lock().expect("on");
+    list.begin_round();
+    list.cut(stream, true, &mut new_id)
+}
+
+/// The item actions of the next save of `stream`.
+fn cut_items(journal: &ChannelJournal, stream: u8) -> Option<Vec<[u8; 16]>> {
+    cut(journal, stream).map(|save| save.items.iter().map(|item| item.id).collect())
+}
+
+fn settle(journal: &ChannelJournal, stream: u8, outcome: SaveOutcome) {
+    let mut list = journal.lock().expect("on");
+    list.settle(stream, outcome, Instant::now());
+}
+
+fn saved(items: usize) -> SaveOutcome {
+    SaveOutcome::Saved(SavedBatch {
+        items,
+        ..SavedBatch::default()
+    })
+}
+
+/// An action on two items waits for the saves of both, and what follows it waits behind it,
+/// although nothing on its way has the third item.
+#[tokio::test(start_paused = true)]
+async fn an_entry_waits_for_every_save_that_shares_an_owner() {
+    let journal = journal();
+    for actor in [A, B, C] {
+        load(&journal, actor);
+    }
+    drop_on(&journal, (1, A, 60), 1);
+    act(&journal, 2, B, &[50]).expect("potion");
+    act(&journal, 3, C, &[60, 50]).expect("on both");
+    act(&journal, 4, C, &[71]).expect("of the same Character");
+    act(&journal, 5, B, &[72]).expect("potion");
+    assert_eq!(cut_items(&journal, 0), Some([1].map(id).to_vec()));
+    assert_eq!(cut_items(&journal, 1), Some([2, 5].map(id).to_vec()));
+    assert_eq!(cut_items(&journal, 2), None);
+    settle(&journal, 0, saved(1));
+    assert_eq!(cut_items(&journal, 0), None, "one of the two is on its way");
+    settle(&journal, 1, saved(2));
+    assert_eq!(cut_items(&journal, 0), Some([3, 4].map(id).to_vec()));
+}
+
+/// The Ground is one owner of the store: a drop waits while another save under the lane is on its
+/// way, and so does the later play of its Character. Who waits for a third one alone goes on.
+#[tokio::test(start_paused = true)]
+async fn one_save_under_the_lane_is_on_its_way() {
+    let journal = journal();
+    for actor in [A, B, C] {
+        load(&journal, actor);
+    }
+    drop_on(&journal, (1, A, 60), 1);
+    assert_eq!(cut_items(&journal, 0), Some([1].map(id).to_vec()));
+    drop_on(&journal, (2, B, 61), 9);
+    act(&journal, 3, B, &[51]).expect("potion");
+    act(&journal, 4, C, &[52]).expect("potion");
+    assert_eq!(cut_items(&journal, 1), Some([4].map(id).to_vec()));
+    assert_eq!(cut_items(&journal, 2), None);
+    let until = {
+        let list = journal.lock().expect("on");
+        list.last_touching(&[session(C)], &[])
+    };
+    settle(&journal, 1, saved(1));
+    {
+        let list = journal.lock().expect("on");
+        assert_eq!(list.reached_by(until, &[session(C)], &[]), Some(true));
+        assert_eq!(list.reached_by(until, &[session(B)], &[]), None);
+        assert_eq!(list.reached(until, &[session(C)]), None);
+    }
+    settle(&journal, 0, saved(1));
+    assert_eq!(cut_items(&journal, 0), Some([2].map(id).to_vec()));
+    assert_eq!(cut_items(&journal, 1), None, "B is on its way");
+}
+
+/// While a refused group is taken apart no other save begins, so its answer names the entry.
+#[tokio::test(start_paused = true)]
+async fn a_refused_group_is_taken_apart_alone() {
+    let journal = journal();
+    for actor in [A, B, C] {
+        load(&journal, actor);
+    }
+    act(&journal, 1, A, &[50]).expect("potion");
+    act(&journal, 2, A, &[51]).expect("potion");
+    assert_eq!(cut_items(&journal, 0), Some([1, 2].map(id).to_vec()));
+    act(&journal, 3, B, &[52]).expect("potion");
+    assert_eq!(cut_items(&journal, 1), Some([3].map(id).to_vec()));
+    settle(&journal, 0, SaveOutcome::Refused(item_changed(id(2))));
+    act(&journal, 4, C, &[53]).expect("potion");
+    assert_eq!(cut_items(&journal, 0), None, "another save is on its way");
+    settle(&journal, 1, saved(1));
+    assert_eq!(cut_items(&journal, 0), Some([1].map(id).to_vec()));
+    assert_eq!(cut_items(&journal, 1), None);
+    settle(&journal, 0, saved(1));
+    for _ in 0..2 {
+        assert_eq!(cut_items(&journal, 0), Some([2].map(id).to_vec()));
+        settle(&journal, 0, SaveOutcome::Refused(item_changed(id(2))));
+    }
+    assert_eq!(journal.ending(session(A)), Some(Ended::Over));
+    assert_eq!(cut_items(&journal, 0), Some([4].map(id).to_vec()));
+}
+
+/// Groups that share nothing are under way at once, and a missing answer of one of them changes
+/// nothing for the others. Everything is there exactly once.
+#[tokio::test(start_paused = true)]
+async fn independent_groups_are_saved_at_once() {
+    for fault in [
+        None,
+        Some(Fault::NotSent),
+        Some(Fault::LostBefore),
+        Some(Fault::LostAfter),
+    ] {
+        let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+        store.with(|durable| {
+            (durable.streams, durable.latency) = (3, Duration::from_secs(1));
+            durable.faults = fault.into_iter().collect();
+        });
+        let mut memory = Memory::new();
+        for actor in [A, B, C] {
+            load(&journal, actor);
+        }
+        drop_on(&journal, (1, A, 60), 1);
+        act(&journal, 2, B, &[50]).expect("potion");
+        act(&journal, 3, B, &[50]).expect("the same stack");
+        act(&journal, 4, C, &[60, 50]).expect("on both");
+        memory.kill(&journal, &[B], 5).expect("kill");
+        beside(&journal, &store, &owner, seconds(12)).await;
+        store.with(|durable| {
+            let mut items = durable.items.clone();
+            let place = |number| items.iter().position(|item| *item == id(number));
+            assert!(place(2) < place(3) && place(3) < place(4) && place(1) < place(4));
+            items.sort_unstable();
+            assert_eq!(items, [1, 2, 3, 4].map(id), "{fault:?}");
+            assert_eq!(durable.most_out, 2, "{fault:?}");
+        });
+        assert_eq!(store.total(B), 5, "{fault:?}");
+        assert!(owner.dropped().is_empty());
+    }
+}
+
+/// A save that waits for a slow writer of its Character holds up nobody else: who needs a later
+/// entry saved gets it.
+#[tokio::test(start_paused = true)]
+async fn a_blocked_save_holds_up_only_its_own_character() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.streams = 3);
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    let mut memory = Memory::new();
+    memory.kill(&journal, &[A], 10).expect("kill");
+    let held = sequencer.acquire(session(A).character).await;
+    tokio::select! {
+        biased;
+        end = journal.run(&store, &owner, &sequencer, &shutdown) => {
+            unreachable!("the saver ended with {end:?}")
+        }
+        () = async {
+            tokio::time::sleep(Duration::from_millis(5_100)).await;
+            memory.kill(&journal, &[B], 10).expect("kill");
+            let ready = journal.commit_first(&[session(B)], soon()).await;
+            assert!(ready.is_ok(), "it waits for its own play only");
+            drop(ready);
+            assert_eq!((store.total(A), store.total(B)), (0, 10));
+            drop(held);
+            seconds(6).await;
+            assert_eq!(store.total(A), 10);
+        } => {}
+    }
+}
+
+/// With the most connections there are, 63 players have each a save of his own at the same time.
+#[tokio::test(start_paused = true)]
+async fn sixty_three_players_are_saved_at_once() {
+    let timing = Timing {
+        group_items: 1,
+        ..Timing::default()
+    };
+    let journal = ChannelJournal::new(true, scope(), generation(), rules(), timing);
+    let (store, owner) = (Store::default(), Owner::default());
+    store.with(|durable| {
+        (durable.streams, durable.latency) = (SAVE_STREAMS, Duration::from_secs(1));
+    });
+    let players = u8::try_from(SAVE_STREAMS).expect("few");
+    for player in 1..=players {
+        load(&journal, player);
+        act(&journal, player, player, &[180 + player]).expect("potion");
+    }
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    shutdown.cancel();
+    let end = journal.run(&store, &owner, &sequencer, &shutdown).await;
+    assert_eq!(end, RunEnd::Saved);
+    store.with(|durable| {
+        assert_eq!(durable.items.len(), SAVE_STREAMS);
+        assert_eq!(durable.most_out, SAVE_STREAMS, "one save in each stream");
+    });
+}
+
+/// A newer owner is told once, however many saves were on their way, and every one of them has
+/// its answer before the saver ends.
+#[tokio::test(start_paused = true)]
+async fn a_lost_scope_ends_every_stream() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| {
+        (durable.streams, durable.latency) = (SAVE_STREAMS, Duration::from_secs(1));
+        durable.faults = [Fault::LostRight, Fault::LostRight].into();
+    });
+    for actor in [A, B] {
+        load(&journal, actor);
+    }
+    drop_on(&journal, (1, A, 60), 1);
+    act(&journal, 2, B, &[50]).expect("potion");
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    let end = journal.run(&store, &owner, &sequencer, &shutdown).await;
+    assert_eq!(end, RunEnd::LostRight);
+    store.with(|durable| {
+        assert_eq!((durable.sends, durable.out.len()), (2, 0));
+        assert!(durable.items.is_empty());
+    });
+    let told = |report: &&SaveReport| matches!(report, SaveReport::LostRight);
+    assert_eq!(owner.with(|reports| reports.iter().filter(told).count()), 1);
+}
+
+/// A planned stop saves the list with several streams as well.
+#[tokio::test(start_paused = true)]
+async fn a_planned_stop_drains_every_stream() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| (durable.streams, durable.latency) = (3, Duration::from_secs(1)));
+    for actor in [A, B] {
+        load(&journal, actor);
+    }
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    let play = async {
+        drop_on(&journal, (1, A, 60), 1);
+        act(&journal, 2, B, &[50]).expect("potion");
+        // The first save is on its way, and more comes.
+        tokio::time::sleep(Duration::from_millis(5_500)).await;
+        act(&journal, 3, B, &[51]).expect("potion");
+        shutdown.cancel();
+    };
+    let run = journal.run(&store, &owner, &sequencer, &shutdown);
+    let (end, ()) = tokio::join!(run, play);
+    assert_eq!(end, RunEnd::Saved);
+    store.with(|durable| {
+        durable.items.sort_unstable();
+        assert_eq!(durable.items, [1, 2, 3].map(id));
+    });
+}
+
+/// A newer value takes the place of the last one that waits for the present round. The round is
+/// over then, or a planned stop would find nothing to send and still never begin the next one.
+#[tokio::test(start_paused = true)]
+async fn a_round_ends_when_its_last_value_is_replaced() {
+    let journal = journal();
+    let record = |sequence, x| journal.record_position(session(A), position(sequence, x));
+    assert_eq!(record(1, 100), Ok(()));
+    let in_round = || journal.lock().expect("on").in_round();
+    journal.lock().expect("on").begin_round();
+    assert!(in_round());
+    assert_eq!(record(2, 101), Ok(()));
+    assert!(!in_round());
+}
+
+/// An owner that keeps when it was asked.
+#[derive(Default)]
+struct Asked(Mutex<Vec<Instant>>);
+
+impl ChannelOwner for Asked {
+    async fn collect(&self, _: &ChannelJournal) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(Instant::now());
+    }
+
+    fn report(&self, _: SaveReport) {}
+}
+
+/// Somebody always asks for an early save while another one is on its way, so the round never
+/// ends. What nobody recorded is still asked for in time.
+#[tokio::test(start_paused = true)]
+async fn early_saves_do_not_put_off_the_values_of_everybody() {
+    let (journal, store, owner) = (journal(), Store::default(), Asked::default());
+    store.with(|durable| {
+        durable.streams = 4;
+        durable.latency = Duration::from_secs(1);
+    });
+    load(&journal, A);
+    load(&journal, B);
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    let begin = Instant::now();
+    let play = async {
+        for number in 1..=60_u8 {
+            let actor = if number % 2 == 0 { A } else { B };
+            act(&journal, number, actor, &[100 + number]).expect("potion");
+            journal.save_early();
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    };
+    tokio::select! {
+        _ = journal.run(&store, &owner, &sequencer, &shutdown) => panic!("the saver ended"),
+        () = play => {}
+    }
+    let asked = owner.0.into_inner().unwrap_or_else(PoisonError::into_inner);
+    let mut last = begin;
+    for at in asked.into_iter().chain([Instant::now()]) {
+        assert!(at - last <= Duration::from_secs(6), "{:?}", at - last);
+        last = at;
+    }
+}
+
+/// The drop of A waits for the save of what A did before. The later drop of B on the same cell
+/// goes after it, because the stack of the cell is stored in this order.
+#[tokio::test(start_paused = true)]
+async fn drops_on_one_cell_are_saved_in_their_order() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| {
+        durable.streams = 4;
+        durable.latency = Duration::from_millis(200);
+    });
+    load(&journal, A);
+    load(&journal, B);
+    act(&journal, 1, A, &[50]).expect("potion");
+    drop_on(&journal, (2, A, 60), 1);
+    drop_on(&journal, (3, B, 61), 1);
+    beside(&journal, &store, &owner, seconds(8)).await;
+    store.with(|durable| assert_eq!(durable.items, [id(1), id(2), id(3)]));
+}
+
+/// The first read of the carried items is under way: the session is known, and an action that
+/// commits by itself makes the read worthless.
+#[test]
+fn a_session_is_found_while_its_items_are_read() {
+    let journal = journal();
+    let read = journal.begin_carried_read(session(A)).expect("free");
+    assert_eq!(
+        journal.session_of(session(A).game_session),
+        Some(session(A))
+    );
+    journal.forget_carried(session(A).character);
+    assert_eq!(journal.session_of(session(A).game_session), None);
+    assert!(!journal.keep_carried(read, Arc::new(inventory(0))));
 }

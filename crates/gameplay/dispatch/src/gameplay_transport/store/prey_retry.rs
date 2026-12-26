@@ -46,7 +46,7 @@ async fn recover_pending(
         Some(purchase) => Some(purchase),
         None => owner
             .root
-            .pending_prey_store_purchase(account, *character.as_bytes(), world, product)
+            .pending_prey_store_purchase(account, *character.as_bytes(), world, product, retry.is_none())
             .await
             .inspect_err(purchase_recovery::flag)
             .ok()?,
@@ -55,6 +55,13 @@ async fn recover_pending(
         return Some(Resume::Fresh);
     };
     if pending.character_id != *character.as_bytes() || (relink && pending.world_id != world) {
+        return None;
+    }
+
+    // Opening the Store waited for no save, but this purchase writes.
+    if retry.is_none()
+        && owner.save_before_stored_items(&admitted.item_fence?).await == StoredItems::Behind
+    {
         return None;
     }
 

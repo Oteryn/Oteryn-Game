@@ -19,6 +19,7 @@ enum Case {
     NoPass,
     StaleCopy,
     ActorsGone,
+    Planned,
 }
 
 #[test]
@@ -34,6 +35,11 @@ fn a_changed_ground_replaces_the_copy_of_the_monster_turns_postgres() -> TestRes
 #[test]
 fn a_copy_that_was_asked_for_before_an_actor_left_does_not_bring_it_back_postgres() -> TestResult {
     run_case("monster_turn_gone", Case::ActorsGone)
+}
+
+#[test]
+fn monsters_think_on_from_plans_made_beside_their_turns_postgres() -> TestResult {
+    run_case("monster_turn_planned", Case::Planned)
 }
 
 fn run_case(name: &'static str, case: Case) -> TestResult {
@@ -93,6 +99,7 @@ async fn exercise(harness: &Harness, case: Case) -> TestResult {
             let player = (deps.actor, deps.admitted.game_session_id);
             actors_gone(&owner, player, rats).await
         }
+        Case::Planned => planned(&owner, rats).await,
     }
 }
 
@@ -280,6 +287,58 @@ async fn actors_gone(
         after == before || target != Some(player.0),
         "a creature that thinks again has no target that left"
     );
+    Ok(())
+}
+
+/// After the login protection the rats hold a target. A turn shortly before their thinks asks
+/// the worker pool, the turn of the thinks takes the answers, and every think still happens.
+async fn planned(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    rats: [ExactActorRef; 2],
+) -> TestResult {
+    owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .native_profile_pass
+        .plans
+        .plan_with(crate::gameplay_transport::MonsterPlanning { batch: 1, tasks: 8 });
+    turns_at(owner, 120).await;
+    let mut asked = 0;
+    for second in 121..=126_u64 {
+        let before = [
+            thought(owner, rats[0]).await.0,
+            thought(owner, rats[1]).await.0,
+        ];
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .next_monster_ai_pass_us = 0;
+        owner
+            .drain_monster_melee_at(SemanticTimeMicros::from_micros(second * 1_000_000 - 20_000))
+            .await;
+        let out = owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .native_profile_pass
+            .plans
+            .out();
+        if let Some(out) = out {
+            asked += 1;
+            tokio::time::timeout(std::time::Duration::from_secs(30), out.answered()).await?;
+        }
+        turns_at(owner, second).await;
+        for (rat, before) in rats.into_iter().zip(before) {
+            let (after, _) = thought(owner, rat).await;
+            assert!(after > before, "second {second}: the rat thought again");
+        }
+    }
+    assert!(asked > 0, "no turn asked the worker pool");
     Ok(())
 }
 
