@@ -84,7 +84,7 @@ pub(super) fn target(
             return None;
         };
         if !pinned.base_hidden(*key) {
-            trees_before[index] = OFFERING.tree;
+            trees_before[index] = i32::from(OFFERING.tree);
             trees.push((*key, pos));
         }
     }
