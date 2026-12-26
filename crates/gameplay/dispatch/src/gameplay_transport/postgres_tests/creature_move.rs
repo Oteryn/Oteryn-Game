@@ -202,7 +202,7 @@ fn scenario(crowded: bool) -> TestResult {
                     .borrow_movement_position()
                     .commit_cardinal(from, next)
                     .map_err(debug)?;
-                let states = owner.states.spell_states.lock().await;
+                let states = owner.owners.states.spell_states.lock().await;
                 if states
                     .monster_melee
                     .creature_ai
