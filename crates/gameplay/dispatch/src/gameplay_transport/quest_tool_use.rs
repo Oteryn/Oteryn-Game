@@ -313,6 +313,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(true)
     }
 
+    /// The authored effects of a corpse that gave something appear at the player.
+    async fn show_corpse_cues(
+        &self,
+        actor: ExactActorRef,
+        cues: &[oteryn_gameplay_quests::quest::npc_magic::Cue],
+    ) {
+        let runtime = self.runtime.lock().await;
+        if let Some(map) = self.bundle_map()
+            && let Ok(position) = runtime.read_actor_position(actor)
+            && let Some(tile) = super::quest_callbacks::native(position.position())
+        {
+            for effect in cues.iter().filter_map(|cue| cue.effect_id()) {
+                map.facts.emit_movement_effect(tile, effect);
+            }
+        }
+    }
+
     /// Ordinary carried quest tools borrow the same fenced quest/value owner as
     /// NPC exchanges. The selected instance and ingress remain in its input proof.
     #[allow(clippy::too_many_arguments)]
@@ -355,6 +372,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // checkout the normal command budget before deciding whether to dispatch.
         let receipt = AdmissionRetryBudget::for_command(self.root)
             .retry_durability("carried_quest_use_receipt", || async {
+                if super::use_admission::is_fresh(command) {
+                    return Ok(Ok(None));
+                }
                 match self
                     .root
                     .reconcile_quest_carried_use(
@@ -401,11 +421,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             _ => return Ok(None),
         };
-        let Ok(inventory) = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, item_fence)
-            .await
-        else {
+        let Ok(inventory) = self.use_inventory(item_fence).await else {
             return Ok(None);
         };
         if let Some(outcome) = self
@@ -467,7 +483,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         }
         let callbacks = reward_callbacks::resolved_callbacks(catalogue).map_err(|_| ())?;
-        let bound = callbacks
+        let mut bound = callbacks
             .iter()
             .filter(|c| c.carried_item.as_deref() == Some(&item.definition.production_key))
             // Selected two-input recipes retain their own M20 admission owner.
@@ -489,21 +505,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 views,
             )
         };
-        if bound.is_empty() {
-            return if corpse.is_some() || intent.use_with.is_some() {
-                use_selected().await
-            } else {
-                Ok(None)
-            };
-        }
         let target_appearance = if let Some(corpse) = corpse
-            && bound.iter().any(|callback| {
-                callback
-                    .corpse_target
-                    .as_ref()
-                    .is_some_and(|target| target.advance_decay)
-            }) {
-            let map = self.bundle_map().ok_or(())?;
+            && !bound.is_empty()
+            // Without a World map no body has a known appearance: the row's own target decides.
+            && let Some(map) = self.bundle_map()
+        {
             let index = {
                 let runtime = self.runtime.lock().await;
                 super::item_ref_admission::pinned_index(&runtime, self.active_generation)
@@ -515,6 +521,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        // A row for one body does not take the tool away from every other body: a knife with
+        // a quest corpse still skins the ordinary ones. A body this row already transformed
+        // stays with the row, so a repeated command finds its receipt.
+        if let Some(appearance) = target_appearance {
+            bound.retain(|callback| {
+                callback.corpse_target.as_ref().is_none_or(|target| {
+                    target.appearance == appearance
+                        || target
+                            .transform
+                            .as_ref()
+                            .is_some_and(|spec| u32::from(spec.replacement) == appearance)
+                })
+            });
+        }
+        if bound.is_empty() {
+            return if corpse.is_some() || intent.use_with.is_some() {
+                use_selected().await
+            } else {
+                Ok(None)
+            };
+        }
         if (corpse.is_none() && intent.use_with_map_item.is_some())
             || (corpse.is_some()
                 && (!matches!(
@@ -829,13 +856,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             if samples_corpse {
+                if matches!(result, QuestTransitionOutcome::Committed(_)) {
+                    self.show_corpse_cues(actor, &callback.magic_effects).await;
+                }
                 self.states.loop_ground.invalidate();
             }
             self.refresh_quest_session(command.game_session_id, false)
                 .await;
             UseDisposition::Committed
         } else {
-            if callback.mount.is_some() {
+            // Of a corpse only the closed values, such as its waiting time, have an own text.
+            if callback.mount.is_some()
+                || (samples_corpse
+                    && matches!(
+                        result,
+                        QuestTransitionOutcome::Refused(
+                            oteryn_gameplay_quests::quest::QuestRefusal::StageMismatch
+                        )
+                    ))
+            {
                 for line in &callback.failure_reply {
                     self.states
                         .chat

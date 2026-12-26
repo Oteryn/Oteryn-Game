@@ -5,7 +5,6 @@
 //! record's trigger writes or removes. A refusal writes nothing and is not replayed; a replay of
 //! the same `(session, command)` with the same binding answers OK, another binding
 //! `REVISION_CHANGED`.
-use crate::durability::db::commit_semantic_read;
 use super::backpack_tree::{self, TreeEntry};
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence, uuid_text};
 use super::character_progression::{
@@ -234,7 +233,7 @@ async fn plain_stacks(
           WHERE i.item_instance_id=ANY($1::text[]::uuid[]) \
             AND i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=$2 \
             AND NOT EXISTS(SELECT 1 FROM game_item_keys k WHERE k.item_instance_id=i.item_instance_id) \
-            AND NOT EXISTS(SELECT 1 FROM game_item_timed_states t WHERE t.item_instance_id=i.item_instance_id) \
+            AND NOT EXISTS(SELECT 1 FROM game_item_active_timed_states t WHERE t.item_instance_id=i.item_instance_id) \
             AND NOT EXISTS(SELECT 1 FROM game_item_texts t WHERE t.item_instance_id=i.item_instance_id) \
             AND NOT EXISTS(SELECT 1 FROM game_item_imbuements b WHERE b.item_instance_id=i.item_instance_id) \
             AND NOT EXISTS(SELECT 1 FROM game_item_tiers r WHERE r.item_instance_id=i.item_instance_id) \
@@ -595,16 +594,16 @@ impl DurabilityRoot {
         revisions: [String; 3],
     ) -> std::result::Result<Option<u64>, DurabilityError> {
         use super::bank::fee_payer_is_junior;
-        use super::character_authority::observe_recovery_fence;
         use super::character_progression::observe_item_only_fence;
-        use super::db::{begin_observation_transaction};
-        use crate::domain::currency::{BACKPACK_ENTRIES_MAX, COIN_DEFINITION_FAMILY, COIN_STACK_MAXIMUM, Coin};
-        let recovery = authority.record_for(self).map_err(|_| DurabilityError::InvalidStoredState)?;
+        use crate::domain::currency::{
+            BACKPACK_ENTRIES_MAX, COIN_DEFINITION_FAMILY, COIN_STACK_MAXIMUM, Coin,
+        };
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_observation_transaction(holder, deadline).await?;
-            observe_recovery_fence(&mut tx, &recovery).await?;
-            if observe_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            if observe_item_only_fence(tx, &fence, &node).await?.is_err() {
                 return Ok(None);
             }
             let id = fence.character_id.as_bytes().as_slice();
@@ -613,7 +612,7 @@ impl DurabilityRoot {
                    JOIN game_character_roots r USING (account_id,world_id)
                    WHERE r.character_id=encode($1,'hex')::uuid
                      AND EXISTS(SELECT 1 FROM game_type2_audit_activation WHERE id=1)), 0)"
-            ).bind(id).fetch_one(&mut *tx).await?;
+            ).bind(id).fetch_one(&mut **tx).await?;
             let keys = Coin::ALL.map(Coin::production_key);
             let rows = sqlx::query(
                 "SELECT i.definition_production_key, i.definition_revision_ref, i.quantity
@@ -625,7 +624,7 @@ impl DurabilityRoot {
                  LIMIT $4"
             ).bind(id).bind(COIN_DEFINITION_FAMILY).bind(keys.as_slice())
             .bind(i64::try_from(BACKPACK_ENTRIES_MAX + 1).map_err(|_| DurabilityError::InvalidStoredState)?)
-            .fetch_all(&mut *tx).await?;
+            .fetch_all(&mut **tx).await?;
             if rows.len() > BACKPACK_ENTRIES_MAX {
                 return Err(DurabilityError::InvalidStoredState);
             }
@@ -648,7 +647,6 @@ impl DurabilityRoot {
                 gold = gold.checked_add(u64::from(quantity) * Coin::ALL[index].worth())
                     .ok_or(DurabilityError::InvalidStoredState)?;
             }
-            commit_semantic_read(tx, deadline).await?;
             Ok(Some(gold))
         })).await
     }
@@ -813,11 +811,13 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(encode($1,'hex')||$2,229))")
-                        .bind(session.as_bytes().as_slice())
-                        .bind(command_id.to_string())
-                        .execute(&mut **tx)
-                        .await?;
+                    sqlx::query(
+                        "SELECT pg_advisory_xact_lock(hashtextextended(encode($1,'hex')||$2,229))",
+                    )
+                    .bind(session.as_bytes().as_slice())
+                    .bind(command_id.to_string())
+                    .execute(&mut **tx)
+                    .await?;
                     match imbuement_item_replay(&mut tx, session, command_id, binding).await {
                         Ok(value) => {
                             tx.commit_read(deadline).await?;

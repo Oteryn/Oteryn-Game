@@ -158,7 +158,7 @@ fn defence_inputs(
     constants: &AttackConstants,
 ) -> Option<(HandDefence, u32)> {
     let state = states.get(runtime, target, session)?;
-    let hand = state.equipped_defence()?;
+    let hand = state.blocking_defence()?;
     let skill = match hand.skill_index {
         Some(index) => state
             .swing_skills(index, now.get())?

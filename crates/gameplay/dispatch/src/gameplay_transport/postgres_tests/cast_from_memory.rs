@@ -202,7 +202,9 @@ async fn first_cast(
     assert_eq!(passes, 0);
     assert!(mana(owner, player).await? < full);
 
-    // The read itself needs no holder where the Channel has read connections.
+    // The read itself needs no holder where the Channel has read connections. It also reads the
+    // reset period for the kills that an open weekly board counts.
+    open_weekly_board(h, true).await?;
     let reads = h.root.clone().with_test_read_connections(1);
     let native = owner
         .active_generation
@@ -222,6 +224,7 @@ async fn first_cast(
     drop(held);
     assert_eq!(observed.facts.level, 25);
     assert!(!observed.black_skull && !observed.promoted);
+    open_weekly_board(h, false).await?;
     assert_eq!(receipts(h).await?, 0);
 
     // A write that drops the caster has it read again before the next cast.
@@ -231,6 +234,44 @@ async fn first_cast(
     h.root.await_ready().await?;
     assert!(owner.read_next_caster().await);
     assert!(copies.caster(session).is_some());
+    Ok(())
+}
+
+/// Stores or removes an open weekly board as historical input.
+async fn open_weekly_board(h: &Harness, open: bool) -> TestResult {
+    use oteryn_gameplay_quests::quest::task_board::full::{TaskBoardData, WeeklyBoard};
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let changed = if open {
+        let body = serde_json::to_value(TaskBoardData {
+            weekly: Some(WeeklyBoard {
+                period: 1,
+                difficulty: 0,
+                any_required: 1,
+                any_kills: 0,
+                kills: Vec::new(),
+                deliveries: Vec::new(),
+                finished: false,
+            }),
+            ..Default::default()
+        })?;
+        sqlx::query("INSERT INTO game_character_task_boards(character_id,world_id,body,committed_character_revision,cause_id,cause_ordinal) SELECT character_id,world_id,$2,greatest(character_revision,2),character_id,1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+            .bind(id(41).as_slice())
+            .bind(body)
+            .execute(&mut *tx)
+            .await?
+    } else {
+        sqlx::query(
+            "DELETE FROM game_character_task_boards WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(id(41).as_slice())
+        .execute(&mut *tx)
+        .await?
+    };
+    assert_eq!(changed.rows_affected(), 1);
+    tx.commit().await?;
     Ok(())
 }
 

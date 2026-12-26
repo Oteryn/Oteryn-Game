@@ -26,6 +26,10 @@ def main():
         outputs.append((source, root / "content/quests/native-death-bindings" / ("quest-batch3-c-" + source.stem + ".json")))
     for source, target in outputs:
         document = json.loads(source.read_text())
+        if source.parent.name == "deaths":
+            # The loader refuses a disabled binding. batch3_report.py still reads the
+            # authoring files as inactive source data, so only the projection is enabled.
+            document["runtime_enabled"] = True
         canonical = json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
         if args.check:
             if not target.is_file() or target.read_text() != canonical:

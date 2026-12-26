@@ -700,6 +700,17 @@ async fn migration_reapplication(h: &Harness) -> TestResult {
     )))
     .execute(&mut *tx)
     .await?;
+    // 5291 rewrites the installed guards once. Reapply its presence test to the
+    // two guards that 0624 and 0745 restored.
+    sqlx::raw_sql(
+        "DO $$DECLARE guard TEXT; body TEXT; BEGIN
+         FOREACH guard IN ARRAY ARRAY['game_atelier_item_admit()','game_atelier_coin_admit()'] LOOP
+         body := pg_get_functiondef(guard::regprocedure);
+         EXECUTE replace(body, 'SELECT 1 FROM game_item_timed_states ',
+         'SELECT 1 FROM game_item_active_timed_states '); END LOOP; END$$",
+    )
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     assert_eq!(definitions(h.pool.clone()).await?, before);
     assert_eq!(stored(h).await?, state);

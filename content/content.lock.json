@@ -47,7 +47,7 @@
     "taxonomy": 12250
   },
   "legacy_blobs": {
-    "declarations": "e3dd988660b379883aef98b7a3f80ef4333d2d8f",
+    "declarations": "a419bc8d6bfdf5b67d2ccc4a145145b0a98c3a9d",
     "editor": "ec0ee6cb9195cb6db3f12b1f226fbbf0cac536e7",
     "imports": "f2d8e4abad49c261e6bee1c554bdc39b2ece5d64",
     "reference": "d3081898608da1da1b2bd33f869164dadd64aaf3",
@@ -71,15 +71,15 @@
       },
       {
         "path": "rulesets/items/imbuements/catalogue.json",
-        "sha256": "06153b0a9d1e5d14384a5aa5b3f49724c90bdd798446bdb8f0541c887a912893"
+        "sha256": "373b79402408de14df36f291ab405a567cf0f5be4f1b5d79ad6614712dc947f3"
       },
       {
         "path": "rulesets/items/imbuements/equipment.json",
-        "sha256": "d998939ff0d51a6ce414e9d0917f4c039774e463845c448331761c70ae40dbc8"
+        "sha256": "88b9e8ad6ac9c2ca5f7ed7aef38dbcf8f0d4a5bf5b0f798900326486135684ab"
       },
       {
         "path": "rulesets/items/imbuements/index.json",
-        "sha256": "52af347941a075170052c33377c6b66bc386bca47bd08709cef0aae20d2d06e9"
+        "sha256": "0bd7fca7e1aac459365503e931cd4eecea74b54317c5b551489e33663da0b77e"
       },
       {
         "path": "rulesets/items/imbuements/owner-policy.json",
@@ -163,7 +163,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "fd10534847f20ee0c90bad34b19fbeba0780dbecc1f72f6c3688584be44382d9"
+          "sha256": "eecd869aa08c58918325680783ac1cf3fabe1fb4461d0fef37feaa64ac33a2eb"
         },
         {
           "creates_canonical_identities": false,
@@ -234,7 +234,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 12307,
+          "record_count": 12508,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -242,7 +242,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "f50ca0fc839f9719cda19e73f2a2126edc5bdf3a9d4bc9611196c8acecb9d2a0"
+          "sha256": "f0fa517068a1c23d6351b1cbd1c30a92207c019cd1a25a9d6863c7a300575017"
         },
         {
           "creates_canonical_identities": false,
@@ -255,7 +255,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "e8137623fbfeaa17d8e8c0c4a184d60164438357fc02991ad3721e9cb4887b39"
+          "sha256": "70d4eacb5f36c79fc95bcc54dc445a74c2c43950d1d8be95bbb71cae1d2b99c6"
         }
       ],
       "Presentation": [

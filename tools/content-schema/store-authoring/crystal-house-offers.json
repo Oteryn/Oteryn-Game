@@ -1,0 +1,3458 @@
+{
+  "source": {
+    "repository": "zimbadev/crystalserver",
+    "commit": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "path": "data/modules/scripts/gamestore/gamestore.lua",
+    "sha256": "6affeb63a5d10fbdff1da5311d6db9e37e2097e6f13a2b14e9d2b8e87bca5df7",
+    "evidence": "OTS_HYPOTHESIS_ONLY"
+  },
+  "wiki_source": {
+    "url": "https://tibia.fandom.com/wiki/Store",
+    "note": "Prices of Sculptor Table, Sculptor Shelf, Dwarven Stone Chest, Dwarven Stone Cabinet, Artist Table and Artist Shelf: the global Store."
+  },
+  "offers": [
+    {
+      "category": "consumables.casks",
+      "title": "Great Health Cask",
+      "price": 22,
+      "item_keys": [
+        "oteryn:item.tibia.i25881"
+      ],
+      "source_line": 244
+    },
+    {
+      "category": "consumables.casks",
+      "title": "Great Mana Cask",
+      "price": 14,
+      "item_keys": [
+        "oteryn:item.tibia.i25891"
+      ],
+      "source_line": 253
+    },
+    {
+      "category": "consumables.casks",
+      "title": "Great Spirit Cask",
+      "price": 22,
+      "item_keys": [
+        "oteryn:item.tibia.i25899"
+      ],
+      "source_line": 262
+    },
+    {
+      "category": "consumables.casks",
+      "title": "Health Cask",
+      "price": 5,
+      "item_keys": [
+        "oteryn:item.tibia.i25879"
+      ],
+      "source_line": 271
+    },
+    {
+      "category": "consumables.casks",
+      "title": "Mana Cask",
+      "price": 5,
+      "item_keys": [
+        "oteryn:item.tibia.i25889"
+      ],
+      "source_line": 280
+    },
+    {
+      "category": "consumables.casks",
+      "title": "Strong Health Cask",
+      "price": 11,
+      "item_keys": [
+        "oteryn:item.tibia.i25880"
+      ],
+      "source_line": 289
+    },
+    {
+      "category": "consumables.casks",
+      "title": "Strong Mana Cask",
+      "price": 9,
+      "item_keys": [
+        "oteryn:item.tibia.i25890"
+      ],
+      "source_line": 298
+    },
+    {
+      "category": "consumables.casks",
+      "title": "Supreme Health Cask",
+      "price": 59,
+      "item_keys": [
+        "oteryn:item.tibia.i25883"
+      ],
+      "source_line": 307
+    },
+    {
+      "category": "consumables.casks",
+      "title": "Ultimate Health Cask",
+      "price": 36,
+      "item_keys": [
+        "oteryn:item.tibia.i25882"
+      ],
+      "source_line": 316
+    },
+    {
+      "category": "consumables.casks",
+      "title": "Ultimate Mana Cask",
+      "price": 42,
+      "item_keys": [
+        "oteryn:item.tibia.i25892"
+      ],
+      "source_line": 325
+    },
+    {
+      "category": "consumables.casks",
+      "title": "Ultimate Spirit Cask",
+      "price": 42,
+      "item_keys": [
+        "oteryn:item.tibia.i25900"
+      ],
+      "source_line": 334
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Alchemistic Bookstand",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i27679"
+      ],
+      "source_line": 2943
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Alchemistic Cupboard",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i27689"
+      ],
+      "source_line": 2952
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Alchemistic Scales",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i27683"
+      ],
+      "source_line": 2961
+    },
+    {
+      "category": "houses.decorations",
+      "title": "All-Seeing Tapestry",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i23450"
+      ],
+      "source_line": 2970
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Anglerfish Lamp",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i28675"
+      ],
+      "source_line": 2979
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Anvil",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i35185"
+      ],
+      "source_line": 2988
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Arrival The Thais Paint",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i27698"
+      ],
+      "source_line": 2997
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Azure Carpet",
+      "price": 35,
+      "item_keys": [
+        "oteryn:item.tibia.i23710"
+      ],
+      "source_line": 3006
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Baby Bonelord",
+      "price": 250,
+      "item_keys": [
+        "oteryn:item.tibia.i34026"
+      ],
+      "source_line": 3015
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Baby Dragon",
+      "price": 250,
+      "item_keys": [
+        "oteryn:item.tibia.i23442"
+      ],
+      "source_line": 3024
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Baby Elephant",
+      "price": 250,
+      "item_keys": [
+        "oteryn:item.tibia.i35153"
+      ],
+      "source_line": 3033
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Baby Polar Bear",
+      "price": 250,
+      "item_keys": [
+        "oteryn:item.tibia.i32790"
+      ],
+      "source_line": 3042
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Baby Rotworm",
+      "price": 150,
+      "item_keys": [
+        "oteryn:item.tibia.i28690"
+      ],
+      "source_line": 3051
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Baby Seal",
+      "price": 250,
+      "item_keys": [
+        "oteryn:item.tibia.i32788"
+      ],
+      "source_line": 3060
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Baby Unicorn",
+      "price": 250,
+      "item_keys": [
+        "oteryn:item.tibia.i31703"
+      ],
+      "source_line": 3069
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Bamboo Mat",
+      "price": 25,
+      "item_keys": [
+        "oteryn:item.tibia.i23433"
+      ],
+      "source_line": 3078
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Barrel",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i34300"
+      ],
+      "source_line": 3087
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Barrel & Anchor Lamp",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i31937"
+      ],
+      "source_line": 3096
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Bat",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i33040"
+      ],
+      "source_line": 3105
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Bath Tub",
+      "price": 250,
+      "item_keys": [
+        "oteryn:item.tibia.i26076"
+      ],
+      "source_line": 3114
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Bellflower",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i28697"
+      ],
+      "source_line": 3123
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Bitter-Smack Leaf",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i25217"
+      ],
+      "source_line": 3132
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Blank Zaoan Panel",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i37777"
+      ],
+      "source_line": 3141
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Blooming Cactus",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i25216"
+      ],
+      "source_line": 3150
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Blue Round Cushion",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i31222"
+      ],
+      "source_line": 3159
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Blue Square Cushion",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i31219"
+      ],
+      "source_line": 3168
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Brocade Tapestry",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i23725"
+      ],
+      "source_line": 3177
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Captain Crab",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i42308"
+      ],
+      "source_line": 3186
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Carnivorous Plant",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i28689"
+      ],
+      "source_line": 3195
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Cat in a Basket",
+      "price": 150,
+      "item_keys": [
+        "oteryn:item.tibia.i23451"
+      ],
+      "source_line": 3204
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Chameleon",
+      "price": 250,
+      "item_keys": [
+        "oteryn:item.tibia.i25213"
+      ],
+      "source_line": 3213
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Chest of Abundance",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i28945"
+      ],
+      "source_line": 3222
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Colourful Carpet",
+      "price": 35,
+      "item_keys": [
+        "oteryn:item.tibia.i24416"
+      ],
+      "source_line": 3231
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Colourful Pom-Pom Carpet",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i35889"
+      ],
+      "source_line": 3240
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Crested Carpet",
+      "price": 25,
+      "item_keys": [
+        "oteryn:item.tibia.i26152"
+      ],
+      "source_line": 3249
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Crimson Carpet",
+      "price": 35,
+      "item_keys": [
+        "oteryn:item.tibia.i23707"
+      ],
+      "source_line": 3258
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Crystal Lamp",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i31196"
+      ],
+      "source_line": 3267
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Curly Hortensis Lamp",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i31695"
+      ],
+      "source_line": 3276
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Dark Parquet",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i23713"
+      ],
+      "source_line": 3285
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Decorated Carpet",
+      "price": 35,
+      "item_keys": [
+        "oteryn:item.tibia.i26154"
+      ],
+      "source_line": 3294
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Demon Baller",
+      "price": 250,
+      "item_keys": [
+        "oteryn:item.tibia.i36646"
+      ],
+      "source_line": 3303
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Demon Pet",
+      "price": 250,
+      "item_keys": [
+        "oteryn:item.tibia.i26173"
+      ],
+      "source_line": 3312
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Demon Skull",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i31212"
+      ],
+      "source_line": 3321
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Demon Statue",
+      "price": 25,
+      "item_keys": [
+        "oteryn:item.tibia.i34058"
+      ],
+      "source_line": 3330
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Diamond Carpet",
+      "price": 25,
+      "item_keys": [
+        "oteryn:item.tibia.i24420"
+      ],
+      "source_line": 3339
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Djinn Lamp",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i42363"
+      ],
+      "source_line": 3348
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Dog House",
+      "price": 150,
+      "item_keys": [
+        "oteryn:item.tibia.i23697"
+      ],
+      "source_line": 3357
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Dragon Plant",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i37021"
+      ],
+      "source_line": 3366
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Drawing Board",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i34062"
+      ],
+      "source_line": 3375
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Dungeon Scene Painting",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i27697"
+      ],
+      "source_line": 3384
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Emerald Carpet",
+      "price": 35,
+      "item_keys": [
+        "oteryn:item.tibia.i23711"
+      ],
+      "source_line": 3393
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Fennec",
+      "price": 150,
+      "item_keys": [
+        "oteryn:item.tibia.i28694"
+      ],
+      "source_line": 3402
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Ferumbras Dust",
+      "price": 70,
+      "item_keys": [
+        "oteryn:item.tibia.i27692"
+      ],
+      "source_line": 3411
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Ferumbras Portrait",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i27700"
+      ],
+      "source_line": 3420
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Ferumbras Snowman",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i32786"
+      ],
+      "source_line": 3429
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Festive Filled Shoes",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i30227"
+      ],
+      "source_line": 3438
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Festive Fireplace",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i30233"
+      ],
+      "source_line": 3447
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Festive Pile of Presents",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i30245"
+      ],
+      "source_line": 3456
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Festive Pyramid",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i30248"
+      ],
+      "source_line": 3465
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Festive Rocking Chair",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i30241"
+      ],
+      "source_line": 3474
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Festive Sack of Presents",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i30247"
+      ],
+      "source_line": 3483
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Festive Sleigh",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i30244"
+      ],
+      "source_line": 3492
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Festive Table",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i30229"
+      ],
+      "source_line": 3501
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Festive Tree",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i30237"
+      ],
+      "source_line": 3510
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Fish Hook Board",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i42304"
+      ],
+      "source_line": 3519
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Fish Tank",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i23691"
+      ],
+      "source_line": 3528
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Flowery Carpet",
+      "price": 35,
+      "item_keys": [
+        "oteryn:item.tibia.i24417"
+      ],
+      "source_line": 3537
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Flowery Grass",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i39797"
+      ],
+      "source_line": 3546
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Fluorescent Fungi",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i28920"
+      ],
+      "source_line": 3555
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Forge",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i35155"
+      ],
+      "source_line": 3564
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Forget-Me-Not",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i28698"
+      ],
+      "source_line": 3573
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Four Hearts Lamp",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i33028"
+      ],
+      "source_line": 3582
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Fur Carpet",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i24419"
+      ],
+      "source_line": 3591
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Gloomy Poisonous Fungi",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i28926"
+      ],
+      "source_line": 3600
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Glowing Sulphur Fungi",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i28924"
+      ],
+      "source_line": 3609
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Glowworms",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i34270"
+      ],
+      "source_line": 3618
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Golden Demon Skull",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i31211"
+      ],
+      "source_line": 3627
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Golden Dragon Tapestry",
+      "price": 70,
+      "item_keys": [
+        "oteryn:item.tibia.i23723"
+      ],
+      "source_line": 3636
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Golden Minotaur Skull",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i31209"
+      ],
+      "source_line": 3645
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Grandiose Carpet",
+      "price": 35,
+      "item_keys": [
+        "oteryn:item.tibia.i35942"
+      ],
+      "source_line": 3654
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Grandiose Lamp",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i35943"
+      ],
+      "source_line": 3663
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Grandiose Painting",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i35940"
+      ],
+      "source_line": 3672
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Grass",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i37019"
+      ],
+      "source_line": 3681
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Green Round Cushion",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i31221"
+      ],
+      "source_line": 3690
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Green Square Cushion",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i31218"
+      ],
+      "source_line": 3699
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Grinding Wheel",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i35177"
+      ],
+      "source_line": 3708
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Hamster in a Wheel",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i23444"
+      ],
+      "source_line": 3717
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Heart Lamp",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i33026"
+      ],
+      "source_line": 3726
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Hedgehog",
+      "price": 150,
+      "item_keys": [
+        "oteryn:item.tibia.i31680"
+      ],
+      "source_line": 3735
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Hrodmir Weapons Rack",
+      "price": 90,
+      "item_keys": [
+        "oteryn:item.tibia.i26081"
+      ],
+      "source_line": 3744
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Ice_Chandelier",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i32784"
+      ],
+      "source_line": 3753
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Idol Lamp",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i31214"
+      ],
+      "source_line": 3762
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Incomprehensible Riches",
+      "price": 90,
+      "item_keys": [
+        "oteryn:item.tibia.i28944"
+      ],
+      "source_line": 3771
+    },
+    {
+      "category": "houses.decorations",
+      "title": "King Tibianus Bust",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i27702"
+      ],
+      "source_line": 3780
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Kitchen Clock",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i34309"
+      ],
+      "source_line": 3789
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Kitchen Lamp",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i34304"
+      ],
+      "source_line": 3798
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Kitchen Shelf",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i34282"
+      ],
+      "source_line": 3807
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Knightly Candelabra",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i39498"
+      ],
+      "source_line": 3816
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Knightly Candle Holder",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i39500"
+      ],
+      "source_line": 3825
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Knightly Fire Bowl",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i39443"
+      ],
+      "source_line": 3834
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Knightly Guard",
+      "price": 250,
+      "item_keys": [
+        "oteryn:item.tibia.i39508"
+      ],
+      "source_line": 3843
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Knightly Sword Lamp",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i39496"
+      ],
+      "source_line": 3852
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Knightly Wall Lamp",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i39446"
+      ],
+      "source_line": 3861
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Kraken Buoy Lamp",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i37187"
+      ],
+      "source_line": 3870
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Kraken Shelf",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i37189"
+      ],
+      "source_line": 3879
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Kraken Tentacle Lamp",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i37520"
+      ],
+      "source_line": 3888
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Kraken Watcher Lamp",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i37700"
+      ],
+      "source_line": 3897
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Life Buoy",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i42305"
+      ],
+      "source_line": 3906
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Light of Change",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i27667"
+      ],
+      "source_line": 3915
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Light Parquet",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i23712"
+      ],
+      "source_line": 3924
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Lit Predator Lamp",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i23436"
+      ],
+      "source_line": 3933
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Lit Protectress Lamp",
+      "price": 90,
+      "item_keys": [
+        "oteryn:item.tibia.i23440"
+      ],
+      "source_line": 3942
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Lit Skull Lamp",
+      "price": 90,
+      "item_keys": [
+        "oteryn:item.tibia.i24435"
+      ],
+      "source_line": 3951
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Little Big Flower Lamp",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i31697"
+      ],
+      "source_line": 3960
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Loose Opulent Floor Intarsia",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i42338"
+      ],
+      "source_line": 3969
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Lordly Tapestry",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i23448"
+      ],
+      "source_line": 3978
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Luminescent Fungi",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i28922"
+      ],
+      "source_line": 3987
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Marble Floor",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i23720"
+      ],
+      "source_line": 3996
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Menacing Tapestry",
+      "price": 70,
+      "item_keys": [
+        "oteryn:item.tibia.i23449"
+      ],
+      "source_line": 4005
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Merchant Portrait",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i42343"
+      ],
+      "source_line": 4014
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Mermaid Figure Head",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i31949"
+      ],
+      "source_line": 4023
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Metal Wall Lamp",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i35161"
+      ],
+      "source_line": 4032
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Midnight Panther Rug",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i35895"
+      ],
+      "source_line": 4041
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Minotaur Skull",
+      "price": 70,
+      "item_keys": [
+        "oteryn:item.tibia.i31210"
+      ],
+      "source_line": 4050
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Model Ship Lamp",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i31942"
+      ],
+      "source_line": 4059
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Monkey",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i31955"
+      ],
+      "source_line": 4068
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Moon Carpet",
+      "price": 35,
+      "item_keys": [
+        "oteryn:item.tibia.i35898"
+      ],
+      "source_line": 4077
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Mystic Carpet",
+      "price": 35,
+      "item_keys": [
+        "oteryn:item.tibia.i26118"
+      ],
+      "source_line": 4086
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Natural Pom-Pom Carpet",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i35891"
+      ],
+      "source_line": 4095
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Night Sky Carpet",
+      "price": 25,
+      "item_keys": [
+        "oteryn:item.tibia.i24422"
+      ],
+      "source_line": 4104
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Octoputz",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i37211"
+      ],
+      "source_line": 4113
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Opulent Carpet",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i42341"
+      ],
+      "source_line": 4122
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Opulent Floor Intarsia",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i42339"
+      ],
+      "source_line": 4131
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Opulent Floor Lamp",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i42348"
+      ],
+      "source_line": 4140
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Opulent Wooden Floor",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i42337"
+      ],
+      "source_line": 4149
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Opulent Wood Floor Planks",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i42336"
+      ],
+      "source_line": 4158
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Oven",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i34272"
+      ],
+      "source_line": 4167
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Owin Rug",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i35893"
+      ],
+      "source_line": 4176
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Painting of Tibiasula",
+      "price": 250,
+      "item_keys": [
+        "oteryn:item.tibia.i28947"
+      ],
+      "source_line": 4185
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Pair of Bellows",
+      "price": 250,
+      "item_keys": [
+        "oteryn:item.tibia.i35181"
+      ],
+      "source_line": 4194
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Parrot",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i24432"
+      ],
+      "source_line": 4203
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Rolled-Up Opulent Carpet",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i42340"
+      ],
+      "source_line": 4212
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Patterned Carpet",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i24421"
+      ],
+      "source_line": 4221
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Pile of Alchemistic Books",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i27687"
+      ],
+      "source_line": 4230
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Pile of Riches",
+      "price": 90,
+      "item_keys": [
+        "oteryn:item.tibia.i42342"
+      ],
+      "source_line": 4239
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Pink Roses",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i25218"
+      ],
+      "source_line": 4248
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Pink Shroom Lamp",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i37018"
+      ],
+      "source_line": 4257
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Pirate Flag",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i31945"
+      ],
+      "source_line": 4266
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Pirate Ship Ballista",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i31933"
+      ],
+      "source_line": 4275
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Pirate Skeleton Cage",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i31947"
+      ],
+      "source_line": 4284
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Pirate Treasure Chest",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i31936"
+      ],
+      "source_line": 4293
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Pirate Treasure Map",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i31946"
+      ],
+      "source_line": 4302
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Podium of Renown",
+      "price": 500,
+      "item_keys": [
+        "oteryn:item.tibia.i35973"
+      ],
+      "source_line": 4311
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Podium of Tenacity",
+      "price": 375,
+      "item_keys": [
+        "oteryn:item.tibia.i42367"
+      ],
+      "source_line": 4320
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Portable Aqueduct",
+      "price": 250,
+      "item_keys": [
+        "oteryn:item.tibia.i35949"
+      ],
+      "source_line": 4330
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Purple Flower Lamp",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i39795"
+      ],
+      "source_line": 4339
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Queen Eloise Bust",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i27695"
+      ],
+      "source_line": 4348
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Red Geranium",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i28699"
+      ],
+      "source_line": 4357
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Red Roses",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i25219"
+      ],
+      "source_line": 4366
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Romantic Carpet",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i35899"
+      ],
+      "source_line": 4375
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Sabertooth Skull",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i34060"
+      ],
+      "source_line": 4384
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Sarcophagus",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i31683"
+      ],
+      "source_line": 4393
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Scales Wall Lamp",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i42345"
+      ],
+      "source_line": 4402
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Sculpture of a Fox",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i37811"
+      ],
+      "source_line": 4411
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Sculpture of a Noblewoman",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i34064"
+      ],
+      "source_line": 4420
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Sculpture of an Octoputz",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i37205"
+      ],
+      "source_line": 4429
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Sea-devil Wall Lamp",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i42300"
+      ],
+      "source_line": 4438
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Seafood Bucket",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i42301"
+      ],
+      "source_line": 4447
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Seashell Lamp",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i42292"
+      ],
+      "source_line": 4456
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Shaggy Carpet",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i26116"
+      ],
+      "source_line": 4465
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Ship Bell",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i42303"
+      ],
+      "source_line": 4474
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Ship's Wheel",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i31948"
+      ],
+      "source_line": 4483
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Small Hearts Lamp",
+      "price": 90,
+      "item_keys": [
+        "oteryn:item.tibia.i33030"
+      ],
+      "source_line": 4492
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Star Carpet",
+      "price": 25,
+      "item_keys": [
+        "oteryn:item.tibia.i24423"
+      ],
+      "source_line": 4501
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Stone Tiles",
+      "price": 25,
+      "item_keys": [
+        "oteryn:item.tibia.i26121"
+      ],
+      "source_line": 4510
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Striped Carpet",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i24418"
+      ],
+      "source_line": 4519
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Stuffed Bear Display",
+      "price": 90,
+      "item_keys": [
+        "oteryn:item.tibia.i28928"
+      ],
+      "source_line": 4528
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Stuffed Teddy Display",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i28930"
+      ],
+      "source_line": 4537
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Sulphur Blossom Lamp",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i31723"
+      ],
+      "source_line": 4546
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Sword Tapestry",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i23724"
+      ],
+      "source_line": 4555
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Tendrils",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i39803"
+      ],
+      "source_line": 4564
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Tentacle Lamp",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i42298"
+      ],
+      "source_line": 4573
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Terrarium Snake",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i26171"
+      ],
+      "source_line": 4582
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Terrarium Spider",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i26078"
+      ],
+      "source_line": 4591
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Tibia Streets Painting",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i27699"
+      ],
+      "source_line": 4600
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Torch of Change",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i27673"
+      ],
+      "source_line": 4609
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Turquoise Flower Lamp",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i39793"
+      ],
+      "source_line": 4618
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Vegetable Basket",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i34302"
+      ],
+      "source_line": 4627
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Vengothic Lamp",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i25210"
+      ],
+      "source_line": 4636
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Venorean Table Clock",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i26112"
+      ],
+      "source_line": 4645
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Verdant Carpet",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i26114"
+      ],
+      "source_line": 4654
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Violet Round Cushion",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i31220"
+      ],
+      "source_line": 4663
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Violet Square Cushion",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i31217"
+      ],
+      "source_line": 4672
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Volcanic Basin",
+      "price": 90,
+      "item_keys": [
+        "oteryn:item.tibia.i36618"
+      ],
+      "source_line": 4681
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Volcanic Bulb",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i36624"
+      ],
+      "source_line": 4690
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Volcanic Mirror",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i36626"
+      ],
+      "source_line": 4699
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Volcanic Sphere",
+      "price": 90,
+      "item_keys": [
+        "oteryn:item.tibia.i36620"
+      ],
+      "source_line": 4708
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Volcanic Spire",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i36622"
+      ],
+      "source_line": 4717
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Wall Fern",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i39800"
+      ],
+      "source_line": 4726
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Wall Flowers",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i39799"
+      ],
+      "source_line": 4735
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Wall Leaves",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i39801"
+      ],
+      "source_line": 4744
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Wallcupboard",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i34280"
+      ],
+      "source_line": 4753
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Water Bucket",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i35187"
+      ],
+      "source_line": 4762
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Water Nymph",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i39805"
+      ],
+      "source_line": 4771
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Wheat Carpet",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i26151"
+      ],
+      "source_line": 4780
+    },
+    {
+      "category": "houses.decorations",
+      "title": "White Fur Carpet",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i23432"
+      ],
+      "source_line": 4789
+    },
+    {
+      "category": "houses.decorations",
+      "title": "White Shark Trophy",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i31951"
+      ],
+      "source_line": 4798
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Wooden Planks",
+      "price": 25,
+      "item_keys": [
+        "oteryn:item.tibia.i26123"
+      ],
+      "source_line": 4807
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Wooden Sandals",
+      "price": 40,
+      "item_keys": [
+        "oteryn:item.tibia.i37801"
+      ],
+      "source_line": 4816
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Yalaharian Carpet",
+      "price": 35,
+      "item_keys": [
+        "oteryn:item.tibia.i23431"
+      ],
+      "source_line": 4825
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Yellow Roses",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i25220"
+      ],
+      "source_line": 4834
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Yellow Shroom Lamp",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i37015"
+      ],
+      "source_line": 4843
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Zaoan Bamboo Tiles 1",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i37763"
+      ],
+      "source_line": 4852
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Zaoan Bamboo Tiles 2",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i37764"
+      ],
+      "source_line": 4861
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Zaoan Bamboo Tiles 3",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i37765"
+      ],
+      "source_line": 4870
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Zaoan Bamboo Tiles 4",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i37766"
+      ],
+      "source_line": 4879
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Zaoan Bamboo Tiles 5",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i37767"
+      ],
+      "source_line": 4888
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Zaoan Bamboo Tiles 6",
+      "price": 30,
+      "item_keys": [
+        "oteryn:item.tibia.i37768"
+      ],
+      "source_line": 4897
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Zaoan Bonsai",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i37798"
+      ],
+      "source_line": 4906
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Zaoan Divider",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i37815"
+      ],
+      "source_line": 4915
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Zaoan Drawing",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i37800"
+      ],
+      "source_line": 4924
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Zaoan Panel",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i37776"
+      ],
+      "source_line": 4933
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Zaoan Panel Base",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i37775"
+      ],
+      "source_line": 4942
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Zaoan Paravent",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i37784"
+      ],
+      "source_line": 4951
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Zaoan Pot Bamboo",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i37799"
+      ],
+      "source_line": 4960
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Zaoan Wall Lamp",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i37806"
+      ],
+      "source_line": 4969
+    },
+    {
+      "category": "houses.decorations",
+      "title": "Zaoan Wall Lamps",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i37808"
+      ],
+      "source_line": 4978
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Alchemistic Cabinet",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i27664"
+      ],
+      "source_line": 4997
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Alchemistic Chair",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i27662"
+      ],
+      "source_line": 5006
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Alchemistic Table",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i27665"
+      ],
+      "source_line": 5015
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Artist Chair",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i34036"
+      ],
+      "source_line": 5024
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Artist Chest",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i34040"
+      ],
+      "source_line": 5033
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Artist Shelf",
+      "price": 110,
+      "item_keys": [
+        "oteryn:item.tibia.i34030"
+      ],
+      "source_line": 5042
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Artist Table",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i34034"
+      ],
+      "source_line": 5051
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Comfy Cabinet",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i28942"
+      ],
+      "source_line": 5060
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Comfy Chair",
+      "price": 70,
+      "item_keys": [
+        "oteryn:item.tibia.i28934"
+      ],
+      "source_line": 5069
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Comfy Chest",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i28938"
+      ],
+      "source_line": 5078
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Comfy Table",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i28936"
+      ],
+      "source_line": 5087
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Cupboard",
+      "price": 90,
+      "item_keys": [
+        "oteryn:item.tibia.i34276"
+      ],
+      "source_line": 5096
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Dwarven Stone Cabinet",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i31192"
+      ],
+      "source_line": 5105
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Dwarven Stone Chair",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i31185"
+      ],
+      "source_line": 5114
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Dwarven Stone Chest",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i31187"
+      ],
+      "source_line": 5123
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Dwarven Stone Table",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i31191"
+      ],
+      "source_line": 5132
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Ferocious Cabinet",
+      "price": 110,
+      "item_keys": [
+        "oteryn:item.tibia.i23421"
+      ],
+      "source_line": 5141
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Ferocious Chair",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i23409"
+      ],
+      "source_line": 5150
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Ferocious Table",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i23414"
+      ],
+      "source_line": 5159
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Ferocious Trunk",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i23423"
+      ],
+      "source_line": 5168
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Flower Cabinet",
+      "price": 90,
+      "item_keys": [
+        "oteryn:item.tibia.i39775"
+      ],
+      "source_line": 5177
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Flower Chair",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i39768"
+      ],
+      "source_line": 5186
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Flower Chest",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i39777"
+      ],
+      "source_line": 5195
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Flower Table",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i39772"
+      ],
+      "source_line": 5204
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Grandiose Chair",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i35915"
+      ],
+      "source_line": 5213
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Grandiose Couch Left",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i35959"
+      ],
+      "source_line": 5222
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Grandiose Couch Middle",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i35960"
+      ],
+      "source_line": 5231
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Grandiose Couch Right",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i35961"
+      ],
+      "source_line": 5240
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Grandiose Cupboard",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i35911"
+      ],
+      "source_line": 5249
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Grandiose Gilded Chest",
+      "price": 90,
+      "item_keys": [
+        "oteryn:item.tibia.i35923"
+      ],
+      "source_line": 5258
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Grandiose Refined Chest",
+      "price": 70,
+      "item_keys": [
+        "oteryn:item.tibia.i35919"
+      ],
+      "source_line": 5267
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Grandiose Table",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i35913"
+      ],
+      "source_line": 5276
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Heart Cabinet",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i33032"
+      ],
+      "source_line": 5285
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Heart Chair",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i33036"
+      ],
+      "source_line": 5294
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Heart Chest",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i33043"
+      ],
+      "source_line": 5303
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Heart Table",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i33034"
+      ],
+      "source_line": 5312
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Hrodmir Chair",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i31693"
+      ],
+      "source_line": 5321
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Hrodmir Chest",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i31687"
+      ],
+      "source_line": 5330
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Hrodmir Cupboard",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i31705"
+      ],
+      "source_line": 5339
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Hrodmir Table",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i31679"
+      ],
+      "source_line": 5348
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Ice Cabinet",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i32775"
+      ],
+      "source_line": 5357
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Ice Chest",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i32780"
+      ],
+      "source_line": 5366
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Ice Stool",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i32778"
+      ],
+      "source_line": 5375
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Ice Table",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i32777"
+      ],
+      "source_line": 5384
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Katana Display",
+      "price": 70,
+      "item_keys": [
+        "oteryn:item.tibia.i37804"
+      ],
+      "source_line": 5393
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Kitchen Chair",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i34292"
+      ],
+      "source_line": 5402
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Kitchen Chest",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i34296"
+      ],
+      "source_line": 5411
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Kitchen Table",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i34285"
+      ],
+      "source_line": 5420
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Knightly Bench Large Left",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i39518"
+      ],
+      "source_line": 5429
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Knightly Bench Large Right",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i39520"
+      ],
+      "source_line": 5438
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Knightly Bench Left",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i39517"
+      ],
+      "source_line": 5447
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Knightly Bench Middle",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i39519"
+      ],
+      "source_line": 5456
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Knightly Bench Right",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i39521"
+      ],
+      "source_line": 5465
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Knightly Cabinet",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i39441"
+      ],
+      "source_line": 5474
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Knightly Chair",
+      "price": 70,
+      "item_keys": [
+        "oteryn:item.tibia.i39419"
+      ],
+      "source_line": 5483
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Knightly Chess Table",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i39427"
+      ],
+      "source_line": 5492
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Knightly Chest",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i39504"
+      ],
+      "source_line": 5501
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Knightly Decorative Shield",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i39502"
+      ],
+      "source_line": 5510
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Knightly Table",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i39423"
+      ],
+      "source_line": 5519
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Kraken Cabinet",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i37179"
+      ],
+      "source_line": 5528
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Kraken Chair",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i37174"
+      ],
+      "source_line": 5537
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Kraken Chest",
+      "price": 70,
+      "item_keys": [
+        "oteryn:item.tibia.i37181"
+      ],
+      "source_line": 5546
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Kraken Table",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i37178"
+      ],
+      "source_line": 5555
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Leaf Chair",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i37004"
+      ],
+      "source_line": 5564
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Log Chest",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i37011"
+      ],
+      "source_line": 5573
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Magnificent Cabinet",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i23419"
+      ],
+      "source_line": 5582
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Magnificent Chair",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i23405"
+      ],
+      "source_line": 5591
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Magnificent Table",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i23418"
+      ],
+      "source_line": 5600
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Magnificent Trunk",
+      "price": 70,
+      "item_keys": [
+        "oteryn:item.tibia.i23427"
+      ],
+      "source_line": 5609
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Opulent Book Case",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i42332"
+      ],
+      "source_line": 5618
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Opulent Chair",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i42320"
+      ],
+      "source_line": 5627
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Opulent Chest",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i42328"
+      ],
+      "source_line": 5636
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Opulent Item Stand",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i42350"
+      ],
+      "source_line": 5645
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Opulent Spice Rack",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i42334"
+      ],
+      "source_line": 5654
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Opulent Table",
+      "price": 70,
+      "item_keys": [
+        "oteryn:item.tibia.i42324"
+      ],
+      "source_line": 5663
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Ornate Cabinet",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i26162"
+      ],
+      "source_line": 5672
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Ornate Chair",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i26158"
+      ],
+      "source_line": 5681
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Ornate Chest",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i26165"
+      ],
+      "source_line": 5690
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Ornate Table",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i26161"
+      ],
+      "source_line": 5699
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Round Side Table",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i31208"
+      ],
+      "source_line": 5708
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Rustic Cabinet",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i23700"
+      ],
+      "source_line": 5717
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Rustic Chair",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i23695"
+      ],
+      "source_line": 5726
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Rustic Table",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i23698"
+      ],
+      "source_line": 5735
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Rustic Trunk",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i23702"
+      ],
+      "source_line": 5744
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Sculptor Chair",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i34050"
+      ],
+      "source_line": 5753
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Sculptor Chest",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i34054"
+      ],
+      "source_line": 5762
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Sculptor Shelf",
+      "price": 110,
+      "item_keys": [
+        "oteryn:item.tibia.i34044"
+      ],
+      "source_line": 5771
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Sculptor Table",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i34048"
+      ],
+      "source_line": 5780
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Seafarer Cabinet",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i42273"
+      ],
+      "source_line": 5789
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Seafarer Chair",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i42267"
+      ],
+      "source_line": 5798
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Seafarer Chest",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i42275"
+      ],
+      "source_line": 5807
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Seafarer Table",
+      "price": 70,
+      "item_keys": [
+        "oteryn:item.tibia.i42271"
+      ],
+      "source_line": 5816
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Shroom Cupboard",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i37009"
+      ],
+      "source_line": 5825
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Skeletal Cabinet",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i28687"
+      ],
+      "source_line": 5834
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Skeletal Chair",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i28676"
+      ],
+      "source_line": 5843
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Skeletal Chest",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i28682"
+      ],
+      "source_line": 5852
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Skeletal Table",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i28680"
+      ],
+      "source_line": 5861
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Square Side Table",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i31207"
+      ],
+      "source_line": 5870
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Stump Table",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i37008"
+      ],
+      "source_line": 5879
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Toolbox",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i35171"
+      ],
+      "source_line": 5888
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Vengothic Cabinet",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i25227"
+      ],
+      "source_line": 5897
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Vengothic Chair",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i25223"
+      ],
+      "source_line": 5906
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Vengothic Chest",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i25229"
+      ],
+      "source_line": 5915
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Vengothic Table",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i25225"
+      ],
+      "source_line": 5924
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Verdant Cabinet",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i26105"
+      ],
+      "source_line": 5933
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Verdant Chair",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i26103"
+      ],
+      "source_line": 5942
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Verdant Table",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i26111"
+      ],
+      "source_line": 5951
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Verdant Trunk",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i26107"
+      ],
+      "source_line": 5960
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Volcanic Chair",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i36634"
+      ],
+      "source_line": 5969
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Volcanic Chest",
+      "price": 80,
+      "item_keys": [
+        "oteryn:item.tibia.i36630"
+      ],
+      "source_line": 5978
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Volcanic Shelf",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i36640"
+      ],
+      "source_line": 5987
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Volcanic Table",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i36638"
+      ],
+      "source_line": 5996
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Wooden Bookcase",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i31194"
+      ],
+      "source_line": 6005
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Wooden Cabinet",
+      "price": 90,
+      "item_keys": [
+        "oteryn:item.tibia.i35175"
+      ],
+      "source_line": 6014
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Wooden Stool",
+      "price": 50,
+      "item_keys": [
+        "oteryn:item.tibia.i35167"
+      ],
+      "source_line": 6023
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Workbench",
+      "price": 90,
+      "item_keys": [
+        "oteryn:item.tibia.i35163"
+      ],
+      "source_line": 6032
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Zaoan Cabinet",
+      "price": 100,
+      "item_keys": [
+        "oteryn:item.tibia.i37782"
+      ],
+      "source_line": 6041
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Zaoan Hassock",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i37778"
+      ],
+      "source_line": 6050
+    },
+    {
+      "category": "houses.furniture",
+      "title": "Zaoan Side Table",
+      "price": 60,
+      "item_keys": [
+        "oteryn:item.tibia.i37803"
+      ],
+      "source_line": 6059
+    },
+    {
+      "category": "houses.furniture.beds",
+      "title": "Flower Bed",
+      "price": 150,
+      "item_keys": [
+        "oteryn:item.tibia.i39788",
+        "oteryn:item.tibia.i39789"
+      ],
+      "source_line": 6078
+    },
+    {
+      "category": "houses.furniture.beds",
+      "title": "Grandiose Bed",
+      "price": 150,
+      "item_keys": [
+        "oteryn:item.tibia.i35936",
+        "oteryn:item.tibia.i35937"
+      ],
+      "source_line": 6087
+    },
+    {
+      "category": "houses.furniture.beds",
+      "title": "Homely Bed",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i34320",
+        "oteryn:item.tibia.i34321"
+      ],
+      "source_line": 6096
+    },
+    {
+      "category": "houses.furniture.beds",
+      "title": "Knightly Bed",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i39437",
+        "oteryn:item.tibia.i39438"
+      ],
+      "source_line": 6105
+    },
+    {
+      "category": "houses.furniture.beds",
+      "title": "Kraken Bed",
+      "price": 150,
+      "item_keys": [
+        "oteryn:item.tibia.i37201",
+        "oteryn:item.tibia.i37202"
+      ],
+      "source_line": 6114
+    },
+    {
+      "category": "houses.furniture.beds",
+      "title": "Log Bed",
+      "price": 150,
+      "item_keys": [
+        "oteryn:item.tibia.i37031",
+        "oteryn:item.tibia.i37032"
+      ],
+      "source_line": 6123
+    },
+    {
+      "category": "houses.furniture.beds",
+      "title": "Magnificent Bed",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i35859",
+        "oteryn:item.tibia.i35860"
+      ],
+      "source_line": 6132
+    },
+    {
+      "category": "houses.furniture.beds",
+      "title": "Opulent Kline",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i42359",
+        "oteryn:item.tibia.i42360"
+      ],
+      "source_line": 6141
+    },
+    {
+      "category": "houses.furniture.beds",
+      "title": "Ornate Bed",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i35871",
+        "oteryn:item.tibia.i35872"
+      ],
+      "source_line": 6150
+    },
+    {
+      "category": "houses.furniture.beds",
+      "title": "Seafarer Bed",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i42287",
+        "oteryn:item.tibia.i42288"
+      ],
+      "source_line": 6159
+    },
+    {
+      "category": "houses.furniture.beds",
+      "title": "Sleeping Mat",
+      "price": 120,
+      "item_keys": [
+        "oteryn:item.tibia.i37793",
+        "oteryn:item.tibia.i37794"
+      ],
+      "source_line": 6168
+    },
+    {
+      "category": "houses.furniture.beds",
+      "title": "Vengothic Bed",
+      "price": 180,
+      "item_keys": [
+        "oteryn:item.tibia.i35883",
+        "oteryn:item.tibia.i35884"
+      ],
+      "source_line": 6177
+    },
+    {
+      "category": "houses.furniture.beds",
+      "title": "Verdant Bed",
+      "price": 150,
+      "item_keys": [
+        "oteryn:item.tibia.i26096",
+        "oteryn:item.tibia.i26097"
+      ],
+      "source_line": 6186
+    },
+    {
+      "category": "houses.furniture.beds",
+      "title": "Wrought-Iron Bed",
+      "price": 150,
+      "item_keys": [
+        "oteryn:item.tibia.i35206",
+        "oteryn:item.tibia.i35207"
+      ],
+      "source_line": 6195
+    },
+    {
+      "category": "houses.upgrades",
+      "title": "Daily Reward Shrine",
+      "price": 150,
+      "item_keys": [
+        "oteryn:item.tibia.i25721"
+      ],
+      "source_line": 6214
+    },
+    {
+      "category": "houses.upgrades",
+      "title": "Demon Exercise Dummy",
+      "price": 900,
+      "item_keys": [
+        "oteryn:item.tibia.i28561"
+      ],
+      "source_line": 6223
+    },
+    {
+      "category": "houses.upgrades",
+      "title": "Ferumbras Exercise Dummy",
+      "price": 900,
+      "item_keys": [
+        "oteryn:item.tibia.i28559"
+      ],
+      "source_line": 6232
+    },
+    {
+      "category": "houses.upgrades",
+      "title": "Gilded Imbuing Shrine",
+      "price": 200,
+      "item_keys": [
+        "oteryn:item.tibia.i25183"
+      ],
+      "source_line": 6241
+    },
+    {
+      "category": "houses.upgrades",
+      "title": "Imbuing Shrine",
+      "price": 150,
+      "item_keys": [
+        "oteryn:item.tibia.i25175"
+      ],
+      "source_line": 6250
+    },
+    {
+      "category": "houses.upgrades",
+      "title": "Mailbox",
+      "price": 150,
+      "item_keys": [
+        "oteryn:item.tibia.i23399"
+      ],
+      "source_line": 6259
+    },
+    {
+      "category": "houses.upgrades",
+      "title": "Monk Exercise Dummy",
+      "price": 900,
+      "item_keys": [
+        "oteryn:item.tibia.i28563"
+      ],
+      "source_line": 6268
+    },
+    {
+      "category": "houses.upgrades",
+      "title": "Ornate Mailbox",
+      "price": 200,
+      "item_keys": [
+        "oteryn:item.tibia.i23401"
+      ],
+      "source_line": 6277
+    },
+    {
+      "category": "houses.upgrades",
+      "title": "Shiny Daily Reward Shrine",
+      "price": 200,
+      "item_keys": [
+        "oteryn:item.tibia.i25723"
+      ],
+      "source_line": 6286
+    },
+    {
+      "category": "extras.useful-things",
+      "title": "Gold Pouch",
+      "price": 900,
+      "item_keys": [
+        "oteryn:item.tibia.i23721"
+      ],
+      "source_line": 6588
+    }
+  ]
+}

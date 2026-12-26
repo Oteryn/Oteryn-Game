@@ -583,7 +583,11 @@ impl DurabilityRoot {
                 Some(Err(disposition)) => return Ok(ConsumeTransformResult::refused(disposition)),
                 None if context.rotation.is_some() => return Ok(ConsumeTransformResult::refused(UseDisposition::NothingToUse)),
                 None => {
-                if novelty_items::house_transform_for_key(&definition.production_key).is_none()
+                // The donor puts the decoration on the tile, never into a backpack.
+                if !placed && novelty_items::is_decoration_kit(&definition.production_key) {
+                    return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
+                }
+                if !novelty_items::is_house_transform(&definition.production_key)
                     && !novelty_items::is_ghostsilver_lantern(&definition.production_key) {
                     return Ok(ConsumeTransformResult::refused(UseDisposition::NothingToUse));
                 }

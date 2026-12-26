@@ -206,6 +206,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target: None,
             intent: encoded,
         };
+        if definition.is_none()
+            && pending_source.is_none()
+            && super::use_admission::rules_out(command, source, |definition| {
+                let key = &definition.production_key;
+                key == crate::durability::consume_transform::CRYSTAL_PACKAGE
+                    || is_watch(key)
+                    || novelty_items::rule_for_key(key).is_some()
+            })
+        {
+            return Ok(None);
+        }
         let permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let content = NativeItemWeights(native).for_admission(self);
         // The original bounded USE bytes identify history even when both item and view handle
@@ -257,6 +268,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         }
         if definition.is_none()
+            && !super::use_admission::is_fresh_and_carried(command, request.source)
             && let Some(outcome) = self
                 .use_ground_event_item(actor, command, &intent, &request, &permit)
                 .await?
@@ -387,6 +399,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             id,
         );
         let Some(plan) = plan else {
+            if novelty_items::is_special_firework(&item.definition.production_key) {
+                self.states
+                    .chat
+                    .push_quest_feedback(command.game_session_id, novelty_items::IN_A_CONTAINER);
+            }
             return Ok(Some(outcome(UseDisposition::NotPossible)));
         };
         let effects: NoveltyEffects = serde_json::from_value(plan.effects).map_err(|_| ())?;
@@ -504,6 +521,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         request: &ConsumeTransformRequest,
         receipt: ConsumeTransformResult,
     ) -> Result<UseOutcome, ()> {
+        if receipt.disposition != UseDisposition::Committed
+            && let Some(text) = receipt
+                .effects
+                .get("refusal")
+                .and_then(serde_json::Value::as_str)
+        {
+            self.states
+                .chat
+                .push_quest_feedback(request.command.game_session_id(), text);
+        }
         let (runtime, mut states) =
             super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
         let clue = states.pending_item_effects.iter().find_map(|memo| {
@@ -515,12 +542,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             states.settle_novelty_effect(&runtime, actor, request, &receipt)?
         {
             states.publish_novelty_visuals(&runtime, actor, position, &effects);
+            self.light_firework(&effects);
             self.states.chat.publish_item_speech(
                 &runtime,
                 actor,
                 request.command.game_session_id(),
                 &effects,
             );
+            if let Some(notice) = effects
+                .personal
+                .as_ref()
+                .and_then(|personal| personal.notice.as_deref())
+            {
+                self.states
+                    .chat
+                    .push_quest_feedback(request.command.game_session_id(), notice);
+            }
             if let Some(clue) = clue {
                 self.states
                     .chat

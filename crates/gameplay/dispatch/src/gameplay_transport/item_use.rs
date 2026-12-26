@@ -1251,6 +1251,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if let Some(pending) = pending {
             let same_command = pending.request.command_id == command.command_id;
+            super::use_admission::forget_use_inventory();
             if same_command
                 && !matches!(pending.request.kind,
                 ItemUseKind::StaminaExtension { wire_binding: expected, .. } if wire_binding == Some(expected))
@@ -1265,6 +1266,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         if let Some(binding) = wire_binding
+            && !super::use_admission::is_fresh(command)
             && self
                 .root
                 .replay_stamina_extension(
@@ -2150,11 +2152,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let fence = command.item_fence?;
         let native = self.active_generation?.native_gameplay()?;
-        let inventory = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-            .ok()?;
+        let inventory = self.use_inventory(fence).await.ok()?;
         let RuntimeScopeRefV1::Channel {
             world_id,
             channel_id,
@@ -2399,11 +2397,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(fence) = command.item_fence else {
             return Some(Err(UseDisposition::Rejected));
         };
-        let inventory = match self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-        {
+        let inventory = match self.use_inventory(fence).await {
             Ok(inventory) => inventory,
             Err(_) => return Some(Err(UseDisposition::Rejected)),
         };
@@ -2901,6 +2895,25 @@ fn flask_plan(
     inventory
         .plan_flask_for_item(source, definition, || crate::operator_files::uuid_v7().ok())
         .map_err(|_| UseDisposition::Rejected)
+}
+
+/// Whether a character of `vocation` can ever use this item. A level it has yet to reach does not
+/// count, and an item without a stated vocation is for everyone.
+pub(super) fn usable_by_vocation(
+    native: &NativeGameplayState,
+    definition: &TypedDefinitionRef,
+    vocation: Vocation,
+) -> bool {
+    let Some(record) = record(native, definition) else {
+        return true;
+    };
+    match &record.semantics.use_requirements {
+        ReferenceItemField::Known(ReferenceItemUseRequirements {
+            vocations: ReferenceItemField::Known(vocations),
+            ..
+        }) => vocations.contains(&base_vocation(vocation)),
+        _ => true,
+    }
 }
 
 /// Level, magic level and vocation from content (§6.2). A value content does not know is not

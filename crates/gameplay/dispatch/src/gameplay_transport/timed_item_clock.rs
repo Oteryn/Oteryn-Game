@@ -318,6 +318,8 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         }
         drop(destination_items);
         drop(source_items);
+        let weapons = &self.states.timed_items.weapon_charges;
+        weapons.follow(old, &destination.states.timed_items.weapon_charges, new);
         let clock = self.states.timed_items.imbuement_clocks().remove(&old);
         if let Some(mut clock) = clock {
             let destination = &destination.states.timed_items;
@@ -368,6 +370,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             .timed_items
             .imbuement_clocks()
             .retain(|session, _| present.contains(session));
+        self.states.timed_items.weapon_charges.retain(&present);
         let converters: Vec<GameSessionId> = {
             let mut active = self.states.timed_items.magic_converters.lock().await;
             active.retain(|session, _| present.contains(session));
@@ -759,6 +762,14 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     lane.clear_pending();
                 }
             }
+        }
+        if !house
+            && self
+                .settle_weapon_charges(fence, &proficiency_equipment, native)
+                .await?
+        {
+            retired_equipment = true;
+            clock.refresh_equipment = true;
         }
         let wear: Vec<_> = clock
             .items

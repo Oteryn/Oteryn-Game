@@ -1,5 +1,5 @@
 //! Current terminal identity for physical cleanup; never a session/placement grant.
-use crate::durability::db::commit_semantic_read;
+use crate::durability::character_progression::observe_runtime_scope_fence;
 use super::*;
 
 #[derive(Debug, Clone, Copy)]
@@ -31,14 +31,11 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| SoulpitWriteError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
             let RuntimeScopeRefV1::Instance { instance_id, .. } = scope else {
                 return Ok(Err(SoulpitWriteError::AuthorityRejected));
             };
-            if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
+            if !observe_runtime_scope_fence(tx, scope, generation, &node).await? {
                 return Ok(Err(SoulpitWriteError::AuthorityRejected));
             }
             let rows = sqlx::query("SELECT uuid_send(g.handoff_id) AS handoff,f.checkpoint FROM game_activity_handoff_groups g JOIN game_soulpit_encounters f USING(handoff_id) \
@@ -50,7 +47,7 @@ impl DurabilityRoot {
                       AND NOT EXISTS(SELECT 1 FROM game_activity_runtime_returns r WHERE r.handoff_id=p.handoff_id AND r.character_id=p.character_id AND r.source_game_session_id=p.destination_game_session_id)) \
                 ORDER BY g.handoff_id LIMIT 2")
                 .bind(scope.world_id().as_bytes().as_slice()).bind(instance_id.as_slice())
-                .bind(SOULPIT_ACTIVITY_KEY).bind(generation.get().to_string()).fetch_all(&mut *tx).await?;
+                .bind(SOULPIT_ACTIVITY_KEY).bind(generation.get().to_string()).fetch_all(&mut **tx).await?;
             if rows.len() > 1 {
                 return Ok(Err(DurabilityError::InvalidStoredState.into()));
             }
@@ -65,7 +62,6 @@ impl DurabilityRoot {
                     scope,generation,
                 })
             } else { None };
-            commit_semantic_read(tx, deadline).await?;
             Ok(Ok(result))
         })).await?
     }

@@ -8,7 +8,7 @@ use crate::gameplay_transport::item_use::item_use_postgres_tests::wire_dispatch;
 use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use oteryn_protocol_oteryn::world_object::{
-    UseDisposition, UseIntent, UseTarget, decode_use_result, encode_item_use_intent,
+    MapUseTarget, UseDisposition, UseIntent, UseTarget, decode_use_result, encode_item_use_intent,
 };
 use oteryn_protocol_oteryn::{
     CommandStatus, MessageType, decode_command_result, decode_wire_envelope,
@@ -22,6 +22,7 @@ enum Case {
     EatAndReadmit,
     StaleGeneration,
     FullZeroUnit,
+    PassesOfOneUse,
 }
 
 #[test]
@@ -53,6 +54,15 @@ fn f_c09_zero_unit_food_is_refused_when_full() -> TestResult {
     run_case(Case::FullZeroUnit, "f_c09_zero_unit_food_is_refused_when_full")
 }
 
+/// The owners of a carried USE share one read, and the meal itself is the second pass.
+#[test]
+fn f_c09_one_plain_use_makes_two_passes() -> TestResult {
+    run_case(
+        Case::PassesOfOneUse,
+        "f_c09_one_plain_use_makes_two_passes",
+    )
+}
+
 fn run_case(case: Case, name: &'static str) -> TestResult {
     let Some(admin) = crate::bestiary_postgres_harness::configured_admin() else {
         return Ok(());
@@ -76,6 +86,62 @@ fn run_case(case: Case, name: &'static str) -> TestResult {
         })?
         .join()
         .map_err(|_| "C09 food USE thread panicked")??;
+    Ok(())
+}
+
+/// The soul core, converter and catalyst owners, asked with a food that is none of theirs.
+async fn passes_of_owners_with_a_target(
+    owner: &mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    [unasked, admitted]: [UseCommand; 2],
+    handle: oteryn_protocol_oteryn::item_view::ItemHandle,
+) -> TestResult {
+    use crate::durability::observe_passes;
+    use crate::gameplay_transport::weapon_proficiency::ProductionProficiencyCatalogue;
+    use crate::gameplay_transport::weapon_proficiency_select::catalyst::use_catalyst;
+    use crate::gameplay_transport::{WriteState, with_command_write};
+    let food = ItemKey::Instance(id(71));
+    let intent = UseIntent {
+        target: UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Item(handle)),
+        use_with_position: None,
+    };
+    let catalogue = ProductionProficiencyCatalogue::embedded().ok_or("catalogue")?;
+    let before = owner.proficiency_catalogue.replace(catalogue);
+    for (command, admit, expected) in [
+        // Without an answer from the admission: the soul core question and one inventory.
+        (unasked, false, 2),
+        // The admission answered for all three.
+        (admitted, true, 0),
+    ] {
+        let owner = &*owner;
+        let ((asked, _), _) = observe_passes(with_command_write(
+            WriteState::not_issued(),
+            Box::pin(async {
+                if admit {
+                    owner
+                        .admit_carried_use(command, Some(food))
+                        .await
+                        .map_err(debug)?;
+                }
+                let (declined, passes) = observe_passes(Box::pin(async {
+                    let core = owner
+                        .use_soul_core(actor, command, &intent, Some(food), Some(food))
+                        .await;
+                    let converter = owner.use_gold_converter(actor, command, food, food).await;
+                    let catalyst = use_catalyst(owner, actor, command, food, food).await;
+                    matches!(core, Ok(None)) && converter.is_none() && catalyst.is_none()
+                }))
+                .await;
+                assert!(declined, "food belongs to no owner with a target");
+                Ok::<_, Box<dyn std::error::Error>>(passes)
+            }),
+        ))
+        .await;
+        assert_eq!(asked?, expected, "admitted: {admit}");
+    }
+    owner.proficiency_catalogue = before;
     Ok(())
 }
 
@@ -416,6 +482,60 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                     .is_none()
             );
             return Ok(());
+        }
+        Case::PassesOfOneUse => {
+            let key = ItemKey::Instance(id(71));
+            let handle = oteryn_protocol_oteryn::item_view::ItemHandle::new(1).ok_or("handle")?;
+            let intent = UseIntent {
+                target: UseTarget::Item(handle),
+                use_with: None,
+                use_with_map_item: None,
+                use_with_position: None,
+            };
+            let command = |offset| UseCommand {
+                game_session_id: session,
+                command_id: admitted.continuity.next_command_id + offset,
+                item_fence: admitted.item_fence,
+            };
+            passes_of_owners_with_a_target(
+                &mut owner,
+                deps.actor,
+                [command(2), command(3)],
+                handle,
+            )
+            .await?;
+            let owners = |command| {
+                owner.use_event_item(deps.actor, command, intent.clone(), Some(key), true)
+            };
+            // Outside a command attempt nothing is handed on: each owner reads for itself.
+            let (declined, cold) =
+                crate::durability::observe_passes(Box::pin(owners(command(0)))).await;
+            assert!(declined.map_err(debug)?.is_none(), "food belongs to no event owner");
+            assert!(cold > 10, "the cold control made {cold} passes");
+            let (((eaten, owned), _), used) = crate::durability::observe_passes(
+                crate::gameplay_transport::with_command_write(
+                    crate::gameplay_transport::WriteState::not_issued(),
+                    async {
+                        let command = command(1);
+                        let (declined, owned) =
+                            crate::durability::observe_passes(owners(command)).await;
+                        let eaten = match declined {
+                            Ok(None) => {
+                                owner
+                                    .complete_carried_use(deps.actor, command, key, Some(handle))
+                                    .await
+                            }
+                            _ => None,
+                        };
+                        (eaten, owned)
+                    },
+                ),
+            )
+            .await;
+            assert_eq!(eaten.ok_or("eaten")?.disposition, UseDisposition::Committed);
+            assert_eq!(owned, 1, "all event owners together");
+            assert_eq!(used, 1, "the meal, which reads no inventory again");
+            return assert_inventory(h, 1, 1).await;
         }
         Case::FullZeroUnit => {
             {

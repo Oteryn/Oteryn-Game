@@ -114,6 +114,7 @@ pub(in crate::durability) async fn mint_player_death_corpse(
             envelope_sha256: Sha256::digest(&reservation.envelope).into(),
             envelope: reservation.envelope,
             intent_binding: binding,
+            shown_from_memory: false,
         };
         // Global's damage-priority window excludes player bodies.
         insert_mint_with_corpse_attribution(tx, permit, &frozen, tuple, None).await?;

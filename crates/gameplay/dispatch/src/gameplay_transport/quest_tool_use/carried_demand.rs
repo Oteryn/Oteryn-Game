@@ -38,6 +38,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (Some(MapUseTarget::Item(_)), Some(ItemKey::Instance(id))) if source != id => Some(id),
             _ => return Ok(None),
         };
+        if target.is_none()
+            && crate::gameplay_transport::use_admission::rules_out(
+                command,
+                Some(ItemKey::Instance(source)),
+                |definition| {
+                    definition.production_key
+                        == format!("oteryn:item.tibia.i{}", DEMONS_LULLABY.item)
+                },
+            )
+        {
+            return Ok(None);
+        }
         let permit = self.spell_lane_permit().await.map_err(|_| ())?;
         let _revision = self.revision_sequencer.acquire(fence.character_id).await;
         let inventory = self

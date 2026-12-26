@@ -230,6 +230,11 @@ async fn move_loop_item_attempt(
         }
         return result;
     }
+    if let ItemKey::MapAdded(key) = request.item
+        && admission.states.quest_callbacks.is_burning(key)
+    {
+        return fuse_push::push(admission, actor, command, request, &permit, key).await;
+    }
     if matches!(request.item, ItemKey::MapBase { .. } | ItemKey::MapAdded(_)) {
         let result =
             map_pickup::move_map_item(admission, actor, command, request, &permit, None).await;
@@ -487,6 +492,15 @@ async fn move_loop_item_attempt(
                 Ok(hops) => hops,
                 Err(result) => return result,
             };
+            if ground
+                .as_deref()
+                .zip(admission.bundle_map())
+                .is_some_and(|(scene, map)| {
+                    tile_is_full(scene.overlay(), &scene.facts(&map.facts), to)
+                })
+            {
+                return refused(LoopMoveRefusal::Blocked);
+            }
             if teleport_hops.is_none()
                 && !floor_only_corpse
                 && !dreamer_throw

@@ -1,5 +1,11 @@
 # D3 corpse container, loot window and corpse decay decision
 
+> **Amendment (2026-12-25, migration 5273): `COMBAT01-CORPSES-PER-SCOPE` is 8,192, not 64.** 500
+> players of a Channel kill about 150 monsters a second and a looted body lies for some minutes, so
+> 64 was reached within seconds. The number below is
+> historical. The lock and the check in the MINT commit stay; the count is replaced by a credit of
+> free places that is never too high, with an exact count when it is used up.
+
 - Decision: `D3-CORPSE-CONTAINER-LOOT-WINDOW-DECAY-V1`
 - Status: **CANDIDATE with owner decisions D111-D113 taken (binding, §2) and architecture decisions
   D130-D137 (this document, §4)**. Acceptance requires exact-head validation, independent review

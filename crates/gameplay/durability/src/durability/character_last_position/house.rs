@@ -1,5 +1,6 @@
 //! Q16: named-House positions use the existing Character projection and order key.
 //! Origin Channel and its cell are routing history, never substituted for House authority.
+use crate::durability::db::pass_locks::PassKeys;
 use crate::durability::db::commit_semantic_read;
 use super::super::house_scope_handoff::HouseId;
 use super::*;
@@ -114,7 +115,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id)).await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;

@@ -145,6 +145,8 @@ fn stash_retrieval(outcome: StashOutcome, amount: u32) -> Reply {
     }
 }
 
+/// An error is the failure of a read made before any write ([`failed_read`]), or a retrieval
+/// whose commit has an unknown result. Every other failed retrieval is a rejection.
 pub(super) async fn execute(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: crate::foundation::ExactActorRef,
@@ -161,16 +163,16 @@ pub(super) async fn execute(
         .await
     {
         Ok(value) => value.0,
-        Err(_) => return Ok(rejected()),
+        Err(error) => return Err(failed_read(error)),
     };
     if current.session_state() != super::GameSessionState::Active
         || super::item_fence_of(current) != Some(fence)
     {
         return Ok(rejected());
     }
-    let Some(_permit) = owner.optional_spell_lane_permit().await else {
-        return Ok(rejected());
-    };
+    let _permit = Box::pin(owner.queued_spell_lane())
+        .await
+        .map_err(failed_read)?;
     let locker_access = async || {
         let mut runtime = owner.runtime.lock().await;
         let states = owner.states.spell_states.lock().await;
@@ -207,7 +209,8 @@ pub(super) async fn execute(
             };
             match super::AdmissionRetryBudget::for_command(owner.root)
                 .retry_command_guard(async || owner.root.probe_stash_receipt(key, fence).await)
-                .await?
+                .await
+                .map_err(failed_read)?
             {
                 Some(CommandReceipt::DepotStash(outcome, amount)) => {
                     return Ok(stash_retrieval(outcome, amount));
@@ -257,7 +260,7 @@ pub(super) async fn execute(
                     _ => Ok(rejected()),
                 };
             }
-            Err(_) => return Ok(rejected()),
+            Err(error) => return Err(failed_read(error)),
         };
         let Some(amount) = retrieval_amount(row.quantity, all) else {
             return Ok(rejected());
@@ -333,7 +336,7 @@ pub(super) async fn execute(
         .await
     {
         Ok(value) => value.0,
-        Err(_) => return Ok(rejected()),
+        Err(error) => return Err(failed_read(error)),
     };
     if current.session_state() != super::GameSessionState::Active
         || super::item_fence_of(current) != Some(fence)
@@ -379,8 +382,19 @@ pub(super) async fn execute(
                 results,
             }
         }
-        Err(_) => rejected(),
+        Err(error) => return Err(failed_read(error)),
     })
+}
+
+/// The error of a read made before the command wrote anything. A read that ended at its own
+/// COMMIT stored nothing either, so it must not look like a retrieval whose result is unknown.
+fn failed_read(error: DurabilityError) -> DurabilityError {
+    match error {
+        DurabilityError::CommitOutcomeUnknown | DurabilityError::CommitTransactionTimeout => {
+            DurabilityError::RootPassDeadlineExceeded
+        }
+        error => error,
+    }
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

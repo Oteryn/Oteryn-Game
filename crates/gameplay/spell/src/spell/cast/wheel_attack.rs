@@ -44,7 +44,47 @@ impl PreparedWheelAttackHit {
         now_us: u64,
         after_equipment: &mut dyn FnMut(u32, PlayerHitKind) -> Option<u32>,
     ) -> Option<Self> {
-        if attacker.actor == target.actor || perfect_damage < 0 {
+        Self::prepare_hit(
+            runtime,
+            (attacker, Some(perfect_damage)),
+            target,
+            parts,
+            now_us,
+            after_equipment,
+        )
+    }
+
+    /// The hit of a creature that `master` owns. The master answers for it, but neither its Wheel
+    /// nor its Perfect Shot adds to it: Crystal reads both from the attacking player only, and a
+    /// summon is none.
+    pub fn prepare_companion(
+        runtime: &ChannelRuntimeV1,
+        master: WheelAttackActor<'_>,
+        target: WheelAttackActor<'_>,
+        parts: WheelAttackComponents,
+        now_us: u64,
+        after_equipment: &mut dyn FnMut(u32, PlayerHitKind) -> Option<u32>,
+    ) -> Option<Self> {
+        Self::prepare_hit(
+            runtime,
+            (master, None),
+            target,
+            parts,
+            now_us,
+            after_equipment,
+        )
+    }
+
+    /// `own` is the Perfect Shot damage of the attacker's own hit; absent for its creature's hit.
+    fn prepare_hit(
+        runtime: &ChannelRuntimeV1,
+        (attacker, own): (WheelAttackActor<'_>, Option<i64>),
+        target: WheelAttackActor<'_>,
+        parts: WheelAttackComponents,
+        now_us: u64,
+        after_equipment: &mut dyn FnMut(u32, PlayerHitKind) -> Option<u32>,
+    ) -> Option<Self> {
+        if attacker.actor == target.actor || own.is_some_and(|perfect_damage| perfect_damage < 0) {
             return None;
         }
         if runtime
@@ -73,17 +113,24 @@ impl PreparedWheelAttackHit {
         };
         let primary = block(parts.primary)?;
         let secondary = block(parts.secondary)?;
-        let adjacent = super::wheel_adjacent_target(runtime, attacker.actor, target.actor)?;
-        let (primary, secondary) = attacker.state.finish_wheel_attack_components(
-            i64::from(primary),
-            i64::from(secondary),
-            u64::from(target.state.health),
-            u64::from(target.state.character_facts().max_health),
-            now_us,
-            adjacent,
-        )?;
-        let primary = u32::try_from(primary.checked_add(perfect_damage)?).ok()?;
-        let secondary = u32::try_from(secondary).ok()?;
+        let (primary, secondary) = match own {
+            Some(perfect_damage) => {
+                let adjacent = super::wheel_adjacent_target(runtime, attacker.actor, target.actor)?;
+                let (primary, secondary) = attacker.state.finish_wheel_attack_components(
+                    i64::from(primary),
+                    i64::from(secondary),
+                    u64::from(target.state.health),
+                    u64::from(target.state.character_facts().max_health),
+                    now_us,
+                    adjacent,
+                )?;
+                (
+                    u32::try_from(primary.checked_add(perfect_damage)?).ok()?,
+                    u32::try_from(secondary).ok()?,
+                )
+            }
+            None => (primary, secondary),
+        };
         let magnitude = primary.checked_add(secondary)?;
         Some(Self {
             attacker: (attacker.actor, attacker.session, attacker.state.clone()),

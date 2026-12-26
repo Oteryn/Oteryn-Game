@@ -31,6 +31,7 @@ enum Case {
     LostAck,
     DestroyFence,
     BoughtChair,
+    StoreFurniture,
 }
 
 #[test]
@@ -83,6 +84,14 @@ fn bought_chair_kit_is_placed_once_and_then_needs_its_own_wrap() -> TestResult {
     run_case(
         Case::BoughtChair,
         "bought_chair_kit_is_placed_once_and_then_needs_its_own_wrap",
+    )
+}
+
+#[test]
+fn store_furniture_kit_stays_with_its_buyer_in_the_house() -> TestResult {
+    run_case(
+        Case::StoreFurniture,
+        "store_furniture_kit_stays_with_its_buyer_in_the_house",
     )
 }
 
@@ -304,6 +313,8 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         vec![("oteryn:item.tibia.i3280", 1)]
     } else if case == Case::BoughtChair {
         vec![(CHAIR_KIT, 1), (STATUE_KIT, 1)]
+    } else if case == Case::StoreFurniture {
+        vec![(DECORATION_KIT, 1), (DECORATION_KIT, 1)]
     } else {
         vec![(KIT, 1)]
     };
@@ -365,6 +376,10 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     }
     if case == Case::BoughtChair {
         return place_and_wrap_a_bought_chair(h, &owner, admitted, &location).await;
+    }
+
+    if case == Case::StoreFurniture {
+        return place_and_wrap_store_furniture(h, &owner, admitted).await;
     }
 
     if proven_kit {
@@ -626,6 +641,74 @@ async fn place_and_wrap_a_bought_chair(
     assert_eq!(count().await?, items, "a conversion never adds an item");
 
     installed_kit_pairs_match_the_catalogue(h).await
+}
+
+/// Crystal 201189f8 src/game/game.cpp:4897-5083: a bought kit unwraps into its furniture,
+/// wraps back, and serves nobody but its buyer.
+async fn place_and_wrap_store_furniture(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult {
+    use wire::Action::{Unwrap, Wrap};
+
+    // Item 71 was bought by this character, item 72 by somebody else.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    for (item, buyer) in [(71, 41), (72, 99)] {
+        sqlx::query(
+            "INSERT INTO game_item_bindings(item_instance_id,world_id,character_id,cause)
+             VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,'STORE_PURCHASE')",
+        )
+        .bind(id(item).as_slice())
+        .bind(id(42).as_slice())
+        .bind(id(buyer).as_slice())
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO game_house_store_kits(item_instance_id,operation_id,target_key)
+             VALUES(encode($1,'hex')::uuid,encode($1,'hex')::uuid,$2)",
+        )
+        .bind(id(item).as_slice())
+        .bind(CHAIR)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+
+    let refused = wire::Reply::Refused(wire::Refusal::NotWrapable);
+    for (action, item, revision, reply, key) in [
+        (Unwrap, 72, 1, refused, DECORATION_KIT),
+        (Unwrap, 71, 1, wire::Reply::Committed(2), CHAIR),
+        (Wrap, 71, 2, wire::Reply::Committed(3), DECORATION_KIT),
+        (Unwrap, 71, 3, wire::Reply::Committed(4), CHAIR),
+    ] {
+        let request = wire::Request {
+            action,
+            item: id(item),
+            expected_revision: revision,
+            acl_revision: 1,
+            position: POSITION,
+        };
+        let command = (wire::COMMAND_WRAP, request.encode());
+        let rows = super::store_fixtures::serve(owner, &mut admitted, &[command]).await?;
+        let replies: Vec<_> = rows
+            .iter()
+            .map(|(_, reply)| wire::Reply::decode(reply))
+            .collect();
+        assert_eq!(replies, [Some(reply)]);
+        let stored: String = sqlx::query_scalar(
+            "SELECT definition_production_key FROM game_item_instances
+             WHERE item_instance_id=encode($1,'hex')::uuid AND lifecycle=1",
+        )
+        .bind(id(item).as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(stored, key);
+    }
+    Ok(())
 }
 
 /// Every kit that a player can own has its donor pair in the database, and no other target.

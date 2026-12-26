@@ -32,10 +32,12 @@ pub use service_recovery::{
 };
 pub use services::{StorePreyPack, StoreService, StoreServiceDelivery};
 mod storage;
+pub(in crate::durability) mod temple_teleport;
 pub use blessing_delivery::{StoreBlessingDelivery, TwistOfFateCheckout};
 pub use character_services::{CHARACTER_SEX_CHANGE_OFFER, StoreCharacterService, StoreCharacterServiceDelivery};
 pub use codec::{
-    DeliveryIdentity, DeliveryPlan, DeliveryReceipt, PurchaseRequest, StoreValidationError,
+    DeliveryIdentity, DeliveryPlan, DeliveryReceipt, FURNITURE_KIT, PurchaseRequest,
+    StoreValidationError,
 };
 pub use cosmetic_tokens::{PaidStoreCosmeticIntent, PendingStorePurchase};
 pub use hireling_model::{

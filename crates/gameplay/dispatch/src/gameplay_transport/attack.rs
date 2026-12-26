@@ -24,6 +24,7 @@ pub(super) use activity_transfer::PreparedActivityAttackStates;
 
 mod attack_chase_search;
 pub(super) mod charm_combat;
+pub(super) mod creature_blow;
 mod cyclopedia;
 mod drain;
 #[cfg(test)]

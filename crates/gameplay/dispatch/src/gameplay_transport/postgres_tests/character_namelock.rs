@@ -427,7 +427,7 @@ fn require_entry(result: Result<AdmittedSession, ConnectionEnd>) -> TestResult<A
 fn assert_refused(
     (result, bytes): (Result<AdmittedSession, ConnectionEnd>, Vec<u8>),
 ) -> TestResult {
-    let code = FoundationProtocolError::AdmissionGrantSecurityStateRevoked;
+    let code = FoundationProtocolError::AdmissionCharacterNameLocked;
     assert!(
         matches!(result, Err(ConnectionEnd::AdmissionRefused(AdmissionRefusal::Classified(actual))) if actual == code)
     );

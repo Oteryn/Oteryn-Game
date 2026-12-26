@@ -11,7 +11,11 @@ pub(super) fn valid(callback: &Callback) -> bool {
         .iter()
         .any(|s| !s.preserve && !s.read_only && !(s.minimum..=s.maximum).contains(&s.set));
     if callback.trigger != Trigger::Use
-        || (!once && (callback.reward_bundle || callback.effects.mount_filtered_rewards.is_none()))
+        || (!once
+            && (callback.reward_bundle
+                || (callback.effects.mount_filtered_rewards.is_none()
+                    // The exact counter value is reached once.
+                    && callback.effects.achievement_at.is_none())))
         || callback.reversible
         || callback.native_rule.is_some()
         || callback.monk_reward.is_some()

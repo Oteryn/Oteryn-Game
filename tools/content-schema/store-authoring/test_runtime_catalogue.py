@@ -112,6 +112,24 @@ class RuntimeCatalogueTests(unittest.TestCase):
                     # Platform creates CLAIM for each committed ITEM delivery.
                     self.assertEqual(imported[row["key"]] == "ITEM", "item" in row)
 
+    def test_house_offers_name_every_piece_for_platform(self):
+        catalogue = json.loads(runtime.OUT.read_bytes())
+        extract = json.loads(runtime.CRYSTAL_HOUSE.read_bytes())
+        imported = {
+            row["offer_key"]: row["units"]
+            for row in json.loads(runtime.PLATFORM_OUT.read_bytes())["offers"]
+        }
+        keys = catalogue["source"]["house_items"]["offer_keys"]
+        self.assertEqual(len(keys), len(extract["offers"]))
+        self.assertEqual(
+            [unit["grant_key"] for unit in imported["store:house:flower-bed"]],
+            ["oteryn:item.tibia.i39788", "oteryn:item.tibia.i39789"],
+        )
+        self.assertEqual(
+            sum(len(imported[key]) for key in keys),
+            sum(len(row["item_keys"]) for row in extract["offers"]),
+        )
+
     def test_platform_import_matches_all_blessing_grants(self):
         ruleset = runtime.ROOT / "rulesets/character/blessings/catalogue.json"
         blessings = json.loads(ruleset.read_bytes())["blessings"]

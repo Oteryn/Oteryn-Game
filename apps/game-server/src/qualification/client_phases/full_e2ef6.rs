@@ -2383,7 +2383,26 @@ async fn observed_death_carrying(
         return Err(format!("respawn lacks a new matching native death-history receipt: before={history:?} after={latest:?}").into());
     }
     let after = progress(client).await?;
+    settle_death_custody(client, &custody(&carried)).await?;
     Ok((encounter, before, after, carried))
+}
+
+/// The server sends what a death took from the inventory on a later refresh than the respawn
+/// position and vitals (`composed_admission/death.rs`, `inventory_changed`). Wait for that change
+/// before the inventory is read. A death that takes nothing leaves the inventory as it was.
+async fn settle_death_custody(
+    client: &mut DevClientSession,
+    carried: &[(u8, u32, u32, u32, u16)],
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while client
+        .inventory()
+        .is_none_or(|view| custody(view) == carried)
+        && tokio::time::Instant::now() < deadline
+    {
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+    Ok(())
 }
 
 /// Independent oracle from the accepted finite experience table, including delevelling.
