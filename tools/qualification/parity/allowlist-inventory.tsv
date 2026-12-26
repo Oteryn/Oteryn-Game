@@ -70,9 +70,9 @@ sql_reads	sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/item_l
 sql_reads	sql-read-17 C1-STATIC crates/gameplay/durability/src/durability/item_loop_move/monster_item_push.rs:97 game_monster_item_push_stack_profiles
 sql_reads	sql-read-24 C1-STATIC crates/gameplay/durability/src/durability/item_mint_audit.rs:143 game_type2_audit_activation
 sql_reads	sql-read-15 C1-STATIC crates/gameplay/durability/src/durability/journal/capture.rs:10 game_journal_export_settings
-sql_reads	sql-read-15 C1-STATIC crates/gameplay/durability/src/durability/journal/delivery.rs:32 game_journal_export_settings
-sql_reads	sql-read-15 C1-STATIC crates/gameplay/durability/src/durability/journal/delivery.rs:45 game_journal_export_settings
-sql_reads	sql-read-16 C1-STATIC crates/gameplay/durability/src/durability/journal/ownership.rs:53 game_journal_items_baselines
+sql_reads	sql-read-15 C1-STATIC crates/gameplay/durability/src/durability/journal/delivery.rs:34 game_journal_export_settings
+sql_reads	sql-read-15 C1-STATIC crates/gameplay/durability/src/durability/journal/delivery.rs:47 game_journal_export_settings
+sql_reads	sql-read-16 C1-STATIC crates/gameplay/durability/src/durability/journal/ownership.rs:76 game_journal_items_baselines
 sql_reads	sql-read-18 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement.rs:324 game_platform_enforcement_configuration
 sql_reads	sql-read-18 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement/admin.rs:190 game_platform_enforcement_configuration
 sql_reads	sql-read-29 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement/jail.rs:179 game_platform_enforcement_jail_worlds
