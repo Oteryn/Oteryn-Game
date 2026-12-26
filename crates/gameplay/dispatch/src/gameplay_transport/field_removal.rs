@@ -4,6 +4,7 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_item_transaction as storage;
 use crate::durability::spell_items_abi::SpellGroundTarget;
 use crate::durability::spell_owner_commit::SpellLanePermit;
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::field_removal::PendingFieldRemoval;
 use sha2::{Digest, Sha256};
 
 /// Multi-tools retain machete use alongside their primary terrain action.
@@ -29,18 +30,6 @@ enum FieldUse {
     Refused,
     Removed,
     Jam,
-}
-
-#[derive(Debug)]
-pub(super) struct PendingFieldRemoval {
-    pub(super) actor: crate::foundation::ExactActorRef,
-    pub(super) fence: CurrentCharacterItemFence,
-    pub(super) content: [u8; 32],
-    pub(super) target: SpellGroundTarget,
-    pub(super) item: [u8; 16],
-    pub(super) tool: Option<[u8; 16]>,
-    pub(super) command: Option<u64>,
-    pub(super) binding: Option<[u8; 32]>,
 }
 
 pub(super) fn park(removal: PendingFieldRemoval) -> Box<dyn std::any::Any + Send> {
