@@ -18,6 +18,7 @@ test-support = ["oteryn-gameplay-combat/test-support", "oteryn-gameplay-content/
 
 [dependencies]
 oteryn-error-codes = { version = "=0.1.0", path = "../../error-codes" }
+oteryn-foundation = { version = "=0.1.0", path = "../../foundation" }
 oteryn-gameplay-characters = { version = "=0.1.0", path = "../characters" }
 oteryn-gameplay-combat = { version = "=0.1.0", path = "../combat" }
 oteryn-gameplay-combat-rules = { version = "=0.1.0", path = "../combat-rules" }

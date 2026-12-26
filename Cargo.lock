@@ -5275,6 +5275,7 @@ name = "oteryn-gameplay-dispatch-combat"
 version = "0.1.0"
 dependencies = [
  "oteryn-error-codes",
+ "oteryn-foundation",
  "oteryn-gameplay-characters",
  "oteryn-gameplay-combat",
  "oteryn-gameplay-combat-rules",

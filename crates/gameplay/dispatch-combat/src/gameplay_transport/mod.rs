@@ -9,6 +9,7 @@ pub mod condition_snapshots;
 pub mod creature_field;
 pub mod field_removal;
 pub mod herald_fire_fields;
+pub mod host;
 pub mod item_spell_augments;
 pub mod party_spell_owner;
 pub mod pvp_expert;
