@@ -8,6 +8,9 @@ const MAX_SOURCE_SCENE_ITEM_MOVES: usize = 8
     * (oteryn_protocol_oteryn::world_map::MAX_BASE_ORDINAL as usize + 1
         + super::super::ground_cell_limit::GROUND_CELL_ROOT_LIMIT);
 
+/// Map items one pass of [`DurabilityRoot::materialize_source_scene_items`] mints.
+const SOURCE_SCENE_MINT_BATCH: usize = 8;
+
 pub struct SourceSceneItemMove {
     pub command: CommandRef,
     pub request: LoopMoveRequest,
@@ -51,7 +54,90 @@ pub async fn with_lost_source_scene_commit_ack<T>(
 }
 
 impl DurabilityRoot {
-    #[allow(clippy::too_many_arguments, reason = "the batch uses the existing fenced item loop and map MINT owners")]
+    /// Mint the map items of a scene at their own cells, a few in each committed pass.
+    ///
+    /// A minted item looks and lies exactly as its map source did, so a stop between
+    /// two passes leaves the scene unchanged, and the next attempt finds the finished
+    /// ones as Ground items and mints only the rest. The moves returned carry no MINT
+    /// and belong in one pass of [`Self::commit_source_scene_item_moves`].
+    pub async fn materialize_source_scene_items(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        mut moves: Vec<SourceSceneItemMove>,
+    ) -> Result<Result<Vec<SourceSceneItemMove>, LoopMoveRefusal>, DurabilityError> {
+        permit.check_scope(fence.runtime_scope)?;
+        if !valid_scene_moves(&moves) {
+            return Ok(Err(LoopMoveRefusal::Rejected));
+        }
+        let record = recovery
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let mut owed: Vec<_> = moves
+            .iter_mut()
+            .filter(|movement| movement.mint.is_some())
+            .collect();
+        for batch in owed.chunks_mut(SOURCE_SCENE_MINT_BATCH) {
+            let mut mints: Vec<_> = batch
+                .iter_mut()
+                .filter_map(|movement| movement.mint.take())
+                .collect();
+            let charged = self
+                .charge_map_item_mint_work_units(
+                    record.clone(),
+                    &mut mints.iter_mut().collect::<Vec<_>>(),
+                )
+                .await;
+            let pass = match charged {
+                Ok(pass) => pass,
+                Err(MapItemMintError::Unavailable(error)) => return Err(error),
+                Err(_) => return Ok(Err(LoopMoveRefusal::Rejected)),
+            };
+            let (record, node) = (record.clone(), node.clone());
+            let mut context = permit;
+            let minted = pass
+                .run_with_context(&mut context, move |holder, deadline, permit| {
+                    Box::pin(async move {
+                        let permit: &SpellLanePermit = permit;
+                        let mut tx =
+                            super::super::db::begin_type2_transaction(holder, deadline).await?;
+                        let attempt: LoopResult<Vec<[u8; 16]>> = async {
+                            let mut items = Vec::with_capacity(mints.len());
+                            for mint in &mints {
+                                items.push(
+                                    materialize_scene_source(
+                                        &mut tx, permit, &record, &node, &fence, mint,
+                                    )
+                                    .await?,
+                                );
+                            }
+                            Ok(items)
+                        }
+                        .await;
+                        match attempt {
+                            Ok(items) => {
+                                tx.commit(deadline).await?;
+                                Ok(Ok(items))
+                            }
+                            Err(error) => loop_error(error).map(Err),
+                        }
+                    })
+                })
+                .await?;
+            match minted {
+                Ok(items) => {
+                    for (movement, item) in batch.iter_mut().zip(items) {
+                        movement.request.item = item;
+                    }
+                }
+                Err(refusal) => return Ok(Err(refusal)),
+            }
+        }
+        Ok(Ok(moves))
+    }
+
     pub async fn commit_source_scene_item_moves<C: ItemLoopContent>(
         &self,
         permit: &SpellLanePermit,
@@ -60,16 +146,9 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         content: &C,
         mut moves: Vec<SourceSceneItemMove>,
-        materialize_before_moving: bool,
     ) -> Result<Result<(), LoopMoveRefusal>, DurabilityError> {
         permit.check_scope(fence.runtime_scope)?;
-        if moves.is_empty() || moves.len() > MAX_SOURCE_SCENE_ITEM_MOVES || moves.iter().any(|movement| {
-            movement.request.pickup_cell.is_none()
-                || !matches!(movement.request.destination, LoopDestination::Ground(_))
-                || movement.request.count.is_some()
-                || movement.mint.as_ref().is_some_and(|mint| mint.request().command != movement.command
-                    || *mint.item_instance_id() != movement.request.item)
-        }) {
+        if !valid_scene_moves(&moves) {
             return Ok(Err(LoopMoveRefusal::Rejected));
         }
         let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
@@ -91,18 +170,6 @@ impl DurabilityRoot {
                 let (permit, content, commit_started) = context;
                 let mut tx = super::super::db::begin_type2_transaction(holder, deadline).await?;
                 let attempt: LoopResult<()> = async {
-                    // A board rotation can move onto the next mint's source cell.
-                    // Materialize those sources before a move puts a runtime-frame
-                    // Ground row on a cell whose mint is admitted in the bundle frame.
-                    if materialize_before_moving {
-                        for movement in &mut moves {
-                            if let Some(mint) = movement.mint.take() {
-                                movement.request.item = materialize_scene_source(
-                                    &mut tx, permit, &record, &node, &fence, &mint,
-                                ).await?;
-                            }
-                        }
-                    }
                     for SourceSceneItemMove { command, mut request, mint, exact_ground } in moves {
                         if let Some(mint) = mint {
                             request.item = materialize_scene_source(
@@ -194,6 +261,20 @@ impl DurabilityRoot {
             }))
             .await
     }
+}
+
+fn valid_scene_moves(moves: &[SourceSceneItemMove]) -> bool {
+    !moves.is_empty()
+        && moves.len() <= MAX_SOURCE_SCENE_ITEM_MOVES
+        && moves.iter().all(|movement| {
+            movement.request.pickup_cell.is_some()
+                && matches!(movement.request.destination, LoopDestination::Ground(_))
+                && movement.request.count.is_none()
+                && movement.mint.as_ref().is_none_or(|mint| {
+                    mint.request().command == movement.command
+                        && *mint.item_instance_id() == movement.request.item
+                })
+        })
 }
 
 /// Validate each mint while its source is still at the original Ground location.
