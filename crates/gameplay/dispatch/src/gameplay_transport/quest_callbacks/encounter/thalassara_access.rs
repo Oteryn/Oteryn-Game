@@ -8,12 +8,6 @@ pub(in crate::gameplay_transport::quest_callbacks) const PORTAL: &str =
     "oteryn:quest-callback/authored-make-believe/step-into-light-portal";
 pub(in crate::gameplay_transport::quest_callbacks) const EXIT: &str =
     "oteryn:quest-callback/authored-make-believe/step-into-light-exit";
-const ORNAMENTED_FLOOR: u16 = 51636;
-const CLOSED_PORTAL: u16 = 39238;
-const OPEN_PORTAL: u16 = 37000;
-const SEALED_PASSAGE: u16 = 53841;
-const PORTAL_ORDINAL: u8 = 2;
-const SEAL_ORDINAL: u8 = 3;
 const NORTH: TilePos = TilePos {
     x: 33998,
     y: 32620,
@@ -47,47 +41,51 @@ pub(in crate::gameplay_transport::quest_callbacks) fn matches_open_portal(
     key: u64,
     id: u32,
 ) -> bool {
-    placement_key(NORTH, PORTAL_ORDINAL) == Some(key)
+    placement_key(NORTH, ACCESS_RULES.portal_ordinal) == Some(key)
         && map
             .facts
-            .quest_callback_native_teleport(key, OPEN_PORTAL, RAW_EXIT)
+            .quest_callback_native_teleport(key, ACCESS_RULES.open_portal, RAW_EXIT)
         && map
             .facts
-            .base_entry(NORTH, PORTAL_ORDINAL, id)
-            .is_some_and(|entry| entry.appearance_id == OPEN_PORTAL)
+            .base_entry(NORTH, ACCESS_RULES.portal_ordinal, id)
+            .is_some_and(|entry| entry.appearance_id == ACCESS_RULES.open_portal)
 }
 
 pub(super) fn project_portal(map: &BundleMap, opened: bool) -> bool {
-    let appearance = if opened { OPEN_PORTAL } else { CLOSED_PORTAL };
-    let Some(key) = placement_key(NORTH, PORTAL_ORDINAL) else {
+    let appearance = if opened {
+        ACCESS_RULES.open_portal
+    } else {
+        ACCESS_RULES.closed_portal
+    };
+    let Some(key) = placement_key(NORTH, ACCESS_RULES.portal_ordinal) else {
         return false;
     };
-    let Some(seal) = placement_key(NORTH, SEAL_ORDINAL) else {
+    let Some(seal) = placement_key(NORTH, ACCESS_RULES.seal_ordinal) else {
         return false;
     };
     let Some(tile) = map.overlay.base().tile(NORTH.x, NORTH.y, NORTH.floor) else {
         return false;
     };
-    let Some(&id) = tile.ids().get(usize::from(PORTAL_ORDINAL)) else {
+    let Some(&id) = tile.ids().get(usize::from(ACCESS_RULES.portal_ordinal)) else {
         return false;
     };
-    let Some(&seal_id) = tile.ids().get(usize::from(SEAL_ORDINAL)) else {
+    let Some(&seal_id) = tile.ids().get(usize::from(ACCESS_RULES.seal_ordinal)) else {
         return false;
     };
     if map
         .facts
-        .quest_callback_base_appearance(NORTH, PORTAL_ORDINAL, id)
-        != Some(OPEN_PORTAL)
+        .quest_callback_base_appearance(NORTH, ACCESS_RULES.portal_ordinal, id)
+        != Some(ACCESS_RULES.open_portal)
         || map
             .facts
-            .quest_callback_base_appearance(NORTH, SEAL_ORDINAL, seal_id)
-            != Some(SEALED_PASSAGE)
+            .quest_callback_base_appearance(NORTH, ACCESS_RULES.seal_ordinal, seal_id)
+            != Some(ACCESS_RULES.sealed_passage)
     {
         return false;
     }
     if map
         .facts
-        .base_entry(NORTH, PORTAL_ORDINAL, id)
+        .base_entry(NORTH, ACCESS_RULES.portal_ordinal, id)
         .is_some_and(|facts| facts.appearance_id == appearance)
         && map.facts.base_hidden(seal) == opened
     {
@@ -107,9 +105,6 @@ pub(super) fn project_portal(map: &BundleMap, opened: bool) -> bool {
         None,
     )
 }
-const STATUE_HEALTH: u64 = 2_000;
-const PETRIFIED_US: u64 = 40_000_000;
-const WATCH_US: u64 = 250_000;
 const PADS: [(u16, u16); 8] = [
     (33995, 32623),
     (34001, 32623),
@@ -165,12 +160,12 @@ impl Access {
         if self.opened || self.next > now {
             return false;
         }
-        self.next = now.saturating_add(WATCH_US);
+        self.next = now.saturating_add(ACCESS_RULES.watch_us);
         for (actor, until) in self.statues.into_iter().zip(&mut self.until) {
             match *until {
-                None if runtime.live_creature_health(actor) == Some(STATUE_HEALTH) => {
+                None if runtime.live_creature_health(actor) == Some(ACCESS_RULES.statue_health) => {
                     if runtime.petrify_thalassara_fanatic(actor).is_ok() {
-                        *until = Some(now.saturating_add(PETRIFIED_US));
+                        *until = Some(now.saturating_add(ACCESS_RULES.petrified_us));
                     }
                 }
                 Some(due) if due <= now && runtime.restore_thalassara_fanatic(actor).is_ok() => {
@@ -195,7 +190,7 @@ impl Access {
             base.ids()
                 .first()
                 .and_then(|id| map.facts.base_entry(tile, 0, *id))
-                .is_some_and(|entry| entry.appearance_id == ORNAMENTED_FLOOR)
+                .is_some_and(|entry| entry.appearance_id == ACCESS_RULES.ornamented_floor)
                 && self
                     .statues
                     .into_iter()
@@ -210,4 +205,32 @@ impl Access {
         self.opened = complete && project_portal(map, true);
         self.opened
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AccessRules {
+    ornamented_floor: u16,
+    closed_portal: u16,
+    open_portal: u16,
+    sealed_passage: u16,
+    portal_ordinal: u8,
+    seal_ordinal: u8,
+    statue_health: u64,
+    petrified_us: u64,
+    watch_us: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static ACCESS_RULES: std::sync::LazyLock<AccessRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/quests/thalassara-access.json"
+    ))
+    .expect("invalid thalassara-access content")
+});
+
+#[test]
+fn loads_access_rules() {
+    assert!(ACCESS_RULES.open_portal != ACCESS_RULES.closed_portal);
 }

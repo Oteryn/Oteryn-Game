@@ -1,0 +1,86 @@
+{
+  "retreat": "oteryn:quest-callback/authored-make-believe/phosphorus-retreat",
+  "boss": "oteryn:creature.phosphorus",
+  "hall_floor": 15,
+  "vulnerable_us": 40000000,
+  "check_us": 250000,
+  "replacement_us": 1000000,
+  "curse": "oteryn:effect.spell.phosphorus_curse.effect-condition-1",
+  "root": "oteryn:effect.phosphorus.rooting_cloud",
+  "curse_period": 12000000,
+  "root_window": 6000000,
+  "root_duration": 3000,
+  "root_cloud_effect": 55,
+  "moonsilver_sentinel": "oteryn:creature.moonsilver_sentinel",
+  "moonsilver_protector": "oteryn:creature.moonsilver_protector",
+  "moonsilver_augur": "oteryn:creature.moonsilver_augur",
+  "maior_domus_final": "oteryn:creature.maior_domus_final",
+  "mimar_haffar_final": "oteryn:creature.mimar_haffar_final",
+  "phosphorus_final": "oteryn:creature.phosphorus_final",
+  "trial_us": 1200000000,
+  "rift_us": 8000000,
+  "extended_rift_us": 16000000,
+  "rift": 53682,
+  "effect": 38,
+  "open_portal": 25057,
+  "closed_portal": 39238,
+  "sentinel_west": [
+    33737,
+    32750
+  ],
+  "sentinel_east": [
+    33749,
+    32752
+  ],
+  "protector_spawn": [
+    33743,
+    32747
+  ],
+  "maior_center": [
+    33814,
+    32752
+  ],
+  "mimar_center": [
+    33877,
+    32752
+  ],
+  "final_center": [
+    33743,
+    32749
+  ],
+  "maior_bounds": [
+    33795,
+    33820,
+    32739,
+    32764
+  ],
+  "mimar_bounds": [
+    33861,
+    33882,
+    32745,
+    32758
+  ],
+  "final_bounds": [
+    33732,
+    33753,
+    32744,
+    32761
+  ],
+  "retreat_tile": [
+    33749,
+    32745
+  ],
+  "exit_tile": [
+    33749,
+    32746
+  ],
+  "maior_tile": [
+    33817,
+    32756
+  ],
+  "mimar_tile": [
+    33879,
+    32752
+  ],
+  "curse_interval_ms": 2000
+}
