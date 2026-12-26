@@ -2,6 +2,8 @@
 
 use super::BundleCollisionIndexExt;
 use super::*;
+use crate::foundation::MovementLocalPosition;
+use crate::map::view::MapFacts;
 
 /// A home town that was not committed. `busy` means the durability holder was not
 /// available, so nothing was decided and the caller may run the same commit again.
@@ -253,6 +255,105 @@ impl AdmissionOwners<'_, '_, '_> {
                 _ => None,
             };
             HomeTownFailure::durable(&error, durable)
+        })
+    }
+}
+
+/// Crystal 201189f8 `data-global/scripts/creaturescripts/others/login.lua:5-8` and
+/// `data-global/lib/tables/town.lua:1-30`: the hometowns in the free-account area. Dawnport
+/// Tutorial, Island of Destiny and Targuna occur in Crystal's name list but are not hometowns in
+/// the pinned Oteryn catalogue, so they deliberately do not occur in this id partition. Yalahar
+/// 17 is added by the accepted Premium decision (PREMIUM-ACTIVATION-0 §4.5, D70: "the six free
+/// cities (Yalahar included)"), which Crystal's list predates.
+const FREE_ACCOUNT_TOWNS: [u32; 8] = [2, 3, 5, 6, 7, 8, 9, 17];
+
+/// The remaining hometowns admitted by the pinned catalogue are Premium territory. Crystal's
+/// two movement-side checks agree with the boundary: `premium_bridge.lua:1-17` protects the
+/// Rookgaard Premium bridge, while `oramond/teleport.lua:1-29` makes each Oramond destination's
+/// Premium flag explicit. Non-hometown engine towns and unknown ids are intentionally unclassified.
+const PREMIUM_ACCOUNT_TOWNS: [u32; 11] = [10, 11, 12, 13, 14, 15, 16, 18, 20, 21, 22];
+
+/// P20 (the same file, :8): a home town outside the free-account area.
+pub fn premium_area_town(town: u32) -> Option<bool> {
+    FREE_ACCOUNT_TOWNS
+        .contains(&town)
+        .then_some(false)
+        .or_else(|| PREMIUM_ACCOUNT_TOWNS.contains(&town).then_some(true))
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    /// Crystal 201189f8, `data/XML/specialtiles.xml`: one tile and an inclusive rectangle.
+    /// Interpret them only in the saved row's admitted World.
+    pub async fn saved_premium_tile(&self, decided: &last_position::AdmissionPosition) -> bool {
+        let last_position::AdmissionPosition::Stored(stored) = decided else {
+            return false;
+        };
+        let cell = stored.record.cell;
+        if stored.record.world_id != self.world_id
+            || cell.floor != 7
+            || !((cell.x == 32367 && cell.y == 32231)
+                || ((32358..=32363).contains(&cell.x) && (32239..=32244).contains(&cell.y)))
+        {
+            return false;
+        }
+        let Some(map) = self.bundle_map() else {
+            return false;
+        };
+        use crate::map::view::MapFacts;
+        let tile = crate::map::overlay::TilePos {
+            x: cell.x as u16,
+            y: cell.y as u16,
+            floor: -7,
+        };
+        if map.facts.house_tile(tile) {
+            return false;
+        }
+        let pinned_digest = self
+            .runtime
+            .lock()
+            .await
+            .content_pin()
+            .server_artifact_digest();
+        let door = self.door.lock().await;
+        respawn_cell_admissible(
+            self.movement_cells().index(),
+            self.movement_cells().scope(),
+            self.world_id,
+            pinned_digest,
+            door.blocking_cells(),
+            MovementLocalPosition {
+                x: cell.x,
+                y: cell.y,
+                floor: cell.floor,
+            },
+        )
+    }
+
+    /// P20 selects Thais for an ended entitlement on a special tile or with a Premium hometown.
+    pub async fn premium_ended_entry_temple(
+        &self,
+        account: [u8; 16],
+        session: GameSessionId,
+        on_premium_tile: bool,
+    ) -> Option<MovementLocalPosition> {
+        let coordinator = self.premium_coordinator?;
+        let table = &self.bundle_map()?.overlay.base().subareas;
+        let temple = table.town(FREE_ACCOUNT_DEFAULT_TOWN)?.temple?;
+        if !on_premium_tile && premium_area_town(self.home_town(session, None).await?) != Some(true)
+        {
+            return None;
+        }
+        // Settle delivery, then load the durable fence: this account's pulls start only after
+        // admission, and an ended entitlement is a restrictive durable fact.
+        let _ = coordinator.premium_gate(account).await;
+        let _ = coordinator.consumer().load(self.root, account).await;
+        if !coordinator.premium_entitlement_ended(account) {
+            return None;
+        }
+        Some(MovementLocalPosition {
+            x: i32::from(temple.x),
+            y: i32::from(temple.y),
+            floor: i16::from(-temple.floor),
         })
     }
 }

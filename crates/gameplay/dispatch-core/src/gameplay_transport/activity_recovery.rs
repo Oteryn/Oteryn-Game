@@ -41,3 +41,12 @@ impl AdmissionOwners<'_, '_, '_> {
             .await
     }
 }
+
+pub fn projection_refusal(
+    error: crate::durability::DurabilityError,
+) -> super::connection::AdmissionRefusal {
+    match error {
+        error if error.is_holder_unavailable() => super::connection::AdmissionRefusal::Unavailable,
+        _ => super::connection::AdmissionRefusal::Rejected,
+    }
+}

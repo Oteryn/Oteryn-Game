@@ -6,14 +6,7 @@
 
 use std::cell::Cell;
 
-thread_local! {
-    pub(in crate::gameplay_transport) static SAVES: Cell<usize> = const { Cell::new(0) };
-    pub(in crate::gameplay_transport) static NOT_EXPIRED: Cell<usize> = const { Cell::new(0) };
-}
-
-pub(in crate::gameplay_transport) fn record_save_attempt() {
-    SAVES.set(SAVES.get() + 1);
-}
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::monk_save::test_hooks::{NOT_EXPIRED, SAVES};
 
 pub(in crate::gameplay_transport) fn record_not_expired() {
     NOT_EXPIRED.set(NOT_EXPIRED.get() + 1);

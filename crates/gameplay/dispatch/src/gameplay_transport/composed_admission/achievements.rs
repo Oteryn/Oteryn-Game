@@ -7,78 +7,9 @@ use crate::durability::account_achievement::{AccountAchievementReadError, Earned
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::achievements::read_achievement_page;
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in crate::gameplay_transport) async fn observe_current_achievement_facts(
-        &self,
-        admitted: AdmittedSession,
-    ) -> Option<connection::AchievementNoticeObservation> {
-        let controller = admitted.controller?;
-        if !self.achievement_notice_session_current(admitted).await {
-            return None;
-        }
-        let character = self
-            .root
-            .observe_current_character(self.character, admitted.item_fence?.character_id)
-            .await
-            .ok()?;
-        if character.account_id.as_bytes() != &controller.account_id
-            || character.world_id.as_bytes() != admitted.world_id.as_bytes()
-        {
-            return None;
-        }
-        let facts = self
-            .root
-            .read_account_achievements(
-                self.character,
-                controller.account_id,
-                self.achievements.len().saturating_add(1),
-            )
-            .await
-            .ok()?;
-        let observation = notice_facts(self.achievements, &facts)?;
-        // An account read is intentionally read-only. Recheck the exact controller after
-        // that await so a replaced connection never publishes its successor's observations.
-        self.achievement_notice_session_current(admitted)
-            .await
-            .then_some(observation)
-    }
-}
-
-/// Names and the complete watermark come from the same bounded fact read. Timestamps are
-/// deliberately not cursors: two grants may share a millisecond or commit out of time order.
-fn notice_facts(
-    catalogue: &crate::achievement_catalogue::AchievementCatalogue,
-    facts: &[crate::durability::account_achievement::EarnedAchievement],
-) -> Option<connection::AchievementNoticeObservation> {
-    if facts.len() > catalogue.len() {
-        return None;
-    }
-    let watermark = achievement_watermark(catalogue, facts)?;
-    let mut keys = std::collections::BTreeSet::new();
-    let mut notices = Vec::with_capacity(facts.len());
-    for fact in facts {
-        if !keys.insert(&fact.achievement_key) {
-            return None;
-        }
-        let row = catalogue
-            .account_achievements_page(std::slice::from_ref(fact), 0)
-            .ok()?
-            .rows
-            .into_iter()
-            .next()?;
-        notices.push(
-            oteryn_protocol_oteryn::achievement_notices::AchievementEarned {
-                key: row.key,
-                name: row.name,
-                watermark,
-            },
-        );
-    }
-    Some(connection::AchievementNoticeObservation {
-        watermark,
-        facts: Some(notices),
-    })
-}
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::achievements::notice_facts;
 
 #[tokio::test]
 async fn achievement_page_retries_busy_checkout_but_stops_on_authority_rejection() {

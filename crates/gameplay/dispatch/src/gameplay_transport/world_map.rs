@@ -65,31 +65,6 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::{
     resolve_map_target,
 };
 
-pub(super) const TRAINING_BOOK_HEADING: &str = "Information on Offline Training:";
-
-pub(super) fn training_book_text<'a>(
-    facts: &'a impl MapFacts,
-    entry: &ComposedEntry,
-) -> Option<&'a str> {
-    let EntrySource::Base { placement_key, .. } = entry.source else {
-        return None;
-    };
-    let item = entry.facts;
-    // Placement text binds the book to the map and keeps it outside portable custody.
-    if item.appearance_id != 11441
-        || item.pickupable
-        || !matches!(
-            item.definition,
-            oteryn_protocol_oteryn::world_map::MapDefinition::Item(_)
-        )
-    {
-        return None;
-    }
-    facts
-        .base_text(placement_key)
-        .filter(|text| text.lines().next() == Some(TRAINING_BOOK_HEADING))
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MapViewError {
     /// The actor is not at a native map position.
@@ -713,6 +688,8 @@ pub const fn carried_in_domain_1(kind: EntityKind, map_view: bool) -> bool {
 mod tests;
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 pub(super) use tests::external_container_map;
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::training_book_text;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "world_map_real_tests.rs"]

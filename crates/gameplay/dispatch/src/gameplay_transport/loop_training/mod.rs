@@ -5,7 +5,6 @@ pub(in crate::gameplay_transport) use exercise::{
     EXERCISE_COMMIT_BARRIER, EXERCISE_READBACK_BARRIER, EXERCISE_SESSION_READ_BARRIER,
     ExerciseCommitBarrier,
 };
-mod multi_statue;
 pub(super) mod wire;
 use super::capabilities::OfferedCapability;
 use super::connection::{AdmittedSession, FreshAdmissionAuthority, UseCommand};
@@ -204,38 +203,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
     ) -> Option<OfflineTrainingSkills> {
-        use oteryn_protocol_oteryn::character_info::PageRequest;
-        use oteryn_protocol_oteryn::cyclopedia_character::{CharacterTab, TabView};
-        self.bundle_map()?;
-        self.training_context()?;
-        let fence = admitted.item_fence?;
-        if admitted.controller.is_none()
-            || fence.game_session_id != admitted.game_session_id
-            || fence.connection_generation.get() != admitted.continuity.connection_generation
-        {
-            return None;
-        }
-        let TabView::GeneralStats(stats) = self
-            .root
-            .read_cyclopedia_character_tab(
-                self.character,
-                self.holder,
-                fence,
-                fence.character_id,
-                CharacterTab::GeneralStats,
-                PageRequest::new(0, 1)?,
-                super::character_info::unix_now_ms(),
-            )
-            .await
-            .ok()?
-        else {
-            return None;
-        };
-        let [fist, club, sword, axe, distance, ..] = stats.skills;
-        Some(OfflineTrainingSkills {
-            levels: [stats.magic_level, fist, club, sword, axe, distance],
-            pool_minutes: stats.offline_training_minutes,
-        })
+        self.owners.offline_training_skills(admitted).await
     }
 
     pub(in crate::gameplay_transport) async fn choose_offline_training(

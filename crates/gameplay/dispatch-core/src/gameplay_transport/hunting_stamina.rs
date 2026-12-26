@@ -1,10 +1,21 @@
 //! Core part of `gameplay_transport::hunting_stamina`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+use super::AdmissionRetryBudget;
+use super::SecureIdentifiers;
 use super::actor_spell::ChannelSpellStates;
+use super::actor_spell::TrainingSave;
+use crate::durability::DurabilityError;
+use crate::durability::character_authority::CharacterAuthorityError;
 use crate::durability::character_build::BuildOccurrence;
+use crate::durability::character_progression::CharacterProgressionError;
+use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
+use crate::foundation::GameSessionState;
+use crate::gameplay_transport::AdmissionOwners;
 use oteryn_gameplay_characters::stamina::HuntingClock;
 use oteryn_gameplay_characters::stamina::MAX_STAMINA_MINUTES;
 
@@ -270,5 +281,320 @@ impl LiveStamina {
     pub(super) fn rebind_activity(&mut self, actor: ExactActorRef, session: GameSessionId) {
         self.actor = actor;
         self.session = session;
+    }
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    pub async fn save_resting_stamina_after_prey(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> TrainingSave {
+        {
+            let states = self.states.spell_states.lock().await;
+            if !states.stamina_to_flush(actor, session) {
+                return TrainingSave::NotApplicable;
+            }
+        }
+        let store = FreshAdmissionStore::from_root(self.root.clone());
+        let Ok(current) = budget
+            .retry_durability("stamina_session", async || {
+                store.try_current_session(session).await
+            })
+            .await
+        else {
+            return TrainingSave::Unknown;
+        };
+        let Some(item) = super::item_fence_of(current) else {
+            return TrainingSave::FencedOut;
+        };
+        if current.session_state() == GameSessionState::Terminal {
+            return TrainingSave::FencedOut;
+        }
+        let Ok(Ok(root)) = budget
+            .retry_durability("stamina_character", async || {
+                match self
+                    .root
+                    .read_current_character(self.character, item.character_id)
+                    .await
+                {
+                    Err(CharacterAuthorityError::Unavailable(error)) => Err(error),
+                    result => Ok(result),
+                }
+            })
+            .await
+        else {
+            return TrainingSave::Unknown;
+        };
+        let mut slot = self.revision_sequencer.acquire(item.character_id).await;
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        if runtime.owner_fence().is_err()
+            || runtime.player_control_facts(actor, session).is_err()
+            || item.runtime_scope != runtime.binding().runtime_scope()
+            || item.scope_ownership_generation != runtime.binding().scope_generation()
+        {
+            return TrainingSave::FencedOut;
+        }
+        // What an unsaved entry of the list spent is not in the stored stamina yet.
+        if states.item_uses.stamina_extension_pending(actor, session) || self.owes_training(session)
+        {
+            return TrainingSave::Unknown;
+        }
+        let Some(state) = states
+            .hunting_stamina
+            .iter_mut()
+            .find(|s| s.actor == actor && s.session == session)
+        else {
+            return TrainingSave::NotApplicable;
+        };
+        if state.pending_gain.is_none() && state.minutes <= state.durable {
+            return TrainingSave::NotApplicable;
+        }
+        let (occurrence, before, after) = match state.pending_gain {
+            Some(pending) => pending,
+            None => {
+                let Some(occurrence) = SecureIdentifiers::random::<16>().and_then(|mut bytes| {
+                    bytes[6] = (bytes[6] & 15) | 0x70;
+                    bytes[8] = (bytes[8] & 63) | 0x80;
+                    BuildOccurrence::from_bytes(bytes).ok()
+                }) else {
+                    return TrainingSave::Unknown;
+                };
+                let pending = (occurrence, state.durable, state.minutes);
+                state.pending_gain = Some(pending);
+                pending
+            }
+        };
+        let fence = CurrentCharacterGameplayFence {
+            character_id: item.character_id,
+            game_session_id: session,
+            connection_generation: item.connection_generation,
+            character_lease_generation: item.character_lease_generation,
+            runtime_scope: item.runtime_scope,
+            scope_ownership_generation: item.scope_ownership_generation,
+            expected_character_revision: root.revision,
+        };
+        let outcome = self
+            .root
+            .commit_resting_stamina(
+                self.character,
+                self.holder,
+                fence,
+                occurrence,
+                (before, after),
+            )
+            .await;
+        slot.observe_loop_training();
+        drop(slot);
+        match outcome {
+            Ok(_) => {}
+            Err(
+                CharacterProgressionError::AuthorityRejected
+                | CharacterProgressionError::RespawnPending,
+            ) => return TrainingSave::FencedOut,
+            Err(_) => return TrainingSave::Unknown,
+        }
+        drop(states);
+        drop(runtime);
+        #[cfg(any(test, feature = "test-support"))]
+        pause_stamina_readback().await;
+        budget
+            .retry_durability("resting_stamina_readback", async || {
+                self.stamina_readback_once(actor, session, item, (occurrence, before, after), true)
+                    .await
+            })
+            .await
+            .unwrap_or(TrainingSave::Unknown)
+    }
+
+    pub async fn save_hunting_stamina_after_prey(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> TrainingSave {
+        {
+            let states = self.states.spell_states.lock().await;
+            if !states.stamina_to_flush(actor, session) {
+                return TrainingSave::NotApplicable;
+            }
+        }
+        let store = FreshAdmissionStore::from_root(self.root.clone());
+        let Ok(current) = budget
+            .retry_durability("stamina_session", async || {
+                store.try_current_session(session).await
+            })
+            .await
+        else {
+            return TrainingSave::Unknown;
+        };
+        let Some(item) = super::item_fence_of(current) else {
+            return TrainingSave::FencedOut;
+        };
+        if current.session_state() == GameSessionState::Terminal {
+            return TrainingSave::FencedOut;
+        }
+        let Ok(Ok(root)) = budget
+            .retry_durability("stamina_character", async || {
+                match self
+                    .root
+                    .read_current_character(self.character, item.character_id)
+                    .await
+                {
+                    Err(CharacterAuthorityError::Unavailable(error)) => Err(error),
+                    result => Ok(result),
+                }
+            })
+            .await
+        else {
+            return TrainingSave::Unknown;
+        };
+        let mut slot = self.revision_sequencer.acquire(item.character_id).await;
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        if runtime.owner_fence().is_err()
+            || runtime.player_control_facts(actor, session).is_err()
+            || item.runtime_scope != runtime.binding().runtime_scope()
+            || item.scope_ownership_generation != runtime.binding().scope_generation()
+        {
+            return TrainingSave::FencedOut;
+        }
+        // What an unsaved entry of the list spent is not in the stored stamina yet.
+        if states.item_uses.stamina_extension_pending(actor, session) || self.owes_training(session)
+        {
+            return TrainingSave::Unknown;
+        }
+        let Some(state) = states
+            .hunting_stamina
+            .iter_mut()
+            .find(|s| s.actor == actor && s.session == session)
+        else {
+            return TrainingSave::NotApplicable;
+        };
+        if state.pending_debit.is_none() && state.minutes >= state.durable {
+            return TrainingSave::NotApplicable;
+        }
+        let (occurrence, before, after) = match state.pending_debit {
+            Some(pending) => pending,
+            None => {
+                let Some(occurrence) = SecureIdentifiers::random::<16>().and_then(|mut bytes| {
+                    bytes[6] = (bytes[6] & 15) | 0x70;
+                    bytes[8] = (bytes[8] & 63) | 0x80;
+                    BuildOccurrence::from_bytes(bytes).ok()
+                }) else {
+                    return TrainingSave::Unknown;
+                };
+                let pending = (occurrence, state.durable, state.minutes);
+                state.pending_debit = Some(pending);
+                pending
+            }
+        };
+        let fence = CurrentCharacterGameplayFence {
+            character_id: item.character_id,
+            game_session_id: session,
+            connection_generation: item.connection_generation,
+            character_lease_generation: item.character_lease_generation,
+            runtime_scope: item.runtime_scope,
+            scope_ownership_generation: item.scope_ownership_generation,
+            expected_character_revision: root.revision,
+        };
+        let outcome = self
+            .root
+            .commit_hunting_stamina(
+                self.character,
+                self.holder,
+                fence,
+                occurrence,
+                (before, after),
+            )
+            .await;
+        slot.observe_loop_training();
+        drop(slot);
+        match outcome {
+            Ok(_) => {}
+            Err(
+                CharacterProgressionError::AuthorityRejected
+                | CharacterProgressionError::RespawnPending,
+            ) => return TrainingSave::FencedOut,
+            Err(_) => return TrainingSave::Unknown,
+        }
+        drop(states);
+        drop(runtime);
+        #[cfg(any(test, feature = "test-support"))]
+        pause_stamina_readback().await;
+        budget
+            .retry_durability("hunting_stamina_readback", async || {
+                self.stamina_readback_once(actor, session, item, (occurrence, before, after), false)
+                    .await
+            })
+            .await
+            .unwrap_or(TrainingSave::Unknown)
+    }
+
+    pub async fn stamina_readback_once(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        item: CurrentCharacterItemFence,
+        pending: (BuildOccurrence, u16, u16),
+        gain: bool,
+    ) -> Result<TrainingSave, DurabilityError> {
+        let _slot = self.revision_sequencer.acquire(item.character_id).await;
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        if runtime.owner_fence().is_err()
+            || runtime.player_control_facts(actor, session).is_err()
+            || item.runtime_scope != runtime.binding().runtime_scope()
+            || item.scope_ownership_generation != runtime.binding().scope_generation()
+        {
+            return Ok(TrainingSave::FencedOut);
+        }
+        let Some(state) = states
+            .hunting_stamina
+            .iter_mut()
+            .find(|state| state.actor == actor && state.session == session)
+        else {
+            return Ok(TrainingSave::FencedOut);
+        };
+        if (if gain {
+            state.pending_gain
+        } else {
+            state.pending_debit
+        }) != Some(pending)
+        {
+            return Ok(TrainingSave::Unknown);
+        }
+        // This single ready-only pass revalidates the exact fence while
+        // the pending tuple is locked. A miss drops every guard before retry.
+        let fresh = FreshAdmissionStore::from_root(self.root.clone())
+            .try_current_session(session)
+            .await?;
+        if fresh.session_state() == GameSessionState::Terminal
+            || super::item_fence_of(fresh) != Some(item)
+        {
+            return Ok(TrainingSave::FencedOut);
+        }
+        state.durable = pending.2;
+        if gain {
+            state.pending_gain = None;
+        } else {
+            state.pending_debit = None;
+        }
+        Ok(TrainingSave::Saved)
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    pub static STAMINA_READBACK_PAUSE: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
+#[cfg(any(test, feature = "test-support"))]
+async fn pause_stamina_readback() {
+    if let Ok(pause) = STAMINA_READBACK_PAUSE.try_with(std::sync::Arc::clone) {
+        pause.0.notify_one();
+        pause.1.notified().await;
     }
 }

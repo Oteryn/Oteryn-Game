@@ -593,29 +593,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
-    pub(in crate::gameplay_transport) async fn observe_object_overlay(
-        &self,
-    ) -> Option<oteryn_protocol_oteryn::world_object::WorldObjectOverlayEntry> {
-        if self
-            .rooms()
-            .gate_source_world()
-            .is_some_and(|room| room.source_world().is_some())
-            || self.bundle_map().is_some()
-        {
-            return None;
-        }
-        let runtime = self.runtime.lock().await;
-        let door = self.door.lock().await;
-        Some(
-            oteryn_protocol_oteryn::world_object::WorldObjectOverlayEntry {
-                content_generation: runtime.content_pin().client_artifact_digest(),
-                placement: door.placement_key().as_str().as_bytes().to_vec(),
-                state: door.state_key().as_str().as_bytes().to_vec(),
-                revision: door.revision(),
-            },
-        )
-    }
-
     pub(in crate::gameplay_transport) async fn use_world_object(
         &self,
         actor: ExactActorRef,

@@ -1,8 +1,12 @@
 //! Journal root catalogue captured from the admitted World at the real release caller.
-use super::{ComposedFreshAdmission, FreshAdmissionStore};
-use crate::{durability::journal::LogoutCatalogue, foundation::WorldId};
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) fn journal_logout_store(
+
+use super::FreshAdmissionStore;
+use crate::durability::journal::LogoutCatalogue;
+use crate::foundation::WorldId;
+use crate::gameplay_transport::AdmissionOwners;
+
+impl AdmissionOwners<'_, '_, '_> {
+    pub fn journal_logout_store(
         &self,
         store: FreshAdmissionStore,
         world: WorldId,

@@ -5,6 +5,7 @@ use crate::durability::CheckoutOutcome;
 use crate::durability::DurabilityError;
 use crate::durability::character_equipment::EquipmentError;
 use crate::durability::character_equipment::EquipmentSnapshot;
+use crate::durability::character_equipment::EquippedItem;
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::item_timed_runtime::TimedRequest;
 use crate::durability::item_timed_state::TimedWriteError;
@@ -14,6 +15,7 @@ use crate::gameplay_transport::AdmissionOwners;
 use crate::spell::cast::EquippedWear;
 use oteryn_gameplay_domain::domain::timed_item::TIMEDITEM0B_RL_02_AMBIGUOUS_BOUND_MS;
 use sha2::Digest;
+use std::collections::HashMap;
 
 #[derive(Debug)]
 pub enum ClockCheckpointError {
@@ -180,4 +182,79 @@ impl super::AdmissionOwners<'_, '_, '_> {
 
 pub fn clock_ms(owner: &super::AdmissionOwners<'_, '_, '_>) -> u64 {
     owner.owner_now().get() / 1_000
+}
+
+pub fn track_item<'a>(
+    items: &'a mut HashMap<[u8; 16], ItemClock>,
+    item: &EquippedItem,
+    session: GameSessionId,
+    now: u64,
+    root: &crate::durability::DurabilityRoot,
+    full_ms: u64,
+) -> &'a mut ItemClock {
+    let placement = item.wear.map(|wear| wear.placement);
+    let lane = items.entry(item.item_instance_id).or_default();
+    if lane.deadline_ms.is_none() && lane.pending.is_none() && !lane.retired
+        || lane.placement != placement
+    {
+        let at_ms = item
+            .wear
+            .filter(|wear| wear.placement_session.as_ref() == Some(session.as_bytes()))
+            .and_then(|wear| root.equipment_placement_age_ms(wear))
+            .map_or(now, |age| now.saturating_sub(age));
+        let remaining = item
+            .wear
+            .and_then(|wear| wear.stored_remaining_ms)
+            .unwrap_or(Some(full_ms));
+        *lane = ItemClock {
+            placement,
+            started_at_ms: at_ms,
+            deadline_ms: remaining.map(|ms| at_ms.saturating_add(ms)),
+            at_ms,
+            ..ItemClock::default()
+        };
+    }
+    lane
+}
+
+impl super::AdmissionOwners<'_, '_, '_> {
+    pub fn prepare_equipped_wear(
+        &self,
+        session: GameSessionId,
+        equipment: &EquipmentSnapshot,
+        native: &crate::content::native_gameplay::NativeGameplayState,
+    ) -> Option<Vec<EquippedWear>> {
+        let timed = equipment
+            .items
+            .iter()
+            .filter_map(|item| {
+                Some((
+                    item,
+                    facts(native, &item.definition)?.0.full.remaining_ms()?,
+                ))
+            })
+            .collect::<Vec<_>>();
+        let now = clock_ms(self);
+        let mut clocks = self.states.timed_items.sessions.try_lock().ok()?;
+        let clock = if timed.is_empty() {
+            let Some(clock) = clocks.get_mut(&session) else {
+                return Some(Vec::new());
+            };
+            clock
+        } else {
+            clocks.entry(session).or_default()
+        };
+        let wear = timed
+            .into_iter()
+            .filter_map(|(item, full)| {
+                let lane = track_item(&mut clock.items, item, session, now, self.root, full);
+                if lane.retired {
+                    None
+                } else {
+                    lane.qualified_wear(item.item_instance_id)
+                }
+            })
+            .collect();
+        Some(wear)
+    }
 }

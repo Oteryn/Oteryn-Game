@@ -2,6 +2,8 @@
 use super::*;
 use crate::domain::appearance::{AccountUnlocks, EarnedCosmetics, UnlockFact};
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::appearance_change::catalogue::base;
+
 pub(in crate::gameplay_transport) fn catalogue(
     content: &NativeCosmeticsView,
     state: &CurrentCharacterAppearance,
@@ -59,28 +61,4 @@ pub(in crate::gameplay_transport) fn catalogue(
     };
     catalogue.encode().ok()?;
     Some(catalogue)
-}
-pub(super) fn base(
-    content: &NativeCosmeticsView,
-    state: &CurrentCharacterAppearance,
-) -> (AppearanceSelection<String>, Option<u64>) {
-    let unlocks = EarnedCosmetics {
-        content,
-        facts: &state.earned,
-    }.with_sex(state.sex);
-    if let Some(selected) = &state.selected
-        && crate::domain::appearance::validate_selection(
-            &selected.selection,
-            state.sex,
-            content,
-            &unlocks,
-        )
-        .is_ok()
-    {
-        return (
-            selected.selection.clone(),
-            Some(selected.committed_character_revision.get()),
-        );
-    }
-    (content.fallback(state.sex), None)
 }

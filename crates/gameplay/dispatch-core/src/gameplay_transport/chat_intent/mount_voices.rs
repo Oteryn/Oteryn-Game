@@ -3,14 +3,17 @@
 pub mod lines;
 
 use super::ChatRuntime;
+use super::host::AdmittedSession;
 use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
+use crate::gameplay_transport::AdmissionOwners;
 use oteryn_protocol_oteryn::chat::ChatLine;
 use oteryn_protocol_oteryn::chat::ChatSpeaker;
 use oteryn_protocol_oteryn::chat::ChatSpeechMode;
 use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 use sha2::Digest;
+use sha2::Sha256;
 
 impl ChatRuntime {
     #[cfg(any(test, feature = "test-support"))]
@@ -111,5 +114,60 @@ impl ChatRuntime {
                 },
             });
         }
+    }
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    pub async fn emit_mount_voice(&self, admitted: AdmittedSession) {
+        let Some(actor) = admitted.runtime_actor else {
+            return;
+        };
+        if admitted
+            .continuity
+            .selected_capabilities
+            .contains(oteryn_protocol_oteryn::actor_motion::CAPABILITY_ACTOR_MOTION_V1)
+            && !self
+                .runtime
+                .lock()
+                .await
+                .actor_motion(actor)
+                .is_some_and(|motion| motion.2 != 0)
+        {
+            return;
+        }
+        let now = self.owner_now().get();
+        if !self
+            .states
+            .chat
+            .mount_voice_due(admitted.game_session_id, now)
+        {
+            return;
+        }
+        // oteryn-choice: optional appearance enrichment has a short deadline so a
+        // blocked database read cannot hold the connection's movement/combat cadence.
+        let Ok(Some(look)) = tokio::time::timeout(
+            std::time::Duration::from_millis(100),
+            self.current_mount(actor, admitted.game_session_id),
+        )
+        .await
+        else {
+            return;
+        };
+        // oteryn-choice: a session/bucket draw replaces Lua's process-global random stream.
+        let digest = Sha256::new()
+            .chain_update(admitted.game_session_id.as_bytes())
+            .chain_update((now / 8_000_000).to_le_bytes())
+            .finalize();
+        let mut bytes = [0; 8];
+        bytes.copy_from_slice(&digest[..8]);
+        let runtime = self.runtime.lock().await;
+        self.states.chat.mount_voice(
+            &runtime,
+            actor,
+            admitted.game_session_id,
+            look,
+            now,
+            u64::from_le_bytes(bytes),
+        );
     }
 }

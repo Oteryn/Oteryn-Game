@@ -39,6 +39,7 @@ use crate::foundation::FoundationProtocolError;
 use crate::foundation::GameSessionId;
 use crate::foundation::WorldId;
 pub use crate::gameplay_transport::logout::LogoutReply;
+pub use authority::AchievementNoticeObservation;
 pub use gameplay_idle::GameplayIdlePolicy;
 pub use gameplay_idle::GameplayIdleState;
 use oteryn_protocol_oteryn::achievement_notices::AchievementEarned;

@@ -1,7 +1,12 @@
 //! Server rules retain exact callback inputs; answers never supply gameplay authority.
 use super::{BedUseError, ComposedFreshAdmission, ServerModalOutcome, actor_is_current, owner::Root};
-use crate::durability::bed_sleep::{BedAccessEvidence, BedReservation, BedUseOutcome, BedUsePlacement};
+use crate::durability::bed_sleep::{BedReservation, BedUseOutcome, BedUsePlacement};
+#[cfg(test)]
+#[allow(unused_imports)]
+use crate::durability::bed_sleep::BedAccessEvidence;
 use crate::durability::consume_transform::HouseActionContext;
+#[cfg(test)]
+#[allow(unused_imports)]
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -15,12 +20,19 @@ use crate::gameplay_transport::{
     },
 };
 use oteryn_protocol_oteryn::{
-    server_modal::{Answer, CAPABILITY_SERVER_MODAL_V1, Dialog, Reply},
+    server_modal::{Answer, Reply},
     world_object::{CAPABILITY_WORLD_INTERACTION_V1, UseDisposition, UseTarget},
 };
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_protocol_oteryn::server_modal::Dialog;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::rules::bed_target_reachable;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::rules::{BedSelection, Selection};
+
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::rules::bed_dialog;
 
 // Crystal 201189f items_definitions.hpp:99, RETURNVALUE_YOUNEEDPREMIUMACCOUNT.
 const BED_PREMIUM_MESSAGE_ID: u8 = 54;
@@ -29,39 +41,6 @@ struct PreparedBedUse {
     context: HouseActionContext,
     placement: BedUsePlacement,
     target: ItemKey,
-}
-
-/// Crystal 201189f game.cpp:261-272,10912-10990: native bed skill choice.
-fn bed_dialog() -> Dialog {
-    Dialog {
-        id: 1,
-        title: "Choose a Skill".into(),
-        message: "Please choose a skill for offline training:".into(),
-        choices: [
-            (4, "Axe"),
-            (2, "Club"),
-            (5, "Distance"),
-            (1, "Fist"),
-            (6, "Magic Level"),
-            (3, "Sword"),
-        ]
-        .into_iter()
-        .map(|(skill, name)| {
-            (
-                skill,
-                if skill == 6 {
-                    format!("{name} and Shielding")
-                } else {
-                    format!("{name} Fighting and Shielding")
-                },
-            )
-        })
-        .collect(),
-        buttons: vec![(1, "Okay".into()), (2, "Cancel".into())],
-        default_button: Some(1),
-        cancel_button: Some(2),
-        image: None,
-    }
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -143,48 +122,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             disposition,
             ..UseOutcome::rejected()
         }))
-    }
-
-    async fn offer_vacant_bed(
-        &self,
-        admitted: AdmittedSession,
-        target: ItemKey,
-        placement: BedUsePlacement,
-        fence: CurrentCharacterItemFence,
-        access: BedAccessEvidence,
-    ) -> UseDisposition {
-        if !admitted
-            .continuity
-            .selected_capabilities
-            .contains(CAPABILITY_SERVER_MODAL_V1)
-        {
-            return UseDisposition::Rejected;
-        }
-        let runtime = self.runtime.lock().await;
-        let Some(root) = self.states.server_messages.connection_root(
-            admitted.game_session_id,
-            admitted.continuity.connection_generation,
-        ) else {
-            return UseDisposition::Rejected;
-        };
-        let Some(actor) = admitted.runtime_actor else {
-            return UseDisposition::Rejected;
-        };
-        let selection = BedSelection { target, placement, fence, actor, access };
-        self.states.server_modals.release_unreachable_beds(&runtime, fence.runtime_scope);
-        if actor_is_current(&runtime, admitted)
-            && selection.reachable(&runtime)
-            && self.states.server_modals.accepts_terminal_reply(root)
-            && self
-                .states
-                .server_modals
-                .offer_rule(root, bed_dialog(), Selection::Bed(selection))
-                .is_some()
-        {
-            UseDisposition::BedChooseSkill
-        } else {
-            UseDisposition::Rejected
-        }
     }
 
     async fn resolve_bed_use(

@@ -8,6 +8,7 @@ pub mod soul_war_source;
 
 use super::actor_spell::ChannelSpellStates;
 use super::connection::UseCommand;
+use super::item_view::ItemKey;
 use crate::content::native_gameplay::{ItemProfileRecord, NativeGameplayState};
 use crate::content::{
     ReferenceBaseVocation, ReferenceItemField, ReferenceItemUseRequirements, ReferencePotionRestore,
@@ -27,6 +28,7 @@ use crate::foundation::{ConditionDefinition, DamageSchedule};
 use crate::gameplay_transport::AdmissionOwners;
 use crate::spell::Vocation;
 use sha2::Digest;
+use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
