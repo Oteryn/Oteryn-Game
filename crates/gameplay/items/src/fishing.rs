@@ -1,5 +1,40 @@
 //! Global fishing rules shared by dispatch and the durable item owner.
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: &'a str,
+    mechanical_fishing_water: [u16; 13],
+    mechanical_fishing_spent_water: [u16; 13],
+    water: [u16; 27],
+    ordinary_water: [(u16, u16); 3],
+    skinning: Vec<(u16, u16, u16, u16, u32)>,
+    dirty_loot: [(u32, u32, u16); 10],
+    ice_loot: [(u32, u32, u16); 4],
+    sewer_loot: [(u32, u32, u16); 2],
+    marble: [(u32, u32, u16); 3],
+    mechanical_corpse: [(u32, u32, u16); 6],
+    rare: [u16; 4],
+    uncommon: [u16; 5],
+    common: [u16; 6],
+    trash: [u16; 5],
+    inscriptions: [(u16, &'a str); 3],
+}
+
+// A malformed embedded catalogue is a build defect.
+#[allow(clippy::expect_used)]
+static CATALOGUE: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../content/items/fishing.json"))
+        .expect("invalid embedded fishing catalogue")
+});
+
+fn rolled_item(table: &[(u32, u32, u16)], roll: u32) -> Option<u16> {
+    table
+        .iter()
+        .find_map(|&(first, last, item)| (first..=last).contains(&roll).then_some(item))
+}
+
 pub const FISHING_ROD: &str = "oteryn:item.tibia.i3483";
 pub const WORM: &str = "oteryn:item.tibia.i3492";
 pub const FISH: &str = "oteryn:item.tibia.i3578";
@@ -10,13 +45,11 @@ pub const DESERT_FISHING_SPENT: u16 = 13988;
 pub const SANDFISH: u16 = 13992;
 /// Crystal 201189f data/items/items.xml:32065–32070.
 pub const DESERT_FISHING_RECOVERY_MS: u32 = 1_200_000;
-pub const MECHANICAL_FISHING_WATER: [u16; 13] = [
-    4597, 4598, 4599, 4600, 4601, 4602, 629, 630, 631, 632, 633, 634, 21312,
-];
+pub static MECHANICAL_FISHING_WATER: std::sync::LazyLock<[u16; 13]> =
+    std::sync::LazyLock::new(|| CATALOGUE.mechanical_fishing_water);
 
-pub const MECHANICAL_FISHING_SPENT_WATER: [u16; 13] = [
-    4609, 4610, 4611, 4612, 4613, 4614, 4809, 4810, 4811, 4812, 4813, 4814, 21314,
-];
+pub static MECHANICAL_FISHING_SPENT_WATER: std::sync::LazyLock<[u16; 13]> =
+    std::sync::LazyLock::new(|| CATALOGUE.mechanical_fishing_spent_water);
 
 /// Result of the Yalahar-sewer branch in Crystal's mechanical rod action.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -44,9 +77,9 @@ pub fn mechanical_sewer_attempt(
     if MECHANICAL_FISHING_SPENT_WATER.contains(&target) {
         return MechanicalSewerAttempt::SpentWater;
     }
-    if !MECHANICAL_FISHING_WATER.contains(&target) {
+    let Some(index) = MECHANICAL_FISHING_WATER.iter().position(|id| *id == target) else {
         return MechanicalSewerAttempt::NotHandled;
-    }
+    };
     if !caught {
         return if (1..=10).contains(&shock_roll) {
             MechanicalSewerAttempt::Shocked
@@ -54,12 +87,7 @@ pub fn mechanical_sewer_attempt(
             MechanicalSewerAttempt::Miss
         };
     }
-    let after = match target {
-        4597..=4602 => target + 12,
-        629..=634 => target + 4_180,
-        21312 => 21314,
-        _ => return MechanicalSewerAttempt::NotHandled,
-    };
+    let after = MECHANICAL_FISHING_SPENT_WATER[index];
     MechanicalSewerAttempt::Caught { after }
 }
 
@@ -92,19 +120,7 @@ pub enum WaterFishing {
 pub const DIRTY_LOOT_DRAW: u32 = 600;
 
 fn dirty_water_loot(roll: u32) -> Option<u16> {
-    Some(match roll {
-        1..=3 => 281,
-        4..=26 => 12557,
-        27..=32 => 3026,
-        33..=46 => 3035,
-        47..=60 => 237,
-        61..=168 => 3119,
-        169..=276 => 3123,
-        277..=384 => 3264,
-        385..=492 => 3409,
-        493..=600 => 3578,
-        _ => return None,
-    })
+    rolled_item(&CATALOGUE.dirty_loot, roll)
 }
 
 impl WaterFishing {
@@ -116,20 +132,35 @@ impl WaterFishing {
     ) -> Option<Self> {
         use WaterFishing::*;
         Some(match (tool, target) {
-            (3483, DESERT_FISHING_WATER) if projected_desert => ProjectedDesert,
-            (3483 | 9306, DESERT_FISHING_SPENT | DESERT_FISHING_WATER) if projected_desert => Spent,
-            (3483, DESERT_FISHING_SPENT) => Desert,
-            (9306, DESERT_FISHING_WATER) => MechanicalDesert,
-            (3483 | 9306, 7236) => Ice,
-            (3483 | 9306, 12561..=12563) => Dirty,
-            (3483, 12560) => DirtyLoot,
-            (3483 | 9306, 12558..=12560) => Spent,
-            (9306, 4609..=4614 | 4809..=4814 | 21314) => Spent,
-            (9306, target) if in_sewer_water && MECHANICAL_FISHING_WATER.contains(&target) => {
+            (ROD, DESERT_FISHING_WATER) if projected_desert => ProjectedDesert,
+            (ROD | MECHANICAL_ROD, DESERT_FISHING_SPENT | DESERT_FISHING_WATER)
+                if projected_desert =>
+            {
+                Spent
+            }
+            (ROD, DESERT_FISHING_SPENT) => Desert,
+            (MECHANICAL_ROD, DESERT_FISHING_WATER) => MechanicalDesert,
+            (ROD | MECHANICAL_ROD, 7236) => Ice,
+            (ROD | MECHANICAL_ROD, 12561..=12563) => Dirty,
+            (ROD, 12560) => DirtyLoot,
+            (ROD | MECHANICAL_ROD, 12558..=12560) => Spent,
+            (MECHANICAL_ROD, id) if MECHANICAL_FISHING_SPENT_WATER.contains(&id) => Spent,
+            (MECHANICAL_ROD, target)
+                if in_sewer_water && MECHANICAL_FISHING_WATER.contains(&target) =>
+            {
                 MechanicalSewer
             }
-            (9306, target) if MECHANICAL_FISHING_WATER.contains(&target) => MechanicalWater,
-            (3483, 629..=634 | 4597..=4614 | 21414) => Ordinary,
+            (MECHANICAL_ROD, target) if MECHANICAL_FISHING_WATER.contains(&target) => {
+                MechanicalWater
+            }
+            (ROD, id)
+                if CATALOGUE
+                    .ordinary_water
+                    .iter()
+                    .any(|&(lo, hi)| (lo..=hi).contains(&id)) =>
+            {
+                Ordinary
+            }
             _ => return None,
         })
     }
@@ -149,22 +180,10 @@ impl WaterFishing {
         let (after, yield_item) = match self {
             Ordinary | Spent => return None,
             DirtyLoot => (12560, Some(dirty_water_loot(loot)?)),
-            Ice => (
-                7237,
-                Some(match loot {
-                    1..=1_000 => 7158,
-                    1_001..=4_000 => 3580,
-                    4_001..=10_000 => 7159,
-                    _ => 3578,
-                }),
-            ),
+            Ice => (7237, rolled_item(&CATALOGUE.ice_loot, loot)),
             Dirty => (
                 target.checked_sub(3)?,
-                match loot {
-                    1..=300 => Some(12557),
-                    301..=30_000 => Some(3111),
-                    _ => None,
-                },
+                rolled_item(&CATALOGUE.sewer_loot, loot),
             ),
             Desert => (
                 DESERT_FISHING_WATER,
@@ -221,9 +240,90 @@ pub struct GatheringYield {
     pub threshold: u32,
 }
 
+const TOOL_SOURCE: &str = include_str!("../../../../content/items/skinning-tools.json");
+
+// Both tool predicates are public const functions. Read the fixed numeric
+// arrays in declaration order and verify the named schema with Serde.
+const fn ids<const N: usize>(source: &mut &str) -> [u16; N] {
+    while source.as_bytes()[0] != b'[' {
+        *source = source.split_at(1).1;
+    }
+    let mut out = [0; N];
+    let mut i = 0;
+    while i < N {
+        *source = source.split_at(1).1;
+        while source.as_bytes()[0].is_ascii_whitespace() {
+            *source = source.split_at(1).1;
+        }
+        let mut end = 0;
+        while source.as_bytes()[end].is_ascii_digit() {
+            end += 1;
+        }
+        let Ok(id) = u16::from_str_radix(source.split_at(end).0, 10) else {
+            unreachable!()
+        };
+        out[i] = id;
+        *source = source.split_at(end).1;
+        while source.as_bytes()[0].is_ascii_whitespace() {
+            *source = source.split_at(1).1;
+        }
+        i += 1;
+        assert!(source.as_bytes()[0] == if i == N { b']' } else { b',' });
+    }
+    out
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ToolIds<'a> {
+    #[serde(rename = "source")]
+    _source: &'a str,
+    rods: [u16; 2],
+    rabbit_knives: [u16; 4],
+    sculpture_tools: [u16; 2],
+    sculpture_targets: [u16; 5],
+    ice_successors: [u16; 4],
+}
+
+const TOOLS: ToolIds<'static> = {
+    let mut source = TOOL_SOURCE;
+    ToolIds {
+        _source: TOOL_SOURCE,
+        rods: ids(&mut source),
+        rabbit_knives: ids(&mut source),
+        sculpture_tools: ids(&mut source),
+        sculpture_targets: ids(&mut source),
+        ice_successors: ids(&mut source),
+    }
+};
+const ROD: u16 = TOOLS.rods[0];
+const MECHANICAL_ROD: u16 = TOOLS.rods[1];
+
+const fn includes(ids: &[u16], id: u16) -> bool {
+    let mut i = 0;
+    while i < ids.len() {
+        if ids[i] == id {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+#[test]
+fn skinning_catalogue_invariants() -> Result<(), serde_json::Error> {
+    let data: ToolIds = serde_json::from_str(TOOL_SOURCE)?;
+    assert_eq!(TOOLS.rods, data.rods);
+    assert_eq!(TOOLS.rabbit_knives, data.rabbit_knives);
+    assert_eq!(TOOLS.sculpture_tools, data.sculpture_tools);
+    assert_eq!(TOOLS.sculpture_targets, data.sculpture_targets);
+    assert_eq!(TOOLS.ice_successors, data.ice_successors);
+    assert!(data.sculpture_targets.windows(2).all(|w| w[0] < w[1]));
+    Ok(())
+}
+
 /// Crystal skinning.lua:16 and register_actions.lua:1070–1078.
 pub const fn rabbit_skinning_knife(tool: u16) -> bool {
-    matches!(tool, 3469 | 5908 | 9594 | 9598)
+    includes(&TOOLS.rabbit_knives, tool)
 }
 
 /// Only provenance-bound corpses may use the quest rabbit recipe.
@@ -246,61 +346,7 @@ pub fn gathering_rule(tool: u16, target: u16) -> Option<(GatheringTarget, Gather
     // Crystal data-crystal/scripts/actions/tools/skinning.lua:3-351,363,394.
     // Keep every simple corpse row in the donor table.
     let (spent_item, item, threshold) = match (tool, target) {
-        // Pinned Crystal skinning.lua:24–26. The donor marks this chance unconfirmed.
-        (5908, 52678..=52680) => (52677, 52632, 10_000),
-        (5908, 4272) => (4012, 5878, 7000),
-        (5908, 5969) => (4012, 5878, 7000),
-        (5908, 4052) => (4053, 5878, 7000),
-        (5908, 5982) => (4053, 5878, 7000),
-        (5908, 4047) => (4048, 5878, 7000),
-        (5908, 5981) => (4048, 5878, 7000),
-        (5908, 4057) => (4058, 5878, 7000),
-        (5908, 5983) => (4058, 5878, 7000),
-        (5908, 21092) => (21093, 5878, 7000),
-        (5908, 21091) => (21093, 5878, 7000),
-        (5908, 21096) => (21097, 5878, 7000),
-        (5908, 21095) => (21097, 5878, 7000),
-        (5908, 21100) => (21101, 5878, 7000),
-        (5908, 21099) => (21101, 5878, 7000),
-        (5908, 21000) => (21002, 5878, 7000),
-        (5908, 21001) => (21002, 5878, 7000),
-        (5908, 21004) => (21006, 5878, 7000),
-        (5908, 21005) => (21006, 5878, 7000),
-        (5908, 20996) => (20998, 5878, 7000),
-        (5908, 20997) => (20998, 5878, 7000),
-        (5908, 4324) => (4325, 5876, 6000),
-        (5908, 6040) => (4325, 5876, 6000),
-        (5908, 4327) => (4328, 5876, 6000),
-        (5908, 6041) => (4328, 5876, 6000),
-        (5908, 4321) => (4322, 5876, 6000),
-        (5908, 4239) => (4322, 5876, 6000),
-        (5908, 10368) => (10369, 5876, 10000),
-        (5908, 10371) => (10369, 5876, 10000),
-        (5908, 10360) => (10361, 5876, 10000),
-        (5908, 10363) => (10361, 5876, 10000),
-        (5908, 10352) => (10353, 5876, 10000),
-        (5908, 10355) => (10353, 5876, 10000),
-        (5908, 10364) => (10365, 5876, 10000),
-        (5908, 10367) => (10365, 5876, 10000),
-        (5908, 4286) => (4287, 5877, 5000),
-        (5908, 5973) => (4287, 5877, 5000),
-        (5908, 4062) => (4063, 5948, 5000),
-        (5908, 5984) => (4063, 5948, 5000),
-        (5908, 4112) => (4113, 5893, 10000),
-        (5908, 5999) => (4113, 5893, 10000),
-        (5908, 4212) => (4213, 5925, 6000),
-        (5908, 6030) => (4213, 5925, 6000),
-        (5908, 22743) => (22744, 24842, 50000),
-        (5908, 22742) => (22744, 24842, 50000),
-        (5942, 4097) => (4098, 5906, 3000),
-        (5942, 5995) => (4098, 5906, 3000),
-        (5942, 4137) => (4138, 5905, 6000),
-        (5942, 6006) => (4138, 5905, 6000),
-        (5942, 8738) => (8742, 5905, 6000),
-        (5942, 8744) => (8742, 5905, 6000),
-        (5942, 18958) => (18959, 5905, 6000),
-        (5942, 18961) => (18959, 5905, 6000),
-        (5908 | 5942, 10426) => {
+        _ if includes(&TOOLS.sculpture_tools, tool) && target == TOOLS.sculpture_targets[4] => {
             return Some((
                 GatheringTarget::Corpse { spent_item: 0 },
                 GatheringYield {
@@ -309,14 +355,12 @@ pub fn gathering_rule(tool: u16, target: u16) -> Option<(GatheringTarget, Gather
                 },
             ));
         }
-        (5908 | 5942, 7441 | 7442 | 7444 | 7445) => {
+        _ if is_sculpture(tool, target) => {
             // Crystal Global skinning.lua:3-8,153-171.
-            let next = match target {
-                7441 => 7442,
-                7442 => 7444,
-                7444 => 7445,
-                _ => 7446,
-            };
+            let next = TOOLS.ice_successors[TOOLS
+                .sculpture_targets
+                .iter()
+                .position(|&id| id == target)?];
             return Some((
                 GatheringTarget::Ice { spent_item: next },
                 GatheringYield {
@@ -325,7 +369,7 @@ pub fn gathering_rule(tool: u16, target: u16) -> Option<(GatheringTarget, Gather
                 },
             ));
         }
-        (3483, 7236) => {
+        (ROD, 7236) => {
             return Some((
                 GatheringTarget::FishingWater { spent_item: 7237 },
                 GatheringYield {
@@ -334,7 +378,7 @@ pub fn gathering_rule(tool: u16, target: u16) -> Option<(GatheringTarget, Gather
                 },
             ));
         }
-        (9306, 7236) => {
+        (MECHANICAL_ROD, 7236) => {
             return Some((
                 GatheringTarget::FishingWater { spent_item: 7237 },
                 GatheringYield {
@@ -343,7 +387,7 @@ pub fn gathering_rule(tool: u16, target: u16) -> Option<(GatheringTarget, Gather
                 },
             ));
         }
-        (9306, target) if MECHANICAL_FISHING_WATER.contains(&target) => {
+        (MECHANICAL_ROD, target) if MECHANICAL_FISHING_WATER.contains(&target) => {
             return Some((
                 GatheringTarget::FishingWater { spent_item: target },
                 GatheringYield {
@@ -352,7 +396,12 @@ pub fn gathering_rule(tool: u16, target: u16) -> Option<(GatheringTarget, Gather
                 },
             ));
         }
-        _ => return None,
+        _ => CATALOGUE
+            .skinning
+            .iter()
+            .find_map(|&(knife, corpse, spent, item, threshold)| {
+                ((tool, target) == (knife, corpse)).then_some((spent, item, threshold))
+            })?,
     };
     Some((
         GatheringTarget::Corpse { spent_item },
@@ -366,7 +415,7 @@ pub fn gathering_yield(row: GatheringYield, roll: u32) -> Option<u16> {
 
 /// Both tools share the ice and marble recipes. The caller owns target custody.
 pub const fn is_sculpture(tool: u16, target: u16) -> bool {
-    matches!(tool, 5908 | 5942) && matches!(target, 7441 | 7442 | 7444 | 7445 | 10426)
+    includes(&TOOLS.sculpture_tools, tool) && includes(&TOOLS.sculpture_targets, target)
 }
 
 /// An ice success replaces the target, while marble mints a separate figurine.
@@ -389,7 +438,7 @@ pub fn gathering_attempt(
     if let Some(mode) = WaterFishing::classify(
         tool,
         target,
-        tool == 3483 && target == DESERT_FISHING_WATER,
+        tool == ROD && target == DESERT_FISHING_WATER,
         MECHANICAL_FISHING_WATER.contains(&target),
     ) && matches!(
         mode,
@@ -402,19 +451,13 @@ pub fn gathering_attempt(
             .then(|| mode.catch(target, yield_roll))
             .flatten();
     }
-    if matches!(tool, 5908 | 5942) && target == 10426 {
+    if includes(&TOOLS.sculpture_tools, tool) && target == TOOLS.sculpture_targets[4] {
         if !(1..=100_000).contains(&yield_roll) {
             return None;
         }
         return Some(GatheringAttempt {
             after: None,
-            yield_item: match yield_roll {
-                // Crystal Global skinning.lua:10-14,174-195.
-                1..=10_000 => Some(10429),
-                10_001..=26_764 => Some(10428),
-                26_765..=60_000 => Some(10427),
-                _ => None,
-            },
+            yield_item: rolled_item(&CATALOGUE.marble, yield_roll),
             consumes_bait: false,
         });
     }
@@ -439,19 +482,11 @@ pub fn gathering_attempt(
 
 /// Crystal 201189f, Global skinning.lua:10-14,176-181.
 pub fn marble_inscription(item: u16, sculptor: &str) -> Option<String> {
-    let template = match item {
-        10429 => "This little figurine of Tibiasula was masterfully sculpted by |PLAYERNAME|.",
-        10428 => "This little figurine made by |PLAYERNAME| has some room for improvement.",
-        10427 => "This shoddy work was made by |PLAYERNAME|.",
-        _ => return None,
-    };
+    let (_, template) = CATALOGUE.inscriptions.iter().find(|(id, _)| *id == item)?;
     Some(template.replace("|PLAYERNAME|", sculptor))
 }
 
-pub const WATER: [u16; 27] = [
-    629, 630, 631, 632, 633, 634, 4597, 4598, 4599, 4600, 4601, 4602, 4609, 4610, 4611, 4612, 4613,
-    4614, 7236, 9582, 12560, 12561, 12562, 12563, 13988, 13989, 21414,
-];
+pub static WATER: std::sync::LazyLock<[u16; 27]> = std::sync::LazyLock::new(|| CATALOGUE.water);
 
 /// Global's chance, represented in thousandths of one percent to avoid floats.
 pub fn catch_threshold(skill: u16) -> u32 {
@@ -1004,33 +1039,25 @@ fn fishing_sources_corpse_rolls_match_each_rods_donor_tiers() {
     }
 }
 pub fn is_fishing_corpse(tool: u16, target: u16) -> bool {
-    matches!((tool, target), (3483 | 9306, 9582))
+    matches!((tool, target), (ROD | MECHANICAL_ROD, 9582))
 }
 
 /// Crystal data-crystal/scripts/actions/tools/fishing.lua:3-7,17-38 and
 /// data-global/scripts/actions/other/mechanical_fishing.lua:62-71,272-295.
 pub fn corpse_fishing_yield(tool: u16, draw: u64) -> Option<u16> {
     match tool {
-        3483 => {
+        ROD => {
             // The donor first chooses a rarity, then an equiprobable item from that tier.
             // Each tier is represented exactly on a common 6,000-outcome denominator.
             let roll = usize::try_from(draw % 6000).ok()?;
             Some(match roll {
-                0..=59 => [281, 282, 9303, 12557][roll / 15],
-                60..=179 => [3026, 3029, 3032, 7158, 7159][(roll - 60) / 24],
-                180..=599 => [3035, 3051, 3052, 3580, 236, 237][(roll - 180) / 70],
-                _ => [3119, 3123, 3264, 3409, 3578][(roll - 600) / 1080],
+                0..=59 => CATALOGUE.rare[roll / 15],
+                60..=179 => CATALOGUE.uncommon[(roll - 60) / 24],
+                180..=599 => CATALOGUE.common[(roll - 180) / 70],
+                _ => CATALOGUE.trash[(roll - 600) / 1080],
             })
         }
-        9306 => match draw % 10_000 + 1 {
-            1..=500 => Some(3026),
-            501..=801 => Some(3029),
-            802..=1002 => Some(3032),
-            1003..=1053 => Some(281),
-            1054..=1104 => Some(282),
-            1105..=1115 => Some(9303),
-            _ => None,
-        },
+        MECHANICAL_ROD => rolled_item(&CATALOGUE.mechanical_corpse, (draw % 10_000 + 1) as u32),
         _ => None,
     }
 }
@@ -1073,4 +1100,61 @@ pub fn authored_desert_catch(
         return None;
     }
     mode.catch(target, loot)
+}
+
+#[cfg(test)]
+#[test]
+fn fishing_catalogue_invariants() {
+    assert_eq!(CATALOGUE.mechanical_fishing_water.len(), 13);
+    assert_eq!(CATALOGUE.mechanical_fishing_spent_water.len(), 13);
+    assert_eq!(CATALOGUE.water.len(), 27);
+    assert_eq!(CATALOGUE.ordinary_water.len(), 3);
+    assert_eq!(CATALOGUE.skinning.len(), 55);
+    assert_eq!(CATALOGUE.dirty_loot.len(), 10);
+    assert_eq!(CATALOGUE.ice_loot.len(), 4);
+    assert_eq!(CATALOGUE.sewer_loot.len(), 2);
+    assert_eq!(CATALOGUE.marble.len(), 3);
+    assert_eq!(CATALOGUE.mechanical_corpse.len(), 6);
+    assert_eq!(CATALOGUE.rare.len(), 4);
+    assert_eq!(CATALOGUE.uncommon.len(), 5);
+    assert_eq!(CATALOGUE.common.len(), 6);
+    assert_eq!(CATALOGUE.trash.len(), 5);
+    assert_eq!(CATALOGUE.inscriptions.len(), 3);
+    assert_eq!(
+        CATALOGUE
+            .mechanical_fishing_water
+            .iter()
+            .map(|r| r)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        13
+    );
+    assert_eq!(
+        CATALOGUE
+            .mechanical_fishing_spent_water
+            .iter()
+            .map(|r| r)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        13
+    );
+    assert_eq!(
+        CATALOGUE
+            .water
+            .iter()
+            .map(|r| r)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        27
+    );
+    assert!(WATER.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(
+        CATALOGUE
+            .skinning
+            .iter()
+            .map(|r| (r.0, r.1))
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        55
+    );
 }

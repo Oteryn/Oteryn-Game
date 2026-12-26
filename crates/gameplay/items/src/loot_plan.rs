@@ -46,23 +46,23 @@ const LOOT_FACTOR_PERCENT_SPAN: u64 = 11;
 /// Global's blue and red anniversary surprise bags. Crystal can inject these
 /// into an arbitrary monster's corpse when its server-wide switch is enabled;
 /// Oteryn keeps them attached to the admitted Global event creature tables.
-const GLOBAL_EVENT_SURPRISE_BAGS: [&str; 2] =
-    ["oteryn:item.tibia.i6570", "oteryn:item.tibia.i6571"];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: &'a str,
+    bags: [&'a str; 2],
+    tables: [&'a str; 8],
+}
 
-/// Loot owners whose creatures are realized by Global event/raid content.
-/// The raid schedule remains the authority that may realize those creatures;
-/// this list only prevents ordinary creature loot from becoming a second,
-/// all-year event-reward producer.
-const GLOBAL_EVENT_SURPRISE_BAG_TABLES: [&str; 8] = [
-    "oteryn:loot.creature.bones",
-    "oteryn:loot.creature.chayenne",
-    "oteryn:loot.creature.fluffy",
-    "oteryn:loot.creature.hacker",
-    "oteryn:loot.creature.pinata_dragon",
-    "oteryn:loot.creature.primitive",
-    "oteryn:loot.creature.the_mutated_pumpkin",
-    "oteryn:loot.creature.undead_minion",
-];
+// A malformed embedded catalogue is a build defect.
+#[allow(clippy::expect_used)]
+static CATALOGUE: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../content/loot/event-surprise-bags.json"
+    ))
+    .expect("invalid embedded event-surprise-bags catalogue")
+});
 
 /// §4.1.1: a definition ref's `family` technical field is charged at its
 /// registered `DUR03-RL-07-TECHNICAL-FIELD-BYTES` maximum (128 B) regardless
@@ -593,11 +593,13 @@ fn end_gut_before(entries: &mut [LootTableEntry], roll: u8) {
 }
 
 fn is_surprise_bag(entry: &LootTableEntry) -> bool {
-    GLOBAL_EVENT_SURPRISE_BAGS.contains(&entry.item.production_key.as_str())
+    CATALOGUE.bags.contains(&entry.item.production_key.as_str())
 }
 
 fn is_global_event_loot_table(loot_table_ref: &LootDefinitionRef) -> bool {
-    GLOBAL_EVENT_SURPRISE_BAG_TABLES.contains(&loot_table_ref.production_key.as_str())
+    CATALOGUE
+        .tables
+        .contains(&loot_table_ref.production_key.as_str())
 }
 
 fn validate_entry_shape(entry: &LootTableEntry) -> Result<(), LootPlanError> {
@@ -2565,4 +2567,27 @@ mod admitted_loot_tests {
         assert!(failures.is_empty(), "{}", failures.join("\n"));
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn surprise_bag_catalogue_invariants() {
+    assert_eq!(
+        CATALOGUE
+            .bags
+            .iter()
+            .map(|r| r)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        2
+    );
+    assert_eq!(
+        CATALOGUE
+            .tables
+            .iter()
+            .map(|r| r)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        8
+    );
 }

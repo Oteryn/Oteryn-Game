@@ -157,167 +157,14 @@ fn burning_dragon() -> ItemUse {
 }
 
 fn dolls() -> Vec<ItemUse> {
-    vec![
-        burning_dragon(),
-        doll(
-            6387,
-            None,
-            Some(SOUND_YELLOW),
-            &["Merry Christmas |PLAYERNAME|."],
-        ),
-        doll(5080, None, None, &["Hug me!"]),
-        doll(
-            5668,
-            Some(5669),
-            Some(MAGIC_RED),
-            &[
-                "It's not winning that matters, but winning in style.",
-                "Today's your lucky day. Probably.",
-                "Do not meddle in the affairs of dragons, for you are crunchy and taste good with ketchup.",
-                "That is one stupid question.",
-                "You'll need more rum for that.",
-                "Do or do not. There is no try.",
-                "You should do something you always wanted to.",
-                "If you walk under a ladder and it falls down on you it probably means bad luck.",
-                "Never say 'oops'. Always say 'Ah, interesting!'",
-                "Five steps east, fourteen steps south, two steps north and seventeen steps west!",
-            ],
-        ),
-        doll(
-            6511,
-            None,
-            None,
-            &[
-                "Ho ho ho",
-                "Jingle bells, jingle bells...",
-                "Have you been naughty?",
-                "Have you been nice?",
-                "Merry Christmas!",
-                "Can you stop squeezing me now... I'm starting to feel a little sick.",
-            ],
-        ),
-        doll(
-            8146,
-            None,
-            None,
-            &["ARE YOU PREPARED TO FACE YOUR DESTINY?"],
-        ),
-        doll(
-            8149,
-            None,
-            None,
-            &[
-                "Weirdo, you're a weirdo! Actually all of you are!",
-                "Pie for breakfast, pie for lunch and pie for dinner!",
-                "All hail the control panel!",
-                "I own, god owns, perfect match!",
-                "Hug me! Feed me! Hail me!",
-            ],
-        ),
-        doll(
-            8153,
-            None,
-            None,
-            &[
-                "It's news to me.",
-                "News, updated as infrequently as possible!",
-                "Extra! Extra! Read all about it!",
-                "Fresh off the press!",
-            ],
-        ),
-        doll(8154, None, None, &["Hail!", "So cold.", "Run, mammoth!"]),
-        doll(
-            9144,
-            Some(9145),
-            None,
-            &[
-                "Hail |PLAYERNAME|! Hail!",
-                "Hauopa!",
-                "WHERE IS MY HYDROMEL?!",
-                "Yala Boom",
-            ],
-        ),
-        doll(
-            12_043,
-            None,
-            None,
-            &["For zze emperor!", "Hail!", "Hail |PLAYERNAME|!"],
-        ),
-        doll(
-            12_904,
-            Some(12_905),
-            None,
-            &[
-                "Mhausheausheu! What a FAIL! Mwahaha!",
-                "Hail |PLAYERNAME|! You are wearing old socks!",
-                "You are so unpopular even your own shadow refuses to follow you.",
-                "Have fun!",
-            ],
-        ),
-        doll(
-            14_764,
-            Some(14_765),
-            None,
-            &["My powers are limitless!", "Hail!"],
-        ),
-        doll(
-            18_343,
-            None,
-            None,
-            &[
-                "Hail!",
-                "Shhhhhh, please be quiet!",
-                "Books are great!! Aren't they?",
-            ],
-        ),
-        doll(
-            21_435,
-            Some(21_436),
-            None,
-            &[
-                "I can hear their whisperings... Revenge!",
-                "You shall feel pain and terror, |PLAYERNAME|",
-                "I do not need a sword to slaughter you",
-                "My sword is broken, but my spirit is not dead",
-                "I can say 469 and more...",
-                "My dark magic lies on the world",
-            ],
-        ),
-        doll(
-            21_947,
-            None,
-            None,
-            &[
-                "Hail!",
-                "Don't be afraid of the darkness!",
-                "Feel lucky, |PLAYERNAME|!",
-                "Purrrrrrr!",
-            ],
-        ),
-        doll(
-            21_962,
-            None,
-            None,
-            &[
-                "Hail! (União&Força)",
-                "Hail |PLAYERNAME|! (União&Força)",
-                "Only the real killers can touch me!",
-                "The path of assassin is found in death, DIE!",
-                "<FART...> Ahhh... silent and deadly...",
-            ],
-        ),
-        doll(
-            22_120,
-            Some(22_121),
-            None,
-            &[
-                "Silence! I smell something!",
-                "Let me guide you, |PLAYERNAME|!",
-                "I have a bad feeling about this.",
-                "Watch your steps - we found the pit latrine.",
-            ],
-        ),
-    ]
+    std::iter::once(burning_dragon())
+        .chain(
+            CATALOGUE
+                .dolls
+                .iter()
+                .map(|row| doll(row.id, row.active, row.cue, &row.phrases)),
+        )
+        .collect()
 }
 
 /// clay_lump.lua:1-6: 1.1 %, 9.42 %, 24.86 % and the rest.
@@ -336,10 +183,10 @@ fn clay_lump() -> ItemUse {
             Outcome {
                 achievement: Some("oteryn:achievement/clay_fighter"),
                 progress: Some(("oteryn:achievement/clay_to_fame", 5)),
-                ..statue(110, 10_425)
+                ..statue(CATALOGUE.statues[0].0, CATALOGUE.statues[0].1)
             },
-            statue(942, 10_424),
-            statue(2486, 10_423),
+            statue(CATALOGUE.statues[1].0, CATALOGUE.statues[1].1),
+            statue(CATALOGUE.statues[2].0, CATALOGUE.statues[2].1),
             Outcome {
                 weight: 6462,
                 fate: Fate::Removed,
@@ -386,9 +233,9 @@ fn mana_keg() -> [ItemUse; 2] {
     };
     [
         keg(
-            22_769,
+            CATALOGUE.kegs[0],
             Outcome {
-                fate: Fate::Becomes(22_770),
+                fate: Fate::Becomes(CATALOGUE.kegs[1]),
                 gift: Some((23_373, 10)),
                 cue: Some(MAGIC_RED),
                 speech: Some(
@@ -398,7 +245,7 @@ fn mana_keg() -> [ItemUse; 2] {
             },
         ),
         keg(
-            22_770,
+            CATALOGUE.kegs[1],
             Outcome {
                 speech: Some(
                     "You are tired of the last use of the mana keg, rest your arms for a moment.",
@@ -412,56 +259,21 @@ fn mana_keg() -> [ItemUse; 2] {
 /// data/scripts/actions/items/blessing_charms.lua and data/libs/systems/blessing.lua:188-207.
 /// The durable owner keeps the charm when its blessing is already held.
 fn blessing_charms() -> impl Iterator<Item = ItemUse> {
-    [
-        (
-            10_341,
-            "oteryn:blessing.the_spark_of_the_phoenix",
-            "The Spark of the Phoenix protects you.",
-        ),
-        (
-            10_342,
-            "oteryn:blessing.the_embrace_of_tibia",
-            "The Embrace of Tibia protects you.",
-        ),
-        (
-            10_343,
-            "oteryn:blessing.the_spiritual_shielding",
-            "The Spiritual Shielding protects you.",
-        ),
-        (
-            10_344,
-            "oteryn:blessing.the_fire_of_the_suns",
-            "The Fire of the Suns protects you.",
-        ),
-        (
-            10_345,
-            "oteryn:blessing.the_wisdom_of_solitude",
-            "The Wisdom of Solitude protects you.",
-        ),
-        (
-            25_360,
-            "oteryn:blessing.heart_of_the_mountain",
-            "Heart of the Mountain protects you.",
-        ),
-        (
-            25_361,
-            "oteryn:blessing.blood_of_the_mountain",
-            "Blood of the Mountain protects you.",
-        ),
-    ]
-    .into_iter()
-    .map(|(id, blessing, speech)| ItemUse {
-        id,
-        donor: "data/libs/systems/blessing.lua:188-207",
-        private: true,
-        outcomes: vec![Outcome {
-            fate: Fate::Removed,
-            cue: Some(LOSE_ENERGY),
-            speech: Some(speech),
-            blessing: Some(blessing),
-            ..NOTHING
-        }],
-    })
+    CATALOGUE
+        .blessing_charms
+        .into_iter()
+        .map(|(id, blessing, speech)| ItemUse {
+            id,
+            donor: "data/libs/systems/blessing.lua:188-207",
+            private: true,
+            outcomes: vec![Outcome {
+                fate: Fate::Removed,
+                cue: Some(LOSE_ENERGY),
+                speech: Some(speech),
+                blessing: Some(blessing),
+                ..NOTHING
+            }],
+        })
 }
 
 /// pot_of_blackjack.lua:3-34. The donor removes the pot with its first gulp, so the count of
@@ -567,7 +379,7 @@ fn uses() -> &'static [ItemUse] {
             }],
         }));
         // water_pipe.lua:3-8.
-        uses.extend([2974, 2980, 21_323].map(|id| ItemUse {
+        uses.extend(CATALOGUE.water_pipes.map(|id| ItemUse {
             id,
             donor: "data/scripts/actions/items/water_pipe.lua:3-8",
             private: false,
@@ -764,27 +576,45 @@ pub(super) fn plan(
 }
 
 /// kits.lua:1-14.
-const KITS: [(u32, u32); 12] = [
-    (37_562, 37_547),
-    (37_563, 37_548),
-    (37_564, 37_549),
-    (37_565, 37_550),
-    (37_566, 37_551),
-    (37_567, 37_552),
-    (37_568, 37_553),
-    (37_569, 37_554),
-    (37_570, 37_555),
-    (37_571, 37_556),
-    (37_717, 37_557),
-    (39_695, 39_694),
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: &'a str,
+    kits: [(u32, u32); 12],
+    #[serde(borrow)]
+    dolls: Vec<Doll<'a>>,
+    blessing_charms: [(u32, &'a str, &'a str); 7],
+    water_pipes: [u32; 3],
+    statues: [(u64, u32); 3],
+    kegs: [u32; 2],
+}
+
+// A malformed embedded catalogue is a build defect.
+#[allow(clippy::expect_used)]
+static CATALOGUE: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/items/novelty-uses.json"
+    ))
+    .expect("invalid embedded novelty-uses catalogue")
+});
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Doll<'a> {
+    id: u32,
+    active: Option<u32>,
+    #[serde(borrow)]
+    cue: Option<(&'a str, u16)>,
+    phrases: Vec<&'a str>,
+}
 
 pub(super) fn kit(key: &str) -> Option<(u32, u32)> {
     let id = key
         .strip_prefix("oteryn:item.tibia.i")?
         .parse::<u32>()
         .ok()?;
-    KITS.into_iter().find(|(kit, _)| *kit == id)
+    CATALOGUE.kits.into_iter().find(|(kit, _)| *kit == id)
 }
 
 /// A kit on a House tile becomes its decoration in the same place.
@@ -815,3 +645,24 @@ pub(super) fn plan_kit(
 #[cfg(test)]
 #[path = "item_uses_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn novelty_catalogue_invariants() {
+    assert_eq!(CATALOGUE.kits.len(), 12);
+    assert_eq!(CATALOGUE.dolls.len(), 17);
+    assert_eq!(CATALOGUE.blessing_charms.len(), 7);
+    assert_eq!(CATALOGUE.water_pipes.len(), 3);
+    assert_eq!(CATALOGUE.statues.len(), 3);
+    assert_eq!(CATALOGUE.kegs.len(), 2);
+    assert_eq!(
+        CATALOGUE
+            .dolls
+            .iter()
+            .map(|r| r.id)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        17
+    );
+    assert!(CATALOGUE.kits.windows(2).all(|w| w[0].0 < w[1].0));
+}

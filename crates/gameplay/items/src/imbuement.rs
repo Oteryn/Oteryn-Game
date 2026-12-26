@@ -80,248 +80,43 @@ pub struct ImbuementScroll {
 /// Crystal 201189f8: src/creatures/players/imbuements/imbuements.cpp:420.
 /// IDs are from pinned Canary items.xml.
 /// Ordered by (family, tier), as required by the shrine wire window.
-pub const IMBUEMENT_SCROLLS: [ImbuementScroll; 48] = [
-    ImbuementScroll {
-        item_id: 51742,
-        family: 1,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51462,
-        family: 1,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51734,
-        family: 3,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51454,
-        family: 3,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51741,
-        family: 4,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51461,
-        family: 4,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51727,
-        family: 5,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51447,
-        family: 5,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51729,
-        family: 6,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51449,
-        family: 6,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51728,
-        family: 7,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51448,
-        family: 7,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51737,
-        family: 8,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51457,
-        family: 8,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51732,
-        family: 9,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51452,
-        family: 9,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51743,
-        family: 10,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51463,
-        family: 10,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51744,
-        family: 11,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51464,
-        family: 11,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51747,
-        family: 12,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51467,
-        family: 12,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51726,
-        family: 14,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51446,
-        family: 14,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51724,
-        family: 15,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51444,
-        family: 15,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51735,
-        family: 16,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51455,
-        family: 16,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51736,
-        family: 17,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51456,
-        family: 17,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51731,
-        family: 18,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51451,
-        family: 18,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51725,
-        family: 19,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51445,
-        family: 19,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51740,
-        family: 20,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51460,
-        family: 20,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51739,
-        family: 21,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51459,
-        family: 21,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51745,
-        family: 22,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51465,
-        family: 22,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51733,
-        family: 23,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51453,
-        family: 23,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51730,
-        family: 24,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51450,
-        family: 24,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51738,
-        family: 25,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51458,
-        family: 25,
-        tier: 3,
-    },
-    ImbuementScroll {
-        item_id: 51746,
-        family: 26,
-        tier: 2,
-    },
-    ImbuementScroll {
-        item_id: 51466,
-        family: 26,
-        tier: 3,
-    },
-];
+#[allow(clippy::expect_used)] // The embedded recipe and item catalogues must agree.
+pub static IMBUEMENT_SCROLLS: std::sync::LazyLock<Vec<ImbuementScroll>> =
+    std::sync::LazyLock::new(|| {
+        // Project just the scroll identities from the full ruleset. Iterate the generated
+        // recipes, not the alphabetically ordered definitions, for the shrine wire order.
+        let catalogue: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../rulesets/items/imbuements/catalogue.json"
+        ))
+        .expect("imbuement catalogue");
+        let definitions = catalogue["definitions"]
+            .as_array()
+            .expect("imbuement definitions");
+        IMBUEMENT_RECIPES
+            .iter()
+            .filter(|recipe| matches!(recipe.tier, 2 | 3))
+            .map(|recipe| {
+                let name = recipe
+                    .key
+                    .strip_prefix("oteryn:imbuement.")
+                    .expect("recipe key");
+                let item_id = definitions
+                    .iter()
+                    .find(|row| row["candidate_key"] == name)
+                    .and_then(|row| row["tiers"].as_array())
+                    .and_then(|tiers| tiers.iter().find(|row| row["tier"] == recipe.tier))
+                    .and_then(|tier| tier["scroll_item"]["key"].as_str())
+                    .and_then(|key| key.strip_prefix("oteryn:item.tibia.i"))
+                    .and_then(|id| id.parse().ok())
+                    .expect("missing shrine scroll");
+                ImbuementScroll {
+                    item_id,
+                    family: recipe.family,
+                    tier: recipe.tier,
+                }
+            })
+            .collect()
+    });
 
 pub fn imbuement_scroll(item_id: u32) -> Option<ImbuementScroll> {
     IMBUEMENT_SCROLLS
@@ -447,4 +242,15 @@ pub const fn imbuement_category_group(category: u8) -> u8 {
         25 => 12,
         other => other,
     }
+}
+
+#[cfg(test)]
+#[test]
+fn scroll_catalogue_invariants() {
+    assert_eq!(IMBUEMENT_SCROLLS.len(), 48);
+    assert!(
+        IMBUEMENT_SCROLLS
+            .windows(2)
+            .all(|w| (w[0].family, w[0].tier) < (w[1].family, w[1].tier))
+    );
 }

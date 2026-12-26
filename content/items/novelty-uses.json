@@ -1,0 +1,48 @@
+{
+  "source": "Crystal 201189f8 kits.lua:1-14,18-34; dolls.lua:1-164; blessing_charms.lua and blessing.lua:188-207; water_pipe.lua:3-8; clay_lump.lua:1-43; ferumbras_mana_keg.lua:3-15",
+  "kits": [
+    [37562, 37547],
+    [37563, 37548],
+    [37564, 37549],
+    [37565, 37550],
+    [37566, 37551],
+    [37567, 37552],
+    [37568, 37553],
+    [37569, 37554],
+    [37570, 37555],
+    [37571, 37556],
+    [37717, 37557],
+    [39695, 39694]
+  ],
+  "dolls": [
+    {"id": 6387, "active": null, "cue": ["canary.appearance:effect/sound-yellow", 22], "phrases": ["Merry Christmas |PLAYERNAME|."]},
+    {"id": 5080, "active": null, "cue": null, "phrases": ["Hug me!"]},
+    {"id": 5668, "active": 5669, "cue": ["canary.appearance:effect/magic-red", 14], "phrases": ["It's not winning that matters, but winning in style.", "Today's your lucky day. Probably.", "Do not meddle in the affairs of dragons, for you are crunchy and taste good with ketchup.", "That is one stupid question.", "You'll need more rum for that.", "Do or do not. There is no try.", "You should do something you always wanted to.", "If you walk under a ladder and it falls down on you it probably means bad luck.", "Never say 'oops'. Always say 'Ah, interesting!'", "Five steps east, fourteen steps south, two steps north and seventeen steps west!"]},
+    {"id": 6511, "active": null, "cue": null, "phrases": ["Ho ho ho", "Jingle bells, jingle bells...", "Have you been naughty?", "Have you been nice?", "Merry Christmas!", "Can you stop squeezing me now... I'm starting to feel a little sick."]},
+    {"id": 8146, "active": null, "cue": null, "phrases": ["ARE YOU PREPARED TO FACE YOUR DESTINY?"]},
+    {"id": 8149, "active": null, "cue": null, "phrases": ["Weirdo, you're a weirdo! Actually all of you are!", "Pie for breakfast, pie for lunch and pie for dinner!", "All hail the control panel!", "I own, god owns, perfect match!", "Hug me! Feed me! Hail me!"]},
+    {"id": 8153, "active": null, "cue": null, "phrases": ["It's news to me.", "News, updated as infrequently as possible!", "Extra! Extra! Read all about it!", "Fresh off the press!"]},
+    {"id": 8154, "active": null, "cue": null, "phrases": ["Hail!", "So cold.", "Run, mammoth!"]},
+    {"id": 9144, "active": 9145, "cue": null, "phrases": ["Hail |PLAYERNAME|! Hail!", "Hauopa!", "WHERE IS MY HYDROMEL?!", "Yala Boom"]},
+    {"id": 12043, "active": null, "cue": null, "phrases": ["For zze emperor!", "Hail!", "Hail |PLAYERNAME|!"]},
+    {"id": 12904, "active": 12905, "cue": null, "phrases": ["Mhausheausheu! What a FAIL! Mwahaha!", "Hail |PLAYERNAME|! You are wearing old socks!", "You are so unpopular even your own shadow refuses to follow you.", "Have fun!"]},
+    {"id": 14764, "active": 14765, "cue": null, "phrases": ["My powers are limitless!", "Hail!"]},
+    {"id": 18343, "active": null, "cue": null, "phrases": ["Hail!", "Shhhhhh, please be quiet!", "Books are great!! Aren't they?"]},
+    {"id": 21435, "active": 21436, "cue": null, "phrases": ["I can hear their whisperings... Revenge!", "You shall feel pain and terror, |PLAYERNAME|", "I do not need a sword to slaughter you", "My sword is broken, but my spirit is not dead", "I can say 469 and more...", "My dark magic lies on the world"]},
+    {"id": 21947, "active": null, "cue": null, "phrases": ["Hail!", "Don't be afraid of the darkness!", "Feel lucky, |PLAYERNAME|!", "Purrrrrrr!"]},
+    {"id": 21962, "active": null, "cue": null, "phrases": ["Hail! (União&Força)", "Hail |PLAYERNAME|! (União&Força)", "Only the real killers can touch me!", "The path of assassin is found in death, DIE!", "<FART...> Ahhh... silent and deadly..."]},
+    {"id": 22120, "active": 22121, "cue": null, "phrases": ["Silence! I smell something!", "Let me guide you, |PLAYERNAME|!", "I have a bad feeling about this.", "Watch your steps - we found the pit latrine."]}
+  ],
+  "blessing_charms": [
+    [10341, "oteryn:blessing.the_spark_of_the_phoenix", "The Spark of the Phoenix protects you."],
+    [10342, "oteryn:blessing.the_embrace_of_tibia", "The Embrace of Tibia protects you."],
+    [10343, "oteryn:blessing.the_spiritual_shielding", "The Spiritual Shielding protects you."],
+    [10344, "oteryn:blessing.the_fire_of_the_suns", "The Fire of the Suns protects you."],
+    [10345, "oteryn:blessing.the_wisdom_of_solitude", "The Wisdom of Solitude protects you."],
+    [25360, "oteryn:blessing.heart_of_the_mountain", "Heart of the Mountain protects you."],
+    [25361, "oteryn:blessing.blood_of_the_mountain", "Blood of the Mountain protects you."]
+  ],
+  "water_pipes": [2974, 2980, 21323],
+  "statues": [[110, 10425], [942, 10424], [2486, 10423]],
+  "kegs": [22769, 22770]
+}

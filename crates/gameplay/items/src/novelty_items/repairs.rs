@@ -18,17 +18,21 @@ const GREEN_RINGS: Cue = ("canary.appearance:effect/green-rings", 9);
 const MAGIC_GREEN: Cue = ("canary.appearance:effect/magic-green", 15);
 
 /// muck_remover.lua:1-11: the last roll of 1..=9999 of each product.
-const MUCK: [(u64, u32, u32); 9] = [
-    (1644, 16_100, 1),
-    (3189, 3041, 1),
-    (4725, 16_097, 1),
-    (6225, 16_120, 5),
-    (7672, 16_124, 10),
-    (9083, 16_119, 10),
-    (9577, 3333, 1),
-    (9873, 8050, 1),
-    (9999, 16_160, 1),
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: &'a str,
+    muck: [(u64, u32, u32); 9],
+    tools: [&'a str; 3],
+}
+
+// A malformed embedded catalogue is a build defect.
+#[allow(clippy::expect_used)]
+static CATALOGUE: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../content/items/repairs.json"))
+        .expect("invalid embedded repairs catalogue")
+});
 
 struct Repair {
     /// None destroys the item.
@@ -47,7 +51,7 @@ fn id(definition: &TypedDefinitionRef) -> Option<u32> {
 /// Every product a pair can roll.
 fn products(tool: u32, target: u32) -> Vec<(u32, u32)> {
     match (tool, target) {
-        (MUCK_REMOVER, 16_102) => MUCK.map(|(_, id, count)| (id, count)).to_vec(),
+        (MUCK_REMOVER, 16_102) => CATALOGUE.muck.map(|(_, id, count)| (id, count)).to_vec(),
         (STRING_OF_MENDING, 12_737) => vec![(20_182, 1)],
         (MOONLIGHT_CRYSTALS, 22_060) => vec![(22_061, 1)],
         _ => Vec::new(),
@@ -61,10 +65,7 @@ pub fn is_quest_recipe_target(key: &str) -> bool {
 }
 
 pub fn is_repair_tool(key: &str) -> bool {
-    matches!(
-        key,
-        "oteryn:item.tibia.i16101" | "oteryn:item.tibia.i20208" | "oteryn:item.tibia.i22083"
-    )
+    CATALOGUE.tools.contains(&key)
 }
 
 fn repair(tool: u32, target: u32, mut draw: impl FnMut(u8, u64) -> Option<u64>) -> Option<Repair> {
@@ -85,7 +86,10 @@ fn repair(tool: u32, target: u32, mut draw: impl FnMut(u8, u64) -> Option<u64>) 
     match (tool, target) {
         (MUCK_REMOVER, 16_102) => {
             let roll = draw(DRAW, 9999)? + 1;
-            let (_, id, count) = MUCK.into_iter().find(|(last, _, _)| roll <= *last)?;
+            let (_, id, count) = CATALOGUE
+                .muck
+                .into_iter()
+                .find(|(last, _, _)| roll <= *last)?;
             let mut repair = made(
                 Some((id, count)),
                 "data/scripts/actions/items/muck_remover.lua:1-42",
@@ -223,4 +227,12 @@ mod tests {
             assert!(!is_quest_recipe_target(&format!("oteryn:item.tibia.i{id}")));
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn muck_catalogue_invariants() {
+    assert_eq!(CATALOGUE.muck.len(), 9);
+    assert_eq!(CATALOGUE.tools.len(), 3);
+    assert!(CATALOGUE.muck.windows(2).all(|w| w[0].0 < w[1].0));
 }

@@ -7,92 +7,21 @@ use oteryn_gameplay_domain::domain::item_definition::TypedDefinitionRef;
 const RUST_REMOVER: &str = "oteryn:item.tibia.i9016";
 const LOTTERY_TICKET: &str = "oteryn:item.tibia.i5957";
 
-const RUST: &[(u32, &[(u32, u32)])] = &[
-    (
-        8894,
-        &[(3358, 6994), (3377, 3952), (3359, 1502), (3357, 197)],
-    ),
-    (
-        8895,
-        &[
-            // Global includes scale armor; Crystal repeats chain armor here.
-            (3377, 6437),
-            (3358, 4606),
-            (3359, 3029),
-            (3357, 1559),
-            (3370, 595),
-            (8063, 283),
-            (3381, 49),
-        ],
-    ),
-    (
-        8896,
-        &[
-            (3359, 6681),
-            (3357, 3767),
-            (3370, 1832),
-            (3381, 177),
-            (8063, 31),
-            (3360, 10),
-        ],
-    ),
-    (
-        8897,
-        &[(3558, 6949), (3362, 3692), (3372, 1307), (3557, 133)],
-    ),
-    (
-        8898,
-        &[
-            (3362, 5962),
-            (3558, 4037),
-            (3372, 2174),
-            (3557, 1242),
-            (3371, 186),
-        ],
-    ),
-    (
-        8899,
-        &[
-            (3372, 6500),
-            (3557, 3800),
-            (3371, 200),
-            (3382, 52),
-            (3364, 30),
-        ],
-    ),
-    // Crystal 201189f8 rust_remover.lua:45–65.
-    (
-        8902,
-        &[
-            (3410, 3137),
-            (3432, 2887),
-            (7460, 929),
-            (3419, 23),
-            (3434, 10),
-        ],
-    ),
-    (
-        8907,
-        &[
-            (3354, 2200),
-            (3376, 1870),
-            (3353, 1490),
-            (3351, 1010),
-            (3385, 190),
-            (3391, 10),
-        ],
-    ),
-    (
-        8908,
-        &[
-            (3353, 3156),
-            (3351, 2976),
-            (3385, 963),
-            (3391, 210),
-            (3392, 7),
-        ],
-    ),
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: &'a str,
+    rust: Vec<(u32, Vec<(u32, u32)>)>,
+    demonic_blood: [u32; 2],
+}
+
+// A malformed embedded catalogue is a build defect.
+#[allow(clippy::expect_used)]
+static CATALOGUE: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../content/items/rust-lottery.json"))
+        .expect("invalid embedded rust-lottery catalogue")
+});
 
 fn admitted(native: &NativeGameplayState, definition: &TypedDefinitionRef) -> bool {
     native
@@ -125,7 +54,7 @@ pub fn lottery_conversion(
         return Some(CookingConversion {
             recipe: "oteryn:potion.demonic-blood.v1".into(),
             outputs: vec![(
-                definition(native, if draw.is_multiple_of(2) { 236 } else { 237 })?,
+                definition(native, CATALOGUE.demonic_blood[(draw % 2) as usize])?,
                 1,
             )],
         });
@@ -161,7 +90,7 @@ pub fn rust_conversion(
         .strip_prefix("oteryn:item.tibia.i")?
         .parse::<u32>()
         .ok()?;
-    let outcomes = RUST.iter().find(|(id, _)| *id == rusty_id)?.1;
+    let outcomes = &CATALOGUE.rust.iter().find(|(id, _)| *id == rusty_id)?.1;
     let outputs = match rust_outcome(outcomes, draw) {
         Some(chosen) => vec![(definition(native, chosen)?, 1)],
         None => Vec::new(),
@@ -191,7 +120,7 @@ mod tests {
     use super::*;
     #[test]
     fn actual_rust_selector_covers_every_eligible_entry_and_break_boundary() {
-        for (_, outcomes) in RUST {
+        for (_, outcomes) in &CATALOGUE.rust {
             assert_eq!(rust_outcome(outcomes, u64::from(outcomes[0].1)), None);
             assert_eq!(
                 rust_outcome(outcomes, u64::from(outcomes[0].1) - 1),
@@ -204,19 +133,21 @@ mod tests {
                 );
             }
         }
-        assert_eq!(RUST[1].1[0].0, 3377);
+        assert_eq!(CATALOGUE.rust[1].1[0].0, 3377);
     }
 
     #[test]
     fn donor_tables_cover_the_nine_rusty_equipment_variants() {
         assert_eq!(
-            RUST.iter()
+            CATALOGUE
+                .rust
+                .iter()
                 .map(|(_, outcomes)| outcomes.len())
                 .sum::<usize>(),
             47
         );
         assert_eq!(
-            RUST[0],
+            (CATALOGUE.rust[0].0, CATALOGUE.rust[0].1.as_slice()),
             (
                 8894,
                 &[(3358, 6994), (3377, 3952), (3359, 1502), (3357, 197)][..]
@@ -232,7 +163,7 @@ mod tests {
 
     #[test]
     fn seeded_rust_draws_cover_success_and_break() {
-        let outcomes = RUST[0].1;
+        let outcomes = &CATALOGUE.rust[0].1;
         let select = |draw: u64| {
             let chance = u32::try_from((draw >> 48) % 10_000).expect("bounded") + 1;
             (chance <= outcomes[0].1).then_some(outcomes[0].0)
@@ -240,4 +171,24 @@ mod tests {
         assert_eq!(select(0), Some(3358));
         assert_eq!(select(9_999_u64 << 48), None);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn rust_catalogue_invariants() {
+    assert_eq!(
+        CATALOGUE
+            .rust
+            .iter()
+            .map(|r| r.0)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        9
+    );
+    assert!(
+        CATALOGUE
+            .rust
+            .iter()
+            .all(|(_, v)| v.windows(2).all(|w| w[0].1 > w[1].1))
+    );
 }
