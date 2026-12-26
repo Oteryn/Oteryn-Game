@@ -456,7 +456,7 @@ impl ActiveGeneration {
         content_revision: &str,
     ) -> Result<QualifiedActivityRoomTemplate, ActivityTemplateRefusal> {
         use ActivityTemplateRefusal as R;
-        const CREATURE: &str = "oteryn:creature.the_primal_menace";
+        const CREATURE: &str = super::primal_closure::PRIMAL_MENACE_KEY;
         const PATH: &str = "data-global/scripts/actions/bosses_levers/the_primal_manace.lua";
         const SOURCE: &str = "59768c964e9e6319810e3c0619a1e322b8a8a2c3f03232b021667ae595927703";
         if room.pinned_activity_source_room() != Some(PinnedActivitySourceRoom::Primal)
@@ -485,7 +485,7 @@ impl ActiveGeneration {
             return Err(R::SourceHookUnavailable);
         }
         let pod = native
-            .item_policy("oteryn:item.tibia.i39176", "definition-r1")
+            .item_policy(primal::PRIMAL_POD, "definition-r1")
             .ok_or(R::SourceHookUnavailable)?;
         if !pod.record().admission.materializable
             || pod.record().admission.legal_destinations
@@ -519,7 +519,7 @@ impl ActiveGeneration {
             .collect::<Vec<_>>();
         let boss = cell(candidate.boss_position.ok_or(R::IncompleteLayout)?);
         let exit = cell(candidate.exit_position.ok_or(R::IncompleteLayout)?);
-        if levers.len() != 5 || entries.len() != 5 {
+        if levers.len() != primal::PRIMAL_SLOTS || entries.len() != primal::PRIMAL_SLOTS {
             return Err(R::IncompleteLayout);
         }
         for position in levers
@@ -541,8 +541,8 @@ impl ActiveGeneration {
         Ok(QualifiedActivityRoomTemplate {
             spite_source_setup: None,
             boss_forms: None,
-            boss_key: "oteryn:boss.the_primal_menace".into(),
-            template_key: "oteryn:room.primal-source".into(),
+            boss_key: primal::BOSS_KEY.into(),
+            template_key: primal::TEMPLATE_KEY.into(),
             template_revision: "crystal-201189f".into(),
             content_revision: content_revision.into(),
             creature_key: CREATURE.into(),
@@ -556,11 +556,11 @@ impl ActiveGeneration {
             source_exit_position: exit,
             exit_position: exit,
             exit_teleporter: None,
-            minimum_players: 1,
-            minimum_level: 500,
-            cooldown_seconds: 72_000,
-            time_limit_seconds: 1_200,
-            after_kill_seconds: 60,
+            minimum_players: primal::MINIMUM_PLAYERS,
+            minimum_level: primal::MINIMUM_LEVEL,
+            cooldown_seconds: primal::COOLDOWN_SECONDS,
+            time_limit_seconds: primal::TIME_LIMIT_SECONDS,
+            after_kill_seconds: primal::AFTER_KILL_SECONDS,
             activation_sequence: self.activation_sequence(),
             server_digest: self.identity().server_artifact_digest(),
             client_digest: self.identity().client_artifact_digest(),
@@ -1031,14 +1031,14 @@ struct SourceFrame {
 fn qualify_primal_source_layout(
     candidate: &BossLeverCandidate,
 ) -> Result<(), ActivityTemplateRefusal> {
-    if candidate.creature_key.as_deref() != Some("oteryn:creature.the_primal_menace")
+    if candidate.creature_key.as_deref() != Some(super::primal_closure::PRIMAL_MENACE_KEY)
         || !candidate.blockers.is_empty()
         || !candidate.callbacks_known
-        || candidate.minimum_players != Some(1)
-        || candidate.minimum_level != Some(500)
-        || candidate.cooldown_seconds != Some(72_000)
-        || candidate.time_limit_seconds != Some(1_200)
-        || candidate.after_kill_seconds != Some(60)
+        || candidate.minimum_players != Some(primal::MINIMUM_PLAYERS)
+        || candidate.minimum_level != Some(primal::MINIMUM_LEVEL)
+        || candidate.cooldown_seconds != Some(primal::COOLDOWN_SECONDS)
+        || candidate.time_limit_seconds != Some(primal::TIME_LIMIT_SECONDS)
+        || candidate.after_kill_seconds != Some(primal::AFTER_KILL_SECONDS)
         || !candidate.complete_literal_layout
     {
         return Err(ActivityTemplateRefusal::InvalidSourceCapture);
@@ -1142,6 +1142,15 @@ pub mod drome_roles {
 #[test]
 fn drome_roles_loads() {
     assert!(drome_roles::PARALYZE_INTERVAL_US > u64::from(drome_roles::PARALYZE_MS) * 1000);
+}
+
+pub mod primal {
+
+    include!(concat!(env!("OUT_DIR"), "/primal.rs"));
+}
+#[test]
+fn primal_loads() {
+    assert!(primal::PRIMAL_CORPSE.ends_with(&primal::PRIMAL_DECAY[3].to_string()));
 }
 
 #[cfg(test)]

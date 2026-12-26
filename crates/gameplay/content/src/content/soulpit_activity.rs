@@ -33,6 +33,21 @@ pub enum SoulpitTemplateRefusal {
     UnknownPlacement,
 }
 
+pub mod oppressor {
+
+    include!(concat!(env!("OUT_DIR"), "/oppressor.rs"));
+}
+#[test]
+fn oppressor_loads() {
+    assert!(
+        oppressor::ROOT
+            .iter()
+            .flatten()
+            .chain(oppressor::FEAR.iter().flatten())
+            .all(|v| *v <= 1)
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

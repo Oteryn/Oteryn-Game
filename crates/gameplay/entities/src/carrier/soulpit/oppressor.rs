@@ -8,30 +8,9 @@ use sha2::{Digest, Sha256};
 
 // Crystal 201189f data/scripts/lib/register_spells.lua:428-451. The asymmetric zero
 // cells in ROOT are source data; replacing this matrix by a radius would change targets.
-const ROOT: [[u8; 15]; 15] = [
-    [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0],
-    [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0],
-    [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0],
-    [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0],
-    [0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0],
-    [0, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 0],
-    [0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0],
-    [1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 1, 1, 1, 1, 1],
-    [0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0],
-    [0, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 0],
-    [0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 0],
-    [0, 0, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0],
-    [0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0],
-    [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0],
-    [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0],
-];
-const FEAR: [[u8; 5]; 5] = [
-    [0, 1, 1, 1, 0],
-    [1, 1, 1, 1, 1],
-    [1, 1, 1, 1, 1],
-    [1, 1, 1, 1, 1],
-    [0, 1, 1, 1, 0],
-];
+use oteryn_gameplay_content::content::soulpit_activity::oppressor::{
+    DURATION_MS, FEAR, FEARED_KEY, HEX_PERCENT, INTENSE_HEX_KEY, POWERLESS_KEY, ROOT, ROOTED_KEY,
+};
 
 #[derive(Debug, Clone, Copy)]
 pub struct SoulpitOppressorCast {
@@ -72,16 +51,16 @@ fn definition(value: ConditionValues) -> Result<ConditionDefinition, CarrierErro
         ConditionValues::TimedStatus {
             kind: StatusKind::Rooted,
             ..
-        } => "oteryn:condition.soulpit.rooted",
+        } => ROOTED_KEY,
         ConditionValues::TimedStatus {
             kind: StatusKind::Feared,
             ..
-        } => "oteryn:condition.soulpit.feared",
+        } => FEARED_KEY,
         ConditionValues::Gate {
             gate: ConditionGate::Powerless,
             ..
-        } => "oteryn:condition.soulpit.powerless",
-        ConditionValues::IntenseHex { .. } => "oteryn:condition.soulpit.intense_hex",
+        } => POWERLESS_KEY,
+        ConditionValues::IntenseHex { .. } => INTENSE_HEX_KEY,
         _ => return Err(CarrierError::InvalidCommitBinding),
     };
     ConditionDefinition::new(key, 201189, value).ok_or(CarrierError::InvalidCommitBinding)
@@ -219,13 +198,13 @@ impl ChannelActorCarrier {
                 if area(&ROOT, source_position, target_position) {
                     values.push(ConditionValues::TimedStatus {
                         kind: StatusKind::Rooted,
-                        duration_ms: 3000,
+                        duration_ms: DURATION_MS,
                     });
                 }
                 if area(&FEAR, source_position, target_position) {
                     values.push(ConditionValues::TimedStatus {
                         kind: StatusKind::Feared,
-                        duration_ms: 3000,
+                        duration_ms: DURATION_MS,
                     });
                 }
             }
@@ -233,14 +212,14 @@ impl ChannelActorCarrier {
                 if passed[1] {
                     values.push(ConditionValues::Gate {
                         gate: ConditionGate::Powerless,
-                        duration_ms: 3000,
+                        duration_ms: DURATION_MS,
                     });
                 }
                 if passed[2] {
                     values.push(ConditionValues::IntenseHex {
-                        duration_ms: 3000,
-                        damage_dealt_percent: 50,
-                        healing_received_percent: 50,
+                        duration_ms: DURATION_MS,
+                        damage_dealt_percent: HEX_PERCENT,
+                        healing_received_percent: HEX_PERCENT,
                     });
                 }
             }

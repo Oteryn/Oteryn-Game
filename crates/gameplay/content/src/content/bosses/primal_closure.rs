@@ -66,22 +66,25 @@ pub fn qualify(native: &NativeGameplayState) -> Option<QualifiedPrimalClosure> {
     let corpse = rewards.corpse_item.as_ref()?;
     let loot = rewards.loot_table_ref.as_ref()?;
     if corpse.family != "Item"
-        || corpse.production_key != "oteryn:item.tibia.i39530"
+        || corpse.production_key != super::activity_template::primal::PRIMAL_CORPSE
         || loot.family != "Loot"
-        || loot.production_key != "oteryn:loot.creature.the_primal_menace"
+        || loot.production_key != super::activity_template::primal::PRIMAL_LOOT
         || loot.revision_ref != "definition-r1"
         || !rewards.loot_table.entries.is_empty()
     {
         return None;
     }
     // The source corpse's complete decay chain stays on existing Item owners.
-    for id in 39527..=39530 {
+    for id in super::activity_template::primal::PRIMAL_DECAY {
         native.item_policy(&format!("oteryn:item.tibia.i{id}"), "definition-r1")?;
     }
     // hazard_primal.lua:78-87 creates a real immovable, unpickupable pod. It
     // blocks no tile; only this exact pinned source policy may project it.
     let pod = native
-        .item_policy("oteryn:item.tibia.i39176", "definition-r1")?
+        .item_policy(
+            super::activity_template::primal::PRIMAL_POD,
+            "definition-r1",
+        )?
         .record();
     if !pod_closed(pod) {
         return None;

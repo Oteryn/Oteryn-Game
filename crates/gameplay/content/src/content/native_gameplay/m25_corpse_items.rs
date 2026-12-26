@@ -30,11 +30,13 @@ fn qualify(capture: &[u8], packet: &[u8]) -> Result<Vec<ItemProfileRecord>, Cont
         serde_json::from_slice(capture).map_err(|_| invalid("M25 corpse source capture"))?;
     let packet: serde_json::Value = serde_json::from_slice(packet)
         .map_err(|_| invalid("M25 corpse existing identity packet"))?;
+    let decay = CORPSE_DECAY
+        .as_ref()
+        .map_err(|_| invalid("M25 corpse decay data"))?;
     if capture["schema"] != "OTERYN_M25_CORPSE_ITEM_PROFILES/v1"
         || capture["source_revisions"] != serde_json::json!({"crystal":CRYSTAL,"canary":CANARY})
-        || capture["roots"] != serde_json::json!([42069, 44687])
-        || capture["decay_chains"]
-            != serde_json::json!([[42069, 42072, 42071, 42070], [44687, 44686, 44685, 44684]])
+        || capture["roots"] != serde_json::json!(decay.chains.map(|chain| chain[0]))
+        || capture["decay_chains"] != serde_json::json!(decay.chains)
         || packet["schema"] != "OTERYN_SOURCE_ITEM_IDENTITY_CANDIDATE/v1"
         || packet["family"] != "Item"
         || packet["qualification"]["source_revision"] != CANARY
@@ -159,4 +161,24 @@ mod tests {
         assert!(admit_exact_bindings(&mut admitted, &records).is_err());
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CorpseDecay {
+    chains: [[u32; 4]; 2],
+}
+
+static CORPSE_DECAY: std::sync::LazyLock<Result<CorpseDecay, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/items/m25-decay.json"
+        ))
+    });
+
+#[test]
+fn corpse_decay_loads() -> Result<(), &'static serde_json::Error> {
+    let data = CORPSE_DECAY.as_ref()?;
+    assert_ne!(data.chains[0][0], data.chains[1][0]);
+    Ok(())
 }

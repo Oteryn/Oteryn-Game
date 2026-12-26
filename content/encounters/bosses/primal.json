@@ -1,0 +1,19 @@
+{
+  "primal_pod": "oteryn:item.tibia.i39176",
+  "primal_corpse": "oteryn:item.tibia.i39530",
+  "primal_loot": "oteryn:loot.creature.the_primal_menace",
+  "primal_decay": [
+    39527,
+    39528,
+    39529,
+    39530
+  ],
+  "primal_slots": 5,
+  "boss_key": "oteryn:boss.the_primal_menace",
+  "template_key": "oteryn:room.primal-source",
+  "minimum_players": 1,
+  "minimum_level": 500,
+  "cooldown_seconds": 72000,
+  "time_limit_seconds": 1200,
+  "after_kill_seconds": 60
+}
