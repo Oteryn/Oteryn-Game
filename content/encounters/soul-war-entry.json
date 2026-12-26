@@ -1,0 +1,28 @@
+{
+  "entries": [
+    {
+      "boss": "oteryn:boss.goshnar_s_greed",
+      "room": "soul-war-greed"
+    },
+    {
+      "boss": "oteryn:boss.goshnar_s_malice",
+      "room": "soul-war-malice"
+    },
+    {
+      "boss": "oteryn:boss.goshnar_s_spite",
+      "room": "soul-war-spite"
+    },
+    {
+      "boss": "oteryn:boss.goshnar_s_hatred",
+      "room": "soul-war-hatred"
+    },
+    {
+      "boss": "oteryn:boss.goshnar_s_cruelty",
+      "room": "soul-war-cruelty"
+    },
+    {
+      "boss": "oteryn:boss.goshnar_s_megalomania",
+      "room": "soul-war-megalomania"
+    }
+  ]
+}

@@ -5,6 +5,7 @@ use crate::foundation::{
     ExactActorRef, GameSessionId, MovementLocalPosition, RuntimeScopeRefV1,
     ScopeOwnershipGeneration,
 };
+use crate::gameplay_transport::rotten_blood_entry::{close_wave_creatures, wave};
 use crate::movement::monster_map::{CurrentMonsterMap, MonsterMap};
 use oteryn_gameplay_encounters::bosses::rotten_blood::{
     RoomPosition,
@@ -107,13 +108,7 @@ struct RoomWave {
 }
 
 pub(super) fn supports(key: &str) -> bool {
-    matches!(
-        key,
-        "oteryn:creature.ichgahal"
-            | "oteryn:creature.murcion"
-            | "oteryn:creature.vemiath"
-            | "oteryn:creature.bakragore"
-    )
+    wave(key).is_some()
 }
 
 pub(super) fn has_boss(runtime: &ChannelRuntimeV1) -> bool {
@@ -139,8 +134,8 @@ pub(super) async fn warm(runtime: &ChannelRuntimeV1, map: &mut CurrentMonsterMap
             continue;
         }
         let centre = position.position();
-        let offset = if runtime.matches_live_creature_identity(actor, b"oteryn:creature.vemiath")
-            || runtime.matches_live_creature_identity(actor, b"oteryn:creature.bakragore")
+        let offset = if close_wave_creatures()
+            .any(|key| runtime.matches_live_creature_identity(actor, key.as_bytes()))
         {
             1
         } else {
@@ -344,13 +339,7 @@ impl RoomWaveStates {
         let mut monsters = Vec::new();
         let mut maximum = 0;
         // Source fixed centres use the captured source frame, not the moving boss.
-        let source_centre = match key {
-            "oteryn:creature.ichgahal" => [33008, 32334, 15],
-            "oteryn:creature.murcion" => [33008, 32367, 15],
-            "oteryn:creature.vemiath" => [33043, 32335, 15],
-            "oteryn:creature.bakragore" => [33043, 32397, 15],
-            _ => return Err(()),
-        };
+        let source_centre = wave(key).ok_or(())?.centre;
         if room.source_world().is_none() {
             return Err(());
         }

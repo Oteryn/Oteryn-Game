@@ -8,25 +8,87 @@ use crate::durability::activity_handoff::{
 };
 use crate::foundation::MovementLocalPosition;
 
-pub(super) fn is_rotten_blood(key: &str) -> Option<&'static str> {
-    Some(match key {
-        "oteryn:boss.murcion" | "oteryn:creature.murcion" => "oteryn:boss.murcion",
-        "oteryn:boss.ichgahal" | "oteryn:creature.ichgahal" => "oteryn:boss.ichgahal",
-        "oteryn:boss.vemiath" | "oteryn:creature.vemiath" => "oteryn:boss.vemiath",
-        "oteryn:boss.chagorz" | "oteryn:creature.chagorz" => "oteryn:boss.chagorz",
-        "oteryn:boss.bakragore" | "oteryn:creature.bakragore" => "oteryn:boss.bakragore",
-        _ => return None,
-    })
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RottenBloodEntries {
+    entries: Vec<Entry>,
 }
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entry {
+    boss: String,
+    creature: String,
+    #[serde(deserialize_with = "source_room")]
+    room: Room,
+    arrival: Option<[i32; 3]>,
+    wave: Option<Wave>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Wave {
+    pub(super) centre: [i32; 3],
+    close: bool,
+}
+
+pub(super) fn source_room<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Room, D::Error> {
+    let name: &str = serde::Deserialize::deserialize(de)?;
+    Room::ALL
+        .into_iter()
+        .find(|room| room.name() == name)
+        .ok_or_else(|| serde::de::Error::custom("unknown activity source room"))
+}
+
+// Invalid embedded content is a build defect. Refuse the entire catalogue.
+#[allow(clippy::expect_used)]
+static ROTTEN_BLOOD: std::sync::LazyLock<RottenBloodEntries> = std::sync::LazyLock::new(|| {
+    let data: RottenBloodEntries = serde_json::from_str(include_str!(
+        "../../../../../content/encounters/rotten-blood-entry.json"
+    ))
+    .expect("invalid embedded encounters/rotten-blood-entry.json");
+    data
+});
+
+#[test]
+fn rotten_blood_entries_load() {
+    assert!(!ROTTEN_BLOOD.entries.is_empty());
+    for row in &ROTTEN_BLOOD.entries {
+        assert_eq!(source(&row.boss), Some(row.room));
+        assert_eq!(is_rotten_blood(&row.creature), Some(row.boss.as_str()));
+    }
+}
+
+fn entry(key: &str) -> Option<&'static Entry> {
+    ROTTEN_BLOOD
+        .entries
+        .iter()
+        .find(|row| row.boss == key || row.creature == key)
+}
+
+pub(super) fn wave(key: &str) -> Option<&'static Wave> {
+    ROTTEN_BLOOD
+        .entries
+        .iter()
+        .find(|row| row.creature == key)?
+        .wave
+        .as_ref()
+}
+
+pub(super) fn close_wave_creatures() -> impl Iterator<Item = &'static str> {
+    ROTTEN_BLOOD
+        .entries
+        .iter()
+        .filter(|row| row.wave.as_ref().is_some_and(|wave| wave.close))
+        .map(|row| row.creature.as_str())
+}
+
+pub(super) fn is_rotten_blood(key: &str) -> Option<&'static str> {
+    Some(&entry(key)?.boss)
+}
+
 fn source(key: &str) -> Option<Room> {
-    Some(match is_rotten_blood(key)? {
-        "oteryn:boss.murcion" => Room::Murcion,
-        "oteryn:boss.ichgahal" => Room::Ichgahal,
-        "oteryn:boss.vemiath" => Room::Vemiath,
-        "oteryn:boss.chagorz" => Room::Chagorz,
-        "oteryn:boss.bakragore" => Room::Bakragore,
-        _ => return None,
-    })
+    Some(entry(key)?.room)
 }
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Whether the actor stands in this boss's authenticated source room, by
@@ -49,7 +111,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         key: &str,
     ) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal> {
-        let kind = source(key).ok_or(ActivityRefusal::ContentUnavailable)?;
+        let entry = entry(key).ok_or(ActivityRefusal::ContentUnavailable)?;
+        let kind = entry.room;
         let active = self
             .active_generation
             .ok_or(ActivityRefusal::ContentUnavailable)?;
@@ -62,28 +125,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .and_then(|n| n.training_formula())
             .map(|f| f.content_revision())
             .ok_or(ActivityRefusal::ContentUnavailable)?;
-        if kind == Room::Vemiath {
-            let raw = crate::content::LogicalCell {
-                x: 33043,
-                y: 32344,
-                z: 15,
-            };
+        if let Some([x, y, z]) = entry.arrival {
+            let raw = crate::content::LogicalCell { x, y, z };
             let effective = crate::map::floor::resolve_teleport_arrival(room.movement_cells(), raw)
                 .map_err(|_| ActivityRefusal::ContentUnavailable)?;
-            active
-                .qualify_vemiath_activity_template(room, revision, effective)
-                .map_err(|_| ActivityRefusal::ContentUnavailable)
-        } else if kind == Room::Ichgahal {
-            let raw = crate::content::LogicalCell {
-                x: 33004,
-                y: 32343,
-                z: 15,
-            };
-            let effective = crate::map::floor::resolve_teleport_arrival(room.movement_cells(), raw)
-                .map_err(|_| ActivityRefusal::ContentUnavailable)?;
-            active
-                .qualify_ichgahal_activity_template(room, revision, effective)
-                .map_err(|_| ActivityRefusal::ContentUnavailable)
+            match kind {
+                Room::Vemiath => {
+                    active.qualify_vemiath_activity_template(room, revision, effective)
+                }
+                Room::Ichgahal => {
+                    active.qualify_ichgahal_activity_template(room, revision, effective)
+                }
+                _ => return Err(ActivityRefusal::ContentUnavailable),
+            }
+            .map_err(|_| ActivityRefusal::ContentUnavailable)
         } else {
             active
                 .qualify_rotten_blood_activity_template(room, revision, kind)

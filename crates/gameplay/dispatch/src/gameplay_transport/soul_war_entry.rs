@@ -21,16 +21,42 @@ impl From<ActivityRefusal> for SoulWarCatalogueError {
 }
 
 pub(super) use oteryn_protocol_oteryn::boss_encounter::soul_war_room_key as is_soul_war;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SoulWarEntries {
+    entries: Vec<Entry>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entry {
+    boss: String,
+    #[serde(deserialize_with = "super::rotten_blood_entry::source_room")]
+    room: Room,
+}
+
+// Invalid embedded content is a build defect. Refuse the entire catalogue.
+#[allow(clippy::expect_used)]
+static SOUL_WAR: std::sync::LazyLock<SoulWarEntries> = std::sync::LazyLock::new(|| {
+    let data: SoulWarEntries = serde_json::from_str(include_str!(
+        "../../../../../content/encounters/soul-war-entry.json"
+    ))
+    .expect("invalid embedded encounters/soul-war-entry.json");
+    data
+});
+
+#[test]
+fn soul_war_entries_load() {
+    assert!(!SOUL_WAR.entries.is_empty());
+    for row in &SOUL_WAR.entries {
+        assert_eq!(source(&row.boss), Some(row.room));
+    }
+}
+
 fn source(key: &str) -> Option<Room> {
-    Some(match is_soul_war(key)? {
-        "oteryn:boss.goshnar_s_greed" => Room::GoshnarsGreed,
-        "oteryn:boss.goshnar_s_malice" => Room::GoshnarsMalice,
-        "oteryn:boss.goshnar_s_spite" => Room::GoshnarsSpite,
-        "oteryn:boss.goshnar_s_hatred" => Room::GoshnarsHatred,
-        "oteryn:boss.goshnar_s_cruelty" => Room::GoshnarsCruelty,
-        "oteryn:boss.goshnar_s_megalomania" => Room::GoshnarsMegalomania,
-        _ => return None,
-    })
+    let boss = is_soul_war(key)?;
+    Some(SOUL_WAR.entries.iter().find(|row| row.boss == boss)?.room)
 }
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Whether the actor stands in this boss's authenticated source room, by
