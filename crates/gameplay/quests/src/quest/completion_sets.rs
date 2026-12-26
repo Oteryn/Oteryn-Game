@@ -12,6 +12,15 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 
+facts! {
+    "../../../../../content/quests/native-facts/completion-sets.json",
+    CHEST_SUFFIX: text,
+    CLAIM_SUFFIX: text,
+    CLAIM_PREFIX: text,
+    UNCLAIMED: i64,
+    CLAIMED: i64,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CompletionSet {
@@ -83,7 +92,7 @@ impl QuestStateCatalogue {
         };
         rule.groups
             .iter()
-            .filter(|group| group.iter().all(|key| value(key) < 1))
+            .filter(|group| group.iter().all(|key| value(key) < CLAIMED))
             .flatten()
             .filter_map(|key| {
                 members.iter().find_map(|member| {
@@ -119,8 +128,8 @@ impl QuestStateCatalogue {
         let historical_chest = |key: &str| {
             historical.iter().any(|track| {
                 track
-                    .strip_prefix("oteryn:quest-progress/")
-                    .and_then(|marker| marker.strip_suffix("/claimed"))
+                    .strip_prefix(const_profile::PROGRESS_PREFIX)
+                    .and_then(|marker| marker.strip_suffix(CLAIM_SUFFIX))
                     .is_some_and(|marker| key == chest_transition(marker))
             })
         };
@@ -151,7 +160,7 @@ impl QuestStateCatalogue {
                     && rule.groups.iter().all(|group| {
                         group
                             .iter()
-                            .any(|key| value(key) >= 1 || historical.contains(&key.as_str()))
+                            .any(|key| value(key) >= CLAIMED || historical.contains(&key.as_str()))
                     })
             },
         )
@@ -297,11 +306,11 @@ fn declarations() -> Result<&'static BTreeMap<String, CompletionSet>, String> {
         .map_err(Clone::clone)
 }
 fn chest_transition(marker: &str) -> String {
-    format!("oteryn:quest-transition/{marker}/chest")
+    format!("{TRANSITION_PREFIX}{marker}{CHEST_SUFFIX}")
 }
 
 fn claim_track(marker: &str) -> String {
-    format!("oteryn:quest-progress/{marker}/claimed")
+    format!("{}{marker}{CLAIM_SUFFIX}", const_profile::PROGRESS_PREFIX)
 }
 
 fn member_transition(
@@ -311,7 +320,7 @@ fn member_transition(
 ) -> Result<QuestTransition, String> {
     let effect = if rule.mint_only {
         QuestEffectKind::SetWithBinding {
-            value: 1,
+            value: CLAIMED,
             binding: Sha256::new()
                 .chain_update(b"oteryn:mint-completion-member/v1")
                 .chain_update(
@@ -321,14 +330,14 @@ fn member_transition(
                 .into(),
         }
     } else {
-        QuestEffectKind::Set(1)
+        QuestEffectKind::Set(CLAIMED)
     };
     Ok(QuestTransition {
         key: chest_transition(marker),
         quest: quest.into(),
         effects: vec![QuestEffect {
             track: claim_track(marker),
-            from: QuestComparison::Eq(0),
+            from: QuestComparison::Eq(UNCLAIMED),
             effect,
         }],
         completes: false,
@@ -350,7 +359,7 @@ fn mint_members() -> Result<&'static [MintMember], String> {
                 if rule.mint_only {
                     for marker in rule.groups.iter().flatten() {
                         members.push(MintMember {
-                            claim: format!("oteryn:reward-claim.{}", marker.replace('/', ".")),
+                            claim: format!("{CLAIM_PREFIX}{}", marker.replace('/', ".")),
                             transition: member_transition(quest, marker, rule)?,
                         });
                     }
@@ -477,9 +486,9 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
                 tracks.push(QuestTrack {
                     key: key.clone(),
                     quest: quest.clone(),
-                    initial: 0,
-                    min: 0,
-                    max: 1,
+                    initial: UNCLAIMED,
+                    min: UNCLAIMED,
+                    max: CLAIMED,
                 });
                 transitions.push(member_transition(quest, marker, declaration)?);
                 keys.push(key);
@@ -772,9 +781,9 @@ pub(super) fn journey_predecessors(
                     QuestTrack {
                         key: key.clone(),
                         quest: quest.into(),
-                        initial: 0,
-                        min: 0,
-                        max: 1,
+                        initial: UNCLAIMED,
+                        min: UNCLAIMED,
+                        max: CLAIMED,
                     },
                 );
                 transitions.insert(transition.key.clone(), transition);
@@ -836,11 +845,11 @@ impl QuestStateCatalogue {
             .flatten()
             .filter_map(|track| {
                 let source = track
-                    .strip_prefix("oteryn:quest-progress/")?
-                    .strip_suffix("/claimed")?;
+                    .strip_prefix(const_profile::PROGRESS_PREFIX)?
+                    .strip_suffix(CLAIM_SUFFIX)?;
                 Some((
                     track.as_str(),
-                    format!("oteryn:reward-claim.{}", source.replace('/', ".")),
+                    format!("{CLAIM_PREFIX}{}", source.replace('/', ".")),
                 ))
             })
     }
