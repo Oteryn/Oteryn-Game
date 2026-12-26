@@ -5,6 +5,7 @@ members = [
     "crates/admin/contracts",
     "crates/gameplay/dispatch",
     "crates/gameplay/dispatch-core",
+    "crates/gameplay/dispatch-mail",
     "crates/gameplay/dispatch-market",
     "crates/gameplay/npc",
     "crates/gameplay/entities",

@@ -6,16 +6,16 @@ use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use oteryn_protocol_oteryn::mail::MailOutcome;
 
 use super::host::{
-    AdmissionRetryBudget, AdmittedSession, ComposedFreshAdmission, HouseCommandReceipt, ItemKey,
-    command_write, flag_checkout, native_for_move,
+    AdmissionRetryBudget, AdmittedSession, Hosted, HouseCommandReceipt, ItemKey, MailHost,
+    MailSpellStates, command_write, flag_checkout, native_for_move,
 };
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
-    pub(in super::super) static MAIL_TEXT_CHECKOUT_BARRIER: (bool, std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>);
+    pub static MAIL_TEXT_CHECKOUT_BARRIER: (bool, std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>);
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 async fn wait_for_checkout(carried: bool) {
     if let Ok((phase, barrier)) = MAIL_TEXT_CHECKOUT_BARRIER.try_with(Clone::clone)
         && phase == carried
@@ -26,7 +26,7 @@ async fn wait_for_checkout(carried: bool) {
 }
 
 pub(super) async fn execute(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl MailHost>,
     actor: ExactActorRef,
     admitted: AdmittedSession,
     command: u64,
@@ -39,7 +39,7 @@ pub(super) async fn execute(
         return Some(MailOutcome::Rejected);
     };
     let command = CommandRef::new(admitted.game_session_id, command);
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     wait_for_checkout(false).await;
     let retry = AdmissionRetryBudget::for_command(owner.root);
     match retry
@@ -70,7 +70,7 @@ pub(super) async fn execute(
             ) {
                 super::retain_receipt(owner, fence, command, super::Receipt::Text(binding.clone()));
             } else {
-                owner.mark_house_command(
+                owner.host.mark_house_command(
                     command,
                     fence,
                     HouseCommandReceipt::Mail(binding.clone()),
@@ -112,21 +112,17 @@ pub(super) async fn execute(
         }
         Err(error) => return refusal(error),
     }
-    let permit = match owner.spell_lane_permit().await {
+    let permit = match owner.host.spell_lane_permit().await {
         Ok(permit) => permit,
         Err(error) => {
             command_write::record_prewrite_read_error(&error);
             return Some(MailOutcome::Rejected);
         }
     };
-    if !owner
-        .states
-        .player_trades
-        .physical_service(admitted.game_session_id)
-    {
+    if !owner.host.physical_service(admitted.game_session_id) {
         return Some(MailOutcome::Rejected);
     }
-    let house_origin = owner.resident_origin(admitted).await;
+    let house_origin = owner.host.resident_origin(admitted).await;
     let native = {
         let runtime = owner.runtime.lock().await;
         let control = if house_origin.is_some() {
@@ -143,7 +139,7 @@ pub(super) async fn execute(
         if !control.is_ok_and(|facts| facts.control_loss.is_none()) {
             return Some(MailOutcome::Rejected);
         }
-        let states = owner.states.spell_states.lock().await;
+        let states = owner.host.lock_spell_states().await;
         let busy = if house_origin.is_some() {
             states.has_pending_spell_commit(actor, admitted.game_session_id)
         } else {
@@ -159,7 +155,7 @@ pub(super) async fn execute(
         };
         native
     };
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     wait_for_checkout(true).await;
     let definition = match owner
         .root
@@ -184,7 +180,7 @@ pub(super) async fn execute(
         text,
     };
     let result = if house_origin.is_some() {
-        owner.mark_house_command(
+        owner.host.mark_house_command(
             command,
             fence,
             HouseCommandReceipt::Mail(request.freeze_receipt_binding(fence.character_id)),
@@ -218,7 +214,7 @@ pub(super) async fn execute(
             None,
             None,
         );
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let write = command_write::test_use_writer(write);
         write.await
     };

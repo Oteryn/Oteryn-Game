@@ -5219,6 +5219,7 @@ dependencies = [
  "oteryn-gameplay-combat-rules",
  "oteryn-gameplay-content",
  "oteryn-gameplay-dispatch-core",
+ "oteryn-gameplay-dispatch-mail",
  "oteryn-gameplay-dispatch-market",
  "oteryn-gameplay-domain",
  "oteryn-gameplay-durability",
@@ -5294,6 +5295,18 @@ dependencies = [
  "sqlx",
  "tokio",
  "tokio-rustls",
+]
+
+[[package]]
+name = "oteryn-gameplay-dispatch-mail"
+version = "0.1.0"
+dependencies = [
+ "oteryn-gameplay-dispatch-core",
+ "oteryn-gameplay-durability",
+ "oteryn-gameplay-entities",
+ "oteryn-gameplay-world",
+ "oteryn-protocol-oteryn",
+ "tokio",
 ]
 
 [[package]]
