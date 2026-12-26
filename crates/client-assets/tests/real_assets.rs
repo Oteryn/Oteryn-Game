@@ -64,8 +64,8 @@ fn flip_first_byte(path: &Path) -> TestResult {
 #[test]
 fn pinned_catalogue_and_appearances_load() -> TestResult {
     let (index, _) = load()?;
-    assert_eq!(index.len(), 43_516);
-    assert_eq!(index.max_id(), Some(55_117));
+    assert_eq!(index.len(), 43_516 + 73);
+    assert_eq!(index.max_id(), Some(55_901));
     Ok(())
 }
 
@@ -384,5 +384,87 @@ fn the_default_outfit_resolves_facing_each_direction() -> TestResult {
         index.resolve_outfit(&sheets, 0, 2),
         Err(AssetError::UnknownAppearance { id: 0 })
     ));
+    Ok(())
+}
+
+#[test]
+fn captured_items_resolve_with_visible_sprites() -> TestResult {
+    let capture: serde_json::Value = serde_json::from_slice(&fs::read(
+        root().join("docs/reference/content-prep/client-items-20261225/appearances.json"),
+    )?)?;
+    let items = capture["items"].as_object().ok_or("missing items")?;
+    assert_eq!(items.len(), 73);
+    let (index, mut sheets) = load()?;
+
+    for key in items.keys() {
+        let id = key.parse()?;
+        let frames = index.resolve_frames(&sheets, id, Placement::at(0, 0, 7))?;
+        assert!(!frames.is_empty() && frames.iter().all(|frame| !frame.cells.is_empty()));
+        let appearance = index.get(id).ok_or("missing captured item")?;
+        assert!(!appearance.sprite_ids.is_empty());
+        for &sprite in &appearance.sprite_ids {
+            let rgba = sheets.cell_rgba(sprite, 0, 0)?;
+            assert!(
+                rgba.chunks_exact(4).any(|pixel| pixel[3] != 0),
+                "item {id}, sprite {sprite}"
+            );
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn item_supplement_is_optional_verified_and_cannot_shadow_objects() -> TestResult {
+    use serde_json::json;
+
+    let (dir, _, names) = scratch_copy("supplement", 106)?;
+    let catalog_path = dir.join("catalog-content.json");
+    let rows: Vec<serde_json::Value> = serde_json::from_slice(&fs::read(&catalog_path)?)?;
+    let extra = rows
+        .iter()
+        .find(|row| row["type"] == "item-appearances")
+        .ok_or("missing supplement")?;
+    let name = extra["file"].as_str().ok_or("missing supplement file")?;
+    let extra_path = dir.join(name);
+    fs::copy(assets().join(name), &extra_path)?;
+
+    let read_index = |store: AssetStore| AppearanceIndex::load(&store, &Catalog::load(&store)?);
+    flip_first_byte(&extra_path)?;
+    assert_eq!(
+        read_index(AssetStore::open(&dir, &manifest())?).err(),
+        Some(AssetError::HashMismatch {
+            file: name.to_owned()
+        })
+    );
+    flip_first_byte(&extra_path)?;
+
+    // Pin each test catalogue independently, retaining the real appearance hashes.
+    let fixture = |rows: serde_json::Value| -> Result<AssetStore, Box<dyn Error>> {
+        let bytes = serde_json::to_vec(&rows)?;
+        fs::write(&catalog_path, &bytes)?;
+        let mut inventory: serde_json::Value = serde_json::from_slice(&fs::read(manifest())?)?;
+        let entry = inventory["files"]
+            .as_array_mut()
+            .ok_or("missing files")?
+            .iter_mut()
+            .find(|file| file["name"] == "catalog-content.json")
+            .ok_or("missing catalogue")?;
+        entry["sha256"] = oteryn_client_assets::text_sha256(&bytes).into();
+        entry["bytes"] = bytes.len().into();
+        let path = dir.join("manifest.json");
+        fs::write(&path, serde_json::to_vec(&inventory)?)?;
+        Ok(AssetStore::open(&dir, &path)?)
+    };
+    let base = read_index(fixture(json!([{"type": "appearances", "file": names[1]}]))?)?;
+    assert_eq!(base.len(), 43_516);
+    assert_eq!(base.max_id(), Some(55_117));
+
+    let duplicate = json!([{"type": "appearances", "file": name}, extra]);
+    assert!(matches!(
+        read_index(fixture(duplicate)?),
+        Err(AssetError::Malformed { reason, .. }) if reason == "duplicate appearance id 55131"
+    ));
+    fs::remove_dir_all(dir)?;
     Ok(())
 }

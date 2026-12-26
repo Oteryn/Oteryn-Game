@@ -1,24 +1,49 @@
+fn read_appearances(store: &AssetStore, file: &str) -> Result<AppearancesMsg, AssetError> {
+    let bytes = store.read_verified(file, MAX_APPEARANCES_BYTES)?;
+    AppearancesMsg::decode(bytes.as_slice()).map_err(|error| AssetError::Malformed {
+        file: file.to_owned(),
+        reason: error.to_string(),
+    })
+}
+
 impl AppearanceIndex {
-    /// Loads the `appearances` file the catalogue names, verified against its manifest entry.
+    /// Loads the verified base file and optional object-only supplement.
     pub fn load(store: &AssetStore, catalog: &Catalog) -> Result<Self, AssetError> {
         let file = catalog.appearances_file();
-        let bytes = store.read_verified(file, MAX_APPEARANCES_BYTES)?;
-        let message =
-            AppearancesMsg::decode(bytes.as_slice()).map_err(|error| AssetError::Malformed {
-                file: file.to_owned(),
-                reason: error.to_string(),
-            })?;
-        let convert_all = |entries: Vec<AppearanceMsg>| {
+        let message = read_appearances(store, file)?;
+        let supplement = if let Some(name) = catalog.item_appearances_file.as_deref() {
+            let extra = read_appearances(store, name)?;
+            if !extra.outfit.is_empty() || !extra.effect.is_empty() || !extra.missile.is_empty() {
+                return Err(AssetError::Malformed {
+                    file: name.to_owned(),
+                    reason: "item supplement contains non-object appearances".into(),
+                });
+            }
+            Some((name, extra.object))
+        } else {
+            None
+        };
+        let convert_all = |entries: Vec<AppearanceMsg>,
+                           extra: Option<(&str, Vec<AppearanceMsg>)>| {
             let mut converted = HashMap::with_capacity(entries.len());
-            for entry in entries {
-                let Some(id) = entry.id.filter(|id| (1..=MAX_APPEARANCE_ID).contains(id)) else {
-                    return Err(AssetError::Malformed {
-                        file: file.to_owned(),
-                        reason: "object without a valid id".into(),
-                    });
-                };
-                if let Some(appearance) = convert(id, entry) {
-                    converted.insert(id, appearance);
+            // Reserve ids even for rows that have no renderable frame group.
+            let mut seen = vec![false; MAX_APPEARANCE_ID as usize + 1];
+            for (source, rows) in std::iter::once((file, entries)).chain(extra) {
+                for entry in rows {
+                    let malformed = |reason| AssetError::Malformed {
+                        file: source.to_owned(),
+                        reason,
+                    };
+                    let Some(id) = entry.id.filter(|id| (1..=MAX_APPEARANCE_ID).contains(id))
+                    else {
+                        return Err(malformed("object without a valid id".into()));
+                    };
+                    if std::mem::replace(&mut seen[id as usize], true) {
+                        return Err(malformed(format!("duplicate appearance id {id}")));
+                    }
+                    if let Some(appearance) = convert(id, entry) {
+                        converted.insert(id, appearance);
+                    }
                 }
             }
             Ok(converted)
@@ -33,10 +58,10 @@ impl AppearanceIndex {
             .collect();
         Ok(Self {
             moving_outfits,
-            objects: convert_all(message.object)?,
-            outfits: convert_all(message.outfit)?,
-            effects: convert_all(message.effect)?,
-            missiles: convert_all(message.missile)?,
+            objects: convert_all(message.object, supplement)?,
+            outfits: convert_all(message.outfit, None)?,
+            effects: convert_all(message.effect, None)?,
+            missiles: convert_all(message.missile, None)?,
         })
     }
 

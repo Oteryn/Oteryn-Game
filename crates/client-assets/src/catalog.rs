@@ -66,6 +66,7 @@ struct RawEntry {
 #[derive(Debug, Clone)]
 pub struct Catalog {
     appearances_file: String,
+    pub(crate) item_appearances_file: Option<String>,
     sheets: Vec<SpriteSheetDescriptor>,
 }
 
@@ -79,15 +80,23 @@ impl Catalog {
         let raw: Vec<RawEntry> =
             serde_json::from_slice(&bytes).map_err(|error| malformed(error.to_string()))?;
         let mut appearances_file = None;
+        let mut item_appearances_file = None;
         let mut sheets = Vec::new();
         for entry in raw {
             match entry.kind.as_deref() {
-                Some("appearances") => {
+                Some(kind @ ("appearances" | "item-appearances")) => {
                     let file = entry
                         .file
                         .filter(|file| is_plain_file_name(file))
                         .ok_or_else(|| malformed("appearances entry has no usable file".into()))?;
-                    appearances_file = Some(file);
+                    let slot = if kind == "appearances" {
+                        &mut appearances_file
+                    } else {
+                        &mut item_appearances_file
+                    };
+                    if slot.replace(file).is_some() {
+                        return Err(malformed(format!("duplicate {kind} entry")));
+                    }
                 }
                 Some("sprite") => sheets.push(sheet_descriptor(entry, &malformed)?),
                 _ => {}
@@ -108,6 +117,7 @@ impl Catalog {
         Ok(Self {
             appearances_file: appearances_file
                 .ok_or_else(|| malformed("no appearances entry".into()))?,
+            item_appearances_file,
             sheets,
         })
     }
