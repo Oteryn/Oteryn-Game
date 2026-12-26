@@ -120,7 +120,8 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // q115 train 5 adds six: the three New Frontier prison callbacks and the three
     // Skeleton Decoration and Wedding Ring chest journey entries. q115 train 6 adds nine.
     // q116 adds the Krailos Floating Green Flask callback.
-    // The Dream Courts additions, including the nexus portals, total 159.
+    // The Dream Courts additions, including the nexus portals, total 144: fifteen gates and
+    // barriers without a safe release are withheld.
     // Gnome dailies add six and Forgotten Knowledge adds 68 authored callbacks.
     // Ferumbras' Ascension adds thirty elemental riddle callbacks (three gems, 24 lever
     // branches, three seal guards). Its blood well adds eleven (eight offerings, the statue,
@@ -131,7 +132,7 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // The per-entry World documents are counted from their files.
     // Cults of Tibia adds twelve investigation and vortex callbacks.
     let entry_rows = crate::r4_entries::rows("world-callbacks", "callbacks")?.len();
-    assert_eq!(base.len(), 2_783 + entry_rows);
+    assert_eq!(base.len(), 2_768 + entry_rows);
     for key in [
         "oteryn:quest-callback/authored-make-believe-pocaro-approach",
         "oteryn:quest-callback/authored-windward-survey-entry",
@@ -178,7 +179,7 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // and Bewitched add the shared and bound rows counted above. The four
     // Grave Danger boss levers and the crackler room lever add five, the Scarlett
     // alcove wall one, the Grave Danger ways back thirteen.
-    assert_eq!(callbacks.len(), 3_223 + entry_rows + bound_rows);
+    assert_eq!(callbacks.len(), 3_208 + entry_rows + bound_rows);
     assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
     assert!(bindings.world_callbacks().next().is_some());
     // The authored ring reset replaces its base callback in the composed registry.
