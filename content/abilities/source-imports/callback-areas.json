@@ -64,5 +64,24 @@
         "............."
       ]
     }
-  ]
+  ],
+  "candy_stages": [
+    [
+      "..x..",
+      ".xCx.",
+      ".x.x.",
+      "..x.."
+    ],
+    [
+      "xxxxx",
+      ".x.x.",
+      "..c.."
+    ]
+  ],
+  "candy_magnitude": {
+    "minimum": 0,
+    "maximum": 352
+  },
+  "candy_element": "earth",
+  "candy_delay_ms": 1
 }

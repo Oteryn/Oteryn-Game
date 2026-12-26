@@ -369,16 +369,13 @@ impl QualifiedNativeCallback {
     ) -> Result<Option<QualifiedNativeCallbackStage>, NativeCallbackError> {
         // Crystal 201189f data/scripts/spells/attack/candy_horror_wave.lua.
         // The first center (3) is affected. The second center (2) only anchors the mask.
-        let rows: &[&str] = match index {
-            0 => &["..x..", ".xCx.", ".x.x.", "..x.."],
-            1 => &["xxxxx", ".x.x.", "..c.."],
-            _ => return Ok(None),
+        let data = CALLBACK_AREAS
+            .as_ref()
+            .map_err(|_| NativeCallbackError::InvalidSource)?;
+        let Some(rows) = data.candy_stages.get(index) else {
+            return Ok(None);
         };
-        // Crystal's Candy Horror attack row supplies 0..352 to both Combat objects.
-        let magnitude = schedule.magnitude.unwrap_or(ProjectV2Magnitude {
-            minimum: 0,
-            maximum: 352,
-        });
+        let magnitude = schedule.magnitude.unwrap_or(data.candy_magnitude);
         let minimum =
             u32::try_from(magnitude.minimum).map_err(|_| NativeCallbackError::InvalidSource)?;
         let maximum =
@@ -394,14 +391,14 @@ impl QualifiedNativeCallback {
         Ok(Some(QualifiedNativeCallbackStage {
             parent: self.clone(),
             index,
-            delay_ms: 1,
+            delay_ms: data.candy_delay_ms,
             schedule: schedule.clone(),
             parsed: ParsedStage {
                 minimum,
                 maximum,
-                element: "earth".into(),
+                element: data.candy_element.clone(),
                 area: Some(ProjectV2AbilityArea::Matrix {
-                    north: rows.iter().map(|row| (*row).to_owned()).collect(),
+                    north: rows.clone(),
                     diagonal: Vec::new(),
                 }),
                 direction: false,
@@ -485,6 +482,10 @@ struct CallbackArea {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CallbackAreas {
+    candy_stages: [Vec<String>; 2],
+    candy_magnitude: ProjectV2Magnitude,
+    candy_element: String,
+    candy_delay_ms: u64,
     areas: Vec<CallbackArea>,
 }
 

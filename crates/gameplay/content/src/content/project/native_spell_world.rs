@@ -632,28 +632,24 @@ pub fn qualify(
     {
         return Err(invalid());
     }
+    let regions = SOURCE_REGIONS.as_ref().map_err(|_| invalid())?;
     if activity.is_none()
         && (doc.schema != "OTERYN_NATIVE_SPELL_SOURCE_WORLD/v1"
             || doc.candidate_profile != SOURCE_WORLD_PROFILE
             || doc.source_repository != "https://github.com/opentibiabr/canary"
             || doc.source_revision != PIN
-            || doc.source_bounds != [5840, 5283, 5871, 5314, 5, 8]
-            || doc.source_town
-                != Some(SourceTown {
-                    town_id: 6,
-                    name: "Thalom".into(),
-                    temple: [5854, 5298, 5],
-                })
+            || doc.source_bounds != regions.bounds
+            || doc.source_town.as_ref() != Some(&regions.town)
             || doc.source_entry.is_some()
             || doc.native_frame
                 != (NativeFrame {
                     key: SOURCE_WORLD_FRAME.into(),
                     map_revision: SOURCE_WORLD_MAP.into(),
-                    origin_x: 5854,
-                    origin_y: 5298,
+                    origin_x: regions.town.temple[0],
+                    origin_y: regions.town.temple[1],
                     floor_transform: "native_floor=-source_z".into(),
                 })
-            || doc.tiles.len() != 2833
+            || doc.tiles.len() != regions.tiles
             || doc.tiles.len() > 4096
             || doc.source_closure.len() != 14)
     {
@@ -1049,6 +1045,7 @@ pub struct SourceWorldClientDocument {
     pub cells: Vec<SourceWorldClientCell>,
 }
 pub fn client_projection(bytes: &[u8]) -> Result<Vec<u8>, ProjectError> {
+    let [origin_x, origin_y, _] = SOURCE_REGIONS.as_ref().map_err(|_| invalid())?.town.temple;
     if let Some(bundle) = source_region_bundle(bytes)? {
         let mut client: SourceWorldClientDocument =
             serde_json::from_slice(&client_projection(bundle.channel.as_bytes())?)
@@ -1062,7 +1059,7 @@ pub fn client_projection(bytes: &[u8]) -> Result<Vec<u8>, ProjectError> {
                 let [x, y, z] = tile.source_position;
                 let pending = !tile.semantics.unmaterialized_dynamic_items.is_empty();
                 client.cells.push(SourceWorldClientCell {
-                    position: [x - 5854, y - 5298, -z],
+                    position: [x - origin_x, y - origin_y, -z],
                     ground: tile
                         .semantics
                         .ground
@@ -1246,14 +1243,27 @@ pub(in crate::content) fn qualify_primal_region(
     bytes: &[u8],
     scope: EngineeringStaticCellScope,
 ) -> Result<QualifiedSourceRegion, ProjectError> {
-    qualify_captured_region(bytes, scope, PRIMAL_SOURCE, 510)
+    qualify_captured_region(
+        bytes,
+        scope,
+        PRIMAL_SOURCE,
+        SOURCE_REGIONS.as_ref().map_err(|_| invalid())?.primal_tiles,
+    )
 }
 
 pub(in crate::content) fn qualify_endgame_region(
     bytes: &[u8],
     scope: EngineeringStaticCellScope,
 ) -> Result<QualifiedSourceRegion, ProjectError> {
-    qualify_captured_region(bytes, scope, ENDGAME_SOURCE, 3683)
+    qualify_captured_region(
+        bytes,
+        scope,
+        ENDGAME_SOURCE,
+        SOURCE_REGIONS
+            .as_ref()
+            .map_err(|_| invalid())?
+            .endgame_tiles,
+    )
 }
 
 fn qualify_captured_region(
@@ -1262,6 +1272,7 @@ fn qualify_captured_region(
     expected: &[u8],
     count: usize,
 ) -> Result<QualifiedSourceRegion, ProjectError> {
+    let [origin_x, origin_y, _] = SOURCE_REGIONS.as_ref().map_err(|_| invalid())?.town.temple;
     // Crystal 201189f source lever tables define these exact placements.
     // The generator verifies map, appearances and item XML Git blobs before
     // emitting this exact document. Substituted or expanded input is rejected.
@@ -1279,8 +1290,8 @@ fn qualify_captured_region(
     for row in document.tiles {
         let [x, y, z] = row.source_position;
         let cell = LogicalCell {
-            x: x - 5854,
-            y: y - 5298,
+            x: x - origin_x,
+            y: y - origin_y,
             z: -z,
         };
         let facts = row.semantics;
@@ -1873,16 +1884,20 @@ pub(in crate::content) fn qualifies_primal_lobby_cells(
     else {
         return false;
     };
+    let Ok(regions) = SOURCE_REGIONS.as_ref() else {
+        return false;
+    };
     let selected = doc
         .tiles
         .iter()
         .filter(|tile| {
             let [x, y, z] = tile.source_position;
-            (z == 14 && (33546..=33553).contains(&x) && (32751..=32753).contains(&y))
-                || (z == 15 && (33519..=33521).contains(&x) && (32870..=32872).contains(&y))
+            regions.lobby.iter().any(|&[floor, x1, x2, y1, y2]| {
+                z == floor && (x1..=x2).contains(&x) && (y1..=y2).contains(&y)
+            })
         })
         .collect::<Vec<_>>();
-    selected.len() == 33
+    selected.len() == regions.lobby_tiles
         && selected.into_iter().all(|tile| {
             let [x, y, z] = tile.source_position;
             room.movement_cells()
@@ -1903,3 +1918,35 @@ pub use callback_context::{
     QualifiedBundleSourceBases, QualifiedCallbackSourceContext, QualifiedPublishedWorldContext,
     qualify_bundle_source_bases, qualify_callback_bundle_basis,
 };
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SourceRegions {
+    bounds: [i32; 6],
+    town: SourceTown,
+    tiles: usize,
+    primal_tiles: usize,
+    endgame_tiles: usize,
+    lobby: [[i32; 5]; 2],
+    lobby_tiles: usize,
+}
+
+static SOURCE_REGIONS: std::sync::LazyLock<Result<SourceRegions, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/encounters/source-regions.json"
+        ))
+    });
+
+#[test]
+fn source_regions_loads() -> Result<(), &'static serde_json::Error> {
+    let data = SOURCE_REGIONS.as_ref()?;
+    assert_eq!(
+        data.lobby
+            .iter()
+            .map(|[_, x1, x2, y1, y2]| ((x2 - x1 + 1) * (y2 - y1 + 1)) as usize)
+            .sum::<usize>(),
+        data.lobby_tiles
+    );
+    Ok(())
+}
