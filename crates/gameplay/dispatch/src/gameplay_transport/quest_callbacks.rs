@@ -459,18 +459,65 @@ pub(super) fn held_counterspell_step_ins() -> Result<Vec<Callback>, serde_json::
     .map(|fixture| fixture.callbacks)
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CallbackRoutes<'a> {
+    eroth_authored_mirror: &'a str,
+    orchid: &'a str,
+    fire_door: &'a str,
+    aster: &'a str,
+    palace_door: &'a str,
+    authored: &'a str,
+    supplemental: &'a str,
+    preferred: std::collections::BTreeMap<&'a str, &'a str>,
+    animals: Vec<&'a str>,
+    ape_pairs: std::collections::BTreeMap<&'a str, &'a str>,
+    chest_owners: std::collections::BTreeMap<&'a str, &'a str>,
+    ape_stage: &'a str,
+    inscription: &'a str,
+    sign: &'a str,
+    nightmare_entry: &'a str,
+    grave: &'a str,
+    frontier: &'a str,
+    spirithunters: &'a str,
+    hidden_threats: &'a str,
+    rookie_pile: &'a str,
+    spike_transform: &'a str,
+    shrine_reply: &'a str,
+    first_unique: u16,
+    last_unique: u16,
+    bear_actions: Vec<&'a str>,
+    bear_ordinal: u8,
+    ingresses: std::collections::BTreeMap<&'a str, u8>,
+    elevators: Vec<&'a str>,
+    elevator_appearances: [u16; 2],
+    desk: (u16, u16, i8),
+    desk_appearance: u16,
+    waterfalls: Vec<&'a str>,
+    waterfall_action: u16,
+    net_ordinal: u8,
+}
+
+// Malformed embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static ROUTES: std::sync::LazyLock<CallbackRoutes<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/quests/callback-routes.json"
+    ))
+    .expect("invalid embedded callback-routes")
+});
+
+#[test]
+fn loads_callback_routes() {
+    assert!(
+        ROUTES.first_unique <= ROUTES.last_unique
+            && !ROUTES.ape_pairs.is_empty()
+            && CLEARING.min.floor == CLEARING.max.floor
+    );
+}
+
 // A shared native station may author disjoint stages. The session copy selects
 // a candidate only; the durable Quest owner rechecks every gate before effects.
-const EROTH_AUTHORED_MIRROR: &str = "oteryn:quest-callback/to-blind-the-enemy/mirror";
-const EROTH_LEGACY_MIRROR: &str = "oteryn:quest-callback/elvenbane-mirror-crystal";
-const WOLF_TENT: &str = "oteryn:quest-callback/authored-threatened-dreams/wolf-tent";
-const POACHER_DISCOVERY: [&str; 3] = [
-    "oteryn:quest-callback/threatened-dreams-poacher-discovery-32949",
-    "oteryn:quest-callback/threatened-dreams-poacher-discovery-32950",
-    "oteryn:quest-callback/threatened-dreams-poacher-discovery-32951",
-];
-
-const ORCHID: &str = "oteryn:quest-callback/engenc/asura/orchid/entry";
 
 fn unique_eligible<'a>(
     candidates: impl IntoIterator<Item = &'a Callback>,
@@ -501,10 +548,7 @@ fn unique_eligible_at<'a>(
     {
         // The saved route owns the placement even when its use gate is closed.
         // Falling through then could grant the other route's reward or bypass its switches.
-        let stage = tracks
-            .get("oteryn:quest-progress/chosen/ape-city/stage")
-            .copied()
-            .unwrap_or_default();
+        let stage = tracks.get(ROUTES.ape_stage).copied().unwrap_or_default();
         let selected = if stage > 0 { authored } else { supplemental };
         return passes_storage(&selected).then_some(selected);
     }
@@ -521,13 +565,9 @@ fn unique_eligible_at<'a>(
     }
     // The native inscription supplies the milestone when both scroll routes qualify.
     for (native, tales) in [(selected, alternative), (alternative, selected)] {
-        if let Some(animal @ ("hyena" | "lizard" | "scorpion" | "snake")) = native
-            .key
-            .strip_prefix("oteryn:quest-callback/authored-lions-rock-inscription-")
-            && tales
-                .key
-                .strip_prefix("oteryn:quest-callback/tibia-tales/lion-sign-")
-                == Some(animal)
+        if let Some(animal) = native.key.strip_prefix(ROUTES.inscription)
+            && ROUTES.animals.contains(&animal)
+            && tales.key.strip_prefix(ROUTES.sign) == Some(animal)
         {
             return Some(native);
         }
@@ -537,10 +577,9 @@ fn unique_eligible_at<'a>(
     }
     // The original east door also serves the earlier palace route. An admitted
     // Tides hunter on the Aster staging side may enter the current fight.
-    const ASTER: &str = "oteryn:quest-callback/authored-within-the-tides/aster-entry";
-    const PALACE_DOOR: &str = "oteryn:quest-callback/engenc/asura/s4/door";
+
     for (aster, palace) in [(selected, alternative), (alternative, selected)] {
-        if aster.key == ASTER && palace.key == PALACE_DOOR {
+        if aster.key == ROUTES.aster && palace.key == ROUTES.palace_door {
             return Some(
                 if actor_at.is_some_and(|at| {
                     aster.effects.encounter.as_ref().is_some_and(|encounter| {
@@ -559,24 +598,18 @@ fn unique_eligible_at<'a>(
     }
     // The fire door and Orchid share a placement. Only the Orchid staging
     // tile can start that encounter; the chamber side still opens the door.
-    const FIRE_DOOR: &str = "oteryn:quest-callback/engenc/asura/s3/door";
-    let (door, orchid) = match (selected.key.as_str(), alternative.key.as_str()) {
-        (FIRE_DOOR, ORCHID) => (selected, alternative),
-        (ORCHID, FIRE_DOOR) => (alternative, selected),
-        // The authored skull sacrifice adds its story proof once eligible.
-        (
-            "oteryn:quest-callback/paradox-skulls",
-            "oteryn:quest-callback/paradox-tower/native-skulls",
-        )
-        | (EROTH_LEGACY_MIRROR, EROTH_AUTHORED_MIRROR) => return Some(alternative),
-        (
-            "oteryn:quest-callback/paradox-tower/native-skulls",
-            "oteryn:quest-callback/paradox-skulls",
-        )
-        | (EROTH_AUTHORED_MIRROR, EROTH_LEGACY_MIRROR) => return Some(selected),
-        (WOLF_TENT, legacy) if POACHER_DISCOVERY.contains(&legacy) => return Some(selected),
-        (legacy, WOLF_TENT) if POACHER_DISCOVERY.contains(&legacy) => return Some(alternative),
-        _ => return None,
+
+    let (door, orchid) = if selected.key == ROUTES.fire_door && alternative.key == ROUTES.orchid {
+        (selected, alternative)
+    } else if alternative.key == ROUTES.fire_door && selected.key == ROUTES.orchid {
+        (alternative, selected)
+    } else {
+        return [(selected, alternative), (alternative, selected)]
+            .into_iter()
+            .find_map(|(legacy, preferred)| {
+                (ROUTES.preferred.get(legacy.key.as_str()).copied() == Some(preferred.key.as_str()))
+                    .then_some(preferred)
+            });
     };
     let at_staging = orchid.effects.encounter.as_ref().is_some_and(|encounter| {
         encounter
@@ -606,36 +639,22 @@ fn ape_city_route_pair<'a>(
     first: &'a Callback,
     second: &'a Callback,
 ) -> Option<(&'a Callback, &'a Callback)> {
-    const AUTHORED: &str = "oteryn:quest-callback/authored-ape-city-";
-    const SUPPLEMENTAL: &str = "oteryn:quest-callback/ape-city-";
-    let (authored, supplemental) = if first.key.starts_with(AUTHORED) {
+    let (authored, supplemental) = if first.key.starts_with(ROUTES.authored) {
         (first, second)
     } else {
         (second, first)
     };
-    let authored_source = authored.key.strip_prefix(AUTHORED)?;
-    let supplemental_source = supplemental.key.strip_prefix(SUPPLEMENTAL)?;
-    let counterpart = match authored_source {
-        "deepest-catacombs" => "catacombs-amphora-gate",
-        "gate" => "wall-1040",
-        "exit-gate" => "wall-1041",
-        "holy-hair" | "lever-1" | "lever-2" | "lever-3" | "lever-4" | "lever-5" | "lever-6" => {
-            authored_source
-        }
-        _ => return None,
-    };
+    let authored_source = authored.key.strip_prefix(ROUTES.authored)?;
+    let supplemental_source = supplemental.key.strip_prefix(ROUTES.supplemental)?;
+    let counterpart = *ROUTES.ape_pairs.get(authored_source)?;
     (supplemental_source == counterpart).then_some((authored, supplemental))
 }
 
 // Retain published keys for receipt reconciliation. Fresh USE has one owner
 // for each of these chests when both source programmes are loaded.
 fn superseded_chest(callback: &Callback, callbacks: &[Callback]) -> bool {
-    let owner = match callback.key.as_str() {
-        "oteryn:quest-callback/outlaw-camp-treasure" => {
-            "oteryn:quest-callback/authored-outlaw-camp-s3-treasure"
-        }
-        "oteryn:quest-callback/paradox-tower/talons" => "oteryn:quest-callback/paradox-claim-talon",
-        _ => return false,
+    let Some(&owner) = ROUTES.chest_owners.get(callback.key.as_str()) else {
+        return false;
     };
     callbacks.iter().any(|candidate| candidate.key == owner)
 }
@@ -680,6 +699,59 @@ pub(super) fn native(p: MovementLocalPosition) -> Option<TilePos> {
         floor: i8::try_from(p.floor).ok()?.checked_neg()?,
     })
 }
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MerchantCallbacks {
+    schema: u32,
+    callbacks: Vec<Callback>,
+}
+
+pub(super) struct MerchantClearing {
+    pub(super) merchant: String,
+    pub(super) net: u16,
+    pub(super) corpse: u16,
+    min: Position,
+    max: Position,
+}
+
+// Use the same Rottin Wood wave and loot selectors as the quest owner.
+#[allow(clippy::expect_used)]
+pub(super) static CLEARING: std::sync::LazyLock<MerchantClearing> =
+    std::sync::LazyLock::new(|| {
+        let document: MerchantCallbacks = serde_json::from_str(include_str!(
+            "../../../../../content/quests/world-callbacks/rottin-wood.json"
+        ))
+        .expect("invalid merchant callbacks");
+        assert_eq!(document.schema, 1);
+        let rows = document.callbacks;
+        let wave = rows
+            .iter()
+            .find(|row| row.starts_merchant_wave())
+            .expect("missing merchant wave");
+        let room = wave
+            .effects
+            .encounter
+            .as_ref()
+            .expect("missing merchant clearing");
+        let corpse = rows
+            .iter()
+            .find(|row| row.effects.loot_merchant)
+            .and_then(|row| row.selector.appearance)
+            .expect("missing merchant corpse");
+        MerchantClearing {
+            merchant: room
+                .monsters
+                .first()
+                .expect("missing merchant")
+                .creature
+                .clone(),
+            net: wave.effects.place_item.expect("missing merchant net"),
+            corpse,
+            min: room.room_min,
+            max: room.room_max,
+        }
+    });
+
 fn captured_merchant(map: &BundleMap, key: u64) -> Option<(TilePos, crate::map::view::EntryFacts)> {
     use crate::map::view::{EntrySource, MapFacts};
     if key >> 62 != 2 {
@@ -687,7 +759,7 @@ fn captured_merchant(map: &BundleMap, key: u64) -> Option<(TilePos, crate::map::
     }
     let (pos, id) = map.facts.movement_item(key)?;
     let entry = map.facts.movement_items(pos).into_iter().find(|entry| {
-        entry.source == EntrySource::Added(id) && entry.facts.appearance_id == 12189
+        entry.source == EntrySource::Added(id) && entry.facts.appearance_id == CLEARING.corpse
     })?;
     (!entry.facts.pickupable && !map.facts.house_tile(pos)).then_some((pos, entry.facts))
 }
@@ -880,7 +952,7 @@ pub(super) fn claims_use(
     use oteryn_gameplay_domain::domain::soulpit::{PassageTrigger, soulpit_passage};
     rafzane_elevator::is_winch(position)
         || soulpit_passage(PassageTrigger::Use, position).is_some()
-        || (22001..=22004).any(|unique| {
+        || (ROUTES.first_unique..=ROUTES.last_unique).any(|unique| {
             map.facts
                 .quest_callback_matches(key, Some(unique), None, None)
         })
@@ -911,9 +983,7 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     if let Some(matches) = super::world_respawns::timira_water::matches_shore(map, callback, key) {
         return matches;
     }
-    if let Some(variant) = callback
-        .key
-        .strip_prefix("oteryn:quest-callback/nightmare-isles-entry/")
+    if let Some(variant) = callback.key.strip_prefix(ROUTES.nightmare_entry)
         && !daily_world_gates::nightmare_entry_active(map, variant)
     {
         return false;
@@ -936,11 +1006,12 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
         return false;
     }
     // Crystal actions_trap.lua bounds the encounter and its cleanup to this clearing.
-    if callback.effects.place_item == Some(12187)
-        && (ordinal != 0
-            || pos.floor != -7
-            || !(32651..=32668).contains(&pos.x)
-            || !(32178..=32190).contains(&pos.y))
+    if callback.effects.place_item.is_some()
+        && callback.effects.place_item == Some(CLEARING.net)
+        && (ordinal != ROUTES.net_ordinal
+            || pos.floor != CLEARING.min.floor
+            || !(CLEARING.min.x..=CLEARING.max.x).contains(&pos.x)
+            || !(CLEARING.min.y..=CLEARING.max.y).contains(&pos.y))
     {
         return false;
     }
@@ -951,15 +1022,12 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     if callback.selector.target_definition.is_some() {
         return false;
     }
-    if matches!(
-        callback.key.as_str(),
-        oteryn_gameplay_quests::quest::barbarian_mead::AWAKE_BEAR
-            | "oteryn:quest-callback/barbarian-test/stun-bear"
-            | "oteryn:quest-callback/barbarian-test/hug-bear"
-    ) {
+    if callback.key == oteryn_gameplay_quests::quest::barbarian_mead::AWAKE_BEAR
+        || ROUTES.bear_actions.contains(&callback.key.as_str())
+    {
         // Bear actions are selected by the live form at the same source cell.
         // The original palette identity stays awake even during a stun.
-        return ordinal == 2
+        return ordinal == ROUTES.bear_ordinal
             && !map.facts.base_hidden(key)
             && callback
                 .selector
@@ -981,12 +1049,7 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     }
     // These source-bound World ingresses retain no startup UID/AID in B3.
     // An appearance elsewhere in the stack cannot impersonate their source.
-    let source_ordinal = match callback.key.as_str() {
-        "oteryn:quest-callback/grimvale-full-moon-entry"
-        | "oteryn:quest-callback/mages-tower-entry" => Some(1),
-        "oteryn:quest-callback/mages-tower-exit" => Some(2),
-        _ => None,
-    };
+    let source_ordinal = ROUTES.ingresses.get(callback.key.as_str()).copied();
     if source_ordinal.is_some_and(|source| source != ordinal) {
         return false;
     }
@@ -1022,7 +1085,7 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     if let Some(binding) = &callback.selector.native {
         // Eroth's authored route shares the donor crystal's retained AID with
         // the legacy route. Require the exact source action and native placement.
-        let eroth_crystal = callback.key == EROTH_AUTHORED_MIRROR
+        let eroth_crystal = callback.key == ROUTES.eroth_authored_mirror
             && callback.selector.action.is_some_and(|action| {
                 map.facts
                     .quest_callback_matches(key, None, Some(action), Some(binding.appearance))
@@ -1102,7 +1165,7 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                                 || native_source_matches(map, callback, key, id, binding.appearance)
                                 || matches_legacy_chest_uid(map, callback, key, binding.appearance)
                                 // The grave retains its epitaph as a sparse map attribute.
-                                || (callback.key == "oteryn:quest-callback/demon-oak-reward-grave"
+                                || (callback.key == ROUTES.grave
                                     && !map.facts.base_hidden(key)
                                     && !map.facts.quest_callback_source_bound(key)
                                     && map.facts.quest_callback_matches(
@@ -1186,20 +1249,8 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     // and select the callback from its live appearance after each use.
     if callback
         .key
-        .strip_prefix("oteryn:quest-callback/authored-new-frontier/")
-        .is_some_and(|key| {
-            matches!(
-                key,
-                "mine-lift"
-                    | "mine-lift-reset"
-                    | "mine-return"
-                    | "mine-return-reset"
-                    | "route-to-zao"
-                    | "route-to-zao-reset"
-                    | "route-to-farmine"
-                    | "route-to-farmine-reset"
-            )
-        })
+        .strip_prefix(ROUTES.frontier)
+        .is_some_and(|key| ROUTES.elevators.contains(&key))
     {
         return selector.position
             == Some(Position {
@@ -1221,7 +1272,7 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                         .map(|(id, _)| *id)
                 })
                 .is_some_and(|id| {
-                    [2772, 2773].into_iter().any(|appearance| {
+                    ROUTES.elevator_appearances.into_iter().any(|appearance| {
                         map.facts.quest_callback_native_object(key, id, appearance)
                     }) && map
                         .facts
@@ -1232,7 +1283,7 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     // The graves around the Isle of the Kings keep the action id of the holy water
     // quest. The spirit meter measures the same stones by its own selected tool, so
     // the two owners never compete for one USE.
-    if callback.quest == "oteryn:quest.spirithunters_quest"
+    if callback.quest == ROUTES.spirithunters
         && selector.action.is_none()
         && let (Some(position), Some(expected), Some(appearance), Some(tool)) = (
             selector.position,
@@ -2379,7 +2430,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(UseOutcome::rejected());
         }
         if selected_tool.is_none()
-            && (resolved.pos.x, resolved.pos.y, resolved.pos.floor) == (32743, 32689, -10)
+            && (resolved.pos.x, resolved.pos.y, resolved.pos.floor) == ROUTES.desk
             && !callback_gates::replaces_bare_desk()
             && map
                 .overlay
@@ -2396,7 +2447,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     map.facts
                         .quest_callback_base_appearance(resolved.pos, resolved.ordinal, *id)
                 })
-                == Some(27881)
+                == Some(ROUTES.desk_appearance)
         {
             let mut outcome = UseOutcome::rejected();
             let permit = self.spell_lane_permit().await.ok()?;
@@ -2486,7 +2537,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             })))
                     && !oteryn_gameplay_quests::quest::ice_seal_paint::historical_only(&c.key)
                     && (tool_definition.is_some()
-                        || !c.key.starts_with("oteryn:quest-callback/hidden-threats/")
+                        || !c.key.starts_with(ROUTES.hidden_threats)
                         || c.item_on_target.is_none())
                     && matches(map, c, resolved.placement_key)
                     && (shared_timira(c)
@@ -2922,7 +2973,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let object = (at, resolved.placement_key);
                 return self.start_unowned_use(actor, &command, map, object).await;
             }
-            let database_now = if selected.iter().any(|callback| callback.key == ORCHID) {
+            let database_now = if selected
+                .iter()
+                .any(|callback| callback.key == ROUTES.orchid)
+            {
                 let Ok(now) = self.root.quest_clock_seconds().await else {
                     return Some(UseOutcome::rejected());
                 };
@@ -3023,7 +3077,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
-            let rookie_pile = callback.key.starts_with("oteryn:quest-callback/rookie-stone-pile-");
+            let rookie_pile = callback.key.starts_with(ROUTES.rookie_pile);
             let mut fence_retry = None;
             let selected_lane = selection_permit.is_some();
             let (permit, optional_pvp, fence, mut slot) = loop {
@@ -3376,8 +3430,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 if delivery == UseDisposition::Committed { return delivery; }
                 if result == UseDisposition::Committed {
-                    self.states.chat.push_quest_feedback(command.game_session_id,
-                        "Your shrine reward is earned. Make room and capacity in your backpack and use this shrine again to collect it.");
+                    self.states
+                        .chat
+                        .push_quest_feedback(command.game_session_id, ROUTES.shrine_reply);
                     return result;
                 }
                 return delivery;
@@ -3407,11 +3462,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         result: UseDisposition,
         session: GameSessionId,
     ) {
-        if result == UseDisposition::Committed
-            && callback
-                .key
-                .starts_with("oteryn:quest-callback/spike/transform-")
-        {
+        if result == UseDisposition::Committed && callback.key.starts_with(ROUTES.spike_transform) {
             self.refresh_quest_disguise(session).await;
         }
     }
@@ -4808,12 +4859,8 @@ fn unchanged_step_source(map: &BundleMap, at: TilePos, key: u64) -> bool {
 // Crystal's Waterfall step-ins bind action 50022 to a fixed source and local landing.
 pub(super) fn blocked_step_destination(callback: &Callback) -> Option<MovementLocalPosition> {
     (world_callbacks::marapur_dive(callback)
-        || (matches!(
-            callback.key.as_str(),
-            "oteryn:quest-callback/waterfall-cliff"
-                | "oteryn:quest-callback/waterfall-cave-entry"
-                | "oteryn:quest-callback/waterfall-cave-exit"
-        ) && callback.selector.action == Some(50022)
+        || (ROUTES.waterfalls.contains(&callback.key.as_str())
+            && callback.selector.action == Some(ROUTES.waterfall_action)
             && !character_fence_required(callback)
             && callback.world_requirements.is_empty()
             && !callback.effects.scripted_teleport))
