@@ -3,6 +3,29 @@
 //! the gate (one use in flight, `ITEMUSE0-RL-01`, the cooldowns) and `FULL` in the owner lane
 //! and starts the cooldown. Only a known commit of the one-item DUR-03 transaction applies the effect.
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PromotionScrollText {
+    used: String,
+    success: String,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static PROMOTION_SCROLL: std::sync::LazyLock<PromotionScrollText> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/items/promotion-scroll.json"
+        ))
+        .expect("invalid embedded items/promotion-scroll.json")
+    });
+
+#[cfg(test)]
+#[test]
+fn loads_promotion_scroll() {
+    assert!(!PROMOTION_SCROLL.used.is_empty() && !PROMOTION_SCROLL.success.is_empty());
+}
+
 mod arbaziloth_rod;
 #[path = "drome_cube_use.rs"]
 pub(super) mod drome_cube;
@@ -1912,10 +1935,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         (UseDisposition::RequirementNotMet, false)
                     }
                     PromotionScrollOutcome::AlreadyUsed => {
-                        self.states.chat.push_quest_feedback(
-                            session,
-                            "You have already used an item of this type",
-                        );
+                        self.states
+                            .chat
+                            .push_quest_feedback(session, &PROMOTION_SCROLL.used);
                         (UseDisposition::NotPossible, false)
                     }
                 });
@@ -2054,10 +2076,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .publish_quest_speech(&runtime, actor, session, speech);
             }
             if kind == ItemUseKind::PromotionScroll {
-                self.states.chat.push_quest_feedback(
-                    session,
-                    "You have successfully used the item and received bonus promotion points.",
-                );
+                self.states
+                    .chat
+                    .push_quest_feedback(session, &PROMOTION_SCROLL.success);
             }
             if kind == ItemUseKind::PremiumScroll {
                 self.states

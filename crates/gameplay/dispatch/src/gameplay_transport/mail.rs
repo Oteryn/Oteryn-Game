@@ -212,7 +212,6 @@ pub(super) async fn execute(
 
 /// Canary 52550d5e `data/items/items.xml` `type="mailbox"`: 3501 (L10952), 3508 (L10991),
 /// 23399 (L45964), 23400 (L45971), 23401 (L45978) and 23402 (L45985).
-
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Mailboxes {

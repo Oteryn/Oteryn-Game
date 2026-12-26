@@ -89,6 +89,7 @@ pub(super) fn cloak_of_terror() -> &'static [u8] {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DirectHealth {
+    phosphorus_rift_percent: u8,
     soulsnatcher: String,
     white_tile: u32,
     fishing_outfit: String,
@@ -109,7 +110,11 @@ static DIRECT_HEALTH: std::sync::LazyLock<DirectHealth> = std::sync::LazyLock::n
 #[cfg(test)]
 #[test]
 fn loads_direct_health() {
-    assert!(DIRECT_HEALTH.fishing_ms > 0 && DIRECT_HEALTH.fishing_damage > 0);
+    assert!(
+        (1..100).contains(&DIRECT_HEALTH.phosphorus_rift_percent)
+            && DIRECT_HEALTH.fishing_ms > 0
+            && DIRECT_HEALTH.fishing_damage > 0
+    );
 }
 
 mod activity_transfer;
@@ -1717,10 +1722,9 @@ impl ChannelSpellStates {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> bool {
-        let Some(after) = self
-            .get(runtime, actor, session)
-            .and_then(|state| state.after_current_health_loss(40))
-        else {
+        let Some(after) = self.get(runtime, actor, session).and_then(|state| {
+            state.after_current_health_loss(DIRECT_HEALTH.phosphorus_rift_percent)
+        }) else {
             return false;
         };
         if self.is_dead(actor)

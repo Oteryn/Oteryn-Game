@@ -1,3 +1,27 @@
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EncounterIcons {
+    echo_name: String,
+    cradle: (u8, u8, std::num::NonZeroU8),
+    torment: (String, u8, u8),
+    shield: (String, u8, u8, u16),
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static ENCOUNTER_ICONS: std::sync::LazyLock<EncounterIcons> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/presentations/encounter-icons.json"
+    ))
+    .expect("invalid embedded presentations/encounter-icons.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_encounter_icons() {
+    assert!(!ENCOUNTER_ICONS.echo_name.is_empty() && !ENCOUNTER_ICONS.shield.0.is_empty());
+}
+
 use super::*;
 #[path = "house_hireling_view.rs"]
 mod house_hireling_view;
@@ -347,7 +371,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if runtime.echo_variant(entry.actor)
                             == Some(crate::domain::echo_warden::EchoVariant::Warden)
                         {
-                            "Echo Warden"
+                            &ENCOUNTER_ICONS.echo_name
                         } else {
                             &snapshot.state.policy.display_name
                         },
@@ -526,11 +550,13 @@ fn source_icons(
         {
             use oteryn_gameplay_entities::carrier::encounter_damage::EncounterDamageRule;
             match runtime.encounter_damage_rule(actor) {
-                Some(EncounterDamageRule::Reduction { percent }) if percent >= 5 => {
+                Some(EncounterDamageRule::Reduction { percent })
+                    if percent >= ENCOUNTER_ICONS.cradle.2.get() =>
+                {
                     vec![NativeCreatureIcon {
-                        category: 0,
-                        id: 9,
-                        count: u16::from(percent / 5),
+                        category: ENCOUNTER_ICONS.cradle.0,
+                        id: ENCOUNTER_ICONS.cradle.1,
+                        count: u16::from(percent / ENCOUNTER_ICONS.cradle.2.get()),
                     }]
                 }
                 _ => Vec::new(),
@@ -665,12 +691,20 @@ fn project_player_source_icons(
                 .filter(|count| *count != 0)
                 .map(|count| ("hazard", 0, 22, count)),
         )
-        .chain(
-            torment
-                .filter(|count| *count != 0)
-                .map(|count| ("goshnars-hatred-damage", 0, 2, count)),
-        )
-        .chain(red_shield.then_some(("timira-secondStage", 0, 10, 1)))
+        .chain(torment.filter(|count| *count != 0).map(|count| {
+            (
+                ENCOUNTER_ICONS.torment.0.as_str(),
+                ENCOUNTER_ICONS.torment.1,
+                ENCOUNTER_ICONS.torment.2,
+                count,
+            )
+        }))
+        .chain(red_shield.then_some((
+            ENCOUNTER_ICONS.shield.0.as_str(),
+            ENCOUNTER_ICONS.shield.1,
+            ENCOUNTER_ICONS.shield.2,
+            ENCOUNTER_ICONS.shield.3,
+        )))
         .collect();
     // Crystal Creature::icons is std::map<string,CreatureIcon>; the protocol
     // takes its first three entries, including distinct keys sharing an ID.

@@ -4,5 +4,6 @@
   "fishing_outfit": "oteryn:outfit.source.canary.look33",
   "fishing_look": 33,
   "fishing_ms": 4000,
-  "fishing_damage": 35
+  "fishing_damage": 35,
+  "phosphorus_rift_percent": 40
 }

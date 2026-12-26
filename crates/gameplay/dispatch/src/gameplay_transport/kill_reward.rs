@@ -169,6 +169,39 @@ fn loads_rewards() {
     assert!(REWARDS.berry_count > 0 && REWARDS.portal_roll[0] <= REWARDS.portal_roll[1]);
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpawnCohorts {
+    mage: String,
+    voice_prefix: String,
+    wave_prefix: String,
+    thornfire_prefix: String,
+    waves: [u8; 2],
+    #[serde(rename = "servant")]
+    _servant: String,
+    #[serde(rename = "voice_respawn_ms")]
+    _voice_respawn_ms: u64,
+    #[serde(rename = "mummy_respawn_ms")]
+    _mummy_respawn_ms: u64,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static COHORTS: std::sync::LazyLock<SpawnCohorts> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/raids/world-change-spawns.json"
+    ))
+    .expect("invalid embedded encounters/raids/world-change-spawns.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_cohorts() {
+    assert!(
+        COHORTS.waves[0] <= COHORTS.waves[1] && COHORTS.mage.starts_with(&COHORTS.voice_prefix)
+    );
+}
+
 use crate::durability::{
     DurabilityError, character_authority::CharacterAuthorityError, item_use::ItemUseError,
 };
@@ -2876,13 +2909,13 @@ fn record_quest_encounter_kill(
                     bindings.cohort_credit(key, &creature, (home.x, home.y, home.floor))
                 }));
                 if let Some(wave) = key
-                    .strip_prefix("their_masters_voice.wave.")
+                    .strip_prefix(&COHORTS.wave_prefix)
                     .and_then(|wave| wave.parse::<u8>().ok())
                     && let Some(ordinal) =
                         oteryn_gameplay_world::terrain_tools::voice_servant_ordinal((
                             home.x, home.y, home.floor,
                         ))
-                    && (1..=25).contains(&wave)
+                    && (COHORTS.waves[0]..=COHORTS.waves[1]).contains(&wave)
                 {
                     credits.push((
                         CounterKind::TheirMastersVoice,
@@ -2892,7 +2925,7 @@ fn record_quest_encounter_kill(
                     oteryn_gameplay_world_change::phase::home_credit(key, &creature)
                 {
                     credits.push((CounterKind::Thornfire, Credit::Kill(ordinal)));
-                } else if key == "their_masters_voice.mage" {
+                } else if key == COHORTS.mage {
                     credits.push((CounterKind::TheirMastersVoice, Credit::VoiceMage));
                 }
             }
@@ -2908,9 +2941,9 @@ fn record_quest_encounter_kill(
                 };
             }
             if let Some((key, generation, _)) = cohort {
-                let kind = if key.starts_with("their_masters_voice.") {
+                let kind = if key.starts_with(&COHORTS.voice_prefix) {
                     Some(CounterKind::TheirMastersVoice)
-                } else if key.starts_with("thornfire.home.") {
+                } else if key.starts_with(&COHORTS.thornfire_prefix) {
                     Some(CounterKind::Thornfire)
                 } else {
                     CounterKind::from_key(key)

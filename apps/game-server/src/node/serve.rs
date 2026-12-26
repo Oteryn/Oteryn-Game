@@ -4217,9 +4217,6 @@ fn realize_fixture_spawns(
         .map_err(|_| BootError::Readiness("creature spawn realization"))
 }
 
-/// The Channel owner window an activation realizes at most one spawn window in
-/// (`CREATUREAI0-RL-14`; the carrier's `spawn::OWNER_WINDOW_MICROS`).
-
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BootRaids {
@@ -4266,6 +4263,14 @@ fn loads_boot_raids() {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WorldSpawns {
+    #[serde(rename = "voice_prefix")]
+    _voice_prefix: String,
+    #[serde(rename = "wave_prefix")]
+    _wave_prefix: String,
+    #[serde(rename = "thornfire_prefix")]
+    _thornfire_prefix: String,
+    #[serde(rename = "waves")]
+    _waves: [u8; 2],
     servant: String,
     mage: String,
     voice_respawn_ms: u64,
@@ -4287,6 +4292,8 @@ fn loads_world_spawns() {
     assert!(WORLD_SPAWNS.voice_respawn_ms > 0 && WORLD_SPAWNS.mummy_respawn_ms > 0);
 }
 
+/// The Channel owner window an activation realizes at most one spawn window in
+/// (`CREATUREAI0-RL-14`; the carrier's `spawn::OWNER_WINDOW_MICROS`).
 const SPAWN_ACTIVATION_WINDOW_MICROS: u64 = 50_000;
 
 /// SPAWN-1b (CREATURE-AI-0 §6.1, §6.2): a bundle World realizes the spawn family of its bundle
