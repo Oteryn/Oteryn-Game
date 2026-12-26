@@ -11,15 +11,9 @@ use crate::durability::guild::{
 };
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef};
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::guild_intent::GuildReply;
 use oteryn_protocol_oteryn::guild::{self as wire, GuildIntent};
 use sha2::{Digest, Sha256};
-
-#[derive(Debug)]
-pub enum GuildReply {
-    Rejected,
-    Payload(Vec<u8>),
-    Unavailable,
-}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn guild_wire(
