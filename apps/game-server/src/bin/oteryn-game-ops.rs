@@ -900,8 +900,9 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
             let value = arguments.take("vocation-at-creation")?;
             let node = arguments.take_optional("node-config");
             arguments.finish()?;
-            let world = WorldId::decode(&decode_uuid("world", &world)?)
-                .map_err(|_| Failure::Input("world".into()))?;
+            let world =
+                oteryn_game_server::domain::WorldId::from_bytes(decode_uuid("world", &world)?)
+                    .map_err(|_| Failure::Input("world".into()))?;
             let value = VocationAtCreation::parse(&value).ok_or_else(|| {
                 Failure::Input("--vocation-at-creation is REQUIRED or FORBIDDEN".into())
             })?;
