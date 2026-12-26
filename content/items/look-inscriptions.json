@@ -1,0 +1,24 @@
+{
+  "arena": [
+    {
+      "item": "oteryn:item.tibia.i5805",
+      "difficulty": "warlord",
+      "period": true
+    },
+    {
+      "item": "oteryn:item.tibia.i5806",
+      "difficulty": "scrapper",
+      "period": true
+    },
+    {
+      "item": "oteryn:item.tibia.i5807",
+      "difficulty": "greenhorn",
+      "period": false
+    }
+  ],
+  "plain": [
+    "oteryn:item.tibia.i10427",
+    "oteryn:item.tibia.i10428",
+    "oteryn:item.tibia.i10429"
+  ]
+}

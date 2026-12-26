@@ -26,38 +26,57 @@ const POSSESSED_TREE_RESPAWN_US: u64 = 60_000_000;
 /// A bound on waiting trees; the donor has one tree per room.
 const POSSESSED_TREES_MAX: usize = 16;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScriptCatalogue {
+    events: Vec<String>,
+    donors: Vec<Donor>,
+    replacements: Vec<(String, Vec<String>)>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Donor {
+    creature: String,
+    #[serde(deserialize_with = "crate::gameplay_transport::rotten_blood_entry::source_room")]
+    room: PinnedActivitySourceRoom,
+    // The capsule script consumes the new capsule tile before the Ragiaz tile.
+    positions: Vec<[i32; 3]>,
+}
+
+// Invalid embedded content is a build defect. Refuse the entire catalogue.
+#[allow(clippy::expect_used)]
+static SCRIPTS: std::sync::LazyLock<ScriptCatalogue> = std::sync::LazyLock::new(|| {
+    let data: ScriptCatalogue = serde_json::from_str(include_str!(
+        "../../../../../../content/creatures/death-scripts.json"
+    ))
+    .expect("invalid embedded creatures/death-scripts.json");
+    assert!(data.donors.iter().all(|row| !row.positions.is_empty()));
+    data
+});
+
+#[test]
+fn death_scripts_load() {
+    assert!(!SCRIPTS.events.is_empty() && !SCRIPTS.donors.is_empty());
+    assert!(!SCRIPTS.replacements.is_empty());
+    assert!(
+        SCRIPTS
+            .replacements
+            .iter()
+            .all(|(_, forms)| !forms.is_empty())
+    );
+}
+
 pub(in crate::gameplay_transport) fn is_death_script(event: &str) -> bool {
-    matches!(
-        event,
-        "ThornKnightDeath"
-            | "ChargingOutDeath"
-            | "ChargedAnomalyDeath"
-            | "DisgustingOozeDeath"
-            | "BoneCapsule"
-            | "PossessedTree"
-    )
+    SCRIPTS.events.iter().any(|name| name == event)
 }
 
 /// The fixed donor tiles of a script that does not only spawn where its creature died.
 pub(in crate::gameplay_transport) fn donor_positions(
     creature: &str,
 ) -> Option<(PinnedActivitySourceRoom, &'static [[i32; 3]])> {
-    match creature {
-        "oteryn:creature.charging_outburst" => Some((
-            PinnedActivitySourceRoom::CallbackOutburst,
-            &[[32234, 31285, 14]],
-        )),
-        CHARGED_ANOMALY => Some((
-            PinnedActivitySourceRoom::CallbackAnomaly,
-            &[[32271, 31249, 14]],
-        )),
-        // The new capsule, then the tile of Ragiaz.
-        "oteryn:creature.bone_capsule" => Some((
-            PinnedActivitySourceRoom::CallbackRagiaz,
-            &[[33485, 32333, 14], [33487, 32333, 14]],
-        )),
-        _ => None,
-    }
+    let row = SCRIPTS.donors.iter().find(|row| row.creature == creature)?;
+    Some((row.room, &row.positions))
 }
 
 /// Script state of one Channel binding.
@@ -121,23 +140,6 @@ impl DeathScripts {
             .ok()
             .map(|at| at.position());
         match creature {
-            "oteryn:creature.mounted_thorn_knight"
-            | "oteryn:creature.the_shielded_thorn_knight" => {
-                let Some(at) = dead_at else {
-                    return born;
-                };
-                let forms: &[&str] = if creature == "oteryn:creature.mounted_thorn_knight" {
-                    &[
-                        "oteryn:creature.the_shielded_thorn_knight",
-                        "oteryn:creature.thorn_steed",
-                    ]
-                } else {
-                    &["oteryn:creature.the_enraged_thorn_knight"]
-                };
-                for form in forms {
-                    born.extend(spawn(runtime, form, at, |maximum| maximum));
-                }
-            }
             "oteryn:creature.charging_outburst" => {
                 // Stored health zero would kill the new Outburst at once.
                 if let (Some(&at), Some(health)) = (fixed.first(), outburst_health)
@@ -200,7 +202,16 @@ impl DeathScripts {
                         .push((now.saturating_add(POSSESSED_TREE_RESPAWN_US), at));
                 }
             }
-            _ => {}
+            _ => {
+                if let Some(at) = dead_at
+                    && let Some((_, forms)) =
+                        SCRIPTS.replacements.iter().find(|(key, _)| key == creature)
+                {
+                    for form in forms {
+                        born.extend(spawn(runtime, form, at, |maximum| maximum));
+                    }
+                }
+            }
         }
         self.note_birth(None, &born);
         born

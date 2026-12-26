@@ -207,6 +207,43 @@ mod tests;
 /// CP D1143 / ITEMLOOK1-RL-01, per GameSession, including resume and transfer.
 pub const ITEM_LOOK_COMMANDS_PER_SECOND: usize = 10;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Inscriptions {
+    arena: Vec<ArenaAward>,
+    plain: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArenaAward {
+    item: String,
+    difficulty: String,
+    period: bool,
+}
+
+// Invalid embedded content is a build defect. Refuse the entire catalogue.
+#[allow(clippy::expect_used)]
+static INSCRIPTIONS: std::sync::LazyLock<Inscriptions> = std::sync::LazyLock::new(|| {
+    let data: Inscriptions = serde_json::from_str(include_str!(
+        "../../../../../content/items/look-inscriptions.json"
+    ))
+    .expect("invalid embedded items/look-inscriptions.json");
+    assert!(data.arena.iter().all(|row| !row.difficulty.is_empty()));
+    data
+});
+
+#[test]
+fn look_inscriptions_load() {
+    assert!(!INSCRIPTIONS.arena.is_empty() && !INSCRIPTIONS.plain.is_empty());
+    assert!(
+        INSCRIPTIONS
+            .arena
+            .iter()
+            .all(|row| !INSCRIPTIONS.plain.contains(&row.item))
+    );
+}
+
 /// Crystal spellbook.lua:54.
 const SPELLBOOK_ITEM_IDS: [u16; 19] = [
     3059, 6120, 8072, 8073, 8074, 8075, 8076, 8090, 11691, 14769, 16107, 20088, 21400, 22755,
@@ -678,20 +715,12 @@ async fn observe_look_item(
         ))));
     }
     // Crystal svargrond_arena.lua:175-190 and item.cpp:3265-3269.
-    let arena_difficulty = match definition.production_key.as_str() {
-        "oteryn:item.tibia.i5805" => Some("warlord"),
-        "oteryn:item.tibia.i5806" => Some("scrapper"),
-        "oteryn:item.tibia.i5807" => Some("greenhorn"),
-        _ => None,
-    };
+    let award = INSCRIPTIONS
+        .arena
+        .iter()
+        .find(|row| row.item == definition.production_key);
     if let ItemKey::Instance(instance) = key
-        && (arena_difficulty.is_some()
-            || matches!(
-                definition.production_key.as_str(),
-                "oteryn:item.tibia.i10427"
-                    | "oteryn:item.tibia.i10428"
-                    | "oteryn:item.tibia.i10429"
-            ))
+        && (award.is_some() || INSCRIPTIONS.plain.contains(&definition.production_key))
     {
         let item_fence = fence
             .filter(|fence| owner_is_current(&runtime, *fence))
@@ -724,12 +753,13 @@ async fn observe_look_item(
             return Err(unavailable.into());
         }
         if let Some(inscription) = inscription {
-            let description = if let Some(difficulty) = arena_difficulty
+            let description = if let Some(award) = award
                 && let Some(name) = inscription
                     .strip_prefix("Awarded to ")
                     .and_then(|name| name.strip_suffix('.'))
             {
-                let period = if difficulty == "greenhorn" { "" } else { "." };
+                let difficulty = &award.difficulty;
+                let period = if award.period { "." } else { "" };
                 format!(
                     "It is given to the courageous victor of the barbarian arena in {difficulty} difficulty. Awarded to {name}{period}"
                 )
