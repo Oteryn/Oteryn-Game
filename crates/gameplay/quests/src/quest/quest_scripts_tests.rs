@@ -369,7 +369,20 @@ fn a_portal_refuses_with_a_landing_and_moves_the_player() -> TestResult {
         })
     };
     let script = read(portal())?;
-    assert_eq!(script.bosses().collect::<Vec<_>>(), ["oteryn:boss.test"]);
+    let every_day: &[u8] = &[];
+    assert_eq!(
+        script.bosses().collect::<Vec<_>>(),
+        [("oteryn:boss.test", every_day)]
+    );
+    let on_days = |days: Value| {
+        let mut row = portal();
+        row["require"][0]["check"]["boss_ready"]["days"] = days;
+        read(row)
+    };
+    assert!(on_days(json!([3, 6])).is_ok(), "Thursday and Sunday");
+    for wrong in [json!([6, 3]), json!([7]), json!([0, 1, 2, 3, 4, 5, 6])] {
+        assert!(on_days(wrong).is_err());
+    }
     let mut on_use = portal();
     on_use["on"] = json!({"callback": "oteryn:quest-callback/test/lever"});
     assert!(read(on_use).is_err(), "a callback row has its own landing");
@@ -511,6 +524,68 @@ fn a_used_or_paid_row_starts_a_script_that_knows_its_player() {
     assert!(with(paid, carries).is_err());
     let death = json!({"death": {"creatures": ["oteryn:creature.snake"]}});
     assert!(with(death, wears).is_err());
+}
+
+#[test]
+fn a_swap_lists_its_tiles_in_lines_and_shows_every_appearance() -> TestResult {
+    let mut row = row();
+    row["then"] = json!([{"do": [{"swap": {
+        "swap": "cults-of-tibia/misguided", "for_ms": 15_000,
+        "stacks": [{"items": [351]}, {"items": [351, 5263], "blocked": true}],
+        "lines": [{"from": {"x": 10, "y": 20, "floor": -10}, "stacks": [0, 1]},
+                  {"from": {"x": 10, "y": 21, "floor": -10}, "stacks": [1]}]
+    }}]}]);
+    let script = read(row.clone())?;
+    assert_eq!(script.shows().collect::<Vec<_>>(), [351, 351, 5263]);
+    let Action::Swap { stacks, lines, .. } = &script.then[0].actions[0] else {
+        return Err("swap".into());
+    };
+    let tiles: Vec<_> = lines
+        .iter()
+        .flat_map(|line| line.tiles(stacks))
+        .map(|(at, stack)| (at.x, at.y, stack.blocked))
+        .collect();
+    assert_eq!(tiles, [(10, 20, false), (11, 20, true), (10, 21, true)]);
+    // One tile twice, a stack that is not there, and tiles past the edge of the map.
+    let at =
+        |x: u16, stacks: &[u16]| json!({"from": {"x": x, "y": 20, "floor": -10}, "stacks": stacks});
+    for lines in [
+        json!([at(10, &[0, 1]), at(11, &[0])]),
+        json!([at(10, &[2])]),
+        json!([at(65_535, &[0, 0])]),
+        json!([]),
+    ] {
+        row["then"][0]["do"][0]["swap"]["lines"] = lines;
+        assert!(read(row.clone()).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_tool_that_missed_starts_a_script_and_a_player_is_disguised() -> TestResult {
+    let mut row = row();
+    row["on"] = json!({"missed": "oteryn:quest-callback/test/mine"});
+    row["require"] = json!([]);
+    row["then"] = json!([
+        {"do": [{"effect": {"effect": 3}}, {"disguise": {"look": 19, "for_ms": 120_000}}]},
+        {"after_ms": 1000, "do": [{"undisguise": {}}]}
+    ]);
+    let script = read(row.clone())?;
+    assert!(
+        script
+            .named_rows()
+            .any(|key| key == "oteryn:quest-callback/test/mine")
+    );
+    // Nobody reads the bags for it.
+    row["require"] = json!([{"check": {"carries": {"items": ["oteryn:item.tibia.i1"]}}}]);
+    assert!(read(row.clone()).is_err());
+    row["require"] = json!([]);
+    row["then"][0]["do"][1]["disguise"]["for_ms"] = json!(0);
+    assert!(read(row.clone()).is_err());
+    row["then"][0]["do"][1]["disguise"]["for_ms"] = json!(1);
+    row["on"] = json!({"every": {"every_ms": 1000, "near": {"from": at(1000), "to": at(1001)}}});
+    assert!(read(row).is_err(), "nobody is there to be disguised");
+    Ok(())
 }
 
 #[test]

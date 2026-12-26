@@ -18,7 +18,7 @@ use std::sync::Mutex;
 
 mod boss_room;
 use boss_room::RoomFight;
-pub(super) use boss_room::{Aim, DoorCall, ItemAnswer, ItemOffer, KillCharge};
+pub(super) use boss_room::{Aim, DoorCall, ItemAnswer, ItemOffer, KillCharge, LostItem};
 mod crackler_vortex;
 use crackler_vortex::CracklerRoom;
 mod cradle;
@@ -50,6 +50,8 @@ use room_deaths::RoomDeaths;
 
 const MAX_ENCOUNTERS: usize = 64;
 const DOOR_CALL_US: u64 = 60_000_000;
+/// So many lost items wait for a database that does not answer; later ones never exist.
+const MAX_LOST_ITEMS: usize = 256;
 // Crystal 201189f8 boss_lever.lua uses the configured fallback for Arbaziloth.
 // config.lua.dist sets bossDefaultTimeToDefeat to 20 minutes.
 const ARBAZILOTH_ATTEMPT_US: u64 = 20 * 60 * 1_000_000;
@@ -254,6 +256,8 @@ pub(super) struct Registry {
     kill_charges: Mutex<Vec<KillCharge>>,
     /// Players on the doors of open rooms, until each one's own turn answers.
     door_calls: Mutex<Vec<DoorCall>>,
+    /// Real items that hurt creatures lost, until the Channel's own task saves them.
+    lost_items: Mutex<Vec<LostItem>>,
     /// The deaths that may start the fight of an open room.
     omens: open_rooms::Omens,
 }
@@ -1805,6 +1809,13 @@ fn tick_phases(
                     waiting.retain(|call| now_us < call.at_us.saturating_add(DOOR_CALL_US));
                     waiting.extend(calls);
                 }
+                let lost = fight.take_lost_items();
+                if !lost.is_empty()
+                    && let Ok(mut waiting) = states.encounter_phases.lost_items.lock()
+                    && waiting.len() < MAX_LOST_ITEMS
+                {
+                    waiting.extend(lost);
+                }
                 let cues = std::mem::take(&mut fight.cues);
                 stage::publish(&phase.cells, runtime, phase.key, cues);
                 match result {
@@ -2091,31 +2102,26 @@ fn tick_library(
     };
     let map = index.map();
     let census = runtime.positioned_melee_player_rows()?;
-    let mut room_players = census
+    let room_players: Vec<_> = census
         .iter()
         .filter(|(_, at, session)| {
             session.is_some() && super::quest_callbacks::room_contains(room, at.position())
         })
-        .peekable();
-    let done = room_players.peek().is_none() || fight.exit_due(runtime, now_us, expired)?;
-    let expired_portal_return = fight.expired_portal_return(now_us);
-    if done || expired_portal_return.is_some() {
+        .collect();
+    let done = room_players.is_empty() || fight.exit_due(runtime, now_us, expired)?;
+    let standing: Vec<_> = room_players
+        .iter()
+        .map(|(actor, at, _)| (*actor, at.position()))
+        .collect();
+    let returning = fight.returning_visitors(&standing, now_us);
+    if done || returning.is_some() {
         let closed = crate::map::floor::BundleDoors(&map.facts);
         let mut proofs = Vec::new();
-        for &(actor, at, session) in room_players {
-            let destination = if done {
-                fight.exit_position()
-            } else if let Some((side, center)) = expired_portal_return {
-                let pos = at.position();
-                if pos.floor != side.floor
-                    || pos.x.abs_diff(side.x) > 3
-                    || pos.y.abs_diff(side.y) > 3
-                {
-                    continue;
-                }
-                center
-            } else {
-                continue;
+        for &&(actor, at, session) in &room_players {
+            let destination = match &returning {
+                _ if done => fight.exit_position(),
+                Some((visitors, center)) if visitors.contains(&actor) => *center,
+                _ => continue,
             };
             proofs.push(
                 crate::map::floor::prepare_quest_encounter_ejection(
@@ -2133,10 +2139,13 @@ fn tick_library(
         if !proofs.is_empty() {
             runtime.commit_quest_relocation(proofs, || true)?;
         }
-        if !map.facts.project_encounter_portal(key, None) {
-            return Err(CarrierError::PlanConflict);
+        if let Some((visitors, _)) = &returning {
+            fight.visitors_returned(visitors);
         }
         if done {
+            if !map.facts.project_encounter_portal(key, None) {
+                return Err(CarrierError::PlanConflict);
+            }
             fight.retire(runtime)?;
             return Ok(false);
         }
@@ -2156,6 +2165,10 @@ fn tick_library(
         counter += 1;
         value.map_or(upper, |value| (value % u64::from(upper)) as u32)
     };
+    if let Some(at) = fight.take_ward(runtime) {
+        // CONST_ME_HOLYAREA
+        map.facts.emit_movement_effect(at, 50);
+    }
     fight.advance(runtime, now_us, draw, |runtime, at| {
         super::quest_callbacks::room_contains(room, at) && placement(cells, runtime, at)
     })?;
@@ -2165,7 +2178,7 @@ fn tick_library(
     {
         map.facts.emit_movement_speech(line);
     }
-    if let Some((from, to, until)) = fight.portal(now_us) {
+    if fight.owns_portal() {
         let tile = |p: MovementLocalPosition| -> Result<TilePos, CarrierError> {
             Ok(TilePos {
                 x: u16::try_from(p.x).map_err(|_| CarrierError::PlanConflict)?,
@@ -2173,11 +2186,16 @@ fn tick_library(
                 floor: i8::try_from(-p.floor).map_err(|_| CarrierError::PlanConflict)?,
             })
         };
-        if !placement(cells, runtime, to)
-            || !map
-                .facts
-                .project_encounter_portal(key, Some((tile(from)?, tile(to)?, 1949, until)))
-        {
+        // The first free chamber with room to stand; with none, the portal leads nowhere.
+        let endpoints = match fight.portal(now_us) {
+            Some((from, until, chambers)) => chambers
+                .into_iter()
+                .find(|to| placement(cells, runtime, *to))
+                .map(|to| Ok::<_, CarrierError>((tile(from)?, tile(to)?, 1949, until)))
+                .transpose()?,
+            None => None,
+        };
+        if !map.facts.project_encounter_portal(key, endpoints) {
             return Err(CarrierError::PlanConflict);
         }
     }

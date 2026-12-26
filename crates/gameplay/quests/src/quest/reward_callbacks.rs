@@ -440,6 +440,9 @@ pub enum ActorConditionRequirement {
 
 pub use super::map_marks::{MapMarkKind as QuestMapMarkIcon, QuestMapMark};
 
+/// Longest side of a self-target area: one dungeon floor, never the whole map.
+const MAX_SELF_TARGET_SPAN: u16 = 255;
+
 /// Inclusive native bounds for an exact self-target carried quest action.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -460,8 +463,8 @@ impl SelfTarget {
             && (-15..=0).contains(&self.minimum.floor)
             && self.minimum.x <= self.maximum.x
             && self.minimum.y <= self.maximum.y
-            && self.maximum.x - self.minimum.x <= 16
-            && self.maximum.y - self.minimum.y <= 16
+            && self.maximum.x - self.minimum.x <= MAX_SELF_TARGET_SPAN
+            && self.maximum.y - self.minimum.y <= MAX_SELF_TARGET_SPAN
     }
 }
 

@@ -14,6 +14,7 @@ use crate::durability::quest_state::SourceStepOccurrence;
 use crate::gameplay_transport::attack::in_protection_zone_rule;
 use crate::gameplay_transport::encounter_phases::KillCharge;
 use crate::gameplay_transport::paced_movement::special_movement::tile_entries;
+use crate::map::facts::TimedSwapTile;
 use oteryn_gameplay_quests::quest::quest_scripts::{
     self, Action, Area, Check, Condition, Killers, LockScope, Otherwise, Script,
 };
@@ -498,7 +499,7 @@ fn check(look: &Look<'_>, turn: &Turn, check: &Check) -> Option<bool> {
             .owned_conditions()
             .outfit_at(look.now_us)
             .is_some_and(|worn| looks.contains(&worn)),
-        Check::BossReady { boss } => *look.waits.get(boss.as_str())? == 0,
+        Check::BossReady { boss, .. } => *look.waits.get(boss.as_str())? == 0,
         Check::Any(checks) => {
             let answers: Vec<_> = checks.iter().map(|one| check(look, turn, one)).collect();
             if !answers.contains(&Some(true)) && answers.contains(&None) {
@@ -1335,6 +1336,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         *male
                     };
                     self.feign_death((&mut *runtime, &mut *states), map, player, (body, *for_ms));
+                }
+            }
+            Action::Disguise { look, for_ms } => {
+                for player in reached(runtime, states, turn, None) {
+                    self.disguise((&*runtime, &mut *states), player, Some((*look, *for_ms)));
+                }
+            }
+            Action::Undisguise {} => {
+                for player in reached(runtime, states, turn, None) {
+                    self.disguise((&*runtime, &mut *states), player, None);
+                }
+            }
+            Action::Swap {
+                swap,
+                for_ms,
+                stacks,
+                lines,
+            } => {
+                let Some(session) = turn.session else { return };
+                let shown = lines
+                    .iter()
+                    .flat_map(|line| line.tiles(stacks))
+                    .map(|(position, stack)| TimedSwapTile {
+                        position: tile(position),
+                        items: &stack.items,
+                        blocked: stack.blocked,
+                    })
+                    .collect::<Vec<_>>();
+                let until = now.saturating_add(u64::from(*for_ms) * 1_000);
+                let owner = (turn.actor, session);
+                if map
+                    .facts
+                    .open_timed_swap(map.overlay.base(), swap, owner, until, &shown)
+                {
+                    states.owner_wake.notify_one();
+                } else {
+                    super::super::operator_event(&format!("event=timed_swap_refused swap={swap}"));
                 }
             }
         }

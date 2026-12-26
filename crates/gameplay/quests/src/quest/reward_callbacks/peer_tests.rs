@@ -172,6 +172,13 @@ fn a_self_target_exchange_gives_one_plain_item() -> Result<(), String> {
     let reward = serde_json::json!({"item": give["item"], "count": 1});
     document["callbacks"][0]["give"] = reward;
     parse(&document.to_string())?;
+    // Crystal quests/the_dream_courts/actions_strange_bucket.lua:71-84 asks for no place: one
+    // area may cover a dungeon floor, and no more.
+    document["callbacks"][0]["self_target"]["minimum"]["x"] = 31_691.into();
+    parse(&document.to_string())?;
+    document["callbacks"][0]["self_target"]["minimum"]["x"] = 31_690.into();
+    assert!(parse(&document.to_string()).is_err());
+    document["callbacks"][0]["self_target"]["minimum"]["x"] = 31_938.into();
     document["callbacks"][0]["give"]["count"] = 2.into();
     assert!(parse(&document.to_string()).is_err());
     Ok(())

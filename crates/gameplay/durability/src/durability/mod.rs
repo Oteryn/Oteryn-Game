@@ -77,6 +77,7 @@ pub mod monster_turn_facts;
 pub mod native_world_items;
 #[allow(dead_code)]
 pub mod native_world_read;
+pub mod online_record;
 pub mod party_kill_xp;
 pub mod platform_streams;
 pub mod player_death_items;
