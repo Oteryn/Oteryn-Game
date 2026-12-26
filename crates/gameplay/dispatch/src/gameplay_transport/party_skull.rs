@@ -1,6 +1,6 @@
 //! Observer-relative party icons, read under the existing Channel and World owners.
-use super::{
-    AdmissionRefusal, AdmissionRetryBudget, ComposedFreshAdmission, connection::AdmittedSession,
+use super::chat_intent::host::{
+    AdmissionRefusal, AdmissionRetryBudget, AdmittedSession, ComposedFreshAdmission,
 };
 use crate::durability::{DurabilityError, spell_item_transaction as item_tx, world_party};
 use crate::foundation::PartySnapshot;
@@ -277,7 +277,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return Err(match error {
                 Err(busy) => {
-                    crate::gameplay_transport::flag_busy(busy);
+                    super::chat_intent::host::flag_busy(busy);
                     DurabilityError::RootNotReady
                 }
                 Ok(error) => error,

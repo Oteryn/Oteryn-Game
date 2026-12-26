@@ -249,7 +249,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (runtime, spells) = self.runtime_with_spell_states().await;
         if capture.session.game_session_id != session
             || spells.is_dead(actor)
-            || !super::composed_admission::current_item_actor(
+            || !super::npc_command::host::current_item_actor(
                 &runtime,
                 &spells,
                 actor,

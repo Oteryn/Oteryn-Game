@@ -1,5 +1,5 @@
 //! Read-only display projection from the current runtime owner and durable party members.
-use super::super::actor_spell::ChannelSpellStates;
+use super::super::chat_intent::host::ChannelSpellStates;
 use super::*;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;

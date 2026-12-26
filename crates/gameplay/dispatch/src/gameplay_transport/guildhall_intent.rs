@@ -1,8 +1,6 @@
 //! Leadership transfer delegates to the existing fenced Guild/Premium writer.
-use super::{
-    ComposedFreshAdmission,
-    connection::AdmittedSession,
-    guild_intent::{GuildReply, guild_fence_current},
+use super::house_query::host::{
+    AdmittedSession, ComposedFreshAdmission, GuildReply, guild_fence_current,
 };
 use crate::domain::{CharacterId, guild::GuildId};
 use crate::durability::guild::{
@@ -61,7 +59,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(GuildReply::Unavailable);
         };
         let derived =
-            |tag: &[u8]| super::npc_trade_command::derived(tag, admitted.game_session_id, id);
+            |tag: &[u8]| super::house_query::host::derived(tag, admitted.game_session_id, id);
         let common = GuildRequest {
             identity: GuildOperationIdentity {
                 occurrence: derived(b"oteryn:guildhall-leadership-occurrence:v1"),
@@ -79,8 +77,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(Reason::InvalidRequest);
         };
         self.retain_house_guild_command(
-            reference, fence, super::use_receipt_recovery::HouseGuildCommandReceipt::Leadership {
-                request: request.clone(), guild: intent.guild,
+            reference,
+            fence,
+            super::house_query::host::HouseGuildCommandReceipt::Leadership {
+                request: request.clone(),
+                guild: intent.guild,
             },
         );
         match self
@@ -91,7 +92,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(receipt) => Ok(leadership_result(receipt, intent.guild)
                 .map_or(GuildReply::Unavailable, GuildReply::Payload)),
             Err(GuildError::Unavailable(error)) if error.is_holder_unavailable() => {
-                super::command_write::record_prewrite_read_error(&error);
+                super::house_query::host::record_prewrite_read_error(&error);
                 Err(Reason::Busy)
             }
             Err(GuildError::Unavailable(_)) => Ok(GuildReply::Unavailable),

@@ -1,5 +1,5 @@
 //! Shared World contribution dialogue uses the existing carried-item transaction.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::*;
 use crate::durability::consume_transform::{
     CakeBakerContext, ConsumeTransformRequest, WorldContributionContext,
@@ -41,8 +41,7 @@ impl Delivery {
     > {
         let root = admission.root;
         let (authority, node) = (admission.character, admission.holder);
-        let content =
-            super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
+        let content = super::host::NativeItemWeights(native).for_admission(admission);
         match self {
             Self::Cake(context) if probe => {
                 root.reconcile_cake_substances(
@@ -232,7 +231,7 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(fence.character_id)
         .await;
-    let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(admission.root);
+    let budget = super::host::AdmissionRetryBudget::for_command(admission.root);
     let current = match super::read_npc_quest_fence(admission, command, &budget).await {
         Ok(current) => current,
         Err(error) => return error.reply(&intent, command, "world_contribution_fence"),

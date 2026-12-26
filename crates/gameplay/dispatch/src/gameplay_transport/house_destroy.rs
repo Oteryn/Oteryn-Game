@@ -1,8 +1,8 @@
 //! Selective USE_WITH probe. Observations never grant mutation authority.
-use super::ComposedFreshAdmission;
-use super::connection::{FreshAdmissionAuthority, UseCommand, UseOutcome};
 use super::house_furnishing::{destroy_remains, destroy_roll_succeeds, is_destroy_weapon};
-use super::item_view::{ItemKey, SessionItemView};
+use super::house_query::host::ComposedFreshAdmission;
+use super::house_query::host::{FreshAdmissionAuthority, UseCommand, UseOutcome};
+use super::house_query::host::{ItemKey, SessionItemView};
 use crate::content::ReferenceItemField;
 use crate::durability::house_furniture_destroy::{HouseDestroyCommand, HouseDestroyOutcome};
 use crate::durability::house_scope_handoff::HouseId;
@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 
 fn furniture_actor_idle(
     runtime: &ChannelRuntimeV1,
-    states: &super::actor_spell::ChannelSpellStates,
+    states: &super::house_query::host::ChannelSpellStates,
     actor: ExactActorRef,
     session: crate::foundation::GameSessionId,
 ) -> bool {
@@ -342,20 +342,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             CheckoutOutcome::Acquired(true) => {}
             CheckoutOutcome::Acquired(false) => return Some(Ok(UseOutcome::rejected())),
             CheckoutOutcome::Busy(busy) => {
-                super::park_command(busy);
+                super::house_query::host::park_command(busy);
                 return Some(Err(DurabilityError::HolderBusy(busy)));
             }
             CheckoutOutcome::Failed(error) => {
-                super::operator_event(&format!(
+                super::house_query::host::operator_event(&format!(
                     "house furniture destroy ACL unavailable: {error:?}"
                 ));
-                super::command_write::record_read_failed();
+                super::house_query::host::record_read_failed();
                 return Some(Ok(UseOutcome::rejected()));
             }
         }
         if !self.bind_use_receipt_owner(
             command,
-            Some(super::session_ingress::UseReceipt::HouseDestroy(
+            Some(super::house_query::host::UseReceipt::HouseDestroy(
                 std::sync::Arc::new(input.clone()),
             )),
         ) {
@@ -368,12 +368,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(result) => result,
             Err(error) => {
-                super::operator_event(&format!(
+                super::house_query::host::operator_event(&format!(
                     "house furniture destroy acknowledgement unavailable: {error:?}"
                 ));
-                if let Some(busy) = super::checkout_outcome(&error) {
-                    super::park_command(busy);
-                } else if super::command_write::record_use_error(&error) {
+                if let Some(busy) = super::house_query::host::checkout_outcome(&error) {
+                    super::house_query::host::park_command(busy);
+                } else if super::house_query::host::record_use_error(&error) {
                     return None;
                 }
                 return Some(Ok(UseOutcome::rejected()));

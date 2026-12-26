@@ -11,10 +11,10 @@ pub(super) mod modify;
 
 use sha2::{Digest, Sha256};
 
-use super::ComposedFreshAdmission;
-use super::actor_spell::TrainingSave;
-use super::connection::UseCommand;
-use super::item_ref_admission::pinned_index;
+use super::task_board::host::ComposedFreshAdmission;
+use super::task_board::host::TrainingSave;
+use super::task_board::host::UseCommand;
+use super::task_board::host::pinned_index;
 use super::weapon_proficiency::{LiveProficiencyTrack, WeaponProficiencyDispatch};
 use crate::durability::character_proficiency::{
     CommittedProficiencyChange, DurableProficiencyState, ProficiencyCause,
@@ -344,8 +344,11 @@ pub(super) async fn execute(
         {
             return None;
         }
-        super::actor_spell::qualified_protection_zone(&mut runtime, owner.movement_cells(), actor)
-            == Some(true)
+        super::task_board::host::qualified_protection_zone(
+            &mut runtime,
+            owner.movement_cells(),
+            actor,
+        ) == Some(true)
     };
     let plan = plan_proficiency_selection(
         resolved.shape,

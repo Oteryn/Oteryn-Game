@@ -1,5 +1,5 @@
 //! Material projection from the same admitted item window as IMBUE_V1.
-use super::capabilities::OfferedCapability;
+use super::task_board::host::OfferedCapability;
 use oteryn_gameplay_items::imbuement::{IMBUEMENT_TIER_RULES, imbuement_recipe};
 use oteryn_protocol_oteryn::{imbuement, imbuement_details as wire, item_view::ItemHandle};
 pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {
@@ -38,11 +38,11 @@ pub(super) fn project(
     quotes.sort_by_key(|quote| (quote.family, quote.tier));
     Some(wire::Reply { item, quotes })
 }
-pub(super) async fn query<A: super::connection::FreshAdmissionAuthority>(
+pub(super) async fn query<A: super::task_board::host::FreshAdmissionAuthority>(
     authority: &A,
-    admitted: &super::connection::AdmittedSession,
+    admitted: &super::task_board::host::AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-    item_view: Option<&super::item_view::SessionItemView>,
+    item_view: Option<&super::task_board::host::SessionItemView>,
 ) -> super::imbuement::ImbuementReply {
     use super::imbuement::ImbuementReply as Outcome;
     let selected = admitted.continuity.selected_capabilities;
@@ -103,10 +103,10 @@ pub(super) async fn query<A: super::connection::FreshAdmissionAuthority>(
         other => other,
     }
 }
-impl super::ComposedFreshAdmission<'_, '_, '_> {
+impl super::task_board::host::ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn observe_imbuement_funds(
         &self,
-        admitted: super::connection::AdmittedSession,
+        admitted: super::task_board::host::AdmittedSession,
     ) -> Option<u64> {
         use crate::domain::currency::Coin;
         let fence = admitted.item_fence?;

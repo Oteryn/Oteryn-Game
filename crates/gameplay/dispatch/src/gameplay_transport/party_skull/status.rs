@@ -36,14 +36,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         runtime
             .assert_actor_spell_unreserved(actor)
             .map_err(|_| DurabilityError::Unavailable)?;
-        if !crate::gameplay_transport::battle_instinct_status::actor_is_current(&runtime, admitted)
-        {
+        if !super::super::chat_intent::host::actor_is_current(&runtime, admitted) {
             return Err(DurabilityError::Unavailable);
         }
         let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
-                crate::gameplay_transport::flag_busy(busy);
+                super::super::chat_intent::host::flag_busy(busy);
                 Err(crate::durability::DurabilityError::RootNotReady)
             }
             crate::durability::CheckoutOutcome::Failed(error) => Err(error),

@@ -1,7 +1,7 @@
 //! Liquid Black and Jack Springer use the existing NPC conversation, fenced
 //! QuestState writer and command receipt. The two closed source policies do not
 //! accept a client storage value, transition key or NPC proof.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::*;
 use crate::domain::CharacterId;
 use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
@@ -360,7 +360,7 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(item_fence.character_id)
         .await;
-    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let budget = super::host::AdmissionRetryBudget::for_command(admission.root);
     let fence = match super::read_npc_quest_fence(admission, command, &budget).await {
         Ok(fence) => fence,
         Err(error) => return error.reply(&intent, command, "liquid_black_fence"),

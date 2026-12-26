@@ -28,10 +28,10 @@ use sha2::{Digest, Sha256};
 mod cast_perks;
 #[path = "weapon_proficiency_shaping.rs"]
 pub(super) mod shaping;
-use super::timed_item_clock::ClockCheckpointError;
+use super::task_board::host::ClockCheckpointError;
 pub use shaping::ProductionProficiencyShaping;
 
-impl super::ComposedFreshAdmission<'_, '_, '_> {
+impl super::task_board::host::ComposedFreshAdmission<'_, '_, '_> {
     /// Equipment-owner reads initialise committed tracks even if the player never attacks.
     pub(super) async fn load_proficiency_equipment(
         &self,
@@ -764,7 +764,7 @@ pub struct WeaponProficiencyDispatch {
     pub(super) tracks: BTreeMap<String, LiveProficiencyTrack>,
     pub(super) pending_progress: BTreeMap<String, u32>,
     pub(super) dirty_since: Option<u64>,
-    pub(super) checkpoint: Option<super::proficiency_checkpoint::ProficiencyCheckpoint>,
+    pub(super) checkpoint: Option<super::task_board::host::ProficiencyCheckpoint>,
     pub(super) modification_cap:
         oteryn_gameplay_domain::domain::weapon_proficiency::ProficiencyModificationRateCap,
     seen_deaths: VecDeque<[u8; 16]>,

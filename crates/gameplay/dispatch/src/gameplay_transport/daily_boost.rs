@@ -1,5 +1,5 @@
 //! BOOSTED-1: the committed World/server-save choice shared by queries, kills and home spawns.
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::task_board::host::{AdmittedSession, ComposedFreshAdmission};
 use crate::content::ProjectV2AuthoringProfileData;
 use crate::durability::{DurabilityError, daily_boost::DailyBoostBinding};
 use crate::foundation::RuntimeScopeRefV1;
@@ -15,13 +15,13 @@ pub enum DailyBoostReply {
 
 #[cfg(test)]
 tokio::task_local! {
-    pub(in crate::gameplay_transport) static PRE_DAILY_BOOST_REPLY: super::logout::RetryBarrier;
+    pub(in crate::gameplay_transport) static PRE_DAILY_BOOST_REPLY: super::task_board::host::RetryBarrier;
 }
 
 pub(super) fn offered(
-    base: &[super::capabilities::OfferedCapability],
+    base: &[super::task_board::host::OfferedCapability],
     available: bool,
-) -> Vec<super::capabilities::OfferedCapability> {
+) -> Vec<super::task_board::host::OfferedCapability> {
     let mut offers: Vec<_> = base
         .iter()
         .copied()
@@ -31,7 +31,7 @@ pub(super) fn offered(
         let at = offers.partition_point(|c| c.id < wire::CAPABILITY_DAILY_BOOST_V1);
         offers.insert(
             at,
-            super::capabilities::OfferedCapability {
+            super::task_board::host::OfferedCapability {
                 id: wire::CAPABILITY_DAILY_BOOST_V1,
                 requires: &[],
             },
@@ -87,7 +87,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn initialize_daily_boost(&self) -> Result<(), ()> {
         self.load_daily_boost(
             false,
-            super::operation_deadline(super::COMMAND_HOLDER_WINDOW),
+            super::task_board::host::operation_deadline(
+                super::task_board::host::COMMAND_HOLDER_WINDOW,
+            ),
         )
         .await
         .map(|_| ())
@@ -135,7 +137,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if pools.0.is_empty() || pools.1.is_empty() {
             return Ok(false);
         }
-        let selection = super::AdmissionRetryBudget::for_command(self.root)
+        let selection = super::task_board::host::AdmissionRetryBudget::for_command(self.root)
             .retry_preflight("daily_boost", || {
                 self.root.prepare_daily_boost(
                     self.character,
@@ -187,11 +189,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Enter after command ingress has read its own fences, so the fixture
         // competes with the draw checkout while a trade request is retained.
         let binding = self.runtime.lock().await.binding();
-        super::monk_save::postgres_tests::maintain_authority_ready(self).await;
+        super::task_board::host::maintain_authority_ready(self).await;
         let holder = (match self.root.checkout_semantic_pass().checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
-                crate::gameplay_transport::flag_busy(busy);
+                super::task_board::host::flag_busy(busy);
                 Err(crate::durability::DurabilityError::RootNotReady)
             }
             crate::durability::CheckoutOutcome::Failed(error) => Err(error),
@@ -229,7 +231,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return DailyBoostReply::Rejected;
         }
-        let deadline = super::operation_deadline(super::COMMAND_HOLDER_WINDOW);
+        let deadline = super::task_board::host::operation_deadline(
+            super::task_board::host::COMMAND_HOLDER_WINDOW,
+        );
         let load = self.load_daily_boost(true, deadline);
         #[cfg(test)]
         let load = self.load_with_test_trade_contention(fence, load);

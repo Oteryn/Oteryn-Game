@@ -1,5 +1,5 @@
 //! Yasir's source reward for opening the existing trade window.
-use super::super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::super::host::{ComposedFreshAdmission, UseCommand};
 use super::*;
 
 /// Yasir's source placement when `outcome` opened the trade window on the intent's NPC.

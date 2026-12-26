@@ -1,9 +1,9 @@
 //! S04c extends the existing CHAT owner and its World relay; no second chat service.
+use super::host::AdmittedSession;
 use super::*;
 use crate::durability::chat_public::{HelpAction, HelpReceipt, PublicChatAccess};
 use crate::durability::chat_text::TEXT_MAX_CHARS;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::gameplay_transport::connection::AdmittedSession;
 use oteryn_gameplay_social_rules::public_channels::{PublicChatFacts, PublicRoom};
 use oteryn_protocol_oteryn::chat::public_channels::CAPABILITY_CHAT_PUBLIC_CHANNELS_V1;
 
@@ -389,7 +389,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None => (self.states.chat.level(admitted.game_session_id), false),
             }
         };
-        let access = super::super::AdmissionRetryBudget::for_command(self.root)
+        let access = super::host::AdmissionRetryBudget::for_command(self.root)
             .retry_command_guard(async || {
                 self.root
                     .read_public_chat_access(self.character, self.holder, fence)
@@ -463,7 +463,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             // A chat command is never parked, so a busy holder is waited for here. Only a
             // refused checkout is repeated, before any SQL of this command.
-            let receipt = super::super::AdmissionRetryBudget::for_command(self.root)
+            let receipt = super::host::AdmissionRetryBudget::for_command(self.root)
                 .retry_durability("help_channel_receipt", || {
                     self.root.read_help_channel_receipt(
                         self.character,
@@ -497,7 +497,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some((action, target)) = request else {
             return Some(refusal);
         };
-        super::super::AdmissionRetryBudget::for_command(self.root)
+        super::host::AdmissionRetryBudget::for_command(self.root)
             .retry_durability("help_channel_refusal", || {
                 self.root.refuse_help_channel(
                     self.character,
@@ -664,7 +664,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await;
             };
-            let changed = super::super::AdmissionRetryBudget::for_command(self.root)
+            let changed = super::host::AdmissionRetryBudget::for_command(self.root)
                 .retry_durability("help_channel_change", || {
                     self.root.mutate_help_channel(
                         self.character,

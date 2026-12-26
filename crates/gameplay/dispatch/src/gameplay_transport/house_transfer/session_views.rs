@@ -1,13 +1,12 @@
 //! Existing session projection owners follow a genuine committed House handoff.
 //! These are data and account pull registrations, never session/lease grants.
+use super::super::house_query::host::{
+    AdmissionRefusal, AdmissionRetryBudget, AdmittedSession, ComposedFreshAdmission,
+    QUEST_OBLIGATION_RETRY, item_fence_of,
+};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::house_scope_handoff::HouseId;
 use crate::foundation::{GameSessionId, GameSessionState, RuntimeScopeRefV1};
-use crate::gameplay_transport::{
-    AdmissionRetryBudget, ComposedFreshAdmission, QUEST_OBLIGATION_RETRY,
-    connection::{AdmissionRefusal, AdmittedSession},
-    item_fence_of,
-};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Run before COMMIT while the parent holds the current runtime lock.

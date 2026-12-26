@@ -1,5 +1,5 @@
 //! Current Channel-only advisory preview; original161 remains the sole allocation writer.
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::task_board::host::{AdmittedSession, ComposedFreshAdmission};
 use oteryn_gameplay_progression::{
     wheel::{WheelAllocation, WheelDomain, WheelRuleset, WheelSlots},
     wheel_gem_data::WheelGemData,
@@ -27,7 +27,7 @@ pub(super) async fn execute(
     }
     {
         let runtime = owner.runtime.lock().await;
-        if !super::battle_instinct_status::actor_is_current(&runtime, a) {
+        if !super::task_board::host::actor_is_current(&runtime, a) {
             return None;
         }
     }
@@ -133,7 +133,7 @@ pub(super) async fn execute(
 
     {
         let runtime = owner.runtime.lock().await;
-        if !super::battle_instinct_status::actor_is_current(&runtime, a) {
+        if !super::task_board::host::actor_is_current(&runtime, a) {
             return None;
         }
     }
@@ -179,10 +179,11 @@ pub(super) async fn gift_status(
         // the owner cannot establish the answer within its foreground budget.
         let generation = Some(admitted.continuity.connection_generation);
         let budget =
-            super::AdmissionRetryBudget::for_foreground_command(owner.root).map_err(|_| ())?;
+            super::task_board::host::AdmissionRetryBudget::for_foreground_command(owner.root)
+                .map_err(|_| ())?;
         let recovered = budget
             .retry_unavailable(async || {
-                let unavailable = super::AdmissionRefusal::Unavailable;
+                let unavailable = super::task_board::host::AdmissionRefusal::Unavailable;
                 let Some((stage, remaining)) = gift_status_snapshot(owner, admitted).await else {
                     return Ok(None);
                 };
@@ -222,7 +223,7 @@ async fn gift_status_snapshot(
     admitted: AdmittedSession,
 ) -> Option<(u8, Option<u64>)> {
     let runtime = owner.runtime.lock().await;
-    if !super::battle_instinct_status::actor_is_current(&runtime, admitted) {
+    if !super::task_board::host::actor_is_current(&runtime, admitted) {
         return None;
     }
     let states = owner.states.spell_states.lock().await;

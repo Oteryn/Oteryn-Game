@@ -1,5 +1,5 @@
 //! Admission projection of BED-REGEN durable Soul/food and online residuals.
-use super::last_position::AdmissionPosition;
+use super::house_query::host::AdmissionPosition;
 use crate::foundation::WorldId;
 
 pub(super) fn admitted_rest(decided: &AdmissionPosition, world: WorldId) -> Option<[u32; 4]> {

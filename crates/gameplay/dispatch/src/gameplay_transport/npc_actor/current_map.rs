@@ -117,7 +117,7 @@ fn items_clear(native: &NativeGameplayState, items: &[DurableTileItem]) -> bool 
     })
 }
 
-impl super::super::ComposedFreshAdmission<'_, '_, '_> {
+impl super::super::npc_command::host::ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn commit_npc_walk(
         &self,
         proposal: NpcWalkProposal,
@@ -193,11 +193,11 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
-                crate::gameplay_transport::flag_busy(busy);
+                super::super::npc_command::host::flag_busy(busy);
                 None
             }
             crate::durability::CheckoutOutcome::Failed(error) => {
-                crate::gameplay_transport::report_checkout_failure(&error);
+                super::super::npc_command::host::report_checkout_failure(&error);
                 None
             }
         })?;
@@ -274,7 +274,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         room: &crate::content::QualifiedNativeEntryRoom,
         native: &NativeGameplayState,
     ) -> Option<std::sync::Arc<MonsterTurnFacts>> {
-        use super::super::monster_profile_cycle::memory_turn::reads_memory;
+        use super::super::npc_command::host::reads_memory;
         let due = {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;

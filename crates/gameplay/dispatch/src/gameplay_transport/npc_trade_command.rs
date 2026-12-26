@@ -14,10 +14,10 @@ use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTradeIntent, 
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use sha2::{Digest, Sha256};
 
-use super::ComposedFreshAdmission;
-use super::connection::UseCommand;
-use super::item_ref_admission::{generation_item_facts, pinned_index};
 use super::npc_command::NpcTradeRefusal;
+use super::npc_command::host::ComposedFreshAdmission;
+use super::npc_command::host::UseCommand;
+use super::npc_command::host::{generation_item_facts, pinned_index};
 use crate::content::ActiveGeneration;
 use crate::content::item_ref::ITEM_FAMILY;
 use crate::domain::currency::{COIN_DEFINITION_FAMILY, Coin};
@@ -151,7 +151,7 @@ tokio::task_local! {
 
 pub(super) async fn recover_packed_trade(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
-    lost: &super::connection::AdmittedSession,
+    lost: &super::npc_command::host::AdmittedSession,
 ) -> Option<()> {
     reconcile_packed_trade(
         &admission.states.command_ingress,
@@ -174,12 +174,12 @@ pub(super) async fn recover_packed_trade(
 }
 
 pub(super) async fn reconcile_packed_trade(
-    ingress: &super::session_ingress::SessionCommands,
+    ingress: &super::npc_command::host::SessionCommands,
     session: GameSessionId,
     original_fence: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
     read_owner: impl AsyncFnOnce(CommandRef, [u8; 16]) -> Result<Option<NpcTradeReceipt>, NpcTradeError>,
 ) -> Option<()> {
-    use super::session_ingress::UseReceipt;
+    use super::npc_command::host::UseReceipt;
     use oteryn_protocol_oteryn::npc_service::decode_npc_trade_intent_for;
 
     let Some((reference, wire, UseReceipt::PackedNpcTrade)) =
@@ -295,11 +295,13 @@ pub(super) async fn trade(
             .await
             .map_err(|_| Box::new(NpcTradeStep::Retryable))?
     } else {
-        super::flag_lane_checkout(admission.try_spell_lane_permit().await.checkout_outcome())
-            .ok_or_else(|| Box::new(NpcTradeStep::Unknown))?
+        super::npc_command::host::flag_lane_checkout(
+            admission.try_spell_lane_permit().await.checkout_outcome(),
+        )
+        .ok_or_else(|| Box::new(NpcTradeStep::Unknown))?
     };
     let command_ref = CommandRef::new(session, command_id);
-    use super::session_ingress::{UseReceipt, WriteState};
+    use super::npc_command::host::{UseReceipt, WriteState};
     let ingress = &admission.states.command_ingress;
     if !matches!(mode, Mode::Packed) {
         ingress.set_use_receipt(command_ref, Some(UseReceipt::NpcTrade(intent, mode)));
@@ -309,10 +311,10 @@ pub(super) async fn trade(
         admission.mark_house_command(
             command_ref,
             fence,
-            super::use_receipt_recovery::HouseCommandReceipt::NpcTrade(intent, mode),
+            super::npc_command::host::HouseCommandReceipt::NpcTrade(intent, mode),
         );
     }
-    let retry = super::AdmissionRetryBudget::for_command(admission.root);
+    let retry = super::npc_command::host::AdmissionRetryBudget::for_command(admission.root);
     let receipt = retry
         .retry_command_guard(async || {
             match admission
@@ -348,7 +350,7 @@ pub(super) async fn trade(
         }
         Ok(None) => {}
         Err(NpcTradeError::Unavailable(error)) => {
-            super::flag_checkout(error);
+            super::npc_command::host::flag_checkout(error);
             return Err(Box::new(NpcTradeStep::unavailable(mode)));
         }
         Ok(Some(_)) | Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
@@ -361,7 +363,7 @@ pub(super) async fn trade(
     {
         Ok(selection) => selection,
         Err(NpcTradeError::Unavailable(error)) => {
-            super::flag_checkout(error);
+            super::npc_command::host::flag_checkout(error);
             return Err(Box::new(NpcTradeStep::unavailable(mode)));
         }
         Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
@@ -410,7 +412,7 @@ pub(super) async fn trade(
         },
         Ok(None) => return Err(Box::new(NpcTradeStep::rejected())),
         Err(ItemTransferError::Unavailable(error)) => {
-            super::flag_checkout(error);
+            super::npc_command::host::flag_checkout(error);
             return Err(Box::new(NpcTradeStep::unavailable(mode)));
         }
         Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
@@ -641,7 +643,7 @@ pub(super) async fn trade(
     if is_hireling {
         let (runtime, spells) = admission.runtime_with_spell_states().await;
         if fence.game_session_id != session
-            || !super::composed_admission::current_item_actor(&runtime, &spells, actor, fence)
+            || !super::npc_command::host::current_item_actor(&runtime, &spells, actor, fence)
             || admission
                 .states
                 .npc_conversations
@@ -662,7 +664,7 @@ pub(super) async fn trade(
     // source fence; the runtime guard above ends with its block, so it is
     // released before the transaction waits for inventory locks.
     let carlos_sale = crate::durability::quest_state::carlos_trade::is_food_sale(&request);
-    let weights = super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
+    let weights = super::npc_command::host::NativeItemWeights(native).for_admission(admission);
     let result = if let Some(selection) = hireling {
         admission
             .root
@@ -716,7 +718,7 @@ pub(super) async fn trade(
         ingress.record_write(command_ref, WriteState::Committed);
         if is_hireling {
             let (runtime, spells) = admission.runtime_with_spell_states().await;
-            if !super::composed_admission::current_item_actor(&runtime, &spells, actor, fence) {
+            if !super::npc_command::host::current_item_actor(&runtime, &spells, actor, fence) {
                 return Err(Box::new(NpcTradeStep::Unknown));
             }
         }
@@ -752,7 +754,8 @@ pub(super) async fn trade(
             // A retired holder can only be replenished outside the spell lane.
             // The receipt read is fenced by the same occurrence lock as the write.
             drop(permit);
-            let budget = super::AdmissionRetryBudget::for_initial_read(admission.root);
+            let budget =
+                super::npc_command::host::AdmissionRetryBudget::for_initial_read(admission.root);
             return loop {
                 let receipt = admission
                     .root
@@ -776,7 +779,9 @@ pub(super) async fn trade(
                     }
                     Some(_) => break Err(Box::new(NpcTradeStep::rejected())),
                     None if budget
-                        .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                        .retries_unavailable(
+                            super::npc_command::host::AdmissionRefusal::Unavailable,
+                        )
                         .await => {}
                     None => break Err(Box::new(NpcTradeStep::Unknown)),
                 }
@@ -786,7 +791,10 @@ pub(super) async fn trade(
     };
     if carlos_sale && outcome.is_ok() {
         drop(permit);
-        super::without_command_parking(admission.refresh_quest_session(session, false)).await;
+        super::npc_command::host::without_command_parking(
+            admission.refresh_quest_session(session, false),
+        )
+        .await;
     }
     if include_equipped && outcome.is_ok() {
         admission
@@ -823,14 +831,15 @@ async fn refresh_sold_equipment(
         .await
         .house_actor_state(actor, session)
         .is_ok();
-    let refresh = super::without_command_parking(
+    let refresh = super::npc_command::host::without_command_parking(
         admission.refresh_clock_equipment_effects(actor, session, fence, house),
     )
     .await;
-    match super::timed_item_clock::ClockCheckpointError::classify(refresh) {
-        super::CheckoutOutcome::Acquired(true) => return,
-        super::CheckoutOutcome::Acquired(false) | super::CheckoutOutcome::Busy(_) => {}
-        super::CheckoutOutcome::Failed(error) => error.report(),
+    match super::npc_command::host::ClockCheckpointError::classify(refresh) {
+        super::npc_command::host::CheckoutOutcome::Acquired(true) => return,
+        super::npc_command::host::CheckoutOutcome::Acquired(false)
+        | super::npc_command::host::CheckoutOutcome::Busy(_) => {}
+        super::npc_command::host::CheckoutOutcome::Failed(error) => error.report(),
     }
     admission
         .states
@@ -862,12 +871,14 @@ fn step_of(
             gold: trade.total_gold_units,
         }),
         Err(NpcTradeError::Unavailable(error)) => {
-            super::flag_checkout(error);
+            super::npc_command::host::flag_checkout(error);
             Err(Box::new(NpcTradeStep::Unknown))
         }
         Err(refusal) => {
             // The client gets no cause here, so the log keeps it.
-            super::operator_event(&format!("event=npc_trade_refused cause={refusal:?}"));
+            super::npc_command::host::operator_event(&format!(
+                "event=npc_trade_refused cause={refusal:?}"
+            ));
             Err(Box::new(NpcTradeStep::rejected()))
         }
     }
@@ -900,5 +911,5 @@ mod tests;
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static TRADE_BACKPACK_CHECKOUT_PROBE:
-        std::cell::Cell<Option<std::sync::Arc<super::composed_admission::HolderCheckoutProbe>>>;
+        std::cell::Cell<Option<std::sync::Arc<super::npc_command::host::HolderCheckoutProbe>>>;
 }

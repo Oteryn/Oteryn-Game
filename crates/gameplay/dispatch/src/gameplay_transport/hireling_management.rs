@@ -1,5 +1,5 @@
 //! Identity-specific management complements the existing command220 without guessing a Hireling.
-use super::{ComposedFreshAdmission,capabilities::OfferedCapability,connection::{AdmittedSession,UseCommand}};
+use super::npc_command::host::{AdmittedSession, ComposedFreshAdmission, OfferedCapability, UseCommand};
 use oteryn_protocol_oteryn::hireling::{CAPABILITY_HIRELING_V1,management as wire};
 
 pub(super) fn offered(base:&[OfferedCapability],available:bool)->Vec<OfferedCapability>{
@@ -32,7 +32,7 @@ pub(super) async fn execute(owner:&ComposedFreshAdmission<'_,'_,'_>,admitted:Adm
         let reference = crate::foundation::CommandRef::new(
             admitted.game_session_id, crate::foundation::CommandId::new(command).ok()?,
         );
-        owner.mark_house_command(reference, fence, super::use_receipt_recovery::HouseCommandReceipt::Management(request));
+        owner.mark_house_command(reference, fence, super::npc_command::host::HouseCommandReceipt::Management(request));
     }
     let reply=match request {
         wire::Request::Projection=>{

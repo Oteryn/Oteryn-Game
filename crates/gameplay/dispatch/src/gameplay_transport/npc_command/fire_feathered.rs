@@ -1,5 +1,5 @@
 //! Guardian is the retained native NPC, never an invented boss.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::quest_dialogue::{self, Choice, Step};
 use super::*;
 use oteryn_gameplay_quests::quest::fire_feathered_native as quest;

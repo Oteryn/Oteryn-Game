@@ -1,5 +1,5 @@
 //! Content selects a bounded exchange; the shared quest transaction owns every effect.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::quest_dialogue::{self, Choice, Step, Topic};
 use super::*;
 use oteryn_gameplay_quests::quest::world_callbacks::Storage;
@@ -169,14 +169,14 @@ fn storehouse_available(
         .iter()
         .filter(|depth| **depth == 0)
         .nth(usize::from(ordinal))?;
-    if map.facts.base_hidden(key) || !super::super::quest_callbacks::matches(map, callback, key) {
+    if map.facts.base_hidden(key) || !super::host::matches(map, callback, key) {
         return None;
     }
     let destination = callback.teleport?;
     let expected = runtime.read_actor_position(actor).ok()?;
     let pz_blocked = {
         let states = admission.states.spell_states.try_lock().ok()?;
-        super::super::pvp_live::pz_blocked(&states, actor, session, admission.owner_now())
+        super::host::pz_blocked(&states, actor, session, admission.owner_now())
     };
     let doors = floor::BundleDoors(&map.facts);
     for position in [source, destination] {
@@ -388,7 +388,7 @@ fn cartography_map_admitted(
     const MAP: &str = "oteryn:item.tibia.i22107";
     const REVISION: &str = "definition-r1";
     let generation = admission.active_generation;
-    super::super::item_ref_admission::pinned_index(runtime, generation)
+    super::host::pinned_index(runtime, generation)
         .and_then(|index| index.definition_ref("Item", MAP, REVISION))
         .is_some()
         && generation
@@ -800,7 +800,7 @@ pub(super) fn prepare(
                             )?;
                             let remaining = started
                                 .saturating_add(86400)
-                                .saturating_sub(crate::gameplay_transport::unix_seconds()?);
+                                .saturating_sub(super::host::unix_seconds()?);
                             if remaining > 0 {
                                 return refusal(&[offer_topic::waiting_reply(remaining)], None);
                             }
@@ -1044,7 +1044,7 @@ pub(super) fn prepare(
                 let cave_purchase = offer.npc == "oteryn:npc.gnommander" && offer.topic == 20;
                 if let Some(cooldown) = &offer.cooldown {
                     let reported = track_value(&cooldown.track)?;
-                    let now = crate::gameplay_transport::unix_seconds()?;
+                    let now = super::host::unix_seconds()?;
                     let remaining =
                         i64::from(cooldown.seconds).saturating_sub(now.saturating_sub(reported));
                     if remaining > 0 {

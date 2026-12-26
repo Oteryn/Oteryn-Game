@@ -106,7 +106,7 @@ pub(super) async fn start(
     let hirelings = targets.hirelings;
     if hirelings.is_empty() {
         return Some(super::ServerModalOutcome::Receipt(
-            ReceiptOutcome::Committed(super::super::store::purchase_recovery::purchase_refusal(
+            ReceiptOutcome::Committed(super::super::store::purchase_refusal(
                 extended && targets.unsubmitted,
                 wire::StorePurchaseCode::OfferUnavailable,
             )),
@@ -280,7 +280,7 @@ async fn complete(
             .contains(wire::CAPABILITY_STORE_REFUSAL_REASON_V1),
     };
     Some(super::ServerModalOutcome::Receipt(
-        super::super::store::purchase_recovery::execute(
+        super::super::store::execute_purchase(
             owner,
             admitted,
             command_id,

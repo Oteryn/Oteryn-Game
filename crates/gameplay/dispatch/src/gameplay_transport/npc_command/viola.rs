@@ -1,5 +1,5 @@
 //! Placed Viola uses command 7; current Wiki retires her spell-teaching service.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::*;
 use crate::durability::tutorial_viola::{ViolaAction, ViolaReply};
 use crate::foundation::{CommandId, CommandRef};
@@ -197,7 +197,7 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(item_fence.character_id)
         .await;
-    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let budget = super::host::AdmissionRetryBudget::for_command(admission.root);
     #[cfg(test)]
     if let Ok(barrier) = VIOLA_CONFIRMATION_FENCE.try_with(std::sync::Arc::clone) {
         barrier.0.notify_one();
@@ -282,8 +282,7 @@ pub(super) async fn apply(
             reference,
             action,
             binding.policy.clone(),
-            &super::super::item_ref_admission::NativeItemWeights(native)
-                .with_suspended_imbuements(admission, None),
+            &super::host::NativeItemWeights(native).with_suspended_imbuements(admission, None),
             output,
             native.source_digest(),
         )

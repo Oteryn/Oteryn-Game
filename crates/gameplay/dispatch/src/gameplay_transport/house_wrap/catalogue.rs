@@ -19,19 +19,21 @@ pub(in crate::gameplay_transport) async fn read(
     };
     // The query stores nothing of the player's, so a read that failed for a passing reason is
     // repeated within the command's budget and then answered like a busy `execute`.
-    let budget = super::super::AdmissionRetryBudget::for_item_command(owner.root);
+    let budget =
+        super::super::house_query::host::AdmissionRetryBudget::for_item_command(owner.root);
     loop {
-        let (stage, error) =
-            match super::super::observe_parking(attempt(owner, admitted, actor, fence, page))
-                .await
-                .0
-            {
-                Ok(answer) => return answer,
-                Err(failed) => failed,
-            };
+        let (stage, error) = match super::super::house_query::host::observe_parking(attempt(
+            owner, admitted, actor, fence, page,
+        ))
+        .await
+        .0
+        {
+            Ok(answer) => return answer,
+            Err(failed) => failed,
+        };
         if passes_later(&error)
             && budget
-                .retries_unavailable(super::super::AdmissionRefusal::Unavailable)
+                .retries_unavailable(super::super::house_query::host::AdmissionRefusal::Unavailable)
                 .await
         {
             record_failure(stage, "retried", &error);
@@ -39,7 +41,7 @@ pub(in crate::gameplay_transport) async fn read(
         }
         record_failure(stage, "refused", &error);
         if error.permanent_reason().is_none() {
-            super::super::command_write::record_read_failed();
+            super::super::house_query::host::record_read_failed();
         }
         return Some(Err(wire::Refusal::Stale));
     }

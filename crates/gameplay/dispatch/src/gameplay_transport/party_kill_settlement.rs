@@ -1,9 +1,8 @@
 //! Composes the real kill drain with one atomic multi-Character XP transaction.
-use super::{
-    ComposedFreshAdmission,
-    kill_reward::{PendingKillSettlement, TaskBoardKillRecipient},
-    party_xp::{PartyXpPlan, plan_shared_xp_in_transaction},
+use super::chat_intent::host::{
+    ComposedFreshAdmission, PendingKillSettlement, TaskBoardKillRecipient,
 };
+use super::party_xp::{PartyXpPlan, plan_shared_xp_in_transaction};
 use crate::combat::{CombatDeathRewardXpError, RewardProgressionBinding};
 use crate::content::character_progression_content::CHARACTER_EXPERIENCE_TABLE_LEVELS;
 use crate::durability::{
@@ -43,8 +42,8 @@ fn key(entry: &PendingKillSettlement) -> Vec<u8> {
 /// The Channel state one kill transaction reads, locked in its fixed order, and its pass.
 struct KillPass<'g> {
     runtime: tokio::sync::MutexGuard<'g, ChannelRuntimeV1>,
-    states: tokio::sync::MutexGuard<'g, super::actor_spell::ChannelSpellStates>,
-    attack: tokio::sync::MutexGuard<'g, super::attack::ChannelAttackStates>,
+    states: tokio::sync::MutexGuard<'g, super::chat_intent::host::ChannelSpellStates>,
+    attack: tokio::sync::MutexGuard<'g, super::chat_intent::host::ChannelAttackStates>,
     pass: IssuedSemanticPass,
 }
 
@@ -79,7 +78,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             };
             if !self.root.wait_step_turn(step).await {
-                super::flag_busy(busy);
+                super::chat_intent::host::flag_busy(busy);
                 return Err(DurabilityError::RootNotReady.into());
             }
         }
@@ -322,7 +321,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &SpellLanePermit,
         entry: &PendingKillSettlement,
-        source: &super::source_death::SoulWarAction,
+        source: &super::chat_intent::host::SoulWarAction,
     ) -> Result<SettledPartyXp, CharacterProgressionError> {
         if !source.matches_entry(entry) {
             return Err(rejected());
@@ -338,7 +337,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &SpellLanePermit,
         entry: &PendingKillSettlement,
-        source: Option<&super::source_death::SoulWarAction>,
+        source: Option<&super::chat_intent::host::SoulWarAction>,
     ) -> Result<SettledPartyXp, CharacterProgressionError> {
         if !entry.commits_experience() {
             return Err(rejected());
@@ -371,7 +370,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             recipients.insert(member.character, (member.session, None));
         }
         for (character, session, lease) in
-            super::quest_kill_objectives::boss_objective_recipients(entry)
+            super::chat_intent::host::boss_objective_recipients(entry)
         {
             // The current XP member keeps its own fence. Only an exact match
             // against the frozen quest recipient can earn BossStorage later.
@@ -455,8 +454,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             });
         }
         let endgame_kill = entry.soulpit_experience.is_none()
-            && super::kill_reward::tracks_native_progression(&entry.creature);
-        let objective_kill = super::grizzly_kills::native_goals::session(entry).is_some()
+            && super::chat_intent::host::tracks_native_progression(&entry.creature);
+        let objective_kill = super::chat_intent::host::grizzly_session(entry).is_some()
             || entry
                 .objectives
                 .as_ref()
@@ -541,13 +540,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 && damage.session == Some(member.fence.game_session_id)
                                 && damage.lease_generation == Some(member.fence.character_lease_generation))))
                             .collect::<Vec<_>>();
-                        let objectives = match super::quest_kill_objectives::apply_in_transaction(
+                        let objectives = match super::chat_intent::host::apply_kill_objectives(
                             &mut tx, owner.holder, entry, &participants, quest_fences, owner.quest_catalogue.as_deref()).await {
                             Ok(committed) => committed, Err(error) => return Ok(Err(error)),
                         };
                         entry.retain_boss_achievements(&mut tx, false).await?;
                         party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
-                        super::quest_kill_objectives::publish(_attack.kills(), &objectives);
+                        super::chat_intent::host::publish_kill_objectives(_attack.kills(), &objectives);
                         publish_stamina(states, runtime, previous, entry, &awards);
                         return Ok(Ok((awards, None)));
                     }
@@ -677,7 +676,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         && let Some(captured) = &entry.activity_death
                         && !crate::durability::activity_handoff::boss_room::record_defeat_in_transaction(
                             &mut tx, entry.facts.death.runtime_scope(), entry.facts.death.scope_ownership_generation(),
-                            &captured.creature, super::kill_reward::personal_death_id(entry.facts.death),
+                            &captured.creature, super::chat_intent::host::personal_death_id(entry.facts.death),
                             entry.boss_reward.as_ref().map_or(Ok(captured.died_at_unix_ms), |reward|
                                 i64::try_from(reward.died_at_unix_ms).map_err(|_| DurabilityError::InvalidStoredState))?,
                         ).await? {
@@ -685,7 +684,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                     if endgame_kill && crate::durability::activity_handoff::boss_room::record_native_defeat_earned_in_transaction(
                         &mut tx, entry.facts.death.runtime_scope(), entry.facts.death.scope_ownership_generation(),
-                        &entry.creature, super::kill_reward::personal_death_id(entry.facts.death),
+                        &entry.creature, super::chat_intent::host::personal_death_id(entry.facts.death),
                         // The chest owner uses its frozen wall clock; nonreward
                         // deaths use the separately retained activity occurrence.
                         entry.boss_reward.as_ref()
@@ -706,13 +705,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             &mut tx, owner.holder, death, &entry.creature, &participants,
                         ).await { return Ok(Err(error)); }
                     }
-                    let objectives = match super::quest_kill_objectives::apply_in_transaction(
+                    let objectives = match super::chat_intent::host::apply_kill_objectives(
                         &mut tx, owner.holder, entry, &participants, quest_fences, owner.quest_catalogue.as_deref()).await {
                         Ok(committed) => committed, Err(error) => return Ok(Err(error)),
                     };
                     entry.retain_boss_achievements(&mut tx, false).await?;
                         party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
-                    super::quest_kill_objectives::publish(_attack.kills(), &objectives);
+                    super::chat_intent::host::publish_kill_objectives(_attack.kills(), &objectives);
                     **beregar_reward = objectives.iter().any(|receipt| receipt.changes.iter().any(|change| {
                         change.track == "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/pythius_defeated"
                             && change.after == 1
@@ -803,7 +802,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
             }
             if let Some(xp) = award.xp {
-                leveled.extend(super::level_up_live::leveled_character(&xp));
+                leveled.extend(super::chat_intent::host::leveled_character(&xp));
                 if let Some(slot) = slots
                     .iter_mut()
                     .find(|s| s.character_id() == award.character)
@@ -865,8 +864,8 @@ async fn initialize(
 
 fn forge_dust_for_member(
     entry: &PendingKillSettlement,
-    states: &super::actor_spell::ChannelSpellStates,
-    attack: &super::attack::ChannelAttackStates,
+    states: &super::chat_intent::host::ChannelSpellStates,
+    attack: &super::chat_intent::host::ChannelAttackStates,
     member: &super::party_xp::XpParticipant,
 ) -> Option<u32> {
     use crate::domain::forge_creature::{ForgeRecipientFacts, eligible_dust_recipient};
@@ -880,7 +879,7 @@ fn forge_dust_for_member(
         && (attack
             .in_fight_until(member.actor, member.session, now)
             .is_some()
-            || super::pvp_live::logout_blocked(states, member.actor, member.session, now));
+            || super::chat_intent::host::logout_blocked(states, member.actor, member.session, now));
     let eligible = eligible_dust_recipient(ForgeRecipientFacts {
         premium: member.premium,
         logout_blocked: blocked,
@@ -901,7 +900,7 @@ fn forge_dust_for_member(
 
 // All recipients (including shared party members) use the same committed kill timestamp.
 fn publish_stamina(
-    states: &mut super::actor_spell::ChannelSpellStates,
+    states: &mut super::chat_intent::host::ChannelSpellStates,
     runtime: &crate::foundation::ChannelRuntimeV1,
     plan: &PartyXpPlan,
     entry: &PendingKillSettlement,
@@ -972,7 +971,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         skips_corpse: bool,
     ) -> Result<(), CharacterProgressionError> {
         if entry.boss_reward.is_none()
-            && !super::quest_kill_objectives::has_grave_boss_credit(entry)
+            && !super::chat_intent::host::has_grave_boss_credit(entry)
             && oteryn_gameplay_quests::quest::source_deaths::overlord(&entry.creature).is_none()
             && !entry.has_boss_achievement_work()
         {
@@ -981,7 +980,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.prepare_boss_rewards(entry).await?;
         let mut recipients = std::collections::BTreeMap::new();
         for (character, session, lease) in
-            super::quest_kill_objectives::boss_objective_recipients(entry)
+            super::chat_intent::host::boss_objective_recipients(entry)
         {
             recipients.insert(character, (session, lease));
         }
@@ -1053,9 +1052,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let objectives =
                         if oteryn_gameplay_quests::quest::source_deaths::overlord(&entry.creature)
                             .is_some()
-                            || super::quest_kill_objectives::has_grave_boss_credit(entry)
+                            || super::chat_intent::host::has_grave_boss_credit(entry)
                         {
-                            super::quest_kill_objectives::apply_in_transaction(
+                            super::chat_intent::host::apply_kill_objectives(
                                 &mut tx,
                                 owner.holder,
                                 entry,
@@ -1065,7 +1064,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             )
                             .await
                             .map_err(|error| {
-                                super::operator_event(&format!(
+                                super::chat_intent::host::operator_event(&format!(
                                     "boss_quest_settle_deferred reason={error:?}"
                                 ));
                                 DurabilityError::Unavailable
@@ -1077,7 +1076,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .retain_boss_achievements(&mut tx, skips_corpse)
                         .await?;
                     party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
-                    super::quest_kill_objectives::publish(attack.kills(), &objectives);
+                    super::chat_intent::host::publish_kill_objectives(attack.kills(), &objectives);
                     Ok(())
                 })
             })

@@ -1,14 +1,13 @@
 //! Fresh House admission initializes Character data under its genuine Channel source.
 //! No physical Channel position or House write authority is manufactured here.
+use super::super::super::house_query::host::{
+    AdmissionRefusal, AdmissionRetryBudget, AdmittedSession, ComposedFreshAdmission,
+    RECONCILE_ATTEMPTS, RECONCILE_BACKOFF, SessionProgressionBinding,
+    character_progression_binding, item_fence_of, operator_event,
+};
+use super::super::super::house_query::host::{CastFactsLoad, load_character_cast_facts};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{GameSessionId, GameSessionState, RuntimeScopeRefV1};
-use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
-use crate::gameplay_transport::{
-    AdmissionRetryBudget, ComposedFreshAdmission, RECONCILE_ATTEMPTS, RECONCILE_BACKOFF,
-    SessionProgressionBinding, character_progression_binding,
-    connection::{AdmissionRefusal, AdmittedSession},
-    item_fence_of, operator_event,
-};
 
 #[path = "source_progression/recovery.rs"]
 mod recovery;

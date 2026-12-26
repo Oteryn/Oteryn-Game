@@ -1,9 +1,9 @@
+use super::super::task_board::host::AdmissionRetryBudget;
+use super::super::task_board::host::AdmittedSession;
+use super::super::task_board::host::ChannelSpellStates;
 use super::*;
-use crate::gameplay_transport::AdmissionRetryBudget;
-use crate::gameplay_transport::connection::AdmittedSession;
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
-use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use crate::durability::prey::{PreyCheckpoint, PreyCheckpointBatch};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_gameplay_characters::stamina::HuntingActivityClock;
 use oteryn_gameplay_progression::prey::difficulty::{PreyActivityKind, PreyDefenseMode};
 
@@ -267,7 +267,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return true;
         }
         if self.drain_kill_rewards(session).await
-            != super::super::kill_reward::DrainOutcome::Drained
+            != super::super::task_board::host::DrainOutcome::Drained
         {
             return false;
         }
@@ -406,7 +406,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return false;
         };
-        let Some(item) = super::super::item_fence_of(current) else {
+        let Some(item) = super::super::task_board::host::item_fence_of(current) else {
             return false;
         };
         let admitted = AdmittedSession {
@@ -414,9 +414,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             world_id: item.runtime_scope.world_id(),
             channel_id: self.channel_id,
             runtime_actor: None,
-            first_entry: super::super::connection::FirstEntryOutcome::NotApplicable,
+            first_entry: super::super::task_board::host::FirstEntryOutcome::NotApplicable,
             controller: None,
-            continuity: super::super::connection::SessionContinuity::FRESH,
+            continuity: super::super::task_board::host::SessionContinuity::FRESH,
             item_fence: Some(item),
         };
         let Ok((reply, permanent)) = self
@@ -452,7 +452,7 @@ impl LivePrey {
         }
         remaining.retain(|delta| delta.seconds != 0);
         if !remaining.is_empty() {
-            let mut occurrence = super::super::SecureIdentifiers::random::<16>()?;
+            let mut occurrence = super::super::task_board::host::SecureIdentifiers::random::<16>()?;
             occurrence[6] = (occurrence[6] & 15) | 0x70;
             occurrence[8] = (occurrence[8] & 63) | 0x80;
             pending.push((occurrence, remaining));

@@ -144,7 +144,7 @@ impl ProductionProficiencyCatalogue {
     }
 }
 
-impl super::super::ComposedFreshAdmission<'_, '_, '_> {
+impl super::super::task_board::host::ComposedFreshAdmission<'_, '_, '_> {
     /// Called under the cast's runtime/spell locks after its current equipment read.
     pub(in crate::gameplay_transport) fn install_cast_proficiency(
         &self,

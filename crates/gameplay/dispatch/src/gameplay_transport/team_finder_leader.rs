@@ -2,7 +2,7 @@
 //!
 //! Crystal 201189f game.cpp:1422-1426 ends the advertisement on logout. The
 //! retained template is durable; PR #2767 Q3B requires a new upsert after relog.
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::chat_intent::host::{AdmittedSession, ComposedFreshAdmission};
 use crate::durability::{DurabilityError, spell_item_transaction as item_tx, team_finder};
 use crate::foundation::{CommandId, CommandRef, GameSessionId};
 use oteryn_protocol_oteryn::team_finder::{CAPABILITY_TEAM_FINDER_LEADER_V1, LeaderListing};
@@ -125,9 +125,9 @@ pub(super) async fn execute(
     }
     let fence = admitted.item_fence?;
     let content = owner.active_generation?.native_gameplay()?;
-    let permit = super::flag_lane_checkout(owner.try_spell_lane_permit().await.checkout_outcome())?;
+    let permit = super::chat_intent::host::flag_lane_checkout(owner.try_spell_lane_permit().await.checkout_outcome())?;
     let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
-    let pass = super::flag_lane_checkout(owner.root.checkout_semantic_pass().checkout_outcome())?;
+    let pass = super::chat_intent::host::flag_lane_checkout(owner.root.checkout_semantic_pass().checkout_outcome())?;
     let mut context = owner;
     let outcome = pass.run_with_context(&mut context, move |holder, deadline, owner| {
         Box::pin(async move {

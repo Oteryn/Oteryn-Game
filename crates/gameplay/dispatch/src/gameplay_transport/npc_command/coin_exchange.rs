@@ -104,9 +104,9 @@ fn quote(exchange: CoinExchange, amount: u64) -> String {
 }
 
 pub(super) fn prepare(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
-    command: super::super::connection::UseCommand,
+    command: super::host::UseCommand,
     intent: &NpcTalkIntent,
     runtime: &ChannelRuntimeV1,
 ) -> Option<Step> {
@@ -223,9 +223,9 @@ pub(super) fn prepare(
 }
 
 pub(super) async fn apply(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
-    command: super::super::connection::UseCommand,
+    command: super::host::UseCommand,
     intent: NpcTalkIntent,
     step: Step,
     permit: Option<&SpellLanePermit>,
@@ -245,9 +245,9 @@ pub(super) async fn apply(
 }
 
 pub(in super::super) async fn resume(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
-    command: super::super::connection::UseCommand,
+    command: super::host::UseCommand,
 ) -> Option<NpcTalkOutcome> {
     let Some(permit) = admission.optional_spell_lane_permit().await else {
         return Some(held_bank_outcome());
@@ -255,9 +255,9 @@ pub(in super::super) async fn resume(
     execute(admission, actor, command, None, &permit).await
 }
 async fn execute(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
-    command: super::super::connection::UseCommand,
+    command: super::host::UseCommand,
     confirmed: Option<(CoinExchangeRequest, Pending)>,
     permit: &SpellLanePermit,
 ) -> Option<NpcTalkOutcome> {
@@ -273,7 +273,7 @@ async fn execute(
     let native = admission
         .active_generation
         .and_then(crate::content::ActiveGeneration::native_gameplay);
-    let weights = native.map(super::super::item_ref_admission::NativeItemWeights);
+    let weights = native.map(super::host::NativeItemWeights);
     let runtime = admission.runtime.lock().await;
     let coins = bank_coin_definitions(admission, &runtime)
         .map(|(gold, platinum, crystal)| [gold, platinum, crystal]);
@@ -316,9 +316,7 @@ async fn execute(
     if request_was_fresh
         && !admission.bind_use_receipt_owner(
             command,
-            Some(super::super::session_ingress::UseReceipt::NpcCoinExchange(
-                fence,
-            )),
+            Some(super::host::UseReceipt::NpcCoinExchange(fence)),
         )
     {
         return Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected));
@@ -342,7 +340,7 @@ async fn execute(
     match result {
         Ok(None) => None,
         Err(error) if request_was_fresh && !error.issued => {
-            super::super::command_write::record_prewrite_read_error(&error.error);
+            super::host::record_prewrite_read_error(&error.error);
             if error.error.is_holder_unavailable()
                 && let Some(quote) = quote
             {
@@ -375,9 +373,7 @@ async fn execute(
         Ok(Some(receipt)) => {
             let (runtime, spells) = admission.runtime_with_spell_states().await;
             if fence.game_session_id != command.game_session_id
-                || !super::super::composed_admission::current_item_actor(
-                    &runtime, &spells, actor, fence,
-                )
+                || !super::host::current_item_actor(&runtime, &spells, actor, fence)
             {
                 return Some(held_bank_outcome());
             }

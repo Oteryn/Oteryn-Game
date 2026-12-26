@@ -1,7 +1,7 @@
 //! HOUSE-ITEM-WIRE-1: explicit wrap command, House custody and durable conversion.
 use super::furniture_catalog;
 use super::house_furnishing::{self as rules, Action, Authority, Command, Item, Rule, State};
-use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
+use super::house_query::host::{AdmittedSession, ComposedFreshAdmission, OfferedCapability};
 use crate::content::ReferenceItemField;
 use crate::domain::hireling::catalogue::{DECORATION_KIT_ITEM_ID, wrapped_trade_item};
 use crate::durability::house_scope_handoff::HouseId;
@@ -274,7 +274,7 @@ pub(super) async fn execute(
         admitted.game_session_id,
         crate::foundation::CommandId::new(command).ok()?,
     );
-    let target = match super::AdmissionRetryBudget::for_item_command(owner.root)
+    let target = match super::house_query::host::AdmissionRetryBudget::for_item_command(owner.root)
         .retry_command_guard(async || {
             owner
                 .root
@@ -286,22 +286,22 @@ pub(super) async fn execute(
         Ok(target) => target,
         Err(error) => {
             // The route tells a recorded failed read as busy.
-            if super::database_unreadable(&error) {
-                super::command_write::record_read_failed();
+            if super::house_query::host::database_unreadable(&error) {
+                super::house_query::host::record_read_failed();
             }
             return refuse(wire::Refusal::Stale);
         }
     };
     owner.mark_item_mutation(
         command_ref,
-        super::session_ingress::ItemMutationReceipt::HouseWrap {
+        super::house_query::host::ItemMutationReceipt::HouseWrap {
             house: house.clone(),
             fence,
             request,
         },
     );
     // The first read of a repeated attempt finds the receipt, if one was stored after all.
-    let budget = super::AdmissionRetryBudget::for_item_command(owner.root);
+    let budget = super::house_query::host::AdmissionRetryBudget::for_item_command(owner.root);
     loop {
         // An attempt gives the spell lane back before the next one waits for the holder.
         let attempt = Box::pin(async {
@@ -313,7 +313,7 @@ pub(super) async fn execute(
             let (placement_blocked, actor_position) = {
                 let runtime = owner.runtime.lock().await;
                 let Some(index) =
-                    super::item_ref_admission::pinned_index(&runtime, owner.active_generation)
+                    super::house_query::host::pinned_index(&runtime, owner.active_generation)
                 else {
                     return Ok(refuse(wire::Refusal::Stale));
                 };
@@ -451,13 +451,13 @@ pub(super) async fn execute(
                 },
             ))
         });
-        let (stage, error) = match super::observe_parking(attempt).await.0 {
+        let (stage, error) = match super::house_query::host::observe_parking(attempt).await.0 {
             Ok(reply) => return reply,
             Err(failed) => failed,
         };
         if passes_later(&error)
             && budget
-                .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                .retries_unavailable(super::house_query::host::AdmissionRefusal::Unavailable)
                 .await
         {
             record_failure(stage, "retried", &error);
@@ -472,15 +472,15 @@ pub(super) async fn execute(
             | DurabilityError::Database(_)
             | DurabilityError::InvalidStoredState => {
                 record_failure(stage, "refused", &error);
-                if super::database_unreadable(&error) {
-                    super::command_write::record_read_failed();
+                if super::house_query::host::database_unreadable(&error) {
+                    super::house_query::host::record_read_failed();
                 }
                 refuse(wire::Refusal::Stale)
             }
             _ => {
                 record_failure(stage, "unresolved", &error);
                 if matches!(error, DurabilityError::CommitOutcomeUnknown) {
-                    super::record_unresolved();
+                    super::house_query::host::record_unresolved();
                 }
                 None
             }
@@ -501,9 +501,9 @@ fn passes_later(error: &DurabilityError) -> bool {
 fn record_failure(stage: &str, outcome: &str, error: &DurabilityError) {
     let error = match error {
         DurabilityError::Database(class) => format!("{class:?}"),
-        error => super::durability_error_token(error).to_owned(),
+        error => super::house_query::host::durability_error_token(error).to_owned(),
     };
-    super::operator_event(&format!(
+    super::house_query::host::operator_event(&format!(
         "event=house_wrap_failed stage={stage} outcome={outcome} error={error}"
     ));
 }

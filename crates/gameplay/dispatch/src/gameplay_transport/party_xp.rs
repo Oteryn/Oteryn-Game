@@ -1,5 +1,5 @@
 //! PARTY-XP-1 planning under the consuming runtime/player and SQL locks.
-use super::{actor_spell::ChannelSpellStates, kill_reward::PendingKillSettlement};
+use super::chat_intent::host::{ChannelSpellStates, PendingKillSettlement};
 use crate::domain::CharacterId;
 use crate::durability::{
     DurabilityRoot,

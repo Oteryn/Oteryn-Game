@@ -1,5 +1,5 @@
 //! Native Planestrider's exact final dialogue reaches the normal replayable QuestState writer.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::*;
 use oteryn_gameplay_quests::quest::planegazer_finale as quest;
 pub(super) fn prepare(

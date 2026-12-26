@@ -1,11 +1,11 @@
 //! Channel-owned PLAYER-TRADE0 book. All issuance runs under lane -> runtime;
 //! the leaf book lock is never held over an await. Frozen swaps survive cancellation.
-use super::{ComposedFreshAdmission, connection::AdmittedSession, item_view::ItemKey};
 use crate::durability::item_transfer::{CharacterBackpack, CurrentCharacterItemFence};
 use crate::durability::player_trade::{
     PlayerTradeContent, PlayerTradeRequest, TradeLeaf, TradeParticipant, TradeReceipt,
 };
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, GameSessionId};
+use host::{AdmittedSession, ComposedFreshAdmission, ItemKey};
 use oteryn_gameplay_economy::player_trade::{Accept, Phase, Refusal, Trade, TradeFlag};
 use oteryn_gameplay_entities::carrier::ChannelRuntimeAssignmentBinding;
 use oteryn_protocol_oteryn::player_trade::{self as wire, Intent, ResultCode, State};
@@ -17,6 +17,8 @@ use std::{collections::HashMap, sync::Mutex};
 mod classification_tests;
 #[path = "player_trade/command.rs"]
 mod command;
+#[path = "player_trade/host.rs"]
+mod host;
 #[path = "player_trade/interruption.rs"]
 mod interruption;
 #[path = "player_trade/observation.rs"]
@@ -206,7 +208,7 @@ struct Book {
     records: HashMap<GameSessionId, Record>,
     /// The traders of a request whose command ended without its result: they stay frozen until
     /// [`Book::close`].
-    kept: HashMap<GameSessionId, super::channel_journal::KeptFreeze>,
+    kept: HashMap<GameSessionId, host::KeptFreeze>,
 }
 impl Record {
     fn reserves(&self, item: [u8; 16]) -> bool {
@@ -340,9 +342,9 @@ impl Book {
 /// the stored items that the request names, so nothing may be recorded about them before it.
 struct SettledTraders<'a> {
     trades: &'a TradeBook,
-    journal: &'a std::sync::Arc<super::channel_journal::ChannelJournal>,
+    journal: &'a std::sync::Arc<host::ChannelJournal>,
     session: GameSessionId,
-    ready: Option<super::channel_journal::CommitFirst<'a>>,
+    ready: Option<host::CommitFirst<'a>>,
 }
 
 impl Drop for SettledTraders<'_> {
@@ -708,7 +710,7 @@ fn identity(command: CommandRef, tag: &[u8]) -> [u8; 16] {
     id[8] = (id[8] & 63) | 0x80;
     id
 }
-impl PlayerTradeContent for super::item_ref_admission::NativeItemWeights<'_> {
+impl PlayerTradeContent for host::NativeItemWeights<'_> {
     fn player_trade_flags(
         &self,
         definition: &crate::durability::item_mint::TypedDefinitionRef,

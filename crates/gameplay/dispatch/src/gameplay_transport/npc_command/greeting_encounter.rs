@@ -1,5 +1,5 @@
 //! A committed source greeting may create a hostile wave and decline focus.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::*;
 use oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback;
 

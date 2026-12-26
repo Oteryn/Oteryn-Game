@@ -1,7 +1,7 @@
 //! Leader shared-XP setting through the existing CHAT command envelope and PARTY-1 writer.
 //! `/sharedxp on` and `/sharedxp off` retain command 13's genuine session/CommandId receipt.
-use super::ComposedFreshAdmission;
-use super::combat_lock_fact::PvpLockSource;
+use super::chat_intent::host::ComposedFreshAdmission;
+use super::chat_intent::host::PvpLockSource;
 use crate::durability::{DurabilityError, spell_item_transaction as item_tx, world_party};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId, PartyAction};
 use oteryn_protocol_oteryn::chat::{ChatDisposition, ChatIntent, ChatIntentResult, ChatSpeechMode};
@@ -36,7 +36,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // A busy checkout is returned before the party transaction runs. Drop the
         // attempt's spell and runtime guards before waiting for the holder.
-        let reply = super::AdmissionRetryBudget::for_command(self.root)
+        let reply = super::chat_intent::host::AdmissionRetryBudget::for_command(self.root)
             .retry_command_guard(async || {
                 self.party_shared_xp_attempt(actor, session, command_id, enabled)
                     .await
@@ -96,7 +96,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(result(ChatDisposition::Rejected));
         }
-        let in_protection_zone = super::actor_spell::qualified_protection_zone(
+        let in_protection_zone = super::chat_intent::host::qualified_protection_zone(
             &mut runtime,
             self.movement_cells(),
             actor,
@@ -119,7 +119,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
-                crate::gameplay_transport::flag_busy(busy);
+                super::chat_intent::host::flag_busy(busy);
                 Err(crate::durability::DurabilityError::RootNotReady)
             }
             crate::durability::CheckoutOutcome::Failed(error) => Err(error),

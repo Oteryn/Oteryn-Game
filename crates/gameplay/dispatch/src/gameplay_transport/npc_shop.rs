@@ -10,10 +10,10 @@
 //! npc.cpp:910-1017 `onPlayerSellItem`: every carried unit of the type up to the amount, paid
 //! `sellPrice * soldAmount`; the loot-pouch sweep of npc.cpp:798-908 is not this command).
 
-use super::connection::UseCommand;
 use super::npc_command::NpcTradeRefusal;
+use super::npc_command::host::UseCommand;
+use super::npc_command::host::{ComposedFreshAdmission, pinned_index};
 use super::npc_trade_command::{self, NpcTradeStep};
-use super::{ComposedFreshAdmission, item_ref_admission::pinned_index};
 use crate::content::ActiveGeneration;
 use crate::foundation::ExactActorRef;
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTradeIntent, NpcTradeSide};
@@ -221,7 +221,7 @@ pub(super) fn quote_window(
             revision_ref: revision.into(),
         };
         let (stack_maximum, stackable) =
-            super::item_ref_admission::generation_item_facts(native, &definition)
+            super::npc_command::host::generation_item_facts(native, &definition)
                 .ok()
                 .and_then(|facts| crate::durability::item_transfer::stack_maximum(facts.stack).ok())
                 .unwrap_or((0, false));
@@ -287,17 +287,17 @@ pub(super) fn quote_window(
 }
 
 pub(super) fn offer_receipt(
-    offered: Vec<super::capabilities::OfferedCapability>,
-) -> Vec<super::capabilities::OfferedCapability> {
+    offered: Vec<super::npc_command::host::OfferedCapability>,
+) -> Vec<super::npc_command::host::OfferedCapability> {
     use oteryn_protocol_oteryn::npc_shop::{CAPABILITY_NPC_SHOP_RECEIPT_V1, CAPABILITY_NPC_SHOP_V1};
 
-    super::capabilities::retain_receipt_offer(
+    super::npc_command::host::retain_receipt_offer(
         offered, CAPABILITY_NPC_SHOP_RECEIPT_V1, CAPABILITY_NPC_SHOP_V1,
     )
 }
 
 pub(super) fn receipt_query_selected(
-    selected: super::capabilities::SelectedCapabilities,
+    selected: super::npc_command::host::SelectedCapabilities,
     payload: &[u8],
 ) -> bool {
     use oteryn_protocol_oteryn::npc_shop as wire;
@@ -307,10 +307,10 @@ pub(super) fn receipt_query_selected(
 
 pub(super) async fn read_receipt(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: super::AdmittedSession,
+    admitted: super::npc_command::host::AdmittedSession,
     key: oteryn_protocol_oteryn::command_receipt::ReceiptKey,
 ) -> Option<oteryn_protocol_oteryn::npc_shop::ReceiptReply> {
-    use super::weapon_proficiency_receipt::{house_origin, receipt_controller_current};
+    use super::npc_command::host::{house_origin, receipt_controller_current};
     use crate::foundation::{CommandId, CommandRef, GameSessionId};
     use oteryn_protocol_oteryn::npc_shop::ReceiptReply;
 

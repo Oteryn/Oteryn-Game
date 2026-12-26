@@ -1,10 +1,12 @@
 //! Ordinary USE of HouseInterior items through the existing named-House actor and map view.
-use super::item_view::{ItemKey, SessionItemView};
-use super::world_map::{HouseMapEntry, MapUpdate, MapViewError, MapViewSource, SessionMapView};
-use super::{
-    ComposedFreshAdmission, PendingCommand, ReceiptReadFailure, WriteState,
-    connection::{AdmittedSession, UseCommand, UseOutcome},
+use super::house_query::host::{
+    AdmittedSession, ComposedFreshAdmission, PendingCommand, ReceiptReadFailure, UseCommand,
+    UseOutcome, WriteState,
 };
+use super::house_query::host::{
+    HouseMapEntry, MapUpdate, MapViewError, MapViewSource, SessionMapView,
+};
+use super::house_query::host::{ItemKey, SessionItemView};
 use crate::durability::consume_transform::{
     ConsumeTransformRequest, ConsumeTransformResult, HouseActionContext,
 };
@@ -71,7 +73,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             CommandId::new(command.command_id).map_err(|_| WriteState::not_issued())?,
         );
         let command_type = oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
-        let encoded = match super::connection::original_wire(reference, command_type) {
+        let encoded = match super::house_query::host::original_wire(reference, command_type) {
             Some(wire) => wire,
             None => oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
                 .map_err(|_| read_failed)?,
@@ -141,7 +143,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && let Some(source) = source
             && let Some(outcome) = self.use_rotten_essence_item(actor, command, source).await
         {
-            let state = super::current_write();
+            let state = super::house_query::host::current_write();
             if matches!(
                 state,
                 WriteState::IssuedUnknown(_) | WriteState::ReceiptReadFailed(_)
@@ -153,7 +155,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let definition = if let UseTarget::ItemByDefinition(reference) = intent.target {
             let runtime = self.runtime.lock().await;
             let Some((key, revision)) =
-                super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+                super::house_query::host::pinned_index(&runtime, self.active_generation)
                     .and_then(|index| index.definition_at(reference))
             else {
                 return Ok(None);
@@ -161,7 +163,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let applicable = if intent.use_with_map_item.is_some() {
                 HouseActionContext::is_bed_kit(key).map_err(|_| read_failed)?
             } else {
-                novelty_items::is_ghostsilver_lantern(key) || super::novelty_item_use::is_watch(key)
+                novelty_items::is_ghostsilver_lantern(key)
+                    || super::house_query::host::is_watch(key)
             };
             if !applicable {
                 return Ok(None);
@@ -185,7 +188,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let mut context = {
             let runtime = self.runtime.lock().await;
-            if super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_none() {
+            if super::house_query::host::pinned_index(&runtime, self.active_generation).is_none() {
                 return Ok(refuse(UseDisposition::StaleState));
             }
             match HouseActionContext::from_native_owner(
@@ -254,7 +257,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .into_iter()
                 .find(|item| {
                     item.item_instance_id == request.source
-                        && super::novelty_item_use::is_watch(&item.definition.production_key)
+                        && super::house_query::host::is_watch(&item.definition.production_key)
                 })
                 .map(|item| {
                     HouseActionContext::decode_spatial_position(&item.spatial_position)
@@ -267,7 +270,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if bed_target.is_none()
             && (placed_clock.is_some()
                 || carried.is_some_and(|item| {
-                    super::novelty_item_use::is_watch(&item.definition.production_key)
+                    super::house_query::host::is_watch(&item.definition.production_key)
                 }))
         {
             let runtime = self.runtime.lock().await;
@@ -313,7 +316,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .ok_or(read_failed)?;
             let base = map.facts.base_only();
-            let facts = super::world_map::DecoratedFacts {
+            let facts = super::house_query::host::DecoratedFacts {
                 base: &base,
                 changes: &changes,
             };
@@ -350,8 +353,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         else {
                             continue;
                         };
-                        let definition = super::item_look::typed_definition(index, reference)
-                            .ok_or(read_failed)?;
+                        let definition =
+                            super::house_query::host::typed_definition(index, reference)
+                                .ok_or(read_failed)?;
                         base_items.push(
                             crate::durability::consume_transform::HouseDecorationBaseItem {
                                 position: [i32::from(x), i32::from(y), at[2]],
@@ -387,14 +391,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     intent: request.intent.clone(),
                     position,
                     recovered: None,
-                    clue: super::novelty_item_use::lantern_feedback(
+                    clue: super::house_query::host::lantern_feedback(
                         position,
-                        super::novelty_item_use::carries_lantern_key(&inventory),
+                        super::house_query::host::carries_lantern_key(&inventory),
                     ),
                 });
             }
         }
-        self.mark_use_receipt(command, Some(super::session_ingress::UseReceipt::House));
+        self.mark_use_receipt(command, Some(super::house_query::host::UseReceipt::House));
         let writer_result = self
             .root
             .consume_transform_in_house(self.holder, context, request.clone(), native)
@@ -479,8 +483,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         request: &ConsumeTransformRequest,
         result: &ConsumeTransformResult,
     ) -> Result<(), ()> {
-        let (runtime, mut states) =
-            super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
+        let (runtime, mut states) = super::house_query::host::lock_runtime_and_spell_states(
+            &self.runtime,
+            &self.states.spell_states,
+        )
+        .await;
         let Some(index) = states.pending_house_clues.iter().position(|memo| {
             memo.actor == actor && memo.command == request.command && memo.intent == request.intent
         }) else {
@@ -533,8 +540,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
             return;
         };
-        let (runtime, mut states) =
-            super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
+        let (runtime, mut states) = super::house_query::host::lock_runtime_and_spell_states(
+            &self.runtime,
+            &self.states.spell_states,
+        )
+        .await;
         if HouseActionContext::from_native_owner(&runtime, actor, admitted.game_session_id, fence)
             .is_err()
         {
@@ -569,7 +579,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         view: &mut SessionMapView,
         items: &mut SessionItemView,
     ) -> Option<Result<Option<MapUpdate>, MapViewError>> {
-        use super::{AdmissionRefusal, AdmissionRetryBudget};
+        use super::house_query::host::{AdmissionRefusal, AdmissionRetryBudget};
         let initial = view.awaiting_snapshot();
         let retry = if initial {
             AdmissionRetryBudget::for_initial_read(self.root)
@@ -577,7 +587,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             AdmissionRetryBudget::for_command(self.root)
         };
         loop {
-            let attempt = super::without_holder_wait(async {
+            let attempt = super::house_query::host::without_holder_wait(async {
                 Ok(self
                     .observe_house_item_map_in_lane(admitted, view, items)
                     .await)
@@ -606,8 +616,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let actor = admitted.runtime_actor?;
         let fence = admitted.item_fence?;
         // A busy holder flags the attempt, which `observe_house_item_map` repeats.
-        let _lane =
-            super::flag_lane_checkout(self.try_spell_lane_permit().await.checkout_outcome())?;
+        let _lane = super::house_query::host::flag_lane_checkout(
+            self.try_spell_lane_permit().await.checkout_outcome(),
+        )?;
         let (context, content_generation, index) = {
             let runtime = self.runtime.lock().await;
             (
@@ -619,14 +630,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .ok()?,
                 runtime.content_pin().client_artifact_digest(),
-                super::item_ref_admission::pinned_index(&runtime, self.active_generation)?,
+                super::house_query::host::pinned_index(&runtime, self.active_generation)?,
             )
         };
         if !self
             .root
             .settle_house_timed_decorations(self.holder, fence, context.house().clone())
             .await
-            .map_err(super::flag_checkout)
+            .map_err(super::house_query::host::flag_checkout)
             .ok()?
         {
             return None;
@@ -637,7 +648,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .root
             .read_house_action_items(self.holder, context.clone())
             .await
-            .map_err(super::flag_checkout)
+            .map_err(super::house_query::host::flag_checkout)
             .ok()??;
         // The custody read can wait while a remote assignment changes generations.
         // Re-prove the named-House owner before exposing its historical items.
@@ -645,7 +656,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .root
             .house_action_current(self.holder, &context)
             .await
-            .map_err(super::flag_checkout)
+            .map_err(super::house_query::host::flag_checkout)
             .ok()?
         {
             return None;
@@ -660,7 +671,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .ok()?;
             if current.position() != at
-                || super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+                || super::house_query::host::pinned_index(&runtime, self.active_generation)
                     .is_none()
             {
                 return None;
@@ -676,7 +687,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 y: u16::try_from(y).ok()?,
                 floor: i8::try_from(floor).ok()?.checked_neg()?,
             };
-            let reference = super::item_ref_admission::definition_ref(index, &item.definition)?;
+            let reference = super::house_query::host::definition_ref(index, &item.definition)?;
             entries.push(HouseMapEntry {
                 position,
                 item: item.item_instance_id,
@@ -702,14 +713,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(base_changes) = self
             .house_base_decoration_facts_checked(&context, map.overlay.base().digest())
             .await
-            .map_err(super::flag_checkout)
+            .map_err(super::house_query::host::flag_checkout)
             .ok()?
         else {
             // Access changed while the player was inside. Publish no House map update.
             return Some(Ok(None));
         };
         let base_facts = map.facts.base_only();
-        let facts = super::world_map::DecoratedFacts {
+        let facts = super::house_query::host::DecoratedFacts {
             base: &base_facts,
             changes: &base_changes,
         };

@@ -1,5 +1,5 @@
 //! Advisory source selection reuses the existing fenced, complete carried tree.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::{NpcReadRefusal, npc_read_attempt, read_npc_progression};
 use crate::durability::item_use::ItemUseError;
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,7 +17,7 @@ pub(super) async fn read(
 ) -> Result<RewardFacts, NpcReadRefusal> {
     // Caller drops the ChannelRuntime guard before this owner read.
     let fence = command.item_fence.ok_or(NpcReadRefusal::Stale)?;
-    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let budget = super::host::AdmissionRetryBudget::for_command(admission.root);
     let inventory = budget
         .retry_command_guard(async || {
             npc_read_attempt(

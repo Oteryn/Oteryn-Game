@@ -1,7 +1,7 @@
 //! Bounded current-owner projection for the negotiated proficiency shaping selector.
-use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
-use crate::durability::character_proficiency::ProficiencyDefinitions;
+use super::task_board::host::{AdmittedSession, ComposedFreshAdmission, OfferedCapability};
 use super::weapon_proficiency::shaping::{committed, stored_pool};
+use crate::durability::character_proficiency::ProficiencyDefinitions;
 use oteryn_gameplay_content::content::{ImportedShapingEntry, ImportedShapingUnit};
 use oteryn_protocol_oteryn::weapon_proficiency_state::{self as wire, Slot, State};
 pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {
@@ -70,13 +70,13 @@ pub(super) async fn execute(
     let catalogue = owner.proficiency_catalogue.as_ref()?;
     let resolved = {
         let runtime = owner.runtime.lock().await;
-        if !super::battle_instinct_status::actor_is_current(&runtime, admitted)
+        if !super::task_board::host::actor_is_current(&runtime, admitted)
             || runtime.binding().runtime_scope() != fence.runtime_scope
             || runtime.binding().scope_generation() != fence.scope_ownership_generation
         {
             return None;
         }
-        let index = super::item_ref_admission::pinned_index(&runtime, owner.active_generation)?;
+        let index = super::task_board::host::pinned_index(&runtime, owner.active_generation)?;
         let (key, _) = index.definition_at(std::num::NonZeroU32::new(definition)?)?;
         catalogue.resolve_weapon(key)?
     };
@@ -92,7 +92,7 @@ pub(super) async fn execute(
         .ok()?;
     {
         let runtime = owner.runtime.lock().await;
-        if !super::battle_instinct_status::actor_is_current(&runtime, admitted)
+        if !super::task_board::host::actor_is_current(&runtime, admitted)
             || runtime.binding().runtime_scope() != fence.runtime_scope
             || runtime.binding().scope_generation() != fence.scope_ownership_generation
         {

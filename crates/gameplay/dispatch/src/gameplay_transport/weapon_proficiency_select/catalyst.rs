@@ -1,15 +1,15 @@
 //! P08 Proficiency Catalysts used on a carried weapon: one unit burns and the weapon's track
 //! gains the catalyst's progress, capped at its final progress, in one durable write
 //! (`commit_proficiency_catalyst`). A maxed track refuses before anything is spent.
+use super::super::task_board::host::AdmissionRetryBudget;
+use super::super::task_board::host::ItemKey;
+use super::super::task_board::host::UseOutcome;
+use super::super::task_board::host::rules_out;
 use super::*;
 use crate::durability::character_authority::CharacterAuthorityError;
 use crate::durability::item_use::proficiency_catalyst::catalyst_progress;
 use crate::durability::item_use::{ItemUseError, ItemUseFlaskPlan, ItemUseKind, ItemUseRequest};
 use crate::durability::{DurabilityError, SqlxFailureClass};
-use crate::gameplay_transport::AdmissionRetryBudget;
-use crate::gameplay_transport::connection::UseOutcome;
-use crate::gameplay_transport::item_view::ItemKey;
-use crate::gameplay_transport::use_admission::rules_out;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 fn disposition(disposition: UseDisposition) -> Option<Result<UseOutcome, ()>> {
@@ -238,7 +238,9 @@ pub(in crate::gameplay_transport) async fn use_catalyst(
     };
     owner.mark_use_receipt(
         command,
-        Some(crate::gameplay_transport::session_ingress::UseReceipt::Catalyst(occurrence)),
+        Some(super::super::task_board::host::UseReceipt::Catalyst(
+            occurrence,
+        )),
     );
     let outcome = slot
         .commit_proficiency_catalyst(
@@ -282,7 +284,7 @@ pub(in crate::gameplay_transport) async fn use_catalyst(
             | crate::durability::DurabilityError::RootPassDeadlineExceeded
             | crate::durability::DurabilityError::RootTaskFailed,
         )) => {
-            super::super::command_write::record_unresolved();
+            super::super::task_board::host::record_unresolved();
             return Some(Err(()));
         }
         Err(_) => match owner
