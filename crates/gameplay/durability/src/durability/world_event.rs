@@ -21,6 +21,40 @@ use oteryn_protocol_oteryn::world_event::{
 use sqlx::{Postgres, Row, Transaction};
 use std::sync::OnceLock;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Announcements<'a> {
+    halloween: &'a str,
+    christmas: &'a str,
+    piece_of_cake: &'a str,
+    autumn_vintage: &'a str,
+    flower_month: &'a str,
+    fury_gates: &'a str,
+    grimvale: &'a str,
+    their_masters_voice: &'a str,
+    last_shipments: &'a str,
+    potions: &'a str,
+    lightbearer: &'a str,
+    fafnar: &'a str,
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+static ANNOUNCEMENTS: std::sync::LazyLock<Announcements<'static>> =
+    std::sync::LazyLock::new(|| {
+        let source =
+            include_str!("../../../../../content/encounters/world-changes/announcements.json");
+        assert!(source.trim_start().starts_with('{'));
+        serde_json::from_str(source).expect("invalid announcements text")
+    });
+
+#[test]
+fn embedded_announcements_loads() {
+    std::sync::LazyLock::force(&ANNOUNCEMENTS);
+}
+
 pub mod bank_robbery;
 mod board;
 pub mod changes;
@@ -129,10 +163,10 @@ fn announcement(base: String, seasonal: &[String]) -> String {
     }
     for key in seasonal {
         let name = match key.as_str() {
-            "halloween" => "Halloween",
-            "christmas" => "Christmas",
-            "piece_of_cake" => "A Piece of Cake",
-            "autumn_vintage" => "Annual Autumn Vintage",
+            "halloween" => ANNOUNCEMENTS.halloween,
+            "christmas" => ANNOUNCEMENTS.christmas,
+            "piece_of_cake" => ANNOUNCEMENTS.piece_of_cake,
+            "autumn_vintage" => ANNOUNCEMENTS.autumn_vintage,
             _ => continue,
         };
         parts.push(format!("{name}."));
@@ -543,14 +577,14 @@ changes.lumberjack = change_active(&mut tx, world, "lumberjack").await?;
                 let mut names = Vec::new();
                 // Crystal starts the admitted dryad cycle in June (flower_month.lua:49-65).
                 if bound.native.flower_month && flower_month_raid_admitted() {
-                    names.push("Flower Month");
+                    names.push(ANNOUNCEMENTS.flower_month);
                 }
                 for (key, active) in decisions {
                     if active {
                         names.push(match key.as_str() {
-                            "fury_gates" => "Fury Gates",
-                            "grimvale" => "Grimvale",
-                            "their_masters_voice" => "Their Master's Voice",
+                            "fury_gates" => ANNOUNCEMENTS.fury_gates,
+                            "grimvale" => ANNOUNCEMENTS.grimvale,
+                            "their_masters_voice" => ANNOUNCEMENTS.their_masters_voice,
                             _ => return Err(DurabilityError::InvalidStoredState),
                         });
                     }
@@ -565,18 +599,18 @@ changes.lumberjack = change_active(&mut tx, world, "lumberjack").await?;
             }
             if vintage::extends_season(&mut tx, world, state.reset_epoch).await? {
                 if !state.announcement.is_empty() { state.announcement.push(' '); }
-                state.announcement.push_str("Annual Autumn Vintage is finishing its last shipments.");
+                state.announcement.push_str(ANNOUNCEMENTS.last_shipments);
                 state.active = true;
             }
             if vintage::potion_bonus(&mut tx, world).await? {
                 if !state.announcement.is_empty() { state.announcement.push(' '); }
-                state.announcement.push_str("Annual Autumn Vintage has improved health and mana potions.");
+                state.announcement.push_str(ANNOUNCEMENTS.potions);
                 state.active = true;
             }
             use oteryn_gameplay_world_change::timed_objects::Phase;
             let timed_announcement = match timed_objects::status(&mut tx, world, oteryn_gameplay_quests::quest::lightbearer::EVENT, None).await?.0 {
-                Phase::Active => "The Lightbearer is active.",
-                Phase::Reward => "Fafnar's rewards are available.",
+                Phase::Active => ANNOUNCEMENTS.lightbearer,
+                Phase::Reward => ANNOUNCEMENTS.fafnar,
                 _ => "",
             };
             if !timed_announcement.is_empty()
@@ -755,8 +789,49 @@ pub(crate) enum Handover {
     Vintage(vintage::Handover),
 }
 
+const TOWNCRYER_SOURCE: &str = include_str!("../../../../../content/npcs/towncryer.json");
+
 /// A Thawing clue spoken by the Towncryer on active reset days.
-pub const THAWING_TOWNCRYER_LINE: &str = "News from Svargrond! The retreating snow has uncovered ice flowers. Look for them before the thaw ends, and save any seeds you find for planting.";
+/// Keep the public const for callers. The single unescaped field is checked against serde below.
+pub const THAWING_TOWNCRYER_LINE: &str = {
+    // Skip the quoted field name and the opening quote of its value.
+    let bytes = TOWNCRYER_SOURCE.as_bytes();
+    let mut start = 0;
+    let mut quotes = 0;
+    while quotes < 3 {
+        if bytes[start] == b'"' {
+            quotes += 1;
+        }
+        start += 1;
+    }
+    let mut end = start;
+    while bytes[end] != b'"' {
+        end += 1;
+    }
+    TOWNCRYER_SOURCE.split_at(end).0.split_at(start).1
+};
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Towncryer<'a> {
+    thawing: &'a str,
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+static TOWNCRYER: std::sync::LazyLock<Towncryer<'static>> = std::sync::LazyLock::new(|| {
+    assert!(TOWNCRYER_SOURCE.trim_start().starts_with('{'));
+    let lines: Towncryer = serde_json::from_str(TOWNCRYER_SOURCE).expect("invalid towncryer text");
+    assert_eq!(lines.thawing, THAWING_TOWNCRYER_LINE);
+    lines
+});
+
+#[test]
+fn embedded_towncryer_loads() {
+    std::sync::LazyLock::force(&TOWNCRYER);
+}
 
 impl DurabilityRoot {
     /// Observe announcements under the live Channel owner and active reset locks.
@@ -797,7 +872,7 @@ impl DurabilityRoot {
                         && let Some(day) = changes::load(&mut tx, world, epoch).await?
                         && oteryn_gameplay_world_change::owner::is_active(&day, "thawing")
                     {
-                        lines.push(THAWING_TOWNCRYER_LINE);
+                        lines.push(TOWNCRYER.thawing);
                     }
                     commit_semantic_read(tx, deadline).await?;
                     Ok(lines)

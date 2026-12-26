@@ -25,7 +25,8 @@ struct Lines<'a> {
     reason = "invalid embedded text is a build defect"
 )]
 static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
-    let source = include_str!("../../../../../../content/encounters/world-changes/world-board.json");
+    let source =
+        include_str!("../../../../../../content/encounters/world-changes/world-board.json");
     assert!(source.trim_start().starts_with('{'));
     let lines: Lines = serde_json::from_str(source).expect("invalid world-board text");
     for line in [lines.granary_active, lines.granary_complete] {
