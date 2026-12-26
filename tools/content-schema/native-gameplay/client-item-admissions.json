@@ -1,0 +1,42 @@
+{
+  "schema": "OTERYN_CLIENT_ITEM_ADMISSIONS/v1",
+  "definitions": [
+    53009,
+    53174,
+    53175,
+    53176,
+    53177,
+    53178,
+    53179,
+    53180,
+    53181,
+    53182,
+    53183,
+    53184,
+    53185,
+    53186,
+    53187,
+    53188,
+    53189,
+    53190,
+    53191,
+    53192,
+    53287,
+    53288,
+    53423,
+    54755
+  ],
+  "profiles": [
+    12904,
+    20182,
+    21323,
+    21947
+  ],
+  "sources": {
+    "definitions": "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6211,6238-6256,6294-6296,6385",
+    "profiles": "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:2280,2752,2952",
+    "physical_flags": "Global 15.30 appearances.dat by object id, decoded by tools/content-schema/native-gameplay/build_source_world.py:62-77",
+    "crystal": "201189f871d23597b82caf88fd611454a2ddefb8 data/items/items.xml:31345-31350,40887-40894,42457-42460,43558-43562",
+    "canary": "47dfd51f45280a59a1d3e50ba7edd573d7234446 data/items/items.xml:31163-31168,40686-40693,42241-42244,43360-43365"
+  }
+}

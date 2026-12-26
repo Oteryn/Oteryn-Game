@@ -5,26 +5,29 @@
 use super::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack, QuestTransition,
 };
-pub const NPC: &str = "oteryn:npc.planestrider_npc";
-pub const QUEST: &str = "oteryn:quest.opticording_sphere_quest";
-pub const READY: &str = "oteryn:quest-progress/opticording_sphere/planestrider_defeated";
-pub const CLAIMED: &str = "oteryn:quest-progress/opticording_sphere/final_report";
-pub const COMPLETE: &str = "oteryn:quest-transition/opticording-sphere/planegazer-final-report";
+use crate::quest::mechanic_facts::facts;
+
+facts!(
+    "../../../../../content/quests/mechanic-facts/planegazer-finale.json",
+    pub NPC: str = npc,
+    pub QUEST: str = quest,
+    pub READY: str = ready,
+    pub CLAIMED: str = claimed,
+    pub COMPLETE: str = complete,
+    GREETING: str = greeting,
+    ANSWERS: [str; 6] = answers,
+    REPORTED: i64 = reported,
+);
 
 /// The seven exact source words. Incorrect input cannot advance; greeting restarts the dialogue.
 pub fn respond(topic: u16, message: &str) -> Option<(u16, bool)> {
     let word = message.to_ascii_lowercase();
-    if word == "hi" {
+    if word == GREETING {
         return Some((1, false));
     }
-    let expected = match topic {
-        1 => "no",
-        2 => "yes",
-        3 => "no",
-        4..=6 => "yes",
-        _ => return None,
-    };
-    (word == expected).then_some((if topic == 6 { 0 } else { topic + 1 }, topic == 6))
+    let expected = ANSWERS.get(usize::from(topic.checked_sub(1)?))?;
+    let finished = usize::from(topic) == ANSWERS.len();
+    (word == *expected).then_some((if finished { 0 } else { topic + 1 }, finished))
 }
 
 pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
@@ -35,7 +38,7 @@ pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalog
             quest: QUEST.into(),
             initial: 0,
             min: 0,
-            max: 1,
+            max: REPORTED,
         };
         if tracks.get(key).is_some_and(|existing| *existing != track) {
             return Err(format!("Planegazer source track {key}"));
@@ -50,13 +53,13 @@ pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalog
         effects: vec![
             QuestEffect {
                 track: READY.into(),
-                from: QuestComparison::Eq(1),
-                effect: QuestEffectKind::Set(1),
+                from: QuestComparison::Eq(REPORTED),
+                effect: QuestEffectKind::Set(REPORTED),
             },
             QuestEffect {
                 track: CLAIMED.into(),
                 from: QuestComparison::Any,
-                effect: QuestEffectKind::Set(1),
+                effect: QuestEffectKind::Set(REPORTED),
             },
         ],
         completes: true,

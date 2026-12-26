@@ -2,11 +2,12 @@
 use super::{
     NpcRuleCatalog, NpcRuleEffect, NpcRuleError, NpcRuleInput, NpcRulePlan, NpcRulePosition,
 };
+use crate::quest::rule_bindings::NPC_RULES;
 
-pub const ANNUAL_AUTUMN_VINTAGE: &str = "oteryn:quest.authored.annual_autumn_vintage";
-pub const EMILIE: &str = "oteryn:npc.emilie";
-pub const WINTERBERRY_BUNCH: &str = "oteryn:item.tibia.i12252";
-const EMILIE_NEEDS_BERRIES: &str = "oteryn:quest-npc/annual-vintage/emilie-needs-berries";
+pub const ANNUAL_AUTUMN_VINTAGE: &str = NPC_RULES.annual_autumn_vintage;
+pub const EMILIE: &str = NPC_RULES.emilie;
+pub const WINTERBERRY_BUNCH: &str = NPC_RULES.winterberry_bunch;
+const EMILIE_NEEDS_BERRIES: &str = NPC_RULES.emilie_needs_berries;
 
 /// A complete source branch plus its single destination and projected effects.
 #[derive(Clone, Debug, PartialEq, Eq)]

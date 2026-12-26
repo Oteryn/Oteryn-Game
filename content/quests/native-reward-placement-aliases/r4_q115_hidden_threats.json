@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "aliases": [
+    {
+      "claim": "oteryn:reward-claim.quest.u11_50.hidden_threats.rewards.key_fragment01",
+      "expected_revision": "reward-claim-r1",
+      "expected_source_uid": 6095,
+      "project_position": {
+        "x": 33080,
+        "y": 32014,
+        "z": 13
+      },
+      "appearance": 2469,
+      "ordinal": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/chest.lua:1309-1315",
+        "content/world/placements/region-z13-x129-y125.b3:33080,32014,13 ordinal 1"
+      ]
+    }
+  ]
+}

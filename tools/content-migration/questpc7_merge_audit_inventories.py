@@ -4,11 +4,11 @@
 The allowlists remain closed. New entries require an explicit reviewed path below;
 source scanning only verifies their Type2 tuple, never authorizes arbitrary sites.
 """
-from collections import Counter
 import hashlib
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]

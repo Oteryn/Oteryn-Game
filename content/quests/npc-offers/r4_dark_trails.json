@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.elliott",
+      "keywords": [
+        "abandoned sewers"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission05",
+          "minimum": -1,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": -1,
+          "maximum": 21
+        }
+      ],
+      "reply": [
+        "You want to enter the abandoned sewers? That's rather dangerous and not a good idea, man. That part of the sewers was not sealed off for nothing, you know? ...",
+        "But hey, it's your life, bro. So here's the deal. I'll let you into the abandoned sewers if you help me with our {mission}."
+      ],
+      "any_topic": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.ezebeth",
+      "keywords": [
+        "outfit"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/outfit",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "reply": [
+        "You already have the outfit."
+      ],
+      "preserve_topic": true
+    },
+    {
+      "npc": "oteryn:npc.jacob",
+      "keywords": [
+        "abandoned sewers"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission05",
+          "minimum": -1,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "minimum": -1,
+          "maximum": 21
+        }
+      ],
+      "reply": [
+        "You want to enter the abandoned sewers? That's rather dangerous and not a good idea, man. That part of the sewers was not sealed off for nothing, you know? ...",
+        "But hey, it's your life, bro. So here's the deal. I'll let you into the abandoned sewers if you help me with our {mission}."
+      ],
+      "any_topic": true,
+      "msg_contains": true
+    }
+  ]
+}

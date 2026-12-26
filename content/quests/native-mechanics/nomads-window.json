@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/m02/nomads-land/window",
+      "quest": "oteryn:quest.authored.nomads_land_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33216,
+          "y": 32855,
+          "floor": -9
+        },
+        "appearance": 1744,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33216,
+            "y": 32855,
+            "floor": -9
+          },
+          "appearance": 1744,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/authored/nomads_land_quest/s4_window_obscured",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requires_world_admission": true,
+      "offerings": [],
+      "item_on_target": null,
+      "world_requirements": [
+        {
+          "position": {
+            "x": 33215,
+            "y": 32854,
+            "floor": -9
+          },
+          "ground_stack": [
+            {
+              "item": "oteryn:item.tibia.i2471",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i2471",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i2904",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "position": {
+            "x": 33216,
+            "y": 32854,
+            "floor": -9
+          },
+          "ground_stack": [
+            {
+              "item": "oteryn:item.tibia.i2471",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i2471",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i2904",
+              "count": 1
+            }
+          ]
+        }
+      ],
+      "return_on_failure": false,
+      "failure_message": "The crates and amphorae do not block this window.",
+      "success_message": "The arranged crates and amphorae block this window.",
+      "sources": [
+        "OTERYN_CHOSEN_RECIPE:content/quests/definitions/quests-00300-00351.json:nomads_land_quest/s4",
+        "https://www.tibiawiki.com.br/Arito%27s_Task_Quest:115-117",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:5020-5024,6245-6247",
+        "OTERYN_CHOSEN_NATIVE_WINDOW:content/world/placements/region-z09-x129-y128.b3:33216,32855,9/ordinal1"
+      ]
+    }
+  ]
+}

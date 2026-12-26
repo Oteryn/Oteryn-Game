@@ -1,8 +1,9 @@
 //! Exact retained source custody for the Gnomus ordnance admission program.
 use super::NpcRuleDocument;
+use crate::quest::rule_bindings::NPC_RULES;
 
-pub(super) const PROGRAM: &str = "oteryn:quest-npc-program.questpc2-gnomus-ordnance";
-pub(super) const QUEST: &str = "oteryn:quest.dangerous_depths_quest";
+pub(super) const PROGRAM: &str = NPC_RULES.gnomus_program;
+pub(super) const QUEST: &str = NPC_RULES.gnomus_quest;
 const REVISION: &str = "9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d";
 const PATH: &str = "data-global/npc/gnomus.lua";
 const SHA: &str = "04ce96e16bbfd9f6fa6b114b377643b1bb71c3df33f05c2b1e1d0d5e40bdc5a1";
@@ -18,7 +19,7 @@ pub(super) fn custody(document: &NpcRuleDocument) -> bool {
         && document
             .rules
             .iter()
-            .all(|rule| rule.npc == "oteryn:npc.gnomus")
+            .all(|rule| rule.npc == NPC_RULES.gnomus)
         && document
             .tracks
             .iter()
@@ -64,7 +65,7 @@ pub(super) fn legacy_custody(document: &NpcRuleDocument) -> bool {
         && document
             .rules
             .iter()
-            .all(|rule| rule.npc == "oteryn:npc.gnomus")
+            .all(|rule| rule.npc == NPC_RULES.gnomus)
         && document
             .tracks
             .iter()
@@ -74,10 +75,8 @@ pub(super) fn legacy_custody(document: &NpcRuleDocument) -> bool {
 }
 
 pub(super) fn subterranean_custody(document: &NpcRuleDocument) -> bool {
-    const SOURCE: &str =
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/klom_stonecutter.lua:";
-    document.program_key.as_deref()
-        == Some("oteryn:quest-npc-program.dangerous-depths-subterranean-life")
+    const SOURCE: &str = NPC_RULES.gnomus_source;
+    document.program_key.as_deref() == Some(NPC_RULES.subterranean)
         && document.quest == QUEST
         && document.source_files.len() == 1
         && document.source_files.iter().all(|file| {
@@ -85,10 +84,7 @@ pub(super) fn subterranean_custody(document: &NpcRuleDocument) -> bool {
                 && file.revision == "201189f871d23597b82caf88fd611454a2ddefb8"
                 && file.sha256 == "80581b78544dd6d62f7fad960365bc9357b51c99989e142765db602f38a9e9b1"
         })
-        && document
-            .rules
-            .iter()
-            .all(|rule| rule.npc == "oteryn:npc.klom_stonecutter")
+        && document.rules.iter().all(|rule| rule.npc == NPC_RULES.klom)
         && document
             .tracks
             .iter()

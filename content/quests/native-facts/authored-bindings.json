@@ -1,0 +1,7 @@
+{
+  "quest_prefix": "oteryn:quest.",
+  "pilgrimage": "oteryn:quest.pilgrimage_of_ashes",
+  "asura": "oteryn:quest.authored.asura_palace_quest",
+  "orchid_stage": "orchid-kill",
+  "stampede": "oteryn:quest.stampede_mini_world_change"
+}

@@ -2,11 +2,11 @@
   "schema": "OTERYN_NATIVE_GAMEPLAY_MANIFEST/v1",
   "catalog": {
     "path": "../spell-authoring/samples/executable-spell-catalog.json",
-    "sha256": "3c6aa2e5a63ee977161048dddc6352d6d6abf462b7f4bc819a1ee701d0cda977"
+    "sha256": "f2f6299808f264feb0a0007ef60ee26fdfa6d31d902dbf617f80f396cea363bb"
   },
   "source_selection": {
     "path": "../spell-authoring/samples/executable-spell-source-selection.json",
-    "sha256": "d9b59137eaeaa27360b8eeaf23e679377c5690e1a19c8e0c84af91aba0bdecce"
+    "sha256": "12751bdfa3e278c792944b22daac55003665cf03c0ceaf97838625dc75fb4301"
   },
   "creature_profiles": {
     "path": "creature_profiles.json",

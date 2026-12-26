@@ -1,0 +1,15 @@
+{
+  "npc": "oteryn:npc.a_sleeping_dragon",
+  "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+  "questline": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+  "mission": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission09",
+  "potion": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/interdimensional_potion",
+  "complete": "oteryn:quest-transition/wrath-of-the-emperor/dragon-dream-complete",
+  "achievement": "Wayfarer",
+  "required_stage": 27,
+  "completed_stage": 28,
+  "mission_complete": 2,
+  "potion_ready": 1,
+  "topics": 32,
+  "help_end": 34
+}

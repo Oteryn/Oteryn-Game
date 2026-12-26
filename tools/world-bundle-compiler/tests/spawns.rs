@@ -707,13 +707,13 @@ fn crystal_revision_monsters_reach_the_bundle_at_donor_cells() -> TestResult {
         .iter()
         .filter(|source| source.key.starts_with("oteryn:spawn.crystal_201189f8."))
         .collect::<Vec<_>>();
-    assert_eq!(sources.len(), 386, "Crystal revision source groups");
+    assert_eq!(sources.len(), 412, "Crystal revision source groups");
     assert_eq!(
         sources
             .iter()
             .map(|source| source.points.len())
             .sum::<usize>(),
-        674,
+        700,
         "Crystal revision map-bound points"
     );
     for declared in project

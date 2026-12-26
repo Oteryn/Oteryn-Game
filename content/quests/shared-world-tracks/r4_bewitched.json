@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "transitions": [
+        "oteryn:quest-callback/authored-bewitched/daily-restart"
+      ],
+      "tracks": [
+        "oteryn:quest-progress/authored/bewitched/bane-bringer",
+        "oteryn:quest-progress/authored/bewitched/defense"
+      ]
+    }
+  ]
+}

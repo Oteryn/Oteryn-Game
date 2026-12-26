@@ -1,0 +1,13 @@
+{
+  "sea_ear_track": "oteryn:quest-progress/qc/twenty_miles/ear_found",
+  "sea_ear_item": "oteryn:item.tibia.i21754",
+  "shells_route": "oteryn:quest-callback/qc-twenty-miles-maelstrom-to-shells",
+  "grounds_route": "oteryn:quest-callback/qc-twenty-miles-maelstrom-to-grounds-with-ear",
+  "sea_quest": "oteryn:quest.twenty_miles_beneath_the_sea_quest",
+  "hoard_item": "oteryn:item.tibia.i21746",
+  "hoard_prefix": "oteryn:quest-callback/qc-twenty-miles-hoard-",
+  "reentry_suffix": "-reentry",
+  "paid_stage": 3,
+  "return_stage": 4,
+  "return_maximum": 5
+}

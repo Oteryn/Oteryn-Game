@@ -28,13 +28,20 @@ class QuestPc7QuestRewards(unittest.TestCase):
         )
 
     def test_classic_encounters_match_authored_runtime_documents(self):
-        deaths = json.loads((q.ROOT / "content/quests/classic-death-objectives.json").read_text())
+        deaths = json.loads(
+            (q.ROOT / "content/quests/classic-death-objectives.json").read_text()
+        )
         self.assertEqual(deaths["objectives"], encounters.classic_objectives(q.ROOT))
         entry = json.loads(
-            (q.ROOT / "content/quests/world-callbacks/black-knight-chamber.json").read_text()
+            (
+                q.ROOT / "content/quests/world-callbacks/black-knight-chamber.json"
+            ).read_text()
         )
         self.assertEqual(entry["callbacks"], [encounters.black_knight_entry(q.ROOT)])
-        self.assertEqual(entry["callbacks"][0]["storage"][0]["track"], deaths["objectives"][1]["stage"])
+        self.assertEqual(
+            entry["callbacks"][0]["storage"][0]["track"],
+            deaths["objectives"][1]["stage"],
+        )
 
     def test_golden_confirmation_topics_do_not_collide_with_other_king_routes(self):
         own = [
@@ -233,14 +240,20 @@ class QuestPc7QuestRewards(unittest.TestCase):
             )["callbacks"]
             if r["quest"] == programme.QUEST
         ]
-        ritual_routes = [r for r in rows if "-zelos-tunnel-" in r["key"] or "-zelos-corner-" in r["key"]]
+        ritual_routes = [
+            r
+            for r in rows
+            if "-zelos-tunnel-" in r["key"] or "-zelos-corner-" in r["key"]
+        ]
         self.assertEqual(len(ritual_routes), 2 * len(programme.ZELOS_TUNNELS) + 4)
         # 23 journey rows, the four source boss levers, the Scarlett alcove wall and
         # the thirteen ways back on the city graves.
         self.assertEqual(len(rows), 41 + len(ritual_routes))
         lever = next(r for r in rows if r["key"].endswith("-zelos-lever"))
         self.assertEqual(lever["effects"]["encounter"]["phase"], "king_zelos")
-        self.assertEqual(lever["selector"]["position"], programme.pos(programme.ZELOS_LEVER))
+        self.assertEqual(
+            lever["selector"]["position"], programme.pos(programme.ZELOS_LEVER)
+        )
         self.assertTrue(all(len(r["storage"]) <= 8 for r in rows))
         pair = next(r for r in rows if r["key"].endswith("knight-passage-4"))
         required = {
@@ -321,8 +334,11 @@ class QuestPc7QuestRewards(unittest.TestCase):
             ).read_bytes()
         )
         found_doors = [
-            r for v in bindings.values() if isinstance(v, list)
-            for r in v if isinstance(r, dict) and "action" in r and "position" in r
+            r
+            for v in bindings.values()
+            if isinstance(v, list)
+            for r in v
+            if isinstance(r, dict) and "action" in r and "position" in r
         ]
         self.assertTrue(found_doors)
         door_actions = {
@@ -339,7 +355,9 @@ class QuestPc7QuestRewards(unittest.TestCase):
             for name in rows:
                 if name.startswith((f"return-{stage}", f"onward-{stage}")):
                     self.assertEqual(
-                        rows[name]["selector"]["action"], door_actions.get(tuple(site)), name
+                        rows[name]["selector"]["action"],
+                        door_actions.get(tuple(site)),
+                        name,
                     )
             for dead in itertools.product((0, 1), repeat=len(members)):
                 with self.subTest(stage=stage, dead=dead):
@@ -356,9 +374,7 @@ class QuestPc7QuestRewards(unittest.TestCase):
                         passage = rows[left[stage]]
                         self.assertEqual(found[0], f"onward-{stage}")
                         self.assertEqual(row["teleport"], passage["teleport"])
-                        self.assertEqual(
-                            row.get("state_ops"), passage.get("state_ops")
-                        )
+                        self.assertEqual(row.get("state_ops"), passage.get("state_ops"))
                         self.assertEqual(
                             [s for s in row["storage"] if not s.get("preserve")],
                             [s for s in passage["storage"] if not s.get("preserve")],
@@ -382,7 +398,11 @@ class QuestPc7QuestRewards(unittest.TestCase):
         rows = json.loads(self.outputs["content/quests/questpc7-world-callbacks.json"])[
             "callbacks"
         ]
-        rows = [r for r in rows if r["key"].startswith("oteryn:quest-callback/questpc7-hero-")]
+        rows = [
+            r
+            for r in rows
+            if r["key"].startswith("oteryn:quest-callback/questpc7-hero-")
+        ]
         codec = q.load_module(
             "questpc7_hero_test_codec",
             "tools/content-schema/world-authoring/world_region_codec.py",
@@ -444,7 +464,13 @@ class QuestPc7QuestRewards(unittest.TestCase):
             outputs,
             [
                 (f"oteryn:item.tibia.i{item}", count)
-                for item, count in [(21897, 1), (21203, 5), (3035, 4), (9058, 1), (836, 1)]
+                for item, count in [
+                    (21897, 1),
+                    (21203, 5),
+                    (3035, 4),
+                    (9058, 1),
+                    (836, 1),
+                ]
             ],
         )
 
@@ -629,10 +655,22 @@ class QuestPc7QuestRewards(unittest.TestCase):
             43510,
             49272,
             49273,
+            51314,
+            51315,
+            51316,
+            51317,
+            51318,
+            51319,
+            51468,
+            53633,
+            53634,
+            53635,
+            53636,
+            53637,
         }
         expected = {f"oteryn:item.tibia.i{item}" for item in expected_ids}
         purchases = [row for row in rows if row.get("give")]
-        self.assertEqual(len(purchases), 78)
+        self.assertEqual(len(purchases), 102)
         self.assertEqual(
             {row["give"]["item"] for row in purchases if row.get("repeatable")},
             expected,
@@ -771,20 +809,35 @@ class QuestPc7QuestRewards(unittest.TestCase):
         ]:
             key = "oteryn:quest-reward/questpc7-friends-" + suffix
             confirmations = [
-                row for row in offers + qc + selected
-                if row["npc"] == npc and row["topic"] == topic and "yes" in row["keywords"]
+                row
+                for row in offers + qc + selected
+                if row["npc"] == npc
+                and row["topic"] == topic
+                and "yes" in row["keywords"]
             ]
             self.assertEqual([row.get("transition") for row in confirmations], [key])
-            transition, = [row for row in selected if row["key"] == key]
+            (transition,) = [row for row in selected if row["key"] == key]
             self.assertEqual(transition["take"], take)
-            self.assertEqual(transition["storage"], [
-                {"track": track, "minimum": stage, "maximum": stage, "set": stage + 1}
-            ])
+            self.assertEqual(
+                transition["storage"],
+                [
+                    {
+                        "track": track,
+                        "minimum": stage,
+                        "maximum": stage,
+                        "set": stage + 1,
+                    }
+                ],
+            )
         steel = [
-            row for row in qc + selected if row["npc"] == npc
-            and row["topic"] == 6 and "yes" in row["keywords"]
+            row
+            for row in qc + selected
+            if row["npc"] == npc and row["topic"] == 6 and "yes" in row["keywords"]
         ]
-        self.assertEqual([row["key"] for row in steel], ["oteryn:quest-reward/qc-obsidian-draconian-steel"])
+        self.assertEqual(
+            [row["key"] for row in steel],
+            ["oteryn:quest-reward/qc-obsidian-draconian-steel"],
+        )
         services = [c for c in selected if c.get("counter")] + steel
         self.assertEqual(len(services), 3)
         self.assertEqual(len({c["counter"]["track"] for c in services}), 3)
@@ -1267,10 +1320,12 @@ class ForgottenProgramme(unittest.TestCase):
 
         worlds, objectives, rewards = f.build(q.ROOT, q.donor_inputs(), q.PIN)
         self.assertEqual(len(worlds), 15)
-        gate, = f.shared_deaths()
+        (gate,) = f.shared_deaths()
         callbacks = {row["key"]: row for row in worlds}
         self.assertTrue(all(callbacks[key]["lever"] for key in gate["mechanisms"]))
-        self.assertEqual(callbacks[gate["entry"]]["selector"]["position"], gate["portal"])
+        self.assertEqual(
+            callbacks[gate["entry"]]["selector"]["position"], gate["portal"]
+        )
         encounter = callbacks[f.PREFIX + "lloyd-lever"]["effects"]["encounter"]
         phase = encounter["phase"]["rebirth"]
         self.assertEqual(phase["boss"], encounter["monsters"][0]["creature"])
@@ -1564,7 +1619,13 @@ class FeasterRouteOwnership(unittest.TestCase):
     def test_full_definition_drift_cannot_inherit_the_historical_witness(self):
         import questpc7_feaster_programme as feaster
 
-        for mutation in ("later_stage", "display_name", "revision", "requirements", "requirement_type"):
+        for mutation in (
+            "later_stage",
+            "display_name",
+            "revision",
+            "requirements",
+            "requirement_type",
+        ):
             with self.subTest(mutation=mutation):
 
                 def change(document, mutation=mutation):

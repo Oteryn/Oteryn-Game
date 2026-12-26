@@ -1,0 +1,2887 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50136",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32618,
+          "y": 31944,
+          "floor": -7
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32618,
+        "y": 31899,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:3",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3179-3181",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50137",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32553,
+          "y": 31931,
+          "floor": -7
+        },
+        "ordinal": 2,
+        "appearance": 7131
+      },
+      "teleport": {
+        "x": 32620,
+        "y": 31899,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:4",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3184-3186",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50138",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32601,
+          "y": 31875,
+          "floor": -7
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32614,
+        "y": 31899,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3189-3191",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50139",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32577,
+          "y": 31928,
+          "floor": 0
+        },
+        "ordinal": 3,
+        "appearance": 7131
+      },
+      "teleport": {
+        "x": 32616,
+        "y": 31899,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:6",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3194-3196",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50140",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32574,
+          "y": 31978,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7131
+      },
+      "teleport": {
+        "x": 32673,
+        "y": 31975,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:8",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3199-3201",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50141",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32574,
+          "y": 31975,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7131
+      },
+      "teleport": {
+        "x": 32625,
+        "y": 31921,
+        "floor": -11
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:9",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3204-3206",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50142",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32574,
+          "y": 31972,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7131
+      },
+      "teleport": {
+        "x": 32605,
+        "y": 31902,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:10",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3209-3211",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50143",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32574,
+          "y": 31969,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7131
+      },
+      "teleport": {
+        "x": 32654,
+        "y": 31902,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:11",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3214-3216",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50144",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32624,
+          "y": 31920,
+          "floor": -11
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32575,
+        "y": 31974,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:13",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3219-3221",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50145",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32627,
+          "y": 31920,
+          "floor": -11
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32674,
+        "y": 31975,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:14",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3224-3226",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50146",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32629,
+          "y": 31920,
+          "floor": -11
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32605,
+        "y": 31907,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:15",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3229-3231",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50147",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32632,
+          "y": 31920,
+          "floor": -11
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32655,
+        "y": 31902,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:16",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3234-3236",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50148",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32672,
+          "y": 31974,
+          "floor": -15
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32575,
+        "y": 31977,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3239-3241",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50149",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32675,
+          "y": 31974,
+          "floor": -15
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32626,
+        "y": 31921,
+        "floor": -11
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:19",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3244-3251",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50150",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32677,
+          "y": 31974,
+          "floor": -15
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32605,
+        "y": 31908,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:20",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3253-3260",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50151",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32680,
+          "y": 31974,
+          "floor": -15
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32660,
+        "y": 31902,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:21",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3263-3265",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50152",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32653,
+          "y": 31901,
+          "floor": -8
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32575,
+        "y": 31968,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:23",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3268-3270",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50153",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32656,
+          "y": 31901,
+          "floor": -8
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32631,
+        "y": 31921,
+        "floor": -11
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:24",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3273-3275",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50154",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32658,
+          "y": 31901,
+          "floor": -8
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32605,
+        "y": 31903,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3278-3280",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50155",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32661,
+          "y": 31901,
+          "floor": -8
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32679,
+        "y": 31975,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:26",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3283-3285",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50156",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32604,
+          "y": 31909,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7131
+      },
+      "teleport": {
+        "x": 32678,
+        "y": 31975,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3288-3290",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50157",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32604,
+          "y": 31906,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7131
+      },
+      "teleport": {
+        "x": 32630,
+        "y": 31921,
+        "floor": -11
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3293-3295",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50158",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32604,
+          "y": 31904,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7131
+      },
+      "teleport": {
+        "x": 32659,
+        "y": 31902,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3298-3300",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50159",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32604,
+          "y": 31901,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7131
+      },
+      "teleport": {
+        "x": 32575,
+        "y": 31971,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3303-3305",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50230",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32615,
+          "y": 31899,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32600,
+        "y": 31875,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:33",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3358-3360",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50231",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32617,
+          "y": 31899,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32577,
+        "y": 31929,
+        "floor": 0
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3363-3365",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50232",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32619,
+          "y": 31899,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32619,
+        "y": 31944,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:35",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3368-3370",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50233",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32621,
+          "y": 31899,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32553,
+        "y": 31930,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3373-3375",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50245",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32559,
+          "y": 31851,
+          "floor": -7
+        },
+        "ordinal": 3,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32526,
+        "y": 31840,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:38",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3810-3812",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/ore_wagon.lua:2",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50246",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32527,
+          "y": 31840,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32559,
+        "y": 31852,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:39",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3815-3817",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/ore_wagon.lua:3",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50247",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32515,
+          "y": 31828,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7131
+      },
+      "teleport": {
+        "x": 32499,
+        "y": 31827,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:40",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3820-3822",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/ore_wagon.lua:4",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50248",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32519,
+          "y": 31825,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7131
+      },
+      "teleport": {
+        "x": 32517,
+        "y": 31806,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:41",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3825-3827",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/ore_wagon.lua:5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50249",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32501,
+          "y": 31827,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7131
+      },
+      "teleport": {
+        "x": 32515,
+        "y": 31827,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:42",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3830-3832",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/ore_wagon.lua:6",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50250",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32494,
+          "y": 31834,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32489,
+        "y": 31812,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3835-3837",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/ore_wagon.lua:7",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50251",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32488,
+          "y": 31812,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32495,
+        "y": 31833,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:44",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3840-3842",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/ore_wagon.lua:8",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50252",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32499,
+          "y": 31806,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7131
+      },
+      "teleport": {
+        "x": 32511,
+        "y": 31806,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:45",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3845-3847",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/ore_wagon.lua:9",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50253",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32511,
+          "y": 31805,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7131
+      },
+      "teleport": {
+        "x": 32498,
+        "y": 31807,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:46",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3850-3852",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/ore_wagon.lua:10",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/ore-wagon-50254",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32516,
+          "y": 31808,
+          "floor": -9
+        },
+        "ordinal": 2,
+        "appearance": 7132
+      },
+      "teleport": {
+        "x": 32516,
+        "y": 31829,
+        "floor": -9
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/travel/rollercoaster": 0
+      },
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true,
+        "achievement_at": {
+          "track": "oteryn:quest-progress/travel/rollercoaster",
+          "minimum": 100,
+          "maximum": 100
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/rollercoaster"
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:47",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3855-3857",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/ore_wagon.lua:11",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:58-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/vengoth-50220",
+      "quest": "oteryn:quest.authored.world_passages",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32950,
+          "y": 31552,
+          "floor": -3
+        },
+        "ordinal": 0,
+        "appearance": 8193
+      },
+      "teleport": {
+        "x": 32943,
+        "y": 31553,
+        "floor": -1
+      },
+      "storage": [],
+      "return_on_failure": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32943,
+            "y": 31553,
+            "floor": -1
+          },
+          "effect": 48
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:2",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3308-3310",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:16-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:103"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/vengoth-50221",
+      "quest": "oteryn:quest.authored.world_passages",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32939,
+          "y": 31558,
+          "floor": -1
+        },
+        "ordinal": 0,
+        "appearance": 8193
+      },
+      "teleport": {
+        "x": 32938,
+        "y": 31573,
+        "floor": 0
+      },
+      "storage": [],
+      "return_on_failure": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32938,
+            "y": 31573,
+            "floor": 0
+          },
+          "effect": 48
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:3",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3313-3315",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:16-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:103"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/vengoth-50222",
+      "quest": "oteryn:quest.authored.world_passages",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32941,
+          "y": 31578,
+          "floor": 0
+        },
+        "ordinal": 0,
+        "appearance": 8193
+      },
+      "teleport": {
+        "x": 32950,
+        "y": 31575,
+        "floor": -1
+      },
+      "storage": [],
+      "return_on_failure": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32950,
+            "y": 31575,
+            "floor": -1
+          },
+          "effect": 48
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:4",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3318-3320",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:16-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:103"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/vengoth-50223",
+      "quest": "oteryn:quest.authored.world_passages",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32952,
+          "y": 31567,
+          "floor": -1
+        },
+        "ordinal": 0,
+        "appearance": 8193
+      },
+      "teleport": {
+        "x": 32961,
+        "y": 31559,
+        "floor": -1
+      },
+      "storage": [],
+      "return_on_failure": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32961,
+            "y": 31559,
+            "floor": -1
+          },
+          "effect": 48
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3323-3325",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:16-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:103"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/vengoth-50224",
+      "quest": "oteryn:quest.authored.world_passages",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32962,
+          "y": 31551,
+          "floor": -1
+        },
+        "ordinal": 0,
+        "appearance": 8193
+      },
+      "teleport": {
+        "x": 32959,
+        "y": 31540,
+        "floor": -4
+      },
+      "storage": [],
+      "return_on_failure": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32959,
+            "y": 31540,
+            "floor": -4
+          },
+          "effect": 48
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:6",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3328-3330",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:16-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:103"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/vengoth-50225",
+      "quest": "oteryn:quest.authored.world_passages",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32960,
+          "y": 31541,
+          "floor": -4
+        },
+        "ordinal": 0,
+        "appearance": 8193
+      },
+      "teleport": {
+        "x": 32961,
+        "y": 31552,
+        "floor": -1
+      },
+      "storage": [],
+      "return_on_failure": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32961,
+            "y": 31552,
+            "floor": -1
+          },
+          "effect": 48
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:7",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3333-3335",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:16-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:103"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/vengoth-50226",
+      "quest": "oteryn:quest.authored.world_passages",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32960,
+          "y": 31560,
+          "floor": -1
+        },
+        "ordinal": 0,
+        "appearance": 8193
+      },
+      "teleport": {
+        "x": 32951,
+        "y": 31568,
+        "floor": -1
+      },
+      "storage": [],
+      "return_on_failure": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32951,
+            "y": 31568,
+            "floor": -1
+          },
+          "effect": 48
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:8",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3338-3340",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:16-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:103"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/vengoth-50227",
+      "quest": "oteryn:quest.authored.world_passages",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32951,
+          "y": 31575,
+          "floor": -1
+        },
+        "ordinal": 0,
+        "appearance": 8193
+      },
+      "teleport": {
+        "x": 32940,
+        "y": 31577,
+        "floor": 0
+      },
+      "storage": [],
+      "return_on_failure": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32940,
+            "y": 31577,
+            "floor": 0
+          },
+          "effect": 48
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:9",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3343-3345",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:16-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:103"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/vengoth-50228",
+      "quest": "oteryn:quest.authored.world_passages",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32937,
+          "y": 31573,
+          "floor": 0
+        },
+        "ordinal": 0,
+        "appearance": 8193
+      },
+      "teleport": {
+        "x": 32940,
+        "y": 31558,
+        "floor": -1
+      },
+      "storage": [],
+      "return_on_failure": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32940,
+            "y": 31558,
+            "floor": -1
+          },
+          "effect": 48
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:10",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3348-3350",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:16-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:103"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/travel/vengoth-50229",
+      "quest": "oteryn:quest.authored.world_passages",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32944,
+          "y": 31553,
+          "floor": -1
+        },
+        "ordinal": 0,
+        "appearance": 8193
+      },
+      "teleport": {
+        "x": 32951,
+        "y": 31552,
+        "floor": -3
+      },
+      "storage": [],
+      "return_on_failure": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32951,
+            "y": 31552,
+            "floor": -3
+          },
+          "effect": 48
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:11",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3353-3355",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:16-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:103"
+      ]
+    }
+  ]
+}

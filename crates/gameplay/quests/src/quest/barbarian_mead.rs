@@ -4,29 +4,40 @@ use super::{
     world_callbacks::{Callback, NativeSelector, Position},
 };
 
-pub const KEY: &str = "oteryn:quest-callback/barbarian-test-mead";
-pub const AWAKE_BEAR: &str = "oteryn:quest-callback/barbarian-test/awake-bear";
-pub const QUEST: &str = "oteryn:quest.the_ice_islands_quest";
-pub const LEGACY_QUESTLINE: &str = "oteryn:quest-progress/storage/41174";
-pub const TRACKS: [&str; 4] = [
-    "oteryn:quest-progress/quest/u8_0/barbarian_test/questline",
-    "oteryn:quest-progress/quest/u8_0/barbarian_test/mission01",
-    "oteryn:quest-progress/quest/u8_0/barbarian_test/mead_success_sips",
-    "oteryn:quest-progress/quest/u8_0/barbarian_test/mead_total_sips",
-];
+super::const_facts::facts!(include_str!("../../../../../content/quests/barbarian-mead.json"),
+    key: Key,
+    awake_bear: Key,
+    quest: Key,
+    legacy_questline: Key,
+    draw: Key,
+    source: Key,
+    tracks: [Key; 4],
+    position: Position,
+    ordinal: u8,
+    appearance: u16,
+    ranges: [(i64,i64); 5],
+    reset: i64,
+    drinking: i64,
+    passed: i64,
+    limit: i64,
+    goal: i64,
+    failed_roll: u8,
+);
+
+pub const KEY: &str = DATA.key;
+pub const AWAKE_BEAR: &str = DATA.awake_bear;
+pub const QUEST: &str = DATA.quest;
+pub const LEGACY_QUESTLINE: &str = DATA.legacy_questline;
+pub const TRACKS: [&str; 4] = DATA.tracks;
 /// Internal receipt evidence, separate from the four source storage counters.
-pub const DRAW: &str = "oteryn:quest-progress/native/barbarian_test/mead_draw";
+pub const DRAW: &str = DATA.draw;
 pub const NATIVE_TRACKS: [&str; 5] = [TRACKS[0], TRACKS[1], TRACKS[2], TRACKS[3], DRAW];
-pub const SOURCE: &str = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/barbarian_test/action_mead.lua:";
+pub const SOURCE: &str = DATA.source;
 /// Retained B3 source stack: floor408, wall2321, mead barrel7142.
 pub const NATIVE: NativeSelector = NativeSelector {
-    position: Position {
-        x: 32201,
-        y: 31154,
-        floor: -7,
-    },
-    ordinal: 2,
-    appearance: 7142,
+    position: DATA.position,
+    ordinal: DATA.ordinal,
+    appearance: DATA.appearance,
 };
 
 pub fn callback() -> Result<Callback, String> {
@@ -43,25 +54,19 @@ pub fn callback() -> Result<Callback, String> {
     }]}).to_string())?.pop().ok_or_else(|| "missing mead callback".into())
 }
 
-pub const RANGES: [(i64, i64); 5] = [
-    (-1, 8),
-    (-1, 3),
-    (-1, i32::MAX as i64),
-    (0, i32::MAX as i64),
-    (0, 5),
-];
+pub const RANGES: [(i64, i64); 5] = DATA.ranges;
 
 pub fn message(changes: &[super::QuestTrackChange]) -> Option<&'static str> {
     let line = changes.iter().find(|c| c.track == TRACKS[0])?;
     let draw = changes.iter().find(|c| c.track == DRAW)?;
-    if line.after == 1 {
-        (changes.iter().find(|c| c.track == TRACKS[3])?.before > 20)
+    if line.after == DATA.reset {
+        (changes.iter().find(|c| c.track == TRACKS[3])?.before > DATA.limit)
             .then_some("Ask Sven for another round.")
-    } else if line.before >= 3 && line.after == line.before {
+    } else if line.before >= DATA.passed && line.after == line.before {
         Some("You already passed the test, no need to torture yourself anymore.")
-    } else if line.after == 3 {
+    } else if line.after == DATA.passed {
         Some("10 sips in a row. Yeah!")
-    } else if draw.after > 1 {
+    } else if draw.after > i64::from(DATA.failed_roll) {
         Some("The world seems to spin but you manage to stay on your feet.")
     } else {
         Some("The mead was too strong. You passed out for a moment.")
@@ -70,31 +75,31 @@ pub fn message(changes: &[super::QuestTrackChange]) -> Option<&'static str> {
 
 /// Source randomness is needed only for an eligible sip, not round resets or passed tests.
 pub fn needs_draw(questline: i64, total_sips: i64) -> bool {
-    questline == 2 && (0..=20).contains(&total_sips)
+    questline == DATA.drinking && (0..=DATA.limit).contains(&total_sips)
 }
 
 /// Locked source snapshot: questline, mission01, successful sips, total sips.
 /// Roll is supplied by the durable owner, never by a gameplay client.
 pub fn apply(mut state: [i64; 4], roll: u8) -> Result<[i64; 4], QuestRefusal> {
-    if !(1..=5).contains(&roll) {
+    if !(1..=RANGES[4].1).contains(&i64::from(roll)) {
         return Err(QuestRefusal::NotSupported);
     }
     if needs_draw(state[0], state[3]) {
-        state[2] = if roll > 1 {
+        state[2] = if roll > DATA.failed_roll {
             state[2].checked_add(1).ok_or(QuestRefusal::OutOfRange)?
         } else {
             0
         };
-        if state[2] == 9 {
-            state[0] = 3;
-            state[1] = 3;
+        if state[2] == DATA.goal {
+            state[0] = DATA.passed;
+            state[1] = DATA.passed;
             return Ok(state);
         }
         state[3] += 1;
-    } else if state[3] > 20 {
-        state[0] = 1;
-        state[1] = 1;
-    } else if state[0] < 3 && !(state[0] == 1 && state[3] >= 20) {
+    } else if state[3] > DATA.limit {
+        state[0] = DATA.reset;
+        state[1] = DATA.reset;
+    } else if state[0] < DATA.passed && !(state[0] == DATA.reset && state[3] >= DATA.limit) {
         return Err(QuestRefusal::StageMismatch);
     }
     Ok(state)
@@ -224,10 +229,7 @@ mod tests {
                 .evaluate_with_roll(transition, &stored, 0, Some(roll))
                 .map_err(|e| format!("{e:?}"))?;
             assert_eq!(
-                changes
-                    .iter()
-                    .find(|c| c.track == "oteryn:quest-progress/native/barbarian_test/mead_draw")
-                    .map(|c| c.after),
+                changes.iter().find(|c| c.track == DRAW).map(|c| c.after),
                 Some(i64::from(roll))
             );
             assert_eq!(

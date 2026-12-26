@@ -1,0 +1,13 @@
+{
+  "oteryn:quest.dead_archer_quest": {
+    "groups": [
+      [
+        "kv/deadarcher"
+      ]
+    ],
+    "mint_only": true,
+    "required_progress": {
+      "oteryn:quest-progress/m01c-dead-archer-route": 1
+    }
+  }
+}

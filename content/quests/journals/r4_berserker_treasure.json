@@ -4,7 +4,7 @@
     {
       "key": "oteryn:quest.berserker_treasure_quest",
       "title": "Berserker Treasure Quest",
-      "kind": "reward_only",
+      "kind": "storyline",
       "replaces_source": true,
       "start": {
         "track": "oteryn:quest-progress/chosen-source/berserker_treasure_quest/s1",

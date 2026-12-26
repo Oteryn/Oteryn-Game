@@ -18,7 +18,7 @@
         }
       ],
       "reply": [
-        "I can add a warning about the white deer for 5000 gold. Shall I?"
+        "I see: You want me to add an additional story to this book. A legend about how it brings ill luck to kill a white deer. I could do that, yes. It costs 5000 gold, however. Are you still interested?"
       ]
     },
     {
@@ -69,7 +69,9 @@
         }
       ],
       "reply": [
-        "Alkestios sent you at a good time. A wolf mother needs help on Cormaya, and I can't cross the sea in this form. Will you help her?"
+        "One of my sisters, in the disguise of a nightingale, told me that Alkestios would send you. There is a problem which is not concerning me but a wolf mother on the small island Cormaya. ...",
+        "As we, the fae, consider ourselves guardians and protectors of plants and animals, it is important for me to help this wolf. Unfortunately, I can't do it myself because at the moment I'm bound to this vessel, this snake. ...",
+        "Thus I can't cross the ocean to reach Cormaya. Will you help me?"
       ]
     },
     {
@@ -107,7 +109,9 @@
         }
       ],
       "reply": [
-        "I can sell you the wolf whelp’s fur for 1,000 gold. Do you want it?"
+        "A wolf whelp fur? Well, some months ago a hunter came here - a rather scruffy, smelly guy. I would have thrown him out instantly, but he had to offer some fine pelts. One of them was the fur of a very young wolf. ...",
+        "I was not delighted that he obviously killed such a young animal. When I confronted him, he said he wanted to raise it as a companion but it unfortunately died. A sad story. In the end, I bought some of his pelts, among them the whelp fur. ...",
+        "You can have it if this is important for you. I would sell it for 1000 gold. Are you interested?"
       ]
     },
     {
@@ -284,7 +288,10 @@
       ],
       "msg_contains": true,
       "reply": [
-        "Will you scratch my siblings’ backs to bring them some relief?"
+        "As much as I dislike admiting it. I need help. WE need help. See, when we arrived in this part of the world, we quickly realised that we can't linger here while keeping our true forms. We need to take over animals, plants or stones. ...",
+        "And we had to hurry. Some of my siblings were luckier than us and had the chance to take over animals like deer, birds or squirrels. We had to choose stones and now we are stuck here. ...",
+        "I don't know for how long and with this issue you can't help us. I'm afriad. But there is something else, a trifle compared to our main problem. Nonetheless, it is annoying. ...",
+        "As for myself I'm fine but my sisters and brothers surrounding us are not. Their backs are itching terribly and we don't have arms and hands to scratch ourselves. Would you help us and scratch my siblings' backs to bring them some relief?"
       ],
       "reward_order": "before"
     },
@@ -334,7 +341,7 @@
         }
       ],
       "reply": [
-        "Have you found a story that could help us fall asleep?"
+        "Have you found a story that could help us to drit off to sleep?"
       ]
     },
     {
@@ -353,7 +360,7 @@
         }
       ],
       "reply": [
-        "I am listening."
+        "I'm listening."
       ]
     },
     {
@@ -389,7 +396,7 @@
       ],
       "msg_contains": true,
       "reply": [
-        "Have you brought all six specimens for my collection?"
+        "Did you brought all the teeth for my collection?"
       ]
     },
     {
@@ -411,10 +418,14 @@
       ],
       "minimum_level": 30,
       "failure_reply": [
-        "Come back when you reach level 30."
+        "Oh! You need to be a little more grown in order I can seek your help."
       ],
       "reply": [
-        "Three children have lost a milk tooth. Could you deliver a present to each child for me?"
+        "You've got me, I really have a little problem here. What gave it away? My sorrowful expression? Yes, I thought so. This is what troubles me: I'm the tooth fairy. Well, this wouldn't be a problem at all under normal circumstances. ...",
+        "I love gathering children's milk teeth and bringing presents for them. Until now, I did so by using a spell. This spell teleported me into the children's bedrooms and - after carrying out my duty - back to my secret realm. ...",
+        "But then I made the mistake of using a magical portal and entering this part of the world. Everything is strange and different here and the worst thing: my spells don't work! It will take some time until I can use the portal again. ...",
+        "Thus I'm stuck here for a while. But there are some children who lost their first milk tooth and are now waiting for their presents. Without my spells, I'm feeling utterly helpless. ...",
+        "I don't dare going to their homes at night but I know they will be sad about the missing presents. Would you help me?"
       ]
     },
     {
@@ -444,7 +455,7 @@
       ],
       "msg_contains": true,
       "reply": [
-        "I can make you a Swan Feather Cloak. Have you brought one hundred feathers?"
+        "You did us a great favour, mortal being! Well, as I promised I will craft you a feathery cloak. Bring me one hundred swan feathers and I will make them into a beautiful robe. Do you have enough feathers yet?"
       ]
     }
   ]

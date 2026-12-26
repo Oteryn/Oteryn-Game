@@ -1,0 +1,26 @@
+[
+  {
+    "key": "oteryn:quest-reward/within-the-tides/chart-smaller-rose",
+    "position": {
+      "x": 33747,
+      "y": 32786,
+      "floor": -2
+    }
+  },
+  {
+    "key": "oteryn:quest-reward/within-the-tides/chart-turtle",
+    "position": {
+      "x": 33716,
+      "y": 32677,
+      "floor": -5
+    }
+  },
+  {
+    "key": "oteryn:quest-reward/within-the-tides/chart-southern-crab",
+    "position": {
+      "x": 33876,
+      "y": 32818,
+      "floor": -6
+    }
+  }
+]

@@ -1,0 +1,71 @@
+{
+  "shops": [
+    {
+      "npc": "coco",
+      "sources": [
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:4932-4937",
+        "https://www.tibiawiki.com.br/index.php?oldid=453860"
+      ],
+      "offers": [
+        {"item": 45639, "direction": "SellToPlayer", "unit_price": 8000, "currency": 48250},
+        {"item": 45640, "direction": "SellToPlayer", "unit_price": 8000, "currency": 48249},
+        {"item": 45641, "direction": "SellToPlayer", "unit_price": 5000, "currency": 48249},
+        {"item": 45642, "direction": "SellToPlayer", "unit_price": 250, "currency": 48250},
+        {"item": 45643, "direction": "SellToPlayer", "unit_price": 8000, "currency": 48250},
+        {"item": 45644, "direction": "SellToPlayer", "unit_price": 8000, "currency": 48249}
+      ]
+    },
+    {
+      "npc": "dane",
+      "sources": [
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:320",
+        "https://www.tibiawiki.com.br/index.php?oldid=406584",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dane.lua:67-69 (lemonade subtype 12, Global and BR price 5 supersedes donor price 12)",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/dane.lua:69-71"
+      ],
+      "offers": [
+        {"item": 2875, "direction": "SellToPlayer", "unit_price": 5, "sub_type": 12}
+      ]
+    },
+    {
+      "npc": "jimbin",
+      "sources": [
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:325",
+        "https://www.tibiawiki.com.br/index.php?oldid=453958",
+        "https://www.tibiawiki.com.br/index.php?oldid=382940",
+        "https://www.tibiawiki.com.br/index.php?oldid=379166",
+        "crates/gameplay/content/src/content/npc_catalogue/subtype_trades.rs:43-50"
+      ],
+      "offers": [
+        {"item": 2880, "direction": "SellToPlayer", "unit_price": 1, "sub_type": 1},
+        {"item": 2880, "direction": "SellToPlayer", "unit_price": 2, "sub_type": 3, "service": "oteryn:service.trade_variant.jimbin_beer"}
+      ]
+    },
+    {
+      "npc": "wes_the_blacksmith_day",
+      "capture_name": "Wes the Blacksmith",
+      "sources": [
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:1293,5886",
+        "https://www.tibiawiki.com.br/index.php?oldid=448648",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wes_the_blacksmith_day.lua:140 (monk fists use Global ID 50181, not donor ID 7423)"
+      ],
+      "offers": [
+        {"item": 50181, "replaces_item": 7423, "direction": "BuyFromPlayer", "unit_price": 90},
+        {"item": 50181, "replaces_item": 7423, "direction": "SellToPlayer", "unit_price": 270}
+      ]
+    },
+    {
+      "npc": "wes_the_blacksmith_night",
+      "capture_name": "Wes the Blacksmith",
+      "sources": [
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:1293,5886",
+        "https://www.tibiawiki.com.br/index.php?oldid=448648",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wes_the_blacksmith_night.lua:140 (monk fists use Global ID 50181, not donor ID 7423)"
+      ],
+      "offers": [
+        {"item": 50181, "replaces_item": 7423, "direction": "BuyFromPlayer", "unit_price": 90},
+        {"item": 50181, "replaces_item": 7423, "direction": "SellToPlayer", "unit_price": 270}
+      ]
+    }
+  ]
+}

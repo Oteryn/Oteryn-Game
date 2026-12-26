@@ -11,7 +11,7 @@ pub struct Recipe {
     pub positions: [Position; 8],
 }
 
-pub const QUEST: &str = "oteryn:quest.elemental_spheres_quest";
+pub use super::elemental_spheres::QUEST;
 pub const SOURCE: &str = "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua:1-114";
 // OTS_HYPOTHESIS_ONLY. The retained donor requires all eight positions.
 pub fn recipes() -> &'static [Recipe] {
@@ -94,7 +94,7 @@ pub fn prepare_arrival(
 ) -> Option<SummonPlan> {
     let recipe = recipe(target.appearance)?;
     if boss_active
-        || altars.len() != 8
+        || altars.len() != recipe.positions.len()
         || current.scope_generation == 0
         || corpse.instance == [0; 16]
         || corpse.state_revision == u64::MAX
@@ -106,10 +106,10 @@ pub fn prepare_arrival(
         return None;
     }
     let keys: std::collections::BTreeSet<_> = altars.iter().map(|altar| altar.key).collect();
-    if keys.len() != 8 || keys.contains(&target.key) {
+    if keys.len() != recipe.positions.len() || keys.contains(&target.key) {
         return None;
     }
-    let mut readset = Vec::with_capacity(8);
+    let mut readset = Vec::with_capacity(recipe.positions.len());
     for position in recipe.positions {
         let mut at = altars.iter().filter(|altar| altar.position == position);
         let altar = *at.next()?;

@@ -1,0 +1,27 @@
+{
+  "draconia": "oteryn:quest.draconia_quest",
+  "doors": [
+    [
+      32675,
+      31649
+    ],
+    [
+      32676,
+      31671
+    ]
+  ],
+  "depth": 10,
+  "previous_depth": 246,
+  "ordinal": 1,
+  "key_number": 3012,
+  "alawar": "oteryn:quest.alawar_s_vault_quest",
+  "transitions": [
+    "oteryn:quest-callback/m01b/alawar-s-vault/s1/entry",
+    "oteryn:quest-transition/kv/alawars_vault1/chest",
+    "oteryn:quest-transition/kv/alawars_vault2/chest"
+  ],
+  "koshei": "oteryn:quest.koshei_the_deathless_quest",
+  "paradox": "oteryn:quest.the_paradox_tower_quest",
+  "reward_prefix": "oteryn:quest-reward/l6-paradox-",
+  "story_tracks": 1
+}

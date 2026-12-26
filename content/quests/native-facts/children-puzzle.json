@@ -1,0 +1,74 @@
+{
+  "prefix": "oteryn:quest-callback/qn1-children-lever-",
+  "quest": "oteryn:quest.children_of_the_revolution_quest",
+  "questline": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+  "mission": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/mission04",
+  "speech": "After a cracking noise a deep humming suddenly starts from somewhere below.",
+  "citation": "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua:1-70",
+  "cells": [
+    [
+      33352,
+      31126,
+      -5
+    ],
+    [
+      33353,
+      31126,
+      -5
+    ],
+    [
+      33354,
+      31126,
+      -5
+    ],
+    [
+      33355,
+      31126,
+      -5
+    ]
+  ],
+  "pairs": [
+    [
+      9935,
+      9933
+    ],
+    [
+      9936,
+      9937
+    ],
+    [
+      9939,
+      9934
+    ],
+    [
+      9929,
+      9938
+    ]
+  ],
+  "solved": [
+    9933,
+    9936,
+    9939,
+    9938
+  ],
+  "masks": [
+    11,
+    11,
+    12,
+    6,
+    5
+  ],
+  "first_lever": [
+    33349,
+    31123,
+    -5
+  ],
+  "action": 8013,
+  "lever": 9125,
+  "pulled": 9126,
+  "reset_ms": 5000,
+  "active": 14,
+  "completed": 17,
+  "mission_min": -1,
+  "mission_complete": 5
+}

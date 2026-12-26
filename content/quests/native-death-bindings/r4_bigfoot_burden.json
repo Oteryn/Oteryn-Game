@@ -1,0 +1,269 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.bigfoot_s_burden_quest",
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_reward",
+      "initial": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_reward",
+      "initial": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone3_reward",
+      "initial": 0,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "rules": [
+    {
+      "creature": "oteryn:creature.deathstrike",
+      "transition": "oteryn:quest-transition/native/bigfoot/deathstrike-advance",
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 1
+          },
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_reward",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/boss_kills",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "add": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/creaturescripts_bosses_warzone.lua:1-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1945-1953",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_rewards.lua:1-43,60-88",
+        "content/quests/missions/quest-state.json:1#bigfoot_s_burden_quest"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.deathstrike",
+      "transition": "oteryn:quest-transition/native/bigfoot/deathstrike-credit",
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+          "default": 0,
+          "from": {
+            "kind": "ne",
+            "value": 1
+          },
+          "add": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_reward",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/boss_kills",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "add": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/creaturescripts_bosses_warzone.lua:1-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1945-1953",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_rewards.lua:1-43,60-88",
+        "content/quests/missions/quest-state.json:1#bigfoot_s_burden_quest"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.gnomevil",
+      "transition": "oteryn:quest-transition/native/bigfoot/gnomevil-advance",
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 2
+          },
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_reward",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/boss_kills",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "add": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/creaturescripts_bosses_warzone.lua:1-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1945-1953",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_rewards.lua:1-43,60-88",
+        "content/quests/missions/quest-state.json:1#bigfoot_s_burden_quest"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.gnomevil",
+      "transition": "oteryn:quest-transition/native/bigfoot/gnomevil-credit",
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+          "default": 0,
+          "from": {
+            "kind": "ne",
+            "value": 2
+          },
+          "add": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_reward",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/boss_kills",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "add": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/creaturescripts_bosses_warzone.lua:1-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1945-1953",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_rewards.lua:1-43,60-88",
+        "content/quests/missions/quest-state.json:1#bigfoot_s_burden_quest"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.abyssador",
+      "transition": "oteryn:quest-transition/native/bigfoot/abyssador-advance",
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 3
+          },
+          "set": 4
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/door_golden_fruits",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone3_reward",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/boss_kills",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "add": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/creaturescripts_bosses_warzone.lua:1-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1945-1953",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_rewards.lua:1-43,60-88",
+        "content/quests/missions/quest-state.json:1#bigfoot_s_burden_quest"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.abyssador",
+      "transition": "oteryn:quest-transition/native/bigfoot/abyssador-credit",
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+          "default": 0,
+          "from": {
+            "kind": "ne",
+            "value": 3
+          },
+          "add": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone3_reward",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/boss_kills",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "add": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/creaturescripts_bosses_warzone.lua:1-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1945-1953",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_rewards.lua:1-43,60-88",
+        "content/quests/missions/quest-state.json:1#bigfoot_s_burden_quest"
+      ]
+    }
+  ]
+}

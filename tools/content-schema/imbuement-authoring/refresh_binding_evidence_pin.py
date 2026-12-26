@@ -1,4 +1,4 @@
-"""Refresh only canonical definition digests after unchanged named Item bindings.
+"""Refresh canonical definition digests and verified wiki re-keys after unchanged named Item bindings.
 
 The original evidence bytes and pin are Git-bound. The existing source builder
 must reproduce the current evidence. Identities, names, client/wiki evidence,
@@ -16,6 +16,7 @@ from pathlib import Path
 
 import binding_evidence
 import eligibility_evidence
+import missing_item_proposals
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools/content-migration"))
@@ -86,7 +87,9 @@ def main():
     current = (ROOT / AUTHOR).read_text()
     planned = current
     outputs = {}
-    for path in (BINDINGS, ELIGIBILITY):
+    rekeyed = set()
+    proposals = str(missing_item_proposals.OUTPUT.relative_to(ROOT))
+    for path in (BINDINGS, ELIGIBILITY, proposals):
         old = blob(path)
         filename = Path(path).name
         pin = pins[filename]
@@ -94,11 +97,12 @@ def main():
             raise ValueError("BINDING_EVIDENCE_BASE_PIN")
         existing = (ROOT / path).read_bytes()
         existing_document = json.loads(existing)
-        fresh = (
-            binding_evidence.build()
-            if path == BINDINGS
-            else eligibility_evidence.build(existing_document)
-        )
+        if path == BINDINGS:
+            fresh = binding_evidence.build()
+        elif path == ELIGIBILITY:
+            fresh = eligibility_evidence.build(existing_document)
+        else:
+            fresh = missing_item_proposals.build()
         previous = json.loads(old)
         if path == BINDINGS:
             item_facts = previous["inputs"]["item_facts"]
@@ -110,15 +114,31 @@ def main():
                     historical is not None
                     and hashlib.sha256(historical).hexdigest() == item_facts["sha256"]
                 ):
+                    prior_digest = item_facts["sha256"]
                     item_facts["sha256"] = hashlib.sha256(current_facts).hexdigest()
+                    rekeyed = set(json.loads(current_facts)["records"]) - set(
+                        json.loads(historical)["records"]
+                    )
                     break
+        elif rekeyed and path == ELIGIBILITY:
+            # Only a newly indexed, name-matched observation from the verified
+            # snapshot can augment an existing canonical identity.
+            for before, after in zip(previous["items"], fresh["items"], strict=True):
+                if f"oteryn:item.tibia.i{before['client_id']}" in rekeyed:
+                    observations = after["identity_evidence"].get("wiki_observations")
+                    if observations:
+                        before["identity_evidence"].setdefault("wiki_observations", observations)
+        elif rekeyed and path == proposals:
+            if previous["inputs"]["test_wiki_facts_sha256"] != prior_digest:
+                raise ValueError("PROPOSAL_WIKI_BASE_PIN")
+            previous["inputs"]["test_wiki_facts_sha256"] = item_facts["sha256"]
         # Evidence still byte-equal to the Git base names the pre-re-key facts digest.
         verify_reference_only(
             json.loads(old) if existing == old else previous, existing_document
         )
         verify_reference_only(previous, fresh)
         raw = (
-            json.dumps(fresh, ensure_ascii=False, sort_keys=path == BINDINGS, indent=2)
+            json.dumps(fresh, ensure_ascii=False, sort_keys=path != ELIGIBILITY, indent=2)
             + "\n"
         ).encode()
         digest = hashlib.sha256(raw).hexdigest()

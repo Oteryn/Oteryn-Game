@@ -1,10 +1,11 @@
 //! Crystal keeps mushroom sites and undercover contacts in process-local Lua tables.
 //! Persist a process marker in the ordinary fenced track so aborted interactions and
 //! replayed commands retain the same atomicity as the associated progress counter.
+use crate::quest::rule_bindings::WORLD;
 use std::hash::{BuildHasher, RandomState};
 use std::sync::LazyLock;
 
-const PREFIX: &str = "oteryn:quest-progress/quest/u10_20/spike_task_quest/";
+const PREFIX: &str = WORLD.spike_prefix;
 static RUN: LazyLock<i64> = LazyLock::new(|| {
     // Zero is the initial value and one is the historical boolean representation.
     let nonce = RandomState::new().hash_one("spike visits");
@@ -13,7 +14,7 @@ static RUN: LazyLock<i64> = LazyLock::new(|| {
 
 pub fn is_visit(track: &str) -> bool {
     track.strip_prefix(PREFIX).is_some_and(|suffix| {
-        suffix.starts_with("middle_mushroom/") || suffix.starts_with("undercover/")
+        suffix.starts_with(WORLD.mushroom) || suffix.starts_with(WORLD.undercover)
     })
 }
 

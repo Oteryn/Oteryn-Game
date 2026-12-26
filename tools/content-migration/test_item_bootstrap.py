@@ -16,9 +16,12 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import boss_conditional_item_reference as conditional
+import forgotten_knowledge_reference as forgotten_knowledge
 import fourth_quarter_corpses as fourth_quarter
 import galthen_door_reference as galthen
 import item_tree_index
+import market_ware_item_profiles as wares
+import mortal_mace_admission
 import ordinary_corpse_cohort as third_quarter
 import ordinary_corpse_profiles as first_quarter
 import ordinary_corpse_slice2 as second_quarter
@@ -56,7 +59,9 @@ def native_admission_inputs(root, records=()):
         relative = f"items/definitions/{provider}.json"
         path = f"content/{relative}"
         write(
-            root, path, {"records": list(records) if provider == "item_profiles" else []}
+            root,
+            path,
+            {"records": list(records) if provider == "item_profiles" else []},
         )
         manifest[provider] = {
             "path": relative,
@@ -106,7 +111,12 @@ def fixture(root):
         import crystal_equipment_profiles as crystal
         from lower_elemental_magic_modifier_packet import ENUM
 
-    for relative in (crystal.FACTS, crystal.BINDINGS, ENUM):
+    for relative in (
+        crystal.FACTS,
+        crystal.BINDINGS,
+        ENUM,
+        mortal_mace_admission.PACKET,
+    ):
         (root / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(project / relative, root / relative)
     source_rows = json.loads((root / crystal.FACTS).read_bytes())["records"]
@@ -131,6 +141,8 @@ def fixture(root):
         row["manifest"] for row in selections if row["label"] == "client-15.30"
     )
     for relative in (
+        wares.PACKET,
+        wares.LATEST,
         fourth_quarter.SOURCE,
         f"{first_quarter.CAPTURE}/creature-bindings.json",
         second_quarter.CAPTURE,
@@ -237,6 +249,7 @@ def input_helpers(root, *, real_conditional=False):
         ("boss_movement_item_profiles", "extend_records"),
         ("boss_corpse_terminal_reference", "extend_records"),
         ("qready1_cradle_item_profiles", "extend_records"),
+        ("client_item_admissions", "extend_records"),
         # The Cook quest and Magnolia torch constructors read the real client capture.
         ("cook_quest_items", "extend_references"),
         ("magnolia_torch", "extend_references"),
@@ -320,6 +333,17 @@ def input_helpers(root, *, real_conditional=False):
 
 
 class ItemBootstrapTests(unittest.TestCase):
+    def test_forgotten_knowledge_map_reference_replay(self):
+        rows = []
+        forgotten_knowledge.extend_records(rows)
+        forgotten_knowledge.extend_records(rows)
+        self.assertEqual(rows, [conditional.definition(identity(11108)["key"])])
+        rows[0]["materializable"] = True
+        with self.assertRaisesRegex(
+            ValueError, "Forgotten Knowledge reference changed"
+        ):
+            forgotten_knowledge.extend_records(rows)
+
     def test_exact_native_inventory_policy_materializes_through_item_writer(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -368,12 +392,20 @@ class ItemBootstrapTests(unittest.TestCase):
                 self.assertEqual(converter.cli(["--items-only"]), 0)
                 ranged_call.assert_called_once_with(root)
             index = json.loads((root / "content/items/index.json").read_bytes())
-            expected_identities = [row["identity"] for row in reference["records"]] + [
+            map_appearances = (*galthen.APPEARANCES, 11108)
+            reference_ids = [row["identity"] for row in reference["records"]]
+            expected_identities = reference_ids + [
                 *(identity(number) for number in (35136, 35686, 48109, 49120)),
-                *(identity(appearance) for appearance in galthen.APPEARANCES),
+                *(identity(appearance) for appearance in map_appearances),
                 *(identity(number) for number in (8748, 48340, 48401, 48396)),
             ]
-            count = len(expected_identities)
+            market = [
+                identity(int(number))
+                for number in sorted(
+                    json.loads((root / wares.LATEST).read_bytes())["items"]
+                )
+            ]
+            count = len(expected_identities) + len(market)
             expected_shards = [
                 f"content/items/definitions/items-{start:05d}-{min(start + 1, count - 1):05d}.json"
                 for start in range(0, count, 2)
@@ -392,7 +424,7 @@ class ItemBootstrapTests(unittest.TestCase):
                     index["attached_source_bindings"],
                     index["attached_authoring_entries"],
                 ),
-                (1, 2, 133),
+                (1, 2, 140),
             )
             rows = [
                 row
@@ -400,7 +432,8 @@ class ItemBootstrapTests(unittest.TestCase):
                 for row in json.loads((root / path).read_bytes())["records"]
             ]
             self.assertEqual(
-                [row["definition"]["identity"] for row in rows], expected_identities
+                [row["definition"]["identity"] for row in rows],
+                expected_identities + market,
             )
             self.assertTrue(rows[0]["definition"]["materializable"])
             materializable = [
@@ -408,8 +441,15 @@ class ItemBootstrapTests(unittest.TestCase):
                 for row in rows[3:]
                 if row["definition"]["materializable"]
             ]
-            self.assertEqual(materializable, expected_identities[3:-10] + [identity(8748)])
-            for row, appearance in zip(rows[-6:-4], galthen.APPEARANCES, strict=True):
+            self.assertEqual(
+                materializable, reference_ids[3:] + [identity(8748)] + market
+            )
+            start = expected_identities.index(identity(map_appearances[0]))
+            for row, appearance in zip(
+                rows[start : start + len(map_appearances)],
+                map_appearances,
+                strict=True,
+            ):
                 self.assertEqual(
                     row,
                     {"definition": conditional.definition(identity(appearance)["key"])},
@@ -450,23 +490,23 @@ class ItemBootstrapTests(unittest.TestCase):
             self.assertEqual(set(after) - set(before), added)
             self.assertEqual(json.loads(after[taxonomy])["records"], [])
             relation_rows = json.loads(after[relations])["records"]
-            self.assertEqual(len(relation_rows), 144)
+            self.assertEqual(len(relation_rows), 154)
             self.assertEqual(
                 Counter(
                     entry["basis"]
                     for row in relation_rows
                     for entry in row["relations"]
                 ),
-                {"forge": 132, "imbuement.slot_count>=1": 93},
+                {"forge": 139, "imbuement.slot_count>=1": 100},
             )
             self.assertEqual(
                 json.loads(after[lock]),
                 {
                     **json.loads(before[lock]),
                     "item_authoring_counts": {
-                        "authoring": 133,
+                        "authoring": 140,
                         "taxonomy": 0,
-                        "relation_sources": 144,
+                        "relation_sources": 154,
                     },
                 },
             )
@@ -499,7 +539,9 @@ class ItemBootstrapTests(unittest.TestCase):
                 self.assertTrue(args[0]["records"][0]["materializable"])
                 stage = kwargs["output_root"]
                 drafted.update(files(stage / "content/items"))
-                drafted["../content.lock.json"] = (stage / "content/content.lock.json").read_bytes()
+                drafted["../content.lock.json"] = (
+                    stage / "content/content.lock.json"
+                ).read_bytes()
                 raise ItemPhaseComplete
 
             with (
@@ -520,7 +562,9 @@ class ItemBootstrapTests(unittest.TestCase):
                 self.assertEqual(converter.cli(["--items-only"]), 0)
                 owner.assert_called_once()
             expected = files(bootstrap / "content/items")
-            expected["../content.lock.json"] = (bootstrap / "content/content.lock.json").read_bytes()
+            expected["../content.lock.json"] = (
+                bootstrap / "content/content.lock.json"
+            ).read_bytes()
             self.assertEqual(drafted, expected)
             self.assertEqual(files(normal), original)
 

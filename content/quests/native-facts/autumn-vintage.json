@@ -1,0 +1,23 @@
+{
+  "QUEST": "oteryn:quest.authored.annual_autumn_vintage",
+  "START": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+  "PROGRESS": "oteryn:quest-progress/authored/annual_autumn_vintage/production",
+  "PREFIX": "oteryn:quest-transition/autumn-vintage/",
+  "INITIAL": 0,
+  "STARTED": 1,
+  "FINAL_STAGE": 5,
+  "JOIN": "join",
+  "JOIN_STAGE": 1,
+  "DEPOSIT": "deposit",
+  "DEPOSIT_STAGE": 2,
+  "TREAD": "tread",
+  "TREAD_STAGE": 3,
+  "SUGAR": "sugar",
+  "SUGAR_STAGE": 3,
+  "WATER": "water",
+  "WATER_STAGE": 3,
+  "SHIP": "ship",
+  "SHIP_STAGE": 4,
+  "CLAIM": "claim",
+  "CLAIM_STAGE": 5
+}

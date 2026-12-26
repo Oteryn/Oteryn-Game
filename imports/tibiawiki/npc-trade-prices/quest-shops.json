@@ -103,6 +103,15 @@
           ]
         },
         {
+          "item": "oteryn:item.tibia.i22060",
+          "direction": "BuyFromPlayer",
+          "price": 3000,
+          "sources": [
+            "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:2979 (Global lists both Domizian and Gladys; BR revision 452587 lists only Gladys).",
+            "https://www.tibiawiki.com.br/index.php?oldid=452587"
+          ]
+        },
+        {
           "item": "oteryn:item.tibia.i22085",
           "direction": "BuyFromPlayer",
           "price": 5000,

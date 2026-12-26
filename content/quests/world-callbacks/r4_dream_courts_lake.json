@@ -1,0 +1,2405 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33554-32559",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33554,
+          "y": 32559,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33554,
+            "y": 32559,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33554,
+            "y": 32559,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33554-32560",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33554,
+          "y": 32560,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33554,
+            "y": 32560,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33554,
+            "y": 32560,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33554-32561",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33554,
+          "y": 32561,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33554,
+            "y": 32561,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33554,
+            "y": 32561,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33555-32559",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33555,
+          "y": 32559,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33555,
+            "y": 32559,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33555,
+            "y": 32559,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33555-32561",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33555,
+          "y": 32561,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33555,
+            "y": 32561,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33555,
+            "y": 32561,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33556-32559",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33556,
+          "y": 32559,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33556,
+            "y": 32559,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33556,
+            "y": 32559,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33556-32561",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33556,
+          "y": 32561,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33556,
+            "y": 32561,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33556,
+            "y": 32561,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33556-32562",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33556,
+          "y": 32562,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33556,
+            "y": 32562,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33556,
+            "y": 32562,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33557-32559",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33557,
+          "y": 32559,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33557,
+            "y": 32559,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33557,
+            "y": 32559,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33557-32562",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33557,
+          "y": 32562,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33557,
+            "y": 32562,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33557,
+            "y": 32562,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33558-32559",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33558,
+          "y": 32559,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33558,
+            "y": 32559,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33558,
+            "y": 32559,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33559-32559",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33559,
+          "y": 32559,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33559,
+            "y": 32559,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33559,
+            "y": 32559,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33560-32559",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33560,
+          "y": 32559,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33560,
+            "y": 32559,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33560,
+            "y": 32559,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33561-32559",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33561,
+          "y": 32559,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33561,
+            "y": 32559,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33561,
+            "y": 32559,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33562-32559",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33562,
+          "y": 32559,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33562,
+            "y": 32559,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33562,
+            "y": 32559,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33563-32559",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33563,
+          "y": 32559,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33563,
+            "y": 32559,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33563,
+            "y": 32559,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33564-32558",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33564,
+          "y": 32558,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33564,
+            "y": 32558,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33564,
+            "y": 32558,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33564-32559",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33564,
+          "y": 32559,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33564,
+            "y": 32559,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33564,
+            "y": 32559,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33564-32561",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33564,
+          "y": 32561,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33564,
+            "y": 32561,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33564,
+            "y": 32561,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33564-32562",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33564,
+          "y": 32562,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33564,
+            "y": 32562,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33564,
+            "y": 32562,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33565-32559",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33565,
+          "y": 32559,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33565,
+            "y": 32559,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33565,
+            "y": 32559,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33565-32561",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33565,
+          "y": 32561,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33565,
+            "y": 32561,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33565,
+            "y": 32561,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33566-32559",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33566,
+          "y": 32559,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33566,
+            "y": 32559,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33566,
+            "y": 32559,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33566-32560",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33566,
+          "y": 32560,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33566,
+            "y": 32560,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33566,
+            "y": 32560,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33566-32561",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33566,
+          "y": 32561,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33566,
+            "y": 32561,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33566,
+            "y": 32561,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33567-32560",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33567,
+          "y": 32560,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33567,
+            "y": 32560,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33567,
+            "y": 32560,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33567-32561",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33567,
+          "y": 32561,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33567,
+            "y": 32561,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33567,
+            "y": 32561,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33568-32560",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33568,
+          "y": 32560,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33568,
+            "y": 32560,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33568,
+            "y": 32560,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33568-32561",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33568,
+          "y": 32561,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33568,
+            "y": 32561,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33568,
+            "y": 32561,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lake-33569-32560",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33569,
+          "y": 32560,
+          "floor": -15
+        },
+        "appearance": 10592,
+        "native": {
+          "position": {
+            "x": 33569,
+            "y": 32560,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 10592
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_acid_fishing_rod.lua:1-32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:128-137",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "achievements": [
+        "oteryn:achievement/tied_the_knot"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29950",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You dare not touch there remains. A word has been carved into these bones over and over: 'K'muuh'.",
+      "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/word_count",
+          "minimum": 4,
+          "maximum": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33569,
+            "y": 32560,
+            "floor": -15
+          },
+          "effect": 9
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
+      },
+      "use_range": 2
+    }
+  ]
+}

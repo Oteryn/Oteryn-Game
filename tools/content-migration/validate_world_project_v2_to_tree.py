@@ -38,7 +38,10 @@ def source_qualified_item_references(reference, root):
     conditional(records, root)
     movement(records, root)
     terminal(records, root)
-    from fourth_quarter_corpses import extend_item_references as extend_fourth_quarter_references
+    from fourth_quarter_corpses import (
+        extend_item_references as extend_fourth_quarter_references,
+    )
+
     extend_fourth_quarter_references(root, records)
     from qready1_cradle_item_profiles import extend_records as cradle
 
@@ -57,9 +60,11 @@ def source_qualified_item_references(reference, root):
 
     arbaziloth_fire(records, root)
 
+    from forgotten_knowledge_reference import extend_records as forgotten_knowledge
     from galthen_door_reference import extend_records as extend_galthen_door_references
 
     extend_galthen_door_references(records)
+    forgotten_knowledge(records)
     from writable_item_profiles import old_paper_definition
 
     records.append(old_paper_definition(root))
@@ -67,14 +72,26 @@ def source_qualified_item_references(reference, root):
 
     doors(records, root)
     from ordinary_corpse_profiles import extend_definitions as crystal_corpse_references
+
     crystal_corpse_references(root, records)
     from ordinary_corpse_slice2 import extend_references as ordinary_corpses
+
     ordinary_corpses(records, root)
-    from ordinary_corpse_cohort import extend_item_references as extend_third_quarter_references
+    from ordinary_corpse_cohort import (
+        extend_item_references as extend_third_quarter_references,
+    )
+
     extend_third_quarter_references(records, root)
     from w4_content import extend_corpses as w4_corpses
 
     w4_corpses(root, records)
+    from client_item_admissions import extend_records as extend_client_items
+    from import_cyclopedia_global import load_capture
+    from market_ware_item_profiles import extend_definitions as extend_market_wares
+
+    capture = load_capture(root)
+    extend_client_items(records, root, capture)
+    extend_market_wares(root, records, {}, capture)
     return records
 
 
@@ -120,8 +137,8 @@ REWARD_CLAIM_COUNT += len(engclaim_native.CASES) + len(nrwicked_native.records()
 # StarterKit likewise (tools/content-schema/starter-kit-authoring).
 STARTER_KIT_COUNT = 1
 SERVICE_FAMILY_COUNTS = {
-    # q115 train 2 admits the Battlemart, Cael and Lootmonger trade services.
-    "Service.Trade": 342,
+    # Coco, Jimbin and his beer variant add three trade services.
+    "Service.Trade": 345,
     "Service.Travel": 59,
     "Service.Bank": 2,
     "Service.Promotion": 7,

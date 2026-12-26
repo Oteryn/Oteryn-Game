@@ -13,7 +13,7 @@
     },
     "item_facts": {
       "path": "imports/tibiawiki/facts/items-stats.json",
-      "sha256": "7d49f94e6834c9fb958f3606a700e80cc103385b4497c6ddacbf8d3c8d029c38"
+      "sha256": "04588211ffe26bff874479cdc51463d45afbdbe02f42b6068a3c6d8b038ea134"
     },
     "recipe_facts": {
       "digest_scope": "sources.wiki_br.records canonical compact JSON",

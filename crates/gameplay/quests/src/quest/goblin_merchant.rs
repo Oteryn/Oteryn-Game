@@ -2,15 +2,35 @@
 //! riding uses the same platform batch with the source player as passenger.
 use super::world_callbacks::{Callback, Position};
 
-pub const UPPER_KEY: &str = "oteryn:quest-callback/goblin-merchant-elevator-upper";
-pub const LOWER_KEY: &str = "oteryn:quest-callback/goblin-merchant-elevator-lower";
-pub const UPPER: Position = Position {
-    x: 33051,
-    y: 32099,
-    floor: -6,
+crate::quest::native_facts::objects::facts!("goblin-merchant.json",
+    upper_key: &'static str => text,
+    lower_key: &'static str => text,
+    source: &'static str => text,
+    upper: Position => position,
+    lower_floor: i8 => i8,
+    quest: &'static str => text,
+    down: &'static str => text,
+    up: &'static str => text,
+    step_inside: &'static str => text,
+    upper_exit_y: u16 => u16,
+    lower_exit_y: u16 => u16,
+    sound_x: u16 => u16,
+    platform: u16 => u16,
+    switch: u16 => u16,
+    upper_winching: u16 => u16,
+    lower_winching: u16 => u16,
+    upper_handle: u16 => u16,
+    lower_handle: u16 => u16,
+);
+
+pub const UPPER_KEY: &str = FACTS.upper_key;
+pub const LOWER_KEY: &str = FACTS.lower_key;
+pub const UPPER: Position = FACTS.upper;
+pub const LOWER: Position = Position {
+    floor: FACTS.lower_floor,
+    ..UPPER
 };
-pub const LOWER: Position = Position { floor: -7, ..UPPER };
-const SOURCE: &str = "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/actions/other/rafzane_elevator.lua:1-105";
+const SOURCE: &str = FACTS.source;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Transform {
@@ -38,61 +58,73 @@ pub fn trip(key: &str, platform_here: bool, rider_here: bool) -> Result<Trip, &'
         _ => return Err("unknown elevator"),
     };
     if platform_here && !rider_here {
-        return Err("Step inside the elevator to use it.");
+        return Err(FACTS.step_inside);
     }
     Ok(if down {
         Trip {
             from: UPPER,
             to: LOWER,
-            evacuate: Position { y: 32098, ..UPPER },
-            items: [17938, 17939],
+            evacuate: Position {
+                y: FACTS.upper_exit_y,
+                ..UPPER
+            },
+            items: [FACTS.platform, FACTS.switch],
             transforms: [
                 Transform {
                     position: UPPER,
-                    before: 17939,
-                    after: 17942,
+                    before: FACTS.switch,
+                    after: FACTS.upper_winching,
                 },
                 Transform {
                     position: LOWER,
-                    before: 17939,
-                    after: 17943,
+                    before: FACTS.switch,
+                    after: FACTS.lower_winching,
                 },
             ],
             riding: platform_here,
-            sound: "Srrrt!",
-            sound_position: Position { x: 33052, ..UPPER },
+            sound: FACTS.down,
+            sound_position: Position {
+                x: FACTS.sound_x,
+                ..UPPER
+            },
         }
     } else {
         Trip {
             from: LOWER,
             to: UPPER,
-            evacuate: Position { y: 32100, ..LOWER },
-            items: [17938, 17943],
+            evacuate: Position {
+                y: FACTS.lower_exit_y,
+                ..LOWER
+            },
+            items: [FACTS.platform, FACTS.lower_winching],
             // The pinned source intentionally applies both transforms on the upper tile.
             transforms: [
                 Transform {
                     position: UPPER,
-                    before: 17942,
-                    after: 17939,
+                    before: FACTS.upper_winching,
+                    after: FACTS.switch,
                 },
                 Transform {
                     position: UPPER,
-                    before: 17943,
-                    after: 17939,
+                    before: FACTS.lower_winching,
+                    after: FACTS.switch,
                 },
             ],
             riding: platform_here,
-            sound: "Zrrrt!",
-            sound_position: Position { x: 33052, ..LOWER },
+            sound: FACTS.up,
+            sound_position: Position {
+                x: FACTS.sound_x,
+                ..LOWER
+            },
         }
     })
 }
 
 pub fn callbacks() -> Result<Vec<Callback>, String> {
-    let callbacks = [(UPPER_KEY, UPPER, 17940), (LOWER_KEY, LOWER, 17944)].map(|(key, pos, appearance)| {
+    let callbacks = [(UPPER_KEY, UPPER, FACTS.upper_handle), (LOWER_KEY, LOWER, FACTS.lower_handle)].map(|(key, pos, appearance)| {
         serde_json::json!({
-            "key":key,"quest":"oteryn:quest.goblin_merchant_quest","trigger":"use",
-            "selector":{"position":{"x":pos.x+1,"y":pos.y,"floor":pos.floor},"unique":null,"action":null,"appearance":appearance},
+            "key":key,"quest":FACTS.quest,"trigger":"use",
+            "selector":{"position":{"x":FACTS.sound_x,"y":pos.y,"floor":pos.floor},"unique":null,"action":null,"appearance":appearance},
             "lever":null,"reversible":false,"passages":[],"teleport":null,
             "storage":[],"offerings":[],"return_on_failure":false,"failure_message":null,"sources":[SOURCE]
         })

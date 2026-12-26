@@ -107,20 +107,7 @@ fn crystal_revision_delta_reaches_the_spawn_table() -> Result<(), Box<dyn std::e
     for group in &capture.groups {
         let key = format!("{SOURCE_PREFIX}g{:05}", group.group);
         let compiled = table.sources.iter().find(|source| source.key == key);
-        let expected: Vec<_> = group
-            .points
-            .iter()
-            .filter(|point| {
-                !matches!(
-                    point.name.as_str(),
-                    "cobra assassin" | "cobra scout" | "quara kindler" | "rootthing conservator"
-                )
-            })
-            .collect();
-        if expected.is_empty() {
-            assert!(compiled.is_none(), "held group {key} was realized");
-            continue;
-        }
+        let expected = &group.points;
         let compiled = compiled.ok_or_else(|| format!("missing donor spawn group {key}"))?;
         let (cx, cy, floor) = group.centre;
         assert_eq!((compiled.x, compiled.y, compiled.floor), (cx, cy, -floor));
@@ -171,7 +158,7 @@ fn crystal_revision_delta_reaches_the_spawn_table() -> Result<(), Box<dyn std::e
         }
         sources += 1;
     }
-    assert_eq!((sources, points), (386, 674));
+    assert_eq!((sources, points), (412, 700));
     assert_eq!(
         table
             .sources

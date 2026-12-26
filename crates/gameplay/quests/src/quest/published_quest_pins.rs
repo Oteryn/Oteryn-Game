@@ -1672,8 +1672,38 @@ mod tests {
             loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
         let catalogue = loaded.catalogue();
 
+        // A daily or authored unit can be superseded only by a single terminal
+        // train pin that explicitly names the unit as a gameplay predecessor.
+        let published_unit = |quest: &str, unit: DefinitionHash| {
+            let mut trains = content_train_successors()
+                .filter(|&(owner, from, _)| owner == quest && from == unit)
+                .map(|(_, _, train)| train)
+                .filter(|train| {
+                    !content_train_successors()
+                        .any(|(owner, from, _)| owner == quest && from == *train)
+                });
+            let Some(train) = trains.next() else {
+                return unit;
+            };
+            assert!(trains.next().is_none(), "{quest}");
+            assert!(
+                gameplay_predecessors().any(|(owner, current, previous)| {
+                    owner == quest && current == train && previous.contains(&unit)
+                }),
+                "{quest}"
+            );
+            assert!(
+                npc_rules::legacy_defaults(catalogue, quest, &unit).is_some(),
+                "{quest}"
+            );
+            train
+        };
         for (quest, current, previous) in daily_predecessors() {
-            assert_eq!(catalogue.definition_hash(quest), Some(current), "{quest}");
+            assert_eq!(
+                catalogue.definition_hash(quest),
+                Some(published_unit(quest, current)),
+                "{quest}"
+            );
             for pin in previous {
                 assert_eq!(
                     npc_rules::legacy_defaults(catalogue, quest, pin),
@@ -1720,7 +1750,7 @@ mod tests {
             if authored_gameplay_predecessors()
                 .any(|(owner, pin, _)| owner == quest && pin == current)
             {
-                assert_eq!(active, Some(current), "{quest}");
+                assert_eq!(active, Some(published_unit(quest, current)), "{quest}");
             } else {
                 assert!(
                     is_successor(quest, current, active) || beregar_railway,

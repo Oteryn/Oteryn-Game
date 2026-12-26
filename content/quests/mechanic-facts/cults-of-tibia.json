@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.cults_of_tibia_quest",
+  "mission": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/mission",
+  "temp": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/temp",
+  "objects": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/objects",
+  "symbol_count": 13,
+  "symbol_positions": [
+    [
+      32731,
+      31531,
+      -9
+    ],
+    [
+      32739,
+      31489,
+      -9
+    ],
+    [
+      32739,
+      31507,
+      -9
+    ],
+    [
+      32761,
+      31518,
+      -9
+    ],
+    [
+      32720,
+      31545,
+      -8
+    ],
+    [
+      32745,
+      31423,
+      -8
+    ],
+    [
+      32742,
+      31410,
+      -8
+    ],
+    [
+      32685,
+      31430,
+      -8
+    ],
+    [
+      32746,
+      31462,
+      -8
+    ],
+    [
+      32683,
+      31537,
+      -9
+    ],
+    [
+      32740,
+      31494,
+      -9
+    ],
+    [
+      32741,
+      31494,
+      -9
+    ],
+    [
+      32745,
+      31523,
+      -9
+    ]
+  ],
+  "required_objects": 10,
+  "complete_mission": 4
+}
