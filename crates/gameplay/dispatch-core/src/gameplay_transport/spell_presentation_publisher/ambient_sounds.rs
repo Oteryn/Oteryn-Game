@@ -9,7 +9,7 @@ pub fn zone(
     cells: &crate::gameplay_transport::NativeEntryMovementCells,
     actor: ExactActorRef,
 ) -> Option<&'static str> {
-    let at = crate::gameplay_transport::bundle_map_position(runtime, cells, actor)?;
+    let at = crate::gameplay_transport::bundle_map_position::bundle_map_position(runtime, cells, actor)?;
     let table = &at.map.overlay.base().subareas;
     let (_, id) = table.resolve(
         u16::try_from(at.at.x).ok()?,

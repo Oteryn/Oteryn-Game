@@ -1,5 +1,8 @@
 //! Core part of `gameplay_transport::actor_spell`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+#[cfg(any(test, feature = "test-support"))]
+#[allow(clippy::expect_used)]
+pub mod test_runtime;
 pub mod activity_transfer;
 pub mod actor_conditions;
 pub mod actor_invisibility;
@@ -423,7 +426,7 @@ impl Default for ChannelSpellStates {
 /// random source, like a GameSession id.
 fn mint_player_death_occurrence() -> Option<PlayerDeathOccurrence> {
     let mut bytes = [0_u8; 16];
-    rustls::crypto::aws_lc_rs::default_provider()
+    tokio_rustls::rustls::crypto::aws_lc_rs::default_provider()
         .secure_random
         .fill(&mut bytes)
         .ok()?;

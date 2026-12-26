@@ -21,6 +21,12 @@ use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
 use crate::foundation::{ConditionDefinition, DamageSchedule};
 use crate::spell::Vocation;
+use std::time::Duration;
+
+/// How long a command that needs the stored items waits for the save of the actions before it.
+/// It leaves the command time of its own window (`COMMAND_HOLDER_WINDOW`), and a save that is due
+/// takes far less.
+pub const SAVED_BEFORE_COMMAND: Duration = Duration::from_millis(600);
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 /// What a known commit applies.

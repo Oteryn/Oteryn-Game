@@ -355,7 +355,7 @@ pub(super) async fn exercise(
         )
         .map_err(debug)?;
     let actor = admitted.runtime_actor.ok_or("actor")?;
-    let runtime = owner.runtime.lock().await;
+    let runtime = owner.owners.runtime.lock().await;
     let mut states = owner.states.spell_states.lock().await;
     let map = owner.bundle_map().ok_or("map")?;
     let wrong_session =
@@ -394,7 +394,7 @@ pub(super) async fn exercise(
             .owned_conditions(),
         &before
     );
-    let active = owner.active_generation.take();
+    let active = owner.owners.active_generation.take();
     assert!(!owner.project_mead_blackout(
         &runtime,
         &mut states,
@@ -410,7 +410,7 @@ pub(super) async fn exercise(
             .owned_conditions(),
         &before
     );
-    owner.active_generation = active;
+    owner.owners.active_generation = active;
     assert!(
         owner.project_mead_blackout(
             &runtime,

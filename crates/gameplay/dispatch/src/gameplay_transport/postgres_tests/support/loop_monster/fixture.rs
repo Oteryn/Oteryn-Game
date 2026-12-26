@@ -186,8 +186,8 @@ pub(in super::super) async fn next_pass(
         .unwrap_or(states.next_monster_ai_pass_us);
     drop(runtime);
     drop(states);
-    owner.clock_origin -=
-        std::time::Duration::from_micros(due.saturating_sub(owner.owner_now().get()) + 100);
+    let now = owner.owner_now().get();
+    owner.clock_origin -= std::time::Duration::from_micros(due.saturating_sub(now) + 100);
     owner.drain_monster_melee().await;
     Ok(())
 }

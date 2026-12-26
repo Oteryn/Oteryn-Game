@@ -1,11 +1,5 @@
-use super::host::VisibleKind;
 use super::host::{NativeItemWeights, definition_ref, pinned_index};
 use super::*;
-
-use oteryn_protocol_oteryn::world_spatial::StepDirection;
-
-/// More than any visibility rule reaches from either of two traders.
-const TRADE_VIEW_REACH: u16 = 34;
 
 pub(super) struct TradeRead {
     pub(super) binding: ChannelRuntimeAssignmentBinding,
@@ -15,11 +9,8 @@ pub(super) struct TradeRead {
     pub(super) sight: crate::durability::native_world_read::TradeSightRead,
 }
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in crate::gameplay_transport) async fn trade_open(
-        &self,
-        admitted: AdmittedSession,
-    ) -> Option<()> {
+impl<H: TradeHost> TradeOwner<'_, '_, '_, '_, H> {
+    pub async fn trade_open(&self, admitted: AdmittedSession) -> Option<()> {
         let actor = admitted.runtime_actor?;
         let command_id = admitted.continuity.next_command_id;
         let name = match super::host::join_name(actor) {
@@ -35,7 +26,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         ));
                     })
                     .ok()?;
-                Box::pin(self.chat_speaker_name_with_budget(admitted.game_session_id, &budget))
+                Box::pin(self.host.speaker_name(admitted.game_session_id, &budget))
                     .await
                     .inspect_err(|error| {
                         super::host::operator_event(&format!(
@@ -43,10 +34,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         ));
                     })
                     .ok()?
-                    .0
             }
         };
-        let (runtime, states) = self.runtime_with_spell_states().await;
+        let (runtime, states) = self.host.runtime_with_spell_states().await;
         runtime
             .player_control_facts(actor, admitted.game_session_id)
             .inspect_err(|error| {
@@ -62,7 +52,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             return None;
         }
-        let mut book = self.states.player_trades.0.lock().ok()?;
+        let mut book = self.host.trades().0.lock().ok()?;
         if book.live.get(&admitted.game_session_id).is_some_and(|old| {
             old.admitted.continuity.connection_generation
                 > admitted.continuity.connection_generation
@@ -92,11 +82,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Some(())
     }
 
-    pub(in crate::gameplay_transport) fn trade_snapshot(
-        &self,
-        admitted: AdmittedSession,
-    ) -> Option<(u64, State, bool)> {
-        let book = self.states.player_trades.0.lock().ok()?;
+    pub fn trade_snapshot(&self, admitted: AdmittedSession) -> Option<(u64, State, bool)> {
+        let book = self.host.trades().0.lock().ok()?;
         let live = book.live.get(&admitted.game_session_id)?;
         (live.admitted.continuity.connection_generation
             == admitted.continuity.connection_generation)
@@ -129,13 +116,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn capture_trade_pair(
         &self,
         runtime: &ChannelRuntimeV1,
-        states: &super::host::ChannelSpellStates,
+        states: &impl TradeSpellStates,
         lives: &[Live; 2],
     ) -> Result<[crate::foundation::MovementPositionSnapshot; 2], CheckError> {
-        if lives
-            .iter()
-            .any(|live| self.source_boss_publishing(live.admitted.game_session_id))
-        {
+        if lives.iter().any(|live| {
+            self.host
+                .source_boss_publishing(live.admitted.game_session_id)
+        }) {
             return Err(ResultCode::PartnerBusy.into());
         }
         for live in lives {
@@ -179,62 +166,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(ResultCode::Rejected.into());
         }
-        // Use the same bounded interest selection as domain 1, including its 256-result cut.
-        // The two stand at most two tiles apart, so one place holds what either sees.
-        let visible = runtime.visible_entities_near(from, TRADE_VIEW_REACH);
-        let entities = visible
-            .players
-            .iter()
-            .map(|e| (VisibleKind::Player, e))
-            .chain(visible.creatures.iter().map(|e| (VisibleKind::Creature, e)))
-            .chain(visible.npcs.iter().map(|e| (VisibleKind::Npc, e)))
-            .map(|(kind, e)| super::host::ChannelEntity {
-                source_icons:
-                    oteryn_protocol_oteryn::world_spatial_entities::NativeCreatureIcons::default(),
-                motion: None,
-                display_name: None,
-                health_percent: 100,
-                direction: match runtime
-                    .read_actor_position(e.actor)
-                    .ok()
-                    .and_then(|at| at.facing())
-                {
-                    Some(crate::foundation::MovementFacing::North) => StepDirection::North,
-                    Some(crate::foundation::MovementFacing::East) => StepDirection::East,
-                    Some(crate::foundation::MovementFacing::West) => StepDirection::West,
-                    Some(crate::foundation::MovementFacing::South) | None => StepDirection::South,
-                },
-                kind,
-                identity: e.actor.placement_identity(),
-                generation: e.generation,
-                position: super::host::ActorPosition {
-                    x: e.position.x,
-                    y: e.position.y,
-                    floor: e.position.floor,
-                },
-                revision: e.revision,
-            })
-            .chain(super::host::visible_corpses_near(
-                runtime,
-                self.active_generation,
-                from,
-                TRADE_VIEW_REACH,
-            ))
-            .collect::<Vec<_>>();
-        for side in 0..2 {
-            let channel = super::host::ChannelEntities {
-                observer: lives[side].actor.placement_identity(),
-                content_generation: runtime.content_pin().client_artifact_digest(),
-                entities: entities.clone(),
-                lights: Default::default(),
-                observed_at_ms: self.owner_now().get() / 1000,
-            };
-            let mut view = super::host::SessionVisibility::default();
-            view.snapshot(&channel, &mut |_| Ok(()))
-                .map_err(|_| ResultCode::Rejected)?;
-            if !view.shows(entity(lives[1 - side].actor)) {
-                return Err(ResultCode::Rejected.into());
-            }
+        if !self
+            .host
+            .shown_to_each_other(runtime, lives.each_ref().map(|live| live.actor), from)
+        {
+            return Err(ResultCode::Rejected.into());
         }
         Ok([a, b])
     }
@@ -246,10 +182,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<TradeRead, CheckError> {
         pinned_index(runtime, self.active_generation).ok_or(ResultCode::Rejected)?;
         let room = self
-            .rooms()
+            .rooms
             .gate_attack_target()
             .ok_or(ResultCode::Rejected)?;
-        let states = self.states.spell_states.lock().await;
+        let states = self.host.lock_spell_states().await;
         let positions = self.capture_trade_pair(runtime, &states, lives)?;
         let objects = self.door.lock().await;
         let sight = crate::durability::native_world_read::TradeSightRead::prepare(
@@ -276,7 +212,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: CommandRef,
     ) -> Result<(), CheckError> {
         let room = self
-            .rooms()
+            .rooms
             .gate_attack_target()
             .ok_or(ResultCode::Rejected)?;
         match sight
@@ -303,7 +239,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         lives: &[Live; 2],
         captured: &TradeRead,
     ) -> Result<(), CheckError> {
-        let states = self.states.spell_states.lock().await;
+        let states = self.host.lock_spell_states().await;
         let objects = self.door.lock().await;
         if runtime.binding() != captured.binding
             || runtime.content_pin().server_artifact_digest() != captured.digest
@@ -316,7 +252,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(super) fn trade_lives(&self, record: &Record) -> Option<[Live; 2]> {
-        let book = self.states.player_trades.0.lock().ok()?;
+        let book = self.host.trades().0.lock().ok()?;
         Some([
             book.live.get(&record.sessions[0])?.clone(),
             book.live.get(&record.sessions[1])?.clone(),

@@ -26,8 +26,8 @@ pub(super) async fn cancel_then_retry(
     .bind(deps.admitted.channel_id.as_bytes().as_slice())
     .execute(&mut *blocker)
     .await?;
-    owner.clock_origin -=
-        std::time::Duration::from_micros(step.saturating_sub(owner.owner_now().get()) + 100);
+    let now = owner.owner_now().get();
+    owner.clock_origin -= std::time::Duration::from_micros(step.saturating_sub(now) + 100);
     assert!(
         tokio::time::timeout(
             std::time::Duration::from_millis(30),
