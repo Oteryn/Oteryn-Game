@@ -203,7 +203,7 @@ pub struct ItemClock {
     pub deadline_ms: Option<u64>,
     pub at_ms: u64,
     pub pending: Option<(TimedRequest, u64)>,
-    pub(super) pending_until_ms: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    pub pending_until_ms: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl SessionClock {

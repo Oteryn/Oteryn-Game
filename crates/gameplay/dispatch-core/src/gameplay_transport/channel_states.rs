@@ -158,7 +158,7 @@ pub struct ChannelSessionStates {
     pub reconnect_preparing: std::sync::Mutex<std::collections::HashSet<GameSessionId>>,
     pub resting_areas: super::resting_area::RestingAreaSessions,
     /// Sessions with a committed rune whose kills settle once its result has left. A leaf lock.
-    pub(super) rune_casts: std::sync::Mutex<std::collections::HashSet<GameSessionId>>,
+    pub rune_casts: std::sync::Mutex<std::collections::HashSet<GameSessionId>>,
     /// P1-a: only reconnect requires the successful revocation-stream read floor.
     pub security_revocation_stream_enabled: bool,
     /// RAIDS-GLOBAL: the Channel and its Activity scopes share current recipients.
