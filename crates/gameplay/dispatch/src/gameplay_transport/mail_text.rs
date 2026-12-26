@@ -3,11 +3,12 @@ use crate::durability::item_text::{ItemTextWriteError, ItemTextWriteRequest};
 use crate::durability::item_use::ItemUseError;
 use crate::durability::mail_text_policy::NativeGameplayMailTextPolicyExt;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
-use crate::gameplay_transport::{
-    AdmissionRetryBudget, ComposedFreshAdmission, command_write, connection::AdmittedSession,
-    flag_checkout, item_view::ItemKey,
-};
 use oteryn_protocol_oteryn::mail::MailOutcome;
+
+use super::host::{
+    AdmissionRetryBudget, AdmittedSession, ComposedFreshAdmission, HouseCommandReceipt, ItemKey,
+    command_write, flag_checkout, native_for_move,
+};
 
 #[cfg(test)]
 tokio::task_local! {
@@ -72,9 +73,7 @@ pub(super) async fn execute(
                 owner.mark_house_command(
                     command,
                     fence,
-                    crate::gameplay_transport::use_receipt_recovery::HouseCommandReceipt::Mail(
-                        binding.clone(),
-                    ),
+                    HouseCommandReceipt::Mail(binding.clone()),
                 );
             }
             return match retry
@@ -150,7 +149,7 @@ pub(super) async fn execute(
         } else {
             !states.spell_idle(&runtime, actor, admitted.game_session_id)
         };
-        let Some(native) = crate::gameplay_transport::equipment_move::native_for_move(
+        let Some(native) = native_for_move(
             &runtime,
             owner.active_generation,
             states.is_dead(actor),
@@ -188,9 +187,7 @@ pub(super) async fn execute(
         owner.mark_house_command(
             command,
             fence,
-            crate::gameplay_transport::use_receipt_recovery::HouseCommandReceipt::Mail(
-                request.freeze_receipt_binding(fence.character_id),
-            ),
+            HouseCommandReceipt::Mail(request.freeze_receipt_binding(fence.character_id)),
         );
         owner
             .root
@@ -222,7 +219,7 @@ pub(super) async fn execute(
             None,
         );
         #[cfg(test)]
-        let write = crate::gameplay_transport::command_write::test_use_writer(write);
+        let write = command_write::test_use_writer(write);
         write.await
     };
     match result {

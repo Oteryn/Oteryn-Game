@@ -1,5 +1,5 @@
 //! Evidence-only reconciliation for retained Premium Time delivery decisions.
-use super::super::operator_event;
+use super::host::operator_event;
 use super::{receipt_outbox::worker_tick, uuid_bytes};
 use crate::durability::DurabilityRoot;
 use crate::native_admission_source::store::{
