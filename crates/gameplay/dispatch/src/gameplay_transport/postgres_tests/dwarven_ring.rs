@@ -266,10 +266,10 @@ fn scenario(busy_refresh: bool) -> TestResult {
             drunk_refused(&owner, deps.actor, session).await?,
             "the worn ring suppresses drunkenness"
         );
-        owner.clock_origin -= std::time::Duration::from_millis(60_001);
+        owner.owners.clock_origin -= std::time::Duration::from_millis(60_001);
         owner.tick_timed_items().await;
         assert!((3_530_000..3_540_000).contains(&budget(&h).await?));
-        let sessions = &owner.states.timed_items.sessions;
+        let sessions = &owner.owners.states.timed_items.sessions;
         let refresh_pending = || async {
             sessions.lock().await
                 .get(&session)
