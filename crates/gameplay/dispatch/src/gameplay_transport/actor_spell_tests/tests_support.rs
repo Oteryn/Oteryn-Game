@@ -6,6 +6,7 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::test_run
 };
 #[cfg(test)]
 use oteryn_gameplay_domain::domain::condition::ConditionGate;
+use oteryn_gameplay_spell::spell::Vocation;
 
 #[cfg(test)]
 const fn uuid_v7(tag: u8) -> [u8; 16] {

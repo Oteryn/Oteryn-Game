@@ -363,7 +363,7 @@ impl ItemUseGates {
         Some(own.max(in_flight).max(rate))
     }
     #[cfg(any(test, feature = "test-support"))]
-    pub(super) fn start_test_potion(
+    pub fn start_test_potion(
         &mut self,
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,

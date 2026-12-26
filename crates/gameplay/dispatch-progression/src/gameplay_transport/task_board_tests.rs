@@ -280,7 +280,7 @@ fn finished_weekly_results_require_negotiation_and_do_not_change_balances() {
 #[test]
 fn task_board_markers_require_matching_bestiary_generation_and_completion() {
     let mut commit = committed();
-    let races = crate::gameplay_transport::charm_progression::canonical_races()
+    let races = oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::canonical_races()
         .expect("canonical Bestiary");
     let [race, incomplete, unavailable, ..] = races else {
         unreachable!("canonical Bestiary has at least three races");
@@ -383,7 +383,7 @@ fn task_board_markers_require_matching_bestiary_generation_and_completion() {
 #[test]
 fn task_board_staging_body_has_unknown_rarity_and_no_markers() {
     let mut commit = committed();
-    let races = crate::gameplay_transport::charm_progression::canonical_races()
+    let races = oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::canonical_races()
         .expect("canonical Bestiary");
     let race = &races[0];
     let generation = [1; 32];

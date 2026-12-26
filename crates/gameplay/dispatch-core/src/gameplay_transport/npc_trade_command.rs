@@ -21,7 +21,7 @@ pub fn derived(tag: &[u8], session: GameSessionId, command_id: u64) -> [u8; 16] 
     uuid_v7_shaped(&hash)
 }
 
-fn uuid_v7_shaped(hash: &[u8]) -> [u8; 16] {
+pub fn uuid_v7_shaped(hash: &[u8]) -> [u8; 16] {
     let mut id = [0; 16];
     id.copy_from_slice(&hash[..16]);
     id[6] = (id[6] & 0x0f) | 0x70;
