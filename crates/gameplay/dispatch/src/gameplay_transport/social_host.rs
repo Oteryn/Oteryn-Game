@@ -70,7 +70,7 @@ impl SocialHost for ComposedFreshAdmission<'_, '_, '_> {
         id: u64,
         payload: &[u8],
     ) -> Result<GuildReply, RefusalDetail> {
-        ComposedFreshAdmission::guildhall_leadership(self, admitted, id, payload).await
+        self.house().guildhall_leadership(admitted, id, payload).await
     }
 
     fn owner_copies(&self) -> &OwnerCopies {
