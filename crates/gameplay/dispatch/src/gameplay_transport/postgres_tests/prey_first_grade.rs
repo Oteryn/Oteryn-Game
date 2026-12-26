@@ -67,6 +67,47 @@ async fn busy_entry_defers_prey(
     Ok(())
 }
 
+/// The committed selection counts in combat while the write connection stays busy.
+async fn busy_entry_keeps_the_stored_bonus(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    const XP: u8 = 3;
+    let session = admitted.game_session_id;
+    let actor = admitted.runtime_actor.ok_or("entered actor")?;
+    let creature: String = sqlx::query_scalar(
+        "SELECT creature_key FROM game_character_prey_slots \
+         WHERE character_id=encode($1,'hex')::uuid AND slot=1",
+    )
+    .bind(id(41).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    let live = async || {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let now = owner.owner_now().get();
+        (
+            states.prey_is_deferred(session),
+            states.prey_percent(&runtime, actor, session, &creature, XP, now),
+            states
+                .prey_kill_checkpoint(&runtime, actor, session, &creature, now)
+                .is_some(),
+        )
+    };
+    owner.states.spell_states.lock().await.clear_prey(session);
+    assert_eq!(live().await, (false, 0, false));
+
+    let held = hold_holder(&h.root, Duration::from_millis(1_500))?;
+    assert!(owner.admit_prey_or_defer(admitted).await.is_ok());
+    assert_eq!(live().await, (true, 13, true));
+    held.await?.map_err(debug)?;
+
+    owner.run_deferred_prey_load().await;
+    assert_eq!(live().await, (false, 13, true));
+    Ok(())
+}
+
 fn scenario() -> TestResult {
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "prey_first_grade", true, false).await?;
@@ -91,6 +132,7 @@ fn scenario() -> TestResult {
             room,
             crate::spell::cast::v1_spell_book().map_err(debug)?,
         )?;
+        let reads = h.root.clone().with_test_read_connections(1);
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = generation.active();
         deps.initialize(&owner).await;
@@ -183,7 +225,10 @@ fn scenario() -> TestResult {
         .fetch_one(&h.pool)
         .await?;
         assert_eq!(committed, ("XP".into(), 1, 13));
+        owner.root = &reads;
+        busy_entry_keeps_the_stored_bonus(&h, &owner, admitted).await?;
         drop(owner);
+        drop(reads);
         drop(authority);
         drop(seal);
         h.cleanup().await

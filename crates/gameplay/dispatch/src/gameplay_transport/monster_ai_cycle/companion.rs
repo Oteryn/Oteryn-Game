@@ -405,6 +405,9 @@ impl CompanionTurn<'_> {
             return;
         };
         if let Some(removed) = result.committed_health_loss() {
+            // The commit names no hitter. The creature itself is one, apart from its master's
+            // reward: a Tibiadrome death modifier strikes at the last hitter.
+            runtime.record_tibiadrome_source_hit(blow.attacker, target);
             let familiar = runtime
                 .companion_snapshot(blow.attacker)
                 .is_ok_and(|attacker| attacker.state.policy.is_familiar);

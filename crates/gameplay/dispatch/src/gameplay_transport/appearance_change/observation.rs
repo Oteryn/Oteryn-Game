@@ -683,37 +683,9 @@ async fn observe_once(
             });
             return None;
         }
-        let owned_value = owned.displayed_temporary_appearance_at(now);
-        if owned
-            .active_at(crate::domain::condition::ConflictKey::Outfit, now)
-            .is_some()
-            && owned_value.is_none()
-        {
-            return note_none(None, "conditions");
-        }
-        let spell_look = note_none(
-            spell_temporary(
-                spell,
-                now,
-                &content,
-                note_none(admission.active_generation, "content")?,
-            ),
-            "conditions",
-        )?;
-        let owned_look = note_none(
-            temporary(
-                owned_value,
-                owned.outfit_at(now),
-                &content,
-                note_none(admission.active_generation, "content")?,
-            ),
-            "conditions",
-        )?;
-        if let (Some(a), Some(b)) = (&spell_look, &owned_look)
-            && a != b
-        {
-            return note_none(None, "conditions");
-        }
+        let generation = note_none(admission.active_generation, "content")?;
+        let spell_look = shown_or_base(spell, now, &content, generation);
+        let owned_look = shown_or_base(owned, now, &content, generation);
         // Crystal 201189f8 protocolgame.cpp:9233 and player.cpp:1383-1396: an
         // invisible player remains observable, but other players receive no outfit.
         if empty_outfit
@@ -767,6 +739,38 @@ async fn observe_once(
         bindings,
         skipped,
     })
+}
+/// Temporary looks without a pinned appearance that this process already logged.
+static UNRESOLVED_LOOKS: std::sync::Mutex<std::collections::BTreeSet<String>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+/// The temporary look of `conditions` at `now`. One that the active content cannot show leaves
+/// the base look: it must not end the session of its player or of anyone who sees them, and it
+/// is stored, so it would refuse the next login too.
+fn shown_or_base<S: Clone>(
+    conditions: &ConditionStore<S>,
+    now: u64,
+    content: &NativeCosmeticsView,
+    generation: &crate::content::ActiveGeneration,
+) -> Option<wire::Look> {
+    if let Some(look) = spell_temporary(conditions, now, content, generation) {
+        return look;
+    }
+    let look = match conditions.displayed_temporary_appearance_at(now) {
+        Some(TemporaryDisplayedAppearance::Item(item)) => item.definition_key().to_owned(),
+        Some(TemporaryDisplayedAppearance::Outfit(outfit)) => outfit.outfit_key.clone(),
+        None => format!("look_type:{}", conditions.outfit_at(now).unwrap_or(0)),
+    };
+    // Every observation meets it again, so each look is logged once.
+    if UNRESOLVED_LOOKS
+        .lock()
+        .is_ok_and(|mut looks| looks.len() < 256 && looks.insert(look.clone()))
+    {
+        operator_event(&format!(
+            "event=appearance_observation_unresolved class=conditions look={look}"
+        ));
+    }
+    None
 }
 /// The temporary look of the cast conditions at `now`; `None` when it cannot be observed.
 /// An Avatar cast stores only its look type, so the pinned spell appearance registry
@@ -839,13 +843,8 @@ fn temporary(
             })
         }
         Some(TemporaryDisplayedAppearance::Item(item)) => {
-            if item.artifact_digest() != content.source_digest() {
-                return None;
-            }
-            generation
-                .native_gameplay()?
-                .spell_appearances()?
-                .for_item(item.definition_key(), item.revision_ref())?;
+            // The Chameleon rune takes the look of any Item, and a stored one can come from an
+            // earlier artifact: the active Item index alone says whether it can be shown.
             Some(wire::Look::Item {
                 definition_ref: generation
                     .native_gameplay()?
@@ -866,6 +865,86 @@ mod tests {
     use crate::spell::Vocation;
     use crate::spell::cast::{CharacterCastFacts, PlayerSpellState};
     use crate::spell::combat_batch::{AvatarState, OwnerCombatChange};
+
+    fn store_with(
+        definition: &oteryn_gameplay_foundation::foundation::condition::ConditionDefinition,
+    ) -> Result<ConditionStore<String>, String> {
+        use oteryn_gameplay_foundation::foundation::condition::{
+            ApplicationFacts, ConditionSourceKind,
+        };
+        let root = oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes([4; 32]);
+        let mut store = ConditionStore::default();
+        store
+            .apply(
+                definition,
+                Some("rune".to_owned()),
+                ConditionSourceKind::SelfUse,
+                &[],
+                &ApplicationFacts {
+                    now: 1,
+                    base_speed: 220,
+                    mana_shield_capacity: 0,
+                    target_reentry_protected: false,
+                    source_reentry_protected: false,
+                    target_is_player: true,
+                    decision_root: &root,
+                    occurrence: oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(
+                        [5; 16],
+                    ),
+                },
+            )
+            .map_err(|error| format!("{error:?}"))?;
+        Ok(store)
+    }
+
+    #[test]
+    fn a_chameleon_shows_any_known_item_and_an_unknown_one_leaves_the_base_look()
+    -> Result<(), String> {
+        use oteryn_gameplay_domain::domain::condition::ConditionValues;
+        use oteryn_gameplay_foundation::foundation::condition::ConditionDefinition;
+        let mut world = [0; 16];
+        world[6] = 0x70;
+        world[8] = 0x80;
+        world[15] = 42;
+        let world = crate::foundation::WorldId::decode(&world).map_err(|e| format!("{e:?}"))?;
+        let mut packet = cosmetics_test_packet();
+        packet["authoring"]["document"]["content_revision"] = "content-1".into();
+        let packet = serde_json::to_vec(&packet).map_err(|e| e.to_string())?;
+        let (controller, _) = activated_with_optional_cosmetics(world, None, Some(&packet));
+        let generation = controller.active().ok_or("active generation")?;
+        let native = generation.native_gameplay().ok_or("native gameplay")?;
+        let content = native.cosmetics().ok_or("cosmetics")?;
+        let index = native.item_index().ok_or("Item index")?;
+        // Gold coins have no row in the spell appearance registry.
+        let known = "oteryn:item.tibia.i3031";
+        let registry = native.spell_appearances().ok_or("appearances")?;
+        assert!(registry.for_item(known, "definition-r1").is_none());
+        let reference = index
+            .definition_ref("Item", known, "definition-r1")
+            .ok_or("Item reference")?
+            .get();
+        let rune = |key: &str| {
+            ConditionDefinition::new(
+                "spell.chameleon",
+                0,
+                ConditionValues::ItemOutfit {
+                    duration_ms: 200_000,
+                },
+            )
+            .and_then(|definition| definition.with_item_appearance(key, "definition-r1", [3; 32]))
+            .ok_or("rune condition")
+        };
+        let shown = store_with(&rune(known)?)?;
+        assert_eq!(
+            shown_or_base(&shown, 2, content, generation),
+            Some(wire::Look::Item {
+                definition_ref: reference
+            })
+        );
+        let unknown = store_with(&rune("oteryn:item.tibia.i65000")?)?;
+        assert_eq!(shown_or_base(&unknown, 2, content, generation), None);
+        Ok(())
+    }
 
     #[test]
     fn a_cast_avatar_shows_its_pinned_outfit_to_observers() -> Result<(), String> {

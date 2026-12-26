@@ -389,7 +389,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Prey of an entering player. Prey is no condition of being in the world, so a database
     /// that stays busy defers the load instead of refusing the login: the periodic pass and the
-    /// player's own Prey commands finish it. Any other failure still refuses.
+    /// player's own Prey commands finish it. Combat meanwhile uses the stored slots, read
+    /// beside the write connection. Any other failure still refuses.
     pub(super) async fn admit_prey_or_defer(
         &self,
         admitted: AdmittedSession,
@@ -400,9 +401,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(super::AdmissionRefusal::Unavailable) => {
                 self.states.spell_states.lock().await.defer_prey(admitted);
                 super::operator_event("event=prey_load_deferred");
+                Box::pin(self.show_stored_prey(admitted)).await;
                 Ok(())
             }
             outcome => outcome,
+        }
+    }
+
+    /// Give combat the stored slots of a player whose load is deferred, so its selection counts
+    /// in the first fight: a creature that dies meanwhile is never counted again. The load stays
+    /// deferred, for only it opens new slots and answers commands. The attempt is short, and a
+    /// failure leaves the player as before.
+    async fn show_stored_prey(&self, admitted: AdmittedSession) {
+        let (Some(catalogue), Some(actor), Some(fence)) = (
+            self.prey_catalogue(),
+            admitted.runtime_actor,
+            admitted.item_fence,
+        ) else {
+            return;
+        };
+        let budget = super::AdmissionRetryBudget::for_optional_read(self.root);
+        let Ok(Ok((reply, permanent))) = super::within_operation(
+            budget.deadline,
+            self.root
+                .observe_prey_state(self.character, self.holder, fence, &catalogue),
+        )
+        .await
+        else {
+            return;
+        };
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        if states.prey_is_deferred(admitted.game_session_id) {
+            states.load_prey(
+                &runtime,
+                actor,
+                admitted.game_session_id,
+                reply,
+                permanent,
+                catalogue.rules().defense_mode,
+            );
+            states.defer_prey(admitted);
         }
     }
 
@@ -478,7 +517,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 admitted.item_fence = Some(fence.item_fence());
                 // A failure keeps the entry deferred for a later tick.
-                let _ = self.load_deferred_prey(admitted, &budget).await;
+                if self.load_deferred_prey(admitted, &budget).await.is_err() {
+                    self.show_stored_prey(admitted).await;
+                }
             })
             .await;
     }

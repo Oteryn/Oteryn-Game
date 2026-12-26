@@ -2426,6 +2426,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             amount,
                             now.get(),
                         ) {
+                            if child.committed_health_loss().is_some() {
+                                runtime.record_tibiadrome_source_hit(entry.actor, target);
+                            }
                             if child.applied {
                                 states.analyser.charm_impact(
                                     &runtime,
@@ -2536,6 +2539,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             ) else {
                                 continue;
                             };
+                            if child.committed_health_loss().is_some() {
+                                runtime.record_tibiadrome_source_hit(entry.actor, neighbour);
+                            }
                             if child.applied {
                                 kills.boss_damage_dealt(
                                     &runtime,
@@ -3211,28 +3217,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut spends = std::collections::BTreeSet::new();
         let charges = target_protection.charges();
         let mut after_equipment = |magnitude: u32, kind: crate::player_lethal::PlayerHitKind| {
-            use crate::content::ReferenceResistanceKind as Kind;
-            use crate::player_lethal::PlayerHitKind;
             let magnitude = if let Some(charges) = &charges {
                 charges.mitigate(&mut spends, magnitude, kind)?
             } else {
                 magnitude
             };
-            let kind = match kind {
-                PlayerHitKind::Physical => Kind::Physical,
-                PlayerHitKind::Death => Kind::Death,
-                PlayerHitKind::Earth => Kind::Earth,
-                PlayerHitKind::Energy => Kind::Energy,
-                PlayerHitKind::Fire => Kind::Fire,
-                PlayerHitKind::Ice => Kind::Ice,
-                PlayerHitKind::Holy => Kind::Holy,
-                _ => return None,
-            };
-            let sum = if kind != Kind::Physical {
-                target.equipped_element_protection(kind)
-            } else {
-                None
-            };
+            let sum = creature_blow::worn_resistance(kind)
+                .and_then(|kind| target.equipped_element_protection(kind));
             let magnitude = match sum {
                 Some(sum) => apply_protection(i64::from(magnitude), sum)?,
                 None => i64::from(magnitude),

@@ -5,6 +5,7 @@ use super::fixture::{Harness, debug, id};
 use super::loop_monster_fixtures::fixture::{dependencies, run_case};
 use super::{TestResult, prepare_current_session};
 use crate::foundation::{CharacterId, CharacterLease, ExactActorRef, MovementLocalPosition};
+use oteryn_gameplay_entities::runtime_actor_carrier::tibiadrome_modifiers::DromeModifier;
 use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::time::Duration;
@@ -28,6 +29,8 @@ enum Case {
     Shares,
     /// As above with an archer, whose damage comes from its spells alone.
     Shoots,
+    /// As `Shares` in a Tibiadrome wave, whose death modifier asks for the last hitter.
+    Drome,
     /// The master attacks nothing; the rat is left to the summon it bites.
     Bitten,
     /// As above, with a summon that survives: every bite of a long fight counts.
@@ -49,6 +52,11 @@ fn the_damage_of_a_summon_is_its_masters_and_marked() -> TestResult {
 #[test]
 fn the_arrows_of_a_summon_are_its_masters() -> TestResult {
     run_case(async |harness| scenario(harness, Case::Shoots).await)
+}
+
+#[test]
+fn a_drome_opponent_knows_the_summon_that_hit_it_last() -> TestResult {
+    run_case(async |harness| scenario(harness, Case::Drome).await)
 }
 
 #[test]
@@ -110,10 +118,22 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
         runtime
             .drive_spawn_respawns(10_000_000, |_, _| false)
             .map_err(debug)?;
+        if matches!(case, Case::Drome) {
+            let selected = [DromeModifier::GoingDownWithMe, DromeModifier::Somersault];
+            runtime.set_tibiadrome(master, true).map_err(debug)?;
+            runtime.scale_tibiadrome_opponent(rat, 0).map_err(debug)?;
+            for actor in [master, summon, rat] {
+                runtime
+                    .bind_tibiadrome_modifiers(actor, [5; 16], selected)
+                    .map_err(debug)?;
+            }
+        }
         let (wild_health, summon_health) = match case {
             Case::Attack => (2, STURDY),
             Case::Bitten => (STURDY, 1),
-            Case::Shares | Case::Shoots | Case::BittenLong | Case::Lost => (STURDY, STURDY),
+            Case::Shares | Case::Shoots | Case::Drome | Case::BittenLong | Case::Lost => {
+                (STURDY, STURDY)
+            }
         };
         for (creature, health) in [(rat, wild_health), (summon, summon_health)] {
             runtime
@@ -127,7 +147,7 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
     owner.movement_cells = (deps.room.movement_cells()).into();
     owner.clock_origin -= Duration::from_secs(10);
     match case {
-        Case::Attack | Case::Shares | Case::Shoots => {
+        Case::Attack | Case::Shares | Case::Shoots | Case::Drome => {
             let runtime = deps.runtime.lock().await;
             assert_eq!(
                 owner.states.attack.lock().await.set_target(
@@ -179,7 +199,10 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
         println!("POSTGRES_CASE_COMPLETED companion_cycle");
         return Ok(());
     }
-    let ends = if matches!(case, Case::Attack | Case::Shares | Case::Shoots) {
+    let ends = if matches!(
+        case,
+        Case::Attack | Case::Shares | Case::Shoots | Case::Drome
+    ) {
         rat
     } else {
         summon
@@ -196,7 +219,7 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
             .live_creature_health(ends)
             .is_none_or(|health| {
                 health == 0
-                    || matches!(case, Case::Shares | Case::Shoots)
+                    || matches!(case, Case::Shares | Case::Shoots | Case::Drome)
                         && i64::try_from(health).is_ok_and(|health| health < STURDY)
             })
         {
@@ -206,6 +229,16 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
     }
     assert!(ended, "{passes} passes left the creature alive");
 
+    if matches!(case, Case::Drome) {
+        let runtime = deps.runtime.lock().await;
+        assert_eq!(
+            runtime.tibiadrome_last_hitter(rat),
+            Some(summon),
+            "the summon struck, not its master"
+        );
+        println!("POSTGRES_CASE_COMPLETED companion_cycle");
+        return Ok(());
+    }
     if matches!(case, Case::Shares | Case::Shoots) {
         let mut runtime = deps.runtime.lock().await;
         let health = runtime.live_creature_health(rat).ok_or("rat")?;

@@ -16,6 +16,7 @@ use oteryn_gameplay_quests::quest::world_callbacks::boss_room::{
 };
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Weak};
 
 /// A fight whose creatures and timers are all gone cannot be won any more.
 const DEAD_END_US: u64 = 30_000_000;
@@ -24,9 +25,6 @@ const MAX_DUE: usize = 256;
 const AGAIN_US: u64 = 1_000_000;
 /// So often a failing step is tried before the fight goes on without it.
 const MAX_TRIES: u8 = 10;
-const MAX_KILL_CHARGES_PER_DEATH: usize = 64;
-/// An item use that never came back from its durable write frees its place after this time.
-const CLAIM_US: u64 = 30_000_000;
 /// How long a door waits for the cooldown of a player before it asks again.
 const DOOR_US: u64 = 30_000_000;
 
@@ -58,10 +56,22 @@ pub(in crate::gameplay_transport) struct DoorCall {
     pub(in crate::gameplay_transport) waiting: &'static str,
     /// The moment of the step, which names this one entry.
     pub(in crate::gameplay_transport) at_us: u64,
+    /// The payment was tried before, so it may be written although its answer was lost.
+    pub(in crate::gameplay_transport) tried: bool,
     key: u64,
     /// The start of the fight behind the door.
     fight: u64,
     door: usize,
+}
+
+/// A call that waits for its answer. A payment that may be written keeps it open.
+#[derive(Debug)]
+pub(super) struct OpenCall {
+    call: DoorCall,
+    /// Alive while one settlement of this call runs.
+    payer: Weak<()>,
+    /// The cooldown goes back, so nobody may pay or go in with this call any more.
+    refunding: bool,
 }
 
 /// What a fight takes back by itself when its time is over.
@@ -113,13 +123,13 @@ pub(in crate::gameplay_transport) enum ItemAnswer {
     Refused(Option<&'static str>),
 }
 
-/// An accepted item use whose item is being taken.
+/// An accepted item use whose item is being taken. It has no time limit: only the durable
+/// answer frees its place (see [`super::paid_uses`]).
 #[derive(Debug)]
 struct Claim {
     command: CommandRef,
     rule: usize,
     at: MovementLocalPosition,
-    until_us: u64,
 }
 
 #[derive(Debug)]
@@ -403,7 +413,8 @@ impl RoomFight {
     }
 
     /// The cooldowns that this death of a boss writes: for everyone who damaged it, or for
-    /// the players `present` in the boss room.
+    /// the players `present` in the boss room. The Channel bounds their number, and each one's
+    /// own turn writes his charge, so nobody waits for the others.
     pub(super) fn kill_charges(
         &self,
         target: ExactActorRef,
@@ -430,7 +441,6 @@ impl RoomFight {
         owing
             .iter()
             .filter(|player| everyone || shares.iter().any(|share| share.session == Some(player.1)))
-            .take(MAX_KILL_CHARGES_PER_DEATH)
             .map(|player| KillCharge {
                 session: player.1,
                 boss: interned(&fight.boss_key),
@@ -566,7 +576,6 @@ impl RoomFight {
             }
         };
         let (rule, at, now) = (wanted.rule, wanted.at, offer.now_us);
-        self.claims.retain(|claim| offer.now_us < claim.until_us);
         if self
             .claims
             .iter()
@@ -606,7 +615,6 @@ impl RoomFight {
             command: offer.command,
             rule,
             at,
-            until_us: offer.now_us.saturating_add(CLAIM_US),
         });
         Some(ItemAnswer::Claimed)
     }
@@ -840,6 +848,7 @@ impl RoomFight {
                     },
                     waiting,
                     at_us: now_us,
+                    tried: false,
                     key: 0,
                     fight: self.born,
                     door,
@@ -893,6 +902,29 @@ impl RoomFight {
             self.players.push(member);
         }
         Ok(Some(welcome))
+    }
+
+    /// Whether the player of this call still stands before the door, so a cooldown may be
+    /// charged. A call of a player who left ends here; the next step asks again.
+    fn waits_at_door(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        stage: &Stage<'_>,
+        (call, now_us): (&DoorCall, u64),
+    ) -> Result<bool, CarrierError> {
+        let door = self.room.doors.get(call.door);
+        let waits = match door.map(|door| super::opposed_forces::local(door.at)) {
+            Some(at) if now_us < self.deadline => stage.players(runtime)?.iter().any(|player| {
+                player.0 == call.actor
+                    && player.2 == Some(call.session)
+                    && player.1.position() == at
+            }),
+            _ => false,
+        };
+        if !waits {
+            self.asked.retain(|asked| asked.0 != call.session);
+        }
+        Ok(waits)
     }
 
     /// Send the players of the boss room to the exit with these words.
@@ -2453,6 +2485,36 @@ fn around(at: MovementLocalPosition, radius: i32) -> Vec<MovementLocalPosition> 
         .collect()
 }
 
+impl DoorCall {
+    /// The same step on the same door.
+    fn is_same(&self, other: &Self) -> bool {
+        (self.key, self.fight, self.door, self.at_us)
+            == (other.key, other.fight, other.door, other.at_us)
+    }
+
+    /// A call whose fight is already over.
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) fn after_the_fight(
+        (actor, session): (ExactActorRef, GameSessionId),
+        boss: &'static str,
+        cooldown_s: u32,
+    ) -> Self {
+        Self {
+            actor,
+            session,
+            boss,
+            creature: "oteryn:creature.gnomevil",
+            cooldown_s,
+            waiting: "",
+            at_us: 1,
+            tried: false,
+            key: 1,
+            fight: 1,
+            door: 0,
+        }
+    }
+}
+
 impl Registry {
     /// The creature of a running fight that this player points at, with the items that its
     /// rules wait for.
@@ -2510,28 +2572,111 @@ impl Registry {
         }
     }
 
-    /// Take the calls of this session at the doors of open rooms.
-    pub(in crate::gameplay_transport) fn take_door_calls(
-        &self,
-        session: GameSessionId,
-    ) -> Vec<DoorCall> {
-        let Ok(mut calls) = self.door_calls.lock() else {
-            return Vec::new();
+    /// Whether the player of this call still stands before the door of its running fight.
+    pub(in crate::gameplay_transport) fn waits_at_door(
+        states: &ChannelSpellStates,
+        runtime: &ChannelRuntimeV1,
+        call: &DoorCall,
+        now_us: u64,
+    ) -> bool {
+        let Ok(mut active) = states.encounter_phases.active.lock() else {
+            return false;
         };
-        if !calls.iter().any(|call| call.session == session) {
-            return Vec::new();
-        }
-        let (own, rest) = std::mem::take(&mut *calls)
-            .into_iter()
-            .partition(|call| call.session == session);
-        *calls = rest;
-        own
+        let Some(phase) = active.iter_mut().find(|phase| {
+            phase.key == call.key
+                && matches!(&phase.fight, Fight::BossRoom(fight)
+                    if fight.is_current(runtime) && fight.born == call.fight)
+        }) else {
+            return false;
+        };
+        let Fight::BossRoom(fight) = &mut phase.fight else {
+            return false;
+        };
+        let mut waits = false;
+        super::stage::drive(states, &phase.room, &phase.cells, |stage| {
+            waits = fight.waits_at_door(runtime, stage, (call, now_us))?;
+            Ok(true)
+        })
+        .is_ok()
+            && waits
     }
 
-    /// Put back a call that a busy database could not answer yet.
-    pub(in crate::gameplay_transport) fn keep_door_call(&self, call: DoorCall) {
-        if let Ok(mut calls) = self.door_calls.lock() {
-            calls.push(call);
+    /// Keep new calls until the turns of their players. An old one that never tried to pay is
+    /// dropped: its player left the server or steps again.
+    pub(in crate::gameplay_transport) fn queue_door_calls(&self, new: Vec<DoorCall>, now_us: u64) {
+        let Ok(mut calls) = self.door_calls.lock() else {
+            return;
+        };
+        calls.retain(|_, own| {
+            own.retain(|open| {
+                open.call.tried || now_us < open.call.at_us.saturating_add(DOOR_CALL_US)
+            });
+            !own.is_empty()
+        });
+        for call in new {
+            calls.entry(call.session).or_default().push(OpenCall {
+                call,
+                payer: Weak::new(),
+                refunding: false,
+            });
+        }
+    }
+
+    /// The oldest open call of this session with the right to settle it, or without the right
+    /// while another settlement still runs. The call stays open until [`Self::close_door_call`].
+    pub(in crate::gameplay_transport) fn lease_door_call(
+        &self,
+        session: GameSessionId,
+    ) -> Option<(DoorCall, Option<Arc<()>>)> {
+        let mut calls = self.door_calls.lock().ok()?;
+        let open = calls.get_mut(&session)?.first_mut()?;
+        if open.payer.strong_count() > 0 {
+            return Some((open.call.clone(), None));
+        }
+        let payer = Arc::new(());
+        open.payer = Arc::downgrade(&payer);
+        Some((open.call.clone(), Some(payer)))
+    }
+
+    /// Remember, before the payment starts, that it may be written. `false`: the call is
+    /// gone, or its payment already goes back.
+    pub(in crate::gameplay_transport) fn try_door_call(&self, call: &DoorCall) -> bool {
+        let Ok(mut calls) = self.door_calls.lock() else {
+            return false;
+        };
+        let open = calls
+            .get_mut(&call.session)
+            .and_then(|own| own.iter_mut().find(|open| open.call.is_same(call)));
+        match open {
+            Some(open) if !open.refunding => {
+                open.call.tried = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Remember, before the cooldown goes back, that this call may not pay again: the refund
+    /// may be written although its answer is lost.
+    pub(in crate::gameplay_transport) fn refund_door_call(&self, call: &DoorCall) {
+        if let Ok(mut calls) = self.door_calls.lock()
+            && let Some(open) = calls
+                .get_mut(&call.session)
+                .and_then(|own| own.iter_mut().find(|open| open.call.is_same(call)))
+        {
+            open.refunding = true;
+        }
+    }
+
+    /// The call is answered, or its payment was given back.
+    pub(in crate::gameplay_transport) fn close_door_call(&self, call: &DoorCall) {
+        if let Ok(mut calls) = self.door_calls.lock()
+            && let Some(own) = calls.get_mut(&call.session)
+        {
+            own.retain(|open| !open.call.is_same(call));
+            if own.is_empty() {
+                calls.remove(&call.session);
+            }
         }
     }
 
@@ -2565,29 +2710,45 @@ impl Registry {
         welcome
     }
 
-    /// Take the cooldowns this session owes for bosses it helped to kill.
-    pub(in crate::gameplay_transport) fn take_kill_charges(
+    /// Remember a cooldown until it is written. By session, so a turn does not look at what
+    /// the others owe.
+    pub(in crate::gameplay_transport) fn keep_kill_charge(&self, charge: KillCharge) {
+        if let Ok(mut charges) = self.kill_charges.lock() {
+            charges.entry(charge.session).or_default().push(charge);
+        }
+    }
+
+    /// The cooldowns this session owes for bosses it helped to kill. They stay owed until
+    /// [`Self::settle_kill_charge`], so a cancelled settlement loses none.
+    pub(in crate::gameplay_transport) fn kill_charges_of(
         &self,
         session: GameSessionId,
     ) -> Vec<KillCharge> {
-        let Ok(mut charges) = self.kill_charges.lock() else {
-            return Vec::new();
-        };
-        if !charges.iter().any(|charge| charge.session == session) {
-            return Vec::new();
-        }
-        let (own, rest) = std::mem::take(&mut *charges)
-            .into_iter()
-            .partition(|charge| charge.session == session);
-        *charges = rest;
-        own
+        self.kill_charges
+            .lock()
+            .ok()
+            .and_then(|charges| charges.get(&session).cloned())
+            .unwrap_or_default()
     }
 
-    /// Put back a charge that a busy database could not write yet.
-    pub(in crate::gameplay_transport) fn keep_kill_charge(&self, charge: KillCharge) {
-        if let Ok(mut charges) = self.kill_charges.lock() {
-            charges.push(charge);
+    /// The charge is written, or nobody can write it any more.
+    pub(in crate::gameplay_transport) fn settle_kill_charge(&self, charge: &KillCharge) {
+        if let Ok(mut charges) = self.kill_charges.lock()
+            && let Some(own) = charges.get_mut(&charge.session)
+        {
+            own.retain(|owed| owed != charge);
+            if own.is_empty() {
+                charges.remove(&charge.session);
+            }
         }
+    }
+
+    /// Sessions that owe the cooldown of a kill, at most `limit`.
+    pub(in crate::gameplay_transport) fn kill_debtors(&self, limit: usize) -> Vec<GameSessionId> {
+        self.kill_charges
+            .lock()
+            .map(|charges| charges.keys().take(limit).copied().collect())
+            .unwrap_or_default()
     }
 }
 

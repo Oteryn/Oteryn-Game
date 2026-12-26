@@ -222,16 +222,25 @@ async fn exercise(h: &Harness) -> TestResult {
                     (107, &[1][..], Status::Online),
                 ] {
                     for (offset, visibility) in preferences.iter().copied().enumerate() {
-                        let bytes = target
-                            .vip_command(
-                                privacy_session,
-                                first_id + u64::try_from(offset)?,
-                                49,
-                                &[8, 11, 16, visibility],
-                            )
-                            .await
-                            .ok_or("privacy command result")?;
-                        assert_eq!(vip::decode_result(&bytes).map_err(debug)?.code, 1);
+                        // Code 9 is a busy store: nothing changed and the client sends it again.
+                        let mut code = 9;
+                        for _ in 0..5 {
+                            target.root.await_ready().await?;
+                            let bytes = target
+                                .vip_command(
+                                    privacy_session,
+                                    first_id + u64::try_from(offset)?,
+                                    49,
+                                    &[8, 11, 16, visibility],
+                                )
+                                .await
+                                .ok_or("privacy command result")?;
+                            code = vip::decode_result(&bytes).map_err(debug)?.code;
+                            if code != 9 {
+                                break;
+                            }
+                        }
+                        assert_eq!(code, 1);
                     }
                     // The expired, authenticated online envelope precedes a fresh notification
                     // on the same PostgreSQL channel. The fresh envelope forces a fenced read.
