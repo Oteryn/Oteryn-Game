@@ -5221,11 +5221,8 @@ dependencies = [
  "oteryn-gameplay-dispatch-core",
  "oteryn-gameplay-dispatch-mail",
  "oteryn-gameplay-dispatch-market",
-<<<<<<< 28392f191c69bbf8d5f1121b23c170e333473b1f
  "oteryn-gameplay-dispatch-monsters",
-=======
  "oteryn-gameplay-dispatch-npc",
->>>>>>> 3a78bb7962366653418c974ff223545b5d009857
  "oteryn-gameplay-dispatch-progression",
  "oteryn-gameplay-dispatch-social",
  "oteryn-gameplay-dispatch-store",
@@ -5339,23 +5336,15 @@ dependencies = [
 ]
 
 [[package]]
-<<<<<<< a8442e7117de39e6d5fcba1430534e081d83f4ff
-<<<<<<< 28392f191c69bbf8d5f1121b23c170e333473b1f
 name = "oteryn-gameplay-dispatch-monsters"
 version = "0.1.0"
 dependencies = [
  "oteryn-error-codes",
  "oteryn-gameplay-combat",
-=======
-name = "oteryn-gameplay-dispatch-npc"
-version = "0.1.0"
-dependencies = [
->>>>>>> 3a78bb7962366653418c974ff223545b5d009857
  "oteryn-gameplay-content",
  "oteryn-gameplay-dispatch-core",
  "oteryn-gameplay-domain",
  "oteryn-gameplay-durability",
-<<<<<<< 28392f191c69bbf8d5f1121b23c170e333473b1f
  "oteryn-gameplay-encounter-rules",
  "oteryn-gameplay-encounters",
  "oteryn-gameplay-entities",
@@ -5366,19 +5355,41 @@ dependencies = [
  "oteryn-gameplay-world",
  "oteryn-protocol-oteryn",
  "oteryn-simulation-determinism",
-=======
+ "sha2",
+ "tokio",
+]
+
+[[package]]
+name = "oteryn-gameplay-dispatch-npc"
+version = "0.1.0"
+dependencies = [
+ "oteryn-gameplay-content",
+ "oteryn-gameplay-dispatch-core",
+ "oteryn-gameplay-domain",
+ "oteryn-gameplay-durability",
  "oteryn-gameplay-economy",
  "oteryn-gameplay-entities",
  "oteryn-gameplay-items",
  "oteryn-gameplay-monster-ai",
-=======
+ "oteryn-gameplay-npc",
+ "oteryn-gameplay-progression",
+ "oteryn-gameplay-quests",
+ "oteryn-gameplay-social",
+ "oteryn-gameplay-spell",
+ "oteryn-gameplay-world",
+ "oteryn-gameplay-world-change",
+ "oteryn-protocol-oteryn",
+ "oteryn-simulation-determinism",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+]
+
+[[package]]
 name = "oteryn-gameplay-dispatch-open"
 version = "0.1.0"
 dependencies = [
-<<<<<<< a8442e7117de39e6d5fcba1430534e081d83f4ff
-=======
->>>>>>> 3a78bb7962366653418c974ff223545b5d009857
->>>>>>> 966bd535d75dec80050c2e8d97538bb7235f1d90
  "base64 0.22.1",
  "ed25519-dalek",
  "oteryn-client-runtime",
@@ -5468,24 +5479,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "oteryn-gameplay-dispatch-social"
-version = "0.1.0"
-dependencies = [
- "oteryn-gameplay-dispatch-core",
- "oteryn-gameplay-domain",
- "oteryn-gameplay-durability",
- "oteryn-gameplay-entities",
- "oteryn-gameplay-foundation",
- "oteryn-gameplay-social-rules",
- "oteryn-gameplay-spell",
- "oteryn-protocol-oteryn",
- "oteryn-simulation-determinism",
- "sha2",
- "sqlx",
- "tokio",
-]
-
-[[package]]
 name = "oteryn-gameplay-dispatch-scenarios"
 version = "0.1.0"
 dependencies = [
@@ -5550,6 +5543,24 @@ dependencies = [
  "syn 3.0.10",
  "tokio",
  "tokio-rustls",
+]
+
+[[package]]
+name = "oteryn-gameplay-dispatch-social"
+version = "0.1.0"
+dependencies = [
+ "oteryn-gameplay-dispatch-core",
+ "oteryn-gameplay-domain",
+ "oteryn-gameplay-durability",
+ "oteryn-gameplay-entities",
+ "oteryn-gameplay-foundation",
+ "oteryn-gameplay-social-rules",
+ "oteryn-gameplay-spell",
+ "oteryn-protocol-oteryn",
+ "oteryn-simulation-determinism",
+ "sha2",
+ "sqlx",
+ "tokio",
 ]
 
 [[package]]
