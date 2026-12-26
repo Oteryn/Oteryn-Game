@@ -10,7 +10,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_comba
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_combat_cast::tile;
 use oteryn_gameplay_progression::charm_effects::CharmStateRead;
 use oteryn_gameplay_spell_rules::dispatch_plans::geometry::TileFlags;
-use sha2::Digest;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The occupied tiles beside each creature a Carnage kill can start from. They can lie outside

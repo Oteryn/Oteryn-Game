@@ -8,9 +8,8 @@ use crate::durability::{
     spell_owner_commit::SpellLanePermit,
 };
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::herald_fire_fields::{
-    HeraldFloorReset, Plate,
-};
+use oteryn_gameplay_dispatch_combat::gameplay_transport::herald_fire_fields::red_floors;
+use oteryn_gameplay_dispatch_core::gameplay_transport::herald_fire_fields::HeraldFloorReset;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn herald_activity_room(
@@ -158,29 +157,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .pending = None;
         true
     }
-}
-
-fn red_floors(map: &crate::map::boot::BundleMap) -> Option<[Plate; 3]> {
-    use crate::map::{
-        overlay::TilePos,
-        view::{self, EntrySource},
-    };
-    let plate = |(x, y)| {
-        let tile =
-            view::compose_tile(&map.overlay, &map.facts, TilePos { x, y, floor: -15 }).ok()??;
-        tile.entries.into_iter().find_map(|entry| {
-            let EntrySource::Base { placement_key, .. } = entry.source else {
-                return None;
-            };
-            matches!(
-                entry.facts.appearance_id,
-                HeraldRedFloors::UNSTEPPED | HeraldRedFloors::STEPPED
-            )
-            .then_some((placement_key, entry.facts))
-        })
-    };
-    let [first, second, third] = HeraldRedFloors::PLATES.map(plate);
-    Some([first?, second?, third?])
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {

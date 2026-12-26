@@ -4,21 +4,13 @@ use super::{
     connection::{AdmissionRefusal, AdmittedSession},
     item_look::{RuntimeLook, runtime_look_creature},
 };
+#[cfg(test)]
 use crate::spell::Vocation;
+use oteryn_gameplay_dispatch_combat::gameplay_transport::battle_metadata::vocation_family;
 use oteryn_protocol_oteryn::{
     battle_metadata::{PlayerMetadata, encode_reply},
     world_spatial_entities::EntityRef,
 };
-fn vocation_family(vocation: Vocation) -> u8 {
-    match vocation {
-        Vocation::None => 0,
-        Vocation::Sorcerer | Vocation::MasterSorcerer => 1,
-        Vocation::Druid | Vocation::ElderDruid => 2,
-        Vocation::Paladin | Vocation::RoyalPaladin => 3,
-        Vocation::Knight | Vocation::EliteKnight => 4,
-        Vocation::Monk | Vocation::ExaltedMonk => 5,
-    }
-}
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn battle_metadata_page(
         &self,

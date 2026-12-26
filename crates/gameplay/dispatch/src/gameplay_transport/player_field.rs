@@ -8,172 +8,25 @@ use crate::durability::{DurabilityError, spell_item_transaction as storage};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
 use crate::spell::actor_conditions::{ruse_dodges_at, stage_typed_hit_after_ruse_with_shielding};
 use crate::spell::cast::PlayerSpellState;
-use oteryn_gameplay_foundation::foundation::condition::{
-    ConditionDefinition, ConditionLineage, ConditionTick, TickKind,
-};
-use sha2::{Digest, Sha256};
+use oteryn_gameplay_foundation::foundation::condition::{ConditionTick, TickKind};
+use sha2::Digest;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::player_field::{PendingPlayerField};
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(in crate::gameplay_transport) static FIELD_RESTAGE_BUSY_LANE: ();
-}
-
-#[derive(Debug)]
-pub(super) struct PlayerFieldContact {
-    pub(super) origin: DurableFieldOrigin,
-    pub(super) item: [u8; 16],
-    pub(super) definition: ConditionDefinition,
-    pub(super) element: Option<oteryn_gameplay_domain::domain::condition::DotElement>,
-    pub(super) attributed: bool,
-}
-
-pub(in crate::gameplay_transport) fn park(
-    pending: PendingPlayerField,
-) -> Box<dyn std::any::Any + Send> {
-    Box::new(super::native_combat_cast::UnresolvedSpellCommit::PlayerField(Box::new(pending)))
-}
-
-fn lineage(origin: &DurableFieldOrigin) -> ConditionLineage {
-    ConditionLineage {
-        source_character: origin.character_id,
-        source_session: origin.game_session_id,
-        source_lease_generation: origin.character_lease_generation,
-        source_actor_placement: origin.actor_placement_digest,
-        source_scope_generation: origin.source_scope_generation,
-        source_content_digest: origin.content_digest,
-        source_catalog_digest: origin.catalog_digest,
-        source_creation_command: origin.creation_command_id,
-    }
-}
 
 #[path = "player_field/entry.rs"]
 mod entry;
 pub(super) use entry::PreparedPlayerFieldEntry;
 
-fn prepare_entry_conditions(
-    runtime: &ChannelRuntimeV1,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    now_us: u64,
-    before: &PlayerSpellState,
-    contact: &PlayerFieldContact,
-) -> Result<(PlayerSpellState, Vec<ConditionTick<String>>), DurabilityError> {
-    let mut source = format!(
-        "player:field:{}",
-        contact
-            .item
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    );
-    if !contact.attributed {
-        source.push_str(":unattributed");
-    }
-    let root = oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(
-        contact.origin.content_digest,
-    );
-    let mut occurrence = [0; 16];
-    occurrence.copy_from_slice(&Sha256::digest(source.as_bytes())[..16]);
-    let facts = oteryn_gameplay_foundation::foundation::condition::ApplicationFacts {
-        now: now_us,
-        base_speed: u16::try_from(before.owned_base_speed())
-            .map_err(|_| DurabilityError::Unavailable)?,
-        mana_shield_capacity: 0,
-        target_reentry_protected: runtime
-            .current_player_reentry_protection(actor, session, now_us)
-            .map_err(|_| DurabilityError::Unavailable)?,
-        source_reentry_protected: false,
-        target_is_player: true,
-        decision_root: &root,
-        occurrence: oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(occurrence),
-    };
-    before
-        .stage_player_field_entry(
-            source,
-            &contact.definition,
-            &lineage(&contact.origin),
-            &facts,
-            contact.element,
-        )
-        .ok_or(DurabilityError::Unavailable)
-}
-
-fn cycle_for(
-    actor: ExactActorRef,
-    session: GameSessionId,
-    before: &PlayerSpellState,
-    now_us: u64,
-) -> [u8; 32] {
-    Sha256::new()
-        .chain_update(b"oteryn:player-field-cycle:v1")
-        .chain_update(actor.placement_identity())
-        .chain_update(session.as_bytes())
-        .chain_update(before.revision().to_be_bytes())
-        .chain_update(now_us.to_be_bytes())
-        .finalize()
-        .into()
-}
-
-fn hit_receipt(
-    actor: ExactActorRef,
-    session: GameSessionId,
-    before: &PlayerSpellState,
-    next: &PlayerSpellState,
-    tick: &ConditionTick<String>,
-) -> ([u8; 32], [u8; 32]) {
-    let occurrence: [u8; 32] = Sha256::new()
-        .chain_update(b"oteryn:player-field-tick:v1")
-        .chain_update(actor.placement_identity())
-        .chain_update(session.as_bytes())
-        .chain_update(before.revision().to_be_bytes())
-        .chain_update(tick.sequence.to_be_bytes())
-        .chain_update(tick.due.to_be_bytes())
-        .chain_update(
-            tick.provenance
-                .source
-                .as_deref()
-                .unwrap_or_default()
-                .as_bytes(),
-        )
-        .finalize()
-        .into();
-    let binding: [u8; 32] = Sha256::digest(
-        format!(
-            "{tick:?}:{}:{:?}:{:?}",
-            before.revision(),
-            before.vitals(),
-            next.vitals()
-        )
-        .as_bytes(),
-    )
-    .into();
-    (occurrence, binding)
-}
-
-fn cycle_binding(
-    before: &PlayerSpellState,
-    next: &PlayerSpellState,
-    position: MovementLocalPosition,
-    ticks: &[ConditionTick<String>],
-) -> [u8; 32] {
-    Sha256::digest(
-        format!(
-            "{}:{:?}:{:?}:{:?}:{:?}:{position:?}:{ticks:?}",
-            before.revision(),
-            before.vitals(),
-            before.owned_conditions(),
-            next.vitals(),
-            next.owned_conditions()
-        )
-        .as_bytes(),
-    )
-    .into()
-}
-
 use crate::durability::native_world_read::PreparedStandingGeometry;
 use crate::durability::pvp_live::LivePvpActors;
 use crate::foundation::MovementPositionSnapshot;
+use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::player_field::{
+    FieldTickSource, cycle_binding, cycle_for, field_actor_eligible, hit_receipt,
+    prepare_entry_conditions,
+};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::player_field::park;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::player_field::FIELD_RESTAGE_BUSY_LANE;
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::player_field::{PlayerFieldContact};
 
 pub(super) struct PlayerFieldTickFacts {
     shielding: u32,
@@ -184,23 +37,6 @@ pub(super) struct PlayerFieldTickFacts {
     actual_position: MovementPositionSnapshot,
     object_revision: u64,
     sources: Vec<Option<FieldTickSource>>,
-}
-
-struct FieldTickSource {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    before: PlayerSpellState,
-    position: MovementPositionSnapshot,
-    eligible: bool,
-    tile: Option<PreparedStandingGeometry>,
-    pair: Option<LivePvpActors>,
-}
-
-fn field_actor_eligible(runtime: &ChannelRuntimeV1, actor: ExactActorRef) -> bool {
-    !runtime.is_tibiadrome(actor)
-        && !runtime
-            .actor_staff_visibility(actor)
-            .is_ok_and(|facts| facts.0)
 }
 
 impl PlayerFieldTickFacts {

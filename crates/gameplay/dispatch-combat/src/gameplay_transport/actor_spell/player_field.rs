@@ -1,14 +1,22 @@
 //! Player field HP/condition successors join the existing PvP receipt and death
 //! owners. Every tick resolves the current source; lineage is evidence only.
 
+pub mod entry;
+
 use crate::durability::DurabilityError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::native_world_read::PreparedStandingGeometry;
+use crate::durability::pvp_live::LivePvpActors;
+use crate::durability::spell_items_abi::DurableFieldOrigin;
 use crate::durability::spell_items_abi::SpellGroundTarget;
+use crate::foundation::MovementPositionSnapshot;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
 use crate::monster_combat_lane::native_ticks::PlayerDeath;
 use crate::spell::cast::PlayerSpellState;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_foundation::foundation::condition::ConditionTick;
+use oteryn_gameplay_foundation::foundation::condition::{ConditionDefinition, ConditionLineage};
+use sha2::{Digest, Sha256};
 
 #[derive(Debug)]
 pub struct PendingPlayerField {
@@ -116,4 +124,172 @@ impl PendingPlayerField {
             states.deaths.push((self.actor, self.session, death));
         }
     }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    pub static FIELD_RESTAGE_BUSY_LANE: ();
+}
+
+#[derive(Debug)]
+pub struct PlayerFieldContact {
+    pub origin: DurableFieldOrigin,
+    pub item: [u8; 16],
+    pub definition: ConditionDefinition,
+    pub element: Option<oteryn_gameplay_domain::domain::condition::DotElement>,
+    pub attributed: bool,
+}
+
+pub fn park(pending: PendingPlayerField) -> Box<dyn std::any::Any + Send> {
+    Box::new(crate::gameplay_transport::actor_spell::native_combat_cast::UnresolvedSpellCommit::PlayerField(Box::new(pending)))
+}
+
+pub fn lineage(origin: &DurableFieldOrigin) -> ConditionLineage {
+    ConditionLineage {
+        source_character: origin.character_id,
+        source_session: origin.game_session_id,
+        source_lease_generation: origin.character_lease_generation,
+        source_actor_placement: origin.actor_placement_digest,
+        source_scope_generation: origin.source_scope_generation,
+        source_content_digest: origin.content_digest,
+        source_catalog_digest: origin.catalog_digest,
+        source_creation_command: origin.creation_command_id,
+    }
+}
+
+pub fn prepare_entry_conditions(
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    now_us: u64,
+    before: &PlayerSpellState,
+    contact: &PlayerFieldContact,
+) -> Result<(PlayerSpellState, Vec<ConditionTick<String>>), DurabilityError> {
+    let mut source = format!(
+        "player:field:{}",
+        contact
+            .item
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    );
+    if !contact.attributed {
+        source.push_str(":unattributed");
+    }
+    let root = oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(
+        contact.origin.content_digest,
+    );
+    let mut occurrence = [0; 16];
+    occurrence.copy_from_slice(&Sha256::digest(source.as_bytes())[..16]);
+    let facts = oteryn_gameplay_foundation::foundation::condition::ApplicationFacts {
+        now: now_us,
+        base_speed: u16::try_from(before.owned_base_speed())
+            .map_err(|_| DurabilityError::Unavailable)?,
+        mana_shield_capacity: 0,
+        target_reentry_protected: runtime
+            .current_player_reentry_protection(actor, session, now_us)
+            .map_err(|_| DurabilityError::Unavailable)?,
+        source_reentry_protected: false,
+        target_is_player: true,
+        decision_root: &root,
+        occurrence: oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(occurrence),
+    };
+    before
+        .stage_player_field_entry(
+            source,
+            &contact.definition,
+            &lineage(&contact.origin),
+            &facts,
+            contact.element,
+        )
+        .ok_or(DurabilityError::Unavailable)
+}
+
+pub fn cycle_for(
+    actor: ExactActorRef,
+    session: GameSessionId,
+    before: &PlayerSpellState,
+    now_us: u64,
+) -> [u8; 32] {
+    Sha256::new()
+        .chain_update(b"oteryn:player-field-cycle:v1")
+        .chain_update(actor.placement_identity())
+        .chain_update(session.as_bytes())
+        .chain_update(before.revision().to_be_bytes())
+        .chain_update(now_us.to_be_bytes())
+        .finalize()
+        .into()
+}
+
+pub fn hit_receipt(
+    actor: ExactActorRef,
+    session: GameSessionId,
+    before: &PlayerSpellState,
+    next: &PlayerSpellState,
+    tick: &ConditionTick<String>,
+) -> ([u8; 32], [u8; 32]) {
+    let occurrence: [u8; 32] = Sha256::new()
+        .chain_update(b"oteryn:player-field-tick:v1")
+        .chain_update(actor.placement_identity())
+        .chain_update(session.as_bytes())
+        .chain_update(before.revision().to_be_bytes())
+        .chain_update(tick.sequence.to_be_bytes())
+        .chain_update(tick.due.to_be_bytes())
+        .chain_update(
+            tick.provenance
+                .source
+                .as_deref()
+                .unwrap_or_default()
+                .as_bytes(),
+        )
+        .finalize()
+        .into();
+    let binding: [u8; 32] = Sha256::digest(
+        format!(
+            "{tick:?}:{}:{:?}:{:?}",
+            before.revision(),
+            before.vitals(),
+            next.vitals()
+        )
+        .as_bytes(),
+    )
+    .into();
+    (occurrence, binding)
+}
+
+pub fn cycle_binding(
+    before: &PlayerSpellState,
+    next: &PlayerSpellState,
+    position: MovementLocalPosition,
+    ticks: &[ConditionTick<String>],
+) -> [u8; 32] {
+    Sha256::digest(
+        format!(
+            "{}:{:?}:{:?}:{:?}:{:?}:{position:?}:{ticks:?}",
+            before.revision(),
+            before.vitals(),
+            before.owned_conditions(),
+            next.vitals(),
+            next.owned_conditions()
+        )
+        .as_bytes(),
+    )
+    .into()
+}
+
+pub struct FieldTickSource {
+    pub actor: ExactActorRef,
+    pub session: GameSessionId,
+    pub before: PlayerSpellState,
+    pub position: MovementPositionSnapshot,
+    pub eligible: bool,
+    pub tile: Option<PreparedStandingGeometry>,
+    pub pair: Option<LivePvpActors>,
+}
+
+pub fn field_actor_eligible(runtime: &ChannelRuntimeV1, actor: ExactActorRef) -> bool {
+    !runtime.is_tibiadrome(actor)
+        && !runtime
+            .actor_staff_visibility(actor)
+            .is_ok_and(|facts| facts.0)
 }
