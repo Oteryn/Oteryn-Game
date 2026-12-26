@@ -1,4 +1,5 @@
 //! I19 extends the existing craft receipt and fenced consume/mint owner.
+use crate::durability::item_imbuement::CRAFT_ITEMS;
 use super::super::character_last_position::{
     LastPositionKey, LastPositionRecord, LastPositionWrite,
 };
@@ -182,7 +183,7 @@ pub(super) async fn write<C: ItemLoopContent>(
         .ok_or(DurabilityError::InvalidStoredState)?;
     let (item,transaction,event,occurred):(String,String,String,i64)=sqlx::query_as("SELECT game_character_uuid_v7()::text,game_character_uuid_v7()::text,game_character_uuid_v7()::text,(extract(epoch FROM clock_timestamp())*1000)::bigint").fetch_one(&mut ***tx).await?;
     let digest = native.source_digest();
-    let decay = if rules::source_id(&station.production_key) == Some(8077) {
+    let decay = if rules::source_id(&station.production_key) == Some(CRAFT_ITEMS.station) {
         let Some(policy) = native.item_policy(&output.production_key, &output.revision_ref) else {
             return Ok(UseDisposition::NotPossible);
         };
@@ -196,7 +197,7 @@ pub(super) async fn write<C: ItemLoopContent>(
         // The Global Rainbow Shield has a 15-minute enchantment for every element.
         // https://tibia.fandom.com/wiki/Rainbow_Shield (Fandom archive)
         Some(json!({
-            "duration_millis": 900_000,
+            "duration_millis": CRAFT_ITEMS.duration_ms,
             "target": {"family": station.family, "key": station.production_key, "revision": station.revision_ref}
         }))
     } else {

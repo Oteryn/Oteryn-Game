@@ -118,16 +118,16 @@ async fn mint(
                     weight: None,
                     definition: TypedDefinitionRef {
                         family: "Item".into(),
-                        production_key: "oteryn:item.tibia.i266".into(),
+                        production_key: RETURNER_REWARD.item.into(),
                         revision_ref: "definition-r1".into(),
                     },
                     stack: ItemStackClass::Stackable {
-                        proven_maximum: Some(100),
+                        proven_maximum: Some(RETURNER_REWARD.maximum),
                     },
                     container_capacity: None,
                     container_slot_equip_pattern: false,
                 },
-                quantity: 1,
+                quantity: RETURNER_REWARD.quantity,
                 key_number: None,
             }],
         },
@@ -140,4 +140,24 @@ async fn mint(
     sqlx::query("INSERT INTO public.game_returner_reward_claims(offer_id,game_session_id,command_id,item_instance_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,encode($4,'hex')::uuid)")
         .bind(offer.as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(item.as_slice()).execute(&mut ***tx).await?;
     Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReturnerReward {
+    item: &'static str,
+    maximum: u32,
+    quantity: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static RETURNER_REWARD: std::sync::LazyLock<ReturnerReward> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/items/returner-reward.json"))
+        .expect("invalid items/returner-reward.json")
+});
+
+#[test]
+fn loads_returner_reward() {
+    assert!((1..=RETURNER_REWARD.maximum).contains(&RETURNER_REWARD.quantity));
 }

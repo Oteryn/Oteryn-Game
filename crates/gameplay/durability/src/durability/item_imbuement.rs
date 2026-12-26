@@ -402,7 +402,7 @@ async fn apply(
                 output,
             } => {
                 if !stored.is_empty()
-                    || target_definition.production_key != "oteryn:item.tibia.i51442"
+                    || target_definition.production_key != CRAFT_ITEMS.imbuement_target
                 {
                     return Ok(ImbuementResult::NotAllowed);
                 }
@@ -956,3 +956,24 @@ impl DurabilityRoot {
 #[cfg(test)]
 #[path = "item_imbuement_tests.rs"]
 mod tests;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct CraftItems {
+    pub(in crate::durability) imbuement_target: &'static str,
+    pub(in crate::durability) soil: &'static str,
+    pub(in crate::durability) station: u16,
+    pub(in crate::durability) duration_ms: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static CRAFT_ITEMS: std::sync::LazyLock<CraftItems> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../content/items/magic-crafting.json"))
+        .expect("invalid items/magic-crafting.json")
+});
+
+#[test]
+fn loads_craft_items() {
+    assert!(CRAFT_ITEMS.station > 0 && CRAFT_ITEMS.duration_ms > 0);
+}

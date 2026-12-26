@@ -1,4 +1,5 @@
 //! Energy soil's Ground mint shares the carried craft's physical transaction.
+use crate::durability::item_imbuement::CRAFT_ITEMS;
 use super::*;
 
 /// Resource admission only. The craft owner has already checked the actual
@@ -58,7 +59,7 @@ pub(super) async fn create(
 ) -> Result<(), DurabilityError> {
     permit.check_scope(fence.runtime_scope)?;
     let policy = native
-        .item_policy("oteryn:item.tibia.i2126", "definition-r1")
+        .item_policy(CRAFT_ITEMS.soil, "definition-r1")
         .ok_or(DurabilityError::InvalidStoredState)?;
     if !matches!(
         super::super::native_world_items::source_magic_field(policy),
@@ -81,7 +82,7 @@ pub(super) async fn create(
         fence,
         request.command,
         json!({"recipe":"oteryn:elemental_energy_field.crystal","craft_transaction":parent,
-            "item":item,"key":"oteryn:item.tibia.i2126","revision":"definition-r1","count":1,
+            "item":item,"key":CRAFT_ITEMS.soil,"revision":"definition-r1","count":1,
             "source":request.source,"content_digest":native.source_digest(),
             "placement":request.gathering.as_ref().map(|g|&g.mutation.placement)}),
         &transaction,
