@@ -48,3 +48,11 @@ pub fn decode(payload: &[u8]) -> Result<CharacterInfoOperation, DecodeError> {
         _ => Err(DecodeError),
     }
 }
+
+pub fn unix_now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|duration| i64::try_from(duration.as_millis()).ok())
+        .unwrap_or(0)
+}

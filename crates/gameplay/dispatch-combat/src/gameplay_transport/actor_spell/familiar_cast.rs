@@ -1,6 +1,10 @@
 //! Actual familiar source casts in the Channel's existing player/physical/timer owners.
 //! Prepared intent survives an uncertain database outcome; history never grants fresh authority.
 
+use crate::spell::owned_cast_facts::{AccessProjections, CastFactsBinding, CurrentProjection};
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::familiar_cast::{
+    FamiliarBenefitUse, FamiliarSourceSettings,
+};
 pub mod dispatch;
 
 use crate::durability::DurabilityError;
@@ -517,5 +521,205 @@ impl FamiliarFinishProgress {
             ));
         }
         Ok(())
+    }
+}
+
+// Only a matched private original uses this absence-preserving adapter. An access
+// failure supplies no Premium/learning/Wheel facts; the source writer then resolves
+// history only. Independently current SQL/actor/content checks are never bypassed.
+pub struct FamiliarRetryAccess<'a, A> {
+    pub owner: &'a A,
+    pub original_retained: bool,
+}
+
+impl<A> crate::gameplay_transport::spell_access_facts::owner_registration::Registered
+    for FamiliarRetryAccess<'_, A>
+{
+}
+
+impl<A: crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner>
+    crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner
+    for FamiliarRetryAccess<'_, A>
+{
+    fn account_id(&self) -> Option<[u8; 16]> {
+        self.owner.account_id()
+    }
+    fn read_current(
+        &self,
+        binding: &CastFactsBinding,
+        now: u64,
+    ) -> Result<AccessProjections, crate::gameplay_transport::spell_access_facts::AccessFactsError>
+    {
+        match self.owner.read_current(binding, now) {
+            Err(_) if self.original_retained => Ok(AccessProjections::default()),
+            result => result,
+        }
+    }
+}
+
+pub mod source_registration {
+    pub trait Registered {}
+}
+
+pub trait CurrentFamiliarSourceOwner: source_registration::Registered {
+    fn read_current(
+        &self,
+        binding: &CastFactsBinding,
+        now_micros: u64,
+    ) -> Option<CurrentProjection<FamiliarSourceSettings>>;
+
+    fn read_for_restore(
+        &self,
+        binding: &CastFactsBinding,
+        now_micros: u64,
+    ) -> Option<CurrentProjection<FamiliarSourceSettings>> {
+        self.read_current(binding, now_micros)
+    }
+}
+
+/// Administrative false is explicit current ordinary-group data. Missing group/God ownership
+/// remains Unknown; no inferred player type or unauthenticated client flag supplies this port.
+pub trait CurrentFamiliarAdministrativeOwner: source_registration::Registered {
+    fn read_current_group(
+        &self,
+        binding: &CastFactsBinding,
+        now_micros: u64,
+    ) -> Option<CurrentProjection<bool>>;
+}
+
+/// Uses the same actual Premium producer as cast eligibility. Canary Player::isVip is the
+/// qualified config flag AND current Premium, so this adapter creates no independent VIP grant.
+pub struct FamiliarSourceAdapter<'a, P, A> {
+    pub config: &'a crate::content::spell_familiar_config::CompiledFamiliarConfig,
+    pub premium: &'a P,
+    pub administrative: &'a A,
+}
+
+impl<P, A> source_registration::Registered for FamiliarSourceAdapter<'_, P, A> {}
+
+impl<
+    P: crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner,
+    A: CurrentFamiliarAdministrativeOwner,
+> CurrentFamiliarSourceOwner for FamiliarSourceAdapter<'_, P, A>
+{
+    fn read_current(
+        &self,
+        binding: &CastFactsBinding,
+        now: u64,
+    ) -> Option<CurrentProjection<FamiliarSourceSettings>> {
+        self.read_settings(binding, now, false)
+    }
+
+    fn read_for_restore(
+        &self,
+        binding: &CastFactsBinding,
+        now: u64,
+    ) -> Option<CurrentProjection<FamiliarSourceSettings>> {
+        self.read_settings(binding, now, true)
+    }
+}
+
+impl<
+    P: crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner,
+    A: CurrentFamiliarAdministrativeOwner,
+> FamiliarSourceAdapter<'_, P, A>
+{
+    pub fn read_settings(
+        &self,
+        binding: &CastFactsBinding,
+        now: u64,
+        restoring: bool,
+    ) -> Option<CurrentProjection<FamiliarSourceSettings>> {
+        if self.config.source_digest() != binding.content_digest {
+            return None;
+        }
+        let premium = self
+            .premium
+            .read_current(binding, now)
+            .ok()?
+            .premium
+            .filter(|proof| proof.current(binding, now));
+        let group = self.administrative.read_current_group(binding, now)?;
+        if !group.current(binding, now) {
+            return None;
+        }
+        let (benefit_use, premium, premium_revision, valid_until_micros) = match premium {
+            Some(proof) => (
+                FamiliarBenefitUse::CurrentEligibility,
+                proof.value,
+                proof.authority_revision,
+                proof.valid_until_micros.min(group.valid_until_micros),
+            ),
+            None if restoring => match self
+                .premium
+                .read_familiar_restore_denial(binding, now)
+                .filter(|proof| proof.current(binding, now))
+            {
+                Some(proof) => (
+                    FamiliarBenefitUse::RestoreDenied,
+                    false,
+                    proof.authority_revision,
+                    proof.valid_until_micros.min(group.valid_until_micros),
+                ),
+                // Unresolved Premium leaves the durable look decision intact.
+                None => (
+                    FamiliarBenefitUse::RestoreWithoutPremium,
+                    false,
+                    0,
+                    group.valid_until_micros,
+                ),
+            },
+            None => return None,
+        };
+        Some(CurrentProjection {
+            binding: binding.clone(),
+            authority_revision: group.authority_revision,
+            valid_until_micros,
+            value: FamiliarSourceSettings {
+                benefit_use,
+                account_at_least_god: group.value,
+                premium,
+                premium_revision,
+                familiar_minutes: self.config.familiar_minutes(),
+                vip: self.config.vip_enabled() && premium,
+                vip_reduction_minutes: self.config.vip_reduction_minutes(),
+                cooldown_rate: self.config.cooldown_rate(),
+            },
+        })
+    }
+}
+
+/// Immutable explicit ordinary Game-group observation, minted only by the fenced persisted
+/// group's actual committed initializer/read. Root separately checks current actor/session/
+/// scope/Character at every mutation; this projection grants no admission authority.
+pub struct PersistedFamiliarGroupOwner {
+    pub snapshot: crate::durability::spell_familiar_group::FamiliarGroupSnapshot,
+}
+
+impl PersistedFamiliarGroupOwner {
+    pub fn from_observed(
+        snapshot: crate::durability::spell_familiar_group::FamiliarGroupSnapshot,
+    ) -> Self {
+        Self { snapshot }
+    }
+}
+
+impl source_registration::Registered for PersistedFamiliarGroupOwner {}
+
+impl CurrentFamiliarAdministrativeOwner for PersistedFamiliarGroupOwner {
+    fn read_current_group(
+        &self,
+        binding: &CastFactsBinding,
+        _: u64,
+    ) -> Option<CurrentProjection<bool>> {
+        if binding.character != *self.snapshot.character().as_bytes() {
+            return None;
+        }
+        Some(CurrentProjection {
+            binding: binding.clone(),
+            authority_revision: self.snapshot.revision(),
+            valid_until_micros: u64::MAX,
+            value: self.snapshot.account_at_least_god(),
+        })
     }
 }

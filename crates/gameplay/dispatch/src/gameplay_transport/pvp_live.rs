@@ -18,6 +18,7 @@ use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef};
 use crate::spell::combat_batch::OwnerCombatBatch;
 use crate::world_runtime::LocalObjectRuntime;
 pub use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::PendingPvpHit;
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::faults;
 use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::park;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::selected_player;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::selection_refusal;
@@ -989,105 +990,6 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::summ
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::{
     SpellProtection, SpellTargetEquipment, retryable_pvp,
 };
-
-#[cfg(test)]
-pub(super) mod faults {
-    use std::cell::RefCell;
-    use tokio::sync::oneshot;
-
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub(in crate::gameplay_transport) enum Point {
-        ImpactHolderBusy,
-        FreshImpactBusy,
-        SwingHolderBusy,
-        BeforeCommit,
-        AfterCommit,
-        RecoveryRuntimeWait,
-    }
-    thread_local! {
-        static ARMED: RefCell<Option<(Point, oneshot::Sender<()>)>> = const { RefCell::new(None) };
-    }
-    pub(in crate::gameplay_transport) fn arm(point: Point) -> oneshot::Receiver<()> {
-        let (sender, receiver) = oneshot::channel();
-        ARMED.with_borrow_mut(|armed| {
-            assert!(armed.is_none(), "previous PvP fault was never consumed");
-            *armed = Some((point, sender));
-        });
-        receiver
-    }
-    pub(in crate::gameplay_transport) fn take(point: Point) -> bool {
-        ARMED.with_borrow_mut(|armed| {
-            if let Some((_, sender)) = armed.take_if(|(pending, _)| *pending == point) {
-                eprintln!("PVP_FAULT consumed={point:?}");
-                let _ = sender.send(());
-                true
-            } else {
-                false
-            }
-        })
-    }
-
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub(in crate::gameplay_transport) enum EquipmentCheckpoint {
-        Selection,
-        SelectionRead,
-        DrainStaged,
-        PreSwing,
-        Impact,
-        Commit,
-    }
-
-    type Pause = (
-        EquipmentCheckpoint,
-        oneshot::Sender<()>,
-        oneshot::Receiver<()>,
-    );
-
-    thread_local! {
-        static EQUIPMENT_PAUSE: RefCell<Option<Pause>> = const { RefCell::new(None) };
-    }
-
-    pub(in crate::gameplay_transport) fn pause_equipment(
-        checkpoint: EquipmentCheckpoint,
-    ) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
-        let (reached, arrived) = oneshot::channel();
-        let (resume, paused) = oneshot::channel();
-        EQUIPMENT_PAUSE.with_borrow_mut(|pause| {
-            assert!(
-                pause.is_none(),
-                "previous equipment checkpoint was never consumed"
-            );
-            *pause = Some((checkpoint, reached, paused));
-        });
-        (arrived, resume)
-    }
-
-    pub(in crate::gameplay_transport) async fn equipment_read(checkpoint: EquipmentCheckpoint) {
-        let pause = EQUIPMENT_PAUSE
-            .with_borrow_mut(|pause| pause.take_if(|(pending, _, _)| *pending == checkpoint));
-        if let Some((_, reached, paused)) = pause {
-            let _ = reached.send(());
-            let _ = paused.await;
-        }
-    }
-
-    #[test]
-    fn pvp_live_fault_notification_requires_the_exact_point() {
-        let mut consumed = arm(Point::BeforeCommit);
-        assert_eq!(
-            consumed.try_recv(),
-            Err(oneshot::error::TryRecvError::Empty)
-        );
-        assert!(!take(Point::AfterCommit));
-        assert_eq!(
-            consumed.try_recv(),
-            Err(oneshot::error::TryRecvError::Empty)
-        );
-        assert!(take(Point::BeforeCommit));
-        assert_eq!(consumed.try_recv(), Ok(()));
-        assert!(!take(Point::BeforeCommit));
-    }
-}
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod summon_hit_tests {

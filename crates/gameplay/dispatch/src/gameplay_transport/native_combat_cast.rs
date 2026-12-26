@@ -19,7 +19,6 @@ use crate::ability::AbilityOccurrence;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{QualifiedNativeEntryRoom, SpellTileLookupError};
 use crate::durability::DurabilityError;
-use crate::durability::admission_journal::party_target_binding::CurrentPartyPresence;
 use crate::durability::character_authority::CharacterAuthorityError;
 use crate::durability::character_build::BuildOccurrence;
 use crate::durability::spell_item_transaction::{
@@ -88,18 +87,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::source_intent;
 use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::{
     AnimateCastGuards, NATIVE_NEW_WRITE_REFUSED, PaidOwnerSelf, ResolutionFence, SPAN_REREADS,
-    SpanReads, cast_roster_at, cell, direction, field_policy_is_current,
-    log_unresolved_spell_commit, nonce, offset, plan_reads, prepare_paid_self, reject,
-    restore_parked_native, source_cast_intent, source_cost_request, source_original_intent,
-    source_parameter_intent, unless_failed, wheel_stage_without_owner,
+    cast_roster_at, cell, direction, field_policy_is_current, log_unresolved_spell_commit, nonce,
+    offset, plan_reads, prepare_paid_self, reject, restore_parked_native, source_cast_intent,
+    source_cost_request, source_original_intent, source_parameter_intent, unless_failed,
+    wheel_stage_without_owner,
 };
 pub use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::{CastCaller, ParkedMarker, ParkedMarkerKind, UnresolvedSpellCommit, dispatch_outcome_token, replay};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::{NativeCastDispatch, OUTSIDE_MAP, PlannedReads, authority_error_token, cast_occurrence_bytes, cast_occurrence_id, direct_companion_spell, is_cast_contention, refusal_on_live_transaction, replay_with_rune, sight_steps, still_owns_cast, tile_flags};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::{NativeCastDispatch, OUTSIDE_MAP, authority_error_token, cast_occurrence_bytes, cast_occurrence_id, direct_companion_spell, is_cast_contention, refusal_on_live_transaction, replay_with_rune, sight_steps, still_owns_cast, tile_flags};
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::{SPELL_LANE_WAIT, check_cast_owner_lock_wait};
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::{cast_roster, roster_creatures, roster_players};
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::CAST_OWNER_LOCK_WAIT;
+use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::SpanCast;
 
 /// Keep the existing lock order without retaining the runtime while a later
 /// owner is contended. The caller must validate its predecessor after this.
@@ -479,7 +479,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
 
 #[path = "native_combat_cast/outgoing_charms.rs"]
 mod outgoing_charms;
-pub(in crate::gameplay_transport) use outgoing_charms::{due_candidates, prepare_due_children};
+pub(in crate::gameplay_transport) use outgoing_charms::due_candidates;
 
 pub use oteryn_gameplay_spell_rules::dispatch_plans::ordinary_combat::{
     is_source_self, may_heal_player,
@@ -1027,95 +1027,6 @@ pub(in crate::gameplay_transport) async fn read_projectile_tile(
     let facts = CombatTileFacts::join(static_tile.qualified_tile(), &actual);
     authority.keep_tile(cell(position), Some(facts));
     Ok(Some(tile_flags(facts)))
-}
-
-/// The cast a [`SpanReads`] is planned for.
-struct SpanCast<'a> {
-    active: &'a crate::content::ActiveGeneration,
-    room: &'a QualifiedNativeEntryRoom,
-    spell: &'a SpellDefinition,
-    actor: ExactActorRef,
-    session: GameSessionId,
-}
-
-impl SpanCast<'_> {
-    fn plan(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        states: &ChannelSpellStates,
-        objects: &LocalObjectRuntime,
-        planned: PlannedReads,
-        pending: Option<&PendingNativeCast>,
-    ) -> SpanReads {
-        let (actor, session) = (self.actor, self.session);
-        let players = super::super::pvp_live::PvpPairReads::plan(
-            runtime,
-            states,
-            self.room,
-            objects,
-            (actor, session),
-            |position| planned.players_on.contains(&tile(position)),
-        );
-        let party = self
-            .asks_for_party(runtime, states, pending)
-            .then(|| self.present_players(runtime, states));
-        SpanReads {
-            tiles: PreparedProjectileMap::new(self.room, runtime, objects)
-                .ok()
-                .map(|map| (map, planned.tiles)),
-            players,
-            party,
-            taints: if pending.is_none() {
-                super::super::soul_war_callbacks::plan_command_source(
-                    self.active,
-                    self.room,
-                    runtime,
-                    actor,
-                    session,
-                )
-            } else {
-                None
-            },
-        }
-    }
-
-    fn asks_for_party(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        states: &ChannelSpellStates,
-        pending: Option<&PendingNativeCast>,
-    ) -> bool {
-        if let Some(attempt) = pending {
-            return attempt.prepared.party.is_some();
-        }
-        matches!(self.spell.execution, Execution::PartyBuff(_))
-            || may_heal_player(self.spell)
-            || states
-                .get(runtime, self.actor, self.session)
-                .is_some_and(|state| {
-                    matches!(
-                        state.source_party_vocation(),
-                        crate::spell::Vocation::Monk | crate::spell::Vocation::ExaltedMonk
-                    )
-                })
-    }
-
-    fn present_players(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        states: &ChannelSpellStates,
-    ) -> Vec<(CurrentPartyPresence, [u8; 16])> {
-        states
-            .actors
-            .iter()
-            .filter(|(actor, _, _)| *actor != self.actor)
-            .filter_map(|(actor, session, _)| {
-                let lease = runtime.bound_attacker_lease(*actor, *session).ok()?;
-                let presence = CurrentPartyPresence::qualify(runtime, *actor, *session)?;
-                Some((presence, *lease.character_id().as_bytes()))
-            })
-            .collect()
-    }
 }
 
 #[path = "native_combat_cast/delayed_strikes.rs"]

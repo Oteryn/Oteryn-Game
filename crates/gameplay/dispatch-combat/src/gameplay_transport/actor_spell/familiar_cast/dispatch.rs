@@ -2,7 +2,15 @@
 //! This child uses the existing Channel owners and registered access producer.
 
 use crate::foundation::ExactActorRef;
+use crate::foundation::GameSessionId;
+use crate::gameplay_transport::actor_spell::familiar_cast::{
+    CurrentFamiliarSourceOwner, source_registration,
+};
 use crate::spell::Execution;
+use crate::spell::owned_cast_facts::{CastFactsBinding, CurrentProjection};
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::familiar_cast::{
+    FamiliarBenefitUse, FamiliarSourceSettings,
+};
 
 pub fn familiar_spell(spell: &crate::spell::SpellDefinition) -> bool {
     matches!(&spell.execution, Execution::NativeProfile(profile)
@@ -44,3 +52,45 @@ pub fn owner_death_familiar_ends(
 /// Backoff between failed returns of one stored familiar, so an unavailable owner or store is
 /// not re-read on every 1000 ms cadence tick.
 pub const FAMILIAR_RETURN_RETRY_MICROS: u64 = 10_000_000;
+
+/// Upstream FamiliarDeath and the familiar's lifetime expiry have no commercial/config
+/// benefit reads. This private producer is usable only with the actual Death receipt or a
+/// due expiry of the actual timer lane; its explicit N/A mode is refused by casts and other
+/// lifecycle kinds. It neither grants nor denies an unknown Premium capability.
+pub struct EndCleanupSource {
+    pub actor: ExactActorRef,
+    pub session: GameSessionId,
+    pub digest: [u8; 32],
+}
+
+impl source_registration::Registered for EndCleanupSource {}
+
+impl CurrentFamiliarSourceOwner for EndCleanupSource {
+    fn read_current(
+        &self,
+        binding: &CastFactsBinding,
+        _: u64,
+    ) -> Option<CurrentProjection<FamiliarSourceSettings>> {
+        if binding.actor != self.actor
+            || binding.session != self.session
+            || binding.content_digest != self.digest
+        {
+            return None;
+        }
+        Some(CurrentProjection {
+            binding: binding.clone(),
+            authority_revision: binding.character_revision,
+            valid_until_micros: u64::MAX,
+            value: FamiliarSourceSettings {
+                benefit_use: FamiliarBenefitUse::NotApplicableEnd,
+                premium: false,
+                premium_revision: 0,
+                account_at_least_god: false,
+                familiar_minutes: 0,
+                vip: false,
+                vip_reduction_minutes: 0,
+                cooldown_rate: 0.0,
+            },
+        })
+    }
+}

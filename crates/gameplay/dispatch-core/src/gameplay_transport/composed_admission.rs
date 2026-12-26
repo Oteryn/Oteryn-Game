@@ -152,3 +152,21 @@ impl AdmissionOwners<'_, '_, '_> {
         }
     }
 }
+
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Default)]
+pub struct FamiliarLoginCheckoutProbe {
+    pub seed_barrier: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>,
+    pub seed_started: std::cell::Cell<bool>,
+    pub backpack: std::cell::Cell<u32>,
+    pub kit: std::cell::Cell<u32>,
+    pub placement: std::cell::Cell<u32>,
+    pub hold_first_write: bool,
+    pub writes: std::cell::Cell<u32>,
+    pub checkout_misses: std::cell::Cell<u32>,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    pub static FAMILIAR_LOGIN_CHECKOUT: FamiliarLoginCheckoutProbe;
+}

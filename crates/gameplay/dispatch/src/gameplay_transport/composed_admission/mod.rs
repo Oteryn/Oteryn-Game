@@ -2,6 +2,10 @@
 
 use super::node_metrics::{RuntimeGuard, RuntimeUser, wait_runtime};
 use super::*;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::{
+    FAMILIAR_LOGIN_CHECKOUT, FamiliarLoginCheckoutProbe,
+};
 
 #[cfg(test)]
 tokio::task_local! {
@@ -35,24 +39,6 @@ pub(super) struct FreshEntryBarrier {
     pub(super) writer_locked: tokio::sync::Notify,
     pub(super) finished_resolving: tokio::sync::Notify,
     pub(super) writer_released: tokio::sync::Notify,
-}
-
-#[cfg(test)]
-#[derive(Default)]
-pub(super) struct FamiliarLoginCheckoutProbe {
-    pub(super) seed_barrier: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>,
-    pub(super) seed_started: std::cell::Cell<bool>,
-    pub(super) backpack: std::cell::Cell<u32>,
-    pub(super) kit: std::cell::Cell<u32>,
-    pub(super) placement: std::cell::Cell<u32>,
-    pub(super) hold_first_write: bool,
-    pub(super) writes: std::cell::Cell<u32>,
-    pub(super) checkout_misses: std::cell::Cell<u32>,
-}
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static FAMILIAR_LOGIN_CHECKOUT: FamiliarLoginCheckoutProbe;
 }
 
 /// Monster casts that take the spell lane while first entry proves its loaded state.

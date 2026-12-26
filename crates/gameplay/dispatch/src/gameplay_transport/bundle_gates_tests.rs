@@ -122,7 +122,7 @@ const INVENTORY: &[Entry] = &[
         state: COMBAT_ENABLE,
         calls: &[
             ("gameplay_transport/attack/drain.rs", 1),
-            ("gameplay_transport/attack/ranged/damage.rs", 1),
+            ("gameplay_transport/attack/ranged.rs", 1),
             // CHARMS: real primary/secondary target regression uses the existing attack gate.
             (
                 "gameplay_transport/postgres_tests/support/all_charms_secondary_fixtures.rs",

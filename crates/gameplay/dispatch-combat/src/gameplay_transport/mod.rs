@@ -15,6 +15,7 @@ pub mod pvp_expert;
 pub mod pvp_live;
 pub mod resting_area;
 pub mod rune_use_bridge;
+pub mod soul_war_callbacks;
 pub mod spell_access_facts;
 pub mod spell_catalog;
 pub mod spell_character_facts;
