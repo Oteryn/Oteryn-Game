@@ -1,0 +1,57 @@
+{
+  "abilities": [
+    "oteryn:ability.spell.gaz_haragoth_summon",
+    "oteryn:ability.spell.glooth_generator_summon",
+    "oteryn:ability.spell.tenebris_summon",
+    "oteryn:ability.spell.mazoran_fire",
+    "oteryn:ability.spell.thorn_summon",
+    "oteryn:ability.spell.plagirath_summon",
+    "oteryn:ability.spell.generator",
+    "oteryn:ability.spell.razzagorn_summon",
+    "oteryn:ability.spell.shulgrax_summon",
+    "oteryn:ability.spell.soulcatcher_summon",
+    "oteryn:ability.spell.time_guardian_lost_time",
+    "oteryn:ability.spell.destruction_summon",
+    "oteryn:ability.spell.hunger_summon",
+    "oteryn:ability.spell.rage_summon",
+    "oteryn:ability.spell.devourer_summon"
+  ],
+  "tenebris_room": "tenebris_room",
+  "mazoran_summon_room": "mazoran_summon_room",
+  "plagirath_room": "plagirath_room",
+  "razzagorn_arena": "razzagorn_arena",
+  "shulgrax_arena": "shulgrax_arena",
+  "thorn_radius": 3,
+  "destruction_radius": 1,
+  "soulcatcher": [
+    0,
+    -1
+  ],
+  "landings": [
+    "generator_landing_0",
+    "generator_landing_1",
+    "generator_landing_2",
+    "generator_landing_3"
+  ],
+  "guardian_radius": 2,
+  "on_request": [
+    [
+      "oteryn:ability.spell.gaz_haragoth_summon",
+      20
+    ],
+    [
+      "oteryn:ability.spell.soulcatcher_summon",
+      11
+    ]
+  ],
+  "on_success": [
+    [
+      "oteryn:ability.spell.tenebris_summon",
+      14
+    ],
+    [
+      "oteryn:ability.spell.thorn_summon",
+      14
+    ]
+  ]
+}

@@ -36,24 +36,7 @@ impl OwnerClock for Now {
     }
 }
 fn spawn_proposal(proposal: &ProfileAbilityProposal) -> bool {
-    matches!(
-        proposal.ability.key.as_str(),
-        "oteryn:ability.spell.gaz_haragoth_summon"
-            | "oteryn:ability.spell.glooth_generator_summon"
-            | "oteryn:ability.spell.tenebris_summon"
-            | "oteryn:ability.spell.mazoran_fire"
-            | "oteryn:ability.spell.thorn_summon"
-            | "oteryn:ability.spell.plagirath_summon"
-            | "oteryn:ability.spell.generator"
-            | "oteryn:ability.spell.razzagorn_summon"
-            | "oteryn:ability.spell.shulgrax_summon"
-            | "oteryn:ability.spell.soulcatcher_summon"
-            | "oteryn:ability.spell.time_guardian_lost_time"
-            | "oteryn:ability.spell.destruction_summon"
-            | "oteryn:ability.spell.hunger_summon"
-            | "oteryn:ability.spell.rage_summon"
-            | "oteryn:ability.spell.devourer_summon"
-    )
+    SPAWNS.abilities.contains(&proposal.ability.key.as_str())
 }
 fn source_room(kind: Kind) -> Option<RoomKind> {
     Some(match kind {
@@ -97,19 +80,29 @@ fn locations(source: &SourceCallbackSpawn, draw: u64) -> Result<Vec<SourceSpawnP
     };
     Ok(vec![match source.kind {
         Kind::Gaz | Kind::GeneratorRelease => SourceSpawnPlacement::Subject,
-        Kind::Tenebris => anchor("tenebris_room", true)?,
-        Kind::Mazoran => anchor("mazoran_summon_room", true)?,
-        Kind::Thorn => SourceSpawnPlacement::Offset(3),
-        Kind::Plagirath => anchor("plagirath_room", true)?,
-        Kind::Maxxen => anchor(&format!("generator_landing_{}", draw % 4), false)?,
-        Kind::Razzagorn => anchor("razzagorn_arena", true)?,
-        Kind::Shulgrax => anchor("shulgrax_arena", true)?,
-        Kind::Soulcatcher => SourceSpawnPlacement::Relative(0, -1),
+        Kind::Tenebris => anchor(SPAWNS.tenebris_room, true)?,
+        Kind::Mazoran => anchor(SPAWNS.mazoran_summon_room, true)?,
+        Kind::Thorn => SourceSpawnPlacement::Offset(SPAWNS.thorn_radius),
+        Kind::Plagirath => anchor(SPAWNS.plagirath_room, true)?,
+        Kind::Maxxen => anchor(
+            SPAWNS.landings[(draw % SPAWNS.landings.len() as u64) as usize],
+            false,
+        )?,
+        Kind::Razzagorn => anchor(SPAWNS.razzagorn_arena, true)?,
+        Kind::Shulgrax => anchor(SPAWNS.shulgrax_arena, true)?,
+        Kind::Soulcatcher => {
+            SourceSpawnPlacement::Relative(SPAWNS.soulcatcher[0], SPAWNS.soulcatcher[1])
+        }
         Kind::Blazing | Kind::Freezing => {
-            SourceSpawnPlacement::Relative((draw % 5) as i32 - 2, ((draw / 5) % 5) as i32 - 2)
+            let width = u64::from(SPAWNS.guardian_radius) * 2 + 1;
+            let radius = i32::from(SPAWNS.guardian_radius);
+            SourceSpawnPlacement::Relative(
+                (draw % width) as i32 - radius,
+                ((draw / width) % width) as i32 - radius,
+            )
         }
         Kind::Destruction | Kind::Hunger | Kind::Rage | Kind::Devourer => {
-            SourceSpawnPlacement::Offset(1)
+            SourceSpawnPlacement::Offset(SPAWNS.destruction_radius)
         }
     }])
 }
@@ -795,15 +788,19 @@ fn emit_effects(
         // Canary47df utils_definitions.hpp:71,74,80: TELEPORT11,
         // MAGIC_RED14,SOUND_RED20. This closed callback rule follows the
         // source script; it does not add aliases to the separate casting corpus.
-        let effect = match receipt.ability.key.as_str() {
-            "oteryn:ability.spell.gaz_haragoth_summon" if receipt.requested > 0 => 20,
-            "oteryn:ability.spell.soulcatcher_summon" if receipt.requested > 0 => 11,
-            "oteryn:ability.spell.tenebris_summon" | "oteryn:ability.spell.thorn_summon"
-                if receipt.children.iter().any(|child| child.result.is_ok()) =>
-            {
-                14
-            }
-            _ => continue,
+        let effect_for = |rules: &[(&str, u16)]| {
+            rules.iter().find_map(|&(ability, effect)| {
+                (ability == receipt.ability.key.as_str()).then_some(effect)
+            })
+        };
+        let Some(effect) = effect_for(&SPAWNS.on_request)
+            .filter(|_| receipt.requested > 0)
+            .or_else(|| {
+                effect_for(&SPAWNS.on_success)
+                    .filter(|_| receipt.children.iter().any(|child| child.result.is_ok()))
+            })
+        else {
+            continue;
         };
         let Some(position) = runtime
             .read_actor_position(receipt.actor)
@@ -822,4 +819,44 @@ fn emit_effects(
             map.map().facts.emit_creature_visual(runtime, cue);
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpawnsContent {
+    abilities: Vec<&'static str>,
+    tenebris_room: &'static str,
+    mazoran_summon_room: &'static str,
+    plagirath_room: &'static str,
+    razzagorn_arena: &'static str,
+    shulgrax_arena: &'static str,
+    thorn_radius: u32,
+    destruction_radius: u32,
+    soulcatcher: [i32; 2],
+    landings: [&'static str; 4],
+    guardian_radius: u16,
+    on_request: Vec<(&'static str, u16)>,
+    on_success: Vec<(&'static str, u16)>,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static SPAWNS: std::sync::LazyLock<SpawnsContent> = std::sync::LazyLock::new(|| {
+    let content: SpawnsContent = serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/spawn-callbacks.json"
+    ))
+    .expect("invalid encounters/spawn-callbacks content");
+
+    content
+});
+
+#[test]
+fn load_spawns_content() {
+    assert!(
+        SPAWNS
+            .on_request
+            .iter()
+            .chain(&SPAWNS.on_success)
+            .all(|(key, _)| SPAWNS.abilities.contains(key))
+    );
 }

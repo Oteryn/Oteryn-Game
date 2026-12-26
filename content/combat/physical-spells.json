@@ -1,0 +1,8 @@
+{
+  "callback_damage": [
+    "oteryn:creature.gaz_haragoth",
+    "oteryn:creature.lady_tenebris",
+    "oteryn:creature.eruption_of_destruction"
+  ],
+  "arrow": 3
+}

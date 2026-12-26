@@ -1,0 +1,19 @@
+{
+  "abilities": [
+    "oteryn:ability.spell.outburst_explode",
+    "oteryn:ability.spell.energy_pulse_explosion",
+    "oteryn:ability.spell.eruption_of_destruction_explosion",
+    "oteryn:ability.creature.foam_stalker.field-fill-foamsplash",
+    "oteryn:ability.spell.gaz_haragoth_death",
+    "oteryn:ability.spell.tenebris_ultimate",
+    "oteryn:ability.spell.plagirath_bog",
+    "oteryn:ability.spell.rotthingshaper",
+    "oteryn:ability.spell.rotthingwave"
+  ],
+  "eruption_of_destruction": "oteryn:creature.eruption_of_destruction",
+  "foam_stalker": "oteryn:creature.foam_stalker",
+  "charging_outburst": "oteryn:creature.charging_outburst",
+  "lady_tenebris": "oteryn:creature.lady_tenebris",
+  "plagirath": "oteryn:creature.plagirath",
+  "plagirath_missile": 15
+}

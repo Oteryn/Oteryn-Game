@@ -69,12 +69,9 @@ impl SpellWorldReader for CurrentTarget<'_> {
             SourceDraw::Callback(stage) => (
                 stage.minimum(),
                 stage.maximum(),
-                matches!(
-                    stage.parent().entry().creature.key.as_str(),
-                    "oteryn:creature.gaz_haragoth"
-                        | "oteryn:creature.lady_tenebris"
-                        | "oteryn:creature.eruption_of_destruction"
-                ),
+                PHYSICAL
+                    .callback_damage
+                    .contains(&stage.parent().entry().creature.key.as_str()),
             ),
             SourceDraw::Omrafir(stage) => (stage.minimum(), stage.maximum(), false),
         };
@@ -682,7 +679,8 @@ fn capture_hunter_arrow<'a>(
             .ok()?
             .position(),
     )?;
-    let cue = CreatureVisualCue::missile(runtime, stamp, proposal.issuer, from, to, 3)?;
+    let cue =
+        CreatureVisualCue::missile(runtime, stamp, proposal.issuer, from, to, PHYSICAL.arrow)?;
     Some((&index.map().facts, cue))
 }
 
@@ -1938,4 +1936,27 @@ mod tests {
             .map_err(|_| "source constructor test thread panicked")??;
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PhysicalContent {
+    callback_damage: Vec<&'static str>,
+    arrow: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PHYSICAL: std::sync::LazyLock<PhysicalContent> = std::sync::LazyLock::new(|| {
+    let content: PhysicalContent = serde_json::from_str(include_str!(
+        "../../../../../../content/combat/physical-spells.json"
+    ))
+    .expect("invalid combat/physical-spells content");
+
+    content
+});
+
+#[test]
+fn load_physical_content() {
+    assert!(!PHYSICAL.callback_damage.is_empty());
 }
