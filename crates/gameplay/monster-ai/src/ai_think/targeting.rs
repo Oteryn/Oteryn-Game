@@ -251,12 +251,9 @@ pub fn select_native(
 
 /// Cult members that patrol the native Recifar ruins.
 pub fn recifar_cult_member(creature: &str) -> bool {
-    matches!(
-        creature,
-        "oteryn:creature.cult_initiate"
-            | "oteryn:creature.moonstone_excavator"
-            | "oteryn:creature.moonstone_overseer"
-    )
+    RECIFAR_CULT
+        .as_ref()
+        .is_ok_and(|data| data.keys.iter().any(|key| key == creature))
 }
 
 /// Native damage strategy reads the existing exact-creature contribution owner. A session
@@ -304,4 +301,25 @@ pub(super) fn with_current_damage(
             .unwrap_or(0);
     }
     Some(perceived)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecifarCult {
+    keys: Vec<String>,
+}
+
+static RECIFAR_CULT: std::sync::LazyLock<Result<RecifarCult, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/creatures/recifar-cult.json"
+        ))
+    });
+
+#[test]
+fn recifar_cult_loads() -> Result<(), &'static serde_json::Error> {
+    let data = RECIFAR_CULT.as_ref()?;
+    assert!(!data.keys.is_empty());
+    assert!(data.keys.iter().all(|key| !key.is_empty()));
+    Ok(())
 }
