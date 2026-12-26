@@ -7,6 +7,7 @@ use crate::durability::item_use::{ItemUseError, ItemUseInventory};
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::ExactActorRef;
 use crate::foundation::{CommandRef, GameSessionId};
+use crate::gameplay_transport::daily_reward::DailyRewardSessions;
 use oteryn_gameplay_dispatch_core::gameplay_transport::SessionProgressionBinding;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
@@ -44,6 +45,7 @@ pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
 };
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::death_protection::query_fence;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::guild_intent::GuildReply;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::typed_definition;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::{
     NativeItemWeights, pinned_index,
 };
@@ -57,10 +59,14 @@ pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_trade_comm
     derived, unix_ms_now,
 };
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::UseReceipt;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator::DailyRewardPremium;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::ClockCheckpointError;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::use_admission::rules_out;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_proficiency_receipt::house_origin;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{
+    AdmissionOwners, flag_checkout, transient_preparation,
+};
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{
     AdmissionRetryBudget, checkout_outcome, park_command,
 };
@@ -138,4 +144,13 @@ pub trait ProgressionHost: Sync {
     ) -> impl Future<Output = bool>;
     fn drain_kill_rewards(&self, session: GameSessionId) -> impl Future<Output = DrainOutcome>;
     fn queued_spell_lane(&self) -> impl Future<Output = Result<SpellLanePermit, DurabilityError>>;
+    /// Never held over an await.
+    fn daily_rewards(&self) -> &DailyRewardSessions;
+    fn install_resting_area(&self, session: GameSessionId, actor: ExactActorRef, streak: u32);
+    fn player_trade_transitioning(&self, session: GameSessionId) -> bool;
+    fn refresh_quest_session(
+        &self,
+        session: GameSessionId,
+        insert: bool,
+    ) -> impl Future<Output = ()>;
 }

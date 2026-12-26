@@ -3,6 +3,7 @@
 pub mod animus_mastery;
 pub mod charm;
 pub mod charm_progression;
+pub mod daily_reward;
 pub mod gem_atelier_drops;
 pub mod gem_presentation;
 pub mod host;

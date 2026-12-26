@@ -7,6 +7,7 @@ use super::actor_spell::TrainingSave;
 use super::attack::ChannelAttackStates;
 use super::connection::FreshAdmissionAuthority;
 use super::connection::{AdmittedSession, UseCommand};
+use super::daily_reward::DailyRewardSessions;
 use super::guild_intent::GuildReply;
 use super::kill_reward::DrainOutcome;
 use super::session_ingress::UseReceipt;
@@ -159,5 +160,21 @@ impl ProgressionHost for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn queued_spell_lane(&self) -> Result<SpellLanePermit, DurabilityError> {
         ComposedFreshAdmission::queued_spell_lane(self).await
+    }
+
+    fn daily_rewards(&self) -> &DailyRewardSessions {
+        &self.states.daily_rewards
+    }
+
+    fn install_resting_area(&self, session: GameSessionId, actor: ExactActorRef, streak: u32) {
+        self.states.resting_areas.install(session, actor, streak);
+    }
+
+    fn player_trade_transitioning(&self, session: GameSessionId) -> bool {
+        self.states.player_trades.transitioning(session)
+    }
+
+    async fn refresh_quest_session(&self, session: GameSessionId, insert: bool) {
+        ComposedFreshAdmission::refresh_quest_session(self, session, insert).await;
     }
 }
