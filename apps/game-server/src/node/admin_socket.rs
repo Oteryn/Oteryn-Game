@@ -1051,15 +1051,7 @@ async fn prepare_in(
                 (result, None)
             }
             NodeCommand::WorldEventControl(params) => {
-                event::control(
-                    admission.connection(),
-                    scope,
-                    request,
-                    &request_json,
-                    &params,
-                    attempt,
-                )
-                .await?
+                event::control(tx, scope, request, &request_json, &params, attempt).await?
             }
             NodeCommand::WorldMaintenanceControl(params) => {
                 world_maintenance::prepare(

@@ -1904,7 +1904,8 @@
     "EventImpact": {
       "description": "What a transition does to rewards or to spawned assets.",
       "enum": [
-        "NONE"
+        "NONE",
+        "DEFINITION"
       ],
       "type": "string"
     },
@@ -2084,7 +2085,8 @@
       "enum": [
         "SCHEDULED",
         "RUNNING",
-        "CANCELLED"
+        "CANCELLED",
+        "NOT_STARTED"
       ],
       "type": "string"
     },

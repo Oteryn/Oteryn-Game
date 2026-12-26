@@ -951,7 +951,7 @@
           "$ref": "#/$defs/EventAction"
         },
         "channel_id": {
-          "description": "Reserved for a transition on one Channel. CANCEL covers the whole World and refuses it.",
+          "description": "Reserved for a transition on one Channel. Every transition covers the whole World and refuses it.",
           "anyOf": [
             {
               "$ref": "#/$defs/EnforcementId"

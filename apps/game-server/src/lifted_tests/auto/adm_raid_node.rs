@@ -292,7 +292,7 @@ async fn exercise(h: &Harness, schedule: bool) -> TestResult {
 }
 
 /// A refused dispatch can retire its holder, so wait for the root to rearm first.
-async fn due_firings(
+pub(super) async fn due_firings(
     h: &Harness,
     channel: ChannelId,
 ) -> TestResult<Vec<([u8; 16], ProductionKey)>> {
@@ -336,7 +336,7 @@ pub(super) async fn register(h: &Harness, envelope: &NodeAdminRequest) -> TestRe
     Ok(())
 }
 
-async fn seed(
+pub(super) async fn seed(
     h: &Harness,
     authority: &ReconciledCharacterAuthority<'_, '_>,
     world: WorldId,

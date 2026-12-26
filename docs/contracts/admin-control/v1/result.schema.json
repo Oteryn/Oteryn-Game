@@ -1994,7 +1994,8 @@
       "description": "What a transition does to rewards or to spawned assets.",
       "type": "string",
       "enum": [
-        "NONE"
+        "NONE",
+        "DEFINITION"
       ]
     },
     "EventInstance": {
@@ -2174,7 +2175,8 @@
       "enum": [
         "SCHEDULED",
         "RUNNING",
-        "CANCELLED"
+        "CANCELLED",
+        "NOT_STARTED"
       ]
     },
     "GmGrantResult": {

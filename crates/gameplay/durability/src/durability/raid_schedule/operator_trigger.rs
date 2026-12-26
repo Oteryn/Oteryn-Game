@@ -68,6 +68,11 @@ impl PreparedOperatorRaid<'_, '_> {
         self.transition.before()
     }
 
+    /// The schedule that [`Self::apply`] stores.
+    pub fn after(&self) -> &RaidSchedule {
+        self.transition.after()
+    }
+
     /// Apply the operator authorization on the same connection as the fenced plan.
     pub fn connection(&mut self) -> &mut sqlx::PgConnection {
         self.tx

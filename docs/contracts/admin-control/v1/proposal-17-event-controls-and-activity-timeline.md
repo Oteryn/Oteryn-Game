@@ -27,12 +27,13 @@ proposal. Game has no default: a scope must state its `retention_hours`, and no 
 | Action | State today | Proposal |
 | --- | --- | --- |
 | `CANCEL` of a reserved legacy raid before its start | The Game effect exists (`M/3647`). Migration 5244 connects it to the node socket. | Implemented. |
-| `START` of a new firing | Exists as `world.raid.trigger` and `world.raid.schedule` ([ADM-G13](adm-g13.md)), both R4. | Keep those operations. `START` here refuses with `EVENT_TRANSITION_INVALID`. |
+| `START` of a new firing | Exists as `world.raid.trigger` and `world.raid.schedule` ([ADM-G13](adm-g13.md)), both R4. | Implemented through the same owner as `world.raid.trigger` ([GPO-11 §10.2](gpo-11.md)). Those operations stay. |
 | `START` of an already reserved firing ahead of its time | Not available. The facts of a firing are immutable (`M/0153:44-55`). | Refuse. Cancel and trigger instead. |
-| `STOP` of a running firing | Not available. No operator owner exists. The scheduler only ends a run at its own end or on scope loss (`D/raid_runner/effects.rs:156`), and only that path has a cleanup action (`M/0782:57-58`). | Refuse with `EVENT_CLEANUP_UNSAFE` until a fenced cleanup owner with an exact asset manifest exists. Then R4. |
+| `STOP` of a running firing | Not available. No operator owner exists. The scheduler only ends a run at its own end or on scope loss (`D/raid_runner/effects.rs:156`), and only that path has a cleanup action (`M/0782:57-58`). | Refuse with `EVENT_CLEANUP_UNSAFE` until a fenced cleanup owner with an exact asset manifest exists ([GPO-11 §10.4](gpo-11.md)). Then R4. |
 | World event epochs and rounds | Not controllable by an operator (`M/0172`, `M/3827`). | Out of scope for v1. |
 
-A receiver must offer only `CANCEL` until a later revision accepts another row.
+A receiver must offer only `CANCEL` and `START`, and `START` only once its pin holds `NOT_STARTED` and
+`DEFINITION`. The rest of Part A describes `CANCEL`; GPO-11 §10.2 has the rules of `START`.
 
 ### A.2 Authority and risk
 
@@ -54,7 +55,7 @@ A receiver must offer only `CANCEL` until a later revision accepts another row.
 
 | Param | Type | Rule |
 | --- | --- | --- |
-| `action` | `START`, `STOP`, `CANCEL` | Only `CANCEL` executes in v1. |
+| `action` | `START`, `STOP`, `CANCEL` | Only `CANCEL` and `START` execute in v1. |
 | `event_instance_id` | canonical UUID | Game `firing_id`. |
 | `event_definition_id` | string, 1–128 characters | Game raid key. Must match the instance. |
 | `definition_revision` | lowercase hex SHA-256 | Digest of the admitted bundle. Must match. |
@@ -119,7 +120,7 @@ The codes marked *new* were added to the closed `ErrorCode` enum
 
 ### A.7 Not available
 
-- `STOP`, a Channel-scoped firing, and control of world event epochs or rounds.
+- `STOP` ([GPO-11 §10.4](gpo-11.md)), a Channel-scoped firing, and control of world event epochs or rounds.
 - A cancel of a firing whose advance announcement was already sent.
 - A reason text shown to players when an event is cancelled.
 

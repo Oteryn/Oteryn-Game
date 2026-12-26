@@ -17,6 +17,7 @@ pub enum EventState {
     Scheduled,
     Running,
     Cancelled,
+    NotStarted,
 }
 
 /// What a transition does to rewards or to spawned assets.
@@ -24,6 +25,7 @@ pub enum EventState {
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum EventImpact {
     None,
+    Definition,
 }
 
 /// Unix milliseconds as canonical decimal strings.
@@ -53,7 +55,7 @@ pub struct EventControlParams {
     #[schemars(regex(pattern = "^[1-9][0-9]{0,19}$"))]
     pub expected_state_revision: String,
     pub schedule_window: EventScheduleWindow,
-    /// Reserved for a transition on one Channel. CANCEL covers the whole World and refuses it.
+    /// Reserved for a transition on one Channel. Every transition covers the whole World and refuses it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel_id: Option<EnforcementId>,
     #[serde(

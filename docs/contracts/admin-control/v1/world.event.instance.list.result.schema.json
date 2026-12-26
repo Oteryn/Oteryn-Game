@@ -111,7 +111,8 @@
       "enum": [
         "SCHEDULED",
         "RUNNING",
-        "CANCELLED"
+        "CANCELLED",
+        "NOT_STARTED"
       ]
     }
   }
