@@ -368,6 +368,250 @@
     },
     {
       "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/kill-brokul",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.brokul"
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/secret-library/kill-brokul",
+                "killers": "all"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/liquid_death/actions_brokulLever.lua:2-5"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/kill-dazed-leaf-golem",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.dazed_leaf_golem"
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/secret-library/kill-dazed-leaf-golem",
+                "killers": "all"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "content/quests/native-death-bindings/q115-secret-library.json:199",
+        "docs/agents/tasks/QCX-the-secret-library.md:17",
+        "content/world/spawns/held-bosses.json:1"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/kill-grand-canon-dominus",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.grand_canon_dominus"
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/secret-library/kill-grand-canon-dominus",
+                "killers": "all"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "content/quests/native-death-bindings/q115-secret-library.json:178",
+        "docs/agents/tasks/QCX-the-secret-library.md:17",
+        "content/world/spawns/spawns-54000-54691.json:1"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/kill-grand-chaplain-gaunder",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.grand_chaplain_gaunder"
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/secret-library/kill-grand-chaplain-gaunder",
+                "killers": "all"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "content/quests/native-death-bindings/q115-secret-library.json:157",
+        "docs/agents/tasks/QCX-the-secret-library.md:17",
+        "content/world/spawns/spawns-54000-54691.json:1"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/kill-grand-commander-soeren",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.grand_commander_soeren"
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/secret-library/kill-grand-commander-soeren",
+                "killers": "all"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "content/quests/native-death-bindings/q115-secret-library.json:115",
+        "docs/agents/tasks/QCX-the-secret-library.md:17",
+        "content/world/spawns/spawns-54000-54691.json:1"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/kill-grand-master-oberon",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.grand_master_oberon"
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/secret-library/kill-grand-master-oberon",
+                "killers": "all"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "content/quests/native-death-bindings/q115-secret-library.json:220",
+        "docs/agents/tasks/QCX-the-secret-library.md:17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/actions_oberonLever.lua:3-5"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/kill-preceptor-lazare",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.preceptor_lazare"
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/secret-library/kill-preceptor-lazare",
+                "killers": "all"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "content/quests/native-death-bindings/q115-secret-library.json:136",
+        "docs/agents/tasks/QCX-the-secret-library.md:17",
+        "content/world/spawns/spawns-54000-54691.json:1"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/kill-the-flaming-orchid",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.the_flaming_orchid"
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/secret-library/kill-the-flaming-orchid",
+                "killers": "all"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
+        "content/quests/authored-bindings/engenc-asura-palace.json:1140-1149"
+      ]
+    },
+    {
+      "kind": "quest_script",
       "key": "oteryn:quest-script/secret-library/lokathmor-cooldown",
       "on": {
         "callback": "oteryn:quest-callback/secret-library/lokathmor-cooldown"
@@ -564,6 +808,46 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/movements_boss_entrance.lua:28-45,52-53",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:993-1008"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/oberon-holy-area",
+      "on": {
+        "hurt": {
+          "creatures": [
+            "oteryn:creature.grand_master_oberon"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31311,
+              "floor": -9
+            },
+            "to": {
+              "x": 33376,
+              "y": 31328,
+              "floor": -9
+            }
+          }
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "effect": {
+                "effect": 50
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/grand_master_oberon_immunity.lua:1-10",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/actions_oberonLever.lua:3-5,17-20",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:105"
       ]
     },
     {
