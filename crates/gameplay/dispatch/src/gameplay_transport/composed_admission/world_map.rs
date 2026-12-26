@@ -397,10 +397,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // CLOCK-1 (§11.4): an actor's light is its brightest current LIGHT condition, from the
         // runtime actor-condition owner (players and creatures) and, for a player, its spell
-        // state, read under the same runtime lock (lock order: runtime, then spell_states). A
-        // store whose owner time is ahead of `now_us` gives no light. Equipped items and monster
-        // content carry no light source yet, so they add none. The census includes players whose
-        // control was lost: they stay visible during reconnect grace, so their light stays too.
+        // state and its ridden mount, read under the same runtime lock (lock order: runtime, then
+        // spell_states). A store whose owner time is ahead of `now_us` gives no light. Equipped
+        // items and monster content carry no light source yet, so they add none. The census
+        // includes players whose control was lost: they stay visible during reconnect grace, so
+        // their light stays too.
         let now_us = self.owner_now().get();
         let mut lights = world_spatial::EntityLights::new();
         if let Some(census) = census {
@@ -426,19 +427,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .actor_conditions_at(actor, session, now_us)
                     .ok()
                     .and_then(|conditions| conditions.light_at(now_us));
-                let brightest = match (spell, owned) {
-                    (Some(a), Some(b)) => Some(if b.0 > a.0 { b } else { a }),
-                    (a, b) => a.or(b),
-                };
-                if let Some((level, color)) = brightest
-                    && level != 0
+                let mount = session
+                    .and_then(|_| runtime.actor_motion(actor))
+                    .and_then(|(_, _, look_type, _)| crate::world_clock::mount_light(look_type))
+                    .map(|(level, color)| (level, Some(color)));
+                if let Some((level, color)) =
+                    crate::world_clock::brightest_light([spell, owned, mount])
                 {
                     lights.insert(
                         actor.placement_identity(),
-                        world_spatial::EntityLight {
-                            level,
-                            color: color.unwrap_or(crate::world_clock::LIGHT_COLOR),
-                        },
+                        world_spatial::EntityLight { level, color },
                     );
                 }
             }
