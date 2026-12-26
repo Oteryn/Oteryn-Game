@@ -277,7 +277,7 @@ fn logout_lock_refresh_outlasts_one_command_window() -> TestResult {
         harness.root.await_ready().await?;
         let held = crate::gameplay_transport::fixture_checkout(harness.root.checkout_ready())
             .map_err(debug)?;
-        let released_after = COMMAND_HOLDER_WINDOW * 3 / 2;
+        let released_after = COMMAND_HOLDER_WINDOW * 5 / 4;
         let started = tokio::time::Instant::now();
         let (refreshed, ()) = tokio::join!(
             crate::durability::DurabilityRoot::with_holder_owner(
