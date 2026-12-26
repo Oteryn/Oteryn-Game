@@ -1,4 +1,5 @@
 //! Logged-in transport for signed operators. Negotiation carries bytes, never authority.
+use super::ComposedFreshAdmission;
 use super::connection::{AdmittedSession, FreshAdmissionAuthority};
 use crate::foundation::GameSessionId;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::staff::staff_mute_end_is_active;

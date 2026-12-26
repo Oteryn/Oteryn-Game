@@ -4,6 +4,7 @@ use crate::durability::item_craft::{MapHarvestOperand, MapHarvestRequest};
 use crate::durability::terrain_tool::{MapMutation, TerrainScope};
 use crate::gameplay_transport::session_ingress::UseReceipt;
 use crate::map::overlay::TilePos;
+use crate::map::view::MapFacts as _;
 use oteryn_gameplay_items::event_planting as fishing;
 use oteryn_protocol_oteryn::world_object::{WorldObjectTarget, encode_item_use_intent};
 

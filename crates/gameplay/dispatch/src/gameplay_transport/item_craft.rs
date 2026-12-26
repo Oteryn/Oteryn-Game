@@ -381,6 +381,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
+use crate::map::view::MapFacts as _;
 include!("item_craft/conversion.rs");
 
 /// Crystal actions_holy_water.lua:48–55 emits this feedback after the conversion succeeds.

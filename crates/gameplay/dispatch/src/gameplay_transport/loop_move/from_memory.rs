@@ -23,6 +23,7 @@ use crate::durability::item_loop_move::queued::{
 use crate::durability::item_loop_move::{ITEM_LOOP_CHANNEL_DROPS_MAX, LoopGroundItem};
 use crate::durability::item_transfer::{ItemWeightLookup, ItemWeightRefused};
 use crate::durability::item_use::ItemUseInventory;
+use crate::map::view::MapFacts as _;
 use tokio::time::Instant;
 
 mod equip;
