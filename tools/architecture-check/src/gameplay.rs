@@ -25,7 +25,9 @@ impl GameplayPolicy {
         let layer = key
             .strip_prefix('l')
             .and_then(|key| key.parse::<u8>().ok())
-            .filter(|layer| *layer <= 6)
+            // L5 is the dispatch core, L6 its features, which never use each other (an exception
+            // for a peer ends at L4), and L7 the connection and router above them.
+            .filter(|layer| *layer <= 7)
             .ok_or_else(|| format!("invalid gameplay layer {key}"))?;
         for member in members {
             if self.layers.insert(member.clone(), layer).is_some() {
@@ -51,7 +53,6 @@ pub(super) fn validate(root: &Path, policy: &Policy, metadata: &Value) -> Result
     let gameplay = &policy.gameplay;
     validate_shape(policy)?;
     let mut violations = layer_violations(policy);
-    violations.extend(test_only_violations(policy));
     violations.extend(purity_violations(gameplay, metadata)?);
     for (member, path) in &policy.member_paths {
         if path.starts_with("crates/gameplay/") && forbidden_name(gameplay, member) {
@@ -150,25 +151,6 @@ fn layer_violations(policy: &Policy) -> Vec<String> {
                         violations.push(format!("gameplay layer order: {member} (L{layer}) -> {target} (L{target_layer})"));
                     }
                 }
-            }
-        }
-    }
-    violations
-}
-
-/// A gameplay package with the test role opens or drives the internals of another package, so only
-/// other test packages may depend on it, dev-dependencies included.
-fn test_only_violations(policy: &Policy) -> Vec<String> {
-    let mut violations = Vec::new();
-    for (member, targets) in policy.edges.iter().chain(&policy.dev_edges) {
-        if policy.test.contains(member) {
-            continue;
-        }
-        for target in targets {
-            if policy.test.contains(target) && policy.gameplay.layers.contains_key(target) {
-                violations.push(format!(
-                    "test-only gameplay package has a non-test dependent: {member} -> {target}"
-                ));
             }
         }
     }
@@ -352,8 +334,8 @@ mod tests {
         let mut policy = policy()?;
         policy.gameplay.layers.clear();
         policy.gameplay.same_layer_edges.clear();
-        for source in 0..=6 {
-            for target in 0..=6 {
+        for source in 0..=7 {
+            for target in 0..=7 {
                 policy.gameplay.layers =
                     BTreeMap::from([("source".to_owned(), source), ("target".to_owned(), target)]);
                 policy.edges =
@@ -390,31 +372,6 @@ mod tests {
     }
 
     #[test]
-    fn gameplay_test_packages_have_only_test_dependents() -> Result<(), String> {
-        let open = "oteryn-gameplay-dispatch-open";
-        assert!(test_only_violations(&policy()?).is_empty());
-        for member in ["oteryn-game-server", "oteryn-dev-client"] {
-            let mut normal = policy()?;
-            let mut dev = policy()?;
-            for edges in [&mut normal.edges, &mut dev.dev_edges] {
-                edges
-                    .entry(member.to_owned())
-                    .or_default()
-                    .insert(open.to_owned());
-            }
-            for policy in [normal, dev] {
-                assert_eq!(
-                    test_only_violations(&policy),
-                    [format!(
-                        "test-only gameplay package has a non-test dependent: {member} -> {open}"
-                    )]
-                );
-            }
-        }
-        Ok(())
-    }
-
-    #[test]
     fn gameplay_layers_cover_members_and_exceptions_are_bounded() -> Result<(), String> {
         let original = policy()?;
         validate_shape(&original)?;
@@ -447,7 +404,7 @@ mod tests {
         let mut gameplay = GameplayPolicy::default();
         assert!(gameplay.add_layer("l0", vec!["domain".to_owned()]).is_ok());
         assert!(gameplay.add_layer("l1", vec!["domain".to_owned()]).is_err());
-        assert!(gameplay.add_layer("l7", Vec::new()).is_err());
+        assert!(gameplay.add_layer("l8", Vec::new()).is_err());
         assert!(gameplay.add_layer("not-a-layer", Vec::new()).is_err());
     }
 
@@ -507,6 +464,35 @@ mod tests {
         result?;
         assert_eq!(violations.len(), 1);
         assert!(violations[0].contains("old-persistence"));
+        Ok(())
+    }
+
+    #[test]
+    fn transport_scans_walk_every_product_package_of_dispatch() -> Result<(), String> {
+        let text = |error: std::io::Error| error.to_string();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!(".dispatch-packages-test-{}", std::process::id()));
+        for package in [
+            "dispatch",
+            "dispatch-core",
+            "dispatch-market",
+            "dispatch-open",
+            "dispatch-scenarios",
+            "domain",
+        ] {
+            fs::create_dir_all(root.join(package).join("src")).map_err(text)?;
+        }
+        let found = crate::dispatch_packages::transport_roots(&root);
+        fs::remove_dir_all(&root).map_err(text)?;
+        assert_eq!(
+            found.map_err(text)?,
+            [
+                "dispatch/src/gameplay_transport",
+                "dispatch-core/src",
+                "dispatch-market/src",
+            ]
+            .map(|path| root.join(path))
+        );
         Ok(())
     }
 

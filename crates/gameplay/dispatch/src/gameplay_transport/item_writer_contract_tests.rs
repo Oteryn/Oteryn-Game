@@ -11,6 +11,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+#[path = "../../../../../tools/architecture-check/src/dispatch_packages.rs"]
+mod dispatch_packages;
+
 /// How a writer sees the unsaved actions of the Characters whose items it changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Unsaved {
@@ -335,6 +338,19 @@ fn sources(root: &Path) -> std::io::Result<Vec<(String, String)>> {
     Ok(found)
 }
 
+/// The product sources of the transport, each with its path in its package. A module may have a
+/// part in more than one package: the parts are one source.
+fn transport_sources() -> std::io::Result<BTreeMap<String, String>> {
+    let mut found = BTreeMap::<String, String>::new();
+    for root in dispatch_packages::transport_roots(&gameplay())? {
+        for (path, code) in sources(&root)? {
+            let path = path.strip_prefix("gameplay_transport/").unwrap_or(&path);
+            found.entry(path.to_owned()).or_default().push_str(&code);
+        }
+    }
+    Ok(found)
+}
+
 /// The migrations in the order in which they run.
 fn migrations() -> std::io::Result<Vec<String>> {
     let mut files = std::fs::read_dir(gameplay().join(APP).join("migrations"))?
@@ -359,15 +375,12 @@ fn every_writer_of_items_says_how_it_sees_unsaved_actions() -> std::io::Result<(
         "the scan reads the migrations"
     );
     let mut found = BTreeSet::new();
-    for (root, prefix) in [
-        (gameplay().join("durability/src/durability"), ""),
-        (
-            gameplay().join("dispatch/src/gameplay_transport"),
-            "dispatch/",
-        ),
-        (app.join("src"), "apps/"),
+    for (files, prefix) in [
+        (sources(&gameplay().join("durability/src/durability"))?, ""),
+        (transport_sources()?.into_iter().collect(), "dispatch/"),
+        (sources(&app.join("src"))?, "apps/"),
     ] {
-        for (path, code) in sources(&root)? {
+        for (path, code) in files {
             let statements = writing_statements(&code, TABLES);
             let calls = called(&code)
                 .into_iter()
@@ -398,8 +411,7 @@ fn every_writer_of_items_says_how_it_sees_unsaved_actions() -> std::io::Result<(
 /// A writer that the server starts asks the list, and none arms the copies of the steps alone.
 #[test]
 fn every_writer_that_the_server_starts_asks_the_list() -> std::io::Result<()> {
-    let transport = gameplay().join("dispatch/src/gameplay_transport");
-    let sources: BTreeMap<_, _> = sources(&transport)?.into_iter().collect();
+    let sources = transport_sources()?;
     for (writer, _, _, answer) in WRITERS {
         let Started(files) = answer else { continue };
         for file in *files {
@@ -473,7 +485,7 @@ const ENDS: &[(&str, &[&str])] = &[
 /// the Character never begins behind it. The guard is kept until the end is durable.
 #[test]
 fn every_end_of_a_session_saves_its_list_first() -> std::io::Result<()> {
-    let sources: Vec<_> = sources(&gameplay().join("dispatch/src/gameplay_transport"))?
+    let sources: Vec<_> = transport_sources()?
         .into_iter()
         .map(|(path, code)| (path, code.replace(' ', "")))
         .collect();
@@ -524,9 +536,7 @@ fn every_writer_of_corpses_drops_the_copies_that_players_loot() -> std::io::Resu
             "{path} writes corpses: decide how it sees unsaved loot, then enter it"
         );
     }
-    let transport: BTreeMap<_, _> = sources(&gameplay().join("dispatch/src/gameplay_transport"))?
-        .into_iter()
-        .collect();
+    let transport = transport_sources()?;
     for (writer, files, reason) in CORPSE_WRITERS {
         assert!(!files.is_empty() || !reason.is_empty(), "{writer}");
         for file in *files {

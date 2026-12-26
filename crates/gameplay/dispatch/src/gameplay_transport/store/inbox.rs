@@ -1,6 +1,6 @@
 //! Project the admitted buyer's unclaimed Store Inbox items.
 use super::{ComposedFreshAdmission, gameplay_fence, uuid_bytes, wire};
-use crate::gameplay_transport::connection::AdmittedSession;
+use super::host::AdmittedSession;
 
 const GOLD_POUCH_KEY: &str = "oteryn:item.tibia.i23721";
 
@@ -17,7 +17,7 @@ pub(super) async fn project(
     let limit = i64::try_from(wire::MAX_INBOX_ENTRIES + 1).ok()?;
     #[cfg(test)]
     super::probe_store_lookup().await;
-    let pass = super::super::flag_lane_checkout(owner.root.checkout_semantic_pass().checkout_outcome())
+    let pass = super::host::flag_lane_checkout(owner.root.checkout_semantic_pass().checkout_outcome())
         .or_else(|| { super::purchase_recovery::read_failure(); None })?;
     let rows: Vec<(sqlx::types::Uuid, String, String)> = pass
         .run(move |holder, _deadline| Box::pin(async move {
@@ -89,7 +89,7 @@ pub(super) async fn project(
     {
         let runtime = owner.runtime.lock().await;
         if runtime.house_actor_state(actor, admitted.game_session_id).is_ok()
-            && let Some(index) = super::super::item_ref_admission::pinned_index(&runtime, owner.active_generation)
+            && let Some(index) = super::host::pinned_index(&runtime, owner.active_generation)
             && let Some(revision) = index.revision(lamp_key)
         {
             page.lamp_definition = index.definition_ref("Item", lamp_key, revision);

@@ -139,7 +139,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     async fn save_monk_state_of(&self, session: GameSessionId, actor: ExactActorRef) -> MonkSave {
         #[cfg(test)]
-        test_hooks::record_save_attempt();
+        postgres_tests::record_save_attempt();
         let mut wait = LogoutFenceWait::for_save("monk_save");
         for attempt in 0..RECONCILE_ATTEMPTS {
             if attempt > 0 {
@@ -257,10 +257,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 #[cfg(test)]
 #[path = "monk_save_postgres_tests.rs"]
 pub(super) mod postgres_tests;
-
-#[cfg(test)]
-#[path = "monk_save_test_hooks.rs"]
-pub(super) mod test_hooks;
 
 /// A scoped simulation clock, shared by cloned owners but isolated by Channel
 /// state. Real I/O, SQL deadlines and movement pacing retain their real clocks.

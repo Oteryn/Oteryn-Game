@@ -13,10 +13,12 @@ pub(super) mod claim;
 mod coin_history;
 #[path = "store/delivery_status.rs"]
 pub(super) mod delivery_status;
-use super::connection::AdmittedSession;
-use super::item_ref_admission::{generation_inbox_item_facts, generation_item_facts};
-use super::item_use::from_memory::StoredItems;
-use super::{ComposedFreshAdmission, FreshAdmissionStore};
+#[path = "store/host.rs"]
+mod host;
+use host::{
+    AdmittedSession, ComposedFreshAdmission, FreshAdmissionStore, StoredItems,
+    generation_inbox_item_facts, generation_item_facts,
+};
 use crate::durability::character_authority::CharacterAuthorityError;
 use crate::durability::character_inbox::{RewardClaimInboxMintOutput, RewardClaimInboxMintRequest};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
@@ -79,9 +81,9 @@ pub type StorePlatform = Arc<tokio::sync::Mutex<StoreClient>>;
 
 /// Capability 753 is meaningful only with the ordinary Store owner.
 pub(super) fn offer_paid_awaiting_delivery(
-    base: &[super::capabilities::OfferedCapability],
+    base: &[host::OfferedCapability],
     available: bool,
-) -> Vec<super::capabilities::OfferedCapability> {
+) -> Vec<host::OfferedCapability> {
     base.iter().copied().filter(|entry| available || entry.id != wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1).collect()
 }
 
@@ -106,27 +108,27 @@ impl StorePurchaseMode {
 /// Add STORE_V1 only when its client is composed. Cache the bounded static base sets,
 /// as the other conditional capability offers do.
 pub fn with_store_offer(
-    base: &'static [super::capabilities::OfferedCapability],
+    base: &'static [host::OfferedCapability],
     configured: bool,
-) -> &'static [super::capabilities::OfferedCapability] {
+) -> &'static [host::OfferedCapability] {
     if !configured { return base; }
-    type Set = &'static [super::capabilities::OfferedCapability];
+    type Set = &'static [host::OfferedCapability];
     static CACHE: std::sync::Mutex<Vec<(Set, Set)>> = std::sync::Mutex::new(Vec::new());
     let mut cache = CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((_, set)) = cache.iter().find(|(key, _)| *key == base) { return set; }
     let mut set = base.to_vec();
     if !set.iter().any(|row| row.id == wire::CAPABILITY_STORE_V1) {
-        set.push(super::capabilities::OfferedCapability { id: wire::CAPABILITY_STORE_V1, requires: &[] ,
+        set.push(host::OfferedCapability { id: wire::CAPABILITY_STORE_V1, requires: &[] ,
         });
     }
     if !set.iter().any(|row| row.id == wire::CAPABILITY_STORE_PURCHASE_HISTORY_V1) {
-        set.push(super::capabilities::OfferedCapability {
+        set.push(host::OfferedCapability {
             id: wire::CAPABILITY_STORE_PURCHASE_HISTORY_V1,
             requires: &[wire::CAPABILITY_STORE_V1],
         });
     }
     if !set.iter().any(|row| row.id == wire::cosmetic_tokens::CAPABILITY) {
-        set.push(super::capabilities::OfferedCapability { id: wire::cosmetic_tokens::CAPABILITY, requires: &[wire::CAPABILITY_STORE_V1] ,
+        set.push(host::OfferedCapability { id: wire::cosmetic_tokens::CAPABILITY, requires: &[wire::CAPABILITY_STORE_V1] ,
         });
     }
     for id in [
@@ -136,7 +138,7 @@ pub fn with_store_offer(
         wire::CAPABILITY_STORE_REFUSAL_REASON_V1,
     ] {
         if !set.iter().any(|row| row.id == id) {
-            set.push(super::capabilities::OfferedCapability {
+            set.push(host::OfferedCapability {
                 id,
                 requires: &[wire::CAPABILITY_STORE_V1],
             });
@@ -625,7 +627,7 @@ pub(super) async fn execute(
             // only holder contention needs to park and retry the command.
             let Ok(mut rows) = owner.root.store_purchase_history_page(account, after, 33).await.inspect_err(|error| {
                 if let crate::durability::store::StoreDurabilityError::Unavailable(error) = error {
-                    super::flag_checkout_ref(error);
+                    host::flag_checkout_ref(error);
                 }
             })
             else {
@@ -1245,7 +1247,7 @@ state
     } else if let Some(action)=hireling_action {
         let current=gameplay_fence(owner,admitted).await?;
         let weights=if matches!(&action,HirelingStoreAction::Hire {..}) {
-            owner.active_generation.and_then(|g|g.native_gameplay()).map(|native|super::item_ref_admission::NativeInboxItemWeights::new(native, owner))
+            owner.active_generation.and_then(|g|g.native_gameplay()).map(|native|host::NativeInboxItemWeights::new(native, owner))
         } else {None};
         let Some(state)=owner.root.reserve_hireling_store_purchase(owner.character,owner.holder,journal.clone(),action,current,*admitted.channel_id.as_bytes(),weights.as_ref().map(|w|w as &dyn crate::durability::item_transfer::ItemWeightLookup),
             ).await.inspect_err(purchase_recovery::flag).ok()? else {
@@ -1261,7 +1263,7 @@ state
                 return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
             }
             let native = owner.active_generation?.native_gameplay()?;
-            let weights = super::item_ref_admission::NativeInboxItemWeights::new(native, owner);
+            let weights = host::NativeInboxItemWeights::new(native, owner);
             let units = catalogue.item_units(&binding.offer_key).iter().map(|unit| {
                 (unit.delivered(&binding.offer_key).0, u32::from(unit.count))
             }).collect();
@@ -1759,7 +1761,7 @@ async fn publish(owner:&ComposedFreshAdmission<'_, '_, '_>,platform:&StorePlatfo
 
 fn flag_claim_checkout(error: &crate::durability::store::StoreDurabilityError) {
     if let crate::durability::store::StoreDurabilityError::Unavailable(error) = error {
-        super::flag_checkout_ref(error);
+        host::flag_checkout_ref(error);
     }
 }
 
@@ -1811,10 +1813,10 @@ async fn browse_fence(
         .await
         .inspect_err(purchase_recovery::flag_durable)
         .map_err(|_| RefusalDetail::Unavailable)?;
-    if (current.session_state() != super::GameSessionState::Active
-        && !(current.session_state() == super::GameSessionState::Reconnectable
+    if (current.session_state() != host::GameSessionState::Active
+        && !(current.session_state() == host::GameSessionState::Reconnectable
             && purchase_recovery::recovering(admitted)))
-        || super::item_fence_of(current) != Some(expected)
+        || host::item_fence_of(current) != Some(expected)
     {
         return Err(RefusalDetail::AuthorityChanged);
     }

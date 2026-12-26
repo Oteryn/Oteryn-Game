@@ -1,8 +1,8 @@
 //! Claim an exact native Inbox item using the Platform-issued CLAIM identity.
 use super::{ComposedFreshAdmission, gameplay_fence, uuid_text, wire};
 use crate::foundation::{CommandId, CommandRef};
-use crate::gameplay_transport::connection::AdmittedSession;
-use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+use super::host::AdmittedSession;
+use super::host::NativeItemWeights;
 use crate::native_admission_source::store::{OperationCursor, OperationKind};
 use std::time::Duration;
 use tokio::time::{Instant, timeout_at};
@@ -15,8 +15,8 @@ pub(in crate::gameplay_transport) async fn execute(
     command_id: u64,
     request: wire::StoreInboxClaimRequest,
     payload: &[u8],
-) -> Result<wire::StoreClaimReceipt, super::super::WriteState> {
-    use super::super::{ReceiptReadFailure, WriteState};
+) -> Result<wire::StoreClaimReceipt, super::host::WriteState> {
+    use super::host::{ReceiptReadFailure, WriteState};
     let not_issued = || WriteState::not_issued();
     let read_failed = || WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable);
     let deadline = Instant::now() + FOREGROUND_PLATFORM_BUDGET;
@@ -138,7 +138,7 @@ pub(in crate::gameplay_transport) async fn execute(
         owner.states.command_ingress.set_use_receipt(
             command,
             Some(
-                crate::gameplay_transport::session_ingress::UseReceipt::StoreClaim(
+                super::host::UseReceipt::StoreClaim(
                     fence.item_fence(),
                     Recovery {
                         item,
@@ -156,7 +156,7 @@ pub(in crate::gameplay_transport) async fn execute(
             .active_generation
             .and_then(|g| g.native_gameplay())
             .ok_or_else(not_issued)?;
-        let permit = super::super::flag_lane_checkout(
+        let permit = super::host::flag_lane_checkout(
             owner.try_spell_lane_permit().await.checkout_outcome(),
         )
         .ok_or_else(read_failed)?;
@@ -168,7 +168,7 @@ pub(in crate::gameplay_transport) async fn execute(
         owner.states.command_ingress.set_use_receipt(
             command,
             Some(
-                crate::gameplay_transport::session_ingress::UseReceipt::StoreClaim(
+                super::host::UseReceipt::StoreClaim(
                     fence.item_fence(),
                     Recovery {
                         item,
@@ -187,7 +187,7 @@ pub(in crate::gameplay_transport) async fn execute(
         }
         let weights = NativeItemWeights(native).for_admission(owner);
         let outcome = crate::durability::observe_house_command_commit(
-            super::super::command_write::record_house_commit_issue,
+            super::host::record_house_commit_issue,
             owner.root.commit_store_inbox_retrieval(
                 &permit,
                 owner.character,
@@ -229,9 +229,9 @@ pub(in crate::gameplay_transport) async fn execute(
                 return Err(not_issued());
             }
             Err(crate::durability::DurabilityError::CommitOutcomeUnknown) => {
-                super::super::command_write::record_unresolved();
+                super::host::record_unresolved();
                 let unresolved = || {
-                    super::super::command_write::unresolved_write().unwrap_or_else(read_failed)
+                    super::host::unresolved_write().unwrap_or_else(read_failed)
                 };
                 #[cfg(test)]
                 if super::FAIL_INBOX_CLAIM_INLINE_RECEIPT_READ.try_with(|()| ()).is_ok()
@@ -241,18 +241,18 @@ pub(in crate::gameplay_transport) async fn execute(
                 }
                 owner.root
                     .recover_store_inbox_claim(owner.character, fence.item_fence(), command, delivery, operation, item)
-                    .await.inspect_err(super::super::flag_checkout_ref)
+                    .await.inspect_err(super::host::flag_checkout_ref)
                     .map_err(|_| unresolved())?
                     .ok_or_else(unresolved)?
             }
             Err(error) => {
-                super::super::flag_checkout_ref(&error);
+                super::host::flag_checkout_ref(&error);
                 return Err(read_failed());
             }
         }
     };
 
-    super::super::record_committed();
+    super::host::record_committed();
     // The worker republishes from the durable move when this attempt runs out
     // of time or the original generation needs reconciliation.
     let _ = timeout_at(deadline, async {
@@ -341,7 +341,7 @@ pub(in crate::gameplay_transport) async fn recover(
                 wire,
             )
             .await
-            .inspect_err(super::super::flag_checkout_ref)
+            .inspect_err(super::host::flag_checkout_ref)
             .ok()?
     };
     let ingress = &owner.states.command_ingress;

@@ -52,7 +52,7 @@ pub(in crate::gameplay_transport) async fn recover_at_login(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) {
-    use super::super::{AdmissionRetryBudget, connection::AdmissionRefusal};
+    use super::host::{AdmissionRefusal, AdmissionRetryBudget};
 
     if owner.store.is_none()
         || !admitted.item_fence.is_some_and(|fence| {
@@ -243,6 +243,6 @@ fn retain_name(admitted: AdmittedSession, action: &StoreCharacterService) {
         && let Some(actor) = admitted.runtime_actor
         && let Ok(name) = oteryn_protocol_oteryn::entity_names::EntityDisplayName::new(name)
     {
-        super::super::connection::join_recovery::retain_join_name(actor, name);
+        super::host::retain_join_name(actor, name);
     }
 }

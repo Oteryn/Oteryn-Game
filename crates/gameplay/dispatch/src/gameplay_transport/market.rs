@@ -1,10 +1,5 @@
 //! MARKET_V1 with depot-admitted trading and location-independent price statistics.
-use super::ComposedFreshAdmission;
-use super::connection::AdmittedSession;
-use crate::durability::market::{
-    MARKET_REQUEST_BUDGET, MarketMutation, Offer, OfferState, Side, StoredItemDefinition,
-    market_retryable,
-};
+use crate::durability::market::{MARKET_REQUEST_BUDGET, MarketMutation, market_retryable};
 use crate::foundation::{CommandId, CommandRef, RuntimeScopeRefV1};
 use oteryn_protocol_oteryn::market::{self as wire, MarketReply, MarketRow};
 use oteryn_protocol_oteryn::market_details::{Query, Statistics};
@@ -18,53 +13,18 @@ use tokio::time::{Instant, timeout_at};
 const BUSY: u8 = 15;
 #[path = "market/details.rs"]
 mod details;
+#[path = "market/host.rs"]
+mod host;
 #[path = "market/memory.rs"]
 pub(super) mod memory;
+#[path = "market/reply.rs"]
+mod reply;
+#[path = "market/worker.rs"]
+mod worker;
 
-/// One offer as a look shows it, from the memory or from a read.
-struct Shown {
-    id: [u8; 16],
-    definition: Arc<StoredItemDefinition>,
-    side: Side,
-    amount: u32,
-    price: u64,
-    state: u8,
-    anonymous: bool,
-}
-
-impl Shown {
-    /// `filled` is the amount of one execution in the history of a Character.
-    fn stored((offer, filled): (Offer, Option<u32>)) -> Self {
-        Self {
-            id: *offer.id.as_bytes(),
-            side: offer.side,
-            amount: filled.unwrap_or(offer.remaining),
-            price: offer.piece_price,
-            state: match offer.state {
-                OfferState::Open => 1,
-                OfferState::Ended(_) => 2,
-                OfferState::CreditHeld(_) => 5,
-            },
-            anonymous: offer.anonymous,
-            definition: Arc::new(offer.definition),
-        }
-    }
-
-    fn row(&self, definition: u32) -> MarketRow {
-        MarketRow {
-            offer: self.id,
-            definition,
-            side: match self.side {
-                Side::Buy => 1,
-                Side::Sell => 2,
-            },
-            amount: self.amount,
-            price: self.price,
-            state: self.state,
-            anonymous: self.anonymous,
-        }
-    }
-}
+use host::*;
+use memory::Shown;
+pub(super) use reply::encode_mutation_reply;
 
 /// What the Market window shows beside the catalogue of the content.
 #[derive(Default)]
@@ -163,15 +123,15 @@ fn prove<'g>(
     {
         return Err(BUSY);
     }
-    let native = super::equipment_move::native_for_move(
+    let native = native_for_move(
         &runtime, owner.active_generation, states.is_dead(actor), false,
     ).ok_or(9_u8)?;
     let town = if statistics {
         None
     } else {
-        Some(super::bundle_map_position(&mut runtime, owner.movement_cells(), actor)
+        Some(bundle_map_position(&mut runtime, owner.movement_cells(), actor)
             .as_ref()
-            .and_then(super::depot::locker)
+            .and_then(locker)
             .ok_or(11_u8)?)
     };
     let digest = runtime.content_pin().client_artifact_digest();
@@ -179,20 +139,6 @@ fn prove<'g>(
         .filter(|generation| generation.identity().client_artifact_digest() == digest)
         .map(|_| digest);
     Ok(Admission { native, town, artwork_digest })
-}
-
-pub(super) fn encode_mutation_reply(
-    selected: super::capabilities::SelectedCapabilities,
-    reply: &MarketReply,
-) -> Option<Vec<u8>> {
-    // All mutation codes belong to MARKET_V1. Catalogue presentation is
-    // separately negotiated and does not change the mutation reply format.
-    if !selected.contains(wire::CAPABILITY_MARKET_V1)
-        || !selected.contains(oteryn_protocol_oteryn::depot::CAPABILITY_DEPOT_V1)
-    {
-        return None;
-    }
-    wire::encode_reply(reply).ok()
 }
 
 pub(super) async fn execute(
@@ -293,7 +239,7 @@ pub(super) async fn execute(
     };
     let index = native.item_index()?;
     let mut definition = NonZeroU32::new(request.definition)
-        .and_then(|reference| super::item_look::typed_definition(index, reference));
+        .and_then(|reference| typed_definition(index, reference));
     if matches!(request.action, 2 | 5 | 6)
         && !definition.as_ref().is_some_and(|d| marketable(native, &d.production_key, &d.revision_ref))
     {
@@ -425,7 +371,7 @@ pub(super) async fn execute(
             if !marketable(native, ware.key(), ware.revision()) {
                 return refusal(14);
             }
-            definition = super::item_look::typed_definition(index, reference);
+            definition = typed_definition(index, reference);
         }
         let command = CommandRef::new(admitted.game_session_id, CommandId::new(id).ok()?);
         let mutation = MarketMutation {
@@ -466,9 +412,9 @@ pub(super) async fn execute(
             // Preserve command replay when the mutation cannot supply a receipt.
             unresolved => {
                 let error = unresolved.err().map_or("commit_outcome_unknown", |error| {
-                    super::durability_error_token(&error)
+                    durability_error_token(&error)
                 });
-                super::operator_event(&format!(
+                operator_event(&format!(
                     "event=market_command_unresolved action={} error={error} command_id={id}",
                     request.action,
                 ));

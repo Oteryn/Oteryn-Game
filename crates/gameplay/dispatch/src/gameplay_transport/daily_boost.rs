@@ -187,7 +187,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Enter after command ingress has read its own fences, so the fixture
         // competes with the draw checkout while a trade request is retained.
         let binding = self.runtime.lock().await.binding();
-        super::monk_save::test_hooks::maintain_authority_ready(self).await;
+        super::monk_save::postgres_tests::maintain_authority_ready(self).await;
         let holder = (match self.root.checkout_semantic_pass().checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {

@@ -1,8 +1,8 @@
 //! Preserve a foreground purchase while its existing journal/outbox owns fulfilment.
 use super::*;
-use super::super::server_modal::store::Completion;
+use super::host::Completion;
 use crate::durability::{DurabilityError, store::StoreDurabilityError};
-use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure};
+use super::host::{ReceiptOutcome, ReceiptReadFailure};
 use std::sync::Mutex;
 
 #[derive(Clone, Default)]
@@ -123,7 +123,7 @@ pub(super) fn platform_sent() {
         }
     });
     if owns_command {
-        super::super::record_unresolved();
+        super::host::record_unresolved();
     }
 }
 
@@ -149,7 +149,7 @@ pub(super) fn flag(error: &StoreDurabilityError) {
 }
 
 pub(super) fn flag_durable(error: &DurabilityError) {
-    super::super::flag_checkout_ref(error);
+    super::host::flag_checkout_ref(error);
     update(|state| {
         state.failure = true;
         state.definitive = matches!(
@@ -172,7 +172,7 @@ fn issued(command: CommandRef) {
         }
     });
     if value_write {
-        super::super::command_write::record_house_commit_issue(command);
+        super::host::record_house_commit_issue(command);
     }
 }
 
@@ -229,7 +229,7 @@ async fn run_attempt(
     };
     let mut window = None;
     let outcome = loop {
-        let (outcome, busy) = super::super::observe_parking(Box::pin(one_attempt(
+        let (outcome, busy) = super::host::observe_parking(Box::pin(one_attempt(
             owner,
             admitted,
             command,
@@ -244,13 +244,13 @@ async fn run_attempt(
         };
         if recovery.repeats_while_connected(&outcome)
             && window
-                .get_or_insert_with(|| super::super::AdmissionRetryBudget::for_command(owner.root))
-                .retries_unavailable(super::super::AdmissionRefusal::Unavailable)
+                .get_or_insert_with(|| super::host::AdmissionRetryBudget::for_command(owner.root))
+                .retries_unavailable(super::host::AdmissionRefusal::Unavailable)
                 .await
         {
             continue;
         }
-        super::super::park_command(busy);
+        super::host::park_command(busy);
         break outcome;
     };
     match modal {
@@ -367,7 +367,7 @@ async fn checkout_attempt(
 }
 
 fn unresolved() -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
-    super::super::command_write::unresolved_write()
+    super::host::unresolved_write()
         .unwrap_or(ReceiptOutcome::ReceiptReadFailed(
             ReceiptReadFailure::RetainedOwner,
         ))
@@ -393,7 +393,7 @@ async fn classify_attempt(
         let Some(admitted) = admitted else {
             return unresolved();
         };
-        super::super::record_committed();
+        super::host::record_committed();
         let code = if restore_conflict {
             wire::StorePurchaseCode::OfferUnavailable
         } else {
@@ -408,7 +408,7 @@ async fn classify_attempt(
         ));
     }
     if reply.0 == CommandStatus::Accepted {
-        super::super::record_committed();
+        super::host::record_committed();
         return ReceiptOutcome::Committed(reply);
     }
     {
@@ -452,7 +452,7 @@ async fn resolve_noncommit_probe(
     // with its request lock before treating the retry's rollback as absence.
     match owner.root.read_store_purchase_answer(journal).await {
         Ok(Some(bytes)) if wire::decode_purchase_result(&bytes).is_ok() => {
-            super::super::record_committed();
+            super::host::record_committed();
             ReceiptOutcome::Committed((CommandStatus::Accepted, bytes))
         }
         Ok(None) => ReceiptOutcome::Committed(REJECTED),
@@ -529,7 +529,7 @@ pub(in crate::gameplay_transport) async fn read_execute(
         .await;
     // A read the holder refused has no answer to settle: committing its refusal would leave
     // the command unresolved instead of parked for its retry.
-    if recovery.0.lock().is_ok_and(|state| state.failure) || super::super::pending_holder_busy() {
+    if recovery.0.lock().is_ok_and(|state| state.failure) || super::host::pending_holder_busy() {
         ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable)
     } else {
         ReceiptOutcome::Committed(reply)
