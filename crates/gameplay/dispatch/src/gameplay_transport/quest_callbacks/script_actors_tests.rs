@@ -33,6 +33,23 @@ fn every_band_of_one_trigger_reads_the_same_roll() -> TestResult {
 }
 
 #[test]
+fn a_part_of_the_creatures_is_chosen_one_by_one() -> TestResult {
+    let (runtime, actor, session) = runtime_with_player(0x75);
+    let mut taken = 0;
+    for command in 1..=400 {
+        let id = CommandId::new(command).map_err(|error| format!("{error:?}"))?;
+        let turn = Turn::of_player(actor, CommandRef::new(session, id), HERE);
+        let wide = chosen(&runtime, &turn, actor, 60);
+        let narrow = chosen(&runtime, &turn, actor, 40);
+        assert_eq!(narrow, chosen(&runtime, &turn, actor, 40));
+        assert!(wide || !narrow, "one roll, two bounds");
+        taken += u32::from(narrow);
+    }
+    assert!((100..=220).contains(&taken), "{taken} of 400");
+    Ok(())
+}
+
+#[test]
 fn an_event_of_a_creature_has_its_own_number() {
     let (_, actor, _) = runtime_with_player(0x75);
     let id = |kind: &[u8], number| creature_event(actor, kind, number);
