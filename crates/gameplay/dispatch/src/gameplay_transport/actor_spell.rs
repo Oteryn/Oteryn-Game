@@ -35,8 +35,8 @@ mod familiar_cast;
 mod house_transfer;
 #[path = "movement_equipment.rs"]
 mod movement_equipment;
-#[cfg(test)]
-pub(in crate::gameplay_transport) use familiar_cast::{FamiliarActorEnd, FamiliarLogoutSave};
+pub(in crate::gameplay_transport) use familiar_cast::FamiliarActorEnd;
+pub(in crate::gameplay_transport) use familiar_cast::FamiliarLogoutSave;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use familiar_cast::{
     FamiliarFenceRead, PreparedFamiliarLogout, familiar_end_proven, familiar_end_read,
@@ -88,6 +88,12 @@ use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 #[cfg(test)]
 use sha2::Digest;
 
+#[cfg(test)]
+use crate::ability::RevisionSet;
+#[cfg(test)]
+use crate::ability::creature_bite::CreatureBiteVitals;
+#[cfg(test)]
+use crate::durability::character_death::PlayerDeathOccurrence;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 #[cfg(test)]
 #[allow(unused_imports)]

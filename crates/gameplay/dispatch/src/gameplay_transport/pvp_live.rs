@@ -19,8 +19,6 @@ use crate::spell::combat_batch::OwnerCombatBatch;
 use crate::world_runtime::LocalObjectRuntime;
 pub use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::PendingPvpHit;
 use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::park;
-#[cfg(test)]
-#[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::selected_player;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::{
     HitCopies, PvpPairReads, PvpSwingProtection, PvpSwingTarget, PvpSwingWrite, SpellChargeWrite,
@@ -979,8 +977,6 @@ pub(super) async fn write_spell_harm(
 mod locks;
 #[cfg(test)]
 pub(super) use locks::lock_mut;
-#[cfg(test)]
-#[allow(unused_imports)]
 pub(super) use locks::tracked;
 pub(super) use locks::{PvpBlocker, logout_blocked, logout_deadline, pz_blocked};
 
