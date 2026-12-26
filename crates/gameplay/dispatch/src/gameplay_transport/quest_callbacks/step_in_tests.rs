@@ -211,6 +211,14 @@ fn qstep_guard_on_an_authored_teleport_keeps_source_for_step_in() -> TestResult 
 #[cfg(not(oteryn_pg_shard_secondary))]
 const GUARDED_TELEPORT_GATES: &[(&str, Position)] = &[
     (
+        "oteryn:quest-callback/authored-ferumbras-exit/mazoran",
+        position(33585, 32699, -14),
+    ),
+    (
+        "oteryn:quest-callback/authored-ferumbras-exit/zamulosh",
+        position(33644, 32764, -11),
+    ),
+    (
         "oteryn:quest-callback/authored-make-believe/recifar-excavation-gate",
         position(34138, 32634, -7),
     ),
