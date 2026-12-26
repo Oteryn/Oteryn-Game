@@ -70,11 +70,47 @@ pub struct DeathOutfitGrant {
     recipients: Vec<(CharacterId, GameSessionId, u64)>,
 }
 
+#[derive(serde::Deserialize, PartialEq, Eq)]
+enum DeathRoute {
+    FormalDress,
+    Boreth,
+    RumBarrel,
+    WeakSpotSpeech,
+    DurableOwner,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeathRoutes {
+    creatures: std::collections::HashMap<String, DeathRoute>,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static DEATH_ROUTES: std::sync::LazyLock<DeathRoutes> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/crystal-death-routes.json"
+    ))
+    .expect("invalid embedded DeathRoutes")
+});
+
+#[test]
+fn loads_death_routes() {
+    assert!(
+        !DEATH_ROUTES.creatures.is_empty()
+            && DEATH_ROUTES
+                .creatures
+                .keys()
+                .all(|key| key.starts_with("oteryn:creature."))
+    );
+}
+
 fn death_outfit(creature: &[u8]) -> Option<QuestOutfitGrant<'static>> {
-    match creature {
-        b"oteryn:creature.lord_retro" => Some(QuestOutfitGrant::FormalDress),
-        _ => None,
-    }
+    (DEATH_ROUTES
+        .creatures
+        .get(std::str::from_utf8(creature).ok()?)
+        == Some(&DeathRoute::FormalDress))
+    .then_some(QuestOutfitGrant::FormalDress)
 }
 
 impl DeathOutfitGrant {
@@ -301,37 +337,35 @@ impl QualifiedCrystalDeaths {
                 .map_err(CrystalDeathCompositionError::Owner)?;
             key
         };
-        match identity.as_str() {
-            "oteryn:creature.boreth" => runtime
+        match DEATH_ROUTES.creatures.get(identity.as_str()) {
+            Some(DeathRoute::Boreth) => runtime
                 .commit_boreth_death(boreth, actor)
                 .map(CrystalDeathApplied::Boreth)
                 .map_err(CrystalDeathCompositionError::Owner),
-            "oteryn:creature.rum_barrel" => match server_rum_draw {
+            Some(DeathRoute::RumBarrel) => match server_rum_draw {
                 Some(draw) => runtime
                     .commit_rum_barrel_death(rum, actor, draw)
                     .map(CrystalDeathApplied::RumBarrel)
                     .map_err(CrystalDeathCompositionError::Owner),
                 None => Ok(CrystalDeathApplied::ServerDrawRequired),
             },
-            "oteryn:creature.weak_spot" => speech
+            Some(DeathRoute::WeakSpotSpeech) => speech
                 .publish(runtime, actor, listeners)
                 .map(|recipient_lines| CrystalDeathApplied::WeakSpotSpeech { recipient_lines })
                 .map_err(CrystalDeathCompositionError::Speech),
-            key if death_outfit(key.as_bytes()).is_some() => {
-                DeathOutfitGrant::capture(runtime, actor)
-                    .map_err(CrystalDeathCompositionError::Owner)?
-                    .map(CrystalDeathApplied::OutfitGrant)
-                    .ok_or(CrystalDeathCompositionError::Source(
-                        "outfit callback source changed",
-                    ))
-            }
-            "oteryn:creature.herald_of_fire" => Ok(CrystalDeathApplied::DurableOwnerRequired(
+            Some(DeathRoute::FormalDress) => DeathOutfitGrant::capture(runtime, actor)
+                .map_err(CrystalDeathCompositionError::Owner)?
+                .map(CrystalDeathApplied::OutfitGrant)
+                .ok_or(CrystalDeathCompositionError::Source(
+                    "outfit callback source changed",
+                )),
+            Some(DeathRoute::DurableOwner) => Ok(CrystalDeathApplied::DurableOwnerRequired(
                 "QuestState writer and qualified permanent-portal Map binding",
             )),
             // Deliberately no bare commit_tentacle_next call: missing Map operations must not be silently
             // omitted. Real WorldObject source-bound line removal must precede spawning; final map
             // transform/removal is a distinct branch. Root links the actual native Map owner next.
-            _ => Ok(CrystalDeathApplied::MapBindingRequired { actor }),
+            None => Ok(CrystalDeathApplied::MapBindingRequired { actor }),
         }
     }
 }
