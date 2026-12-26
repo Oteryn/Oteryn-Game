@@ -374,7 +374,7 @@ fn accept_retained(
         source.observed_at_us
     } else {
         let players = runtime
-            .positioned_melee_census()
+            .positioned_melee_player_rows()
             .map_err(|_| ())?
             .into_iter()
             .filter_map(|(actor, position, session)| {
@@ -483,7 +483,7 @@ async fn drive_one_due(
             .source_registered_creature_census()
             .map_err(|_| ())?;
         let target = task.target.ok_or(())?;
-        let census = runtime.positioned_melee_census().map_err(|_| ())?;
+        let census = runtime.positioned_melee_player_rows().map_err(|_| ())?;
         let caster = registered
             .iter()
             .find(|(actor, _)| *actor == task.source.issuer);

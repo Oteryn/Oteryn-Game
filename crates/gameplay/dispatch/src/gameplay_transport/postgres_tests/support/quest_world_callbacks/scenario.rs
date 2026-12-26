@@ -3176,10 +3176,13 @@ fn scenario_case(
         }
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
-        use crate::durability::DurabilityError::{CommitOutcomeUnknown, RootNotReady};
+        // A read that ran out of its pass on a stalled host wrote nothing and is read once more.
+        use crate::durability::DurabilityError::{
+            CommitOutcomeUnknown, RootNotReady, RootPassDeadlineExceeded,
+        };
         let read_fence = || owner.current_quest_fence_durable(admitted.game_session_id);
         let fence = match read_fence().await {
-            Err(CommitOutcomeUnknown | RootNotReady) => {
+            Err(CommitOutcomeUnknown | RootNotReady | RootPassDeadlineExceeded) => {
                 owner.root.await_ready().await?;
                 read_fence().await
             }

@@ -2,19 +2,25 @@
 #![allow(clippy::expect_used)]
 use super::super::super::item_transfer::CharacterBackpack;
 use super::*;
+use crate::domain::timed_item::TimedValues;
 use oteryn_gameplay_domain::domain::equipment_policy_abi::{SLOTS, policy_registration};
 
 const CONTENT: [u8; 32] = [9; 32];
-const IDS: ([u8; 16], [u8; 16]) = ([0xE1; 16], [0xE2; 16]);
+const IDS: WornMoveIds = WornMoveIds {
+    session: [0xE0; 16],
+    transaction: [0xE1; 16],
+    event: [0xE2; 16],
+};
 const BAG: [u8; 16] = [0xBA; 16];
 const FACTS: WearFacts = WearFacts {
     tier: 2,
     state_revision: 7,
     bare: true,
+    time: None,
 };
 
-/// Items by their keys: `sword` (hand 1), `shield` (hand 2), `bow` (both hands), `ring` (a group
-/// of its own), `plate` (level 50, knights), `coin` (a stack for a hand) and `torch` (it burns).
+/// Items by their keys: `sword` (hand 1), `shield` (hand 2), `bow` (both hands), `plate` (level 50, knights), `coin` (a stack for a hand), `torch` (it burns), and for the
+/// ring slot `life` (it runs out while it is worn) and `charm` (it has charges as well).
 struct Gear;
 
 impl policy_registration::Registered for Gear {}
@@ -34,6 +40,7 @@ impl EquipmentPolicyLookup for Gear {
             "shield" => (&[6][..], claim(&[6], 0, &[])),
             "bow" => (&[5][..], claim(&[5, 6], 0, &[])),
             "plate" => (&[4][..], claim(&[4], 50, &[EquipmentBaseVocation::Knight])),
+            "life" | "charm" => (&[8][..], claim(&[8], 0, &[])),
             "bag" => (&[][..], claim(&[3], 0, &[])),
             _ => return None,
         };
@@ -56,6 +63,14 @@ impl EquipmentPolicyLookup for Gear {
     }
 }
 impl EquipmentMoveContent for Gear {
+    fn full_timed_values(&self, definition: &TypedDefinitionRef) -> Option<TimedValues> {
+        let charges = match &*definition.production_key {
+            "life" => None,
+            "charm" => Some(3),
+            _ => return None,
+        };
+        TimedValues::new(charges, Some(1_000)).ok()
+    }
     fn is_plain_item(&self, key: &str, _: &str) -> bool {
         key != "bag"
     }
@@ -118,6 +133,7 @@ fn character(bag: &[(u8, &str)], on: &[(u8, u8, &str)]) -> (ItemUseInventory, Eq
         keys: Vec::new(),
         fluids: Default::default(),
         bound: Default::default(),
+        torches: Default::default(),
     };
     let worn = EquipmentSnapshot {
         character: [1; 16],
@@ -273,12 +289,50 @@ fn an_item_with_an_imbuement_or_without_known_facts_stays_with_its_owner() {
     let (carried, worn) = character(&[(1, "sword")], &[]);
     let imbued = WearFacts {
         bare: false,
+        time: Some(500),
         ..FACTS
     };
     for facts in [None, Some(imbued)] {
         let request = (on(1, 5), facts);
         assert!(plan_worn_move((&carried, &worn), &Gear, request, || None, || Some(IDS)).is_none());
     }
+}
+
+/// What a worn item has left goes with it, and the clock starts at the move.
+#[test]
+fn an_item_that_runs_out_starts_with_the_move() {
+    let (carried, worn) = character(&[(1, "life"), (2, "charm")], &[]);
+    let with = |tag, facts| {
+        let request = (on(tag, 8), Some(facts));
+        plan_worn_move((&carried, &worn), &Gear, request, || None, || Some(IDS))
+    };
+    let wear = |planned: PlannedWornMove| planned.worn.items[0].wear.expect("wear");
+    let first = wear(with(1, FACTS).expect("a new one"));
+    assert_eq!(first.placement, IDS.transaction);
+    assert_eq!(first.placement_session, Some(IDS.session));
+    assert_eq!(first.stored_remaining_ms, None, "the full time");
+    let left = |time| WearFacts {
+        bare: false,
+        time,
+        ..FACTS
+    };
+    let used = wear(with(1, left(Some(400))).expect("a used one"));
+    assert_eq!(used.stored_remaining_ms, Some(Some(400)));
+    // It has ended, or it has an imbuement. Charges are counted by their owner.
+    assert!(with(1, left(Some(0))).is_none());
+    assert!(with(1, left(None)).is_none());
+    assert!(with(2, FACTS).is_none());
+}
+
+#[test]
+fn a_swap_names_what_it_puts_on_and_takes_off() {
+    let before = character(&[(1, "life")], &[(8, 3, "life"), (5, 4, "sword")]);
+    let swapped = plan(&before, on(1, 8)).expect("swap");
+    assert_eq!(swapped.put_on(), Some([1; 16]));
+    assert_eq!(swapped.taken_off(), Some([3; 16]));
+    assert_eq!(swapped.transaction(), IDS.transaction);
+    let off = plan(&before, off(3, 8)).expect("unequip");
+    assert_eq!((off.put_on(), off.taken_off()), (None, Some([3; 16])));
 }
 
 #[test]
@@ -300,12 +354,15 @@ fn level_and_vocation_are_asked_only_when_the_item_needs_them() {
 #[test]
 fn the_save_refuses_other_places_than_memory_showed() {
     let prepared = PreparedWornMove {
-        transaction: IDS.0,
-        event: IDS.1,
+        transaction: IDS.transaction,
+        event: IDS.event,
         ordinal: 11,
         replaced: Some(([3; 16], 13)),
     };
-    assert_eq!(prepared.ids(Some(11), Some(([3; 16], 13))).ok(), Some(IDS));
+    assert_eq!(
+        prepared.ids(Some(11), Some(([3; 16], 13))).ok(),
+        Some((IDS.transaction, IDS.event))
+    );
     for (ordinal, replaced) in [
         (None, Some(([3; 16], 13))),
         (Some(12), Some(([3; 16], 13))),

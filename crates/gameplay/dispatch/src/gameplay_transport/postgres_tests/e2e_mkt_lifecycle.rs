@@ -605,6 +605,8 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         .await?;
         clock_fixture.commit().await?;
         assert_eq!(aged.rows_affected(), 1);
+        // A look ends no offer. The jobs of the World do, whether somebody looks or not.
+        owner.run_market_jobs().await;
         let mut first_expiry = None;
         for _ in 0..2 {
             let history =

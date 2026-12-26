@@ -122,7 +122,7 @@ pub(super) async fn append_creations(
         return Err(SpellItemError::Rejected("field caster footprint missing"));
     }
     runtime
-        .validate_positioned_actor_census(&prepared.roster)
+        .validate_positioned_actors_near(&prepared.roster)
         .map_err(|_| SpellItemError::Rejected("field actor footprint changed"))?;
     let world = crate::durability::spell_field_policy::read_world_field_policy_in_transaction(
         tx,

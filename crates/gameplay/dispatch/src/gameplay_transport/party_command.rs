@@ -360,13 +360,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 else {
                     return bytes(PartyDisposition::NotVisible);
                 };
-                let Ok(census) = runtime.positioned_actor_census() else {
+                let Ok(census) = runtime.positioned_player_census() else {
                     return unavailable("invite_census");
                 };
                 let Some(target_session) = census
                     .into_iter()
                     .find(|(a, _, _)| *a == target_actor)
-                    .and_then(|(_, _, s)| s)
+                    .map(|(_, _, s)| s)
                 else {
                     return bytes(PartyDisposition::NotVisible);
                 };
@@ -678,14 +678,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .selected_capabilities
                     .contains(CAPABILITY_PARTY_MEMBER_EFFECTS_V1)
                 {
-                    let Ok(census) = runtime.positioned_actor_census() else {
+                    let Ok(census) = runtime.positioned_player_census() else {
                         return unavailable("member_effects_census");
                     };
                     let now = self.owner_now().get();
                     for (member_actor, _, member_session) in census {
-                        let Some(member_session) = member_session else {
-                            continue;
-                        };
                         let Ok(lease) = runtime.bound_attacker_lease(member_actor, member_session)
                         else {
                             continue;

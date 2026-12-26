@@ -1,7 +1,5 @@
 //! Read-only projections of delivered mail for the locker window and its children.
-use super::super::db::{
-    begin_semantic_transaction, commit_semantic_read, lock_admission_relations,
-};
+use super::super::character_progression::observe_item_only_fence;
 use super::super::item_use::CarriedItemText;
 use super::*;
 use oteryn_gameplay_items::mail::{STAMPED_LETTER_KEY, STAMPED_PARCEL_KEY};
@@ -23,6 +21,7 @@ pub enum MailInboxView {
 }
 
 impl DurabilityRoot {
+    /// A look at one snapshot: it takes no lock, and a move out of the Inbox proves custody again.
     pub async fn read_locker_mail(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -35,11 +34,8 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let world = fence.runtime_scope.world_id();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &record).await?;
-            lock_admission_relations(&mut tx).await?;
-            if super::super::character_progression::assert_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
+        self.run_look_in_turn(record, move |tx| Box::pin(async move {
+            if observe_item_only_fence(tx, &fence, &node).await?.is_err() {
                 return Err(DurabilityError::Unavailable);
             }
             let (item, definition_key, limit) = match requested {
@@ -66,7 +62,7 @@ impl DurabilityRoot {
                 .bind(item.as_ref().map(|item| item.as_slice())).bind(definition_key).bind(limit)
                 .bind(STAMPED_PARCEL_KEY).bind(STAMPED_LETTER_KEY)
                 .bind(LEGACY_RENT_WARNING_REVISION)
-                .fetch_all(&mut *tx).await?;
+                .fetch_all(&mut **tx).await?;
             if i64::try_from(rows.len()).map_err(|_| DurabilityError::InvalidStoredState)? > MAIL_ROOTS_MAX {
                 return Err(DurabilityError::InvalidStoredState);
             }
@@ -96,8 +92,8 @@ impl DurabilityRoot {
                     inventory.into_iter().map(|(item, _)| item).collect()
                 )),
                 MailInboxRead::Parcel(item) => if let Some((container, _)) = inventory.into_iter().next() {
-                    let entries = load_nested_entries(&mut tx, item).await.map_err(view_error)?;
-                    let fluids = super::super::item_transfer::load_fluids(&mut tx, &entries).await?;
+                    let entries = load_nested_entries(tx, item).await.map_err(view_error)?;
+                    let fluids = super::super::item_transfer::load_fluids(tx, &entries).await?;
                     Some(MailInboxView::Parcel(LoopContainer {
                         container, parent: None, entries, fluids, capacity_override: None,
                     }))
@@ -112,7 +108,7 @@ impl DurabilityRoot {
                              FROM game_item_texts t LEFT JOIN game_character_roots r
                                ON r.character_id=t.writer_character_id
                              WHERE t.item_instance_id=encode($1,'hex')::uuid",
-                        ).bind(item.as_slice()).fetch_optional(&mut *tx).await?
+                        ).bind(item.as_slice()).fetch_optional(&mut **tx).await?
                             .unwrap_or_else(|| (legacy_warning_text.unwrap_or_default(), None, None));
                     Some(MailInboxView::Letter(letter.definition, CarriedItemText {
                         text, writer_name, written_at_unix_ms,
@@ -121,7 +117,6 @@ impl DurabilityRoot {
                     None
                 },
             };
-            commit_semantic_read(tx, deadline).await?;
             Ok(view)
         })).await
     }

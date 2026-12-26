@@ -330,6 +330,17 @@
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Daily world change NPC placement refused; reason is the closed placement error."
     },
     {
+      "event": "database_connections_above_cores",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "write_connections",
+        "cores"
+      ],
+      "codes": [],
+      "note": "The configuration has more write connections than the database server has cores. The node starts with them; they mostly wait for each other there."
+    },
+    {
       "event": "event_instances",
       "level": "info",
       "span": false,

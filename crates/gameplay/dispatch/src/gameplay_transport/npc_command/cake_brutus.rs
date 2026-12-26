@@ -115,7 +115,7 @@ pub(super) async fn apply(
     };
     let Ok(Some(bag)) = admission
         .root
-        .read_character_backpack(admission.character, fence.character_id)
+        .observe_character_backpack(admission.character, fence.character_id)
         .await
     else {
         return rejected();

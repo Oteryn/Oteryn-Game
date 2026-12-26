@@ -5,8 +5,11 @@
 //! step, a swing or a cast sees the gear before the move or after it. The ordinary transaction is
 //! written behind the game.
 //!
-//! Only a plain item moves here. An item with an imbuement, a time, charges or entries of its own
-//! has a clock or a container that the owner settles in the same transaction. A talisman or
+//! A plain item moves here, and an item that runs out by time while it is worn. The clock of such
+//! an item starts with the move that puts it on. The move that takes it off saves the last time in
+//! its own transaction, and what is left is remembered here until the stored row has it. An item
+//! with an imbuement, charges or entries of its own has a clock or a container that the owner
+//! settles in the same transaction, and so has an item that burns wherever it is. A talisman or
 //! ammunition in the extra slot waits for earlier kills. A move that the owner would refuse is
 //! left to it, so it answers in its own words.
 //!
@@ -15,22 +18,27 @@
 //! in the loot pouch, a hand that has to be freed, and a container of the player that takes what
 //! the hotkey takes off stay in the stored rows.
 use super::*;
+use crate::domain::timed_item::TimedValues;
 use crate::durability::character_equipment::{
     EquipmentMove as WornMove, EquipmentMoveContent, EquipmentSnapshot, HotkeyPress,
-    MovementEquipmentSnapshot, WearFacts, plan_worn_move,
+    MovementEquipmentSnapshot, WearFacts, WornMoveIds, plan_worn_move,
 };
+use crate::durability::item_timed_runtime::WornTime;
 use crate::foundation::GameSessionId;
+use crate::gameplay_transport::actor_spell::qualified_protection_zone;
 use crate::gameplay_transport::equipment_move::durable_move;
 use crate::gameplay_transport::hotkey_equip::condition_allows_equip;
 use crate::gameplay_transport::item_move::EquipmentMove;
 use crate::gameplay_transport::spell_character_facts::vocation_key;
+use crate::gameplay_transport::timed_item_clock::clock_ms;
+use crate::gameplay_transport::timed_item_content::facts;
 use oteryn_gameplay_domain::domain::equipment_policy_abi::{
     EquipmentPolicyLookup, QualifiedEquipmentPolicy, policy_registration::Registered,
 };
 
 /// A reward of a kill can depend on this slot.
 const EXTRA_SLOT: u8 = 10;
-/// Copies of one item that one press looks up in the database to know their tiers.
+/// Copies of one item that one press looks up in the database to know their tiers and times.
 const TIER_READS: usize = 4;
 /// Putting this ring on hurts, and its receipt says so once.
 const HURTS_ITS_WEARER: &str = "oteryn:item.tibia.i9393";
@@ -170,12 +178,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             };
             let chosen = match asked {
-                Asked::Move(request) if request.to_slot.is_some() => {
-                    (request, Some(self.facts_of(session, request.item).await?))
-                }
+                Asked::Move(request) if request.to_slot.is_some() => (
+                    request,
+                    Some(
+                        self.facts_of(journal, &carried, session, request.item)
+                            .await?,
+                    ),
+                ),
                 Asked::Move(request) => (request, None),
                 Asked::Hotkey(press) => {
-                    self.choose(fence, press, (&*carried, worn.equipment()))
+                    self.choose(journal, fence, press, (&*carried, worn.equipment()))
                         .await?
                 }
             };
@@ -201,21 +213,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         None
     }
 
-    async fn facts_of(&self, session: GameSessionId, item: [u8; 16]) -> Option<WearFacts> {
-        match self.states.owner_copies.wear_facts(session, item) {
-            Some(known) => Some(known),
-            None => self
-                .root
-                .observe_wear_facts(*self.world_id.as_bytes(), item)
-                .await
-                .ok()?,
+    async fn facts_of(
+        &self,
+        journal: &ChannelJournal,
+        carried: &ItemUseInventory,
+        session: GameSessionId,
+        item: [u8; 16],
+    ) -> Option<WearFacts> {
+        if let Some(known) = self.states.owner_copies.wear_facts(session, item) {
+            return Some(known);
         }
+        // Its row may still have the time from before an unsaved wear, also that of the player who
+        // dropped it.
+        let native = self.active_generation?.native_gameplay()?;
+        if NativeItemWeights(native)
+            .full_timed_values(definition_of(carried, item)?)
+            .is_some()
+            && journal.unsaved_items().contains(&item)
+        {
+            return None;
+        }
+        self.root
+            .observe_wear_facts(*self.world_id.as_bytes(), item)
+            .await
+            .ok()?
     }
 
     /// What `press` does to the gear of the copies. The plan refuses an item that does not lie in
-    /// the main backpack itself.
+    /// the main backpack itself. Of what runs out, a copy that was used before comes first, as its
+    /// owner chooses.
     async fn choose(
         &self,
+        journal: &ChannelJournal,
         fence: CurrentCharacterItemFence,
         press: &HotkeyPress,
         (carried, worn): (&ItemUseInventory, &EquipmentSnapshot),
@@ -236,18 +265,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             return Some((request, None));
         }
-        for item in press.carried_matches(carried).into_iter().take(TIER_READS) {
-            let facts = self.facts_of(session, item).await?;
-            if press.upgrade_tier.is_none_or(|tier| tier == facts.tier) {
-                let request = WornMove {
-                    item,
-                    from_slot: None,
-                    to_slot: Some(press.slot),
-                };
-                return Some((request, Some(facts)));
-            }
+        let native = self.active_generation?.native_gameplay()?;
+        let full = NativeItemWeights(native)
+            .full_timed_values(&press.definition)
+            .and_then(TimedValues::remaining_ms);
+        let copies = press.carried_matches(carried);
+        if full.is_some() && copies.len() > TIER_READS {
+            return None;
         }
-        None
+        let mut unused = None;
+        for item in copies.into_iter().take(TIER_READS) {
+            let facts = self.facts_of(journal, carried, session, item).await?;
+            if press.upgrade_tier.is_some_and(|tier| tier != facts.tier) {
+                continue;
+            }
+            let request = WornMove {
+                item,
+                from_slot: None,
+                to_slot: Some(press.slot),
+            };
+            let chosen = (request, Some(facts));
+            if full.is_none_or(|full| facts.time.is_some_and(|left| left < full)) {
+                return Some(chosen);
+            }
+            unused.get_or_insert(chosen);
+        }
+        unused
     }
 
     /// Check, plan, record and wear, without a wait between the check and the record.
@@ -275,7 +318,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Turn::NotFromMemory;
         };
-        let (runtime, mut spell_states) = self.runtime_with_spell_states().await;
+        let (mut runtime, mut spell_states) = self.runtime_with_spell_states().await;
         let states = &mut *spell_states;
         let Some(native) = native_for_move(
             &runtime,
@@ -321,10 +364,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some((u64::from(facts.level), vocation_key(facts.vocation)))
         };
         let ids = || {
-            Some((
-                crate::operator_files::uuid_v7().ok()?,
-                crate::operator_files::uuid_v7().ok()?,
-            ))
+            Some(WornMoveIds {
+                session: *session.as_bytes(),
+                transaction: crate::operator_files::uuid_v7().ok()?,
+                event: crate::operator_files::uuid_v7().ok()?,
+            })
         };
         let content = Arc::new(CarriedItems(content));
         let gear = (&**carried, worn.equipment());
@@ -332,22 +376,65 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Turn::NotFromMemory;
         };
         let moved = planned.moved();
-        let left_to_its_owner = |item: &[u8; 16]| {
-            let definition = carried
+        let definition = |item: [u8; 16]| {
+            carried
                 .equipment
                 .iter()
-                .find(|worn| worn.item_instance_id == *item)
+                .find(|worn| worn.item_instance_id == item)
                 .map(|worn| &worn.definition)
-                .or_else(|| definition_of(carried, *item));
-            definition.is_none_or(|definition| {
+                .or_else(|| definition_of(carried, item))
+        };
+        let runs_out = |item: &[u8; 16]| {
+            definition(*item).is_some_and(|definition| {
+                // The plan has refused what has charges.
+                content.full_timed_values(definition).is_some()
+            })
+        };
+        let left_to_its_owner = |item: &[u8; 16]| {
+            definition(*item).is_none_or(|definition| {
                 definition.production_key == HURTS_ITS_WEARER
-                    || content.changes_with_time(definition)
+                    || content.changes_with_time(definition) && !runs_out(item)
             }) || worn.imbuements().iter().any(|row| row.item == *item)
                 || !self.states.player_trades.physical(session, Some(*item))
         };
         if moved.iter().any(left_to_its_owner) {
             return Turn::NotFromMemory;
         }
+        // Nobody marks or ends a wear until the move is in the list.
+        let clocks = if moved.iter().any(runs_out) {
+            match self.states.timed_items.sessions.try_lock() {
+                Ok(clocks) => Some(clocks),
+                Err(_) => return Turn::NotFromMemory,
+            }
+        } else {
+            None
+        };
+        let now = clock_ms(self);
+        let mut last = None;
+        let mut left = None;
+        if let Some(item) = planned.taken_off().filter(runs_out) {
+            let lane = clocks
+                .as_ref()
+                .and_then(|clocks| clocks.get(&session)?.items.get(&item));
+            // An item that has ended is for the clock, which changes or burns it.
+            let (Some((elapsed_ms, rest)), Some((definition, _))) = (
+                lane.and_then(|lane| lane.last_wear(now)),
+                definition(item).and_then(|definition| facts(native, definition)),
+            ) else {
+                return Turn::NotFromMemory;
+            };
+            last = Some(WornTime {
+                transaction: planned.transaction(),
+                item,
+                definition,
+                elapsed_ms,
+            });
+            left = Some((item, rest));
+        }
+        let starts = planned
+            .put_on()
+            .filter(runs_out)
+            .map(|_| planned.transaction());
         let after = planned.worn.clone();
         let Ok(effects) = self.project_equipment_effects(
             session,
@@ -363,9 +450,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Turn::NotFromMemory;
         }
-        let (entry, tree) = planned.into_queued(&fence, command, press, content);
+        if left.is_some() {
+            // What the item gave until now, as the clock settles it before a stored move.
+            let safe = qualified_protection_zone(&mut runtime, self.movement_cells(), actor);
+            if let Some(state) = states.get_mut(&runtime, actor, session) {
+                state.settle_equipped_wear(now, safe != Some(false));
+            }
+        }
+        let (entry, tree) = planned.into_queued(&fence, command, press, last, content);
         let copies = &self.states.owner_copies;
-        match copies.equip(worn, &after, &moved, || {
+        match copies.equip(worn, &after, (&moved, left), || {
             journal.record_item(entry, carried, tree)
         }) {
             Some(Ok(())) => {}
@@ -379,6 +473,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 | NotRecorded::Ended
                 | NotRecorded::Closed,
             )) => return Turn::NotFromMemory,
+        }
+        if let Some(mut clocks) = clocks {
+            if let Some((item, _)) = left
+                && let Some(clock) = clocks.get_mut(&session)
+            {
+                clock.items.remove(&item);
+            }
+            if let Some(transaction) = starts {
+                self.root.observe_equipment_placement(transaction);
+            }
         }
         states
             .item_uses

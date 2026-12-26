@@ -4,7 +4,9 @@ use crate::durability::house_interior::{
     HouseInteriorSnapshot, load_house_interior_in_transaction,
 };
 use crate::durability::house_scope_handoff::HouseId;
-use crate::durability::runtime_scope_assignment::prove_current_incarnation;
+use crate::durability::runtime_scope_assignment::{
+    observe_current_incarnation, prove_current_incarnation,
+};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_gameplay_items::novelty_items::{self, GroundEffect};
 
@@ -256,6 +258,7 @@ fn house_query(
 }
 
 const CURRENT: &str = "SELECT game_item_action_house_current(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,$5::text::numeric,encode($6,'hex')::uuid,$7::text::numeric,encode($8,'hex')::uuid,$9)";
+const OBSERVED: &str = "SELECT game_house_session_observed(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,$5::text::numeric,encode($6,'hex')::uuid,$7::text::numeric,encode($8,'hex')::uuid,$9)";
 const SOURCE: &str = "SELECT * FROM game_item_action_house_source(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,$5::text::numeric,encode($6,'hex')::uuid,$7::text::numeric,encode($8,'hex')::uuid,$9,encode($10,'hex')::uuid)";
 
 async fn read_house_item_action_receipt(
@@ -449,24 +452,16 @@ impl DurabilityRoot {
     ) -> Result<bool, DurabilityError> {
         let node = node.clone();
         let context = context.clone();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx =
-                        crate::durability::db::begin_semantic_transaction(holder, deadline).await?;
-                    let current = house_action_current_in_transaction(
-                        &mut tx,
-                        &node,
-                        context.fence,
-                        &context.house,
-                    )
-                    .await?;
-                    crate::durability::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(current)
-                })
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                Ok(observe_current_incarnation(tx, &node).await?
+                    && house_query(OBSERVED, &node, context.fence, &context.house)
+                        .fetch_one(&mut **tx)
+                        .await?
+                        .try_get::<bool, _>(0)?)
             })
-            .await
+        })
+        .await
     }
 
     /// Reuse the bounded HouseInterior loader. This snapshot grants no later mutation.

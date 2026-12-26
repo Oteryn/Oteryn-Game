@@ -572,7 +572,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if faults::take(faults::Point::ImpactHolderBusy) {
             return Err(DurabilityError::RootNotReady);
         }
-        let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+        let pass = (match self
+            .root
+            .checkout_players_pass(&prepared.actors.characters())
+            .await
+            .checkout_outcome()
+        {
             crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
                 crate::gameplay_transport::flag_busy(busy);
@@ -822,7 +827,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if faults::take(faults::Point::SwingHolderBusy) {
                 return Err(DurabilityError::RootNotReady);
             }
-            let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            let pass = (match self
+                .root
+                .checkout_players_pass(&prepared.actors.characters())
+                .await
+                .checkout_outcome()
+            {
                 crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
                 crate::durability::CheckoutOutcome::Busy(busy) => {
                     crate::gameplay_transport::flag_busy(busy);
@@ -1060,7 +1070,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(Some(fence)) = self.current_quest_fence(command.game_session_id()).await else {
             return;
         };
-        let Some(pass) = (match self.root.checkout_semantic_pass().checkout_outcome() {
+        let players = [
+            *fence.character_id.as_bytes(),
+            window.attempt().target_character,
+        ];
+        let Some(pass) = (match self
+            .root
+            .checkout_players_pass(&players)
+            .await
+            .checkout_outcome()
+        {
             crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
                 crate::gameplay_transport::flag_busy(busy);
@@ -1420,11 +1439,13 @@ pub(super) async fn plan_spell_harm(
 /// for one victim or for one sorted list. A cast has several victims, so it finishes each step
 /// for all of them before the next one.
 ///
-/// Two locks still stand outside that order: a geared target's Character root, which the
-/// equipment read takes after the caster's own, and the roots and rows of a field cycle with
-/// several sources (`player_field`), which follow the ticks. Every writer above begins with the
-/// exclusive lock on the admission relations, and only that keeps those two from a deadlock.
-/// A narrower admission lock must first put them into the order.
+/// Two locks stand outside that order: a geared target's Character root, which the equipment read
+/// takes after the caster's own, and the roots and rows of a field cycle with several sources
+/// (`player_field`), which follow the ticks. Two ways keep them from a deadlock. Melee and shots
+/// name both players as the owners of their pass, which locks them in one order before the first
+/// row (`DurabilityRoot::checkout_players_pass`). A cast and a field cycle learn their victims
+/// and sources only inside the transaction, so they, death and the deadlines still lock the
+/// admission relations `EXCLUSIVE` and never run beside another writer.
 pub(super) async fn write_spell_harm(
     tx: &mut Transaction<'_, Postgres>,
     owner: &ComposedFreshAdmission<'_, '_, '_>,

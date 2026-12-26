@@ -20,11 +20,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
         let runtime = self.runtime.lock().await;
         if runtime.owner_fence().is_err()
-            || runtime.positioned_melee_census().ok().is_none_or(|rows| {
-                !rows
-                    .iter()
-                    .any(|(a, _, s)| *a == actor && *s == Some(session))
-            })
+            || runtime
+                .positioned_melee_player_rows()
+                .ok()
+                .is_none_or(|rows| {
+                    !rows
+                        .iter()
+                        .any(|(a, _, s)| *a == actor && *s == Some(session))
+                })
         {
             return;
         }

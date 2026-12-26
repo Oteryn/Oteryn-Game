@@ -308,6 +308,10 @@ where
                 .as_ref()
                 .is_some_and(|reply| !reply.lines.is_empty())
         {
+            // The reply is kept until it was written to the socket.
+            if delivered(stream).await.is_err() {
+                return Err(ServeEnd::Disconnected);
+            }
             authority.npc_reply_sent(
                 session.admitted.game_session_id,
                 command,

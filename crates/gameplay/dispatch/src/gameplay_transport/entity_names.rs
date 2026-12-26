@@ -130,7 +130,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let sources = {
             let runtime = self.runtime.lock().await;
             let house = runtime.house_observer(observer).ok()?;
-            // The entity read looks around the observer. An NPC that left this area since the
+            // The entity read looks around the observer. An actor that left this area since the
             // spatial read above is looked up in the whole Channel.
             let around = runtime
                 .read_actor_position(observer)
@@ -148,9 +148,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 hirelings = runtime.house_hireling_entities(observer, session).ok()?;
             } else {
+                let census = around.map_or_else(
+                    || runtime.positioned_melee_player_census(),
+                    |at| runtime.positioned_players_near(at, reach, true),
+                );
                 players.extend(
-                    runtime
-                        .positioned_melee_player_census()
+                    census
                         .ok()?
                         .into_iter()
                         .map(|(actor, _, session)| (actor, session)),
@@ -168,7 +171,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let source = match entity.kind {
                     EntityKind::Player => {
-                        Source::Player(players.iter().find(|(actor, _)| same(*actor))?.1)
+                        let near = players.iter().find(|(actor, _)| same(*actor));
+                        Source::Player(match near {
+                            Some((_, session)) => *session,
+                            None if house.is_some() => return None,
+                            None => {
+                                let all = runtime.positioned_melee_player_census().ok()?;
+                                all.iter().find(|(actor, ..)| same(*actor))?.2
+                            }
+                        })
                     }
                     EntityKind::Npc => {
                         let name =

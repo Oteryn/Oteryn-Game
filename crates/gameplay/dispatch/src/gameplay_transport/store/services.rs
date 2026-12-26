@@ -12,7 +12,7 @@ pub(super) async fn visible_xp_tier(
     if !catalogue.has_xp_boost() {
         return None;
     }
-    let fence = gameplay_fence(owner, admitted).await?;
+    let fence = look_fence(owner, admitted).await.ok()?;
     owner
         .root
         .read_store_xp_tier(owner.character, owner.holder, fence)

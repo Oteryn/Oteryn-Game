@@ -353,7 +353,10 @@ async fn prepare(
     let catalog = CreatureHealCatalog::from_current_native(runtime, native).map_err(|_| ())?;
     let mut cures = Vec::new();
     let mut heals = Vec::new();
-    for (actor, position, session) in runtime.positioned_actor_census().map_err(|_| ())? {
+    for (actor, position, session) in runtime
+        .positioned_actors_around(tiles.iter().map(|at| (at.x, at.y, at.floor)), false)
+        .map_err(|_| ())?
+    {
         if !tiles.contains(&position.position()) {
             continue;
         }

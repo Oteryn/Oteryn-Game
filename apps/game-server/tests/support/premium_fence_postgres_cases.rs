@@ -81,6 +81,24 @@ fn run(
     })
 }
 
+// A paying account looked Free whenever a write had the holder.
+#[test]
+fn a_premium_look_does_not_wait_for_a_write() -> TestResult {
+    run("premium_look", async |_, root| {
+        accept(root, &evidence(5, 1, EntitlementState::Active)).await?;
+        let reads = root.clone().with_test_read_connections(1);
+        let held = root.issue_ready_semantic_pass().await?;
+        let look = reads.load_premium_fence(ACCOUNT).await;
+        let with_hint = reads.load_premium_with_profile_b_hint(ACCOUNT).await;
+        drop(held);
+        let revision = look?.fence.ok_or("fence")?.latest.authority_revision;
+        let (record, _) = with_hint?;
+        assert_eq!(revision, 5);
+        assert_eq!(record.fence.ok_or("fence")?.latest.authority_revision, 5);
+        Ok(())
+    })
+}
+
 #[test]
 fn premium_fence_is_monotonic_and_idempotent() -> TestResult {
     use EntitlementState::{Active, None as NoEntitlement, Revoked};

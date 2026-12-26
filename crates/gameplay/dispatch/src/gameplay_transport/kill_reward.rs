@@ -3153,12 +3153,11 @@ fn record_quest_encounter_kill(
     };
     let forge = forge_kind.and_then(|(kind, _difficulty)| {
         let origin = runtime.read_actor_position(target).ok()?.position();
-        let census = runtime.positioned_actor_census().ok()?;
+        let census = runtime.positioned_player_census().ok()?;
         let mut involved = std::collections::BTreeSet::new();
         involved.insert(*principal.character.as_bytes());
         involved.extend(damage_shares.iter().map(|d| *d.character.as_bytes()));
         for (actor, _, session) in &census {
-            let Some(session) = session else { continue };
             if runtime
                 .bound_attacker_lease(*actor, *session)
                 .is_ok_and(|lease| involved.contains(lease.character_id().as_bytes()))
@@ -3171,7 +3170,6 @@ fn record_quest_encounter_kill(
         let recipients: Vec<_> = census
             .into_iter()
             .filter_map(|(actor, at, session)| {
-                let session = session?;
                 let lease = runtime.bound_attacker_lease(actor, session).ok()?;
                 involved
                     .contains(lease.character_id().as_bytes())

@@ -140,7 +140,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         loop {
             match self.cast_facts_once(admitted).await {
                 Err(CastFactsRefusal::HolderUnavailable)
-                    if budget.retries_unavailable(connection::AdmissionRefusal::Unavailable).await => {}
+                    if budget
+                        .retries_unavailable(connection::AdmissionRefusal::Unavailable)
+                        .await => {}
                 result => return result,
             }
         }
@@ -591,7 +593,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     ));
                 }
             } else {
-                for (entry, position, session) in runtime.positioned_melee_census().ok()? {
+                for (entry, position, session) in runtime.positioned_melee_player_rows().ok()? {
                     if !needed(entry) {
                         continue;
                     }

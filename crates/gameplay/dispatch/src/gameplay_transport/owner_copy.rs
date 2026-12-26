@@ -48,6 +48,8 @@ const HOLD_AFTER: Duration = Duration::from_secs(10);
 const ENDED_READS: u8 = 3;
 /// How long a cast is decided from one read of its caster.
 const CAST_FOR: Duration = Duration::from_secs(60);
+/// How long the Market shows one count of a depot. It decides no offer.
+const MARKET_STOCK_FOR: Duration = Duration::from_secs(10);
 /// An ended session is forgotten after this many proof reads.
 const FORGOTTEN_READS: u8 = 60;
 
@@ -268,6 +270,14 @@ struct Entry {
     /// The Quick Loot settings. Only commands of the player that need everything saved write
     /// them, so they go before each of those.
     loot_settings: Option<Arc<DurableQuickLootSettings>>,
+    market_stock: Option<MarketStock>,
+}
+
+/// The units of each item key that the depot of one town can sell.
+struct MarketStock {
+    town: u16,
+    counted_at: Instant,
+    units: Arc<BTreeMap<String, u64>>,
 }
 
 impl Entry {
@@ -295,6 +305,7 @@ impl Entry {
             unskulled: false,
             caster_reads: caster_reads::CasterReads::default(),
             loot_settings: None,
+            market_stock: None,
         }
     }
 
@@ -331,6 +342,7 @@ impl Entry {
                 self.clear(Part::Worn);
                 self.proficiency = None;
                 self.discovery = None;
+                self.market_stock = None;
                 self.clear(Part::Pvp);
             }
             Part::Worn => {
@@ -813,6 +825,40 @@ impl OwnerCopies {
         }
     }
 
+    /// What the depot of `town` can sell, as counted for `session` a moment ago. No command that
+    /// may have written an item has run since.
+    pub(super) fn market_stock(
+        &self,
+        session: GameSessionId,
+        town: u16,
+    ) -> Option<Arc<BTreeMap<String, u64>>> {
+        self.proven()?
+            .sessions
+            .get(&session)?
+            .market_stock
+            .as_ref()
+            .filter(|stock| stock.town == town && stock.counted_at.elapsed() < MARKET_STOCK_FOR)
+            .map(|stock| Arc::clone(&stock.units))
+    }
+
+    /// Only the running command of `session` calls this, after its own count.
+    pub(super) fn keep_market_stock(
+        &self,
+        session: GameSessionId,
+        town: u16,
+        units: Arc<BTreeMap<String, u64>>,
+    ) {
+        if let Some(mut copies) = self.proven()
+            && let Some(entry) = copies.sessions.get_mut(&session)
+        {
+            entry.market_stock = Some(MarketStock {
+                town,
+                counted_at: Instant::now(),
+                units,
+            });
+        }
+    }
+
     pub(super) fn discovery(&self, session: GameSessionId) -> Option<Arc<DiscoveryCopy>> {
         self.proven()?.sessions.get(&session)?.discovery.clone()
     }
@@ -1110,13 +1156,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Proves the Channel's ownership, and beside it keeps the casters read that the proof
-    /// allows. Ends only when another owner holds the scope; the Channel then takes no further
-    /// step and must stop.
+    /// allows, and the Market. Ends only when another owner holds the scope; the Channel then
+    /// takes no further step and must stop.
     pub(super) async fn run_owner_watch(&self) {
         tokio::select! {
             biased;
             () = self.keep_owner_proven() => {}
             () = DurabilityRoot::with_background_holder(self.keep_casters_read()) => {}
+            () = DurabilityRoot::with_background_holder(self.keep_market_read()) => {}
         }
     }
 

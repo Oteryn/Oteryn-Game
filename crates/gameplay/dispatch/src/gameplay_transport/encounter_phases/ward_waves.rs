@@ -91,7 +91,7 @@ impl FightState {
         now: u64,
     ) -> Result<bool, CarrierError> {
         let players: Vec<_> = runtime
-            .positioned_melee_census()?
+            .positioned_melee_player_rows()?
             .into_iter()
             .filter(|(_, at, session)| {
                 session.is_some()

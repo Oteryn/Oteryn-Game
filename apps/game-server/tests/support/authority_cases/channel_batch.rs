@@ -13,7 +13,7 @@ use crate::durability::bestiary_progress::{
 use crate::durability::channel_batch::{
     ChannelBatch, ChannelBatchId, ChannelStore, CharacterSave, ConditionValue, DurableChannelStore,
     ExperienceGroup, ExperiencePoint, ExperienceRules, KillFacts, KillMember, PositionValue,
-    SaveOutcome, SaveRefusalReason, SaveSession, TrainingChange,
+    SAVE_STREAMS, SaveOutcome, SaveRefusalReason, SaveSession, SavedBatch, TrainingChange,
 };
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::character_build::{BuildFormula, BuildOccurrence, DurableBuildState};
@@ -270,6 +270,16 @@ fn refused(outcome: &SaveOutcome, reason: SaveRefusalReason) -> TestResult<bool>
         if refusal.reason == reason && refusal.characters == [character]))
 }
 
+/// The repeat of a saved save tells the same. Only its own transaction took another time.
+fn assert_known(again: SaveOutcome, saved: SavedBatch) -> TestResult {
+    let SaveOutcome::AlreadySaved(known) = again else {
+        return Err("the save was not known".into());
+    };
+    let took = known.took;
+    assert_eq!(known, SavedBatch { took, ..saved });
+    Ok(())
+}
+
 /// A whole save lands at once over a level-up, and its resend changes no row: that is how the
 /// owner settles a COMMIT without an answer.
 #[test]
@@ -282,7 +292,7 @@ fn a_save_is_written_once_whatever_is_sent_again() -> TestResult {
                 .open(scope()?, generation, deadline())
                 .await
                 .map_err(debug)?,
-            0
+            [0; SAVE_STREAMS]
         );
         let mut first = batch(1, 60)?;
         hunt(&mut first, START, 70, &[100, 2_900])?;
@@ -299,18 +309,17 @@ fn a_save_is_written_once_whatever_is_sent_again() -> TestResult {
         let written = "3|10|9500|1|2|2|12/2518|100/90/5|1|1";
         assert_eq!(stored(h).await?, written);
 
-        assert_eq!(
-            store.save(&first.clone().into(), deadline()).await,
-            SaveOutcome::AlreadySaved(saved)
-        );
+        assert_known(store.save(&first.clone().into(), deadline()).await, saved)?;
         assert_eq!(stored(h).await?, written);
         // A restart of the list in the same process keeps the number.
+        let mut last = [0; SAVE_STREAMS];
+        last[0] = 1;
         assert_eq!(
             store
                 .open(scope()?, generation, deadline())
                 .await
                 .map_err(debug)?,
-            1
+            last
         );
         // Another save under a used number means that somebody else saves this Channel.
         assert_eq!(
@@ -406,10 +415,7 @@ fn bestiary_kills_of_a_save_count_once() -> TestResult {
             .await?)
         };
         assert_eq!(counted().await?, ("5".to_owned(), 3, 3, 3));
-        assert_eq!(
-            store.save(&first.clone().into(), deadline()).await,
-            SaveOutcome::AlreadySaved(saved)
-        );
+        assert_known(store.save(&first.clone().into(), deadline()).await, saved)?;
         assert_eq!(counted().await?, ("5".to_owned(), 3, 3, 3));
 
         let settled = h

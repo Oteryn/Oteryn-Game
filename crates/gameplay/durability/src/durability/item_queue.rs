@@ -92,7 +92,8 @@ pub struct QueuedItem {
     pub touches: Vec<[u8; 16]>,
     /// What no other action of the same physical transaction may touch, see [`GroupKeys`].
     pub keys: Vec<[u8; 16]>,
-    /// The spell lane that the action needs. Such an action is a save of its own.
+    /// The spell lane that the action needs. Such actions share a save with each other, see
+    /// [`QueuedItem::under_lane`].
     pub lane: Option<SpellLane>,
     /// The item that the action puts on the Ground, as everybody sees it from now on.
     pub ground: Option<Arc<LoopGroundItem>>,
@@ -114,7 +115,7 @@ impl fmt::Debug for QueuedItem {
             .field("session", &self.session)
             .field("touches", &self.touches)
             .field("keys", &self.keys)
-            .field("alone", &self.lane.is_some())
+            .field("under_lane", &self.lane.is_some())
             .field("write", &self.write)
             .finish_non_exhaustive()
     }
@@ -168,23 +169,13 @@ impl QueuedItem {
         self
     }
 
-    /// The action permutes the entries of a container as well. `game_item_container_sort_receipts`
-    /// takes one permutation for each physical transaction (migration 0299), so the next one ends
-    /// the group. What stands before it still shares one.
-    #[must_use]
-    pub fn sorting_a_container(mut self) -> Self {
-        self.keys.push(SORT_KEY);
-        self
-    }
-}
-
-impl QueuedItem {
     /// The action changes a row of the Ground or of a corpse. Their owner lock (advisory key 33)
     /// is only taken under the spell lane of the Channel, so the saver takes `lane` for this
-    /// action. It is never held for a group: the action is saved alone, and the players wait for
-    /// the lane as long as for one action that commits by itself.
+    /// action. It takes it once for a whole group of them. The players wait for the lane as long
+    /// as one group takes, which [`super::channel_batch::GROUP_TIME`] bounds; before, they
+    /// waited once for each action.
     #[must_use]
-    pub fn alone_under(mut self, lane: SpellLane) -> Self {
+    pub fn under_lane(mut self, lane: SpellLane) -> Self {
         self.lane = Some(lane);
         self
     }
@@ -212,16 +203,13 @@ impl QueuedItem {
     }
 }
 
-/// Stands for the one permutation of a transaction. No UUIDv7, so no item has it.
-const SORT_KEY: [u8; 16] = *b"container-sort-1";
-
 /// Which actions may share one physical transaction.
 ///
 /// The guards of the item tables run when their constraints are checked, and the store checks them
 /// after every action of a group ([`super::channel_batch::ChannelSave`]). So each receipt meets the
 /// rows exactly as its own action left them, as if it stood alone. What is left are the proofs that
-/// hold one row for the whole transaction. For uses, fluids and carried moves they were read in
-/// their last definition, and these keys follow from them:
+/// hold one row for the whole transaction. They were read in their last definition for uses,
+/// fluids, carried moves, the Ground, corpses and loot, and these keys follow from them:
 ///
 /// - an item that an action changes. Its row version is proven by the one receipt of this
 ///   transaction that names it (`game_item_instance_change_proven`,
@@ -229,9 +217,13 @@ const SORT_KEY: [u8; 16] = *b"container-sort-1";
 ///   `game_item_fluid_state_proven`), and a loop line of the item in this transaction switches its
 ///   other proofs off (`game_item_loop_line_current`);
 /// - the equipment row of a Character, which one receipt moves by one revision
-///   (`game_item_use_consistency_guard` with a worn source, `game_equipment_state_proven`);
-/// - the permutation of a container, of which a transaction has one
-///   ([`QueuedItem::sorting_a_container`]).
+///   (`game_item_use_consistency_guard` with a worn source, `game_equipment_state_proven`).
+///
+/// A permutation of a container and the time taken from a worn item had one row for each physical
+/// transaction (migrations 0299 and 0058). Migration 5283 counts them for each action instead.
+///
+/// The corpse of a kill and loot out of it never share a transaction: the MINT is the proof of
+/// every item that the loot takes.
 ///
 /// A container that is only on the way to an item is read and not changed, so any number of
 /// actions may share it. It is a key of the action that moves the container itself.

@@ -44,7 +44,7 @@ fn item_index(generation: Option<&ActiveGeneration>) -> Option<&ItemDefinitionIn
 }
 
 /// MAP-ITEM-REF-1 Part B: set atomically with the composed corpse observation
-/// ([`visible_corpses`]), [`observe_item_target`] and [`take_corpse_entry`] (CP ruling on Codex
+/// ([`visible_corpses_near`]), [`observe_item_target`] and [`take_corpse_entry`] (CP ruling on Codex
 /// 4201178872).
 const ITEM_VIEW_OFFERED: bool = true;
 
@@ -154,9 +154,30 @@ pub(super) fn native_item_appearance(
 /// read under the caller's runtime lock. Positions are in the runtime movement frame.
 /// A corpse whose definition the pinned index does not name
 /// is left out; with capability 4 not offered, or no pinned index, there are none.
+#[cfg(test)]
 pub(super) fn visible_corpses(
     runtime: &ChannelRuntimeV1,
     generation: Option<&ActiveGeneration>,
+) -> Vec<ChannelEntity> {
+    corpse_entities(runtime, generation, ChannelRuntimeV1::visible_corpses)
+}
+
+/// The part of [`visible_corpses`] at most `reach` columns and rows from `centre`.
+pub(super) fn visible_corpses_near(
+    runtime: &ChannelRuntimeV1,
+    generation: Option<&ActiveGeneration>,
+    centre: crate::foundation::MovementLocalPosition,
+    reach: u16,
+) -> Vec<ChannelEntity> {
+    corpse_entities(runtime, generation, |runtime| {
+        runtime.visible_corpses_near(centre, reach)
+    })
+}
+
+fn corpse_entities(
+    runtime: &ChannelRuntimeV1,
+    generation: Option<&ActiveGeneration>,
+    corpses: impl FnOnce(&ChannelRuntimeV1) -> Vec<VisibleRuntimeCorpse>,
 ) -> Vec<ChannelEntity> {
     if !ITEM_VIEW_OFFERED {
         return Vec::new();
@@ -164,8 +185,7 @@ pub(super) fn visible_corpses(
     let Some(index) = pinned_index(runtime, generation) else {
         return Vec::new();
     };
-    runtime
-        .visible_corpses()
+    corpses(runtime)
         .into_iter()
         .filter_map(|corpse| {
             let item_definition_ref = index.definition_ref(

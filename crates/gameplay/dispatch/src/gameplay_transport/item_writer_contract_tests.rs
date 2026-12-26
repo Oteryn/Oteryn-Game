@@ -124,6 +124,7 @@ const WRITERS: &[(&str, usize, usize, Unsaved)] = &[
     ("starter_grant/newhaven.rs", 4, 0, Started(&["tutorial_movement.rs"])),
     ("task_board/custody.rs", 0, 1, Command),
     ("torch_lifecycle.rs", 0, 2, Deadlines),
+    ("torch_lifecycle/queued.rs", 0, 1, Listed),
     ("tutorial_viola.rs", 5, 0, Command),
 ];
 
@@ -422,7 +423,7 @@ fn every_writer_that_the_server_starts_asks_the_list() -> std::io::Result<()> {
     assert_eq!(
         alone,
         BTreeSet::from([
-            // A trade is a command of a player.
+            // Beside its `commit_first` of both traders.
             "player_trade/command.rs",
             // Beside its `commit_first`.
             "pvp_death.rs",

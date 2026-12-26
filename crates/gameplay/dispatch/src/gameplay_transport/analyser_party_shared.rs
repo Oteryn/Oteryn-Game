@@ -72,12 +72,11 @@ pub(in crate::gameplay_transport) async fn prepare(
     let party_id = party.party_id.ok_or(RefusalDetail::NotInParty)?;
     let census = context
         .runtime
-        .positioned_actor_census()
+        .positioned_player_census()
         .map_err(|_| RefusalDetail::Unavailable)?;
     let local_by_character: BTreeMap<_, _> = census
         .into_iter()
         .filter_map(|(actor, _, session)| {
-            let session = session?;
             let lease = context.runtime.bound_attacker_lease(actor, session).ok()?;
             Some((*lease.character_id().as_bytes(), (actor, session)))
         })
