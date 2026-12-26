@@ -1,7 +1,43 @@
+// Embed only shards with matches. The full-catalogue tests detect new shards.
+#[allow(clippy::expect_used)] // Malformed embedded world records are a build defect.
+fn collision_ids(shards: &[&str], matches: fn(&serde_json::Value) -> bool) -> Vec<u16> {
+    let mut ids = Vec::new();
+    for shard in shards {
+        let data: serde_json::Value = serde_json::from_str(shard).expect("world catalogue");
+        for row in data["records"].as_array().expect("world records") {
+            if matches(row) {
+                let key = row["identity"]["key"].as_str().expect("identity key");
+                ids.push(
+                    key.rsplit_once(".i")
+                        .expect("appearance key")
+                        .1
+                        .parse()
+                        .expect("appearance id"),
+                );
+            }
+        }
+    }
+    ids.sort_unstable();
+    ids
+}
+
 /// The catalogue `floor_change` WorldObjects whose collision fact is `blocks_movement = true`
 /// (ascending Tibia appearance ids; kept equal to the JSON by a test). Every other floor-change
 /// record is walkable or has no collision fact (Terrain).
-const SOLID_FLOOR_CHANGE: &[u16] = &[17230, 24806, 24810, 24812, 28655];
+static SOLID_FLOOR_CHANGE: std::sync::LazyLock<Vec<u16>> = std::sync::LazyLock::new(|| {
+    collision_ids(
+        &[
+            include_str!("../../../../../../content/world/objects/objects-05000-05499.json"),
+            include_str!("../../../../../../content/world/objects/objects-08000-08499.json"),
+            include_str!("../../../../../../content/world/objects/objects-09000-09499.json"),
+        ],
+        |r| {
+            r["floor_change"]["state"] == "KNOWN"
+                && r["collision"]["blocks_movement"]["state"] == "KNOWN"
+                && r["collision"]["blocks_movement"]["value"] == true
+        },
+    )
+});
 
 // The Faceless Bane return anchor has this walkable floor decoration over its ground
 // and no native Item solidity profile. Tibia Fandom archive: /wiki/Ornate_Carpet.
@@ -12,7 +48,22 @@ const FACELESS_BANE_RETURN_CARPET: &str = "oteryn:item.tibia.i17396";
 const CURSED_CRYSTAL_STAIR: &str = "oteryn:item.tibia.i19387";
 
 // Non-solid Kazordoon WorldObjects represented by Item keys in the map.
-const KAZORDOON_ARCHWAY: [&str; 2] = ["oteryn:item.tibia.i1125", "oteryn:item.tibia.i1126"];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Archways<'a> {
+    #[serde(rename = "source")]
+    _source: &'a str,
+    kazordoon_archway: [&'a str; 2],
+}
+
+// A malformed embedded catalogue is a build defect.
+#[allow(clippy::expect_used)]
+static ARCHWAYS: std::sync::LazyLock<Archways<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/movement/archways.json"
+    ))
+    .expect("invalid embedded archways catalogue")
+});
 
 /// Whether the catalogue says the entry `key` names changes floors and can be walked onto: the
 /// compiler routes stairs and holes to Item entries that production definitions leave without a
@@ -26,26 +77,29 @@ fn walkable_floor_change(key: &str) -> bool {
 /// The `border` Terrain records whose catalogue `walkable` fact is not KNOWN true (ascending
 /// Tibia appearance ids; kept equal to `content/world/terrain` by a test): shorelines, cliffs and
 /// other borders that must keep blocking when the bundle states no solidity for them.
-const UNWALKABLE_BORDERS: &[u16] = &[
-    439, 440, 441, 442, 443, 444, 445, 446, 447, 448, 449, 450, 568, 569, 570, 4633, 4634, 4635,
-    4636, 4637, 4638, 4639, 4640, 4641, 4642, 4643, 4644, 4645, 4646, 4647, 4648, 4649, 4650, 4651,
-    4652, 6562, 6563, 6627, 6628, 6629, 6630, 6631, 6632, 6633, 6634, 6635, 6636, 6637, 6638, 6639,
-    6640, 6641, 6642, 6643, 6644, 6645, 6646, 6647, 6648, 6649, 6650, 6651, 6652, 6653, 6654, 6655,
-    6656, 6657, 6658, 6659, 6660, 6661, 6662, 6663, 6664, 6665, 6666, 6667, 6668, 6669, 6670, 6671,
-    6672, 6673, 6674, 6675, 6676, 6677, 6678, 6679, 6680, 6681, 6682, 6687, 6688, 6689, 6690, 6691,
-    6692, 6693, 6694, 7186, 8317, 8318, 11337, 11349, 11350, 11351, 11516, 11518, 11519, 11520,
-    11522, 11523, 11524, 11525, 11527, 11528, 11531, 11534, 11535, 11536, 11537, 11538, 12583,
-    12584, 12585, 12586, 12587, 12588, 12589, 12590, 12591, 12592, 12593, 12594, 15597, 15598,
-    15599, 15600, 15605, 15606, 15607, 15608, 15612, 15613, 15614, 15615, 15876, 15877, 15886,
-    15887, 20168, 21159, 21265, 21266, 21267, 21268, 21269, 21270, 21271, 21272, 21273, 21274,
-    21276, 21277, 21278, 21279, 21964, 24889, 24898, 24899, 25643, 26143, 28854, 28912, 30614,
-    30615, 31171, 31172, 31173, 31174, 31175, 31176, 31177, 31178, 31179, 31180, 31181, 31182,
-    31454, 31455, 31456, 31457, 31458, 31459, 31460, 31461, 32418, 32572, 32726, 38112, 38113,
-    38115, 38116, 38117, 38118, 38119, 38120, 38121, 38122, 38123, 38124, 38125, 38126, 38127,
-    38128, 38129, 38130, 38131, 38132, 38133, 38134, 38135, 38136, 38137, 38138, 38140, 38141,
-    38142, 38143, 38144, 38724, 38725, 38726, 38727, 38728, 38729, 38730, 38731, 38732, 38733,
-    38734, 38735,
-];
+static UNWALKABLE_BORDERS: std::sync::LazyLock<Vec<u16>> = std::sync::LazyLock::new(|| {
+    collision_ids(
+        &[
+            include_str!("../../../../../../content/world/terrain/terrain-00000-00499.json"),
+            include_str!("../../../../../../content/world/terrain/terrain-01000-01499.json"),
+            include_str!("../../../../../../content/world/terrain/terrain-01500-01999.json"),
+            include_str!("../../../../../../content/world/terrain/terrain-02000-02499.json"),
+            include_str!("../../../../../../content/world/terrain/terrain-03000-03499.json"),
+            include_str!("../../../../../../content/world/terrain/terrain-04000-04499.json"),
+            include_str!("../../../../../../content/world/terrain/terrain-05000-05499.json"),
+            include_str!("../../../../../../content/world/terrain/terrain-05500-05999.json"),
+            include_str!("../../../../../../content/world/terrain/terrain-06000-06499.json"),
+            include_str!("../../../../../../content/world/terrain/terrain-06500-06999.json"),
+            include_str!("../../../../../../content/world/terrain/terrain-07000-07499.json"),
+            include_str!("../../../../../../content/world/terrain/terrain-07500-07999.json"),
+            include_str!("../../../../../../content/world/terrain/terrain-08000-08499.json"),
+        ],
+        |r| {
+            r["kind"]["value"] == "border"
+                && !(r["walkable"]["state"] == "KNOWN" && r["walkable"]["value"] == true)
+        },
+    )
+});
 
 /// Whether the Item's routed Terrain facts allow passage when Item solidity is absent.
 /// The base tile's ground already decides whether it can be walked on. A border
@@ -175,7 +229,7 @@ fn palette_facts(
             .or_else(|| (entry.key == "oteryn:item.tibia.i1968").then_some(false))
             .unwrap_or_else(|| {
                 entry.key != CURSED_CRYSTAL_STAIR
-                    && !KAZORDOON_ARCHWAY.contains(&entry.key.as_str())
+                    && !ARCHWAYS.kazordoon_archway.contains(&entry.key.as_str())
                     && entry.key != FACELESS_BANE_RETURN_CARPET
                     && !walkable_floor_change(&entry.key)
                     && !terrain_allows_item_passage(entry)
@@ -308,4 +362,14 @@ fn palette_door(
         },
         open_solid: false,
     }
+}
+
+#[cfg(test)]
+#[test]
+fn palette_catalogue_invariants() {
+    assert_eq!(SOLID_FLOOR_CHANGE.len(), 5);
+    assert!(SOLID_FLOOR_CHANGE.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(UNWALKABLE_BORDERS.len(), 244);
+    assert!(UNWALKABLE_BORDERS.windows(2).all(|w| w[0] < w[1]));
+    assert!(ARCHWAYS.kazordoon_archway[0] < ARCHWAYS.kazordoon_archway[1]);
 }

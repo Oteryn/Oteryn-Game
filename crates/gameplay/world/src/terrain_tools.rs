@@ -6,8 +6,31 @@
 
 use std::time::Duration;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: &'a str,
+    tools: Vec<(&'a str, TerrainTool)>,
+    multitools: Vec<(&'a str, Vec<TerrainTool>)>,
+    bindings: Vec<TerrainToolBinding>,
+    energy_altar: TerrainToolBinding,
+    voice_servant_homes: [(i32, i32, i16); 25],
+    voice_mage_homes: [(i32, i32, i16); 3],
+    servants: [&'a str; 3],
+}
+
+// A malformed embedded catalogue is a build defect.
+#[allow(clippy::expect_used)]
+static CATALOGUE: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../content/interactions/terrain-tools.json"
+    ))
+    .expect("invalid embedded terrain-tools catalogue")
+});
+
 /// A tool identity from the pinned item catalogue.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 pub enum TerrainTool {
     ElementalSoil(u16),
     Shovel,
@@ -24,38 +47,16 @@ impl TerrainTool {
     pub fn from_production_key(key: &str) -> Option<Self> {
         // Crystal 201189f8 data-global/scripts/lib/register_actions.lua:884-943 and
         // :1035-1045; data/scripts/actions/tools/sickle.lua:4-7.
-        const SCYTHES: [&str; 2] = ["oteryn:item.tibia.i3453", "oteryn:item.tibia.i9596"];
-        const SICKLES: [&str; 1] = ["oteryn:item.tibia.i3293"];
-        const CROWBARS: [&str; 2] = ["oteryn:item.tibia.i3304", "oteryn:item.tibia.i9598"];
-        if SCYTHES.contains(&key) {
-            return Some(Self::Scythe);
-        }
-        if SICKLES.contains(&key) {
-            return Some(Self::Sickle);
-        }
-        if CROWBARS.contains(&key) {
-            return Some(Self::Crowbar);
-        }
-        Some(match key {
-            "oteryn:item.tibia.i940" => Self::ElementalSoil(940),
-            "oteryn:item.tibia.i941" => Self::ElementalSoil(941),
-            "oteryn:item.tibia.i944" => Self::ElementalSoil(944),
-            "oteryn:item.tibia.i945" => Self::ElementalSoil(945),
-            "oteryn:item.tibia.i3457" | "oteryn:item.tibia.i5710" => Self::Shovel,
-            "oteryn:item.tibia.i3456" => Self::Pick,
-            // Crystal register_actions.lua:864-885 routes each Secret Agent multi-tool
-            // through the matching ordinary tool action.
-            "oteryn:item.tibia.i3308" | "oteryn:item.tibia.i3330" | "oteryn:item.tibia.i9594" => {
-                Self::Machete
-            }
-            "oteryn:item.tibia.i12077" => Self::SlimeGobbler,
-            _ => return None,
-        })
+        CATALOGUE
+            .tools
+            .iter()
+            .find_map(|&(id, tool)| (id == key).then_some(tool))
     }
 }
 
 /// One admitted state in a transform/regrowth chain.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DecayStep {
     pub state: u32,
     pub after: Duration,
@@ -63,7 +64,8 @@ pub struct DecayStep {
 
 /// Qualified mapping. A nonempty `yield_item` requires the owner to mint atomically with the
 /// first state change or refuse the request. Each decay step requires a durable deadline.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TerrainToolBinding {
     pub tool: TerrainTool,
     pub target: u32,
@@ -91,25 +93,11 @@ pub fn dispatch<'a>(
 ) -> Option<TerrainTransformPlan<'a>> {
     let tool = TerrainTool::from_production_key(tool_key)?;
     // Crystal's Secret Agent scripts try these actions in source order.
-    let tools: &[TerrainTool] = match tool_key {
-        "oteryn:item.tibia.i9594" => {
-            &[TerrainTool::Shovel, TerrainTool::Pick, TerrainTool::Machete]
-        }
-        "oteryn:item.tibia.i9596" => &[
-            TerrainTool::Scythe,
-            TerrainTool::Sickle,
-            TerrainTool::Shovel,
-            TerrainTool::Pick,
-            TerrainTool::Machete,
-        ],
-        "oteryn:item.tibia.i9598" => &[
-            TerrainTool::Crowbar,
-            TerrainTool::Shovel,
-            TerrainTool::Pick,
-            TerrainTool::Machete,
-        ],
-        _ => std::slice::from_ref(&tool),
-    };
+    let tools = CATALOGUE
+        .multitools
+        .iter()
+        .find(|(key, _)| *key == tool_key)
+        .map_or(std::slice::from_ref(&tool), |(_, tools)| tools.as_slice());
     let binding = tools.iter().find_map(|tool| {
         catalogue.iter().find(|binding| {
             binding.tool == *tool
@@ -173,14 +161,11 @@ pub fn sand_coin_binding() -> TerrainToolBinding {
 
 /// Every carried item that Crystal routes through `onUseShovel`.
 pub fn is_shovel(tool_key: &str) -> bool {
-    matches!(
-        tool_key,
-        "oteryn:item.tibia.i3457"
-            | "oteryn:item.tibia.i5710"
-            | "oteryn:item.tibia.i9594"
-            | "oteryn:item.tibia.i9596"
-            | "oteryn:item.tibia.i9598"
-    )
+    TerrainTool::from_production_key(tool_key) == Some(TerrainTool::Shovel)
+        || CATALOGUE
+            .multitools
+            .iter()
+            .any(|(key, tools)| *key == tool_key && tools.contains(&TerrainTool::Shovel))
 }
 
 /// Bounded mappings. Digging and jungle grass are backed by Canary register_actions.lua at
@@ -190,228 +175,7 @@ pub fn is_shovel(tool_key: &str) -> bool {
 /// regrowth. Crystal data-crystal/scripts/lib/register_actions.lua:448-452 delegates
 /// crowbar cask row at register_actions.lua:946-954 transforms for three minutes.
 pub fn crystal_core_bindings() -> Vec<TerrainToolBinding> {
-    let mut bindings = vec![
-        TerrainToolBinding {
-            tool: TerrainTool::Pick,
-            target: 867,
-            required_action: None,
-            transformed: 868,
-            yield_item: None,
-            decay: vec![DecayStep {
-                state: 867,
-                after: Duration::from_secs(600),
-            }],
-        },
-        TerrainToolBinding {
-            tool: TerrainTool::Machete,
-            target: 3696,
-            required_action: None,
-            transformed: 3695,
-            yield_item: None,
-            decay: vec![DecayStep {
-                state: 3696,
-                after: Duration::from_secs(300),
-            }],
-        },
-        TerrainToolBinding {
-            tool: TerrainTool::Machete,
-            target: 3702,
-            required_action: None,
-            transformed: 3701,
-            yield_item: None,
-            decay: vec![DecayStep {
-                state: 3702,
-                after: Duration::from_secs(300),
-            }],
-        },
-        TerrainToolBinding {
-            tool: TerrainTool::Machete,
-            target: 17153,
-            required_action: None,
-            transformed: 17151,
-            yield_item: None,
-            decay: vec![
-                DecayStep {
-                    state: 17152,
-                    after: Duration::from_secs(21600),
-                },
-                DecayStep {
-                    state: 17153,
-                    after: Duration::from_secs(21600),
-                },
-            ],
-        },
-        TerrainToolBinding {
-            tool: TerrainTool::Shovel,
-            target: 867,
-            required_action: None,
-            transformed: 868,
-            yield_item: None,
-            decay: vec![DecayStep {
-                state: 867,
-                after: Duration::from_secs(600),
-            }],
-        },
-        TerrainToolBinding {
-            tool: TerrainTool::Pick,
-            target: 354,
-            required_action: Some(101),
-            transformed: 394,
-            yield_item: None,
-            decay: vec![DecayStep {
-                state: 354,
-                after: Duration::from_secs(300),
-            }],
-        },
-        TerrainToolBinding {
-            tool: TerrainTool::Pick,
-            target: 355,
-            required_action: Some(101),
-            transformed: 394,
-            yield_item: None,
-            decay: vec![DecayStep {
-                state: 354,
-                after: Duration::from_secs(300),
-            }],
-        },
-        TerrainToolBinding {
-            tool: TerrainTool::Scythe,
-            target: 3653,
-            required_action: None,
-            transformed: 3651,
-            yield_item: Some(3605),
-            decay: vec![
-                DecayStep {
-                    state: 3652,
-                    after: Duration::from_secs(240),
-                },
-                DecayStep {
-                    state: 3653,
-                    after: Duration::from_secs(240),
-                },
-            ],
-        },
-        TerrainToolBinding {
-            tool: TerrainTool::Scythe,
-            target: 5464,
-            required_action: None,
-            transformed: 5463,
-            yield_item: Some(5466),
-            decay: Vec::new(),
-        },
-        TerrainToolBinding {
-            tool: TerrainTool::Sickle,
-            target: 5463,
-            required_action: None,
-            transformed: 5462,
-            yield_item: Some(5466),
-            decay: vec![
-                DecayStep {
-                    state: 5470,
-                    after: Duration::from_secs(240),
-                },
-                DecayStep {
-                    state: 5465,
-                    after: Duration::from_secs(240),
-                },
-            ],
-        },
-        TerrainToolBinding {
-            tool: TerrainTool::Crowbar,
-            target: 4848,
-            required_action: Some(40041),
-            transformed: 3134,
-            yield_item: None,
-            decay: vec![DecayStep {
-                state: 4848,
-                after: Duration::from_secs(180),
-            }],
-        },
-    ];
-    // M08B: pick holes without an items.xml duration/decayTo stay open until reset.
-    // Crystal data/items/items.xml:18875-18881 (7236 has none; 7237 -> 7200 in 900 s)
-    // and :42477-42479 (21342 has no decay). Do not apply spent fishing-hole decay here.
-    bindings.extend([(593, 594, 60), (606, 615, 300), (608, 609, 300)].map(
-        |(target, transformed, secs)| TerrainToolBinding {
-            tool: TerrainTool::Pick,
-            target,
-            required_action: None,
-            transformed,
-            yield_item: None,
-            decay: vec![DecayStep {
-                state: target,
-                after: Duration::from_secs(secs),
-            }],
-        },
-    ));
-    // Crystal 201189f8 data-global/scripts/lib/register_actions.lua:629,637.
-    const QUEST_PICK_ROWS: [(u32, u32); 2] = [(7200, 7236), (21341, 21342)];
-    bindings.extend(
-        QUEST_PICK_ROWS.map(|(target, transformed)| TerrainToolBinding {
-            tool: TerrainTool::Pick,
-            target,
-            required_action: None,
-            transformed,
-            yield_item: None,
-            decay: Vec::new(),
-        }),
-    );
-    // Global's loose stone piles all open to their immediately following appearance. Keep this
-    // family data-driven so the production USE_WITH path applies the same custody, CAS, receipt,
-    // and deadline recovery as the large-hole mapping above.
-    bindings.extend(
-        [(593, 60), (606, 300), (608, 300), (21341, 0)].map(|(target, secs)| TerrainToolBinding {
-            tool: TerrainTool::Shovel,
-            target,
-            required_action: None,
-            transformed: target + 1,
-            yield_item: None,
-            decay: if secs == 0 {
-                Vec::new()
-            } else {
-                vec![DecayStep {
-                    state: target,
-                    after: Duration::from_secs(secs),
-                }]
-            },
-        }),
-    );
-    // Crystal register_actions.lua:425-429; items.xml closes the open hole 615
-    // after 300 s with the loose stone pile 606, not with sand.
-    // `dig_sand` decides whether a use of a marked place reaches this binding.
-    bindings.push(TerrainToolBinding {
-        tool: TerrainTool::Shovel,
-        target: SAND,
-        required_action: Some(MARKED_SAND_ACTION),
-        transformed: 615,
-        yield_item: None,
-        decay: vec![DecayStep {
-            state: 606,
-            after: Duration::from_secs(300),
-        }],
-    });
-    // Crystal register_actions.lua:441-447 opens Zirella's tutorial pile to 594.
-    bindings.push(TerrainToolBinding {
-        tool: TerrainTool::Shovel,
-        target: 7749,
-        required_action: None,
-        transformed: 594,
-        yield_item: None,
-        decay: vec![DecayStep {
-            state: 7749,
-            after: Duration::from_secs(30),
-        }],
-    });
-    // Crystal their_masters_voice.lua:43,111-127. The encounter's one-hour reset is
-    // shared, so these individual mutations must not invent independent regrowth clocks.
-    bindings.extend((12059..=12063).map(|target| TerrainToolBinding {
-        tool: TerrainTool::SlimeGobbler,
-        target,
-        required_action: None,
-        transformed: 12065,
-        yield_item: None,
-        decay: Vec::new(),
-    }));
+    let mut bindings = CATALOGUE.bindings.clone();
     bindings.extend(
         oteryn_gameplay_items::elemental_soil::CHARGES.map(|(soil, before, after)| {
             TerrainToolBinding {
@@ -428,14 +192,7 @@ pub fn crystal_core_bindings() -> Vec<TerrainToolBinding> {
         }),
     );
     // Crystal soils1.lua: energy adds a field; it neither replaces nor decays the altar.
-    bindings.push(TerrainToolBinding {
-        tool: TerrainTool::ElementalSoil(945),
-        target: 7737,
-        required_action: None,
-        transformed: 7737,
-        yield_item: None,
-        decay: Vec::new(),
-    });
+    bindings.push(CATALOGUE.energy_altar.clone());
     bindings
 }
 
@@ -443,35 +200,10 @@ pub fn crystal_core_bindings() -> Vec<TerrainToolBinding> {
 /// 9024836cf5c3cf570067c58383e9c4bd548b409d8650029d02ed91e36b5d746a).
 /// These are source home positions, in carrier floor coordinates. The existing
 /// World spawn projection supplies deterministic World/encounter/wave draws.
-pub const VOICE_SERVANT_HOMES: [(i32, i32, i16); 25] = [
-    (33313, 31852, 9),
-    (33313, 31881, 9),
-    (33328, 31860, 9),
-    (33328, 31873, 9),
-    (33328, 31885, 9),
-    (33308, 31873, 9),
-    (33320, 31873, 9),
-    (33335, 31873, 9),
-    (33360, 31873, 9),
-    (33336, 31914, 9),
-    (33343, 31914, 9),
-    (33353, 31914, 9),
-    (33361, 31914, 9),
-    (33345, 31900, 9),
-    (33352, 31900, 9),
-    (33355, 31854, 9),
-    (33355, 31885, 9),
-    (33345, 31864, 9),
-    (33345, 31881, 9),
-    (33309, 31867, 9),
-    (33317, 31879, 9),
-    (33311, 31854, 9),
-    (33334, 31889, 9),
-    (33340, 31890, 9),
-    (33347, 31889, 9),
-];
-pub const VOICE_MAGE_HOMES: [(i32, i32, i16); 3] =
-    [(33328, 31859, 9), (33367, 31873, 9), (33349, 31899, 9)];
+pub static VOICE_SERVANT_HOMES: std::sync::LazyLock<[(i32, i32, i16); 25]> =
+    std::sync::LazyLock::new(|| CATALOGUE.voice_servant_homes);
+pub static VOICE_MAGE_HOMES: std::sync::LazyLock<[(i32, i32, i16); 3]> =
+    std::sync::LazyLock::new(|| CATALOGUE.voice_mage_homes);
 
 /// Resolve an owned native home slot, never the creature's roaming death position.
 pub fn voice_servant_ordinal(home: (i32, i32, i16)) -> Option<u8> {
@@ -489,9 +221,9 @@ pub fn voice_servants(mut draw: impl FnMut(u8) -> u64) -> [VoiceSpawn; 25] {
     std::array::from_fn(|ordinal| {
         let roll = ((u128::from(draw(ordinal as u8)) * 100) >> 64) as u8;
         let creature = match roll {
-            0..=9 => "oteryn:creature.diamond_servant",
-            10..=39 => "oteryn:creature.golden_servant",
-            _ => "oteryn:creature.iron_servant",
+            0..=9 => CATALOGUE.servants[0],
+            10..=39 => CATALOGUE.servants[1],
+            _ => CATALOGUE.servants[2],
         };
         (creature, VOICE_SERVANT_HOMES[ordinal])
     })
@@ -779,4 +511,27 @@ mod tests {
             ("oteryn:creature.mad_mage", VOICE_MAGE_HOMES[2])
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn terrain_tool_catalogue_invariants() {
+    assert_eq!(CATALOGUE.tools.len(), 16);
+    assert_eq!(CATALOGUE.multitools.len(), 3);
+    assert_eq!(CATALOGUE.bindings.len(), 27);
+    assert_eq!(CATALOGUE.voice_servant_homes.len(), 25);
+    assert_eq!(CATALOGUE.voice_mage_homes.len(), 3);
+    assert_eq!(CATALOGUE.servants.len(), 3);
+    assert!(
+        CATALOGUE
+            .tools
+            .iter()
+            .enumerate()
+            .all(|(i, (key, _))| CATALOGUE.tools[..i].iter().all(|(other, _)| other != key))
+    );
+    assert!(CATALOGUE.bindings.iter().enumerate().all(|(i, b)| {
+        CATALOGUE.bindings[..i]
+            .iter()
+            .all(|a| (a.tool, a.target, a.required_action) != (b.tool, b.target, b.required_action))
+    }));
 }
