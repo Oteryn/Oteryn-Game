@@ -957,7 +957,16 @@
           "floor": -7
         },
         "action": 46315,
-        "appearance": 20450
+        "appearance": 20450,
+        "native": {
+          "position": {
+            "x": 32761,
+            "y": 32630,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 20450
+        }
       },
       "lever": null,
       "reversible": false,
@@ -1000,7 +1009,16 @@
           "floor": -9
         },
         "action": 46318,
-        "appearance": 5131
+        "appearance": 5131,
+        "native": {
+          "position": {
+            "x": 32700,
+            "y": 32244,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 5131
+        }
       },
       "lever": null,
       "reversible": false,
@@ -1040,7 +1058,16 @@
           "floor": -9
         },
         "action": 46318,
-        "appearance": 5131
+        "appearance": 5131,
+        "native": {
+          "position": {
+            "x": 32700,
+            "y": 32255,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 5131
+        }
       },
       "lever": null,
       "reversible": false,
@@ -1080,7 +1107,16 @@
           "floor": -8
         },
         "action": 46318,
-        "appearance": 5131
+        "appearance": 5131,
+        "native": {
+          "position": {
+            "x": 32700,
+            "y": 32275,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 5131
+        }
       },
       "lever": null,
       "reversible": false,
@@ -1120,7 +1156,16 @@
           "floor": -8
         },
         "action": 46320,
-        "appearance": 5122
+        "appearance": 5122,
+        "native": {
+          "position": {
+            "x": 32719,
+            "y": 32264,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 5122
+        }
       },
       "lever": null,
       "reversible": false,
@@ -1163,7 +1208,16 @@
           "floor": -8
         },
         "action": 46318,
-        "appearance": 1660
+        "appearance": 1660,
+        "native": {
+          "position": {
+            "x": 33088,
+            "y": 32388,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 1660
+        }
       },
       "lever": null,
       "reversible": false,
@@ -1203,7 +1257,16 @@
           "floor": -9
         },
         "action": 46318,
-        "appearance": 5287
+        "appearance": 5287,
+        "native": {
+          "position": {
+            "x": 32606,
+            "y": 32629,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 5287
+        }
       },
       "lever": null,
       "reversible": false,
@@ -1246,7 +1309,16 @@
           "floor": -7
         },
         "action": 46318,
-        "appearance": 1698
+        "appearance": 1698,
+        "native": {
+          "position": {
+            "x": 32671,
+            "y": 32652,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 1698
+        }
       },
       "lever": null,
       "reversible": false,
