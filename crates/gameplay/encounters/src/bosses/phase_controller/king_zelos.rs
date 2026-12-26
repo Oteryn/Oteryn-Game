@@ -6,7 +6,33 @@ use oteryn_gameplay_entities::{
 };
 
 pub const ATTEMPT_US: u64 = 24 * 60 * 1_000_000;
-pub const EXIT: MovementLocalPosition = at(32172, 31918, 8);
+// Crystal 201189f8 actions_king_zelos_lever.lua and grave_danger_king_zelos.lua.
+// Dispatch uses these coordinates by value. The fixed numeric JSON array
+// is also a Rust array expression, so these bindings can remain const.
+const POINTS: [[i32; 3]; 4] =
+    include!("../../../../../../content/encounters/bosses/king-zelos-passages.json");
+const fn point(index: usize) -> MovementLocalPosition {
+    let [x, y, z] = POINTS[index];
+    assert!(z >= 0 && z <= 15);
+    let floor = z as i16;
+    at(x, y, floor)
+}
+#[test]
+fn public_points_are_distinct_json_triples() -> Result<(), serde_json::Error> {
+    let points: [[i32; 3]; 4] = serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/bosses/king-zelos-passages.json"
+    ))?;
+    assert_eq!(points, POINTS);
+    assert_eq!(
+        points
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        4
+    );
+    Ok(())
+}
+pub const EXIT: MovementLocalPosition = point(0);
 const RITUAL_MS: u64 = 6 * 60 * 1_000;
 const RESURRECTION_MS: u64 = 30_000;
 const SHARD: &str = "oteryn:creature.shard_of_magnor";
@@ -45,9 +71,9 @@ static KING_POST: std::sync::LazyLock<MovementLocalPosition> = std::sync::LazyLo
     at(x, y, floor)
 });
 
-pub const LEGACY_EXIT: MovementLocalPosition = at(33442, 31548, 13);
-pub const GATE: MovementLocalPosition = at(33443, 31532, 13);
-pub const ARRIVAL: MovementLocalPosition = at(33443, 31540, 13);
+pub const LEGACY_EXIT: MovementLocalPosition = point(1);
+pub const GATE: MovementLocalPosition = point(2);
+pub const ARRIVAL: MovementLocalPosition = point(3);
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RoleRow<'a> {

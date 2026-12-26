@@ -33,6 +33,32 @@ pub struct RoomPosition {
     pub floor: i16,
 }
 
+// Crystal bakragore.lua:312-611, chagorz.lua:166-367 and vemiath.lua:304-363.
+// Dispatch uses these coordinates by value. The fixed numeric JSON array
+// is also a Rust array expression, so these bindings can remain const.
+const POINTS: [[i32; 3]; 4] =
+    include!("../../../../../../content/encounters/bosses/rotten-blood-centres.json");
+const fn point(index: usize) -> RoomPosition {
+    let [x, y, z] = POINTS[index];
+    assert!(z >= 0 && z <= 15);
+    let floor = z as i16;
+    RoomPosition { x, y, floor }
+}
+#[test]
+fn public_points_are_distinct_json_triples() -> Result<(), serde_json::Error> {
+    let points: [[i32; 3]; 4] = serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/bosses/rotten-blood-centres.json"
+    ))?;
+    assert_eq!(points, POINTS);
+    assert_eq!(
+        points
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        4
+    );
+    Ok(())
+}
 impl RoomPosition {
     fn in_range(self, other: Self, range: u16) -> bool {
         self.floor == other.floor

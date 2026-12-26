@@ -23,16 +23,35 @@ pub const BOSS_SPEED: u16 = 200;
 pub const REFLECT_PERCENT_PER_ELEMENT: u8 = 10;
 pub const SOULSNATCHER_DAMAGE_MIN: u32 = 500;
 pub const SOULSNATCHER_DAMAGE_MAX: u32 = 1_000;
-pub static BOSS_HOME: std::sync::LazyLock<RoomPosition> = std::sync::LazyLock::new(|| DATA.home);
-
-pub const BOSS_SPHERE_SPOT: RoomPosition = RoomPosition {
-    x: 33741,
-    y: 31659,
-    floor: 14,
-};
-pub static SPHERE_SPAWN: std::sync::LazyLock<RoomPosition> =
-    std::sync::LazyLock::new(|| DATA.sphere_spawn);
-
+// Crystal Goshnar's Greed W01a-2-greed-souls.
+// Dispatch uses these coordinates by value. The fixed numeric JSON array
+// is also a Rust array expression, so these bindings can remain const.
+const POINTS: [[i32; 3]; 6] =
+    include!("../../../../../../content/encounters/soul-war-greed/positions.json");
+const fn point(index: usize) -> RoomPosition {
+    let [x, y, z] = POINTS[index];
+    assert!(z >= 0 && z <= 15);
+    let floor = z as i16;
+    RoomPosition { x, y, floor }
+}
+#[test]
+fn public_points_are_distinct_json_triples() -> Result<(), serde_json::Error> {
+    let points: [[i32; 3]; 6] = serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/soul-war-greed/positions.json"
+    ))?;
+    assert_eq!(points, POINTS);
+    assert_eq!(
+        points
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        6
+    );
+    Ok(())
+}
+pub const BOSS_HOME: RoomPosition = point(0);
+pub const BOSS_SPHERE_SPOT: RoomPosition = point(1);
+pub const SPHERE_SPAWN: RoomPosition = point(2);
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, serde::Deserialize)]
 pub enum GreedMinion {
     Greedbeast,
@@ -64,11 +83,11 @@ impl GreedMinion {
         }
     }
 
-    pub fn spawn_position(self) -> RoomPosition {
+    pub const fn spawn_position(self) -> RoomPosition {
         match self {
-            Self::Greedbeast => DATA.greedbeast,
-            Self::Soulsnatcher => DATA.soulsnatcher,
-            Self::WeakSoul | Self::StrongSoul | Self::PowerfulSoul => DATA.soul,
+            Self::Greedbeast => point(3),
+            Self::Soulsnatcher => point(4),
+            Self::WeakSoul | Self::StrongSoul | Self::PowerfulSoul => point(5),
         }
     }
 }
@@ -132,20 +151,7 @@ pub enum GreedRefusal {
 pub fn extended_spawn_offsets(
     mut draw_below: impl FnMut(u32) -> u32,
 ) -> Result<[(i32, i32); 12], GreedRefusal> {
-    let mut offsets = [
-        (0, -2),
-        (-1, -1),
-        (0, -1),
-        (1, -1),
-        (-2, 0),
-        (-1, 0),
-        (1, 0),
-        (2, 0),
-        (-1, 1),
-        (0, 1),
-        (1, 1),
-        (0, 2),
-    ];
+    let mut offsets = DATA.offsets;
     let (first, remaining) = offsets.split_at_mut(4);
     for group in [first, remaining] {
         for index in (1..group.len()).rev() {
@@ -369,7 +375,7 @@ impl GoshnarsGreedRoom {
                 GreedEffect::BossSpeed { speed: 0 },
                 GreedEffect::SpawnMonster {
                     creature_key: SOUL_SPHERE,
-                    position: *SPHERE_SPAWN,
+                    position: SPHERE_SPAWN,
                     forced: true,
                 },
                 GreedEffect::FinishBossThink { interval_ms },
@@ -428,7 +434,7 @@ impl GoshnarsGreedRoom {
 
     fn schedule_greed_spawn(&mut self, minion: GreedMinion, now_ms: u64) {
         let position = minion.spawn_position();
-        for delay in [7_000, 8_000, 9_000] {
+        for delay in DATA.teleport_delays_ms {
             self.scheduled
                 .push((now_ms + delay, GreedEffect::TeleportMagic { position }));
         }
@@ -452,7 +458,7 @@ impl GoshnarsGreedRoom {
         effects.extend([
             GreedEffect::BossImmune { immune: false },
             GreedEffect::BossTeleport {
-                position: *BOSS_HOME,
+                position: BOSS_HOME,
             },
             GreedEffect::BossSpeed { speed: BOSS_SPEED },
         ]);
@@ -470,12 +476,9 @@ mod tests;
 struct Catalogue {
     #[serde(rename = "source")]
     _source: String,
-    home: RoomPosition,
-    sphere_spawn: RoomPosition,
-    greedbeast: RoomPosition,
-    soulsnatcher: RoomPosition,
-    soul: RoomPosition,
     opening: [GreedMinion; 3],
+    offsets: [(i32, i32); 12],
+    teleport_delays_ms: [u64; 3],
 }
 
 // Malformed embedded data is a build defect.
@@ -490,6 +493,14 @@ static DATA: std::sync::LazyLock<Catalogue> = std::sync::LazyLock::new(|| {
 #[test]
 fn embedded_rows_preserve_source_invariants() {
     assert_eq!(DATA.opening.len(), 3);
+    assert!(DATA.teleport_delays_ms.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(
+        DATA.offsets
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        12
+    );
     assert!(
         DATA.opening
             .iter()

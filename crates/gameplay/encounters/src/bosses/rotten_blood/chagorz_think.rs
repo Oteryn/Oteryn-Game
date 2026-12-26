@@ -6,11 +6,7 @@ use std::collections::BTreeMap;
 pub const CHAGORZ_KEY: &str = "oteryn:creature.chagorz";
 pub const PILLAR_KEY: &str = "oteryn:creature.pillar_of_dark_energy";
 pub const ELDER_BLOODJAW_KEY: &str = "oteryn:creature.elder_bloodjaw";
-pub const CHAGORZ_ROOM_CENTRE: RoomPosition = RoomPosition {
-    x: 33_043,
-    y: 32_366,
-    floor: 15,
-};
+pub const CHAGORZ_ROOM_CENTRE: RoomPosition = super::point(2);
 pub const PILLAR_FLOOR: u8 = 4;
 pub const PILLAR_COUNT_RANGE_TILES: u16 = 16;
 pub const PILLAR_OFFSET_TILES: u8 = 1;

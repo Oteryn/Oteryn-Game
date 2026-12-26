@@ -10,16 +10,8 @@ pub const BAKRAGORE_KEY: &str = "oteryn:creature.bakragore";
 pub const MUSHROOM_KEY: &str = "oteryn:creature.mushroom";
 pub const PILLAR_KEY: &str = "oteryn:creature.pillar_of_dark_energy";
 pub const ELDER_BLOODJAW_KEY: &str = "oteryn:creature.elder_bloodjaw";
-pub const BAKRAGORE_ROOM_CENTRE: RoomPosition = RoomPosition {
-    x: 33_043,
-    y: 32_397,
-    floor: 15,
-};
-pub const AGONY_ROOM_CENTRE: RoomPosition = RoomPosition {
-    x: 33_044,
-    y: 32_398,
-    floor: 15,
-};
+pub const BAKRAGORE_ROOM_CENTRE: RoomPosition = super::point(0);
+pub const AGONY_ROOM_CENTRE: RoomPosition = super::point(1);
 pub const AGONY_ROOM_RANGE_TILES: u16 = 20;
 pub const AGONY_ROOM_DEFAULT_Y_TILES: u16 = 11;
 pub const AGONY_CHECK_INTERVAL_MS: u64 = 1_000;
