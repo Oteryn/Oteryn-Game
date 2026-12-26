@@ -370,8 +370,12 @@ impl RoomFight {
             self.due.clear();
             self.late.clear();
             self.events.clear();
+            let leave_by = now_us.saturating_add(u64::from(self.room.after_kill_ms) * 1_000);
             if !self.room.open {
-                self.deadline = now_us.saturating_add(u64::from(self.room.after_kill_ms) * 1_000);
+                self.deadline = leave_by;
+            } else if self.room.doors.is_empty() {
+                // Without a door nobody else comes in for this fight, so it only may end sooner.
+                self.deadline = self.deadline.min(leave_by);
             }
         }
         self.events.push(Event::Death(creature, at));

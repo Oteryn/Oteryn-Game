@@ -51,6 +51,8 @@ mod pit_exit;
 mod pit_reset;
 #[path = "arena_match/portal_step.rs"]
 mod portal_step;
+#[path = "arena_match/prize_chest.rs"]
+mod prize_chest;
 #[path = "arena_match/timeout_poll.rs"]
 mod timeout_poll;
 #[cfg(test)]

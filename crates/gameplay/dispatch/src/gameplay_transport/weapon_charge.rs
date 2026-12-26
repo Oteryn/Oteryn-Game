@@ -215,12 +215,39 @@ impl WeaponCharges {
     /// Put what the weapons of a session lost into the list, one entry for each. What the list
     /// does not take now goes with the next round.
     pub(super) fn record(&self, fence: &CurrentCharacterItemFence, journal: &ChannelJournal) {
+        if let Some(lanes) = self.lock().get_mut(&fence.game_session_id) {
+            Self::record_lanes(lanes, fence, journal);
+        }
+    }
+
+    /// Put what the weapons of a session lost into the list, and only then let its command begin,
+    /// because the list takes no such entry during a command. No swing comes between the two.
+    /// False: the list did not take everything, and no command began.
+    pub(super) fn record_before_command(
+        &self,
+        fence: &CurrentCharacterItemFence,
+        journal: &ChannelJournal,
+    ) -> bool {
         let mut sessions = self.lock();
-        let Some(lanes) = sessions.get_mut(&fence.game_session_id) else {
-            return;
-        };
+        let recorded = sessions
+            .get_mut(&fence.game_session_id)
+            .is_none_or(|lanes| Self::record_lanes(lanes, fence, journal));
+        if recorded {
+            journal.begin_command(fence.game_session_id);
+        }
+        recorded
+    }
+
+    /// Whether the list took every entry.
+    fn record_lanes(
+        lanes: &mut Lanes,
+        fence: &CurrentCharacterItemFence,
+        journal: &ChannelJournal,
+    ) -> bool {
+        let mut all = true;
         for (item, lane) in lanes.iter_mut().filter(|(_, lane)| lane.spent > 0) {
             let Some(transaction) = super::channel_journal::new_id() else {
+                all = false;
                 continue;
             };
             let spent = SpentCharges {
@@ -232,8 +259,11 @@ impl WeaponCharges {
             if journal.record_beside(spent.into_queued(fence)).is_ok() {
                 lane.spent = 0;
                 lane.marks = lane.marks.saturating_add(1);
+            } else {
+                all = false;
             }
         }
+        all
     }
 
     /// The worn weapon is `item`. What is not worn any more only waits for its last entry.
@@ -285,6 +315,12 @@ impl WeaponCharges {
     #[cfg(test)]
     pub(super) fn unsaved(&self, session: GameSessionId, item: [u8; 16]) -> u32 {
         self.with(session, item, |lane| lane.spent).unwrap_or(0)
+    }
+
+    /// One more use of this weapon.
+    #[cfg(test)]
+    pub(super) fn swing_again(&self, session: GameSessionId, item: [u8; 16]) {
+        self.with(session, item, Lane::spend);
     }
 
     /// What the content would say with a target for this weapon.
