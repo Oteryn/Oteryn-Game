@@ -1695,6 +1695,7 @@
       ],
       "effects": {
         "encounter": {
+          "busy": "A player is already inside the boss room.",
           "minimum_level": 1,
           "players": [
             {

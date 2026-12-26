@@ -16393,14 +16393,24 @@
       "return_on_failure": true,
       "failure_message": null,
       "requirements": null,
-      "success_message": "You have absorbed enough energy.",
+      "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
         "content/world/placements/region-z13-x128-y128.b3:1:sha256:7650ba15c3448a0959cc5af22d51c9a257666bd05f91c5e072f57b72c1b49647",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_replica_servants.lua:1-40:sha256:d891c189f1793170275cd65b479483fe1b61a53eb8960672cf02ec667deda1aa",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_servant_teleport.lua:1-31:sha256:19e626c8ab695ba350366451bcf824098d5518f8cd1b9b6ec77abcabfb88445e"
-      ]
+      ],
+      "failure_teleport": {
+        "x": 32815,
+        "y": 32872,
+        "floor": -13
+      },
+      "effects": {
+        "force_failure_teleport": true,
+        "failure_magic": 11,
+        "failure_teleport_effect": 11
+      }
     },
     {
       "key": "oteryn:quest-callback/questpc7-forgotten-lloyd-lever",
