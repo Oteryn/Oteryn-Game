@@ -269,15 +269,6 @@ async fn lane_ground(
     }
 }
 
-/// Why a lane-held Ground read returned no projection.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum LaneGroundError {
-    /// Retry outside the lane through the holder FIFO.
-    HolderBusy(super::HolderBusy),
-    /// The projection cannot be built for this scope or pin.
-    Unavailable,
-}
-
 /// Who reads the projection, and so which refusals it can repeat.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum GroundRead {

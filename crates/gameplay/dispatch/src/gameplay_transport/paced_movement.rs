@@ -20,7 +20,8 @@ pub(super) use special_movement::door_step_out_destination;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::player_trade::STEP_TRADE_CHECKOUT_BARRIER;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::{
-    MovementWitness, movement_failure, player_bundle_doors, unmoved_step_at_deadline,
+    MovementWitness, PlayerDoorAccess, movement_failure, player_bundle_doors,
+    unmoved_step_at_deadline,
 };
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::StepDrainError;
 pub(super) mod underwater_drown;
@@ -2023,46 +2024,6 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
         1
     );
     Ok(())
-}
-
-pub(super) struct PlayerDoorAccess<'a> {
-    pub(super) inner: &'a dyn crate::map::floor::CellBlocker,
-    pub(super) level: Option<u32>,
-    pub(super) states: &'a channel_states::ChannelSessionStates,
-    pub(super) session: GameSessionId,
-}
-
-impl crate::map::floor::CellBlocker for PlayerDoorAccess<'_> {
-    fn blocks(&self, cell: crate::content::LogicalCell) -> bool {
-        self.states.quest_callbacks.source_boss_blocks_entry(cell) || self.inner.blocks(cell)
-    }
-
-    fn admits_door_entry(&self, requirement: crate::map::door::DoorEntryRequirement) -> bool {
-        self.states
-            .admits_door_requirement(self.session, self.level, requirement)
-    }
-
-    fn admits_blocked_native_transition(&self, cell: crate::content::LogicalCell) -> bool {
-        self.inner.admits_blocked_native_transition(cell)
-    }
-
-    fn owns_native_transition(&self, cell: crate::content::LogicalCell) -> bool {
-        self.inner.owns_native_transition(cell)
-    }
-
-    fn suppresses_native_teleport(&self, cell: crate::content::LogicalCell) -> bool {
-        self.inner.suppresses_native_teleport(cell)
-            || u16::try_from(cell.x)
-                .ok()
-                .zip(u16::try_from(cell.y).ok())
-                .zip(i8::try_from(cell.z).ok())
-                .is_some_and(|((x, y), z)| {
-                    // Uncomposed source maps still carry static donor teleport attributes.
-                    oteryn_gameplay_world_change::rotating_passage::passages()
-                        .iter()
-                        .any(|passage| passage.gates.iter().any(|gate| gate.entry == (x, y, z)))
-                })
-    }
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

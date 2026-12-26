@@ -4,6 +4,7 @@ pub mod bundle_ladder;
 pub mod channel_switch;
 pub mod creature_push;
 pub mod host;
+pub mod map_ladder;
 pub mod movement_equipment;
 pub mod paced_movement;
 pub mod tutorial_movement;
