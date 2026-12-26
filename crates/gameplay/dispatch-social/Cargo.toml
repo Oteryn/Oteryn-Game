@@ -16,6 +16,8 @@ test-support = ["oteryn-gameplay-dispatch-core/test-support", "oteryn-gameplay-d
 
 [dependencies]
 oteryn-error-codes = { version = "=0.1.0", path = "../../error-codes" }
+oteryn-gameplay-combat-rules = { version = "=0.1.0", path = "../combat-rules" }
+oteryn-gameplay-content = { version = "=0.1.0", path = "../content" }
 oteryn-gameplay-dispatch-core = { version = "=0.1.0", path = "../dispatch-core" }
 oteryn-gameplay-domain = { version = "=0.1.0", path = "../domain" }
 oteryn-gameplay-durability = { version = "=0.1.0", path = "../durability" }

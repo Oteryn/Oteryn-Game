@@ -4,8 +4,8 @@ use oteryn_protocol_oteryn::party_skull::{
     CAPABILITY_PARTY_SKULL_V1, CAPABILITY_PVP_SITUATION_ATTACKER_V1,
     CAPABILITY_PVP_SITUATION_ID_V1, PvpSituation, PvpStatus,
 };
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in crate::gameplay_transport) async fn observe_own_pvp(
+impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
+    pub async fn observe_own_pvp(
         &self,
         admitted: AdmittedSession,
     ) -> Result<PvpStatus, DurabilityError> {
@@ -31,18 +31,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(DurabilityError::Unavailable);
         }
-        let permit = self.queued_spell_lane().await?;
+        let permit = self.host.queued_spell_lane().await?;
         let runtime = self.runtime.lock().await;
         runtime
             .assert_actor_spell_unreserved(actor)
             .map_err(|_| DurabilityError::Unavailable)?;
-        if !super::super::chat_intent::host::actor_is_current(&runtime, admitted) {
+        if !crate::gameplay_transport::host::actor_is_current(&runtime, admitted) {
             return Err(DurabilityError::Unavailable);
         }
         let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
-                super::super::chat_intent::host::flag_busy(busy);
+                crate::gameplay_transport::host::flag_busy(busy);
                 Err(crate::durability::DurabilityError::RootNotReady)
             }
             crate::durability::CheckoutOutcome::Failed(error) => Err(error),

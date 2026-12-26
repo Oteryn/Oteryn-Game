@@ -2,19 +2,33 @@
 //! feature name no module outside it, except in tests.
 use crate::domain::premium::PremiumGate;
 use crate::durability::CheckoutResult;
+use crate::durability::DurabilityError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::team_finder_leader::TeamFinderNotice;
+use oteryn_gameplay_dispatch_core::gameplay_transport::analyser::AnalyserStreams;
+use oteryn_gameplay_dispatch_core::gameplay_transport::appearance_change::Observation;
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::chat_intent::ChatRuntime;
+use oteryn_gameplay_dispatch_core::gameplay_transport::combat_lock_fact::CombatLockFact;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::OwnerCopies;
+use oteryn_gameplay_dispatch_core::gameplay_transport::party_skull::PartyIconUpdates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::raid_notices::ServerMessageHub;
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
+use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::future::Future;
 use tokio::sync::{Mutex, MutexGuard};
 
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{flag_busy, operator_event, report_checkout_failure};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{SpellCastOutcome, qualified_protection_zone};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::battle_instinct_status::actor_is_current;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::combat_lock_fact::PvpLockSource;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::{database_unreadable, record_committed, record_unresolved};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::pinned_index;
+pub(crate) use crate::durability::CheckoutOutcome;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{canonical_uuid, checkout_outcome, format_connection_trace, park_command};
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::{record_read_failed, record_use_error};
 #[cfg(any(test, feature = "test-support"))]
@@ -107,4 +121,24 @@ pub trait SocialHost: Sync {
     /// Always locked after `runtime`, never before.
     fn spell_states(&self) -> &Mutex<ChannelSpellStates>;
     fn staff_mute_wait(&self, session: GameSessionId) -> impl Future<Output = Option<u32>>;
+    fn analyser(&self) -> &AnalyserStreams;
+    /// Always locked after `runtime` and `spell_states`, never before.
+    fn attack(&self) -> &Mutex<ChannelAttackStates>;
+    fn combat_lock_fact(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = CombatLockFact>;
+    fn forget_kill_copies(&self);
+    fn observe_appearance(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        empty_outfit: bool,
+        entities: Vec<EntityRef>,
+    ) -> impl Future<Output = Option<Observation>>;
+    fn optional_spell_lane_permit(&self) -> impl Future<Output = Option<SpellLanePermit>>;
+    fn party_icon_updates(&self) -> &PartyIconUpdates;
+    fn queued_spell_lane(&self) -> impl Future<Output = Result<SpellLanePermit, DurabilityError>>;
+    fn spell_lane_permit(&self) -> impl Future<Output = Result<SpellLanePermit, DurabilityError>>;
 }

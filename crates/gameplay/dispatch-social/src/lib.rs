@@ -5,6 +5,7 @@
 
 pub mod gameplay_transport;
 
+use oteryn_gameplay_content::content;
 use oteryn_gameplay_domain::domain;
 use oteryn_gameplay_durability::durability;
 use oteryn_gameplay_entities as foundation;

@@ -1,8 +1,6 @@
 //! Everything that this feature uses from the rest of the transport. Its other files name no module
 //! outside it, except in tests and in the registration macros.
-pub(in crate::gameplay_transport) use super::super::actor_spell::{
-    ChannelSpellStates, qualified_protection_zone,
-};
+pub(in crate::gameplay_transport) use super::super::actor_spell::ChannelSpellStates;
 pub(in crate::gameplay_transport) use super::super::atelier::{GemBuildCommand, GemBuildOutcome};
 pub(in crate::gameplay_transport) use super::super::battle_instinct_status::actor_is_current;
 pub(in crate::gameplay_transport) use super::super::bundle_map_position::bundle_map_position;

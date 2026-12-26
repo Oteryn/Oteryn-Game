@@ -1,6 +1,7 @@
 //! Gives `oteryn-gameplay-dispatch-social` the owners it needs.
 use super::ComposedFreshAdmission;
 use super::actor_spell::ChannelSpellStates;
+use super::appearance_change::observation::observe;
 use super::chat_intent::ChatRuntime;
 use super::connection::AdmittedSession;
 use super::guild_intent::GuildReply;
@@ -11,12 +12,19 @@ use super::team_finder_leader::TeamFinderNotice;
 use super::use_receipt_recovery::HouseGuildCommandReceipt;
 use crate::domain::premium::PremiumGate;
 use crate::durability::CheckoutResult;
+use crate::durability::DurabilityError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
+use oteryn_gameplay_dispatch_core::gameplay_transport::analyser::AnalyserStreams;
+use oteryn_gameplay_dispatch_core::gameplay_transport::appearance_change::Observation;
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::combat_lock_fact::CombatLockFact;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
+use oteryn_gameplay_dispatch_core::gameplay_transport::party_skull::PartyIconUpdates;
 use oteryn_gameplay_dispatch_social::gameplay_transport::host::{SocialHost, SocialOwner};
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
+use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use tokio::sync::{Mutex, MutexGuard};
 
@@ -164,5 +172,51 @@ impl SocialHost for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn staff_mute_wait(&self, session: GameSessionId) -> Option<u32> {
         ComposedFreshAdmission::staff_mute_wait(self, session).await
+    }
+
+    fn analyser(&self) -> &AnalyserStreams {
+        &self.states.analyser
+    }
+
+    fn attack(&self) -> &Mutex<ChannelAttackStates> {
+        &self.states.attack
+    }
+
+    async fn combat_lock_fact(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> CombatLockFact {
+        ComposedFreshAdmission::combat_lock_fact(self, actor, session).await
+    }
+
+    fn forget_kill_copies(&self) {
+        self.states.kill_copies.forget_all();
+    }
+
+    async fn observe_appearance(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        empty_outfit: bool,
+        entities: Vec<EntityRef>,
+    ) -> Option<Observation> {
+        observe(self, actor, session, empty_outfit, entities).await
+    }
+
+    async fn optional_spell_lane_permit(&self) -> Option<SpellLanePermit> {
+        ComposedFreshAdmission::optional_spell_lane_permit(self).await
+    }
+
+    fn party_icon_updates(&self) -> &PartyIconUpdates {
+        &self.states.party_icon_updates
+    }
+
+    async fn queued_spell_lane(&self) -> Result<SpellLanePermit, DurabilityError> {
+        ComposedFreshAdmission::queued_spell_lane(self).await
+    }
+
+    async fn spell_lane_permit(&self) -> Result<SpellLanePermit, DurabilityError> {
+        ComposedFreshAdmission::spell_lane_permit(self).await
     }
 }
