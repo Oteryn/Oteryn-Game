@@ -23,7 +23,6 @@ mod use_refusal;
 pub(super) use use_refusal::use_refusal;
 use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::rune_item_cast::{qualify_parent};
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::rune_item_cast::{source_context};
-#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::rune_item_cast::equipment_successor;
 
 /// Read the carried rune's revision under current authority. This only prepares a

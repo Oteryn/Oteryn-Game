@@ -9,14 +9,12 @@ use oteryn_gameplay_combat_rules::resolution::equipped_offence::{EquippedOffence
 use sha2::Digest;
 
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::equipped_offence::HitModifiers;
-#[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::equipped_offence::attacker_offence;
-#[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::equipped_offence::critical_swing;
 #[cfg(test)]
-pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::equipped_offence::{
-    CRITICAL_EFFECT, FATAL_EFFECT, hit_effect, leech_hit,
-};
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::equipped_offence::{CRITICAL_EFFECT, FATAL_EFFECT};
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::equipped_offence::leech_hit;
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::equipped_offence::hit_effect;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) fn publish_hit_modifiers(
