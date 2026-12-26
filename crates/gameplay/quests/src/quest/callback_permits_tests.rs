@@ -1,16 +1,15 @@
 //! What a permitted row may still not do.
 use super::{Form, area_tool, pays_one_step, plays_in_area};
-use crate::quest::world_callbacks::{Callback, Trigger, parse};
+use crate::quest::world_callbacks::{Callback, Trigger};
 use serde_json::{Value, json};
 
-/// Read without the part that needs the permit; each test adds it.
+/// Read without the loader's checks: those need the permit, which only a content row gives.
 fn row(name: &str, trigger: &str, tool: Value) -> Result<Callback, String> {
     let at = json!({"x": 32808, "y": 32765, "floor": -10});
     let native = tool
         .is_object()
         .then(|| json!({"position": at, "ordinal": 0, "appearance": 9856}));
-    let rows = parse(
-        &json!({"schema": 1, "callbacks": [{
+    serde_json::from_value(json!({
             "key": format!("oteryn:quest-callback/test/{name}"),
             "quest": "oteryn:quest.the_secret_library_quest",
             "trigger": trigger, "selector": {"position": at, "ordinal": 0, "native": native},
@@ -21,10 +20,8 @@ fn row(name: &str, trigger: &str, tool: Value) -> Result<Callback, String> {
             }],
             "offerings": [], "return_on_failure": false, "requires_world_admission": true,
             "item_on_target": tool, "sources": ["fixture"]
-        }]})
-        .to_string(),
-    )?;
-    rows.into_iter().next().ok_or_else(|| "no row".into())
+    }))
+    .map_err(|error| error.to_string())
 }
 
 #[test]

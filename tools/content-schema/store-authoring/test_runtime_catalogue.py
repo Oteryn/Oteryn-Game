@@ -163,7 +163,7 @@ class RuntimeCatalogueTests(unittest.TestCase):
         active = runtime.PLATFORM_OUT.read_bytes()
         self.assertEqual(
             hashlib.sha256(active).hexdigest(),
-            "fdf49a1027469312d3bc44cd2e11c5fe4eaa7d8e96503f60d414a3d766dbbcaf",
+            "e3e895b9ea274f05dce796aba424fa956a6b0818f78ba8f82b7e97ae641f552f",
         )
         offers = json.loads(active)["offers"]
         premium = [row for row in offers if row["offer_key"].startswith("premium-")]
@@ -174,9 +174,9 @@ class RuntimeCatalogueTests(unittest.TestCase):
             },
             {
                 "premium-30d": ("250", 30),
-                "premium-90d": ("675", 90),
-                "premium-180d": ("1200", 180),
-                "premium-360d": ("2100", 360),
+                "premium-90d": ("750", 90),
+                "premium-180d": ("1500", 180),
+                "premium-360d": ("3000", 360),
             },
         )
 
