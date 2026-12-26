@@ -1,4 +1,11 @@
 impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
+    /// This admission over the runtime owners of `owner`; everything else stays shared.
+    pub(super) fn runtime_view(&self, owner: &RegisteredRuntime<'a>) -> Self {
+        let mut view = self.clone();
+        view.owners = self.owners.runtime_view(owner);
+        view
+    }
+
     pub(super) async fn resolve_runtime_view(
         &self,
         admitted: AdmittedSession,
