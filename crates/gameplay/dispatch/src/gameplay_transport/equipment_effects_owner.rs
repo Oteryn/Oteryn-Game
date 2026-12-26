@@ -24,7 +24,10 @@ use crate::spell::cast::{TimedEquipment, TimedEquipmentSource, TimedEquipmentVal
 use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::in_own_slot;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::canonical_slot;
 use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::{equipment_effects_inner, equipped_offence_inner};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::{equipped_offence, speed_term, speed_term_with_imbuements};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::{equipped_offence, speed_term_with_imbuements};
+#[cfg(test)]
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::speed_term;
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::{equipped_mantra};
 
 struct ImbuementProjection {
     live: Arc<LiveImbuements>,
@@ -94,40 +97,6 @@ fn timed_values(effects: EquipmentEffects, offence: EquippedOffence) -> TimedEqu
         protections: effects.protections,
         offence,
     }
-}
-
-/// Crystal201189f player.cpp:12772-12787 sums positive item Mantra on six body slots.
-/// Ammo, hands and the container do not contribute to Ascetic's mantra total.
-pub(in crate::gameplay_transport) fn equipped_mantra(
-    equipment: &EquipmentSnapshot,
-    content: &NativeGameplayState,
-) -> Option<u32> {
-    use crate::content::{ReferenceModifierParameter, ReferenceSkillModifierKind};
-    let mut total = 0_i64;
-    for item in &equipment.items {
-        if !matches!(item.slot, 1 | 2 | 3 | 4 | 7 | 8) {
-            continue;
-        }
-        let policy = content.item_policy(
-            &item.definition.production_key,
-            &item.definition.revision_ref,
-        )?;
-        if let ReferenceItemField::Known(group) = &policy.record().semantics.skill_modifiers
-            && let ReferenceItemField::Known(modifiers) = &group.modifiers
-        {
-            for modifier in modifiers {
-                if modifier.kind == ReferenceSkillModifierKind::Mantra
-                    && let ReferenceItemField::Known(ReferenceModifierParameter::SignedPoints(
-                        points,
-                    )) = modifier.parameter
-                    && points.0 > 0
-                {
-                    total = total.checked_add(i64::from(points.0))?;
-                }
-            }
-        }
-    }
-    u32::try_from(total.max(0)).ok()
 }
 
 pub(in crate::gameplay_transport) fn equipment_effects(

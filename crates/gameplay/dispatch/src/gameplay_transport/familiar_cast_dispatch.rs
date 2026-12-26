@@ -7,51 +7,12 @@ use super::super::NativeCastDispatch;
 use super::super::native_combat_cast::{CastCaller, authority_error_token};
 use super::*;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::familiar_cast::dispatch::EndCleanupSource;
 use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::familiar_cast::dispatch::{
     FAMILIAR_RETURN_RETRY_MICROS, familiar_spell, matches_replayed_familiar_profile,
     owner_death_familiar_ends,
 };
 use oteryn_gameplay_domain::domain::carrier_values::CarrierError;
-
-/// Upstream FamiliarDeath and the familiar's lifetime expiry have no commercial/config
-/// benefit reads. This private producer is usable only with the actual Death receipt or a
-/// due expiry of the actual timer lane; its explicit N/A mode is refused by casts and other
-/// lifecycle kinds. It neither grants nor denies an unknown Premium capability.
-struct EndCleanupSource {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    digest: [u8; 32],
-}
-impl source_registration::Registered for EndCleanupSource {}
-impl CurrentFamiliarSourceOwner for EndCleanupSource {
-    fn read_current(
-        &self,
-        binding: &CastFactsBinding,
-        _: u64,
-    ) -> Option<CurrentProjection<FamiliarSourceSettings>> {
-        if binding.actor != self.actor
-            || binding.session != self.session
-            || binding.content_digest != self.digest
-        {
-            return None;
-        }
-        Some(CurrentProjection {
-            binding: binding.clone(),
-            authority_revision: binding.character_revision,
-            valid_until_micros: u64::MAX,
-            value: FamiliarSourceSettings {
-                benefit_use: FamiliarBenefitUse::NotApplicableEnd,
-                premium: false,
-                premium_revision: 0,
-                account_at_least_god: false,
-                familiar_minutes: 0,
-                vip: false,
-                vip_reduction_minutes: 0,
-                cooldown_rate: 0.0,
-            },
-        })
-    }
-}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Periodic real owner issuer of familiar ends: deaths, then due lifetime expiries

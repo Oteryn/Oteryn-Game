@@ -1,5 +1,6 @@
 //! PvP joins the existing exact-actor combat batch and source SQL owners.
 
+#[cfg(any(test, feature = "test-support"))]
 pub mod locks;
 
 use crate::durability::character_equipment::{EquipmentAuthority, EquipmentSnapshot};
@@ -562,4 +563,103 @@ pub struct SpellHarm {
     pub target_session: GameSessionId,
     /// RUSE dodged the hit, so the target's gear spends no charge.
     pub dodged: bool,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod faults {
+    use std::cell::RefCell;
+    use tokio::sync::oneshot;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Point {
+        ImpactHolderBusy,
+        FreshImpactBusy,
+        SwingHolderBusy,
+        BeforeCommit,
+        AfterCommit,
+        RecoveryRuntimeWait,
+    }
+    thread_local! {
+        static ARMED: RefCell<Option<(Point, oneshot::Sender<()>)>> = const { RefCell::new(None) };
+    }
+    pub fn arm(point: Point) -> oneshot::Receiver<()> {
+        let (sender, receiver) = oneshot::channel();
+        ARMED.with_borrow_mut(|armed| {
+            assert!(armed.is_none(), "previous PvP fault was never consumed");
+            *armed = Some((point, sender));
+        });
+        receiver
+    }
+    pub fn take(point: Point) -> bool {
+        ARMED.with_borrow_mut(|armed| {
+            if let Some((_, sender)) = armed.take_if(|(pending, _)| *pending == point) {
+                eprintln!("PVP_FAULT consumed={point:?}");
+                let _ = sender.send(());
+                true
+            } else {
+                false
+            }
+        })
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum EquipmentCheckpoint {
+        Selection,
+        SelectionRead,
+        DrainStaged,
+        PreSwing,
+        Impact,
+        Commit,
+    }
+
+    type Pause = (
+        EquipmentCheckpoint,
+        oneshot::Sender<()>,
+        oneshot::Receiver<()>,
+    );
+
+    thread_local! {
+        static EQUIPMENT_PAUSE: RefCell<Option<Pause>> = const { RefCell::new(None) };
+    }
+
+    pub fn pause_equipment(
+        checkpoint: EquipmentCheckpoint,
+    ) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        let (reached, arrived) = oneshot::channel();
+        let (resume, paused) = oneshot::channel();
+        EQUIPMENT_PAUSE.with_borrow_mut(|pause| {
+            assert!(
+                pause.is_none(),
+                "previous equipment checkpoint was never consumed"
+            );
+            *pause = Some((checkpoint, reached, paused));
+        });
+        (arrived, resume)
+    }
+
+    pub async fn equipment_read(checkpoint: EquipmentCheckpoint) {
+        let pause = EQUIPMENT_PAUSE
+            .with_borrow_mut(|pause| pause.take_if(|(pending, _, _)| *pending == checkpoint));
+        if let Some((_, reached, paused)) = pause {
+            let _ = reached.send(());
+            let _ = paused.await;
+        }
+    }
+
+    #[test]
+    fn pvp_live_fault_notification_requires_the_exact_point() {
+        let mut consumed = arm(Point::BeforeCommit);
+        assert_eq!(
+            consumed.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        );
+        assert!(!take(Point::AfterCommit));
+        assert_eq!(
+            consumed.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        );
+        assert!(take(Point::BeforeCommit));
+        assert_eq!(consumed.try_recv(), Ok(()));
+        assert!(!take(Point::BeforeCommit));
+    }
 }

@@ -1,8 +1,5 @@
 //! Current all-role names for source callbacks, separate from client interest.
 use super::*;
-use crate::durability::source_creature_names::{
-    CurrentSourcePlayerName, PreparedSourcePlayerNames,
-};
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::source_names::{
     NativeHealthNamesData, SourceNameRole, SourceNamedActor, creature_named,
@@ -10,21 +7,10 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::source_names::
 use oteryn_gameplay_dispatch_core::gameplay_transport::source_names::{
     NativeHealthNamesFrame, native_health_targets,
 };
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::source_names::{
+    PreparedNativeHealthNames, PreparedSourceNames, ReadNativeHealthNames, ReadSourceNames,
+};
 
-/// A bounded owned census captured before releasing the Runtime. It is neither
-/// a second actor registry nor a name cache; every seal rechecks the full census.
-#[derive(Debug, Clone)]
-pub(super) struct PreparedSourceNames {
-    players: PreparedSourcePlayerNames,
-    player_cohort: Vec<(ExactActorRef, GameSessionId)>,
-    others: Vec<SourceNamedActor>,
-    names: Vec<String>,
-}
-#[derive(Debug)]
-pub(super) struct ReadSourceNames {
-    plan: PreparedSourceNames,
-    players: Vec<CurrentSourcePlayerName>,
-}
 impl ComposedFreshAdmission<'_, '_, '_> {
     fn source_other_names(&self, runtime: &ChannelRuntimeV1) -> Result<Vec<SourceNamedActor>, ()> {
         let mut result = Vec::new();
@@ -155,27 +141,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-/// Owned capture/outcome retain the original frame even when name facts are
-/// unavailable. Unknown names never become a positive `Other` observation.
-pub(super) struct PreparedNativeHealthNames {
-    frame: NativeHealthNamesFrame,
-    plan: Option<PreparedSourceNames>,
-}
-impl PreparedNativeHealthNames {
-    pub(super) fn requires_sql(&self) -> bool {
-        self.plan.is_some()
-    }
-    pub(super) fn unread(self) -> ReadNativeHealthNames {
-        ReadNativeHealthNames {
-            frame: self.frame,
-            read: None,
-        }
-    }
-}
-pub(super) struct ReadNativeHealthNames {
-    frame: NativeHealthNamesFrame,
-    read: Option<ReadSourceNames>,
-}
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Pure capture under a short Runtime guard; no target means no name SQL.
     pub(super) fn prepare_native_health_names(

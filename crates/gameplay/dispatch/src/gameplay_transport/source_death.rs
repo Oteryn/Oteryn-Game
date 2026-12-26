@@ -39,68 +39,7 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::source_death::
 use oteryn_gameplay_dispatch_core::gameplay_transport::source_death::{
     SourceDeathHold, kill_settlement_ended,
 };
-
-// Static diagnostic tokens only; never include identities, payloads or raw errors.
-/// Source death work crosses the spell lane and durable holder independently.
-#[derive(Debug)]
-pub(in crate::gameplay_transport) enum KillDrainError {
-    Busy(super::HolderBusy),
-    Unavailable(crate::durability::DurabilityError),
-}
-
-impl KillDrainError {
-    pub(in crate::gameplay_transport) fn local((): ()) -> Self {
-        Self::Unavailable(crate::durability::DurabilityError::Unavailable)
-    }
-
-    pub(super) fn into_durability(self) -> crate::durability::DurabilityError {
-        match self {
-            Self::Busy(busy) => crate::durability::DurabilityError::HolderBusy(busy),
-            Self::Unavailable(error) => error,
-        }
-    }
-
-    #[track_caller]
-    pub(super) fn report(self) {
-        super::report_checkout_failure(&self.into_durability());
-    }
-}
-
-impl From<crate::durability::DurabilityError> for KillDrainError {
-    fn from(error: crate::durability::DurabilityError) -> Self {
-        match error.holder_busy() {
-            Some(busy) => Self::Busy(busy),
-            None => Self::Unavailable(error),
-        }
-    }
-}
-
-impl From<crate::durability::character_progression::CharacterProgressionError> for KillDrainError {
-    fn from(error: crate::durability::character_progression::CharacterProgressionError) -> Self {
-        super::kill_reward::progression_failure(error).into()
-    }
-}
-
-impl From<crate::durability::item_mint::ItemMintError> for KillDrainError {
-    fn from(error: crate::durability::item_mint::ItemMintError) -> Self {
-        match error {
-            crate::durability::item_mint::ItemMintError::Unavailable(error) => error.into(),
-            _ => Self::local(()),
-        }
-    }
-}
-
-impl From<crate::durability::spell_item_transaction::SpellItemError> for KillDrainError {
-    fn from(error: crate::durability::spell_item_transaction::SpellItemError) -> Self {
-        super::spell_item_durability_error(error).into()
-    }
-}
-
-impl From<()> for KillDrainError {
-    fn from(error: ()) -> Self {
-        Self::local(error)
-    }
-}
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::source_death::{KillDrainError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::gameplay_transport) enum KillOutcome {

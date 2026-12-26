@@ -26,7 +26,7 @@ use crate::durability::premium_fence::PremiumAccountRecord;
 use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
 #[cfg(test)]
 use crate::premium::{PremiumConsumer, TrustedNow};
-use crate::spell::owned_cast_facts::{AccessProjections, CastFactsBinding, CurrentProjection};
+use crate::spell::owned_cast_facts::CastFactsBinding;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -43,7 +43,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator
 
 pub use oteryn_gameplay_dispatch_combat::gameplay_transport::spell_premium_coordinator::SystemTrustedClock;
 use oteryn_gameplay_dispatch_combat::gameplay_transport::spell_premium_coordinator::{
-    PremiumOwnerBinding, premium_binding_checkout, premium_projection,
+    PremiumOwnerBinding, premium_binding_checkout,
 };
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator::{
     PremiumActivation, PremiumDelivery, RegisteredPremiumClock, RegisteredSpellAccessOwner,
@@ -51,83 +51,7 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordin
 };
 
 impl owner_registration::Registered for RegisteredSpellAccessOwner {}
-impl CurrentSpellAccessOwner for RegisteredSpellAccessOwner {
-    fn account_id(&self) -> Option<[u8; 16]> {
-        RegisteredSpellAccessOwner::account_id(self)
-    }
-    fn read_current(
-        &self,
-        binding: &CastFactsBinding,
-        now: u64,
-    ) -> Result<AccessProjections, AccessFactsError> {
-        Ok(match self {
-            Self::Unavailable { .. } => AccessProjections::default(),
-            Self::Premium {
-                account,
-                consumer,
-                clock,
-                delivery,
-            } => AccessProjections {
-                premium: premium_projection(
-                    consumer,
-                    clock.as_ref(),
-                    delivery,
-                    *account,
-                    binding,
-                    now,
-                ),
-                ..AccessProjections::default()
-            },
-        })
-    }
-
-    fn read_familiar_restore_denial(
-        &self,
-        binding: &CastFactsBinding,
-        now: u64,
-    ) -> Option<CurrentProjection<()>> {
-        let Self::Premium {
-            account,
-            consumer,
-            clock,
-            delivery,
-        } = self
-        else {
-            return None;
-        };
-        let trusted = delivery.delivered_now(clock.read_current_window())?;
-        let denial = consumer.current_premium_denial(*account, trusted)?;
-        let remaining =
-            u64::try_from(denial.valid_until_us.checked_sub(trusted.upper_us())?).ok()?;
-        Some(CurrentProjection {
-            binding: binding.clone(),
-            authority_revision: denial.authority_revision,
-            valid_until_micros: now.checked_add(remaining)?,
-            value: (),
-        })
-    }
-}
 impl owner_registration::Registered for Arc<RegisteredSpellAccessOwner> {}
-impl CurrentSpellAccessOwner for Arc<RegisteredSpellAccessOwner> {
-    fn account_id(&self) -> Option<[u8; 16]> {
-        self.as_ref().account_id()
-    }
-    fn read_current(
-        &self,
-        binding: &CastFactsBinding,
-        now: u64,
-    ) -> Result<AccessProjections, AccessFactsError> {
-        self.as_ref().read_current(binding, now)
-    }
-
-    fn read_familiar_restore_denial(
-        &self,
-        binding: &CastFactsBinding,
-        now: u64,
-    ) -> Option<CurrentProjection<()>> {
-        self.as_ref().read_familiar_restore_denial(binding, now)
-    }
-}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     async fn current_premium_binding(

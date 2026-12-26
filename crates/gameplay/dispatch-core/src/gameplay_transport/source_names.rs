@@ -2,7 +2,9 @@
 
 use super::BundleCollisionIndexExt;
 use super::*;
+use crate::durability::source_creature_names::CurrentSourcePlayerName;
 use crate::durability::source_creature_names::PreparedSourcePlayerNames;
+use crate::foundation::{ExactActorRef, GameSessionId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceNameRole {
@@ -216,4 +218,44 @@ pub fn creature_named<'a>(
         }
     }
     Ok(None)
+}
+
+/// A bounded owned census captured before releasing the Runtime. It is neither
+/// a second actor registry nor a name cache; every seal rechecks the full census.
+#[derive(Debug, Clone)]
+pub struct PreparedSourceNames {
+    pub players: PreparedSourcePlayerNames,
+    pub player_cohort: Vec<(ExactActorRef, GameSessionId)>,
+    pub others: Vec<SourceNamedActor>,
+    pub names: Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct ReadSourceNames {
+    pub plan: PreparedSourceNames,
+    pub players: Vec<CurrentSourcePlayerName>,
+}
+
+/// Owned capture/outcome retain the original frame even when name facts are
+/// unavailable. Unknown names never become a positive `Other` observation.
+pub struct PreparedNativeHealthNames {
+    pub frame: NativeHealthNamesFrame,
+    pub plan: Option<PreparedSourceNames>,
+}
+
+impl PreparedNativeHealthNames {
+    pub fn requires_sql(&self) -> bool {
+        self.plan.is_some()
+    }
+    pub fn unread(self) -> ReadNativeHealthNames {
+        ReadNativeHealthNames {
+            frame: self.frame,
+            read: None,
+        }
+    }
+}
+
+pub struct ReadNativeHealthNames {
+    pub frame: NativeHealthNamesFrame,
+    pub read: Option<ReadSourceNames>,
 }

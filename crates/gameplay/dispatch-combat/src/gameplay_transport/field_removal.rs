@@ -2,7 +2,7 @@
 
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_items_abi::SpellGroundTarget;
-
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Debug)]
 pub struct PendingFieldRemoval {
     pub actor: crate::foundation::ExactActorRef,
@@ -46,4 +46,33 @@ pub fn park(removal: PendingFieldRemoval) -> Box<dyn std::any::Any + Send> {
             removal,
         )),
     )
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod faults {
+    use std::cell::RefCell;
+    use tokio::sync::oneshot;
+    pub const REMOVAL: u8 = 0;
+    pub const PLAYER: u8 = 1;
+    thread_local! {static ARMED:RefCell<Option<(u8,bool,oneshot::Sender<()>)>>=const{RefCell::new(None)};}
+    pub fn arm(family: u8, after: bool) -> oneshot::Receiver<()> {
+        let (sender, receiver) = oneshot::channel();
+        ARMED.with_borrow_mut(|slot| {
+            assert!(slot.is_none());
+            *slot = Some((family, after, sender));
+        });
+        receiver
+    }
+    pub fn take(family: u8, after: bool) -> bool {
+        ARMED.with_borrow_mut(|slot| {
+            if let Some((_, _, sender)) =
+                slot.take_if(|(kind, point, _)| *kind == family && *point == after)
+            {
+                let _ = sender.send(());
+                true
+            } else {
+                false
+            }
+        })
+    }
 }

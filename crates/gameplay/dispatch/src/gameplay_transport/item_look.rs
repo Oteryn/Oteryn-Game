@@ -19,7 +19,6 @@ use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, RuntimeScopeRefV1, VisibleRuntimeCorpse,
 };
 use crate::map::view::{self, MapEntryKey, MapFacts};
-use crate::movement::interest::{VisibilityPosition, VisibilitySettings};
 use crate::spell::Vocation;
 use crate::spell::{Carrier, ManaCost, SpellBook};
 use oteryn_protocol_oteryn::item_look::{
@@ -39,6 +38,10 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::{
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::LookGrants;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::LookReply;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::{
+    Looked, RuntimeLook, look_text, runtime_look_creature,
+};
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::{actor_position, in_view};
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::{
     bounded_text, look_text_digest,
 };
@@ -173,18 +176,6 @@ pub(super) fn is_spellbook(production_key: &str) -> bool {
         .is_some_and(|id| SPELLBOOK_ITEM_IDS.contains(&id))
 }
 
-/// Both positions use legacy z for runtime actors/corpses, or both use native -z for map
-/// entries. `bundle_map_position` converts the map observer; never pair it with a runtime z.
-fn in_view(actor: ActorPosition, target: ActorPosition) -> bool {
-    match (
-        VisibilityPosition::new(actor.x, actor.y, actor.floor),
-        VisibilityPosition::new(target.x, target.y, target.floor),
-    ) {
-        (Ok(actor), Ok(target)) => VisibilitySettings::REFERENCE.can_see(actor, target),
-        _ => false,
-    }
-}
-
 // Canary Game::playerLookAt, game.cpp:6380-6387. Floor differences never reject a
 // visible look, but they make it far for the description's near-only fields.
 fn look_distance(actor: ActorPosition, target: ActorPosition) -> i32 {
@@ -192,42 +183,6 @@ fn look_distance(actor: ActorPosition, target: ActorPosition) -> i32 {
     i32::try_from(distance)
         .unwrap_or(i32::MAX)
         .saturating_add(if actor.floor == target.floor { 0 } else { 15 })
-}
-
-pub(super) enum Looked<'a> {
-    Creature {
-        name: &'a str,
-    },
-    Player {
-        name: &'a str,
-        level: u32,
-        vocation: Option<&'a str>,
-    },
-    Yourself {
-        level: u32,
-        vocation: Option<&'a str>,
-    },
-}
-
-pub(super) fn look_text(looked: Looked<'_>) -> ItemLookResult {
-    let (name, details) = match looked {
-        Looked::Creature { name } => (name, None),
-        Looked::Player {
-            name,
-            level,
-            vocation,
-        } => (name, Some((level, vocation))),
-        Looked::Yourself { level, vocation } => ("yourself", Some((level, vocation))),
-    };
-    if name.trim().is_empty() {
-        return ItemLookResult::Refused(ItemLookRefusal::NotAvailable);
-    }
-    let text = match details {
-        None => format!("You see {name}."),
-        Some((level, None)) => format!("You see {name} (Level {level})."),
-        Some((level, Some(vocation))) => format!("You see {name} (Level {level}, {vocation})."),
-    };
-    ItemLookResult::Text(bounded_text(text))
 }
 
 pub(super) fn vocation_name(vocation: Vocation) -> &'static str {
@@ -253,19 +208,6 @@ fn content_generation(runtime: &ChannelRuntimeV1) -> (u64, [u8; 32]) {
         runtime.content_pin().activation_sequence(),
         runtime.content_pin().server_artifact_digest(),
     )
-}
-/// Read current position under the runtime lock, never from a cached session viewport.
-fn actor_position(runtime: &mut ChannelRuntimeV1, actor: ExactActorRef) -> Option<ActorPosition> {
-    let position = runtime
-        .borrow_movement_position()
-        .read(actor)
-        .ok()?
-        .position();
-    Some(ActorPosition {
-        x: position.x,
-        y: position.y,
-        floor: position.floor,
-    })
 }
 /// The corpse binding and spatial predicate must survive the durable contents read.
 fn corpse_for_look(
@@ -1024,75 +966,6 @@ pub(super) async fn observe_map_look(
         }
     };
     Ok((definition, count.get(), distance))
-}
-/// Owned runtime facts; no borrowed runtime state survives the following durable read.
-pub(super) enum RuntimeLook {
-    Text(ItemLookResult),
-    Player {
-        actor: ExactActorRef,
-        session: GameSessionId,
-        yourself: bool,
-    },
-}
-/// Current exact actor and REFERENCE view admission, entirely under the runtime lock.
-pub(super) fn runtime_look_creature(
-    runtime: &mut ChannelRuntimeV1,
-    npcs: Option<&super::npc_talk::NpcTalkBook>,
-    actor: ExactActorRef,
-    target: EntityRef,
-) -> Result<RuntimeLook, ItemLookRefusal> {
-    let position = actor_position(runtime, actor).ok_or(ItemLookRefusal::NotAvailable)?;
-    let visible = runtime.visible_entities_naming(actor, target.identity);
-    let found = visible
-        .players
-        .iter()
-        .chain(&visible.creatures)
-        .chain(&visible.npcs)
-        .find(|entry| {
-            entry.actor.placement_identity() == target.identity
-                && entry.generation == target.generation
-        })
-        .ok_or(ItemLookRefusal::NotVisible)?;
-    let target_position = ActorPosition {
-        x: found.position.x,
-        y: found.position.y,
-        floor: found.position.floor,
-    };
-    if !in_view(position, target_position) {
-        return Err(ItemLookRefusal::NotVisible);
-    }
-    if visible
-        .creatures
-        .iter()
-        .any(|entry| entry.actor == found.actor)
-    {
-        let snapshot = runtime
-            .companion_snapshot(found.actor)
-            .map_err(|_| ItemLookRefusal::NotAvailable)?;
-        return Ok(RuntimeLook::Text(look_text(Looked::Creature {
-            name: &snapshot.state.policy.display_name,
-        })));
-    }
-    if visible.npcs.iter().any(|entry| entry.actor == found.actor) {
-        let npc = runtime
-            .npc_key(found.actor)
-            .and_then(|key| npcs?.get(key))
-            .ok_or(ItemLookRefusal::NotAvailable)?;
-        return Ok(RuntimeLook::Text(look_text(Looked::Creature {
-            name: &npc.name,
-        })));
-    }
-    // There is no actor -> session accessor. The bounded occupied-slot melee census includes
-    // visible players whose control was lost; the normal census excludes those players.
-    // `positioned_player_for_session` is the inverse lookup and requires an already known session.
-    let session = runtime
-        .positioned_player_session(found.actor)
-        .ok_or(ItemLookRefusal::NotAvailable)?;
-    Ok(RuntimeLook::Player {
-        actor: found.actor,
-        session,
-        yourself: found.actor == actor,
-    })
 }
 fn creature_inspection<'a>(
     runtime: &ChannelRuntimeV1,

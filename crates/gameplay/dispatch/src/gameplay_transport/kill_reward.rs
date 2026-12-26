@@ -82,6 +82,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::creature_death::{
     DeathFlow, DeathScene, LethalHit, ProjectedDeath, RecognisedDeath,
 };
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::KillSink;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::progression_failure;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::{
     AppendOutcome, DrainOutcome, KILLRW_RL_01_UNSETTLED_ENTRIES_PER_CHANNEL_MAX, KillReleaseMark,
     KillSettlementQueue, PendingKillSettlement, ReleaseEnd, ReleasePhase, Seal, SettleReport,
@@ -2571,12 +2572,6 @@ struct DurableKillSettle<'s, 'a, 'f, 'g> {
     event_rates: oteryn_gameplay_foundation::scheduled_events::EventRates,
     admission: &'s ComposedFreshAdmission<'a, 'f, 'g>,
     fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
-}
-pub(super) fn progression_failure(error: CharacterProgressionError) -> DurabilityError {
-    match error {
-        CharacterProgressionError::Unavailable(error) => error,
-        _ => DurabilityError::CommitRejected,
-    }
 }
 
 impl KillSettle for DurableKillSettle<'_, '_, '_, '_> {
