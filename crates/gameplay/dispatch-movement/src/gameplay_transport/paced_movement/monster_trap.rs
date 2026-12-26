@@ -1,13 +1,12 @@
 //! Crystal `data/scripts/movements/trap.lua:23-44,59-69` (201189f8) for monsters.
 
-use super::special_movement::{
-    TileEntries, Trap, tile_entries, tile_position, transform, transform_trap, trap,
-};
 use crate::content::ReferenceResistanceKind;
 use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::owner_timer::SemanticTimeMicros;
-use crate::gameplay_transport::actor_spell::ChannelSpellStates;
-use crate::gameplay_transport::attack::ChannelAttackStates;
+use crate::gameplay_transport::host::{
+    ChannelAttackStates, ChannelSpellStates, TileEntries, Trap, note_creature_step,
+    settle_authored_monster_puzzles, tile_entries, tile_position, transform, transform_trap, trap,
+};
 use crate::map::boot::BundleMap;
 use crate::map::view::MapFacts;
 use oteryn_gameplay_domain::domain::condition::{ConditionValues, DotElement};
@@ -18,16 +17,14 @@ use oteryn_simulation_determinism::{
 };
 use sha2::{Digest, Sha256};
 
-pub(in crate::gameplay_transport) fn apply_monster_trap_steps(
+pub fn apply_monster_trap_steps(
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
     attack: &mut ChannelAttackStates,
     map: &BundleMap,
     now: u64,
 ) {
-    crate::gameplay_transport::quest_callbacks::monsters::settle_authored_monster_puzzles(
-        runtime, map,
-    );
+    settle_authored_monster_puzzles(runtime, map);
     for step in map.facts.take_monster_steps() {
         if let Some(TileEntries {
             protection_zone,
@@ -52,9 +49,7 @@ pub(in crate::gameplay_transport) fn apply_monster_trap_steps(
         if !runtime.contains_live_creature(step.actor) {
             continue;
         }
-        crate::gameplay_transport::quest_callbacks::script_actors::note_creature_step(
-            states, runtime, step,
-        );
+        note_creature_step(states, runtime, step);
         states
             .encounter_phases
             .creature_step(runtime, &map.facts, step.actor, step.to, now);
@@ -313,7 +308,7 @@ mod tests {
         phase: bool,
     ) -> Result<(u16, u16, i64, i64), BoxError> {
         let (mut runtime, actor, _) =
-            crate::gameplay_transport::actor_spell::tests::runtime_with_player(0x72);
+            oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::test_runtime::runtime_with_player(0x72);
         let key = format!("oteryn:item.tibia.i{trap}");
         let other = format!(
             "oteryn:item.tibia.i{}",
