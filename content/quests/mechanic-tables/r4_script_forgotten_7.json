@@ -1,0 +1,3965 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33355-31189-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33355,
+              "y": 31189,
+              "floor": -10
+            },
+            "to": {
+              "x": 33355,
+              "y": 31189,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33355,
+                "y": 31189,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33355,
+                "y": 31189,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33355-31189-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33355,
+              "y": 31189,
+              "floor": -10
+            },
+            "to": {
+              "x": 33355,
+              "y": 31189,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33355,
+                "y": 31189,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33355-31190-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33355,
+              "y": 31190,
+              "floor": -10
+            },
+            "to": {
+              "x": 33355,
+              "y": 31190,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33355,
+                "y": 31190,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33355,
+                "y": 31190,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33355-31190-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33355,
+              "y": 31190,
+              "floor": -10
+            },
+            "to": {
+              "x": 33355,
+              "y": 31190,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33355,
+                "y": 31190,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31172-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31172,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31172,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31172,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31172,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31172-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31172,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31172,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31172,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31173-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31173,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31173,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31173,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31173,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31173-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31173,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31173,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31173,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31174-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31174,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31174,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31174,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31174,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31174-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31174,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31174,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31174,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31175-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31175,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31175,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31175,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31175,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31175-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31175,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31175,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31175,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31176-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31176,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31176,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31176,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31176,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31176-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31176,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31176,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31176,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31177-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31177,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31177,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31177,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31177,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31177-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31177,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31177,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31177,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31178-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31178,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31178,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31178,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31178,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31178-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31178,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31178,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31178,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31179-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31179,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31179,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31179,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31179,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31179-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31179,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31179,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31179,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31180-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31180,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31180,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31180,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31180,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31180-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31180,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31180,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31180,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31181-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31181,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31181,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31181,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31181,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31181-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31181,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31181,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31181,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31182-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31182,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31182,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31182,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31182,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31182-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31182,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31182,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31182,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31183-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31183,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31183,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31183,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31183,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31183-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31183,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31183,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31183,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31184-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31184,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31184,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31184,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31184,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31184-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31184,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31184,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31184,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31185-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31185,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31185,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31185,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31185,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31185-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31185,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31185,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31185,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31186-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31186,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31186,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31186,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31186,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31186-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31186,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31186,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31186,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31187-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31187,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31187,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31187,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31187,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31187-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31187,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31187,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31187,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31188-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31188,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31188,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31188,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31188,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31188-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31188,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31188,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31188,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31189-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31189,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31189,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31189,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31189,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31189-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31189,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31189,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31189,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31190-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31190,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31190,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31190,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31190,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33356-31190-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33356,
+              "y": 31190,
+              "floor": -10
+            },
+            "to": {
+              "x": 33356,
+              "y": 31190,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33356,
+                "y": 31190,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33357-31172-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33357,
+              "y": 31172,
+              "floor": -10
+            },
+            "to": {
+              "x": 33357,
+              "y": 31172,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31172,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31172,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33357-31172-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33357,
+              "y": 31172,
+              "floor": -10
+            },
+            "to": {
+              "x": 33357,
+              "y": 31172,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31172,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33357-31173-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33357,
+              "y": 31173,
+              "floor": -10
+            },
+            "to": {
+              "x": 33357,
+              "y": 31173,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31173,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31173,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33357-31173-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33357,
+              "y": 31173,
+              "floor": -10
+            },
+            "to": {
+              "x": 33357,
+              "y": 31173,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31173,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33357-31174-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33357,
+              "y": 31174,
+              "floor": -10
+            },
+            "to": {
+              "x": 33357,
+              "y": 31174,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31174,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31174,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33357-31174-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33357,
+              "y": 31174,
+              "floor": -10
+            },
+            "to": {
+              "x": 33357,
+              "y": 31174,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31174,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33357-31175-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33357,
+              "y": 31175,
+              "floor": -10
+            },
+            "to": {
+              "x": 33357,
+              "y": 31175,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31175,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31175,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33357-31175-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33357,
+              "y": 31175,
+              "floor": -10
+            },
+            "to": {
+              "x": 33357,
+              "y": 31175,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31175,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33357-31176-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33357,
+              "y": 31176,
+              "floor": -10
+            },
+            "to": {
+              "x": 33357,
+              "y": 31176,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31176,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31176,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33357-31176-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33357,
+              "y": 31176,
+              "floor": -10
+            },
+            "to": {
+              "x": 33357,
+              "y": 31176,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31176,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33357-31177-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33357,
+              "y": 31177,
+              "floor": -10
+            },
+            "to": {
+              "x": 33357,
+              "y": 31177,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31177,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31177,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33357-31177-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33357,
+              "y": 31177,
+              "floor": -10
+            },
+            "to": {
+              "x": 33357,
+              "y": 31177,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31177,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33357-31178-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33357,
+              "y": 31178,
+              "floor": -10
+            },
+            "to": {
+              "x": 33357,
+              "y": 31178,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31178,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31178,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33357-31178-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33357,
+              "y": 31178,
+              "floor": -10
+            },
+            "to": {
+              "x": 33357,
+              "y": 31178,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31178,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33357-31179-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33357,
+              "y": 31179,
+              "floor": -10
+            },
+            "to": {
+              "x": 33357,
+              "y": 31179,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31179,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31179,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33357-31179-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33357,
+              "y": 31179,
+              "floor": -10
+            },
+            "to": {
+              "x": 33357,
+              "y": 31179,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31179,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33357-31180-create",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33357,
+              "y": 31180,
+              "floor": -10
+            },
+            "to": {
+              "x": 33357,
+              "y": 31180,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31180,
+                "floor": -10
+              },
+              "appearance": 23727
+            }
+          },
+          "not": true
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31180,
+                "floor": -10
+              },
+              "appearance": 23728
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "place": {
+                "appearance": 23726
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-33357-31180-expire",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.corrupted_soul"
+          ],
+          "area": {
+            "from": {
+              "x": 33357,
+              "y": 31180,
+              "floor": -10
+            },
+            "to": {
+              "x": 33357,
+              "y": 31180,
+              "floor": -10
+            }
+          }
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33357,
+                "y": 31180,
+                "floor": -10
+              },
+              "appearance": 23726
+            }
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
+      ]
+    }
+  ]
+}
