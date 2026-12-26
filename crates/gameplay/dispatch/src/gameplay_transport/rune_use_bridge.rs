@@ -6,8 +6,6 @@
 mod from_memory;
 #[path = "rune_use_bridge/replay.rs"]
 mod replay;
-#[path = "rune_use_bridge/revision.rs"]
-mod revision;
 pub use from_memory::CarriedRuneSource;
 pub(super) use from_memory::dispatch as dispatch_from_memory;
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
@@ -38,6 +36,8 @@ use oteryn_protocol_oteryn::world_object::{
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::num::NonZeroU32;
 
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::rune_use_bridge::test_faults;
 use oteryn_gameplay_dispatch_combat::gameplay_transport::rune_use_bridge::{
     RuneTargetRefusal, backpack_failure, caster_refusal, inventory_failure, is_plain,
     needs_field_runes, outcome, rune_of, target,
@@ -46,147 +46,6 @@ pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::rune_use_bri
     read_while_busy, spell_disposition,
 };
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::rune_use_bridge::LegacyRuneUse;
-
-// Deterministic cancellation points on the real native writer. No alternate
-// payment/installation implementation exists in the fixture.
-#[cfg(test)]
-pub(super) mod test_faults {
-    use std::cell::{Cell, RefCell};
-    use std::sync::Arc;
-    use tokio::sync::Notify;
-
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub(in crate::gameplay_transport) enum Read {
-        Group,
-        Corpse,
-        Reconnect,
-        Tile,
-        Rune,
-        Caster,
-        Expert,
-        ItemsBusy,
-    }
-
-    #[derive(Default)]
-    pub(in crate::gameplay_transport) struct ReadPause {
-        pub reached: Notify,
-        pub resume: Notify,
-    }
-
-    thread_local! {
-        static READ_PAUSE: RefCell<Option<(Read, Arc<ReadPause>)>> = const { RefCell::new(None) };
-    }
-
-    pub(in crate::gameplay_transport) fn pause_after(read: Read) -> Arc<ReadPause> {
-        let pause = Arc::new(ReadPause::default());
-        READ_PAUSE.set(Some((read, Arc::clone(&pause))));
-        pause
-    }
-
-    pub(in crate::gameplay_transport) async fn after_read(read: Read) {
-        let pause = READ_PAUSE.with_borrow_mut(|slot| {
-            if slot.as_ref().is_some_and(|(wanted, _)| *wanted == read) {
-                slot.take().map(|(_, pause)| pause)
-            } else {
-                None
-            }
-        });
-        if let Some(pause) = pause {
-            pause.reached.notify_one();
-            pause.resume.notified().await;
-        }
-    }
-
-    thread_local! {
-        static TILE_READS: Cell<(u32, u32)> = const { Cell::new((0, 0)) };
-    }
-
-    thread_local! {
-        static GUARDED_TILE_SQL: Cell<u32> = const { Cell::new(0) };
-    }
-
-    /// Counts a tile a cast read from the database while it held the Channel guards.
-    pub(in crate::gameplay_transport) fn count_guarded_tile_sql() {
-        GUARDED_TILE_SQL.set(GUARDED_TILE_SQL.get() + 1);
-    }
-
-    pub(in crate::gameplay_transport) fn take_guarded_tile_sql() -> u32 {
-        GUARDED_TILE_SQL.replace(0)
-    }
-
-    /// Counts a cast's guarded tile read: answered from its prefetch, or missing from it.
-    pub(in crate::gameplay_transport) fn count_tile_read(prefetched: bool) {
-        let (served, in_place) = TILE_READS.get();
-        TILE_READS.set(if prefetched {
-            (served + 1, in_place)
-        } else {
-            (served, in_place + 1)
-        });
-    }
-
-    /// The counts since the last call: prefetched, missing.
-    pub(in crate::gameplay_transport) fn take_tile_reads() -> (u32, u32) {
-        TILE_READS.replace((0, 0))
-    }
-
-    thread_local! {
-        static PAIR_READS: Cell<(u32, u32)> = const { Cell::new((0, 0)) };
-    }
-
-    /// Counts a cast's PvP check of one player: answered from its prefetch, or read in place.
-    pub(in crate::gameplay_transport) fn count_pair_read(prefetched: bool) {
-        let (served, in_place) = PAIR_READS.get();
-        PAIR_READS.set(if prefetched {
-            (served + 1, in_place)
-        } else {
-            (served, in_place + 1)
-        });
-    }
-
-    /// The counts since the last call: prefetched, in place.
-    pub(in crate::gameplay_transport) fn take_pair_reads() -> (u32, u32) {
-        PAIR_READS.replace((0, 0))
-    }
-
-    /// Pauses the first two rune Item reads (revision lookup, cast reservation).
-    pub(in crate::gameplay_transport) type ReadBarrier = (
-        std::sync::atomic::AtomicUsize,
-        tokio::sync::Notify,
-        tokio::sync::Notify,
-    );
-    tokio::task_local! {
-        pub(in crate::gameplay_transport) static RUNE_READ_BARRIER: Arc<ReadBarrier>;
-    }
-
-    pub(in crate::gameplay_transport) async fn pause_rune_read() {
-        if let Ok(barrier) = RUNE_READ_BARRIER.try_with(Arc::clone)
-            && barrier.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 2
-        {
-            barrier.1.notify_one();
-            barrier.2.notified().await;
-        }
-    }
-
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    pub(in crate::gameplay_transport) enum Point {
-        BeforeCommit,
-        AfterCommit,
-    }
-    thread_local! {
-        static STOP: Cell<Option<Point>> = const { Cell::new(None) };
-    }
-    pub(in crate::gameplay_transport) fn arm(point: Point) {
-        STOP.set(Some(point));
-    }
-    pub(in crate::gameplay_transport) fn take(point: Point) -> bool {
-        if STOP.get() == Some(point) {
-            STOP.set(None);
-            true
-        } else {
-            false
-        }
-    }
-}
 
 pub(super) async fn routes(
     authority: &impl FreshAdmissionAuthority,

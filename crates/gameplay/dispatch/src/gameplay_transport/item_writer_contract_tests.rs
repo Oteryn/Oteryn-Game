@@ -153,7 +153,7 @@ const CORPSE_WRITERS: &[(&str, &[&str], &str)] = &[
     ("reward_claim_mint/quest_corpse.rs", &["cosmetic_item_use.rs", "quest_tool_use.rs"], ""),
     ("server_save_sweep.rs", &["server_save_countdown.rs"], ""),
     ("spell_item_temporal.rs", &[], "an item with a set end is not looted from memory"),
-    ("spell_item_transaction.rs", &["native_combat_cast.rs"], ""),
+    ("spell_item_transaction.rs", &["actor_spell/native_combat_cast.rs"], ""),
 ];
 
 const TABLES: &[&str] = &[

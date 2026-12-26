@@ -690,6 +690,16 @@ pub struct LoopGroundCache {
     pub interrupt_after_parchment_mint: std::sync::atomic::AtomicBool,
 }
 
+/// Cancellation after a COMMIT must also discard any pre-commit map projection.
+pub struct GroundChange<'a>(pub Option<&'a LoopGroundCache>);
+impl Drop for GroundChange<'_> {
+    fn drop(&mut self) {
+        if let Some(cache) = self.0 {
+            cache.invalidate();
+        }
+    }
+}
+
 /// A failed or cancelled write may still commit Ground custody.
 pub struct SculptureGroundChange<'a>(pub &'a LoopGroundCache);
 

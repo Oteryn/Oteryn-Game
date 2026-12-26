@@ -1,5 +1,12 @@
 //! One retained outgoing-charm decision beside the original numerical cast.
 
+use crate::content::QualifiedNativeEntryRoom;
+use crate::durability::spell_item_transaction::SpellItemAuthority;
+use crate::gameplay_transport::actor_spell::native_combat_cast::cast_reads::{CastReads, projectile_tile};
+use crate::gameplay_transport::actor_spell::native_combat_cast::read_tile;
+use crate::world_runtime::LocalObjectRuntime;
+use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
+use sqlx::{Postgres, Transaction};
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementPositionSnapshot};
 use crate::gameplay_transport::attack::charm_combat;
@@ -118,4 +125,88 @@ pub fn prepare_due_children(
             damage: prepared.damage,
         }
     }))
+}
+
+/// The facts of [`carnage_tiles`]. They only decide Carnage: the spell's own targets and sight
+/// never see them, and a tile without geometry facts takes no Carnage damage.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the existing fenced tile reader's inputs"
+)]
+pub async fn read_carnage_tiles(
+    reads: &mut CastReads<'_, '_>,
+    authority: &SpellItemAuthority,
+    room: &QualifiedNativeEntryRoom,
+    runtime: &ChannelRuntimeV1,
+    objects: &LocalObjectRuntime,
+    positions: BTreeSet<TilePosition>,
+) -> Result<BTreeMap<TilePosition, TileFlags>, SpellCastDisposition> {
+    let mut facts = BTreeMap::new();
+    for position in positions {
+        if let Some((flags, _)) =
+            projectile_tile(reads, authority, room, runtime, objects, position).await?
+        {
+            facts.insert(position, flags);
+        }
+    }
+    Ok(facts)
+}
+
+/// SQL-qualified cardinal candidate tiles, retained alongside the first due numbers.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the existing fenced tile reader's inputs"
+)]
+pub async fn due_candidates(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    runtime: &ChannelRuntimeV1,
+    room: &QualifiedNativeEntryRoom,
+    objects: &LocalObjectRuntime,
+    batch: &OwnerCombatBatch,
+) -> Result<Vec<(crate::foundation::CompanionSnapshot, bool)>, SpellCastDisposition> {
+    // Only the creatures straight beside a hit creature can take a Carnage kill's damage, so
+    // nobody else is read, and nobody else's later step makes the due batch stale.
+    let mut beside = BTreeMap::new();
+    for effect in &batch.effects {
+        let Ok(hit) = runtime.companion_snapshot(effect.target) else {
+            continue;
+        };
+        let origin = hit.position;
+        let around = runtime
+            .positioned_actors_near(origin, 1)
+            .map_err(|_| SpellCastDisposition::Rejected)?;
+        for (actor, at, session) in around.iter() {
+            let at = at.position();
+            if session.is_none()
+                && at.floor == origin.floor
+                && at.x.abs_diff(origin.x) + at.y.abs_diff(origin.y) == 1
+            {
+                beside.insert(actor.actor_local_id(), *actor);
+            }
+        }
+    }
+    let mut candidates = Vec::with_capacity(beside.len());
+    for actor in beside.into_values() {
+        let snapshot = runtime
+            .companion_snapshot(actor)
+            .map_err(|_| SpellCastDisposition::Rejected)?;
+        let at = snapshot.position;
+        let flags = read_tile(
+            tx,
+            authority,
+            room,
+            runtime,
+            objects,
+            TilePosition {
+                x: at.x,
+                y: at.y,
+                floor: at.floor,
+            },
+        )
+        .await?;
+        let legal = flags.present && !flags.floor_change && !flags.solid && !flags.protection;
+        candidates.push((snapshot, legal));
+    }
+    Ok(candidates)
 }

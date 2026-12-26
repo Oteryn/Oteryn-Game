@@ -8,10 +8,14 @@
 use crate::content::QualifiedNativeEntryRoom;
 use crate::durability::monster_turn_facts::MonsterTurnFacts;
 use crate::durability::native_world_read::NativeWorldReadError;
+use crate::durability::spell_item_transaction::SpellItemAuthority;
+use crate::foundation::ChannelRuntimeV1;
+use crate::gameplay_transport::actor_spell::native_combat_cast::read_projectile_tile;
 use crate::gameplay_transport::actor_spell::native_combat_cast::{
     OUTSIDE_MAP, cell, reject, tile_flags,
 };
 use crate::spell::chain::TilePosition;
+use crate::world_runtime::LocalObjectRuntime;
 use oteryn_gameplay_durability::durability::native_world_read::PreparedProjectileMap;
 use oteryn_gameplay_spell_rules::dispatch_plans::geometry::TileFlags;
 use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
@@ -81,4 +85,36 @@ impl KeptCast<'_> {
             }
         }
     }
+}
+
+/// [`read_projectile_tile`] from either source.
+pub async fn projectile_tile(
+    reads: &mut CastReads<'_, '_>,
+    authority: &SpellItemAuthority,
+    room: &QualifiedNativeEntryRoom,
+    runtime: &ChannelRuntimeV1,
+    objects: &LocalObjectRuntime,
+    position: TilePosition,
+) -> Result<Option<(TileFlags, bool)>, SpellCastDisposition> {
+    match reads {
+        CastReads::Stored(tx) => {
+            read_projectile_tile(tx, authority, room, runtime, objects, position).await
+        }
+        CastReads::Kept(kept) => kept.projectile_tile(room, position),
+    }
+}
+
+/// [`read_tile`] from either source.
+pub async fn cast_tile(
+    reads: &mut CastReads<'_, '_>,
+    authority: &SpellItemAuthority,
+    room: &QualifiedNativeEntryRoom,
+    runtime: &ChannelRuntimeV1,
+    objects: &LocalObjectRuntime,
+    position: TilePosition,
+) -> Result<TileFlags, SpellCastDisposition> {
+    projectile_tile(reads, authority, room, runtime, objects, position)
+        .await?
+        .map(|(flags, _)| flags)
+        .ok_or(SpellCastDisposition::Rejected)
 }

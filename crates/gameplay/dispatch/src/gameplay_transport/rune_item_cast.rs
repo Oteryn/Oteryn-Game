@@ -1,83 +1,22 @@
 //! Exact Rune source reservation on the same fenced transaction as caster payment.
 //! The instance handle selects no authority: real nested custody/current revisions
 //! and the active source-bound ItemCount rule are qualified by the Item owner.
-use crate::content::{QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState};
 #[cfg(test)]
 use crate::durability::character_equipment::EquipmentSnapshot;
-use crate::durability::spell_item_transaction::{
-    self as items, SpellItemAuthority, SpellItemError,
-};
-use crate::durability::spell_items_abi::DurableRuneUseReservation;
+#[cfg(test)]
+use crate::durability::spell_item_transaction as items;
 #[cfg(test)]
 use crate::durability::spell_items_abi::{DurableInventoryConsumption, InventoryCustody};
-use crate::foundation::ChannelRuntimeV1;
-use crate::spell::SpellDefinition;
 #[cfg(test)]
 use oteryn_gameplay_durability::durability::native_world_items::QualifiedItemDefinition;
-use oteryn_gameplay_durability::durability::native_world_items::QualifiedRuneDefinition;
-use oteryn_protocol_oteryn::actor_spell_item_v2::ItemSpellCastIntent;
-use sqlx::{Postgres, Transaction};
 
-#[path = "rune_item_cast/use_refusal.rs"]
-mod use_refusal;
-pub(super) use use_refusal::use_refusal;
-use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::rune_item_cast::{qualify_parent};
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::rune_item_cast::{source_context};
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::rune_item_cast::equipment_successor;
-
-/// Read the carried rune's revision under current authority. This only prepares a
-/// consumption; the existing Rune reservation independently verifies it before payment.
-pub(in crate::gameplay_transport) async fn current_revision(
-    tx: &mut Transaction<'_, Postgres>,
-    authority: &SpellItemAuthority,
-    rune: &QualifiedRuneDefinition,
-    placement: &crate::durability::item_mint::GroundPlacement,
-    content: &NativeGameplayState,
-    instance: [u8; 16],
-) -> Result<u64, SpellItemError> {
-    #[cfg(test)]
-    crate::gameplay_transport::rune_use_bridge::test_faults::pause_rune_read().await;
-    items::current_rune_instance_revision(tx, authority, rune, instance, placement, &|definition| {
-        qualify_parent(content, definition)
-    })
-    .await
-}
-
-pub(super) async fn reserve(
-    tx: &mut Transaction<'_, Postgres>,
-    authority: &SpellItemAuthority,
-    runtime: &ChannelRuntimeV1,
-    room: &QualifiedNativeEntryRoom,
-    content: &NativeGameplayState,
-    spell: &SpellDefinition,
-    intent: &ItemSpellCastIntent,
-) -> Result<DurableRuneUseReservation, SpellItemError> {
-    let (rune, placement) =
-        source_context(authority.game_session_id(), runtime, room, content, spell)?;
-    reserve_at(tx, authority, content, intent, &rune, &placement).await
-}
-
-pub(super) async fn reserve_at(
-    tx: &mut Transaction<'_, Postgres>,
-    authority: &SpellItemAuthority,
-    content: &NativeGameplayState,
-    intent: &ItemSpellCastIntent,
-    rune: &QualifiedRuneDefinition,
-    placement: &crate::durability::item_mint::GroundPlacement,
-) -> Result<DurableRuneUseReservation, SpellItemError> {
-    #[cfg(test)]
-    crate::gameplay_transport::rune_use_bridge::test_faults::pause_rune_read().await;
-    items::prepare_rune_instance_consumption_in_transaction(
-        tx,
-        authority,
-        rune,
-        intent.rune_item_instance,
-        intent.expected_state_revision,
-        placement,
-        &|definition| qualify_parent(content, definition),
-    )
-    .await
-}
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::rune_item_cast::{current_revision};
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::rune_item_cast::reserve;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {

@@ -65,22 +65,13 @@ use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::GroundChange;
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
     CaskCollisionPin, GroundPin, ground_cell, sha256_revision,
 };
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
     LoopGroundCache, LoopGroundFacts, LoopGroundOverlay,
 };
-
-/// Cancellation after a COMMIT must also discard any pre-commit map projection.
-pub(super) struct GroundChange<'a>(pub(super) Option<&'a LoopGroundCache>);
-impl Drop for GroundChange<'_> {
-    fn drop(&mut self) {
-        if let Some(cache) = self.0 {
-            cache.invalidate();
-        }
-    }
-}
 
 /// [`projection_read`] for a player's view: background passes yield the holder to it while it
 /// waits, as they do for every other foreground owner.
