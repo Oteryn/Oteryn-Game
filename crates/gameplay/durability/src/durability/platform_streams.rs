@@ -9,10 +9,12 @@
 pub mod enforcement;
 pub mod enforcement_transport;
 pub mod enforcement_wire;
+mod name_lock;
 pub mod profile_b_store;
 pub mod profile_b_wire;
 pub(super) mod security_revocation;
 
+pub use name_lock::NameLock;
 pub use security_revocation::{SecurityRevocationAck, security_revocation_cursor_position};
 
 use super::db::{begin_semantic_transaction, commit_semantic_transaction};
@@ -25,6 +27,7 @@ pub enum PlatformStream {
     Sanctions = 1,
     Loyalty = 2,
     SecurityRevocations = 3,
+    NameLocks = 4,
 }
 
 impl PlatformStream {
@@ -93,6 +96,7 @@ pub enum StreamPage {
     Sanctions(Vec<SanctionDecision>),
     Loyalty(Vec<LoyaltySnapshot>),
     SecurityRevocations(Vec<SecurityRevocation>),
+    NameLocks(Vec<NameLock>),
 }
 
 impl StreamPage {
@@ -101,6 +105,7 @@ impl StreamPage {
             Self::Sanctions(_) => PlatformStream::Sanctions,
             Self::Loyalty(_) => PlatformStream::Loyalty,
             Self::SecurityRevocations(_) => PlatformStream::SecurityRevocations,
+            Self::NameLocks(_) => PlatformStream::NameLocks,
         }
     }
 }
@@ -151,6 +156,9 @@ pub enum PageOutcome {
     InvalidSecurityRevocationPage,
     /// The page does not end at the position its record count requires; nothing was kept.
     SecurityRevocationGap(SecurityRevocationGap),
+    /// Name locks are stored and the cursor moved. A conflicting event changed nothing and is kept
+    /// in `game_platform_name_lock_conflicts`.
+    NameLocksCommitted { counts: PageCounts, conflicts: u32 },
     /// Another puller moved the cursor first; nothing of this page was kept.
     Superseded,
 }
@@ -280,6 +288,9 @@ impl DurabilityRoot {
             StreamPage::SecurityRevocations(items) => {
                 return security_revocation::apply_page(self, after, items, next).await;
             }
+            StreamPage::NameLocks(items) => {
+                return name_lock::apply_page(self, after, items, next).await;
+            }
             page => page,
         };
         self.issue_semantic_pass_in_turn()
@@ -338,7 +349,7 @@ impl DurabilityRoot {
                                 counts.count(outcome)?;
                             }
                         }
-                        StreamPage::SecurityRevocations(_) => {
+                        StreamPage::SecurityRevocations(_) | StreamPage::NameLocks(_) => {
                             return Err(DurabilityError::InvalidStoredState);
                         }
                     }

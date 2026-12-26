@@ -8,13 +8,15 @@
 //! ([`DurabilityRoot::apply_platform_stream_page`]). A full page is followed at once. The
 //! revocation puller also follows short nonempty pages immediately until it reads an empty page.
 //! Failures back off like the Premium pull. All streams are off unless their variable is `true`,
-//! and an enabled stream needs its own identity.
+//! and an enabled stream needs its own identity. The name lock stream
+//! (`OTERYN_GAME_NAME_LOCK_STREAM_V1`) uses the same pages and its own switch.
 pub mod enforcement;
 pub mod profile_b;
 
 use crate::durability::platform_streams::{
-    LoyaltySnapshot, PageCounts, PageOutcome, PlatformStream, SanctionDecision, SecurityRevocation,
-    SecurityRevocationAck, SecurityRevocationGap, StreamPage, security_revocation_cursor_position,
+    LoyaltySnapshot, NameLock, PageCounts, PageOutcome, PlatformStream, SanctionDecision,
+    SecurityRevocation, SecurityRevocationAck, SecurityRevocationGap, StreamPage,
+    security_revocation_cursor_position,
 };
 use crate::durability::{DurabilityError, DurabilityRoot};
 use crate::premium::client::{
@@ -38,6 +40,12 @@ const SECURITY_PAGE_SCHEMA: &str = "oteryn.security_revocation_stream_page.v1";
 pub const SANCTION_STREAM_PATH: &str = "/internal/v1/support/sanctions/stream/read";
 pub const LOYALTY_STREAM_PATH: &str = "/internal/v1/products-entitlements/loyalty-snapshots/stream";
 pub const SANCTION_REQUEST_SCHEMA: &str = "oteryn.sanction_stream_request.v1";
+/// `OTERYN_GAME_NAME_LOCK_STREAM_V1`.
+pub const NAME_LOCK_STREAM_PATH: &str = "/internal/v1/support/character-name-locks/stream/read";
+pub const NAME_LOCK_REQUEST_SCHEMA: &str = "oteryn.character_name_lock_stream_request.v1";
+pub const NAME_LOCK_PAGE_SCHEMA: &str = "oteryn.character_name_lock_stream_page.v1";
+pub const NAME_LOCKS_ENABLED_VAR: &str = "OTERYN_PLATFORM_NAME_LOCK_STREAM_ENABLED";
+pub const NAME_LOCK_IDENTITY_VAR: &str = "OTERYN_PLATFORM_NAME_LOCK_STREAM_CLIENT_IDENTITY_PEM";
 pub const LOYALTY_REQUEST_SCHEMA: &str = "oteryn.loyalty_stream_request.v1";
 pub const SANCTION_PAGE_SCHEMA: &str = "oteryn.sanction_stream_page.v1";
 pub const LOYALTY_PAGE_SCHEMA: &str = "oteryn.loyalty_stream_page.v1";
@@ -87,6 +95,7 @@ pub fn request_body(stream: PlatformStream, after: Option<&str>, limit: usize) -
         PlatformStream::Sanctions => SANCTION_REQUEST_SCHEMA,
         PlatformStream::Loyalty => LOYALTY_REQUEST_SCHEMA,
         PlatformStream::SecurityRevocations => SECURITY_REQUEST_SCHEMA,
+        PlatformStream::NameLocks => NAME_LOCK_REQUEST_SCHEMA,
     };
     serde_json::to_vec(&serde_json::json!({
         "schema": schema,
@@ -143,6 +152,28 @@ struct LoyaltyItemJson {
     spent_premium_days: i64,
     loyalty_points: i64,
     platform_revision: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NameLockPageJson {
+    schema: String,
+    items: Vec<NameLockItemJson>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    next_cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NameLockItemJson {
+    character_id: String,
+    sanction_stream_id: String,
+    decision_revision: i64,
+    state: String,
+    reason_code: u16,
+    // Present in every record: a lock that forgot its end must not become permanent.
+    #[serde(deserialize_with = "Option::deserialize")]
+    expires_at_ms: Option<i64>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -239,6 +270,19 @@ pub fn decode_page(stream: PlatformStream, raw: &[u8], limit: usize) -> Option<P
                 .collect::<Option<Vec<_>>>()?;
             (StreamPage::Loyalty(items), count, page.next_cursor)
         }
+        PlatformStream::NameLocks => {
+            let page: NameLockPageJson = serde_json::from_slice(raw).ok()?;
+            if page.schema != NAME_LOCK_PAGE_SCHEMA {
+                return None;
+            }
+            let count = page.items.len();
+            let items = page
+                .items
+                .into_iter()
+                .map(name_lock)
+                .collect::<Option<Vec<_>>>()?;
+            (StreamPage::NameLocks(items), count, page.next_cursor)
+        }
     };
     if count > limit
         || (count > 0 && next_cursor.is_none())
@@ -307,6 +351,24 @@ fn loyalty(item: LoyaltyItemJson) -> Option<LoyaltySnapshot> {
     })
 }
 
+fn name_lock(item: NameLockItemJson) -> Option<NameLock> {
+    if item.decision_revision <= 0 || item.expires_at_ms.is_some_and(|end| end <= 0) {
+        return None;
+    }
+    Some(NameLock {
+        sanction_stream_id: uuid_v7(&item.sanction_stream_id)?,
+        character_id: uuid_v7(&item.character_id)?,
+        decision_revision: item.decision_revision,
+        active: match item.state.as_str() {
+            "ACTIVE" => true,
+            "LIFTED" => false,
+            _ => return None,
+        },
+        reason_code: item.reason_code,
+        expires_at_ms: item.expires_at_ms,
+    })
+}
+
 /// A canonical lowercase hyphenated UUID.
 fn uuid(text: &str) -> Option<[u8; 16]> {
     let bytes = text.as_bytes();
@@ -366,6 +428,7 @@ pub fn enabled_identity_paths(
             Some(SECURITY_REVOCATIONS_ENABLED_VAR),
             SECURITY_REVOCATION_IDENTITY_VAR,
         ),
+        (Some(NAME_LOCKS_ENABLED_VAR), NAME_LOCK_IDENTITY_VAR),
         (None, IDENTITY_VAR),
         (Some(enforcement::ENABLED_VAR), READER_IDENTITY_VAR),
         (Some(enforcement::ENABLED_VAR), RESULTS_IDENTITY_VAR),
@@ -469,6 +532,7 @@ impl StreamPuller {
             PlatformStream::Sanctions => SANCTION_STREAM_PATH,
             PlatformStream::Loyalty => LOYALTY_STREAM_PATH,
             PlatformStream::SecurityRevocations => SECURITY_REVOCATION_STREAM_PATH,
+            PlatformStream::NameLocks => NAME_LOCK_STREAM_PATH,
         };
         let endpoint = origin
             .join(path)
@@ -557,6 +621,11 @@ impl StreamPuller {
                 SECURITY_REVOCATION_IDENTITY_VAR,
             ),
             (
+                PlatformStream::NameLocks,
+                NAME_LOCKS_ENABLED_VAR,
+                NAME_LOCK_IDENTITY_VAR,
+            ),
+            (
                 PlatformStream::Loyalty,
                 LOYALTY_ENABLED_VAR,
                 LOYALTY_IDENTITY_VAR,
@@ -635,6 +704,7 @@ impl StreamPuller {
             PlatformStream::Sanctions => "sanctions",
             PlatformStream::Loyalty => "loyalty",
             PlatformStream::SecurityRevocations => "security_revocations",
+            PlatformStream::NameLocks => "name_locks",
         }
     }
 }
@@ -735,7 +805,19 @@ async fn pull_once(
     {
         check_checkpoint(root, puller, cursor).await?;
     }
-    let page = pull_page(puller, after.as_deref(), PAGE_LIMIT).await?;
+    let page = match pull_page(puller, after.as_deref(), PAGE_LIMIT).await {
+        // Platform was restored and does not know this cursor: read every lock again.
+        Err(Failure::Pull(PullFailure::Status { status: 410, .. }))
+            if puller.stream == PlatformStream::NameLocks
+                && let Some(cursor) = &after =>
+        {
+            root.restart_name_lock_stream(cursor.clone())
+                .await
+                .map_err(classify_apply_failure)?;
+            return Ok(Step::More);
+        }
+        page => page?,
+    };
     match root
         .apply_platform_stream_page(after, page.records, page.next_cursor)
         .await
@@ -750,6 +832,18 @@ async fn pull_once(
                     counts.replayed,
                     counts.stale,
                     counts.skipped
+                ));
+            }
+            Ok(if page.full { Step::More } else { Step::Wait })
+        }
+        PageOutcome::NameLocksCommitted { counts, conflicts } => {
+            if counts != PageCounts::default() || conflicts > 0 {
+                event(&format!(
+                    "event=platform_stream_page stream={} applied={} replayed={} stale={} conflicts={conflicts}",
+                    puller.name(),
+                    counts.applied,
+                    counts.replayed,
+                    counts.stale,
                 ));
             }
             Ok(if page.full { Step::More } else { Step::Wait })
@@ -921,6 +1015,7 @@ impl PlatformStreams {
                         PlatformStream::SecurityRevocations => {
                             "platform_security_revocation_stream"
                         }
+                        PlatformStream::NameLocks => "platform_name_lock_stream",
                     };
                     oteryn_task_supervisor::spawn_supervised_with_heartbeat(
                         name,
