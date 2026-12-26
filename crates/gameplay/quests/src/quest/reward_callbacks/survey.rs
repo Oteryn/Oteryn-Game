@@ -1,5 +1,6 @@
 //! Native areas selected for a carried detector or thermometer.
 use super::SelfTarget;
+use crate::quest::rule_bindings::REWARDS;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -40,15 +41,31 @@ impl Survey {
         let Some(site) = self.constellation_site() else {
             return self.selection != Selection::CelestialChart;
         };
-        let expected = match callback.key.as_str() {
-            "oteryn:quest-reward/within-the-tides/chart-smaller-rose" => (33747, 32786, -2),
-            "oteryn:quest-reward/within-the-tides/chart-turtle" => (33716, 32677, -5),
-            "oteryn:quest-reward/within-the-tides/chart-southern-crab" => (33876, 32818, -6),
-            _ => return false,
-        };
-        callback.quest == "oteryn:quest.within_the_tides_quest"
-            && callback.carried_item.as_deref() == Some("oteryn:item.tibia.i39136")
-            && (site.minimum.x, site.minimum.y, site.minimum.floor) == expected
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Site {
+            key: &'static str,
+            position: crate::quest::world_callbacks::Position,
+        }
+        static SITES: std::sync::LazyLock<Option<[Site; 3]>> = std::sync::LazyLock::new(|| {
+            let rows: [Site; 3] = serde_json::from_str(include_str!(
+                "../../../../../../content/quests/constellation-sites.json"
+            ))
+            .ok()?;
+            let mut keys = std::collections::BTreeSet::new();
+            let mut positions = std::collections::BTreeSet::new();
+            rows.iter()
+                .all(|row| {
+                    !row.key.is_empty() && keys.insert(row.key) && positions.insert(row.position)
+                })
+                .then_some(rows)
+        });
+        callback.quest == REWARDS.tides
+            && callback.carried_item.as_deref() == Some(REWARDS.chart)
+            && SITES.as_ref().is_some_and(|rows| {
+                rows.iter()
+                    .any(|row| row.key == callback.key && row.position == site.minimum)
+            })
     }
 
     /// The report timestamp identifies the commission across reconnects. Each floor
@@ -70,11 +87,9 @@ impl Survey {
         let center = |area: &SelfTarget| {
             let x = (i32::from(area.minimum.x) + i32::from(area.maximum.x)) / 2;
             let y = (i32::from(area.minimum.y) + i32::from(area.maximum.y)) / 2;
-            ((32171..=32352).contains(&x) && (32512..=32671).contains(&y)).then_some((
-                x,
-                y,
-                -i16::from(floor),
-            ))
+            ((REWARDS.min_x..=REWARDS.max_x).contains(&x)
+                && (REWARDS.min_y..=REWARDS.max_y).contains(&y))
+            .then_some((x, y, -i16::from(floor)))
         };
         let sites = self.areas.len();
         (0..sites).find_map(|offset| center(&self.areas[(draw + offset) % sites]))
@@ -98,7 +113,7 @@ impl Survey {
         };
         let dx = f64::from(tx) - f64::from(x);
         let dy = f64::from(ty) - f64::from(y);
-        if dx.abs() < 5.0 && dy.abs() < 5.0 {
+        if dx.abs() < f64::from(REWARDS.near) && dy.abs() < f64::from(REWARDS.near) {
             return match floor.cmp(&depth) {
                 std::cmp::Ordering::Less => Some("The detector points below you.".into()),
                 std::cmp::Ordering::Greater => Some("The detector points above you.".into()),
@@ -115,9 +130,9 @@ impl Survey {
             vertical.to_owned()
         };
         let squared = dx * dx + dy * dy;
-        let distance = if squared >= 75625.0 {
+        let distance = if squared >= f64::from(REWARDS.very_far_squared) {
             "very far to the"
-        } else if squared >= 10000.0 {
+        } else if squared >= f64::from(REWARDS.far_squared) {
             "far to the"
         } else if floor < depth {
             "on a lower level to the"

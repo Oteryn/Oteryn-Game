@@ -168,6 +168,7 @@ bindings!(
 #[test]
 fn embedded_bindings_agree_with_serde_and_have_unique_keys() -> Result<(), serde_json::Error> {
     WORLD.verify()?;
+    REWARDS.verify()?;
     KILLS.verify()?;
     NPC_RULES.verify()?;
     Ok(())
@@ -275,4 +276,38 @@ bindings!(
     boss: Text,
     lloyd_radius: u16,
     ferumbras_required: u16,
+);
+
+bindings!(
+    RewardBindings, REWARDS, "reward-rule-bindings.json",
+    quest: Text,
+    key: Text,
+    red: Text,
+    blue: Text,
+    opening: Text,
+    letter: Text,
+    trout: Text,
+    perch: Text,
+    first: u16,
+    contribution: Text,
+    npc: Text,
+    historical: Text,
+    template: Text,
+    trout_name: Text,
+    perch_name: Text,
+    feeding_reply: Text,
+    final_reply: Text,
+    final_prefix: Text,
+    stack_prefix: Text,
+    stack_max: u16,
+    inventory_max: u32,
+    tides: Text,
+    chart: Text,
+    min_x: i32,
+    max_x: i32,
+    min_y: i32,
+    max_y: i32,
+    near: u16,
+    very_far_squared: u32,
+    far_squared: u32,
 );
