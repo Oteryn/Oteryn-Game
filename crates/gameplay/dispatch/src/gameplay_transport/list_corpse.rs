@@ -9,6 +9,8 @@ use crate::foundation::ChannelRuntimeV1;
 use oteryn_gameplay_entities::carrier::VisibleRuntimeActor;
 use oteryn_protocol_oteryn::world_spatial::{ActorPosition, StepDirection};
 
+#[cfg(test)]
+#[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::list_corpse::hide_due_corpses;
 
 /// `dead` as `corpse`, exactly as it is shown once that Item is bound: the same identity, position
