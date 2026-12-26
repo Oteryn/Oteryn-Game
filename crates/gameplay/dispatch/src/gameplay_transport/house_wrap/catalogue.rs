@@ -17,11 +17,51 @@ pub(in crate::gameplay_transport) async fn read(
     let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
         return Some(Err(wire::Refusal::NotInHouse));
     };
-    let _lane = owner.optional_spell_lane_permit().await?;
+    // The query stores nothing of the player's, so a read that failed for a passing reason is
+    // repeated within the command's budget and then answered like a busy `execute`.
+    let budget = super::super::AdmissionRetryBudget::for_item_command(owner.root);
+    loop {
+        let (stage, error) =
+            match super::super::observe_parking(attempt(owner, admitted, actor, fence, page))
+                .await
+                .0
+            {
+                Ok(answer) => return answer,
+                Err(failed) => failed,
+            };
+        if passes_later(&error)
+            && budget
+                .retries_unavailable(super::super::AdmissionRefusal::Unavailable)
+                .await
+        {
+            record_failure(stage, "retried", &error);
+            continue;
+        }
+        record_failure(stage, "refused", &error);
+        if error.permanent_reason().is_none() {
+            super::super::command_write::record_read_failed();
+        }
+        return Some(Err(wire::Refusal::Stale));
+    }
+}
+
+/// One reading of the House. `None` is content this node cannot name; an error carries the stage
+/// that failed.
+async fn attempt(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    actor: crate::foundation::ExactActorRef,
+    fence: crate::durability::CurrentCharacterItemFence,
+    page: u16,
+) -> Result<Option<Result<wire::Catalogue, wire::Refusal>>, (&'static str, DurabilityError)> {
+    let _lane = owner
+        .queued_spell_lane()
+        .await
+        .map_err(|error| ("catalogue_lane", error))?;
     let (house, position) = {
         let runtime = owner.runtime.lock().await;
         let Ok(state) = runtime.house_actor_state(actor, admitted.game_session_id) else {
-            return Some(Err(wire::Refusal::NotInHouse));
+            return Ok(Some(Err(wire::Refusal::NotInHouse)));
         };
         if state.scope != fence.runtime_scope
             || state.generation != fence.scope_ownership_generation
@@ -30,10 +70,13 @@ pub(in crate::gameplay_transport) async fn read(
             || fence.game_session_id != admitted.game_session_id
             || fence.connection_generation.get() != admitted.continuity.connection_generation
         {
-            return Some(Err(wire::Refusal::Stale));
+            return Ok(Some(Err(wire::Refusal::Stale)));
         }
+        let Some(house) = HouseId::new(admitted.world_id, &state.house) else {
+            return Ok(None);
+        };
         (
-            HouseId::new(admitted.world_id, &state.house)?,
+            house,
             [
                 state.position.x,
                 state.position.y,
@@ -45,12 +88,17 @@ pub(in crate::gameplay_transport) async fn read(
         .root
         .house_furniture_catalogue(owner.holder, fence, house)
         .await
-        .ok()?
+        .map_err(|error| ("catalogue", error))?
     {
         Ok(snapshot) => snapshot,
-        Err(refusal) => return Some(Err(refusal)),
+        Err(refusal) => return Ok(Some(Err(refusal))),
     };
-    let native = owner.active_generation?.native_gameplay()?;
+    let Some(native) = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+    else {
+        return Ok(None);
+    };
     let mut entries = Vec::new();
     for item in snapshot.items {
         let request = wire::Request {
@@ -110,7 +158,7 @@ pub(in crate::gameplay_transport) async fn read(
     }
     let start = usize::from(page) * wire::CATALOGUE_PAGE_SIZE;
     let more = entries.len() > start + wire::CATALOGUE_PAGE_SIZE;
-    Some(Ok(wire::Catalogue {
+    Ok(Some(Ok(wire::Catalogue {
         page,
         more,
         acl_revision: snapshot.acl_revision,
@@ -120,5 +168,5 @@ pub(in crate::gameplay_transport) async fn read(
             .skip(start)
             .take(wire::CATALOGUE_PAGE_SIZE)
             .collect(),
-    }))
+    })))
 }

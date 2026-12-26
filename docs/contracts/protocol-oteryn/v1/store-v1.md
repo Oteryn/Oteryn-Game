@@ -56,6 +56,8 @@ Hireling categories `houses.hirelings` and `houses.hireling-dresses` share the S
 
 Offers whose key starts with `store:house:` sell House furniture, casks and beds. Each Platform unit names the finished furniture as its grant key. The Game delivers every unit as one decoration kit (`oteryn:item.tibia.i23398`) into the Store Inbox and keeps the furniture beside the delivery receipt. Only the buyer can unwrap the kit in a House, wrap the furniture again or carry it away (Crystal `201189f` `data/modules/scripts/gamestore/init.lua:1761-1807`, `src/game/game.cpp:4897-5083`). `store:gold-pouch` is sold once per Character; a second purchase is refused with `OfferUnavailable` before the debit.
 
+Catalogue and browse pages leave out potions and kegs whose potion the reader's vocation cannot drink. A level that is still too low hides nothing, and a purchase of a hidden offer is not refused for it.
+
 Production Store producer activation remains outside E12 under PR #2783 ANSWER 6547428201 Q6; no new endpoint or balance authority is introduced.
 
 For a new Hireling lamp or ordinary item, the pre-debit reservation checks the source item weight

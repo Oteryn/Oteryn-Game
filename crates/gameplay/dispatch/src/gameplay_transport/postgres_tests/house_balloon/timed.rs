@@ -415,6 +415,7 @@ pub(super) async fn wrap_scenario(
                 .is_some_and(|target| target.production_key == target_key)),
         "the native selection panel advertises the same proven unwrap target"
     );
+    catalogue_is_busy_while_another_transaction_holds_its_relation(owner, h, admitted).await?;
     let request = wire::Request {
         action: wire::Action::Unwrap,
         expected_revision: 2,
@@ -489,4 +490,44 @@ async fn busy_for_a_moment<T>(
     });
     released?;
     Ok(value)
+}
+
+/// W18: the player's list of House furniture meets a lock of another transaction. It is answered
+/// as a failed read, which the route tells as busy, and the next request gets the list.
+async fn catalogue_is_busy_while_another_transaction_holds_its_relation(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    mut admitted: AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::{WriteState, house_wrap::catalogue, with_command_write};
+    use oteryn_protocol_oteryn::house_wrap as wire;
+
+    let offers = [OfferedCapability {
+        id: wire::CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
+        requires: &[],
+    }];
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(&offers, &[wire::CAPABILITY_HOUSE_FURNITURE_WRAP_V1])
+            .ok_or("furniture list capability")?;
+    let mut other = h.pool.begin().await?;
+    sqlx::query("LOCK TABLE game_item_locations IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *other)
+        .await?;
+    let (answer, write) = with_command_write(
+        WriteState::not_issued(),
+        catalogue::read(owner, admitted, 0),
+    )
+    .await;
+    assert!(
+        matches!(answer, Some(Err(wire::Refusal::Stale))),
+        "a locked relation ended the list without an answer: {answer:?}"
+    );
+    assert!(matches!(write, WriteState::ReceiptReadFailed(_)));
+    other.rollback().await?;
+    let list = catalogue::read(owner, admitted, 0)
+        .await
+        .ok_or("furniture list after the lock")?
+        .map_err(debug)?;
+    assert!(list.entries.iter().any(|entry| entry.item == id(71)));
+    Ok(())
 }

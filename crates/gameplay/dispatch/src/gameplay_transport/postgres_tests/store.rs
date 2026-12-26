@@ -1322,6 +1322,42 @@ fn scenario_with_answer(case: Case) -> TestResult {
                 .iter()
                 .all(|look| *look > 0)
         );
+        // A keg is offered to the vocations that can drink its potion, whatever their level.
+        let vocation = {
+            let (runtime, states) = owner.runtime_with_spell_states().await;
+            states
+                .get(&runtime, admitted.runtime_actor.ok_or("Store actor")?, admitted.game_session_id)
+                .ok_or("Store spell state")?
+                .character_facts()
+                .vocation
+        };
+        let kegs = wire::browse::Query {
+            category: "consumables.kegs".into(),
+            ..browse.clone()
+        };
+        let rows = serve(
+            &owner,
+            &mut admitted,
+            &[(wire::browse::COMMAND_TYPE, kegs.encode().map_err(debug)?)],
+        )
+        .await?;
+        let kegs = wire::browse::Page::decode(&rows[0].1).map_err(debug)?;
+        use crate::spell::Vocation as V;
+        for (keg, offered) in [
+            ("store:mana-keg", true),
+            ("store:great-mana-keg", true),
+            ("store:great-health-keg", matches!(vocation, V::Knight | V::EliteKnight)),
+            (
+                "store:ultimate-mana-keg",
+                matches!(vocation, V::Druid | V::ElderDruid | V::Sorcerer | V::MasterSorcerer),
+            ),
+        ] {
+            assert_eq!(
+                kegs.products.iter().any(|product| product.offer.offer_key == keg),
+                offered,
+                "{keg} for {vocation:?}"
+            );
+        }
         assert_eq!(swords(&harness).await?, 1);
         assert_eq!(ledger.lock().expect("ledger").purchases, 1);
         // A retry of the same request id replays the saved answer: no second debit or mint.
