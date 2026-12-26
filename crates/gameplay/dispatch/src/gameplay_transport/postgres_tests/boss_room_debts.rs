@@ -6,7 +6,9 @@ use crate::durability::boss_encounter::{
     SourceBossAdmission, SourceBossLever, SourceBossReservation, SourceRoom,
 };
 use crate::gameplay_transport::ComposedFreshAdmission;
-use crate::gameplay_transport::connection::{ControlLossResult, FreshAdmissionAuthority};
+use crate::gameplay_transport::connection::{
+    ControlLossResult, FreshAdmissionAuthority, GraceExpiryResult,
+};
 use crate::gameplay_transport::encounter_phases::{DoorCall, KillCharge};
 
 const PAID: &str = "oteryn:boss.debt_paid";
@@ -151,6 +153,25 @@ async fn kill_debt(
     assert_eq!(rows(h, PAID).await?, 1);
     let states = owner.states.spell_states.lock().await;
     assert!(states.encounter_phases.kill_debtors(1).is_empty());
+    Ok(())
+}
+
+#[test]
+fn the_end_of_the_grace_writes_the_cooldown_of_a_dead_boss_postgres() -> TestResult {
+    with_player("boss-room-grace-debt", "boss_grace_debt", grace_debt)
+}
+
+async fn grace_debt(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    deps: &Dependencies,
+) -> TestResult {
+    owe_in_grace(owner, deps, 7).await?;
+    assert_eq!(
+        owner.release_after_grace(deps.admitted).await,
+        GraceExpiryResult::Released
+    );
+    assert_eq!(rows(h, PAID).await?, 1);
     Ok(())
 }
 
