@@ -764,6 +764,25 @@ fn corridor(world: &BundleWorld, from: TilePos) -> Option<Vec<TilePos>> {
     None
 }
 
+/// An NPC that walks strays at most two tiles from its place, and it blocks the tile it stands on.
+const NPC_WALK_REACH: u16 = 2;
+
+/// A speed corridor that no NPC can step into.
+fn free_corridor(
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+    from: TilePos,
+) -> Option<Vec<TilePos>> {
+    corridor(world, from).filter(|cells| {
+        !npcs.npcs.iter().flat_map(|npc| &npc.placements).any(|place| {
+            cells.iter().any(|at| {
+                at.floor == place.floor
+                    && at.x.abs_diff(place.x).max(at.y.abs_diff(place.y)) <= NPC_WALK_REACH
+            })
+        })
+    })
+}
+
 // Read the step duration the server commits with each automatic-walk step. Frame
 // arrival times are not a speed: a busy runner delays or batches frames. Every
 // intermediate tile must still arrive in order, and the whole leg must take at
@@ -1007,16 +1026,18 @@ async fn haste(
     let player_level = prepare_spell_access(client, haste).await?;
     let haste_duration = duration(haste)?;
     let strong_duration = duration(strong)?;
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let npcs = crate::qualification::client_world::served_walk(&bytes)?.npcs;
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
         world
             .base()
             .tile(at.x, at.y, at.floor)
             .is_some_and(|tile| tile.protection_zone())
-            && corridor(world, at).is_some()
+            && free_corridor(world, &npcs, at).is_some()
     })
     .ok_or("C17a no reachable fixed-ground PZ speed corridor")?;
     walk(client, world, &path).await?;
-    let cells = corridor(world, tile(client.world_spatial().actor_position)?)
+    let cells = free_corridor(world, &npcs, tile(client.world_spatial().actor_position)?)
         .ok_or("C17a speed corridor unavailable")?;
     let ground = world.ground_speed(cells[0]);
     let baseline = cadence(client, &cells).await?;
@@ -3483,6 +3504,42 @@ fn stand_off(
     )
 }
 
+/// Walks out of the sight of a monster around every creature. The ordinary walk fights a creature
+/// that stays in the way, and here that would kill the challenged monster the row still needs.
+async fn leave_sight(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    monster: TilePos,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(40);
+    loop {
+        let from = tile(client.world_spatial().actor_position)?;
+        let occupied: Vec<_> = visible_blocking_tiles(client).into_iter().collect();
+        let way = stand_off(world, from, monster, OUT_OF_SIGHT..=u16::MAX, &occupied);
+        match way.as_deref() {
+            Some([]) => return Ok(()),
+            Some([town_actions::TownAction::Step(direction), ..]) => {
+                let step = client.step_retrying(*direction).await?;
+                if step.disposition == StepDisposition::Moved {
+                    continue;
+                }
+            }
+            Some([action, ..]) => {
+                walk_town_actions(client, world, std::slice::from_ref(action)).await?;
+                continue;
+            }
+            None => {}
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "C17d no ordinary same-floor way out of the monster's sight after expiry: from={from:?} occupied={occupied:?}"
+            )
+            .into());
+        }
+        client.service_liveness(Duration::from_millis(300)).await?;
+    }
+}
+
 /// The quiet ground of the combat rows: the open place with the fewest authored creatures in
 /// view. The nearest rats live in a crowded passage, where another one always joins the pair.
 fn quiet_ground(world: &BundleWorld, id: &str) -> TestResult<TilePos> {
@@ -4077,17 +4134,7 @@ async fn challenge(
         // Challenge count, and its time has passed for all of them.
         with_idle_observer(&mut peer, unequip_hands(client)).await?;
         let monster_tile = tile(creature(&peer, monster)?.position)?;
-        let from = tile(client.world_spatial().actor_position)?;
-        let peer_tile = tile(peer.world_spatial().actor_position)?;
-        let retreat = stand_off(
-            world,
-            from,
-            monster_tile,
-            OUT_OF_SIGHT..=u16::MAX,
-            &[monster_tile, peer_tile],
-        )
-        .ok_or("C17d no ordinary same-floor way out of the monster's sight after expiry")?;
-        with_idle_observer(&mut peer, walk_town_actions(client, world, &retreat)).await?;
+        with_idle_observer(&mut peer, leave_sight(client, world, monster_tile)).await?;
         monster = monster_hit_by(&mut peer, client, Attacker::OneOf(&challenged), 30)
             .await?
             .0;

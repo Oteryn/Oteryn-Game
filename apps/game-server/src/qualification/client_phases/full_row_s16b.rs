@@ -9,15 +9,16 @@
 //!
 //! Concrete player scenario derived from the S16b matrix/re-audit row and its
 //! `character_build` owner:
-//! 1. Admit the node-boot Character with its base vocation; query GeneralStats and
-//!    trained SkillProgress, then walk to Oressa.
+//! 1. Admit a dedicated Knight seeded one experience point short of level 8 (a rat gives 15 of
+//!    the 4,200 points, so no row can earn them all); query GeneralStats and trained
+//!    SkillProgress. It is placed near Oressa, whom no walking route from the town reaches.
 //! 2. Say `hi`, another vocation, `yes` before level 8; require the refusal of `yes`,
 //!    Oressa's level refusal conversation delta, and unchanged build/stat frames.
-//! 3. Walk to authored rat spawns and issue real ATTACK commands until exactly
+//! 3. Back in the town, walk to authored rat spawns and issue real ATTACK commands until exactly
 //!    level 8, requiring creature removal plus an XP delta after every kill.
 //! 4. Require genuinely earned nonzero training, GeneralStats and SkillProgress frames that
 //!    agree, the created vocation, and the level-8 health and mana maxima (185/90).
-//! 5. Walk back and say `hi`, another vocation, `yes`; the level no longer refuses, so require
+//! 5. Placed near Oressa again, say `hi`, another vocation, `yes`; the level no longer refuses, so require
 //!    the refusal of a second vocation and no change to vocation, stats, trained progress, or
 //!    live maxima.
 //! 6. Logout and freshly admit the Character; re-query every durable frame and
@@ -291,7 +292,27 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
-    // Character zero is intentionally used: S16a owns Character one later in this phase.
+    character_prep::declare_seeded(
+        "S16b",
+        "knight-near-level8,placement",
+        "a rat gives 15 of the 4200 experience points and no walking route leads to Oressa",
+    );
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(0, "NODE_BOOT_S16B_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    character_prep::prepare_build(clients, 0, 7, "knight-near-level8").await?;
+    let oressa = metadata
+        .npcs
+        .npcs
+        .iter()
+        .find(|npc| npc.key == "oteryn:npc.oressa")
+        .and_then(|npc| character_prep::npc_fixture_tile(&world, npc))
+        .ok_or("step approach: no walkable tile near Oressa")?;
+    character_prep::place_released_character(clients, 0, "S16b", oressa, "oressa").await?;
     let mut client = connect_character(clients, 0xb0, 0).await?;
     let initial_session = client.join_snapshot().game_session_id;
     let initial = stats(&mut client).await?;
@@ -314,7 +335,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     // Clear retained refused conversation through an ordinary fresh admission.
     logout(&mut client).await?;
-    client = connect_character(clients, 0xb1, 0).await?;
+    drop(client);
+    character_prep::place_released_character(clients, 0, "S16b", TOWN, "rat-hunt").await?;
+    let mut client = connect_character(clients, 0xb1, 0).await?;
     let earned = earn_level_eight(&mut client, world, &metadata.spawns).await?;
     row.pass("player-earned-level-eight", &earned);
     let before = stats(&mut client).await?;
@@ -343,6 +366,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.pass("level-eight-maxima", pools);
 
+    logout(&mut client).await?;
+    drop(client);
+    character_prep::place_released_character(clients, 0, "S16b", oressa, "oressa").await?;
+    let mut client = connect_character(clients, 0xb3, 0).await?;
     let npc = approach(&mut client, world, &metadata.npcs).await?;
     // Creatures on the way can still train a defensive skill, so the refusal has its own baseline.
     let before = stats(&mut client).await?;
