@@ -1,0 +1,303 @@
+//! W18: explicit, capability-gated rotation and current native House selection.
+use super::house_query::host::{
+    AdmittedSession, HouseCommands, HouseHost, HouseOwner, OfferedCapability,
+};
+use super::house_query::host::{ItemMutationReceipt, RotationReply};
+use crate::durability::consume_transform::{
+    ConsumeTransformRequest, HouseActionContext, is_placed_house_rotatable,
+};
+use crate::foundation::{CommandId, CommandRef};
+use crate::map::view::{self, MapFacts};
+use oteryn_protocol_oteryn::house_rotation as wire;
+use oteryn_protocol_oteryn::world_map::MapDefinition;
+use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
+fn label(key: &str) -> String {
+    let source = key
+        .strip_prefix("oteryn:item.tibia.i")
+        .and_then(|id| id.parse().ok())
+        .and_then(super::furniture_catalog::name)
+        .unwrap_or("House furniture");
+    let mut end = source.len().min(120);
+    while !source.is_char_boundary(end) {
+        end -= 1;
+    }
+    source[..end].to_owned()
+}
+pub fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {
+    let mut offers = base
+        .iter()
+        .copied()
+        .filter(|offer| offer.id != wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1)
+        .collect::<Vec<_>>();
+    if available {
+        let at =
+            offers.partition_point(|offer| offer.id < wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1);
+        offers.insert(
+            at,
+            OfferedCapability {
+                id: wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1,
+                requires: &[49],
+            },
+        );
+    }
+    offers
+}
+
+/// A read that met a busy holder parks the command: nothing is written yet, so it runs again
+/// instead of telling the player that the furniture cannot be listed.
+fn checked_out<T>(read: Result<T, crate::durability::DurabilityError>) -> Option<T> {
+    read.map_err(super::house_query::host::flag_checkout).ok()
+}
+
+pub async fn execute<H: HouseHost>(
+    owner: &HouseOwner<'_, '_, '_, '_, H>,
+    admitted: AdmittedSession,
+    id: u64,
+    request: wire::Request,
+) -> Option<wire::Reply> {
+    let refuse = |disposition| Some(wire::Reply::Applied(disposition));
+    if !admitted
+        .continuity
+        .selected_capabilities
+        .contains(wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1)
+    {
+        return refuse(UseDisposition::Rejected);
+    }
+    let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
+        return refuse(UseDisposition::Rejected);
+    };
+    if matches!(request, wire::Request::Rotate(_))
+        && let (Ok(command_id), Some(payload)) = (CommandId::new(id), request.encode())
+    {
+        let reference = CommandRef::new(admitted.game_session_id, command_id);
+        match owner
+            .host
+            .probe_owner_receipt(reference, wire::COMMAND, &payload, fence)
+            .await
+        {
+            Ok(Some(crate::durability::command_replay::CommandReceipt::Stale)) => {
+                return refuse(UseDisposition::StaleState);
+            }
+            Ok(Some(_)) => return refuse(UseDisposition::Committed),
+            Ok(None) => {}
+            Err(_) => return refuse(UseDisposition::Rejected),
+        }
+    }
+    if fence.game_session_id != admitted.game_session_id
+        || fence.connection_generation.get() != admitted.continuity.connection_generation
+    {
+        return refuse(UseDisposition::StaleState);
+    }
+    if let wire::Request::Rotate(wire::Target::Base(target)) = &request {
+        return owner
+            .rotate_house_base_decoration(
+                actor,
+                super::house_query::host::UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: id,
+                    item_fence: Some(fence),
+                },
+                target,
+                RotationReply::House,
+                None,
+            )
+            .await
+            .map(|reply| wire::Reply::Applied(reply.disposition));
+    }
+    let _lane = checked_out(owner.host.spell_lane_permit().await)?;
+    let context = {
+        let runtime = owner.runtime.lock().await;
+        if super::house_query::host::pinned_index(&runtime, owner.active_generation).is_none() {
+            return refuse(UseDisposition::StaleState);
+        }
+        let Ok(context) =
+            HouseActionContext::from_native_owner(&runtime, actor, admitted.game_session_id, fence)
+        else {
+            return refuse(UseDisposition::NotPossible);
+        };
+        context
+    };
+    match request {
+        wire::Request::Query(page) => query(owner, &context, page)
+            .await
+            .map(wire::Reply::Catalogue),
+        wire::Request::Rotate(wire::Target::Item {
+            item,
+            expected_revision,
+        }) => {
+            let native = owner.active_generation?.native_gameplay()?;
+            let mut intent = wire::COMMAND.to_be_bytes().to_vec();
+            intent.extend(
+                wire::Request::Rotate(wire::Target::Item {
+                    item,
+                    expected_revision,
+                })
+                .encode()?,
+            );
+            let request = ConsumeTransformRequest {
+                command: CommandRef::new(admitted.game_session_id, CommandId::new(id).ok()?),
+                source: item,
+                target: None,
+                intent,
+            };
+            owner.host.mark_item_mutation(
+                request.command,
+                ItemMutationReceipt::HouseItemRotation {
+                    house: context.house().clone(),
+                    request: request.clone(),
+                    reply: RotationReply::House,
+                },
+            );
+            let reference = request.command;
+            let write = owner.root.consume_transform_in_house(
+                owner.holder,
+                context.with_rotation(expected_revision),
+                request,
+                native,
+            );
+            #[cfg(any(test, feature = "test-support"))]
+            let write = super::house_query::host::test_use_writer(write);
+            match write.await {
+                Ok(reply) => Some(wire::Reply::Applied(reply.disposition)),
+                Err(crate::durability::DurabilityError::CommitOutcomeUnknown) => {
+                    owner.host.commands().wait_for_use_receipt(reference);
+                    refuse(UseDisposition::Rejected)
+                }
+                Err(
+                    crate::durability::DurabilityError::CommitTransactionTimeout
+                    | crate::durability::DurabilityError::CommitRejected,
+                ) => {
+                    owner.host.commands().set_use_receipt(reference, None);
+                    refuse(UseDisposition::Rejected)
+                }
+                // The routing layer encodes the typed refusal through the sequencer.
+                Err(_) => None,
+            }
+        }
+        wire::Request::Rotate(wire::Target::Base(_)) => None,
+    }
+}
+
+// The bounded catalogue keeps the current House/range proof and all source entries
+// together; the typed target carries its current revision, not an editable position.
+#[allow(clippy::too_many_lines)]
+async fn query<H: HouseHost>(
+    owner: &HouseOwner<'_, '_, '_, '_, H>,
+    context: &HouseActionContext,
+    page: u16,
+) -> Option<wire::Catalogue> {
+    if page > wire::MAX_PAGE {
+        return None;
+    }
+    let map = owner.host.bundle_map()?;
+    let native = owner.active_generation?.native_gameplay()?;
+    let index = native.item_index()?;
+    let at = context.position();
+    let snapshot = checked_out(
+        owner
+            .root
+            .read_house_action_items(owner.holder, context.clone())
+            .await,
+    )??;
+    let mut entries = Vec::new();
+    for item in snapshot.items {
+        let pos = HouseActionContext::decode_spatial_position(&item.spatial_position)?;
+        if pos[2] != at[2]
+            || pos[0].abs_diff(at[0]) > 1
+            || pos[1].abs_diff(at[1]) > 1
+            || !is_placed_house_rotatable(&item.definition.production_key)
+        {
+            continue;
+        }
+        if native
+            .item_policy(
+                &item.definition.production_key,
+                &item.definition.revision_ref,
+            )
+            .is_none()
+        {
+            continue;
+        }
+        entries.push(wire::Entry {
+            label: label(&item.definition.production_key),
+            target: wire::Target::Item {
+                item: item.item_instance_id,
+                expected_revision: item.state_revision,
+            },
+        });
+    }
+    let changes = checked_out(
+        owner
+            .house_base_decoration_facts_checked(context, map.overlay.base().digest())
+            .await,
+    )??;
+    let base = map.facts.base_only();
+    let facts = super::house_query::host::DecoratedFacts {
+        base: &base,
+        changes: &changes,
+    };
+    let house = super::house_query::source_house_id(context.house().house_key())?;
+    for dx in -1..=1 {
+        for dy in -1..=1 {
+            let x = u16::try_from(at[0].checked_add(dx)?).ok()?;
+            let y = u16::try_from(at[1].checked_add(dy)?).ok()?;
+            let floor = i8::try_from(at[2]).ok()?.checked_neg()?;
+            let pos = crate::map::overlay::TilePos { x, y, floor };
+            if map.facts.house_id(pos) != Some(house) {
+                continue;
+            }
+            let mut stack = Vec::new();
+            view::compose_into(map.overlay.base(), None, &facts, pos, &mut stack).ok()?;
+            for entry in stack {
+                let view::MapEntryKey::Base(key) = entry.source.key() else {
+                    continue;
+                };
+                if entry.facts.bound {
+                    continue;
+                }
+                let MapDefinition::Item(reference) = entry.facts.definition else {
+                    continue;
+                };
+                let definition = super::house_query::host::typed_definition(index, reference)?;
+                if !super::house_base_decorations::is_static_rotatable(&definition.production_key) {
+                    continue;
+                }
+                entries.push(wire::Entry {
+                    label: label(&definition.production_key),
+                    target: wire::Target::Base(WorldObjectTarget {
+                        placement: map
+                            .overlay
+                            .base()
+                            .digest()
+                            .into_iter()
+                            .chain(key.to_be_bytes())
+                            .collect(),
+                        expected_revision: facts.object_revision(key),
+                    }),
+                });
+            }
+        }
+    }
+    entries.sort_by(|a, b| {
+        a.label.cmp(&b.label).then_with(|| {
+            wire::Request::Rotate(a.target.clone())
+                .encode()
+                .cmp(&wire::Request::Rotate(b.target.clone()).encode())
+        })
+    });
+    // Current authority is re-read after both independent owner projections.
+    if !checked_out(owner.root.house_action_current(owner.holder, context).await)? {
+        return None;
+    }
+    let start = usize::from(page).checked_mul(wire::PAGE_SIZE)?;
+    let more = entries.len() > start + wire::PAGE_SIZE;
+    Some(wire::Catalogue {
+        page,
+        more,
+        entries: entries
+            .into_iter()
+            .skip(start)
+            .take(wire::PAGE_SIZE)
+            .collect(),
+    })
+}

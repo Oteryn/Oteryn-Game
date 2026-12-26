@@ -1,8 +1,8 @@
 //! Current House selection, projected from the existing custody and content owners.
 use super::*;
 
-pub(in crate::gameplay_transport) async fn read(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn read<H: HouseHost>(
+    owner: &HouseOwner<'_, '_, '_, '_, H>,
     admitted: AdmittedSession,
     page: u16,
 ) -> Option<Result<wire::Catalogue, wire::Refusal>> {
@@ -49,14 +49,15 @@ pub(in crate::gameplay_transport) async fn read(
 
 /// One reading of the House. `None` is content this node cannot name; an error carries the stage
 /// that failed.
-async fn attempt(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+async fn attempt<H: HouseHost>(
+    owner: &HouseOwner<'_, '_, '_, '_, H>,
     admitted: AdmittedSession,
     actor: crate::foundation::ExactActorRef,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     page: u16,
 ) -> Result<Option<Result<wire::Catalogue, wire::Refusal>>, (&'static str, DurabilityError)> {
     let _lane = owner
+        .host
         .queued_spell_lane()
         .await
         .map_err(|error| ("catalogue_lane", error))?;
