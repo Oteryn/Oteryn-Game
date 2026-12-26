@@ -4093,6 +4093,21 @@ fn apply_talisman_loot_bonus(
         }
     }
 }
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// [`record_creature_kill`] for the turns of the combat package.
+    pub(super) fn record_creature_kill(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        sink: KillSink<'_>,
+        target: ExactActorRef,
+        lethal: CapturedRewardPrincipal,
+        now_ms: u64,
+        observed_at: Option<oteryn_simulation_determinism::SemanticTimeMicros>,
+    ) {
+        record_creature_kill(runtime, sink, target, lethal, now_ms, observed_at);
+    }
+}
+
 #[cfg(test)]
 #[path = "kill_reward_tests.rs"]
 mod tests;

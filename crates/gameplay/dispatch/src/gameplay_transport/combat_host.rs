@@ -1,6 +1,9 @@
 //! Gives `oteryn-gameplay-dispatch-combat` what it needs from the composed admission.
 use super::ComposedFreshAdmission;
-use crate::content::NativeEntryMovementCells;
+use crate::combat::CapturedRewardPrincipal;
+use crate::content::creature_reward::CreatureRewardTable;
+use crate::content::native_gameplay::NativeGameplayState;
+use crate::content::{NativeEntryMovementCells, QualifiedNativeEntryRoom};
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::SaveSession;
 use crate::durability::character_death::CommittedCharacterDeath;
@@ -13,29 +16,44 @@ use crate::durability::item_mint_audit::Type2Transaction;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::ItemUseInventory;
 use crate::durability::spell_item_transaction::StandingTileWrite;
-use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::durability::spell_owner_commit::{SpellCommitWindow, SpellLanePermit};
 use crate::durability::task_board::BountyTalismanSnapshot;
 use crate::durability::{CheckoutResult, DurabilityError, HolderBusy, character_equipment};
 use crate::foundation::runtime_actor_spell_types::CombatBatchReceipt;
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementPositionSnapshot};
+use crate::foundation::{
+    ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementPositionSnapshot,
+};
 use crate::map::boot::BundleMap;
 use crate::spell::SpellDefinition;
 use crate::spell::chain::TilePosition;
 use crate::spell::owned_cast_facts::OwnedCastFacts;
 use crate::world_runtime::LocalObjectRuntime;
+use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::drain::{
+    AttackOwners, PvpEquipment,
+};
+use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::{
+    PendingShot, ShotImpact, ShotPayment, ShotPlayers, StagedShot,
+};
 use oteryn_gameplay_dispatch_combat::gameplay_transport::host::{CombatHost, CombatOwner};
+use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::{
+    PreparedPvpTarget, PvpSwingTarget, StagedPvpEquipment,
+};
 use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::training_save::TrainingSave;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{
     ChannelSpellStates, SpellCastOutcome,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::analytics_spool::Cause;
-use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
-use oteryn_gameplay_dispatch_core::gameplay_transport::attack::entries::SwingCaller;
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::drain::SelectedSwing;
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{ActorAttack, ChannelAttackStates};
 use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::ChannelJournal;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_core::gameplay_transport::imbuement_clock::ImbuementAvailability;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::enchanting::PendingEnchanting;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::condition_potions::PendingConditionPotion;
+use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::KillSink;
+use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::elemental_arrival::PendingElementalArrival;
 use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::StepDrainError;
 use oteryn_gameplay_dispatch_core::gameplay_transport::seam_rooms::SeamRooms;
 use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::UseReceipt;
@@ -68,15 +86,6 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         death: &CommittedCharacterDeath,
     ) -> Result<(), CharacterProgressionError> {
         ComposedFreshAdmission::apply_player_death_items(self, permit, fence, death).await
-    }
-
-    async fn auto_attack_turn(
-        &self,
-        now: Option<SemanticTimeMicros>,
-        caller: SwingCaller,
-        starved: &mut bool,
-    ) {
-        ComposedFreshAdmission::auto_attack_turn(self, now, caller, starved).await;
     }
 
     fn bind_use_receipt_owner(&self, command: UseCommand, receipt: Option<UseReceipt>) -> bool {
@@ -133,6 +142,10 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::cast_spell_lane_permit(self)
     }
 
+    fn charged_weapon_may_move(&self, session: GameSessionId) -> bool {
+        ComposedFreshAdmission::charged_weapon_may_move(self, session)
+    }
+
     async fn commit_agent_jam(
         &self,
         permit: &SpellLanePermit,
@@ -141,6 +154,24 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         intent: Vec<u8>,
     ) -> Result<UseOutcome, Option<HolderBusy>> {
         ComposedFreshAdmission::commit_agent_jam(self, permit, command, tool, intent).await
+    }
+
+    fn commit_ranged_shot(
+        &self,
+        window: &mut SpellCommitWindow<'_, PendingShot>,
+    ) -> impl std::future::Future<Output = ShotPayment> {
+        ComposedFreshAdmission::commit_ranged_shot(self, window)
+    }
+
+    async fn drain_cloak_blood_with_permit(
+        &self,
+        permit: &SpellLanePermit,
+    ) -> Result<bool, KillDrainError> {
+        ComposedFreshAdmission::drain_cloak_blood_with_permit(self, permit).await
+    }
+
+    async fn drain_native_quest_hits(&self) -> bool {
+        ComposedFreshAdmission::drain_native_quest_hits(self).await
     }
 
     async fn drain_step_publication(
@@ -162,6 +193,10 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
 
     fn effective_rooms(&self) -> &SeamRooms<'_> {
         self.owners.effective_rooms()
+    }
+
+    async fn ensure_source_map_initialized(&self) -> bool {
+        ComposedFreshAdmission::ensure_source_map_initialized(self).await
     }
 
     async fn equipped_field_damage(
@@ -211,6 +246,10 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         budget: &AdmissionRetryBudget<'_>,
     ) -> Option<TrainingSave> {
         ComposedFreshAdmission::list_training(self, actor, session, force, budget).await
+    }
+
+    async fn lock_attack_owners(&self) -> AttackOwners<'_> {
+        ComposedFreshAdmission::lock_attack_owners(self).await
     }
 
     async fn lock_spell_cast_owners(
@@ -271,11 +310,58 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::owner_now(self)
     }
 
+    fn paid_shot_impact(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        room: &QualifiedNativeEntryRoom,
+        entry: &ActorAttack,
+        selected: &SelectedSwing,
+        staged: &StagedShot,
+        attempt: &PendingShot,
+        now: SemanticTimeMicros,
+    ) -> Option<ShotImpact> {
+        ComposedFreshAdmission::paid_shot_impact(
+            self, runtime, states, room, entry, selected, staged, attempt, now,
+        )
+    }
+
+    async fn prepare_ranged_shot(
+        &self,
+        permit: &SpellLanePermit,
+        room: &QualifiedNativeEntryRoom,
+        content: &NativeGameplayState,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        selected: &SelectedSwing,
+        staged: &StagedShot,
+    ) -> Option<PendingShot> {
+        ComposedFreshAdmission::prepare_ranged_shot(
+            self, permit, room, content, actor, session, selected, staged,
+        )
+        .await
+    }
+
     async fn read_current_equipment(
         &self,
         game_session_id: GameSessionId,
     ) -> Option<character_equipment::EquipmentSnapshot> {
         super::equipment_move::read_current_equipment(self, game_session_id).await
+    }
+
+    async fn read_impact_pvp_target<'a>(
+        &self,
+        permit: &SpellLanePermit,
+        room: &QualifiedNativeEntryRoom,
+        command: CommandRef,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+        prepared: &PreparedPvpTarget,
+        equipment: Option<&'a StagedPvpEquipment>,
+    ) -> Result<Option<PvpSwingTarget<'a>>, DurabilityError> {
+        ComposedFreshAdmission::read_impact_pvp_target(
+            self, permit, room, command, modes, prepared, equipment,
+        )
+        .await
     }
 
     async fn read_native_health_names(
@@ -291,6 +377,56 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         prepared: PreparedNativeHealthNames,
     ) -> ReadNativeHealthNames {
         self.owners.read_prepared_native_health_names(permit, prepared).await
+    }
+
+    fn read_shot_players(
+        &self,
+        permit: &SpellLanePermit,
+        room: &QualifiedNativeEntryRoom,
+        command: CommandRef,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+        attempt: &PendingShot,
+        players: &mut ShotPlayers,
+        equipment: &PvpEquipment,
+    ) -> impl std::future::Future<Output = bool> {
+        ComposedFreshAdmission::read_shot_players(
+            self, permit, room, command, modes, attempt, players, equipment,
+        )
+    }
+
+    async fn read_swing_pvp_target<'a>(
+        &self,
+        permit: &SpellLanePermit,
+        room: &QualifiedNativeEntryRoom,
+        command: CommandRef,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+        prepared: &PreparedPvpTarget,
+        equipment: Option<&'a StagedPvpEquipment>,
+    ) -> Result<Option<PvpSwingTarget<'a>>, DurabilityError> {
+        ComposedFreshAdmission::read_swing_pvp_target(
+            self, permit, room, command, modes, prepared, equipment,
+        )
+        .await
+    }
+
+    fn record_creature_kill(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        sink: KillSink<'_>,
+        target: ExactActorRef,
+        lethal: CapturedRewardPrincipal,
+        now_ms: u64,
+        observed_at: Option<oteryn_simulation_determinism::SemanticTimeMicros>,
+    ) {
+        ComposedFreshAdmission::record_creature_kill(
+            self,
+            runtime,
+            sink,
+            target,
+            lethal,
+            now_ms,
+            observed_at,
+        );
     }
 
     async fn record_spell_kills(
@@ -320,6 +456,34 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<CombatSnapshotReceipt, ()> {
         ComposedFreshAdmission::refresh_cyclopedia_combat(self, actor, session, expected_fence)
             .await
+    }
+
+    async fn resolve_condition_potion_attempt(
+        &self,
+        permit: &mut SpellLanePermit,
+        attempt: PendingConditionPotion,
+    ) -> Result<(), DurabilityError> {
+        ComposedFreshAdmission::resolve_condition_potion_attempt(self, permit, attempt).await
+    }
+
+    async fn resolve_elemental_arrival(
+        &self,
+        permit: &mut SpellLanePermit,
+        pending: PendingElementalArrival,
+    ) {
+        ComposedFreshAdmission::resolve_elemental_arrival(self, permit, pending).await;
+    }
+
+    async fn resolve_enchanting(&self, permit: &mut SpellLanePermit, pending: PendingEnchanting) {
+        ComposedFreshAdmission::resolve_enchanting(self, permit, pending).await;
+    }
+
+    async fn resolve_ranged_shot(&self, permit: &mut SpellLanePermit, attempt: PendingShot) {
+        ComposedFreshAdmission::resolve_ranged_shot(self, permit, attempt).await;
+    }
+
+    fn reward_table(&self) -> &CreatureRewardTable {
+        ComposedFreshAdmission::reward_table(self)
     }
 
     fn rooms(&self) -> &SeamRooms<'_> {
@@ -389,6 +553,20 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::seasonal_regeneration_deadline(self)
     }
 
+    fn shooter_items_free(&self, session: GameSessionId, selected: &SelectedSwing) -> bool {
+        ComposedFreshAdmission::shooter_items_free(self, session, selected)
+    }
+
+    fn shot_may_hit(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        shooter: ExactActorRef,
+        target: ExactActorRef,
+    ) -> bool {
+        ComposedFreshAdmission::shot_may_hit(self, runtime, states, shooter, target)
+    }
+
     fn source_boss_publishing(&self, session: GameSessionId) -> bool {
         ComposedFreshAdmission::source_boss_publishing(self, session)
     }
@@ -403,6 +581,21 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
 
     fn spend_weapon_charge(&self, session: GameSessionId) {
         ComposedFreshAdmission::spend_weapon_charge(self, session);
+    }
+
+    fn stage_shot(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        objects: &LocalObjectRuntime,
+        room: &QualifiedNativeEntryRoom,
+        content: &NativeGameplayState,
+        entry: &ActorAttack,
+        selected: &SelectedSwing,
+    ) -> Option<StagedShot> {
+        ComposedFreshAdmission::stage_shot(
+            self, runtime, states, objects, room, content, entry, selected,
+        )
     }
 
     fn stands_still(&self) -> bool {

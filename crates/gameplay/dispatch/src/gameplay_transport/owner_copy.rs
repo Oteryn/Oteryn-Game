@@ -67,14 +67,20 @@ use tokio::time::Instant;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::GearState;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::Writing;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::{
-    AccessCopy, DiscoveryCopy, KeptCaster, Note, OwnerCopies, Part, PvpCopy, PvpLocks, QuiverCopy,
-    TalismanCopy, Whose, Writing,
+    AccessCopy, Note, PvpCopy, PvpLocks, QuiverCopy, TalismanCopy,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::{
     CAST_FOR, ENDED_READS, FORGOTTEN_READS, HOLD_AFTER,
+};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::{
+    DiscoveryCopy, OwnerCopies, Part, Whose,
 };
 
 impl ComposedFreshAdmission<'_, '_, '_> {

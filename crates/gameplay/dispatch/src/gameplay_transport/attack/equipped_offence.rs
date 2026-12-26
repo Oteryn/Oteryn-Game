@@ -2,37 +2,24 @@
 //! mana leech on a committed creature hit.
 
 use super::*;
+#[cfg(test)]
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 #[cfg(test)]
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::{EquippedOffence, FATAL_ROLL_MAX};
 #[cfg(test)]
 use sha2::Digest;
 
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::equipped_offence::HitModifiers;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::equipped_offence::attacker_offence;
+#[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::equipped_offence::critical_swing;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::equipped_offence::{CRITICAL_EFFECT, FATAL_EFFECT};
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::equipped_offence::leech_hit;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::equipped_offence::hit_effect;
-pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::equipped_offence::{
-    apply_avatar_critical, cleave_targets,
-};
-
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in crate::gameplay_transport) fn publish_hit_modifiers(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        arg3: (ExactActorRef, GameSessionId),
-        arg4: (ExactActorRef, Option<MovementLocalPosition>),
-        occurrence: &str,
-        modifiers: HitModifiers,
-    ) {
-        self.combat()
-            .publish_hit_modifiers(runtime, states, arg3, arg4, occurrence, modifiers);
-    }
-}
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::equipped_offence::apply_avatar_critical;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod global_leech_tests {

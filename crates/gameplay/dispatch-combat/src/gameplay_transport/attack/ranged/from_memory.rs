@@ -16,13 +16,20 @@ use crate::durability::native_world_items::QualifiedItemDefinition;
 use crate::durability::spell_items_abi::SpellItemOperation;
 use crate::durability::spell_items_abi::{DurableInventoryConsumption, InventoryCustody};
 use crate::durability::{DurabilityError, spell_item_transaction as items};
+use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::{ExactActorRef, MovementLocalPosition};
 use crate::gameplay_transport::actor_spell::native_combat_cast::{OUTSIDE_MAP, tile_flags};
 use crate::gameplay_transport::attack::ranged::{
     MISS_OFFSETS, ShotImpact, StagedShot, missile_can_land,
 };
+use crate::gameplay_transport::attack::ranged::{
+    PendingShot, install_free_shot, sight_is_free, spent_ammunition,
+};
 use crate::gameplay_transport::host::{CombatHost, CombatOwner};
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::drain::SelectedSwing;
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::ScriptedArrow;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::swing_draw;
 use oteryn_gameplay_durability::durability::native_world_read::{
     NativeWorldReadError, source_sight_steps,
@@ -229,4 +236,91 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 .placement(Vec::new()),
         })
     }
+}
+
+impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    /// Decides a shot without a pass. `None` when the stored rows decide, `Some(None)` when the
+    /// shooter does not see its target.
+    pub async fn decide_shot_from_memory(
+        &self,
+        room: &QualifiedNativeEntryRoom,
+        content: &NativeGameplayState,
+        (actor, selected): (ExactActorRef, &SelectedSwing),
+        staged: &StagedShot,
+        fence: &CurrentCharacterItemFence,
+        unit: Option<&DurableInventoryConsumption>,
+    ) -> Option<Option<DecidedShot>> {
+        self.host.journal_of(fence)?;
+        if staged.projectile.is_some() && unit.is_none() {
+            return None;
+        }
+        let operations = unit
+            .cloned()
+            .map(SpellItemOperation::ConsumeInventory)
+            .into_iter()
+            .collect();
+        if staged.area.is_none() && sight_is_free(staged.from.position(), staged.to.position()) {
+            return Some(Some((operations, ShotImpact::Ordinary)));
+        }
+        let mut reads = ShotReads::Kept(staged.facts.as_deref()?);
+        if !staged.reaches(&mut reads, room).await.ok()? {
+            return Some(None);
+        }
+        // A black skull refuses this arrow, and only a stored cast tells that there is none.
+        if matches!(staged.area, Some((ScriptedArrow::Burst, _)))
+            && !self
+                .states
+                .owner_copies
+                .caster(fence.game_session_id)
+                .is_some_and(|caster| caster.unskulled)
+        {
+            return None;
+        }
+        let impact = staged
+            .strikes(&mut reads, room, content, actor, selected)
+            .await
+            .ok()?;
+        Some(Some((operations, impact)))
+    }
+
+    /// Puts the unit of a rechecked shot into the list and takes it out of the quiver copy.
+    /// `false` changes nothing: the shot is paid by its transaction.
+    pub fn queue_ranged_shot(&self, attempt: &PendingShot) -> bool {
+        let Some((journal, _)) = self.host.journal_of(&attempt.fence) else {
+            return false;
+        };
+        let Some(spent) = spent_ammunition(&attempt.request) else {
+            return false;
+        };
+        let Some(shot) =
+            items::QueuedShot::entry(self.root, &attempt.fence, attempt.request.clone())
+        else {
+            return false;
+        };
+        let queued = self.states.owner_copies.shoot(attempt.session, &spent, || {
+            journal.record_beside(shot).is_ok()
+        });
+        if queued {
+            // The client's arrow count follows with the live inventory projection.
+            self.states
+                .tutorial_sessions
+                .inventory_changed(attempt.session);
+        }
+        queued
+    }
+}
+
+/// Installs a shot whose unit is in the list, in the owner turn that rechecked it.
+pub fn install_queued_shot(
+    runtime: &ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    attack: &mut ChannelAttackStates,
+    attempt: PendingShot,
+) -> Option<ShotImpact> {
+    let (actor, session) = (attempt.actor, attempt.session);
+    states
+        .analyser
+        .supplies(actor, session, &attempt.request.operations);
+    attack.forget_weapon(actor, session);
+    install_free_shot(runtime, states, attempt)
 }

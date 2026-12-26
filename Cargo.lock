@@ -5289,6 +5289,7 @@ dependencies = [
  "oteryn-gameplay-foundation",
  "oteryn-gameplay-items",
  "oteryn-gameplay-monster-ai",
+ "oteryn-gameplay-node-files",
  "oteryn-gameplay-progression",
  "oteryn-gameplay-quests",
  "oteryn-gameplay-social",

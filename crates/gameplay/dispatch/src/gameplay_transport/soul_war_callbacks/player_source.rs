@@ -6,7 +6,7 @@ use oteryn_gameplay_entities::carrier::soul_war_player_source::{
 use oteryn_gameplay_dispatch_combat::gameplay_transport::soul_war_callbacks::player_source::{
     PlayerSourceSnapshot, realm,
 };
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::soul_war_callbacks::player_source::{plan_command_source, publish_auto_source, publish_command_source, publish_condition_sources, publish_condition_sources_from_facts};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::soul_war_callbacks::player_source::{plan_command_source, publish_command_source};
 
 /// Reuse the same current Quest read that prepared this native monster pass.
 /// The proof grants only caster DATA; reflection retains its independent stream

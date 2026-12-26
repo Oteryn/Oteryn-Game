@@ -3,6 +3,7 @@ use super::drain::SelectedSwing;
 use super::*;
 #[cfg(test)]
 use crate::content::ProjectV2RangedElement as Element;
+#[cfg(test)]
 use crate::durability::character_equipment::EquipmentSnapshot;
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -24,12 +25,14 @@ use crate::gameplay_transport::actor_spell::native_combat_cast;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::shot_gate;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::RangedDamage;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::RangedLoadout;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::ScriptedArrow;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::ShotRefusal;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::analyser_element;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::{
@@ -39,29 +42,29 @@ use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::{
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::{lose_shot_ack_for, pause_shot_payment_for, pause_shot_read_for};
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::StagedShot;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::loadout;
-use crate::durability::spell_items_abi::{
-    SourceCasterOrigin, SpellFieldOrigin, SpellItemTransactionRequest,
-};
+use crate::durability::spell_items_abi::SpellFieldOrigin;
 use crate::durability::spell_owner_commit::{SpellCommitWindow, SpellLanePermit};
 use oteryn_gameplay_combat_rules::attack::target::{MELEE_RANGE, TargetValidity};
-use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::from_memory::{
-    DecidedShot, ShotReads,
-};
+use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::from_memory::ShotReads;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::Consumption;
 use oteryn_gameplay_durability::durability::native_world_read::PreparedProjectileMap;
-pub(super) use from_memory::install_queued_shot;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::{
-    ShotPayment, ShotPlayers, apply_creature_poison, poison_definition,
+    ShotPayment, ShotPlayers,
 };
 use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::{
-    area_candidates, cost_binding, park, shooter_holds,
+    area_candidates, park, shooter_holds,
 };
 #[cfg(test)]
 use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::{
     LOSE_SHOT_ACK, PAUSE_SHOT_PAYMENT, PAUSE_SHOT_READ, ShotReadPause,
 };
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::{
-    creature_damage, element_key, immune, native_health_primary_components, train_distance,
+    creature_damage, immune, native_health_primary_components,
+};
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::settle_shot_cost;
+use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::{
+    pending_shot, same_equipment, sight_is_free, spent_ammunition,
 };
 
 include!("ranged/commit.rs");

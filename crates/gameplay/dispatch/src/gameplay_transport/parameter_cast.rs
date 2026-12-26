@@ -5,9 +5,7 @@
     reason = "spell import candidate; awaits its production owner caller"
 )]
 use super::ChannelSpellStates;
-use super::native_combat_cast::UnresolvedSpellCommit;
 use crate::durability::spell_items_abi::*;
-use crate::durability::spell_owner_commit::SpellLanePermit;
 #[cfg(test)]
 use crate::foundation::MovementLocalPosition;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
@@ -23,7 +21,6 @@ use tokio::sync::MutexGuard;
 pub use oteryn_gameplay_spell_rules::parameter_cast::{named_player_spell, native_key};
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::parameter_cast::PreparedParameterCast;
-use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::parameter_cast::ParameterCastPass;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::parameter_cast::{
     nonce, prepare_find_fiend,
@@ -76,46 +73,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             .reconcile_pending_parameters_for_control_loss(actor, session, access)
             .await
     }
-    /// The resolver of a parameter attempt parked in `unresolved` (ARCH-SPELL-LOCK-2 §1.6): the
-    /// writer's retained retry path with the original attempt. An attempt the pass does not
-    /// install or release goes back into `unresolved`. The caller moved the attempt into the
-    /// caster's marker.
-    pub(in crate::gameplay_transport) async fn resolve_parked_parameter(
-        &self,
-        permit: &mut SpellLanePermit,
-        actor: ExactActorRef,
-        session: GameSessionId,
-    ) -> &'static str {
-        let original = super::PendingSpellMarker::take_original(
-            &mut self.states.spell_states.lock().await.pending_parameters,
-            actor,
-            session,
-        );
-        let Some((command, intent)) = original else {
-            return "consumed";
-        };
-        let access = self.refresh_spell_access(actor, session).await;
-        let dispatch = self
-            .cast_parameters_inner(
-                actor,
-                session,
-                command,
-                &intent,
-                &access,
-                ParameterCastPass::Retained(permit),
-            )
-            .await;
-        let leftover = {
-            let mut states = self.states.spell_states.lock().await;
-            super::PendingSpellMarker::take_attempt(&mut states.pending_parameters, actor, session)
-        };
-        if let Some(attempt) = leftover {
-            permit
-                .open_commit_window(attempt, UnresolvedSpellCommit::park_parameter)
-                .park();
-        }
-        super::native_combat_cast::dispatch_outcome_token(&dispatch.cast)
-    }
     #[cfg(test)]
     pub(in crate::gameplay_transport) async fn cast_parameters<
         A: super::super::spell_access_facts::CurrentSpellAccessOwner + Sync,
@@ -145,21 +102,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     ) -> ParameterCastDispatch {
         self.combat()
             .cast_parameters_at(actor, session, command_id, intent, access, fiend_origin)
-            .await
-    }
-    pub(in crate::gameplay_transport) async fn cast_parameters_inner<
-        A: super::super::spell_access_facts::CurrentSpellAccessOwner + Sync,
-    >(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        command_id: u64,
-        intent: &ParameterSpellCastIntent,
-        access: &A,
-        cast_pass: ParameterCastPass<'_>,
-    ) -> ParameterCastDispatch {
-        self.combat()
-            .cast_parameters_inner(actor, session, command_id, intent, access, cast_pass)
             .await
     }
 }

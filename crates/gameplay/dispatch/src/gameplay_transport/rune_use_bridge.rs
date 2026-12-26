@@ -142,18 +142,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .rune_target(runtime, states, actor, spell, intent, fence)
     }
 
-    pub(in crate::gameplay_transport) fn reprove_player_rune_tile(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        states: &super::actor_spell::ChannelSpellStates,
-        actor: ExactActorRef,
-        spell: &SpellDefinition,
-        legacy: &LegacyRuneUse,
-    ) -> Result<(), UseDisposition> {
-        self.combat()
-            .reprove_player_rune_tile(runtime, states, actor, spell, legacy)
-    }
-
     pub(super) async fn use_legacy_rune(
         &self,
         actor: ExactActorRef,

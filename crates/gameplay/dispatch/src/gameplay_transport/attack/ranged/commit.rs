@@ -235,6 +235,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
     }
 
+    /// [`Self::stage_ranged_shot`] for the turn of the combat package.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn stage_shot(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        objects: &crate::world_runtime::LocalObjectRuntime,
+        room: &QualifiedNativeEntryRoom,
+        content: &NativeGameplayState,
+        entry: &ActorAttack,
+        selected: &SelectedSwing,
+    ) -> Option<StagedShot> {
+        Self::stage_ranged_shot(runtime, states, objects, room, content, entry, selected)
+    }
+
     pub(super) fn stage_ranged_shot(
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
@@ -645,121 +660,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.owner_now(),
         );
     }
-}
-
-/// Whether two reads hold the same equipment. The character revision also moves with writes that
-/// change no item, such as an experience award.
-fn same_equipment(actual: &EquipmentSnapshot, read: &EquipmentSnapshot) -> bool {
-    actual.character == read.character
-        && actual.content_digest == read.content_digest
-        && actual.revision == read.revision
-        && actual.combat_mode == read.combat_mode
-        && actual.items == read.items
-}
-
-/// Whether no cell between two positions can block a shot.
-fn sight_is_free(from: MovementLocalPosition, to: MovementLocalPosition) -> bool {
-    oteryn_gameplay_durability::durability::native_world_read::source_sight_steps(from, to)
-        .is_ok_and(|cells| cells.iter().all(|(_, exempt)| *exempt))
-}
-
-/// The ammunition one shot takes from the shooter.
-fn spent_ammunition(
-    request: &SpellItemTransactionRequest,
-) -> Option<crate::durability::spell_items_abi::DurableInventoryConsumption> {
-    request
-        .operations
-        .iter()
-        .find_map(|operation| match operation {
-            SpellItemOperation::ConsumeInventory(spent) => Some(spent.clone()),
-            _ => None,
-        })
-}
-
-/// One decided shot with its cost, ready to be paid.
-fn pending_shot(
-    content: &NativeGameplayState,
-    (actor, session): (ExactActorRef, GameSessionId),
-    selected: &SelectedSwing,
-    staged: &StagedShot,
-    fence: CurrentCharacterItemFence,
-    (operations, impact): DecidedShot,
-) -> Option<PendingShot> {
-    Some(PendingShot {
-        actor,
-        session,
-        fence,
-        request: SpellItemTransactionRequest {
-            swing_ordinal: Some(selected.ordinal),
-            command: selected.swing.lineage,
-            spell: selected.weapon.ranged.as_ref()?.weapon.definition.clone(),
-            catalog_digest: content.source_digest(),
-            transaction_id: crate::operator_files::uuid_v7().ok()?,
-            event_id: crate::operator_files::uuid_v7().ok()?,
-            cost: cost_binding(&staged.before, &staged.paid),
-            caster_origin: Some(SourceCasterOrigin {
-                actor,
-                character_lease_generation: fence.character_lease_generation,
-            }),
-            operations,
-            companion: None,
-            direct_companion: None,
-        },
-        before: staged.before.clone(),
-        paid: staged.paid.clone(),
-        impact,
-        in_flight: None,
-    })
-}
-
-/// Opens the commit window of a claimed shot. From here the attempt owns the claim.
-pub(super) fn open_shot_window(
-    permit: &mut SpellLanePermit,
-    mut attempt: PendingShot,
-    claim: Arc<()>,
-) -> SpellCommitWindow<'_, PendingShot> {
-    attempt.in_flight = Some(claim);
-    permit.open_commit_window(attempt, park)
-}
-
-/// Installs the cost of a shot that consumes no item, in the owner turn that rechecked it.
-pub(super) fn install_free_shot(
-    runtime: &ChannelRuntimeV1,
-    states: &mut ChannelSpellStates,
-    attempt: PendingShot,
-) -> Option<ShotImpact> {
-    states
-        .commit(runtime, attempt.actor, attempt.session, attempt.paid)
-        .then_some(attempt.impact)
-}
-
-/// Installs the durable cost of a shot and ends its claim. The shooter's state may have moved
-/// while the payment ran, so a changed state takes the same cost as its own successor. A dead or
-/// absent shooter has nothing left to settle.
-pub(super) fn settle_shot_cost(
-    runtime: &ChannelRuntimeV1,
-    states: &mut ChannelSpellStates,
-    attack: &mut ChannelAttackStates,
-    mut attempt: PendingShot,
-    now: SemanticTimeMicros,
-) {
-    drop(attempt.in_flight.take());
-    let (actor, session) = (attempt.actor, attempt.session);
-    states
-        .analyser
-        .supplies(actor, session, &attempt.request.operations);
-    let (before, paid) = (&attempt.before, &attempt.paid);
-    let next = states.get(runtime, actor, session).and_then(|current| {
-        if current.revision() == before.revision() && current.vitals() == before.vitals() {
-            Some(paid.clone())
-        } else {
-            let mana = before.vitals().mana.saturating_sub(paid.vitals().mana);
-            current.after_weapon_shot(mana, now.get())
-        }
-    });
-    if let Some(next) = next {
-        states.commit(runtime, actor, session, next);
-    }
-    // The ammunition changed: a weapon read that raced the payment must not be stored either.
-    attack.forget_weapon(actor, session);
 }
