@@ -188,7 +188,7 @@ fn an_area_defence_reaches_everybody_its_donor_reaches() -> TestResult {
             &mut runtime,
             &mut states,
             native,
-            (&cast, look),
+            (&cast, &look),
             *target,
             NOW,
         );
