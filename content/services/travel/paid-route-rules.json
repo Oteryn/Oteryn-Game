@@ -19,5 +19,6 @@
   "ship_rank": 3,
   "discount": 10,
   "harlow": "oteryn:service.travel.harlow",
-  "introduction_route": "vengoth"
+  "introduction_route": "vengoth",
+  "sail_pass": "oteryn:item.tibia.i53167"
 }

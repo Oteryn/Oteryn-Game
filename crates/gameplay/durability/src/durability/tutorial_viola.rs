@@ -112,7 +112,7 @@ impl DurabilityRoot {
         if command.game_session_id() != fence.game_session_id
             || content.loop_content_digest() != digest
             || output.family != "Item"
-            || output.production_key != "oteryn:item.tibia.i3572"
+            || output.production_key != VIOLA_REWARDS.output
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
@@ -149,7 +149,7 @@ impl DurabilityRoot {
                         Exchange::Done(transaction)=>{
                             let bytes:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(game_character_uuid_v7())").fetch_one(&mut **tx).await?;
                             let occurrence=ExperienceRewardOccurrence::from_bytes(bytes.try_into().map_err(|_|DurabilityError::InvalidStoredState)?).map_err(|_|DurabilityError::InvalidStoredState)?;
-                            let award=ExperienceAwardRequest {occurrence,amount:oteryn_simulation_determinism::ExactI64::new(800),context:policy.context.clone(),policy_revision:policy.policy_revision.clone(),reward_revision:policy.reward_revision.clone(),policy:policy.clone()};
+                            let award=ExperienceAwardRequest {occurrence,amount:oteryn_simulation_determinism::ExactI64::new(VIOLA_REWARDS.experience),context:policy.context.clone(),policy_revision:policy.policy_revision.clone(),reward_revision:policy.reward_revision.clone(),policy:policy.clone()};
                             if let Err(e)=super::character_experience_transaction::commit_in_transaction(&mut tx,&node,fence,&award,false,None).await? {return Ok(Err(e));}
                             sqlx::query("UPDATE game_character_viola SET stage=2 WHERE character_id=encode($1,'hex')::uuid").bind(fence.character_id.as_bytes().as_slice()).execute(&mut **tx).await?;
                             craft=Some(transaction);xp=Some(occurrence.as_bytes().to_vec());ViolaReply::Completed
@@ -211,7 +211,7 @@ async fn exchange<C: ItemLoopContent>(
         .map_err(|_| DurabilityError::InvalidStoredState)?;
     let definition = TypedDefinitionRef {
         family: "Item".into(),
-        production_key: "oteryn:item.tibia.i51977".into(),
+        production_key: VIOLA_REWARDS.book.into(),
         revision_ref: before["definition_revision_ref"]
             .as_str()
             .ok_or(DurabilityError::InvalidStoredState)?
@@ -319,4 +319,26 @@ async fn exchange<C: ItemLoopContent>(
     let tuple = tx.tuple().tuple();
     sqlx::query("INSERT INTO game_item_audit_outbox(event_id,transaction_id,transaction_ordinal,transaction_count,event_type_id,schema_revision,retention_profile_id,item_instance_id,occurred_at,expires_at,envelope,envelope_sha256,publication_state) VALUES($1::uuid,$2::uuid,1,1,2,$3,$4,encode($5,'hex')::uuid,$6,$6+$7,$8,sha256($8),1)").bind(&event).bind(&transaction).bind(i64::from(tuple.schema_revision())).bind(tuple.retention_profile_id()).bind(source_id.as_slice()).bind(occurred).bind(super::item_mint_audit::AUDIT_RETENTION_P90D_MS).bind(&envelope).execute(&mut ***tx).await?;
     Ok(Exchange::Done(transaction))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct ViolaRewards {
+    pub(in crate::durability) book: &'static str,
+    pub(in crate::durability) output: &'static str,
+    pub(in crate::durability) placement: &'static str,
+    pub(in crate::durability) experience: i64,
+    pub(in crate::durability) cooldown_ms: i128,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static VIOLA_REWARDS: std::sync::LazyLock<ViolaRewards> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../content/items/tutorial-viola.json"))
+        .expect("invalid items/tutorial-viola.json")
+});
+
+#[test]
+fn loads_viola_rewards() {
+    assert!(VIOLA_REWARDS.cooldown_ms > 0 && VIOLA_REWARDS.experience > 0);
 }

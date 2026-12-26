@@ -65,6 +65,7 @@ pub struct PaidTravelRequest {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TravelRules {
+    sail_pass: &'static str,
     fearless: &'static str,
     pelagia: &'static str,
     haunted_route: &'static str,

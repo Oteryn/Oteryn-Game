@@ -5,7 +5,6 @@ use crate::durability::item_craft::carried_debit;
 use crate::durability::item_mint_audit::Type2Transaction;
 use crate::foundation::CommandRef;
 
-const PASS: &str = "oteryn:item.tibia.i53167";
 const REDEEM: &str = "oteryn:npc-handoff.targuna-sail-pass";
 
 pub(super) async fn carried(
@@ -21,7 +20,7 @@ pub(super) async fn carried(
     )
     .bind(fence.character_id.as_bytes().as_slice())
     .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
-    .bind(PASS)
+    .bind(super::TRAVEL_RULES.sail_pass)
     .fetch_one(&mut ***tx)
     .await?)
 }
@@ -33,5 +32,5 @@ pub(super) async fn redeem(
     content_digest: [u8; 32],
     binding: &[u8],
 ) -> Result<bool, DurabilityError> {
-    carried_debit::burn_one(tx, fence, command, binding.to_vec(), content_digest, PASS, REDEEM).await
+    carried_debit::burn_one(tx, fence, command, binding.to_vec(), content_digest, super::TRAVEL_RULES.sail_pass, REDEEM).await
 }

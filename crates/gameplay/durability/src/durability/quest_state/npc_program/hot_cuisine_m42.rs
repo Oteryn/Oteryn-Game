@@ -70,7 +70,7 @@ pub(in crate::durability) fn claim_key(
         }
         let key = format!(
             "{}{}", CLAIM_RULES.cook_track_prefix,
-            index + 1
+            index.checked_add(1).ok_or(DurabilityError::InvalidStoredState)?
         );
         let changes: Vec<_> = plan
             .track_changes

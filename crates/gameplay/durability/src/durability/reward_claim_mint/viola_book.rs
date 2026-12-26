@@ -1,7 +1,7 @@
 //! Book of Wisdom repeat receipt, composed with the existing atomic reward MINT.
+use crate::durability::tutorial_viola::VIOLA_REWARDS;
 use super::*;
 const CLAIM: &str = "oteryn:reward-claim.tutorial.viola-book";
-const SOURCE: &str = "oteryn:placement.tutorial.viola-book.32614-32419-7";
 
 impl DurabilityRoot {
     pub async fn claim_viola_book(
@@ -48,7 +48,7 @@ impl DurabilityRoot {
             let now: i64 = sqlx::query_scalar("SELECT game_viola_book_now_ms()").fetch_one(&mut **tx).await?;
             let previous: Option<(i64,i64)> = sqlx::query_as("SELECT cycle,claimed_at FROM game_character_viola_book_cycles WHERE character_id=encode($1,'hex')::uuid ORDER BY cycle DESC LIMIT 1 FOR UPDATE")
                 .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
-            if previous.is_some_and(|(_,at)| i128::from(now) < i128::from(at)+300_000) {
+            if previous.is_some_and(|(_,at)| i128::from(now) < i128::from(at)+VIOLA_REWARDS.cooldown_ms) {
                 return Ok(Err(RewardClaimMintError::Refused(RewardClaimRefusal::AlreadyClaimed)));
             }
             let cycle = match previous { Some((number,_)) => number.checked_add(1).ok_or(DurabilityError::InvalidStoredState)?, None => 1 };
@@ -113,9 +113,9 @@ fn validate_book(
     if request.claim.family != "RewardClaim"
         || request.claim.production_key != CLAIM
         || request.claim.revision_ref != "reward-claim-r1"
-        || request.source_placement != SOURCE
+        || request.source_placement != VIOLA_REWARDS.placement
         || request.item.definition.family != "Item"
-        || request.item.definition.production_key != "oteryn:item.tibia.i51977"
+        || request.item.definition.production_key != VIOLA_REWARDS.book
         || request.item.definition.revision_ref != "definition-r1"
         || request.quantity != 1
         || request.content_revision != pin
