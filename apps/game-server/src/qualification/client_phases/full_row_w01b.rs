@@ -437,8 +437,18 @@ async fn spawn_journey(
     progress.begin("kill-deltas");
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
+    let mut last_live = client
+        .world_entities()
+        .and_then(|entities| entities.get(&target))
+        .map(|entity| entity.position);
     wait_for_kill_deltas(target, &mut previous_rats, deadline, async || {
-        pump(client).await
+        let events = pump(client).await?;
+        last_live = client
+            .world_entities()
+            .and_then(|entities| entities.get(&target))
+            .map(|entity| entity.position)
+            .or(last_live);
+        Ok(events)
     })
     .await?;
     // The exact death receipt binds the corpse to this target and attacker even
@@ -473,16 +483,13 @@ async fn spawn_journey(
         .and_then(|entities| entities.get(&corpse_ref))
         .ok_or("the selected Rat's corpse disappeared before its position was read")?
         .position;
-    // The game shows a corpse at once and saves it behind the play.
-    let committed = loop {
-        let stored = tokio::time::timeout_at(deadline, corpse_position(clients, death.actor));
-        if let Some(stored) = stored.await?? {
-            break stored;
-        }
-        // The session keeps pushing deltas while the corpse is saved; an undrained queue ends it.
-        pump(client).await?;
-    };
-    verify_corpse_position(observed, committed)?;
+    // The corpse of an ordinary kill lies in the server's memory alone until a player takes
+    // something, so no stored row can confirm its tile. Its identity already binds it to this
+    // death; its tile must be the last one the Rat was seen on, or a step beside it.
+    verify_corpse_position(
+        observed,
+        last_live.ok_or("the selected Rat was never seen alive during the fight")?,
+    )?;
     progress.pass("kill-deltas", (target, corpse_ref, observed));
 
     progress.begin("nearby-refusal");
@@ -625,49 +632,19 @@ fn outgoing_damage(fact: &AnalyserFact) -> bool {
     matches!(fact, AnalyserFact::Impact(AnalyserImpact::Damage { .. }))
 }
 
-fn verify_corpse_position(observed: ActorPosition, committed: ActorPosition) -> TestResult {
-    if observed != committed {
+/// The visibility owner may join the Rat's final step with its removal, hence one tile.
+fn verify_corpse_position(corpse: ActorPosition, last_live: ActorPosition) -> TestResult {
+    let apart = corpse
+        .x
+        .abs_diff(last_live.x)
+        .max(corpse.y.abs_diff(last_live.y));
+    if corpse.floor != last_live.floor || apart > 1 {
         return Err(format!(
-            "corpse position {observed:?} does not match the committed death position {committed:?}"
+            "corpse position {corpse:?} is not where the Rat was last seen alive {last_live:?}"
         )
         .into());
     }
     Ok(())
-}
-
-async fn corpse_position(
-    clients: &SeamClients<'_>,
-    actor: crate::foundation::ExactActorRef,
-) -> TestResult<Option<ActorPosition>> {
-    use sqlx::Connection as _;
-
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let position: Option<Vec<u8>> = sqlx::query_scalar(
-        "SELECT g.spatial_position FROM game_item_mint_receipts m
-         JOIN game_item_ground_locations g USING (item_instance_id)
-         WHERE m.death_world_id=encode($1,'hex')::uuid AND m.death_channel_id=encode($2,'hex')::uuid
-         AND m.death_scope_ownership_generation=$3::text::numeric
-         AND m.death_actor_local_id=$4 AND m.death_actor_local_generation=$5::text::numeric
-         AND m.corpse_top_damage_character_id=encode($6,'hex')::uuid
-         AND m.loot_purpose_key='CORPSE_MATERIALIZATION' AND m.draw_ordinal=0",
-    )
-    .bind(clients.world.as_slice())
-    .bind(clients.channel.as_slice())
-    .bind(actor.scope_generation().get().to_string())
-    .bind(i64::from(actor.actor_local_id()))
-    .bind(actor.actor_local_generation().to_string())
-    .bind(clients.characters[1].as_slice())
-    .fetch_optional(&mut database)
-    .await?;
-    let Some(position) = position else {
-        return Ok(None);
-    };
-    let bytes: [u8; 10] = position.try_into().map_err(|_| "invalid corpse position")?;
-    Ok(Some(ActorPosition {
-        x: i32::from_be_bytes(bytes[..4].try_into()?),
-        y: i32::from_be_bytes(bytes[4..8].try_into()?),
-        floor: i16::from_be_bytes(bytes[8..].try_into()?),
-    }))
 }
 
 #[cfg(test)]
