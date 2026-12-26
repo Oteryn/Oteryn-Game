@@ -226,7 +226,7 @@ pub(super) async fn blue_present_stack_merges(
            AND i.world_id=e.world_id AND i.definition_family=$2 AND i.definition_production_key=$3
            AND i.definition_revision_ref=$4 AND i.quantity BETWEEN 1 AND $5 - 1
            AND NOT EXISTS(SELECT 1 FROM game_item_keys WHERE item_instance_id=i.item_instance_id)
-           AND NOT EXISTS(SELECT 1 FROM game_item_timed_states WHERE item_instance_id=i.item_instance_id)
+           AND NOT EXISTS(SELECT 1 FROM game_item_active_timed_states WHERE item_instance_id=i.item_instance_id)
            AND NOT EXISTS(SELECT 1 FROM game_item_texts WHERE item_instance_id=i.item_instance_id)
            AND NOT EXISTS(SELECT 1 FROM game_item_imbuements WHERE item_instance_id=i.item_instance_id)
            AND NOT EXISTS(SELECT 1 FROM game_item_fluid_states WHERE item_instance_id=i.item_instance_id)

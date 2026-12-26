@@ -17,7 +17,11 @@ from pathlib import Path
 
 
 def load_capture(root):
-    """Verify the capture and give every alias its target's detail record."""
+    """Verify the capture and give every alias its target's detail record.
+
+    Whether an Item can be traded on the Market stays its own fact: a worn ring
+    shows the panel of the ring it came from, but cannot be traded itself.
+    """
     capture = root / "docs/reference/content-prep/item-cyclopedia-capture-1"
     raw = (capture / "items.jsonl").read_bytes()
     manifest = json.loads((capture / "manifest.json").read_bytes())
@@ -44,7 +48,10 @@ def load_capture(root):
                 raise ValueError("Cyclopedia alias cycle")
             seen.add(target)
             row = rows[target]
-        resolved[identifier] = row
+        resolved[identifier] = {
+            **row,
+            "tradeable_in_market": rows[identifier]["tradeable_in_market"],
+        }
     return resolved
 
 
