@@ -131,6 +131,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Called by the source owner cycle; bounded by the burning items and the waiting scripts.
     pub(in crate::gameplay_transport) async fn burn_fuses(&self) {
+        self.refresh_harm_wards().await;
         self.run_due_scripts().await;
         let now = self.owner_now().get();
         let due = match self.states.quest_callbacks.fuses.lock() {

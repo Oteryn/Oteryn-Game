@@ -2,8 +2,8 @@
 //! `content/quests/mechanic-tables/r4_<name>.json`. Each mechanic keeps its rules in its own module.
 use super::{
     KEY_PREFIX, carried_step, creature_steps, elemental_arrival, elemental_spheres,
-    fire_feathered_native, koshei_amulet, lions_rock, quest_scripts, rotten_blood, rottin_walls,
-    shared_switches, side_passages, source_world_objects, staggers, step_hazards,
+    fire_feathered_native, harm_wards, koshei_amulet, lions_rock, quest_scripts, rotten_blood,
+    rottin_walls, shared_switches, side_passages, source_world_objects, staggers, step_hazards,
     threatened_dreams, use_starts, valid_quest_key, world_callbacks::ground_add,
 };
 use crate::r4_entries::{R4_MECHANIC_TABLES, parse_rows};
@@ -87,6 +87,7 @@ enum Row {
     CreatureStep(creature_steps::CreatureStep),
     FireFeatheredOrb(fire_feathered_native::Orb),
     GroundAdd(Box<ground_add::GroundAdd>),
+    HarmWard(harm_wards::HarmWard),
     KeyList(KeyList),
     KosheiStatue(koshei_amulet::Statue),
     LightVessel(threatened_dreams::LightVessel),
@@ -115,6 +116,7 @@ pub(super) struct Table {
     pub(super) creature_steps: Vec<creature_steps::CreatureStep>,
     pub(super) fire_feathered_orbs: Vec<fire_feathered_native::Orb>,
     pub(super) ground_adds: Vec<ground_add::GroundAdd>,
+    pub(super) harm_wards: Vec<harm_wards::HarmWard>,
     pub(super) koshei_statues: Vec<koshei_amulet::Statue>,
     pub(super) light_vessels: Vec<threatened_dreams::LightVessel>,
     pub(super) lion_objects: Vec<source_world_objects::LionObject>,
@@ -143,6 +145,7 @@ impl Table {
             creature_steps: Vec::new(),
             fire_feathered_orbs: Vec::new(),
             ground_adds: Vec::new(),
+            harm_wards: Vec::new(),
             koshei_statues: Vec::new(),
             light_vessels: Vec::new(),
             lion_objects: Vec::new(),
@@ -194,6 +197,17 @@ impl Table {
                     return Err(format!("duplicate key or place {}", row.key));
                 }
                 self.ground_adds.push(*row);
+            }
+            Row::HarmWard(row) => {
+                row.check()?;
+                if self
+                    .harm_wards
+                    .iter()
+                    .any(|known| known.key == row.key || known.creature == row.creature)
+                {
+                    return Err(format!("duplicate key or creature {}", row.key));
+                }
+                self.harm_wards.push(row);
             }
             Row::KeyList(row) => {
                 if self.lists.iter().any(|(list, _)| *list == row.list) {
@@ -359,6 +373,7 @@ impl Row {
                 (row.key.as_str(), "quest-transition/"),
                 (row.quest.as_str(), "quest."),
             ]),
+            Self::HarmWard(row) => check_key(&row.key, "harm-ward/"),
             Self::KeyList(row) => row
                 .keys
                 .iter()

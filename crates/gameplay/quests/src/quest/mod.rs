@@ -65,6 +65,7 @@ pub mod goblin_merchant;
 pub mod grave_danger;
 pub mod grizzly_adams;
 pub mod ground_stack;
+pub mod harm_wards;
 pub mod hero_of_bounac;
 pub mod hive_access;
 #[path = "batch3_a/hot_cuisine.rs"]

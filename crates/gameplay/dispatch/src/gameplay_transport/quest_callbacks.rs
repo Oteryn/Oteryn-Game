@@ -40,6 +40,7 @@ mod fuses;
 mod gathering;
 mod goblin_elevator;
 mod ground_stack;
+mod harm_wards;
 pub(super) mod maior;
 mod make_believe;
 pub(super) use make_believe::CARGO_CRATE_DISGUISE;
@@ -212,6 +213,7 @@ pub(super) struct PendingCallbacks {
     target_lanes: std::sync::Mutex<target_range::Lanes>,
     fuses: std::sync::Mutex<fuses::Fuses>,
     scripts: std::sync::Mutex<scripts::Scripts>,
+    harm_wards_due_us: std::sync::atomic::AtomicU64,
     fireworks: std::sync::Mutex<fireworks::Fireworks>,
     shared_trials: std::sync::Mutex<timed_encounter::shared_trial::Registry>,
     gong: std::sync::Mutex<make_believe::GongPulses>,
