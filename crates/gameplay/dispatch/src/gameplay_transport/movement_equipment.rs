@@ -1,8 +1,6 @@
 //! The worn equipment of `oteryn-gameplay-dispatch-movement` and its speed term.
 use super::super::ComposedFreshAdmission;
-use super::super::equipment_move::equipment_effects_owner::{
-    WornEquipmentSpeed, speed_term_with_imbuements,
-};
+use super::super::equipment_move::equipment_effects_owner::WornEquipmentSpeed;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::character_equipment::MovementEquipmentSnapshot;
 use crate::foundation::{ExactActorRef, GameSessionId};
@@ -15,12 +13,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         read: &MovementEquipmentSnapshot,
         source: &NativeGameplayState,
     ) -> Option<WornEquipmentSpeed> {
-        speed_term_with_imbuements(
-            read.equipment(),
-            source,
-            read.imbuements(),
-            self.imbuement_availability(Some(read.fence().game_session_id)),
-        )
+        self.combat().equipment_delta(read, source)
     }
 
     pub(in crate::gameplay_transport) async fn worn_copy(

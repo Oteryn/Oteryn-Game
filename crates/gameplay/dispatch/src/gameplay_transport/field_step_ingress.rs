@@ -957,7 +957,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             ).await.map_err(|_| DurabilityError::Unavailable)?;
                         }
                         let player = if let Some((entry, damage_room, mint_death)) = &entry {
-                            entry.record(owner, step_tx.transaction(), &write, &step, damage_room, *mint_death).await?
+                            entry.record(&owner.combat(), step_tx.transaction(), &write, &step, damage_room, *mint_death).await?
                         } else {
                             None
                         };
