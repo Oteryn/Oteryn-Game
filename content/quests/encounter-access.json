@@ -1,0 +1,33 @@
+{
+  "pirate_lower_deck": "oteryn:quest-callback/authored-pirate-voyage/lower-deck",
+  "boreth": "oteryn:creature.boreth",
+  "oberon": "/oberon",
+  "killing_bosses": "oteryn:quest-progress/quest/u11_80/the_secret_library/falcon_bastion/killing_bosses",
+  "library_stage": "oteryn:quest-progress/chosen/secret-library/stage",
+  "monument_open": "oteryn:quest-progress/quest/u11_80/the_secret_library/library/monument_open",
+  "library_access": "oteryn:quest-progress/chosen/secret-library/access",
+  "finale": "/finale",
+  "crackler_reply": "You need at least 4 players to this mission.",
+  "sanctum_reply": "The way to the inner sanctum is open.",
+  "maior": [
+    8,
+    18
+  ],
+  "phosphorus": [
+    10,
+    18
+  ],
+  "timira": [
+    9,
+    9
+  ],
+  "minimum_kills": 5,
+  "minimum_stage": 7,
+  "defeated": [
+    "oteryn:quest-progress/quest/u11_80/the_secret_library/library/ghulosh_defeated",
+    "oteryn:quest-progress/quest/u11_80/the_secret_library/library/gorzindel_defeated",
+    "oteryn:quest-progress/quest/u11_80/the_secret_library/library/lokathmor_defeated",
+    "oteryn:quest-progress/quest/u11_80/the_secret_library/library/mazzinor_defeated"
+  ],
+  "completed": 1
+}
