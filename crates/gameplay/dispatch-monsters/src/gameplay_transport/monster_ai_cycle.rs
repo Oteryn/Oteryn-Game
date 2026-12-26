@@ -148,7 +148,7 @@ pub fn think_candidates(
 /// reference view. It needs no melee content. A refusal leaves the occurrences pending.
 #[cfg(any(test, feature = "test-support"))]
 pub fn drive_owner_spawns(runtime: &mut ChannelRuntimeV1, now: u64) {
-    let _ = crate::monster_owner_cycle::respawn_job::drive_owner_spawns(runtime, now, None);
+    let _ = oteryn_gameplay_monster_ai::monster_owner_cycle::respawn_job::drive_owner_spawns(runtime, now, None);
 }
 
 /// One monster the first playable melee dispatch serves: a wild hostile Creature whose bound
@@ -260,7 +260,7 @@ pub fn melee_entries<'a>(
     (!entries.is_empty()).then_some(entries)
 }
 
-fn recifar_disguise(
+pub fn recifar_disguise(
     state: &crate::spell::cast::PlayerSpellState,
     position: MovementLocalPosition,
     now: u64,

@@ -36,7 +36,7 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_monsters::gamepla
 use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_ai_cycle::player_areas::PlayerAreas;
 use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_ai_cycle::{
     backlog_runs_on, local_target_indices, next_monster_ai_pass_us,
-    qualified_melee, slot_key, swing_window, think_candidates, think_player_census,
+    qualified_melee, recifar_disguise, slot_key, swing_window, think_candidates, think_player_census,
 };
 
 /// How many slots a pass reads the placement identities of ahead of the questions for them.

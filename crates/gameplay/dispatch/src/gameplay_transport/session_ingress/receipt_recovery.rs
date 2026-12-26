@@ -216,7 +216,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(notice),
         ) = (&reply, notice)
         {
-            notice.publish(self, *lost);
+            notice.publish(&self.social(), *lost);
         }
         Ok(())
     }
