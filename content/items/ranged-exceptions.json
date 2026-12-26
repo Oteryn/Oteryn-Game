@@ -1,0 +1,60 @@
+{
+  "range_cells": {
+    "oteryn:item.tibia.i36668": 4,
+    "oteryn:item.tibia.i36669": 4
+  },
+  "throwing": {
+    "oteryn:item.tibia.i2992": "Always",
+    "oteryn:item.tibia.i1781": {
+      "Break": 3
+    },
+    "oteryn:item.tibia.i3277": {
+      "Break": 3
+    },
+    "oteryn:item.tibia.i7378": {
+      "Break": 3
+    },
+    "oteryn:item.tibia.i17110": {
+      "Break": 3
+    },
+    "oteryn:item.tibia.i3287": {
+      "Break": 10
+    },
+    "oteryn:item.tibia.i3298": {
+      "Break": 7
+    },
+    "oteryn:item.tibia.i3347": {
+      "Break": 6
+    },
+    "oteryn:item.tibia.i7366": {
+      "Break": 9
+    },
+    "oteryn:item.tibia.i7367": {
+      "Break": 1
+    },
+    "oteryn:item.tibia.i7368": {
+      "Break": 33
+    },
+    "oteryn:item.tibia.i21158": {
+      "Break": 2
+    },
+    "oteryn:item.tibia.i25735": {
+      "Break": 40
+    },
+    "oteryn:item.tibia.i25759": {
+      "Break": 30
+    },
+    "oteryn:item.tibia.i22870": "Never",
+    "oteryn:item.tibia.i40535": "Never"
+  },
+  "scripted_arrows": {
+    "oteryn:item.tibia.i3448": "Poison",
+    "oteryn:item.tibia.i3449": "Burst",
+    "oteryn:item.tibia.i35901": "Diamond",
+    "oteryn:item.tibia.i53168": "Shatterstorm",
+    "oteryn:item.tibia.i53169": "Firestorm",
+    "oteryn:item.tibia.i53170": "Terrastorm",
+    "oteryn:item.tibia.i53171": "Froststorm",
+    "oteryn:item.tibia.i53172": "Thunderstorm"
+  }
+}

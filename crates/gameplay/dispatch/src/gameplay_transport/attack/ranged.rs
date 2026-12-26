@@ -15,7 +15,7 @@ mod from_memory;
 pub(super) use from_memory::install_queued_shot;
 use from_memory::{DecidedShot, ShotReads};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 pub(super) enum ScriptedArrow {
     Poison,
     Burst,
@@ -291,7 +291,7 @@ pub(super) struct RangedLoadout {
     pub(super) damage: RangedDamage,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 enum Consumption {
     Always,
     Break(u8),
@@ -454,10 +454,11 @@ pub(super) fn loadout(
                 ProjectV2RangedWeapon::Wand(magic) | ProjectV2RangedWeapon::Rod(magic) => (
                     // TibiaWiki (fandom) `range` 4 and Crystal items.xml supply the Eldritch
                     // wands' attack ranges; the pinned Canary entries omit this field.
-                    match weapon.definition.production_key.as_str() {
-                        "oteryn:item.tibia.i36668" | "oteryn:item.tibia.i36669" => 4,
-                        _ => magic.range_cells,
-                    },
+                    RANGED_EXCEPTIONS
+                        .range_cells
+                        .get(weapon.definition.production_key.as_str())
+                        .copied()
+                        .unwrap_or(magic.range_cells),
                     RangedDamage::Magic {
                         min: magic.damage_min,
                         max: magic.damage_max,
@@ -510,29 +511,41 @@ pub(super) fn loadout(
     Some(None)
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RangedExceptions {
+    range_cells: std::collections::HashMap<String, u8>,
+    throwing: std::collections::HashMap<String, Consumption>,
+    scripted_arrows: std::collections::HashMap<String, ScriptedArrow>,
+}
+
+// Malformed embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static RANGED_EXCEPTIONS: std::sync::LazyLock<RangedExceptions> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/items/ranged-exceptions.json"
+    ))
+    .expect("invalid embedded ranged-exceptions")
+});
+
+#[test]
+fn ranged_exceptions_loads() {
+    assert!(
+        !RANGED_EXCEPTIONS.range_cells.is_empty()
+            && !RANGED_EXCEPTIONS.scripted_arrows.is_empty()
+            && RANGED_EXCEPTIONS
+                .throwing
+                .values()
+                .all(|mode| !matches!(mode, Consumption::Break(0 | 101..)))
+    );
+}
+
 /// Pinned Canary items.xml nested weapon registration. At 47dfd51 these items use
 /// WEAPONACTION_NONE and break in the hand; none registers WEAPONACTION_MOVE.
 /// Viper star overrides its XML registration in weapons/scripts/viper_star.lua:33.
+/// Crystal 201189f8 items.xml:49172 registers the Royal Star as a missile.
 fn throwing_consumption(key: &str) -> Option<Consumption> {
-    Some(match key {
-        "oteryn:item.tibia.i2992" => Consumption::Always,
-        "oteryn:item.tibia.i1781"
-        | "oteryn:item.tibia.i3277"
-        | "oteryn:item.tibia.i7378"
-        | "oteryn:item.tibia.i17110" => Consumption::Break(3),
-        "oteryn:item.tibia.i3287" => Consumption::Break(10),
-        "oteryn:item.tibia.i3298" => Consumption::Break(7),
-        "oteryn:item.tibia.i3347" => Consumption::Break(6),
-        "oteryn:item.tibia.i7366" => Consumption::Break(9),
-        "oteryn:item.tibia.i7367" => Consumption::Break(1),
-        "oteryn:item.tibia.i7368" => Consumption::Break(33),
-        "oteryn:item.tibia.i21158" => Consumption::Break(2),
-        "oteryn:item.tibia.i25735" => Consumption::Break(40),
-        // Crystal 201189f8 items.xml:49172 registers the Royal Star as a missile.
-        "oteryn:item.tibia.i25759" => Consumption::Break(30),
-        "oteryn:item.tibia.i22870" | "oteryn:item.tibia.i40535" => Consumption::Never,
-        _ => return None,
-    })
+    RANGED_EXCEPTIONS.throwing.get(key).copied()
 }
 
 impl RangedLoadout {
@@ -543,17 +556,10 @@ impl RangedLoadout {
     }
 
     pub(super) fn scripted_arrow(&self) -> Option<ScriptedArrow> {
-        match self.projectile.as_ref()?.definition.production_key.as_str() {
-            "oteryn:item.tibia.i3448" => Some(ScriptedArrow::Poison),
-            "oteryn:item.tibia.i3449" => Some(ScriptedArrow::Burst),
-            "oteryn:item.tibia.i35901" => Some(ScriptedArrow::Diamond),
-            "oteryn:item.tibia.i53168" => Some(ScriptedArrow::Shatterstorm),
-            "oteryn:item.tibia.i53169" => Some(ScriptedArrow::Firestorm),
-            "oteryn:item.tibia.i53170" => Some(ScriptedArrow::Terrastorm),
-            "oteryn:item.tibia.i53171" => Some(ScriptedArrow::Froststorm),
-            "oteryn:item.tibia.i53172" => Some(ScriptedArrow::Thunderstorm),
-            _ => None,
-        }
+        RANGED_EXCEPTIONS
+            .scripted_arrows
+            .get(self.projectile.as_ref()?.definition.production_key.as_str())
+            .copied()
     }
 
     pub(super) fn hits_target(
