@@ -10,10 +10,12 @@
 //! the session's Character item fence. Packed buys report retryable refusals before mutation
 //! and reconcile a possibly committed write before sequencing its result.
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_trade_command::Mode;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_trade_command::{
+    Mode, derived, occurrence, unix_ms_now,
+};
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTradeIntent, NpcTradeSide};
+#[cfg(test)]
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
-use sha2::{Digest, Sha256};
 
 use super::npc_command::NpcTradeRefusal;
 use super::npc_command::host::ComposedFreshAdmission;
@@ -53,42 +55,6 @@ impl NpcTradeStep {
     fn rejected() -> Self {
         Self::Refused(NpcTradeRefusal::only(NpcIntentDisposition::Rejected))
     }
-}
-
-/// A UUIDv7-shaped identity of the command `command_id` of `session`, distinct per `tag`.
-pub(super) fn derived(tag: &[u8], session: GameSessionId, command_id: u64) -> [u8; 16] {
-    let hash = Sha256::new()
-        .chain_update(tag)
-        .chain_update(session.as_bytes())
-        .chain_update(command_id.to_be_bytes())
-        .finalize();
-    uuid_v7_shaped(&hash)
-}
-
-fn uuid_v7_shaped(hash: &[u8]) -> [u8; 16] {
-    let mut id = [0; 16];
-    id.copy_from_slice(&hash[..16]);
-    id[6] = (id[6] & 0x0f) | 0x70;
-    id[8] = (id[8] & 0x3f) | 0x80;
-    id
-}
-
-/// The occurrence of command 8 `command_id` of `session` (NPC-0 §4: one per command), bound to
-/// the NPC actor the intent names: the stored occurrence is the immutable record of that actor, so
-/// a resend naming another actor is another occurrence and never replays this one's trade.
-pub(super) fn occurrence(
-    session: GameSessionId,
-    command_id: u64,
-    npc_actor: EntityRef,
-) -> [u8; 16] {
-    let hash = Sha256::new()
-        .chain_update(b"oteryn:npc-trade-occurrence:v2")
-        .chain_update(session.as_bytes())
-        .chain_update(command_id.to_be_bytes())
-        .chain_update(npc_actor.identity)
-        .chain_update(npc_actor.generation.to_be_bytes())
-        .finalize();
-    uuid_v7_shaped(&hash)
 }
 
 const fn side_of(side: NpcTradeSide) -> npc_trade::NpcTradeSide {
@@ -194,14 +160,6 @@ pub(super) async fn reconcile_packed_trade(
     let occurrence = occurrence(session, reference.command_id().get(), intent.npc_actor);
     let result = read_owner(reference, occurrence).await;
     ingress.complete_packed_npc_trade(reference, packed_receipt_disposition(result, &intent)?)
-}
-
-pub(super) fn unix_ms_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()
-        .and_then(|elapsed| i64::try_from(elapsed.as_millis()).ok())
-        .unwrap_or(0)
 }
 
 /// Command 8 of the admitted `actor`: replay first, then the offer the server catalogue holds,
