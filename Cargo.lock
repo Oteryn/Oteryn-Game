@@ -5423,6 +5423,7 @@ dependencies = [
 name = "oteryn-gameplay-dispatch-movement"
 version = "0.1.0"
 dependencies = [
+ "oteryn-gameplay-combat",
  "oteryn-gameplay-content",
  "oteryn-gameplay-dispatch-core",
  "oteryn-gameplay-domain",
