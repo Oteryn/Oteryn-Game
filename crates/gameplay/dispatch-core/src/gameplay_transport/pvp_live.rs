@@ -4,6 +4,7 @@ pub mod locks;
 
 use super::actor_spell::ChannelSpellStates;
 use super::equipment_move::equipment_effects_owner::combat_charges::CombatCharges;
+use crate::durability::DurabilityError;
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
@@ -52,4 +53,14 @@ pub struct SpellTargetEquipment {
 pub struct SpellProtection {
     pub equipment: Vec<SpellTargetEquipment>,
     pub spends: Vec<(u16, BTreeSet<[u8; 16]>)>,
+}
+
+pub fn retryable_pvp(error: &DurabilityError) -> bool {
+    matches!(
+        error,
+        DurabilityError::RootNotReady
+            | DurabilityError::HolderBusy(_)
+            | DurabilityError::RootPassDeadlineExceeded
+            | DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement)
+    )
 }

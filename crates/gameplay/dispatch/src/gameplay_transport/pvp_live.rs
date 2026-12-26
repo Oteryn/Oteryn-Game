@@ -219,16 +219,6 @@ impl From<character_equipment::EquipmentError> for PvpRefusal {
     }
 }
 
-pub(super) fn retryable_pvp(error: &DurabilityError) -> bool {
-    matches!(
-        error,
-        DurabilityError::RootNotReady
-            | DurabilityError::HolderBusy(_)
-            | DurabilityError::RootPassDeadlineExceeded
-            | DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement)
-    )
-}
-
 pub(super) struct PreparedPvpTarget {
     actors: storage::LivePvpActors,
     map: PreparedProjectileMap,
@@ -1520,7 +1510,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::SUMMON_HIT_COND
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::summon_hit_condition;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::{
-    SpellProtection, SpellTargetEquipment,
+    SpellProtection, SpellTargetEquipment, retryable_pvp,
 };
 
 #[cfg(test)]
