@@ -297,7 +297,7 @@ impl crate::durability::DurabilityRoot {
             }
             let hash = hash.finalize().into();
             sqlx::query("SET LOCAL ROLE oteryn_game_runtime").execute(&mut *tx).await?;
-            let outcome=post_mail_item(&mut tx,mail_id,*fence.game_session_id.as_bytes(),command_id,world,*channel_id.as_bytes(),fence.character_id,recipient,item,key == "oteryn:item.tibia.i3503",stamp,&mailbox_placement_key.to_be_bytes(),hash,transaction_id,b"MAIL_POSTED").await?;
+            let outcome=post_mail_item(&mut tx,mail_id,*fence.game_session_id.as_bytes(),command_id,world,*channel_id.as_bytes(),fence.character_id,recipient,item,key == MAIL_SUPPLIES.parcel,stamp,&mailbox_placement_key.to_be_bytes(),hash,transaction_id,b"MAIL_POSTED").await?;
             if let (MailPostOutcome::Posted, Some(wire)) = (outcome, wire) {
                 sqlx::query("INSERT INTO game_mail_direct_post_intents (mail_id, wire_intent) VALUES (encode($1,'hex')::uuid,$2)")
                     .bind(mail_id.as_slice()).bind(wire.as_slice()).execute(&mut *tx).await?;

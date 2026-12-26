@@ -8,5 +8,13 @@
     "oteryn:item.tibia.i5552",
     "oteryn:item.tibia.i9232"
   ],
-  "blank_scroll_price": 25000
+  "blank_scroll_price": 25000,
+  "yasir": "oteryn:npc.yasir",
+  "chip": "oteryn:npc.chip",
+  "chip_event": "lumberjack",
+  "monk_promoter": "oteryn:npc.enpa_rudra",
+  "phoenix_npc": "oteryn:npc.kawill",
+  "henricus": "oteryn:npc.henricus",
+  "henricus_service": "oteryn:service.blessing.henricus",
+  "twist_service": "oteryn:service.blessing.twist_of_fate"
 }

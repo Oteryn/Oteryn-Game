@@ -1,4 +1,5 @@
 //! Kawill's free preparation shares the admitted Character fence and replay key.
+use crate::durability::npc_trade::PURCHASE_RULES;
 use super::*;
 
 pub(super) async fn prepare(
@@ -7,7 +8,7 @@ pub(super) async fn prepare(
     request: &NpcPurchaseRequest,
     binding: &[u8],
 ) -> Result<PurchaseOutcome, DurabilityError> {
-    if request.npc_key != "oteryn:npc.kawill" { return Ok(PurchaseOutcome::Refused(PurchaseRefusal::NotEligible)); }
+    if request.npc_key != PURCHASE_RULES.phoenix_npc { return Ok(PurchaseOutcome::Refused(PurchaseRefusal::NotEligible)); }
     let prepared: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_phoenix_prerequisites WHERE character_id=encode($1,'hex')::uuid AND active)")
         .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut ***tx).await?;
     if prepared && request.quest_stage.is_none() {

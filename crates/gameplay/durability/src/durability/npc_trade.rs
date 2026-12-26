@@ -309,15 +309,22 @@ use oteryn_gameplay_content::content::npc_catalogue::quest_shops::{
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-#[serde(bound(deserialize = "'de: 'static"))]
-struct PurchaseRules {
+pub(in crate::durability) struct PurchaseRules {
+    pub(in crate::durability) yasir: &'static str,
+    pub(in crate::durability) chip: &'static str,
+    pub(in crate::durability) chip_event: &'static str,
+    pub(in crate::durability) monk_promoter: &'static str,
+    pub(in crate::durability) phoenix_npc: &'static str,
+    pub(in crate::durability) henricus: &'static str,
+    pub(in crate::durability) henricus_service: &'static str,
+    pub(in crate::durability) twist_service: &'static str,
     fluid_containers: [&'static str; 7],
     blank_scroll_price: u64,
 }
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-static PURCHASE_RULES: std::sync::LazyLock<PurchaseRules> = std::sync::LazyLock::new(|| {
+pub(in crate::durability) static PURCHASE_RULES: std::sync::LazyLock<PurchaseRules> = std::sync::LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../../../content/services/trade/purchase-rules.json"))
         .expect("invalid services/trade/purchase-rules.json")
 });
@@ -592,7 +599,6 @@ fn request_binding(
     digest.finalize().to_vec()
 }
 
-const YASIR: &str = "oteryn:npc.yasir";
 
 fn bind_yasir_position(binding: Vec<u8>, position: Option<(u16, u16, i8)>) -> Vec<u8> {
     let Some((x, y, z)) = position else {
@@ -626,7 +632,7 @@ async fn yasir_permitted(
     npc: &str,
     position: Option<(u16, u16, i8)>,
 ) -> std::result::Result<bool, DurabilityError> {
-    if npc != YASIR {
+    if npc != PURCHASE_RULES.yasir {
         return Ok(true);
     }
     let Some(position) = position else {
@@ -919,7 +925,7 @@ impl DurabilityRoot {
     ) -> Result<NpcTradeOutcome> {
         if request.cause.side != NpcTradeSide::Buy
             || yasir_position.is_some_and(|source| {
-                request.cause.npc_key != YASIR || !(0..=15).contains(&source.2)
+                request.cause.npc_key != PURCHASE_RULES.yasir || !(0..=15).contains(&source.2)
             })
         {
             return Err(NpcTradeError::InvalidInput);
@@ -950,7 +956,7 @@ impl DurabilityRoot {
         source_position: (u16, u16, i8),
         sell_all: bool,
     ) -> Result<NpcTradeOutcome> {
-        if request.cause.npc_key != YASIR || !(0..=15).contains(&source_position.2) {
+        if request.cause.npc_key != PURCHASE_RULES.yasir || !(0..=15).contains(&source_position.2) {
             return Err(NpcTradeError::InvalidInput);
         }
         self.commit_trade(
@@ -1008,7 +1014,7 @@ impl DurabilityRoot {
                     {
                         return Ok(Err(NpcTradeError::AuthorityRejected));
                     }
-                    if !yasir_permitted(&mut tx, world_id, YASIR, Some(source_position)).await? {
+                    if !yasir_permitted(&mut tx, world_id, PURCHASE_RULES.yasir, Some(source_position)).await? {
                         return Ok(Err(NpcTradeError::RequirementNotMet));
                     }
                     // One open source per Character on each account it belongs to: after a
@@ -1024,7 +1030,7 @@ impl DurabilityRoot {
                     grant_missing(
                         &mut tx,
                         fence.character_id,
-                        &npc_trade_achievement::keys(YASIR),
+                        &npc_trade_achievement::keys(PURCHASE_RULES.yasir),
                         npc_trade_achievement::OPEN_SOURCE_KIND,
                         &source,
                     )
@@ -1086,7 +1092,7 @@ impl DurabilityRoot {
             || request.cause.npc_key == yeo::NPC
             || super::house_hireling::npc_identity(&request.cause.npc_key).is_some()
             || yasir_position.is_some_and(|source| {
-                request.cause.npc_key != YASIR || !(0..=15).contains(&source.2)
+                request.cause.npc_key != PURCHASE_RULES.yasir || !(0..=15).contains(&source.2)
             })
         {
             return Err(NpcTradeError::InvalidInput);
@@ -1212,8 +1218,8 @@ impl DurabilityRoot {
                     if !yasir_permitted(&mut tx, world_id, &request.cause.npc_key, yasir_position).await? {
                         return Ok(Err(NpcTradeError::RequirementNotMet));
                     }
-                    if request.cause.npc_key == "oteryn:npc.chip"
-                        && !super::world_event::change_active(&mut tx, world_id, "lumberjack").await? {
+                    if request.cause.npc_key == PURCHASE_RULES.chip
+                        && !super::world_event::change_active(&mut tx, world_id, PURCHASE_RULES.chip_event).await? {
                         return Ok(Err(NpcTradeError::RequirementNotMet));
                     }
                     // The character fence serializes buyers. Use the existing committed trade

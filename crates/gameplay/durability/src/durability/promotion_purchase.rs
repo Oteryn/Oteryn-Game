@@ -1,4 +1,5 @@
 //! The permanent promotion effect; fee and Character receipt are owned by the participant.
+use crate::durability::npc_trade::PURCHASE_RULES;
 use super::DurabilityError;
 use super::character_promotion::read_durable_promotion;
 use super::npc_purchase::{PurchaseRefusal, PurchaseService};
@@ -32,7 +33,7 @@ pub(super) async fn quote(
     // https://tibia.fandom.com/wiki/Vocation_Promotion lists Enpa Rudra for Monks.
     if vocation
         .as_deref()
-        .is_some_and(|vocation| (vocation == "monk") != (npc == "oteryn:npc.enpa_rudra"))
+        .is_some_and(|vocation| (vocation == "monk") != (npc == PURCHASE_RULES.monk_promoter))
     {
         return Ok(Err(PurchaseRefusal::NotEligible));
     }
