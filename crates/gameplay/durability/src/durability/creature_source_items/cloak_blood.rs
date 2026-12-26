@@ -257,12 +257,19 @@ pub(super) struct BloodRules {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 pub(super) static BLOOD: std::sync::LazyLock<BloodRules> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/encounters/bosses/cloak-blood.json"))
-        .expect("invalid encounters/bosses/cloak-blood.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/bosses/cloak-blood.json"
+    ))
+    .expect("invalid encounters/bosses/cloak-blood.json")
 });
 
 #[test]
 fn loads_blood() {
-    assert!(BLOOD.stages[0].0 == format!("oteryn:item.tibia.i{}", BLOOD.source_id)
-        && BLOOD.stages.iter().all(|&(_, ms, pct)| ms > 0 && (1..=100).contains(&pct)));
+    assert!(
+        BLOOD.stages[0].0 == format!("oteryn:item.tibia.i{}", BLOOD.source_id)
+            && BLOOD
+                .stages
+                .iter()
+                .all(|&(_, ms, pct)| ms > 0 && (1..=100).contains(&pct))
+    );
 }

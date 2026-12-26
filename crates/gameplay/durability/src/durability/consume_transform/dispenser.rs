@@ -23,7 +23,8 @@ pub(super) async fn prepare(
     let Some(target) = request.target.filter(|target| *target != request.source) else {
         return Ok(None);
     };
-    let Some(flask_id) = source_id(&flask.production_key).filter(|id| (FLASKS.first..=FLASKS.last).contains(id))
+    let Some(flask_id) =
+        source_id(&flask.production_key).filter(|id| (FLASKS.first..=FLASKS.last).contains(id))
     else {
         return Ok(None);
     };
@@ -306,10 +307,13 @@ pub(in crate::durability) struct Flasks {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-pub(in crate::durability) static FLASKS: std::sync::LazyLock<Flasks> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/items/dispenser-flasks.json"))
+pub(in crate::durability) static FLASKS: std::sync::LazyLock<Flasks> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/items/dispenser-flasks.json"
+        ))
         .expect("invalid items/dispenser-flasks.json")
-});
+    });
 
 #[test]
 fn loads_flasks() {

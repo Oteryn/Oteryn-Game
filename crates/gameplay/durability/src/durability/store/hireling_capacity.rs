@@ -72,7 +72,10 @@ async fn can_receive_items(
 /// data/modules/scripts/gamestore/init.lua, `OFFER_TYPE_ITEM_UNIQUE`).
 
 fn unique_item(units: &[(TypedDefinitionRef, u32)]) -> Option<&'static str> {
-    units.iter().any(|(definition, _)| definition.production_key == CUSTODY_ITEMS.pouch).then_some(CUSTODY_ITEMS.pouch)
+    units
+        .iter()
+        .any(|(definition, _)| definition.production_key == CUSTODY_ITEMS.pouch)
+        .then_some(CUSTODY_ITEMS.pouch)
 }
 
 async fn owns_unique_item(

@@ -25,13 +25,22 @@ struct BoardAwards {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static BOARD_AWARDS: std::sync::LazyLock<BoardAwards> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/services/tasks/board-achievements.json"))
-        .expect("invalid services/tasks/board-achievements.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/services/tasks/board-achievements.json"
+    ))
+    .expect("invalid services/tasks/board-achievements.json")
 });
 
 #[test]
 fn loads_board_awards() {
-    assert!(BOARD_AWARDS.weekly_kills.iter().chain(&BOARD_AWARDS.weekly).chain([&BOARD_AWARDS.bounty]).all(|&(_, total)| total > 0));
+    assert!(
+        BOARD_AWARDS
+            .weekly_kills
+            .iter()
+            .chain(&BOARD_AWARDS.weekly)
+            .chain([&BOARD_AWARDS.bounty])
+            .all(|&(_, total)| total > 0)
+    );
 }
 
 pub(super) async fn award_completed_tasks(
@@ -61,10 +70,15 @@ pub(super) async fn award_completed_tasks(
             .as_ref()
             .ok_or(DurabilityError::InvalidStoredState)?
             .difficulty;
-        let &tier = BOARD_AWARDS.weekly_kills
+        let &tier = BOARD_AWARDS
+            .weekly_kills
             .get(usize::from(difficulty))
             .ok_or(DurabilityError::InvalidStoredState)?;
-        for (key, total) in BOARD_AWARDS.weekly.into_iter().chain(killed.then_some(tier)) {
+        for (key, total) in BOARD_AWARDS
+            .weekly
+            .into_iter()
+            .chain(killed.then_some(tier))
+        {
             for _ in 0..effects.weekly_completions {
                 add_progress(tx, character, key, total, SOURCE, &occurrence).await?;
             }

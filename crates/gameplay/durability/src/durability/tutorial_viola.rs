@@ -333,10 +333,13 @@ pub(in crate::durability) struct ViolaRewards {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-pub(in crate::durability) static VIOLA_REWARDS: std::sync::LazyLock<ViolaRewards> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../content/items/tutorial-viola.json"))
+pub(in crate::durability) static VIOLA_REWARDS: std::sync::LazyLock<ViolaRewards> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/items/tutorial-viola.json"
+        ))
         .expect("invalid items/tutorial-viola.json")
-});
+    });
 
 #[test]
 fn loads_viola_rewards() {

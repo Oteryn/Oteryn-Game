@@ -311,11 +311,18 @@ struct FoodOffers {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static FOOD_OFFERS: std::sync::LazyLock<FoodOffers> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/houses/hireling-food.json"))
-        .expect("invalid houses/hireling-food.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/houses/hireling-food.json"
+    ))
+    .expect("invalid houses/hireling-food.json")
 });
 
 #[test]
 fn loads_food_offers() {
-    assert!(FOOD_OFFERS.offers.iter().all(|&(price, low, high)| price > 0 && low <= high));
+    assert!(
+        FOOD_OFFERS
+            .offers
+            .iter()
+            .all(|&(price, low, high)| price > 0 && low <= high)
+    );
 }

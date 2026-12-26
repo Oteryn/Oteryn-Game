@@ -276,10 +276,13 @@ pub(in crate::durability) struct CakeActions {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-pub(in crate::durability) static CAKE_ACTIONS: std::sync::LazyLock<CakeActions> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/encounters/world-changes/cake-actions.json"))
+pub(in crate::durability) static CAKE_ACTIONS: std::sync::LazyLock<CakeActions> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/encounters/world-changes/cake-actions.json"
+        ))
         .expect("invalid encounters/world-changes/cake-actions.json")
-});
+    });
 
 #[test]
 fn loads_cake_actions() {

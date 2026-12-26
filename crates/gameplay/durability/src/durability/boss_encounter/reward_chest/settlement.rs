@@ -276,10 +276,12 @@ impl DurabilityRoot {
             if death.boss_key == phosphorus_world::FINAL_CREATURE {
                 match key {
                     key if key == PHOSPHORUS_LOOT.item => {
-                        return difficulty.is_some_and(|level| level >= PHOSPHORUS_LOOT.item_minimum);
+                        return difficulty
+                            .is_some_and(|level| level >= PHOSPHORUS_LOOT.item_minimum);
                     }
                     phosphorus_world::AURIC_MOON_SIGIL => {
-                        return difficulty.is_some_and(|level| level >= PHOSPHORUS_LOOT.sigil_minimum);
+                        return difficulty
+                            .is_some_and(|level| level >= PHOSPHORUS_LOOT.sigil_minimum);
                     }
                     _ => {}
                 }
@@ -577,8 +579,10 @@ struct PhosphorusLoot {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static PHOSPHORUS_LOOT: std::sync::LazyLock<PhosphorusLoot> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../../content/encounters/bosses/phosphorus-loot.json"))
-        .expect("invalid encounters/bosses/phosphorus-loot.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/bosses/phosphorus-loot.json"
+    ))
+    .expect("invalid encounters/bosses/phosphorus-loot.json")
 });
 
 #[test]

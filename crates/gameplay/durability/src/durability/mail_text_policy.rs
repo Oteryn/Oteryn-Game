@@ -26,14 +26,20 @@ pub(super) struct MailSupplies {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-pub(super) static MAIL_SUPPLIES: std::sync::LazyLock<MailSupplies> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../content/items/mail-supplies.json"))
+pub(super) static MAIL_SUPPLIES: std::sync::LazyLock<MailSupplies> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/items/mail-supplies.json"
+        ))
         .expect("invalid items/mail-supplies.json")
-});
+    });
 
 #[test]
 fn loads_mail_supplies() {
-    assert!((1..=4_000).contains(&MAIL_SUPPLIES.letter_limit) && (1..=4_000).contains(&MAIL_SUPPLIES.label_limit));
+    assert!(
+        (1..=4_000).contains(&MAIL_SUPPLIES.letter_limit)
+            && (1..=4_000).contains(&MAIL_SUPPLIES.label_limit)
+    );
 }
 
 pub(super) fn mail_limit_matches(key: &str, maximum: u32) -> bool {

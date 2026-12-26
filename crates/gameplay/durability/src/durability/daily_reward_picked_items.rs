@@ -33,7 +33,8 @@ pub(super) async fn mint(
                 weight: None,
                 definition: TypedDefinitionRef {
                     family: "Item".into(),
-                    production_key: crate::durability::item_use::temple_scroll::TEMPLE_SCROLL_KEY.into(),
+                    production_key: crate::durability::item_use::temple_scroll::TEMPLE_SCROLL_KEY
+                        .into(),
                     revision_ref: "definition-r1".into(),
                 },
                 stack: ItemStackClass::NonStackable,

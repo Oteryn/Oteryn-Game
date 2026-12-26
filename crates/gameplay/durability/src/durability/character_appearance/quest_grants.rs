@@ -409,8 +409,10 @@ struct OutfitGrants {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static OUTFIT_GRANTS: std::sync::LazyLock<OutfitGrants> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/cosmetics/quest-grants.json"))
-        .expect("invalid cosmetics/quest-grants.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/cosmetics/quest-grants.json"
+    ))
+    .expect("invalid cosmetics/quest-grants.json")
 });
 
 #[test]

@@ -47,8 +47,8 @@ impl RottenFootprintCallback {
         let key = event.creature().key.as_str();
         use super::rotten_portal::{CALLBACKS, boss};
         use crate::content::bosses::activity_template::PinnedActivitySourceRoom as Room;
-        let (role, rule) = boss(key)
-            .ok_or(SpellItemError::Rejected("Rotten onMove source branch"))?;
+        let (role, rule) =
+            boss(key).ok_or(SpellItemError::Rejected("Rotten onMove source branch"))?;
         let (ids, guards): (&[u16], &[u16]) = if event.is_player() {
             (&rule.footprint, &rule.guards)
         } else if role == Room::Bakragore && event.mover() == event.observer() {

@@ -29,7 +29,9 @@ pub(super) enum MoveSource {
 
 pub fn is_loot_coin(definition: &TypedDefinitionRef) -> bool {
     definition.family == "Item"
-        && CUSTODY_ITEMS.coins.contains(&definition.production_key.as_str())
+        && CUSTODY_ITEMS
+            .coins
+            .contains(&definition.production_key.as_str())
 }
 
 const _: () = {

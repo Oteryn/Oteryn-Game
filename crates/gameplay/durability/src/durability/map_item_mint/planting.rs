@@ -17,7 +17,14 @@ pub(super) async fn inherit_in_transaction(
     else {
         return Ok(());
     };
-    if ![u32::from(PLANTS.ordinary), PLANTS.grown, u32::from(PLANTS.ice), PLANTS.ice_grown].contains(&id) {
+    if ![
+        u32::from(PLANTS.ordinary),
+        PLANTS.grown,
+        u32::from(PLANTS.ice),
+        PLANTS.ice_grown,
+    ]
+    .contains(&id)
+    {
         return Ok(());
     }
     let mut placement = request.base_bundle_digest.to_vec();

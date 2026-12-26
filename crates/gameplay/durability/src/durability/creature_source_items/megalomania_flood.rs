@@ -10,7 +10,6 @@ use oteryn_gameplay_entities::carrier::soul_war::SoulWarSpawnSource;
 
 const RULE: &[u8] = b"oteryn:megalomania-flood:retire-encounter-remains:v1";
 
-
 #[derive(Debug)]
 pub struct MegalomaniaFloodCleanup {
     occurrence: ThinkOccurrence,
@@ -45,7 +44,9 @@ impl MegalomaniaFloodCleanup {
             || boss.health <= 0
             || boss.state.master.is_some()
             || runtime.native_summon_master(actor).is_some()
-            || !FLOOD.forms.contains(&boss.state.policy.definition_key.as_str())
+            || !FLOOD
+                .forms
+                .contains(&boss.state.policy.definition_key.as_str())
             || boss.state.policy.definition_revision != "definition-r1"
         {
             return Err(SpellItemError::Rejected(
@@ -254,8 +255,10 @@ struct FloodRules {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static FLOOD: std::sync::LazyLock<FloodRules> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/encounters/bosses/megalomania-flood.json"))
-        .expect("invalid encounters/bosses/megalomania-flood.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/bosses/megalomania-flood.json"
+    ))
+    .expect("invalid encounters/bosses/megalomania-flood.json")
 });
 
 #[test]

@@ -188,7 +188,9 @@ pub(super) async fn apply(
     sqlx::query("INSERT INTO game_account_appearance_unlocks(account_id,unlock_key,grant_occurrence_id) VALUES($1,$2,$3)")
         .bind(owner).bind(&grant.key).bind(occurrence).execute(&mut ***tx).await?;
     // TibiaWiki's Task Board cosmetics require the mount or the complete outfit.
-    let achievement = COSMETIC_AWARDS.grants.iter()
+    let achievement = COSMETIC_AWARDS
+        .grants
+        .iter()
         .find_map(|&(target, key)| (target == grant.target.as_str()).then_some(key));
     if let Some(key) = achievement
         && (grant.kind == TaskBoardShopKind::Mount
@@ -235,11 +237,18 @@ struct CosmeticAwards {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static COSMETIC_AWARDS: std::sync::LazyLock<CosmeticAwards> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/services/tasks/cosmetic-achievements.json"))
-        .expect("invalid services/tasks/cosmetic-achievements.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/services/tasks/cosmetic-achievements.json"
+    ))
+    .expect("invalid services/tasks/cosmetic-achievements.json")
 });
 
 #[test]
 fn loads_cosmetic_awards() {
-    assert!(COSMETIC_AWARDS.grants.iter().all(|&(_, key)| key.starts_with("oteryn:achievement/")));
+    assert!(
+        COSMETIC_AWARDS
+            .grants
+            .iter()
+            .all(|&(_, key)| key.starts_with("oteryn:achievement/"))
+    );
 }

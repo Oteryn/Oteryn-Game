@@ -29,13 +29,19 @@ struct TorchStages {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static TORCH_STAGES: std::sync::LazyLock<TorchStages> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/items/torch-stages.json"))
-        .expect("invalid items/torch-stages.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/items/torch-stages.json"
+    ))
+    .expect("invalid items/torch-stages.json")
 });
 
 #[test]
 fn loads_torch_stages() {
-    assert!(TORCH_STAGES.burnt > TORCH_STAGES.first && !is_lit(TORCH_STAGES.first) && !is_lit(TORCH_STAGES.burnt));
+    assert!(
+        TORCH_STAGES.burnt > TORCH_STAGES.first
+            && !is_lit(TORCH_STAGES.first)
+            && !is_lit(TORCH_STAGES.burnt)
+    );
 }
 
 /// A torch that burns no longer than this is left to its deadline. The clocks of the store and of
@@ -51,7 +57,9 @@ pub enum TorchTime {
 
 fn stage(definition: &str) -> Option<u16> {
     let stage = definition.strip_prefix(KEY)?.parse().ok()?;
-    (TORCH_STAGES.first..=TORCH_STAGES.burnt).contains(&stage).then_some(stage)
+    (TORCH_STAGES.first..=TORCH_STAGES.burnt)
+        .contains(&stage)
+        .then_some(stage)
 }
 
 const fn is_lit(stage: u16) -> bool {
@@ -146,7 +154,8 @@ pub fn plan_torch(
         && definition.revision_ref == "definition-r1"
         && torch.quantity == 1
         && (1..=MAX_USE_INTENT_BYTES).contains(&intent.len());
-    let stage = stage(&definition.production_key).filter(|stage| known && *stage != TORCH_STAGES.burnt)?;
+    let stage =
+        stage(&definition.production_key).filter(|stage| known && *stage != TORCH_STAGES.burnt)?;
     let (next, time) = match carried.torches.get(&item)? {
         TorchTime::Out { left } if !is_lit(stage) => (
             stage + 1,

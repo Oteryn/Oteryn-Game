@@ -57,13 +57,21 @@ struct Vintage {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static VINTAGE: std::sync::LazyLock<Vintage> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/encounters/world-changes/autumn-vintage.json"))
-        .expect("invalid encounters/world-changes/autumn-vintage.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/world-changes/autumn-vintage.json"
+    ))
+    .expect("invalid encounters/world-changes/autumn-vintage.json")
 });
 
 #[test]
 fn loads_vintage() {
-    assert!(!VINTAGE.berry_creatures.is_empty() && VINTAGE.cycles.iter().all(|&(first, last, grace)| first <= last && last < grace));
+    assert!(
+        !VINTAGE.berry_creatures.is_empty()
+            && VINTAGE
+                .cycles
+                .iter()
+                .all(|&(first, last, grace)| first <= last && last < grace)
+    );
 }
 // BR rev 443757 supplies the 100/40 thresholds and interruption kinds.
 // Six treads follow the six retained pressed-berry states (Canary items.xml 12253–12258).
@@ -201,9 +209,13 @@ struct Window {
 }
 
 fn cycle(day: i32) -> Option<(i32, bool)> {
-    VINTAGE.cycles.iter().zip(1..).find_map(|(&(first, last, grace), part)| {
-        ((first..=last).contains(&day) || day == grace).then_some((part, day == grace))
-    })
+    VINTAGE
+        .cycles
+        .iter()
+        .zip(1..)
+        .find_map(|(&(first, last, grace), part)| {
+            ((first..=last).contains(&day) || day == grace).then_some((part, day == grace))
+        })
 }
 
 async fn window(
@@ -578,7 +590,8 @@ pub(super) async fn extends_season(
 
 pub fn restore(amount: u64, bonus: bool) -> u64 {
     if bonus {
-        u64::try_from(u128::from(amount) * u128::from(VINTAGE.restore_percent) / 100).unwrap_or(u64::MAX)
+        u64::try_from(u128::from(amount) * u128::from(VINTAGE.restore_percent) / 100)
+            .unwrap_or(u64::MAX)
     } else {
         amount
     }
@@ -614,8 +627,15 @@ mod tests {
                 .ok_or("ship")?;
             assert_eq!(state.shipped, load);
         }
-        assert_eq!(state.success_at, Some(i64::from(rules().shipments) * 10 + 3));
-        assert!(state.apply(rules(), ProductionAction::Deposit, 14).is_none());
+        assert_eq!(
+            state.success_at,
+            Some(i64::from(rules().shipments) * 10 + 3)
+        );
+        assert!(
+            state
+                .apply(rules(), ProductionAction::Deposit, 14)
+                .is_none()
+        );
         Ok(())
     }
 

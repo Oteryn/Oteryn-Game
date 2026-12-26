@@ -325,7 +325,8 @@ fn is_carried_pouch(inventory: &ItemUseInventory, item: [u8; 16]) -> bool {
                 .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item)),
         )
         .any(|carried| {
-            carried.item_instance_id == item && carried.definition.production_key == CUSTODY_ITEMS.pouch
+            carried.item_instance_id == item
+                && carried.definition.production_key == CUSTODY_ITEMS.pouch
         })
 }
 

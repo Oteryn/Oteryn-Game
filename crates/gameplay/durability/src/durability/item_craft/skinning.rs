@@ -271,7 +271,8 @@ pub(super) async fn prepare(
     let race: String = row.try_get("race_key")?;
     let rabbit = corpse_key == GATHERING_RULES.rabbit_corpse;
     if rabbit
-        && (!GATHERING_RULES.rabbits.contains(&race.as_str()) || !super::rottin_charm_hunt_active(tx, fence).await?)
+        && (!GATHERING_RULES.rabbits.contains(&race.as_str())
+            || !super::rottin_charm_hunt_active(tx, fence).await?)
     {
         return Ok(None);
     }
@@ -428,11 +429,16 @@ struct GatheringRules {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static GATHERING_RULES: std::sync::LazyLock<GatheringRules> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/craft/corpse-gathering.json"))
-        .expect("invalid craft/corpse-gathering.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/craft/corpse-gathering.json"
+    ))
+    .expect("invalid craft/corpse-gathering.json")
 });
 
 #[test]
 fn loads_gathering_rules() {
-    assert!(GATHERING_RULES.rabbits[0] != GATHERING_RULES.rabbits[1] && GATHERING_RULES.spent_fishing_corpse != 0);
+    assert!(
+        GATHERING_RULES.rabbits[0] != GATHERING_RULES.rabbits[1]
+            && GATHERING_RULES.spent_fishing_corpse != 0
+    );
 }

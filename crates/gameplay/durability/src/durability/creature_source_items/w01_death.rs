@@ -21,8 +21,10 @@ struct DeathGround {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static DEATH_GROUND: std::sync::LazyLock<DeathGround> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/encounters/bosses/death-ground-items.json"))
-        .expect("invalid encounters/bosses/death-ground-items.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/bosses/death-ground-items.json"
+    ))
+    .expect("invalid encounters/bosses/death-ground-items.json")
 });
 
 #[test]

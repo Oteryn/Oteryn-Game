@@ -133,12 +133,22 @@ pub(in crate::durability) struct GroundFields {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-pub(in crate::durability) static GROUND_FIELDS: std::sync::LazyLock<GroundFields> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../content/items/ground-fields.json"))
+pub(in crate::durability) static GROUND_FIELDS: std::sync::LazyLock<GroundFields> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/items/ground-fields.json"
+        ))
         .expect("invalid items/ground-fields.json")
-});
+    });
 
 #[test]
 fn loads_ground_fields() {
-    assert!(GROUND_FIELDS.splash_ms > 0 && GROUND_FIELDS.transform_ms > 0 && !GROUND_FIELDS.tool.iter().any(|key| GROUND_FIELDS.bare.contains(key)));
+    assert!(
+        GROUND_FIELDS.splash_ms > 0
+            && GROUND_FIELDS.transform_ms > 0
+            && !GROUND_FIELDS
+                .tool
+                .iter()
+                .any(|key| GROUND_FIELDS.bare.contains(key))
+    );
 }

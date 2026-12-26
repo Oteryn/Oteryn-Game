@@ -585,11 +585,15 @@ struct EssenceLoot {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static ESSENCE_LOOT: std::sync::LazyLock<EssenceLoot> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/loot/bakragore-essences.json"))
-        .expect("invalid loot/bakragore-essences.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/loot/bakragore-essences.json"
+    ))
+    .expect("invalid loot/bakragore-essences.json")
 });
 
 #[test]
 fn loads_essence_loot() {
-    assert!(ESSENCE_LOOT.chance_percent.iter().all(|&p| p <= 100) && !ESSENCE_LOOT.items.contains(&0));
+    assert!(
+        ESSENCE_LOOT.chance_percent.iter().all(|&p| p <= 100) && !ESSENCE_LOOT.items.contains(&0)
+    );
 }

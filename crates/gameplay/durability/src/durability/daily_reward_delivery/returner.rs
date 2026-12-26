@@ -153,8 +153,10 @@ struct ReturnerReward {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static RETURNER_REWARD: std::sync::LazyLock<ReturnerReward> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/items/returner-reward.json"))
-        .expect("invalid items/returner-reward.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/items/returner-reward.json"
+    ))
+    .expect("invalid items/returner-reward.json")
 });
 
 #[test]

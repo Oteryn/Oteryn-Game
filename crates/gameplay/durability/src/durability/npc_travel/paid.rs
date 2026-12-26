@@ -92,8 +92,10 @@ struct TravelRules {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static TRAVEL_RULES: std::sync::LazyLock<TravelRules> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/services/travel/paid-route-rules.json"))
-        .expect("invalid services/travel/paid-route-rules.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/services/travel/paid-route-rules.json"
+    ))
+    .expect("invalid services/travel/paid-route-rules.json")
 });
 
 #[test]
@@ -110,7 +112,8 @@ impl PaidTravelRequest {
     };
 
     pub fn is_haunted_darashia(route: &TravelRoute) -> bool {
-        [TRAVEL_RULES.fearless, TRAVEL_RULES.pelagia].contains(&route.service.as_str()) && route.route.key == TRAVEL_RULES.haunted_route
+        [TRAVEL_RULES.fearless, TRAVEL_RULES.pelagia].contains(&route.service.as_str())
+            && route.route.key == TRAVEL_RULES.haunted_route
     }
 
     fn matches_destination(&self) -> bool {
@@ -133,15 +136,20 @@ async fn quote(
     {
         return Ok(Err(TravelRefusal::UnavailableRoute));
     }
-    if route.service == TRAVEL_RULES.honeymoon_service && route.route.key==TRAVEL_RULES.honeymoon_route && !crate::durability::npc_marriage::eligible_for_honeymoon(tx,fence).await? {
+    if route.service == TRAVEL_RULES.honeymoon_service
+        && route.route.key == TRAVEL_RULES.honeymoon_route
+        && !crate::durability::npc_marriage::eligible_for_honeymoon(tx, fence).await?
+    {
         return Ok(Err(TravelRefusal::HoneymoonIneligible));
     }
-    let sinbeard=route.service==TRAVEL_RULES.sinbeard;
+    let sinbeard = route.service == TRAVEL_RULES.sinbeard;
     // The quote and settlement both run under the fenced Character root lock.
     // Global Travelling Trader Wednesday bars boats. Crystal chemar.lua:62-64
     // supplies the carpet restriction where Global is silent. The carried
     // projection includes nested bags.
-    if (route.boat && (!sinbeard || confirming)) || (route.carpet && route.service == TRAVEL_RULES.chemar) {
+    if (route.boat && (!sinbeard || confirming))
+        || (route.carpet && route.service == TRAVEL_RULES.chemar)
+    {
         let has_cheese: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1
                 FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) carried
@@ -294,7 +302,11 @@ async fn quote(
     } else {
         false
     };
-    Ok(Ok(base_fare.saturating_sub(if discount { TRAVEL_RULES.discount } else { 0 })))
+    Ok(Ok(base_fare.saturating_sub(if discount {
+        TRAVEL_RULES.discount
+    } else {
+        0
+    })))
 }
 
 impl DurabilityRoot {

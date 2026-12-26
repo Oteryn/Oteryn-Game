@@ -3854,12 +3854,18 @@ pub(in crate::durability) struct DeathItems {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-pub(in crate::durability) static DEATH_ITEMS: std::sync::LazyLock<DeathItems> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../content/items/death-items.json"))
+pub(in crate::durability) static DEATH_ITEMS: std::sync::LazyLock<DeathItems> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/items/death-items.json"
+        ))
         .expect("invalid items/death-items.json")
-});
+    });
 
 #[test]
 fn loads_death_items() {
-    assert!(DEATH_ITEMS.koshei_corpse != DEATH_ITEMS.dead_human && DEATH_ITEMS.replacement_bag != DEATH_ITEMS.amulet);
+    assert!(
+        DEATH_ITEMS.koshei_corpse != DEATH_ITEMS.dead_human
+            && DEATH_ITEMS.replacement_bag != DEATH_ITEMS.amulet
+    );
 }

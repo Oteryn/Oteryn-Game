@@ -49,7 +49,8 @@ pub(super) fn plan(
     entries: &[Entry],
 ) -> Result<(Plan, TypedDefinitionRef, u32)> {
     // The donor tries rainbow trout first, including its 99-fish fallback.
-    let (fish, count, stacks) = EXCHANGES.fish
+    let (fish, count, stacks) = EXCHANGES
+        .fish
         .into_iter()
         .map(definition)
         .find_map(|fish| {
@@ -166,7 +167,8 @@ pub(in crate::durability) fn audit(
     for line in burns {
         let before = line.before.as_ref().ok_or(AuditError::InvalidInput)?;
         let after = line.after.as_ref().ok_or(AuditError::InvalidInput)?;
-        let key = EXCHANGES.fish
+        let key = EXCHANGES
+            .fish
             .into_iter()
             .find(|key| matches(before, key))
             .ok_or(AuditError::InvalidInput)?;

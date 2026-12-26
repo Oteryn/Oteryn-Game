@@ -46,7 +46,8 @@ async fn prepare(
     let Some(seed) = request.target else {
         return Ok(None);
     };
-    if ![PLANTS.pot, PLANTS.preserve].contains(&pot.production_key.as_str()) || request.source == seed
+    if ![PLANTS.pot, PLANTS.preserve].contains(&pot.production_key.as_str())
+        || request.source == seed
         || pot.family != "Item"
         || native
             .item_policy(&pot.production_key, &pot.revision_ref)

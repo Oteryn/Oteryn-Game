@@ -823,12 +823,17 @@ pub(in crate::durability) struct NpcHandoffs {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-pub(in crate::durability) static HANDOFFS: std::sync::LazyLock<NpcHandoffs> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/quests/npc-handoffs.json"))
+pub(in crate::durability) static HANDOFFS: std::sync::LazyLock<NpcHandoffs> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/quests/npc-handoffs.json"
+        ))
         .expect("invalid quests/npc-handoffs.json")
-});
+    });
 
 #[test]
 fn loads_handoffs() {
-    assert!(!HANDOFFS.materials.contains(&0) && HANDOFFS.delivery_xp > 0 && HANDOFFS.completion_xp > 0);
+    assert!(
+        !HANDOFFS.materials.contains(&0) && HANDOFFS.delivery_xp > 0 && HANDOFFS.completion_xp > 0
+    );
 }

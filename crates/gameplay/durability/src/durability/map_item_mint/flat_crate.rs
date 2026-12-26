@@ -10,7 +10,9 @@ pub struct FlatMapCrateProof {
     capacity: u32,
 }
 fn admitted_capacity(item: &ItemDefinitionFacts) -> Option<u32> {
-    let capacity = CUSTODY_ITEMS.flat_crates.iter()
+    let capacity = CUSTODY_ITEMS
+        .flat_crates
+        .iter()
         .find_map(|&(key, capacity)| (item.definition.production_key == key).then_some(capacity))?;
     (item.definition.family == "Item"
         && item.definition.revision_ref == "definition-r1"

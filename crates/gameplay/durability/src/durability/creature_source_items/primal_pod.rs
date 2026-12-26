@@ -921,11 +921,17 @@ struct PodRules {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static POD_RULES: std::sync::LazyLock<PodRules> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/encounters/primal/pod.json"))
-        .expect("invalid encounters/primal/pod.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/primal/pod.json"
+    ))
+    .expect("invalid encounters/primal/pod.json")
 });
 
 #[test]
 fn loads_pod_rules() {
-    assert!(POD_RULES.west <= POD_RULES.east && POD_RULES.north <= POD_RULES.south && POD_RULES.delay_us > 0);
+    assert!(
+        POD_RULES.west <= POD_RULES.east
+            && POD_RULES.north <= POD_RULES.south
+            && POD_RULES.delay_us > 0
+    );
 }

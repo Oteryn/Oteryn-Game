@@ -23,7 +23,8 @@ pub(super) async fn apply(
     let Some(full) = target.full else {
         return Err(TimedWriteError::InvalidInput);
     };
-    let (broken, repaired, lifetime, price) = crate::durability::item_fee_burn_audit::repair_cause::repair_terms();
+    let (broken, repaired, lifetime, price) =
+        crate::durability::item_fee_burn_audit::repair_cause::repair_terms();
     if request.definition.definition.production_key != broken
         || target.definition.production_key != repaired
         || full.charges().is_some()

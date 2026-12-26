@@ -45,7 +45,9 @@ pub(super) fn validate(request: &RewardClaimMintRequest) -> Result<()> {
                 || fluid.is_some()
                 || facts.definition.family != "Item"
                 || facts.definition.revision_ref != "definition-r1"
-                || !SINGLE_CHARGE.items.contains(&facts.definition.production_key.as_str())
+                || !SINGLE_CHARGE
+                    .items
+                    .contains(&facts.definition.production_key.as_str())
         }) {
             return Err(RewardClaimMintError::InvalidInput);
         }
@@ -92,11 +94,18 @@ struct SingleChargeRewards {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static SINGLE_CHARGE: std::sync::LazyLock<SingleChargeRewards> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/items/single-charge-rewards.json"))
-        .expect("invalid items/single-charge-rewards.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/items/single-charge-rewards.json"
+    ))
+    .expect("invalid items/single-charge-rewards.json")
 });
 
 #[test]
 fn loads_single_charge() {
-    assert!(SINGLE_CHARGE.items.iter().all(|key| key.starts_with("oteryn:item.")));
+    assert!(
+        SINGLE_CHARGE
+            .items
+            .iter()
+            .all(|key| key.starts_with("oteryn:item."))
+    );
 }

@@ -372,7 +372,9 @@ pub enum BossDeathAchievements {
 
 impl BossDeathAchievements {
     pub fn for_creature(creature: &str) -> Option<Self> {
-        DEATH_AWARDS.creatures.iter()
+        DEATH_AWARDS
+            .creatures
+            .iter()
             .position(|&key| key == creature)
             .map(|index| [Self::Oberon, Self::Scarlett, Self::MitmahVanguard][index])
     }
@@ -1138,13 +1140,20 @@ struct DeathAwards {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static DEATH_AWARDS: std::sync::LazyLock<DeathAwards> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../content/encounters/bosses/death-achievements.json"))
-        .expect("invalid encounters/bosses/death-achievements.json")
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/bosses/death-achievements.json"
+    ))
+    .expect("invalid encounters/bosses/death-achievements.json")
 });
 
 #[test]
 fn loads_death_awards() {
-    assert!(DEATH_AWARDS.creatures.iter().all(|key| key.starts_with("oteryn:creature.")));
+    assert!(
+        DEATH_AWARDS
+            .creatures
+            .iter()
+            .all(|key| key.starts_with("oteryn:creature."))
+    );
 }
 
 #[derive(serde::Deserialize)]
@@ -1172,10 +1181,13 @@ pub(in crate::durability) struct EarnedAwards {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-pub(in crate::durability) static EARNED_AWARDS: std::sync::LazyLock<EarnedAwards> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../content/quests/earned-achievements.json"))
+pub(in crate::durability) static EARNED_AWARDS: std::sync::LazyLock<EarnedAwards> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/quests/earned-achievements.json"
+        ))
         .expect("invalid quests/earned-achievements.json")
-});
+    });
 
 #[test]
 fn loads_earned_awards() {

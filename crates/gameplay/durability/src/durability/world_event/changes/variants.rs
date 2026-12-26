@@ -305,12 +305,20 @@ pub(in crate::durability) struct WorldChanges {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-pub(in crate::durability) static WORLD_CHANGES: std::sync::LazyLock<WorldChanges> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../../content/encounters/world-changes/variant-rules.json"))
+pub(in crate::durability) static WORLD_CHANGES: std::sync::LazyLock<WorldChanges> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../../content/encounters/world-changes/variant-rules.json"
+        ))
         .expect("invalid encounters/world-changes/variant-rules.json")
-});
+    });
 
 #[test]
 fn loads_world_changes() {
-    assert!(WORLD_CHANGES.warpath_ms > 0 && WORLD_CHANGES.spider_kills > 0 && WORLD_CHANGES.jars > 0 && WORLD_CHANGES.fire_earth_count > 0);
+    assert!(
+        WORLD_CHANGES.warpath_ms > 0
+            && WORLD_CHANGES.spider_kills > 0
+            && WORLD_CHANGES.jars > 0
+            && WORLD_CHANGES.fire_earth_count > 0
+    );
 }

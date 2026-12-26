@@ -25,8 +25,12 @@ pub(super) async fn permits(
     let mut defeat = None;
     for row in rows {
         let key: String = row.try_get("track_key")?;
-        if key == ROOM_RULES.trials { trials = Some(row.try_get("value")?); }
-        if key == ROOM_RULES.defeat { defeat = Some(row.try_get("value")?); }
+        if key == ROOM_RULES.trials {
+            trials = Some(row.try_get("value")?);
+        }
+        if key == ROOM_RULES.defeat {
+            defeat = Some(row.try_get("value")?);
+        }
     }
     Ok(trials_permit(trials, defeat))
 }

@@ -173,11 +173,19 @@ struct DreamerRing {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static DREAMER_RING: std::sync::LazyLock<DreamerRing> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/quests/dreamer-ring.json"))
-        .expect("invalid quests/dreamer-ring.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/dreamer-ring.json"
+    ))
+    .expect("invalid quests/dreamer-ring.json")
 });
 
 #[test]
 fn loads_dreamer_ring() {
-    assert!(DREAMER_RING.tree > 0 && DREAMER_RING.positions.windows(2).all(|pair| pair[0] != pair[1]));
+    assert!(
+        DREAMER_RING.tree > 0
+            && DREAMER_RING
+                .positions
+                .windows(2)
+                .all(|pair| pair[0] != pair[1])
+    );
 }

@@ -13,12 +13,18 @@ pub(super) async fn prepare(
     gathering: &GatheringCraft,
 ) -> Result<Option<Catch>, DurabilityError> {
     if !(TWISTED.water_first..=TWISTED.water_last).contains(&gathering.mutation.before)
-        || ![oteryn_gameplay_items::fishing::FISHING_ROD, TWISTED.mechanical_rod]
-            .contains(&gathering.mutation.tool_key.as_str())
+        || ![
+            oteryn_gameplay_items::fishing::FISHING_ROD,
+            TWISTED.mechanical_rod,
+        ]
+        .contains(&gathering.mutation.tool_key.as_str())
         || gathering.mutation.after != gathering.mutation.before - 3
         || gathering.attempt.after.map(u32::from) != Some(gathering.mutation.after)
         || !gathering.attempt.consumes_bait
-        || gathering.attempt.yield_item.is_some_and(|id| ![TWISTED.bones, TWISTED.rare].contains(&id))
+        || gathering
+            .attempt
+            .yield_item
+            .is_some_and(|id| ![TWISTED.bones, TWISTED.rare].contains(&id))
         || gathering.mutation.decay != vec![(gathering.mutation.before, TWISTED.recovery_ms)]
     {
         return Ok(None);
@@ -180,8 +186,10 @@ struct Twisted {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static TWISTED: std::sync::LazyLock<Twisted> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/craft/twisted-waters.json"))
-        .expect("invalid craft/twisted-waters.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/craft/twisted-waters.json"
+    ))
+    .expect("invalid craft/twisted-waters.json")
 });
 
 #[test]

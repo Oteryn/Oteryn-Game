@@ -324,14 +324,23 @@ pub(in crate::durability) struct PurchaseRules {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-pub(in crate::durability) static PURCHASE_RULES: std::sync::LazyLock<PurchaseRules> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../content/services/trade/purchase-rules.json"))
+pub(in crate::durability) static PURCHASE_RULES: std::sync::LazyLock<PurchaseRules> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/services/trade/purchase-rules.json"
+        ))
         .expect("invalid services/trade/purchase-rules.json")
-});
+    });
 
 #[test]
 fn loads_purchase_rules() {
-    assert!(PURCHASE_RULES.blank_scroll_price > 0 && PURCHASE_RULES.fluid_containers.iter().all(|key| key.starts_with("oteryn:item.")));
+    assert!(
+        PURCHASE_RULES.blank_scroll_price > 0
+            && PURCHASE_RULES
+                .fluid_containers
+                .iter()
+                .all(|key| key.starts_with("oteryn:item."))
+    );
 }
 
 fn is_albinius_blank_scroll(request: &NpcTradeRequest) -> bool {
@@ -440,7 +449,9 @@ fn validate_sell_bound(
         && (request.fluid_subtype.is_some_and(|s| s > 20)
             || request.offer_count != 1
             || request.item.stack != super::item_transfer::ItemStackClass::NonStackable
-            || !PURCHASE_RULES.fluid_containers.contains(&request.item.definition.production_key.as_str()))
+            || !PURCHASE_RULES
+                .fluid_containers
+                .contains(&request.item.definition.production_key.as_str()))
     {
         return Err(NpcTradeError::InvalidInput);
     }
@@ -1014,7 +1025,14 @@ impl DurabilityRoot {
                     {
                         return Ok(Err(NpcTradeError::AuthorityRejected));
                     }
-                    if !yasir_permitted(&mut tx, world_id, PURCHASE_RULES.yasir, Some(source_position)).await? {
+                    if !yasir_permitted(
+                        &mut tx,
+                        world_id,
+                        PURCHASE_RULES.yasir,
+                        Some(source_position),
+                    )
+                    .await?
+                    {
                         return Ok(Err(NpcTradeError::RequirementNotMet));
                     }
                     // One open source per Character on each account it belongs to: after a
@@ -2112,16 +2130,27 @@ pub(super) struct Exchanges {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 pub(super) static EXCHANGES: std::sync::LazyLock<Exchanges> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../content/services/trade/exchanges.json"))
-        .expect("invalid services/trade/exchanges.json")
+    serde_json::from_str(include_str!(
+        "../../../../../content/services/trade/exchanges.json"
+    ))
+    .expect("invalid services/trade/exchanges.json")
 });
 
 #[test]
 fn loads_exchanges() {
-    assert!(EXCHANGES.min_fish > 0 && EXCHANGES.min_fish <= EXCHANGES.max_fish && EXCHANGES.fish[0] != EXCHANGES.fish[1]);
+    assert!(
+        EXCHANGES.min_fish > 0
+            && EXCHANGES.min_fish <= EXCHANGES.max_fish
+            && EXCHANGES.fish[0] != EXCHANGES.fish[1]
+    );
 }
 
 fn is_fixed_exchange(npc: &str) -> bool {
-    [EXCHANGES.al_dee, EXCHANGES.seymour, sinatuki_exchange::NPC, EXCHANGES.uzgod]
-        .contains(&npc)
+    [
+        EXCHANGES.al_dee,
+        EXCHANGES.seymour,
+        sinatuki_exchange::NPC,
+        EXCHANGES.uzgod,
+    ]
+    .contains(&npc)
 }

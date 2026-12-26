@@ -258,7 +258,8 @@ fn qualified_text<'a>(
     request: &'a ItemTextWriteRequest,
 ) -> Result<&'a str> {
     let mail_limit_matches = super::mail_text_policy::mail_limit_matches(
-        &policy.definition.production_key, policy.max_text_length,
+        &policy.definition.production_key,
+        policy.max_text_length,
     );
     if policy.definition != request.definition
         || !mail_limit_matches

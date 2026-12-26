@@ -181,7 +181,6 @@ pub(super) fn check(value: &OneItemFeeBurnV1) -> Result<(), AuditError> {
     }
 }
 
-
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct PurchaseFees {
@@ -202,15 +201,25 @@ pub(super) struct PurchaseFees {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 pub(super) static PRICES: std::sync::LazyLock<PurchaseFees> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/services/crafting/purchase-fees.json"))
-        .expect("invalid services/crafting/purchase-fees.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/services/crafting/purchase-fees.json"
+    ))
+    .expect("invalid services/crafting/purchase-fees.json")
 });
 
 #[test]
 fn loads_prices() {
-    assert!(PRICES.reshape_materials.iter().all(|row| row.1 < PRICES.reshape.len())
-        && PRICES.grade_up_materials.iter().all(|row| row.1 < PRICES.grade_up.len())
-        && PRICES.broken != PRICES.repaired);
+    assert!(
+        PRICES
+            .reshape_materials
+            .iter()
+            .all(|row| row.1 < PRICES.reshape.len())
+            && PRICES
+                .grade_up_materials
+                .iter()
+                .all(|row| row.1 < PRICES.grade_up.len())
+            && PRICES.broken != PRICES.repaired
+    );
 }
 
 #[cfg(test)]

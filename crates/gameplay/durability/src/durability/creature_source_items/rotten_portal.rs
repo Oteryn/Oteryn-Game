@@ -34,14 +34,20 @@ pub(super) struct Callbacks {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 pub(super) static CALLBACKS: std::sync::LazyLock<Callbacks> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/encounters/bosses/rotten-blood-callbacks.json"))
-        .expect("invalid encounters/bosses/rotten-blood-callbacks.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/bosses/rotten-blood-callbacks.json"
+    ))
+    .expect("invalid encounters/bosses/rotten-blood-callbacks.json")
 });
 
 #[test]
 fn loads_callbacks() {
-    assert!(CALLBACKS.portal_duration_us > 0 && CALLBACKS.spore_delay_us > 0
-        && CALLBACKS.first_delay_us > 0 && CALLBACKS.later_delay_us > 0);
+    assert!(
+        CALLBACKS.portal_duration_us > 0
+            && CALLBACKS.spore_delay_us > 0
+            && CALLBACKS.first_delay_us > 0
+            && CALLBACKS.later_delay_us > 0
+    );
 }
 
 pub(super) fn boss(key: &str) -> Option<(Room, &'static Boss)> {
@@ -49,7 +55,9 @@ pub(super) fn boss(key: &str) -> Option<(Room, &'static Boss)> {
         (Room::Vemiath, &CALLBACKS.vemiath),
         (Room::Chagorz, &CALLBACKS.chagorz),
         (Room::Bakragore, &CALLBACKS.bakragore),
-    ].into_iter().find(|(_, rule)| rule.creature == key)
+    ]
+    .into_iter()
+    .find(|(_, rule)| rule.creature == key)
 }
 
 fn layout(key: &str) -> Option<(Room, MovementLocalPosition)> {

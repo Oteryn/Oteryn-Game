@@ -218,7 +218,8 @@ pub(super) async fn projection(
     scope: RuntimeScopeRefV1,
     epoch: u64,
 ) -> Result<State, DurabilityError> {
-    let scope = Scope::channel(scope, epoch, mummy_event()).ok_or(DurabilityError::InvalidStoredState)?;
+    let scope =
+        Scope::channel(scope, epoch, mummy_event()).ok_or(DurabilityError::InvalidStoredState)?;
     let value: Option<Json<State>> = sqlx::query_scalar(
         "SELECT state FROM game_world_change_ordered_use WHERE world_id=encode($1,'hex')::uuid
         AND change_key=$2 AND reset_epoch=$3::text::numeric FOR SHARE",

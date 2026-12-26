@@ -29,7 +29,13 @@ impl HirelingSnapshot {
     pub fn allows_outfit(&self, look: u16) -> bool {
         // Crystal201189f data/libs/systems/hireling.lua:30-41,205-227.
         let female = self.sex == 2;
-        if look == if female { OUTFITS.base.0 } else { OUTFITS.base.1 } {
+        if look
+            == if female {
+                OUTFITS.base.0
+            } else {
+                OUTFITS.base.1
+            }
+        {
             return true;
         }
         OUTFITS.professions.iter()
@@ -180,11 +186,18 @@ struct HirelingOutfits {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static OUTFITS: std::sync::LazyLock<HirelingOutfits> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/houses/hireling-outfits.json"))
-        .expect("invalid houses/hireling-outfits.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/houses/hireling-outfits.json"
+    ))
+    .expect("invalid houses/hireling-outfits.json")
 });
 
 #[test]
 fn loads_outfits() {
-    assert!(OUTFITS.professions.iter().all(|&(id, f, m)| (2001..=2009).contains(&id) && f != m));
+    assert!(
+        OUTFITS
+            .professions
+            .iter()
+            .all(|&(id, f, m)| (2001..=2009).contains(&id) && f != m)
+    );
 }

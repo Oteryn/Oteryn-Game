@@ -198,7 +198,9 @@ impl QualifiedSoulWarUseTarget {
                 creature_registered
                     && creature_definition.as_ref().is_some_and(|definition| {
                         definition.revision_ref == "definition-r1"
-                            && SOUL_RULES.hatred_forms.contains(&definition.production_key.as_str())
+                            && SOUL_RULES
+                                .hatred_forms
+                                .contains(&definition.production_key.as_str())
                     })
             }
             (

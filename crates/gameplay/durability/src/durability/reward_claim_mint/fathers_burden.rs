@@ -23,7 +23,9 @@ pub(in crate::durability) async fn claim<C: ItemLoopContent>(
     };
     let definition = TypedDefinitionRef {
         family: "Item".into(),
-        production_key: crate::durability::quest_state::npc_program::HANDOFFS.cape.into(),
+        production_key: crate::durability::quest_state::npc_program::HANDOFFS
+            .cape
+            .into(),
         revision_ref: "definition-r1".into(),
     };
     let (Some(item), Some(backpack)) = (

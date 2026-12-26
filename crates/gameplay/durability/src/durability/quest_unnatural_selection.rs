@@ -165,7 +165,9 @@ mod tests {
             &oteryn_gameplay_progression::achievement_catalogue::SHARDS,
         )
         .map_err(|error| format!("{error:?}"))?;
-        let entry = entries.get(EARNED_AWARDS.dance).ok_or("Talented Dancer missing")?;
+        let entry = entries
+            .get(EARNED_AWARDS.dance)
+            .ok_or("Talented Dancer missing")?;
         assert_eq!(entry.name, "Talented Dancer");
         assert!(!entry.retired);
         Ok(())

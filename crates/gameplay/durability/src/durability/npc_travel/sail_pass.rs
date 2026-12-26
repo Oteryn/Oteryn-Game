@@ -32,5 +32,14 @@ pub(super) async fn redeem(
     content_digest: [u8; 32],
     binding: &[u8],
 ) -> Result<bool, DurabilityError> {
-    carried_debit::burn_one(tx, fence, command, binding.to_vec(), content_digest, super::TRAVEL_RULES.sail_pass, REDEEM).await
+    carried_debit::burn_one(
+        tx,
+        fence,
+        command,
+        binding.to_vec(),
+        content_digest,
+        super::TRAVEL_RULES.sail_pass,
+        REDEEM,
+    )
+    .await
 }

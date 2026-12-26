@@ -13,13 +13,20 @@ struct BlessingOrder {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static BLESSINGS: std::sync::LazyLock<BlessingOrder> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/services/blessings/store-order.json"))
-        .expect("invalid services/blessings/store-order.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/services/blessings/store-order.json"
+    ))
+    .expect("invalid services/blessings/store-order.json")
 });
 
 #[test]
 fn loads_blessings() {
-    assert!(BLESSINGS.keys.iter().all(|key| key.starts_with("oteryn:blessing.")));
+    assert!(
+        BLESSINGS
+            .keys
+            .iter()
+            .all(|key| key.starts_with("oteryn:blessing."))
+    );
 }
 
 pub(super) fn keys(id: Option<u8>) -> Option<&'static [&'static str]> {

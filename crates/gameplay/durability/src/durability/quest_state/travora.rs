@@ -65,7 +65,10 @@ pub(in crate::durability) async fn purchase(
     {
         return Ok(None);
     }
-    let stored = before.map(|v| (QUEST_ITEMS.ticket_track.to_owned(), v)).into_iter().collect();
+    let stored = before
+        .map(|v| (QUEST_ITEMS.ticket_track.to_owned(), v))
+        .into_iter()
+        .collect();
     let Ok(changes) = catalogue.evaluate(transition, &stored, now) else {
         return Ok(None);
     };

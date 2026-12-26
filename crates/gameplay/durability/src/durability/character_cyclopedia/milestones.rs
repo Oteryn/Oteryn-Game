@@ -18,13 +18,20 @@ struct Milestones {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static MILESTONES: std::sync::LazyLock<Milestones> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/cyclopedia/discovery-milestones.json"))
-        .expect("invalid cyclopedia/discovery-milestones.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/cyclopedia/discovery-milestones.json"
+    ))
+    .expect("invalid cyclopedia/discovery-milestones.json")
 });
 
 #[test]
 fn loads_milestones() {
-    assert!(MILESTONES.achievements.iter().all(|key| key.starts_with("oteryn:achievement/")));
+    assert!(
+        MILESTONES
+            .achievements
+            .iter()
+            .all(|key| key.starts_with("oteryn:achievement/"))
+    );
 }
 
 pub(super) async fn reconcile(

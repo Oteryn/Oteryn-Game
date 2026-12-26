@@ -80,7 +80,13 @@ pub(in crate::durability) async fn credit_dragon_corpse(
         cause: QuestCause::Command(command),
     };
     if !super::authored_admission::permits_level(catalogue, QUEST_ITEMS.dragon_corpse, level)
-        || !super::authored_admission::prerequisites_hold(tx, id, catalogue, QUEST_ITEMS.dragon_corpse).await?
+        || !super::authored_admission::prerequisites_hold(
+            tx,
+            id,
+            catalogue,
+            QUEST_ITEMS.dragon_corpse,
+        )
+        .await?
     {
         return Ok(true);
     }

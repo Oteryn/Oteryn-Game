@@ -71,23 +71,29 @@ struct TransformRewards {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static TRANSFORM_REWARDS: std::sync::LazyLock<TransformRewards> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../content/items/transform-rewards.json"))
-        .expect("invalid items/transform-rewards.json")
+    serde_json::from_str(include_str!(
+        "../../../../../content/items/transform-rewards.json"
+    ))
+    .expect("invalid items/transform-rewards.json")
 });
 
 #[test]
 fn loads_transform_rewards() {
-    assert!(TRANSFORM_REWARDS.unpacked_crystal != 0
-        && TRANSFORM_REWARDS.full_cage != 0
-        && TRANSFORM_REWARDS.music_uses > 0
-        && TRANSFORM_REWARDS.mirror_uses > 0);
+    assert!(
+        TRANSFORM_REWARDS.unpacked_crystal != 0
+            && TRANSFORM_REWARDS.full_cage != 0
+            && TRANSFORM_REWARDS.music_uses > 0
+            && TRANSFORM_REWARDS.mirror_uses > 0
+    );
 }
 
 fn crystal_plan(
     native: &NativeGameplayState,
     definition: &TypedDefinitionRef,
 ) -> Option<ActionPlan> {
-    let output = native.item_policy_for_source_id(TRANSFORM_REWARDS.unpacked_crystal)?.record();
+    let output = native
+        .item_policy_for_source_id(TRANSFORM_REWARDS.unpacked_crystal)?
+        .record();
     if definition.family != "Item"
         || definition.production_key != CRYSTAL_PACKAGE
         || !output.admission.materializable
@@ -1807,7 +1813,8 @@ async fn apply_achievements(
         // Crystal birdcage.lua:3-9 transforms a full cage to 2975 on the rare roll.
         // TibiaWiki awards Oops on the use that leaves the cage empty.
         if family == Some("birdcage")
-            && effects.get("source_item_id").and_then(Value::as_u64) == Some(TRANSFORM_REWARDS.full_cage)
+            && effects.get("source_item_id").and_then(Value::as_u64)
+                == Some(TRANSFORM_REWARDS.full_cage)
             && effects["house_after"]["key"].as_str() == Some(TRANSFORM_REWARDS.empty_cage)
         {
             super::account_achievement::grant_missing(

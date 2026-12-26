@@ -69,8 +69,11 @@ pub(in crate::durability) fn claim_key(
             return Err(DurabilityError::InvalidStoredState);
         }
         let key = format!(
-            "{}{}", CLAIM_RULES.cook_track_prefix,
-            index.checked_add(1).ok_or(DurabilityError::InvalidStoredState)?
+            "{}{}",
+            CLAIM_RULES.cook_track_prefix,
+            index
+                .checked_add(1)
+                .ok_or(DurabilityError::InvalidStoredState)?
         );
         let changes: Vec<_> = plan
             .track_changes
@@ -128,11 +131,19 @@ struct ClaimRules {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static CLAIM_RULES: std::sync::LazyLock<ClaimRules> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../../content/quests/npc-claim-rules.json"))
-        .expect("invalid quests/npc-claim-rules.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/quests/npc-claim-rules.json"
+    ))
+    .expect("invalid quests/npc-claim-rules.json")
 });
 
 #[test]
 fn loads_claim_rules() {
-    assert!((1..u8::MAX).contains(&CLAIM_RULES.recipes) && CLAIM_RULES.daily.iter().all(|key| key.starts_with("oteryn:quest-npc/")));
+    assert!(
+        (1..u8::MAX).contains(&CLAIM_RULES.recipes)
+            && CLAIM_RULES
+                .daily
+                .iter()
+                .all(|key| key.starts_with("oteryn:quest-npc/"))
+    );
 }

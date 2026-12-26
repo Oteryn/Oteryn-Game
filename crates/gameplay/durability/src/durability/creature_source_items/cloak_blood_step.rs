@@ -6,7 +6,9 @@ use crate::foundation::{
 };
 
 pub fn cloak_blood_percentage(key: &str) -> Option<u8> {
-    super::cloak_blood::BLOOD.stages.iter()
+    super::cloak_blood::BLOOD
+        .stages
+        .iter()
         .find_map(|&(item, _, percent)| (key == item).then_some(percent))
 }
 

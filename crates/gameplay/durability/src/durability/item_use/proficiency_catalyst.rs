@@ -17,7 +17,9 @@ pub const CATALYST_CAUSE: u32 = 494;
 
 /// The progress one catalyst adds, before the track's final-progress cap.
 pub fn catalyst_progress(production_key: &str) -> Option<u32> {
-    CATALYSTS.progress.iter()
+    CATALYSTS
+        .progress
+        .iter()
         .find_map(|&(key, amount)| (key == production_key).then_some(amount))
 }
 
@@ -164,8 +166,10 @@ struct Catalysts {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static CATALYSTS: std::sync::LazyLock<Catalysts> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/items/proficiency-catalysts.json"))
-        .expect("invalid items/proficiency-catalysts.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/items/proficiency-catalysts.json"
+    ))
+    .expect("invalid items/proficiency-catalysts.json")
 });
 
 #[test]

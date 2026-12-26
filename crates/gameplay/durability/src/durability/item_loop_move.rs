@@ -267,7 +267,10 @@ pub(super) async fn rotated_drawer_capacity(
     item: [u8; 16],
     definition: &TypedDefinitionRef,
 ) -> Result<Option<u16>, DurabilityError> {
-    if !CUSTODY_ITEMS.drawers.contains(&definition.production_key.as_str()) {
+    if !CUSTODY_ITEMS
+        .drawers
+        .contains(&definition.production_key.as_str())
+    {
         return Ok(None);
     }
     let capacity: Option<i16> =
@@ -3702,14 +3705,24 @@ pub(in crate::durability) struct CustodyItems {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-pub(in crate::durability) static CUSTODY_ITEMS: std::sync::LazyLock<CustodyItems> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../content/items/custody.json"))
-        .expect("invalid items/custody.json")
-});
+pub(in crate::durability) static CUSTODY_ITEMS: std::sync::LazyLock<CustodyItems> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!("../../../../../content/items/custody.json"))
+            .expect("invalid items/custody.json")
+    });
 
 #[test]
 fn loads_custody_items() {
-    assert!(CUSTODY_ITEMS.flat_crates.iter().all(|&(_, capacity)| capacity > 0) && CUSTODY_ITEMS.coins.iter().all(|key| key.starts_with("oteryn:item.")));
+    assert!(
+        CUSTODY_ITEMS
+            .flat_crates
+            .iter()
+            .all(|&(_, capacity)| capacity > 0)
+            && CUSTODY_ITEMS
+                .coins
+                .iter()
+                .all(|key| key.starts_with("oteryn:item."))
+    );
 }
 
 #[derive(serde::Deserialize)]
@@ -3730,14 +3743,19 @@ pub(in crate::durability) struct Plants {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-pub(in crate::durability) static PLANTS: std::sync::LazyLock<Plants> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../content/items/planting-actions.json"))
+pub(in crate::durability) static PLANTS: std::sync::LazyLock<Plants> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/items/planting-actions.json"
+        ))
         .expect("invalid items/planting-actions.json")
-});
+    });
 
 #[test]
 fn loads_plants() {
-    assert!(PLANTS.pot == format!("oteryn:item.tibia.i{}", PLANTS.pot_id)
-        && PLANTS.decay_target == format!("oteryn:item.tibia.i{}", PLANTS.ice_grown)
-        && PLANTS.decay_ms > 0);
+    assert!(
+        PLANTS.pot == format!("oteryn:item.tibia.i{}", PLANTS.pot_id)
+            && PLANTS.decay_target == format!("oteryn:item.tibia.i{}", PLANTS.ice_grown)
+            && PLANTS.decay_ms > 0
+    );
 }

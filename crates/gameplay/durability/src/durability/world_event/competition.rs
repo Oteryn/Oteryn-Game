@@ -198,8 +198,10 @@ struct ColoursBonuses {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static COLOURS_BONUSES: std::sync::LazyLock<ColoursBonuses> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/encounters/world-changes/colours-bonuses.json"))
-        .expect("invalid encounters/world-changes/colours-bonuses.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/world-changes/colours-bonuses.json"
+    ))
+    .expect("invalid encounters/world-changes/colours-bonuses.json")
 });
 
 #[test]

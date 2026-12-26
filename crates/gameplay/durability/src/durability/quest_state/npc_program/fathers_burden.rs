@@ -21,7 +21,8 @@ pub(super) fn owns(request: &NpcProgramRequest) -> bool {
 // reevaluates that same source programme with the locked carried inventory.
 pub(super) fn optimistic_inventory() -> NpcInventorySnapshot {
     NpcInventorySnapshot {
-        items: HANDOFFS.materials
+        items: HANDOFFS
+            .materials
             .into_iter()
             .map(|number| {
                 (
@@ -41,7 +42,9 @@ pub(super) async fn inventory(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: CurrentCharacterGameplayFence,
 ) -> StoredResult<NpcInventorySnapshot> {
-    let keys = HANDOFFS.materials.map(|number| format!("oteryn:item.tibia.i{number}"));
+    let keys = HANDOFFS
+        .materials
+        .map(|number| format!("oteryn:item.tibia.i{number}"));
     inventory_for(tx, fence, &keys).await
 }
 
@@ -123,7 +126,10 @@ pub(super) async fn apply<C: ItemLoopContent>(
         })
         .collect::<Vec<_>>();
     if request.transition_key.ends_with("/mission-complete") {
-        if !takes.is_empty() || gives != [HANDOFFS.cape] || experience(plan)? != HANDOFFS.completion_xp {
+        if !takes.is_empty()
+            || gives != [HANDOFFS.cape]
+            || experience(plan)? != HANDOFFS.completion_xp
+        {
             return Err(DurabilityError::InvalidStoredState);
         }
         return match crate::durability::reward_claim_mint::fathers_burden::claim(
@@ -145,7 +151,8 @@ pub(super) async fn apply<C: ItemLoopContent>(
     if takes.len() != 1
         || !gives.is_empty()
         || experience(plan)? != HANDOFFS.delivery_xp
-        || !HANDOFFS.materials
+        || !HANDOFFS
+            .materials
             .iter()
             .any(|number| takes[0] == format!("oteryn:item.tibia.i{number}"))
     {

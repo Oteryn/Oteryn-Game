@@ -30,7 +30,9 @@ pub(in super::super) fn requires_premium(
     // These Premium routes share quest keys with independently registered
     // exchanges, including Explorer enrollment and eating a Forbidden Fruit.
     if npc_reward
-        && QUEST_ITEMS.premium_routes.contains(&transition.quest.as_str())
+        && QUEST_ITEMS
+            .premium_routes
+            .contains(&transition.quest.as_str())
         && !bindings
             .reward_callbacks()
             .any(|callback| callback.key == transition.key)

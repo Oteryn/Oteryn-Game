@@ -27,13 +27,20 @@ struct SpiteFire {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static SPITE_FIRE: std::sync::LazyLock<SpiteFire> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../../content/quests/spite-fire.json"))
-        .expect("invalid quests/spite-fire.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/quests/spite-fire.json"
+    ))
+    .expect("invalid quests/spite-fire.json")
 });
 
 #[test]
 fn loads_spite_fire() {
-    assert!(SPITE_FIRE.tiles.iter().all(|&(_, _, floor)| (0..=15).contains(&floor)));
+    assert!(
+        SPITE_FIRE
+            .tiles
+            .iter()
+            .all(|&(_, _, floor)| (0..=15).contains(&floor))
+    );
 }
 
 impl SourceStepKind {
@@ -653,12 +660,24 @@ pub(in crate::durability) struct SoulRules {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-pub(in crate::durability) static SOUL_RULES: std::sync::LazyLock<SoulRules> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../../content/items/soul-war-actions.json"))
+pub(in crate::durability) static SOUL_RULES: std::sync::LazyLock<SoulRules> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../../content/items/soul-war-actions.json"
+        ))
         .expect("invalid items/soul-war-actions.json")
-});
+    });
 
 #[test]
 fn loads_soul_rules() {
-    assert!(SOUL_RULES.bosses.iter().all(|key| key.starts_with("oteryn:boss.")) && SOUL_RULES.hatred_forms.iter().all(|key| key.starts_with("oteryn:creature.")));
+    assert!(
+        SOUL_RULES
+            .bosses
+            .iter()
+            .all(|key| key.starts_with("oteryn:boss."))
+            && SOUL_RULES
+                .hatred_forms
+                .iter()
+                .all(|key| key.starts_with("oteryn:creature."))
+    );
 }

@@ -477,11 +477,17 @@ struct TerrainTools {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static TERRAIN_TOOLS: std::sync::LazyLock<TerrainTools> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../content/interactions/terrain-tools.json"))
-        .expect("invalid interactions/terrain-tools.json")
+    serde_json::from_str(include_str!(
+        "../../../../../content/interactions/terrain-tools.json"
+    ))
+    .expect("invalid interactions/terrain-tools.json")
 });
 
 #[test]
 fn loads_terrain_tools() {
-    assert!(TERRAIN_TOOLS.west <= TERRAIN_TOOLS.east && TERRAIN_TOOLS.north <= TERRAIN_TOOLS.south && TERRAIN_TOOLS.first <= TERRAIN_TOOLS.last);
+    assert!(
+        TERRAIN_TOOLS.west <= TERRAIN_TOOLS.east
+            && TERRAIN_TOOLS.north <= TERRAIN_TOOLS.south
+            && TERRAIN_TOOLS.first <= TERRAIN_TOOLS.last
+    );
 }

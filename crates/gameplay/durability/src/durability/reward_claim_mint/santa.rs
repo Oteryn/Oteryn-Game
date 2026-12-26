@@ -26,13 +26,20 @@ struct SantaPresents {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static PRESENTS: std::sync::LazyLock<SantaPresents> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/npcs/santa-presents.json"))
-        .expect("invalid npcs/santa-presents.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/santa-presents.json"
+    ))
+    .expect("invalid npcs/santa-presents.json")
 });
 
 #[test]
 fn loads_presents() {
-    assert!(PRESENTS.normal.iter().all(|items| !items.is_empty() && items.len() <= PRESENTS.capacity as usize));
+    assert!(
+        PRESENTS
+            .normal
+            .iter()
+            .all(|items| !items.is_empty() && items.len() <= PRESENTS.capacity as usize)
+    );
 }
 
 /// Crystal 1e5c32f santa_claus.lua:83-97: rolls 1..=90 and, through the
@@ -41,7 +48,10 @@ pub fn santa_present_items(chance: u8, group: u8) -> Option<&'static [u32]> {
     if !(1..=100).contains(&chance) {
         return None;
     }
-    PRESENTS.normal.get(usize::from(group.checked_sub(1)?)).map(Vec::as_slice)
+    PRESENTS
+        .normal
+        .get(usize::from(group.checked_sub(1)?))
+        .map(Vec::as_slice)
 }
 
 fn valid_gift(request: &RewardClaimMintRequest, ids: &[u32]) -> bool {

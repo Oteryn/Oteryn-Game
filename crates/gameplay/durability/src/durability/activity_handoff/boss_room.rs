@@ -931,12 +931,19 @@ pub(in crate::durability) struct RoomRules {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-pub(in crate::durability) static ROOM_RULES: std::sync::LazyLock<RoomRules> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/encounters/bosses/room-gates.json"))
+pub(in crate::durability) static ROOM_RULES: std::sync::LazyLock<RoomRules> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/encounters/bosses/room-gates.json"
+        ))
         .expect("invalid encounters/bosses/room-gates.json")
-});
+    });
 
 #[test]
 fn loads_room_rules() {
-    assert!(ROOM_RULES.trials_required > 0 && ROOM_RULES.hazard_level > 0 && ROOM_RULES.trials != ROOM_RULES.defeat);
+    assert!(
+        ROOM_RULES.trials_required > 0
+            && ROOM_RULES.hazard_level > 0
+            && ROOM_RULES.trials != ROOM_RULES.defeat
+    );
 }

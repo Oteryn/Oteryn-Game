@@ -970,10 +970,13 @@ pub(in crate::durability) struct CraftItems {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-pub(in crate::durability) static CRAFT_ITEMS: std::sync::LazyLock<CraftItems> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../content/items/magic-crafting.json"))
+pub(in crate::durability) static CRAFT_ITEMS: std::sync::LazyLock<CraftItems> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/items/magic-crafting.json"
+        ))
         .expect("invalid items/magic-crafting.json")
-});
+    });
 
 #[test]
 fn loads_craft_items() {

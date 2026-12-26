@@ -26,8 +26,10 @@ pub(super) struct OlrikRoll {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 pub(super) static OLRIK: std::sync::LazyLock<OlrikRoll> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../../content/npcs/olrik-roll.json"))
-        .expect("invalid npcs/olrik-roll.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/npcs/olrik-roll.json"
+    ))
+    .expect("invalid npcs/olrik-roll.json")
 });
 
 #[test]
@@ -51,7 +53,8 @@ pub(super) fn resolve(plan: &mut NpcRulePlan, face: i16) -> StoredResult<()> {
     if face != OLRIK.winning_face {
         // The wager is charged on either result. A losing roll records an
         // unchanged credit so the receipt can replay the paid result exactly.
-        plan.track_changes.retain(|change| change.key == OLRIK.credit);
+        plan.track_changes
+            .retain(|change| change.key == OLRIK.credit);
         let [credit] = plan.track_changes.as_mut_slice() else {
             return Err(DurabilityError::InvalidStoredState);
         };
@@ -205,7 +208,8 @@ pub(super) async fn charge<C: ItemLoopContent>(
 #[cfg(test)]
 mod tests {
     const WAGER: u64 = 5;
-    const CREDIT: &str = "oteryn:quest-progress/quest/u7_24/the_postman_missions/measurements_olrik";
+    const CREDIT: &str =
+        "oteryn:quest-progress/quest/u7_24/the_postman_missions/measurements_olrik";
 
     use super::*;
     use oteryn_gameplay_quests::quest::npc_rules::{

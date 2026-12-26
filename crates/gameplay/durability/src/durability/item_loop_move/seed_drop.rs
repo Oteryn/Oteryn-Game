@@ -223,7 +223,8 @@ impl DurabilityRoot {
                         Ok(lock_live_item(&mut tx, item, *world.as_bytes())
                             .await?
                             .is_some_and(|(definition, _, _)| {
-                                [PLANTS.seed, PLANTS.ice_seed].contains(&definition.production_key.as_str())
+                                [PLANTS.seed, PLANTS.ice_seed]
+                                    .contains(&definition.production_key.as_str())
                             }))
                     }
                     .await;

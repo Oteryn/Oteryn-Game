@@ -89,8 +89,10 @@ struct FoodSale {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static FOOD_SALE: std::sync::LazyLock<FoodSale> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/npcs/carlos-food.json"))
-        .expect("invalid npcs/carlos-food.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/carlos-food.json"
+    ))
+    .expect("invalid npcs/carlos-food.json")
 });
 
 #[test]

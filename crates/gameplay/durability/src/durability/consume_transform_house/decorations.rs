@@ -158,13 +158,21 @@ pub(super) struct PlacedActions {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 pub(super) static PLACED: std::sync::LazyLock<PlacedActions> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/houses/placed-actions.json"))
-        .expect("invalid houses/placed-actions.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/houses/placed-actions.json"
+    ))
+    .expect("invalid houses/placed-actions.json")
 });
 
 #[test]
 fn loads_placed() {
-    assert!(PLACED.escape_odds > 0 && PLACED.rotations.iter().all(|r| r.kind == "ROTATE" && r.item_id != r.target));
+    assert!(
+        PLACED.escape_odds > 0
+            && PLACED
+                .rotations
+                .iter()
+                .all(|r| r.kind == "ROTATE" && r.item_id != r.target)
+    );
 }
 
 fn placed_transform(rules: &Catalogue, id: u32, rotate: bool) -> Option<&NativeTransform> {

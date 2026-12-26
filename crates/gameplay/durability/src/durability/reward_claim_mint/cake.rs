@@ -135,8 +135,10 @@ struct BrutusRewards {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static BRUTUS: std::sync::LazyLock<BrutusRewards> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../content/npcs/brutus-rewards.json"))
-        .expect("invalid npcs/brutus-rewards.json")
+    serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/brutus-rewards.json"
+    ))
+    .expect("invalid npcs/brutus-rewards.json")
 });
 
 #[test]
