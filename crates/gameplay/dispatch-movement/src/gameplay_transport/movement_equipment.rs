@@ -121,7 +121,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
     ) -> Option<crate::durability::character_equipment::EquipmentSnapshot> {
         match self.worn_copy(actor, session).await {
             Some(copy) => Some(copy.equipment().clone()),
-            None => self.host.read_current_equipment(session).await,
+            None => super::equipment_move::read_current_equipment(self.owners, session).await,
         }
     }
 
