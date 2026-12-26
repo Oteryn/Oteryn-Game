@@ -185,7 +185,7 @@ pub(crate) fn create(
                 },
                 b"srx3:megalomania:white-tiles:v1",
                 "soul_war_megalomania_white_tiles",
-                &*megalomania::FORMS,
+                &*crate::gameplay_transport::host::soul_war::megalomania::FORMS,
             ),
             _ => return Err(()),
         };
