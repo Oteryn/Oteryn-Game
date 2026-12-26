@@ -187,6 +187,11 @@ fn an_area_defence_reaches_everybody_its_donor_reaches() -> TestResult {
         let _changed = change_look(
             &mut runtime,
             &mut states,
+            native,
+            (&cast, look),
+            *target,
+            NOW,
+        );
     }
     let worn = |now| {
         states

@@ -105,6 +105,7 @@ fn a_cast_starts_its_rule_once_and_brings_the_creature_there() -> Result<(), Car
             fight.runtime.read_actor_position(actor).is_ok_and(|place| {
                 let place = place.position();
                 (place.x - to.x).abs() <= tiles && (place.y - to.y).abs() <= tiles
+            })
         })
     };
     assert_eq!((fight.count(FORM), fight.count(ADD)), (1, 1));
