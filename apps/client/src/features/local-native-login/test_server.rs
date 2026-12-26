@@ -12,10 +12,10 @@ const OAUTH_CLIENT: &str = "019a0000-0000-7000-8000-0000000c11e7";
 /// The public CA that issues the certificate of the test game server.
 const ROOT: &[u8] = include_bytes!("isrg-root-x1.crt");
 /// A release for players must never fall back to the test server.
-const ENABLED: bool = !matches!(
-    option_env!("OTERYN_CLIENT_UPDATE_CHANNEL").map(str::as_bytes),
-    Some(b"stable")
-);
+const ENABLED: bool = match option_env!("OTERYN_CLIENT_UPDATE_CHANNEL") {
+    Some(channel) => !matches!(channel.as_bytes(), b"stable"),
+    None => true,
+};
 
 impl LoginSettings {
     /// The test server, or `None` in a release for players.
