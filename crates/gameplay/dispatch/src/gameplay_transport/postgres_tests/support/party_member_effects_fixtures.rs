@@ -105,11 +105,7 @@ pub(super) async fn check(
             .all(|member| member.party_spell_remaining_ms.is_none())
     );
     // A current member handle does not bypass the acting session fence.
-    admitted
-        .item_fence
-        .as_mut()
-        .ok_or("fence")?
-        .character_lease_generation = 0;
+    admitted.continuity.connection_generation += 1;
     let stale = owner
         .party_wire_command(admitted, 503, COMMAND_TYPE_PARTY_QUERY, &[], &mut view)
         .await

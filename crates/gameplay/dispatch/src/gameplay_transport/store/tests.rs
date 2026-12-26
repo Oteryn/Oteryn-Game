@@ -410,7 +410,7 @@ fn store_catalogue_loads_every_crystal_default_charge_offer() -> Result<(), &'st
         .as_array()
         .ok_or("Crystal offer list")?
         .iter()
-        .filter(|offer| offer["category"] == "consumables.kegs" && offer["charges"].is_u64())
+        .filter(|offer| offer["category"] == "consumables.kegs")
         .count();
     for (category, count) in [
         ("consumables.exercise-weapons", 24),
@@ -423,7 +423,11 @@ fn store_catalogue_loads_every_crystal_default_charge_offer() -> Result<(), &'st
             .map_err(|_| "page")?;
         assert_eq!(offers.len(), count, "{category}");
     }
-    assert!(catalogue.rules.offer("store:ultimate-health-keg").is_none());
+    let keg = catalogue
+        .rules
+        .offer("store:ultimate-health-keg")
+        .ok_or("Ultimate Health Keg")?;
+    assert_eq!(keg.price_coins, 175);
     let offer = catalogue
         .rules
         .offer("store:exercise-wraps")
@@ -438,6 +442,63 @@ fn store_catalogue_loads_every_crystal_default_charge_offer() -> Result<(), &'st
         }
     );
     assert_eq!(catalogue.item_revision(&offer.key), Some("definition-r1"));
+    Ok(())
+}
+
+#[test]
+fn store_packs_split_into_full_stacks() -> Result<(), &'static str> {
+    let catalogue = CATALOGUE.as_ref().ok_or("embedded catalogue")?;
+    for (offer, stacks) in [
+        ("store:health-potion-125", &[100, 25][..]),
+        ("store:health-potion-300", &[100, 100, 100][..]),
+    ] {
+        let units = catalogue.item_units(offer);
+        assert_eq!(
+            units.iter().map(|unit| unit.count).collect::<Vec<_>>(),
+            stacks,
+            "{offer}"
+        );
+        assert!(units.iter().all(|unit| unit.key == units[0].key), "{offer}");
+        assert_eq!(platform_unit_kind(&PLATFORM_REVISION, offer), Some("ITEM"));
+        assert_eq!(platform_unit_count(&PLATFORM_REVISION, offer), stacks.len());
+        assert!(platform_unit(&PLATFORM_REVISION, offer).is_none());
+    }
+    Ok(())
+}
+
+#[test]
+fn store_furniture_arrives_in_decoration_kits() -> Result<(), &'static str> {
+    let catalogue = CATALOGUE.as_ref().ok_or("embedded catalogue")?;
+    let delivered = |offer: &str| {
+        catalogue.item_units(offer).iter()
+            .map(|unit| {
+                let (item, furniture) = unit.delivered(offer);
+                (item.production_key, furniture)
+            })
+            .collect::<Vec<_>>()
+    };
+    let kit = |furniture: u32| {
+        ("oteryn:item.tibia.i23398".to_owned(), Some(format!("oteryn:item.tibia.i{furniture}")))
+    };
+    assert_eq!(delivered("store:house:artist-chair"), [kit(34036)]);
+    // Crystal 201189f8 data/modules/scripts/gamestore/init.lua:1761-1807: a bed is two kits.
+    assert_eq!(delivered("store:house:flower-bed"), [kit(39788), kit(39789)]);
+    assert_eq!(delivered("store:gold-pouch"), [("oteryn:item.tibia.i23721".to_owned(), None)]);
+    Ok(())
+}
+
+#[test]
+fn store_pack_units_mint_under_their_own_repeatable_command() -> Result<(), String> {
+    let session = [1, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 7];
+    let command = CommandRef::new(
+        crate::foundation::GameSessionId::decode(&session).map_err(|error| format!("{error:?}"))?,
+        CommandId::new(5).map_err(|error| format!("{error:?}"))?,
+    );
+    let first = unit_command(command, &[1; 16]).ok_or("first unit")?;
+    assert_eq!(Some(first), unit_command(command, &[1; 16]));
+    assert_ne!(Some(first), unit_command(command, &[2; 16]));
+    assert_eq!(first.game_session_id(), command.game_session_id());
+    assert!(first.command_id().get() >= 1 << 63);
     Ok(())
 }
 

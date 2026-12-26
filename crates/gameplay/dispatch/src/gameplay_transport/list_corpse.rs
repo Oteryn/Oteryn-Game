@@ -54,10 +54,9 @@ fn body(
 /// Take corpses whose time is over out of view and out of reach. The caller holds the item lane,
 /// so no use of one of them is under way. Answers whether one of them was still shown.
 pub(super) fn hide_due_corpses(runtime: &mut ChannelRuntimeV1, due: &[[u8; 16]]) -> bool {
-    let shown = runtime
-        .visible_corpses()
+    let shown = due
         .iter()
-        .any(|corpse| due.contains(&corpse.item.item_instance_id));
+        .any(|item| runtime.visible_corpse_item(*item).is_some());
     for item in due {
         let _ = runtime.set_corpse_item_ground_position(*item, None);
     }

@@ -64,6 +64,18 @@ pub(in crate::gameplay_transport) fn apply_monster_trap_steps(
                 silvered_trap_hit(runtime, map, step.actor, *key, step.to);
             }
         }
+        super::tile_mechanics::creature_entered(
+            states,
+            runtime,
+            map,
+            oteryn_gameplay_quests::quest::creature_steps::rows(),
+            (step.actor, step.to),
+            &destination.entries,
+            now,
+        );
+        if !runtime.contains_live_creature(step.actor) {
+            continue;
+        }
         // Crystal 201189f8 moviment_trap.lua: only the merchant consumes a laid net.
         if let Some((key, _)) = destination
             .entries

@@ -103,6 +103,10 @@ pub(super) async fn observe(
     // within the session's recovery window, then fail closed as an unserved map. Only a
     // live poll that keeps its sent cursors may report "unchanged" and try again later.
     let initial = view.awaiting_snapshot();
+    // A live poll shows what memory has. It takes no lane and asks the database nothing.
+    if !initial && let Some(update) = observe_from_memory(admission, actor, view, items).await {
+        return Some(update);
+    }
     match loop_move::map_pickup::reconcile_ground_origins(admission, scope, bundle).await {
         Ok(reconciled) => reconciled?,
         Err(busy) => {
@@ -132,6 +136,63 @@ pub(super) async fn observe(
             }
         }
     }
+}
+
+/// The update of a live poll from the Ground as memory has it. `None` when the background does
+/// not keep the Ground of this pin, or the actor has no place on the map: the lane decides then.
+async fn observe_from_memory(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    view: &mut world_map::SessionMapView,
+    items: &mut item_view::SessionItemView,
+) -> Option<Result<Option<world_map::MapUpdate>, world_map::MapViewError>> {
+    if !admission.states.loop_ground.is_kept() {
+        return None;
+    }
+    let (at, index) = {
+        let mut runtime = admission.runtime.lock().await;
+        let index = item_ref_admission::pinned_index(&runtime, admission.active_generation)?;
+        (
+            bundle_map_position(&mut runtime, admission.movement_cells(), actor)?,
+            index,
+        )
+    };
+    let ground =
+        loop_move::live_ground::live_ground(admission, at.map.overlay.base(), index).await?;
+    let training_targets = training_targets(admission, view, index);
+    Some(at.update(
+        view,
+        items,
+        Some(&ground),
+        admission.reset_epoch,
+        &training_targets,
+    ))
+}
+
+/// The definitions that `view` marks as training targets.
+fn training_targets(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    view: &world_map::SessionMapView,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+) -> Vec<std::num::NonZeroU32> {
+    if !view.training_targets_enabled() {
+        return Vec::new();
+    }
+    admission
+        .states
+        .training
+        .config
+        .as_deref()
+        .filter(|rates| rates.enabled)
+        .map(|rates| {
+            rates
+                .statues
+                .keys()
+                .chain(rates.dummies.keys())
+                .filter_map(|key| index.definition_ref("Item", key, index.revision(key)?))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 async fn observe_in_lane(
@@ -181,25 +242,7 @@ async fn observe_in_lane(
         }
         Err(loop_move::LaneGroundError::Unavailable) => return None,
     };
-    let training_targets = if view.training_targets_enabled() {
-        admission
-            .states
-            .training
-            .config
-            .as_deref()
-            .filter(|rates| rates.enabled)
-            .map(|rates| {
-                rates
-                    .statues
-                    .keys()
-                    .chain(rates.dummies.keys())
-                    .filter_map(|key| index.definition_ref("Item", key, index.revision(key)?))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
+    let training_targets = training_targets(admission, view, index);
     Some(at.update(
         view,
         items,

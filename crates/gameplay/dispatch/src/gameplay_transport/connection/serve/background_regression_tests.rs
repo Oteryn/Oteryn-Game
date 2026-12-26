@@ -669,7 +669,11 @@ fn interrupted_item_move_autowalk(
                         command::execute(&mut stream, &authority, &mut session, input)
                             .await
                             .map_err(|_| "expired item move dispatch")?;
-                        assert_move_replay(session, &authority, ItemMoveOutcome::Rejected)?;
+                        // Nothing was written, so the expired move is told as busy.
+                        assert_eq!(
+                            replayed_move(session, &authority)?,
+                            oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+                        );
                     }
                     Ok(())
                 })
@@ -1986,6 +1990,21 @@ fn assert_move_replay(
     authority: &MoveOwner,
     expected: ItemMoveOutcome,
 ) -> TestResult {
+    assert_eq!(
+        oteryn_protocol_oteryn::item_view::decode_item_move_result(&replayed_move(
+            session, authority,
+        )?)
+        .map_err(|error| format!("{error:?}"))?,
+        expected,
+    );
+    Ok(())
+}
+
+/// The payload a resumed session is sent again for its first command.
+fn replayed_move(
+    session: ServeState,
+    authority: &MoveOwner,
+) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
     use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
 
     let mut resumed = session.admitted;
@@ -2010,12 +2029,7 @@ fn assert_move_replay(
     let reply = decode_wire_envelope(&reply)?;
     let reply = oteryn_protocol_oteryn::decode_command_result(reply.payload())?;
     assert_eq!(reply.status, CommandStatus::DuplicateReplay);
-    assert_eq!(
-        oteryn_protocol_oteryn::item_view::decode_item_move_result(reply.payload)
-            .map_err(|error| format!("{error:?}"))?,
-        expected,
-    );
-    Ok(())
+    Ok(reply.payload.to_vec())
 }
 
 #[test]

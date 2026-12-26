@@ -17,7 +17,8 @@
 
 mod native_icons;
 pub use native_icons::{
-    CAPABILITY_NATIVE_CREATURE_ICONS_V1, NativeCreatureIcon, NativeCreatureIcons,
+    CAPABILITY_CREATURE_HEALTH_HIDDEN_V1, CAPABILITY_NATIVE_CREATURE_ICONS_V1, NativeCreatureIcon,
+    NativeCreatureIcons,
 };
 mod soulpit_icons;
 pub use soulpit_icons::SoulpitCreatureIcon;
@@ -50,6 +51,8 @@ pub const MAX_ENTITY_ENTRY_BYTES: usize = 128;
 pub const MAX_WORLD_SPATIAL_ENTITIES_PAYLOAD_BYTES: usize = 33_792;
 pub const ENTITY_IDENTITY_BYTES: usize = 16;
 const MAX_HEALTH_PERCENT: u8 = 100;
+/// Bytes of the health-hidden mark (field 17) of one entry: a two-byte tag and its one.
+const MAX_HEALTH_HIDDEN_BYTES: usize = 3;
 /// `WORLDINT0-RL-20`: bytes of the `light` fields 11-12 of one entry (two tagged 2-byte varints).
 pub const MAX_ENTITY_LIGHT_BYTES: usize = 6;
 
@@ -69,11 +72,13 @@ pub type EntityLights = BTreeMap<[u8; ENTITY_IDENTITY_BYTES], EntityLight>;
 /// The optional entry fields a session's negotiation selected: field 10 under capability 4 and
 /// fields 11-12 under capability 19. `inventory_capacity` admits the capacity-only delta (field
 /// 7) of capability 508 and `guild_emblems` the emblems-only delta (field 8) of capability 509.
+/// `health_hidden` admits field 17 of capability 803.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct EntityFields {
     pub actor_motion: bool,
     pub display_names: bool,
     pub guild_emblems: bool,
+    pub health_hidden: bool,
     pub inventory_capacity: bool,
     pub item_handles: bool,
     pub light: bool,
@@ -93,6 +98,7 @@ impl EntityFields {
                 .contains(&crate::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2),
             guild_emblems: selected_capabilities
                 .contains(&crate::guild_emblem::CAPABILITY_GUILD_EMBLEM_V1),
+            health_hidden: selected_capabilities.contains(&CAPABILITY_CREATURE_HEALTH_HIDDEN_V1),
             inventory_capacity: selected_capabilities
                 .contains(&crate::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1),
             item_handles: selected_capabilities.contains(&CAPABILITY_ITEM_VIEW_MOVE_V1),
@@ -107,6 +113,7 @@ impl EntityFields {
             actor_motion: false,
             display_names: false,
             guild_emblems: false,
+            health_hidden: false,
             inventory_capacity: false,
             item_handles,
             light: false,
@@ -141,7 +148,8 @@ pub enum EntityDetail {
         appearance_ref: u32,
         health_percent: u8,
     },
-    /// Full native icon list; an icon count of zero remains visible.
+    /// Full native icon list; an icon count of zero remains visible. A creature whose health the
+    /// source hides carries that mark here too.
     ActorWithIcons {
         direction: StepDirection,
         appearance_ref: u32,
@@ -230,6 +238,7 @@ fn validate_entity(entity: &WorldSpatialEntity) -> Result<(), WorldSpatialError>
             && !direction.is_diagonal()
             && health_percent <= MAX_HEALTH_PERCENT
             && (entity.kind != EntityKind::Npc || health_percent == MAX_HEALTH_PERCENT)
+            && (entity.kind == EntityKind::Creature || !icons.health_hidden())
             && icons.iter().all(|icon| match icon.category {
                 0 => entity.kind == EntityKind::Player,
                 1 => entity.kind == EntityKind::Creature,
@@ -323,6 +332,13 @@ fn encode_entity(
                     push_message(&mut output, 14, &native_icons::encode(icon));
                 }
             }
+            if fields.health_hidden
+                && let EntityDetail::ActorWithIcons { icons, .. } = entity.detail
+                && icons.health_hidden()
+            {
+                push_tag(&mut output, 17, 0);
+                push_varint(&mut output, 1);
+            }
             if let Some(light) = light {
                 for (field, value) in [(11, light.level), (12, light.color)] {
                     if value != 0 {
@@ -384,6 +400,11 @@ fn encode_entity(
 fn entry_limit(fields: EntityFields) -> usize {
     MAX_ENTITY_ENTRY_BYTES
         + if fields.actor_motion { 51 } else { 0 }
+        + if fields.health_hidden {
+            MAX_HEALTH_HIDDEN_BYTES
+        } else {
+            0
+        }
         + if fields.display_names {
             crate::entity_names::MAX_ENTITY_DISPLAY_NAME_BYTES + 2
         } else {
@@ -486,6 +507,12 @@ fn decode_entity(
                 &mut motion,
                 crate::actor_motion::ActorMotion::decode(read_bytes(input, &mut cursor)?)?,
             )?,
+            0x88 if fields.health_hidden => match read_varint(input, &mut cursor)? {
+                1 if !native_icons.health_hidden() => {
+                    native_icons = native_icons.with_health_hidden();
+                }
+                _ => return Err(WorldSpatialError::Malformed),
+            },
             0x6a if fields.display_names => {
                 let bytes = read_bytes(input, &mut cursor)?;
                 if bytes.len() > crate::entity_names::MAX_ENTITY_DISPLAY_NAME_BYTES {
@@ -542,7 +569,7 @@ fn decode_entity(
         let appearance_ref = appearance.unwrap_or(0);
         let health_percent =
             u8::try_from(health.unwrap_or(0)).map_err(|_| WorldSpatialError::Malformed)?;
-        if native_icons.iter().next().is_some() {
+        if !native_icons.is_empty() {
             EntityDetail::ActorWithIcons {
                 direction,
                 appearance_ref,
@@ -560,7 +587,7 @@ fn decode_entity(
         if direction.is_some()
             || appearance.is_some()
             || health.is_some()
-            || native_icons.iter().next().is_some()
+            || !native_icons.is_empty()
         {
             return Err(WorldSpatialError::Malformed);
         }
@@ -952,6 +979,7 @@ pub fn decode_world_spatial_entities_delta_with_icons(
 > {
     let fields = EntityFields {
         guild_emblems: false,
+        health_hidden: false,
         inventory_capacity: false,
         ..fields
     };
@@ -1420,6 +1448,7 @@ mod tests {
             actor_motion: false,
             display_names: false,
             guild_emblems: false,
+            health_hidden: false,
             inventory_capacity: false,
             item_handles: true,
             light: true,
@@ -1878,6 +1907,7 @@ mod tests {
         actor_motion: false,
         display_names: false,
         guild_emblems: false,
+        health_hidden: false,
         inventory_capacity: false,
         item_handles: false,
         light: true,
@@ -2006,6 +2036,8 @@ mod tests {
 #[path = "world_spatial_entities_fuzz_tests.rs"]
 mod fuzz_tests;
 
+#[cfg(test)]
+mod health_hidden_tests;
 #[cfg(test)]
 mod soulpit_icon_tests;
 

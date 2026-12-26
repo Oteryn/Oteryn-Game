@@ -31,7 +31,7 @@ pub(super) async fn publish(
     if current != (fence.runtime_scope, fence.scope_ownership_generation) {
         return false;
     }
-    reconcile(admission, current, |_| None).await
+    reconcile(admission, current, |_| None, false).await
 }
 
 pub(super) async fn reconcile(
@@ -43,6 +43,7 @@ pub(super) async fn reconcile(
     busy: impl Fn(
         &crate::durability::map_item_mint::MapItemMintError,
     ) -> Option<super::super::HolderBusy>,
+    observed: bool,
 ) -> bool {
     let Some(map) = admission.bundle_map() else {
         return true;
@@ -65,11 +66,11 @@ pub(super) async fn reconcile(
         || {
             admission.root.read_parchment_wave(
                 admission.holder,
-                owner.0,
-                owner.1,
+                owner,
                 map.overlay.base().digest(),
                 digest,
                 admission.reset_epoch,
+                observed,
             )
         },
         busy,

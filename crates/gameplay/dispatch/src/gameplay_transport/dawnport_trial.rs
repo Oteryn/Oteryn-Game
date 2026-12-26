@@ -124,7 +124,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             TrainingSave::FencedOut => return Some(()),
         }
         // An ended session drops the STEP; any other missing fence is a read to repeat.
-        let fence = self.npc_vocation_fence(session).await?;
+        let fence = self.npc_vocation_fence(session).await.ok()??;
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
         let before = match self
             .root
@@ -144,7 +144,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(CharacterProgressionError::Unavailable(_)) => return None,
             Ok(None) | Err(_) => return Some(()),
         };
-        let current = self.npc_vocation_fence(session).await?;
+        let current = self.npc_vocation_fence(session).await.ok()??;
         if !same_authority(&fence, &current)
             || current.expected_character_revision != fence.expected_character_revision
             || progress.character_revision > current.expected_character_revision
@@ -259,7 +259,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) else {
             return None;
         };
-        let latest = self.npc_vocation_fence(session).await?;
+        let latest = self.npc_vocation_fence(session).await.ok()??;
         if !same_authority(&current, &latest) || build != retained.request.after {
             return Some(());
         }

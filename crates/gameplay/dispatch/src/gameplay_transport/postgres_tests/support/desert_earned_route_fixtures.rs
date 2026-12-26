@@ -164,6 +164,26 @@ async fn walk_to_matching(
     end: MovementLocalPosition,
     is_goal: impl Fn(MovementLocalPosition) -> bool,
 ) -> TestResult<Vec<MovementLocalPosition>> {
+    let mut walked = Vec::new();
+    for (direction, expected) in source_path(owner, admitted, end, is_goal).await? {
+        step(owner, admitted, direction).await?;
+        let actual = at(owner, admitted).await?;
+        assert_eq!(
+            actual, expected,
+            "source STEP follows the actual planned cell"
+        );
+        walked.push(actual);
+    }
+    Ok(walked)
+}
+
+/// Wire steps to the nearest goal. Quest chests send a player back, so no step enters one.
+pub(super) async fn source_path(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    end: MovementLocalPosition,
+    is_goal: impl Fn(MovementLocalPosition) -> bool,
+) -> TestResult<Vec<(StepDirection, MovementLocalPosition)>> {
     use std::collections::{BTreeMap, BTreeSet, VecDeque};
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let path = {
@@ -216,6 +236,14 @@ async fn walk_to_matching(
                     y: next.1,
                     floor: start.floor,
                 };
+                let furniture = TilePos {
+                    x: u16::try_from(next.0)?,
+                    y: u16::try_from(next.1)?,
+                    floor: i8::try_from(-start.floor)?,
+                };
+                if map.facts.qualification_walks_back(furniture) {
+                    continue;
+                }
                 if crate::map::floor::prepare_quest_callback_teleport(
                     &runtime,
                     &owner.movement_cells,
@@ -250,17 +278,7 @@ async fn walk_to_matching(
         result.reverse();
         result
     };
-    let mut walked = Vec::new();
-    for (direction, expected) in path {
-        step(owner, admitted, direction).await?;
-        let actual = at(owner, admitted).await?;
-        assert_eq!(
-            actual, expected,
-            "source STEP follows the actual planned cell"
-        );
-        walked.push(actual);
-    }
-    Ok(walked)
+    Ok(path)
 }
 
 pub(super) async fn step(

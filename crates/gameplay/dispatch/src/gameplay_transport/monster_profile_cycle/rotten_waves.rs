@@ -473,12 +473,7 @@ impl RoomWaveStates {
             else {
                 continue;
             };
-            let record = native
-                .creature_profiles()
-                .records
-                .iter()
-                .find(|row| row.profile.target.key == *creature_key)
-                .ok_or(())?;
+            let record = native.creature_records(creature_key).next().ok_or(())?;
             if table.state(receipt.child).is_none()
                 && table
                     .admit_native_creature(

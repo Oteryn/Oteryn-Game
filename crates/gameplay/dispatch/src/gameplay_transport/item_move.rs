@@ -539,6 +539,12 @@ async fn execute_move<A: FreshAdmissionAuthority>(
             if !view.equip_drop() || !view.is_backpack_entry(&source) {
                 return ItemMoveStep::Result(ItemMoveOutcome::NotSupported, Vec::new());
             }
+            let now = tokio::time::Instant::now();
+            if to == EquipmentSlot::Necklace
+                && !view.admit_necklace(command.command_id, &source, now)
+            {
+                return refused(ItemMoveOutcome::Rejected, Some(RefusalDetail::Exhausted));
+            }
             EquipmentMove::Equip { item: source, to }
         }
         ItemMoveDestination::MainBackpack => match view.equipped_slot(&source) {

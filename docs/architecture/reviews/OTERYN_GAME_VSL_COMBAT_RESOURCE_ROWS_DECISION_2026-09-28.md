@@ -1,5 +1,9 @@
 # VSL-COMBAT-01 §19 Combat resource rows decision
 
+> **Amendment (2026-12-25, migration 5273): `COMBAT01-CORPSES-PER-SCOPE` is 8,192, not 64.** 500
+> players of a Channel kill about 150 monsters a second and a looted body lies for some minutes, so
+> 64 was reached within seconds. The number below is historical; the overflow rule is unchanged.
+
 - Decision: `VSL-COMBAT-01-RESOURCE-ROWS-V1`
 - Status: **CANDIDATE with owner decisions D77-D79 taken (§2)**. Acceptance requires exact-head
   validation, independent review and protected integration.

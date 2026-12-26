@@ -486,6 +486,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }) else {
             return Ok(());
         };
+        if result.disposition == UseDisposition::Committed
+            && let Ok(effects) = serde_json::from_value::<NoveltyEffects>(result.effects.clone())
+            && novelty_items::is_decoration_kit(&format!(
+                "oteryn:item.tibia.i{}",
+                effects.source_item_id
+            ))
+        {
+            let ground = effects.ground.as_ref();
+            let position = ground.map_or(states.pending_house_clues[index].position, |ground| {
+                MovementLocalPosition {
+                    x: ground.x,
+                    y: ground.y,
+                    floor: ground.floor,
+                }
+            });
+            states.publish_novelty_visuals(&runtime, actor, position, &effects);
+        }
         let memo = &states.pending_house_clues[index];
         if result.disposition == UseDisposition::Committed
             && result.effects["source_item_id"] == GHOSTSILVER_LANTERN_UNLIT

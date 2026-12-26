@@ -46,11 +46,7 @@ impl PendingItems {
                      WHERE r.purchase_request_id=p.purchase_request_id AND r.character_id=p.character_id
                  ))))
                  OR (p.state=2 AND p.binding_digest=ANY($4::bytea[])
-                     AND convert_from(p.answer,'UTF8')::jsonb ->> 'result' = 'ACCEPTED'
-                     AND NOT EXISTS (SELECT 1 FROM store_delivery_receipts r
-                         WHERE r.operation_id=(convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids' ->> 0)::uuid)
-                     AND NOT EXISTS(SELECT 1 FROM game_store_restore_conflicts conflict
-                   WHERE conflict.operation_id=(convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids' ->> 0)::uuid))
+                     AND game_store_open_operations(p.answer)>0)
                )
                AND NOT EXISTS(SELECT 1 FROM game_store_purchase_retries r WHERE r.retry_id=p.purchase_request_id)
              ORDER BY (p.binding_digest=ANY($4::bytea[])) DESC,p.created_at,p.purchase_request_id LIMIT 20",
@@ -82,7 +78,7 @@ impl DurabilityRoot {
         })).await?
     }
 
-    /// Find an accepted ordinary purchase that has no Game delivery receipt.
+    /// Find an accepted ordinary purchase with a unit that has no Game delivery receipt.
     pub async fn pending_paid_store_item(
         &self,
         account: [u8; 16],
@@ -96,10 +92,7 @@ impl DurabilityRoot {
                  FROM game_store_purchase_history h JOIN store_purchase_requests p USING(purchase_request_id)
                  JOIN game_character_roots c ON c.character_id=p.character_id
                  WHERE c.world_id=encode($3,'hex')::uuid AND h.account_id=encode($1,'hex')::uuid AND h.offer_key=$2 AND h.currency='TIBIA_COIN' AND p.state=2
-                   AND NOT EXISTS(SELECT 1 FROM store_delivery_receipts r
-                       WHERE r.operation_id=(convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids' ->> 0)::uuid)
-                   AND NOT EXISTS(SELECT 1 FROM game_store_restore_conflicts conflict
-                       WHERE conflict.operation_id=(convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids' ->> 0)::uuid)
+                   AND game_store_open_operations(p.answer)>0
                  ORDER BY h.purchased_at_ms,h.purchase_request_id LIMIT 1",
             ).bind(account.as_slice()).bind(offer).bind(world.as_slice()).fetch_optional(&mut *tx).await?;
             commit_semantic_read(tx, deadline).await?;

@@ -4,7 +4,7 @@ use super::*;
 use crate::ai_think::movement_goal::{CARDINALS, STEPS, route_step};
 use crate::ai_think::{ThinkOccurrence, profile_schedule::decision_occurrence};
 use crate::durability::spell_item_transaction::SpellItemError;
-use crate::movement::monster_map::{CurrentMonsterMap, MonsterPushPreparation};
+use crate::movement::monster_map::{CurrentMonsterMap, MonsterPass, MonsterPushPreparation};
 use crate::movement::path_search::PathOccupancy;
 use crate::movement::path_search::current_path::{PathTileReader, measured_current_route};
 use oteryn_simulation_determinism::deterministic_decision_u64;
@@ -17,7 +17,7 @@ struct PathRead<'a, 'tx, 'db> {
     start: MovementLocalPosition,
     target: MovementLocalPosition,
     exact: bool,
-    push_items: bool,
+    pass: MonsterPass,
     walks_on_fields: [bool; 3],
 }
 impl PathTileReader for PathRead<'_, '_, '_> {
@@ -26,7 +26,7 @@ impl PathTileReader for PathRead<'_, '_, '_> {
             return None;
         }
         self.map.read(self.runtime, at).await;
-        if !self.map.view().admits_monster_items(at, self.push_items) {
+        if !self.map.view().admits_monster(at, self.pass) {
             return None;
         }
         self.occupancy
@@ -97,6 +97,7 @@ impl CreatureAiTable {
             return Ok(self.entries.first_step(|_| true));
         }
         self.sweep_dead(runtime);
+        self.follow_orders(runtime, runtime.content_pin().map_revision_digest(), now);
         // The creatures this turn can change. One that only waits for a later step reads no
         // tile and blocks nothing here; its turn comes with its deadline.
         let work = self.movement_work(runtime, through_us);
@@ -142,12 +143,19 @@ impl CreatureAiTable {
             if let Some(home) = entry.state.spawn {
                 map.read(runtime, home).await;
             }
-            if let Some((_, target)) = entry.state.last.as_ref().and_then(|r| r.goal.target()) {
+            let dance = entry.motion.goal.dance();
+            if let Some((_, target)) = entry
+                .state
+                .last
+                .as_ref()
+                .and_then(|r| r.goal.target())
+                .or_else(|| dance.and_then(MovementGoal::target))
+            {
                 map.read_sight(runtime, at, target).await;
                 // A ranged dance checks sight from each tile it may step to.
                 if matches!(
-                    entry.motion.goal,
-                    MovementGoal::KeepDistance { distance, .. }
+                    dance,
+                    Some(MovementGoal::KeepDistance { distance, .. })
                         if crate::movement::path_search::chebyshev(at, target)
                             == i64::from(distance)
                 ) {
@@ -193,8 +201,8 @@ impl CreatureAiTable {
         budget.declare_creatures(order.len());
         if self.plans.on && map.facts().is_some() {
             let view = map.view();
-            self.take_planned_routes(runtime, &order, now, budget, player_waiting, |at, push| {
-                view.admits_monster_items(at, push)
+            self.take_planned_routes(runtime, &order, now, budget, player_waiting, |at, pass| {
+                view.admits_monster(at, pass)
             });
             order.clear();
         }
@@ -205,12 +213,8 @@ impl CreatureAiTable {
             let Some(entry) = self.entry(actor) else {
                 continue;
             };
-            let (target, exact) = match entry.motion.goal {
-                MovementGoal::Chase { at, .. } | MovementGoal::KeepDistance { at, .. } => {
-                    (at, false)
-                }
-                MovementGoal::WalkBack { spawn } => (spawn, true),
-                _ => continue,
+            let Some((target, exact)) = entry.motion.goal.searched() else {
+                continue;
             };
             let Ok(position) = runtime.read_actor_position(actor) else {
                 return Ok(None);
@@ -225,7 +229,7 @@ impl CreatureAiTable {
                 start,
                 target,
                 exact,
-                push_items: movement.push_items,
+                pass: entry.state.pass(),
                 walks_on_fields: [
                     movement.walks_on_fire,
                     movement.walks_on_energy,

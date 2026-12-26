@@ -137,8 +137,7 @@ impl crate::durability::DurabilityRoot {
         else {
             return Ok(None);
         };
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
+        self.run_unfenced_look(move |tx| Box::pin(async move {
             let target = sqlx::query_as(
                 "SELECT i.definition_production_key, g.map_revision, g.spatial_position
                  FROM game_item_ground_locations g JOIN game_item_instances i USING(item_instance_id,world_id)
@@ -149,8 +148,7 @@ impl crate::durability::DurabilityRoot {
             .bind(item.as_slice())
             .bind(world_id.as_bytes().as_slice())
             .bind(channel_id.as_bytes().as_slice())
-            .fetch_optional(&mut *tx).await?;
-            super::super::db::commit_semantic_read(tx, deadline).await?;
+            .fetch_optional(&mut **tx).await?;
             Ok(target)
         })).await
     }

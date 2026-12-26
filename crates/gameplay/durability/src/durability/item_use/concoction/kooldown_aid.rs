@@ -3,7 +3,12 @@
 //! `data/libs/systems/concoctions.lua:179-205`: instant effect, per-kind 24h cooldown.
 //! Receipt reads are historical evidence, never permission to reset current actor state.
 
-use super::super::super::db::{begin_semantic_transaction, commit_semantic_read};
+use crate::durability::character_progression::assert_item_only_fence;
+use crate::durability::character_authority::assert_recovery_fence;
+use crate::durability::db::pass_locks::PassKeys;
+use super::super::super::db::{
+    begin_semantic_transaction, commit_semantic_read, lock_admission_relations,
+};
 use super::super::*;
 use crate::durability::command_replay::encode_receipt_fence;
 use crate::foundation::CommandRef;
@@ -67,14 +72,14 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
                     if let Some(node) = live_node {
-                        lock_admission_relations(&mut tx).await?;
                         match assert_item_only_fence(&mut tx, &fence, &node).await? {
                             Ok(_) => {}
                             Err(CharacterProgressionError::Unavailable(error)) => {

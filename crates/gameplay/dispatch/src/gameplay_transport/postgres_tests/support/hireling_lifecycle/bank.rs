@@ -279,6 +279,8 @@ async fn enqueue_pending(h: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>
     let (gold,platinum,crystal) =
         crate::gameplay_transport::npc_command::bank_coin_definitions(owner,&runtime)
             .ok_or("actual pinned coin definitions")?;
+    // The pass that ended last gives the connection back a moment later.
+    h.root.await_ready().await?;
     let backpack = owner.root.read_character_backpack(owner.character,fence.character_id)
         .await.map_err(|error| format!("pending native Bank backpack read: {error:?}"))?
         .ok_or("current backpack")?;

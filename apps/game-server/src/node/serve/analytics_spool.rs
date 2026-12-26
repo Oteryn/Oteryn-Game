@@ -93,11 +93,33 @@ async fn publish(pool: PgPool, mut drain: AnalyticsSpoolDrain) {
                 batch.clear();
             }
             _ = heartbeat.tick() => {
+                abandoned = publish_minutes(&pool, &drain, abandoned, false).await;
                 append(&pool, &drain, &empty, abandoned, false).await;
             }
         }
     }
+    abandoned = publish_minutes(&pool, &drain, abandoned, true).await;
     append(&pool, &drain, &empty, abandoned, true).await;
+}
+
+/// Send the kills and the loot of the minutes that are over. What cannot be sent is lost and
+/// counted in the returned `abandoned`.
+async fn publish_minutes(
+    pool: &PgPool,
+    drain: &AnalyticsSpoolDrain,
+    mut abandoned: u64,
+    is_last: bool,
+) -> u64 {
+    for batch in drain.closed_minutes(is_last).chunks(MAX_BATCH) {
+        let settled = match serde_json::to_value(batch) {
+            Ok(events) => append(pool, drain, &events, abandoned, false).await,
+            Err(_) => false,
+        };
+        if !settled {
+            abandoned = abandoned.saturating_add(batch.len() as u64);
+        }
+    }
+    abandoned
 }
 
 async fn append(

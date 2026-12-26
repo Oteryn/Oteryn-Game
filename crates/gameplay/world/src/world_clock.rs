@@ -114,6 +114,32 @@ pub const TIBIAN_MINUTE_MS: u64 = 2_500;
 pub const NIGHT_LIGHT_LEVEL: u8 = 40;
 pub const DAY_LIGHT_LEVEL: u8 = 250;
 pub const LIGHT_COLOR: u8 = 215;
+
+/// The light level and color of a ridden mount, by its look type (Crystal 201189f8
+/// data/XML/mounts.xml, the `light` children). Every other mount gives no light.
+pub const fn mount_light(look_type: u32) -> Option<(u8, u8)> {
+    match look_type {
+        // Blazebringer, Crystal Wolf, Manta Ray, Magma Crawler
+        376 => Some((7, 198)),
+        390 => Some((3, 33)),
+        450 => Some((5, 101)),
+        503 => Some((3, 198)),
+        _ => None,
+    }
+}
+
+/// The brightest of an actor's light sources. A later source wins only when it is brighter
+/// (Crystal src/creatures/players/player.cpp `getCreatureLight`).
+pub fn brightest_light(
+    sources: impl IntoIterator<Item = Option<(u8, Option<u8>)>>,
+) -> Option<(u8, u8)> {
+    sources
+        .into_iter()
+        .flatten()
+        .filter(|(level, _)| *level != 0)
+        .reduce(|best, next| if next.0 > best.0 { next } else { best })
+        .map(|(level, color)| (level, color.unwrap_or(LIGHT_COLOR)))
+}
 /// `WORLDINT0-RL-17`: the light step of 7 per 4 Tibian minutes, and the sunrise (06:00) and
 /// sunset (17:30) starts, in Tibian minutes.
 const LIGHT_STEP: u32 = 7;
@@ -510,6 +536,24 @@ mod tests {
 #[cfg(test)]
 mod light_period_tests {
     use super::*;
+
+    #[test]
+    fn a_lit_mount_shines_until_a_brighter_source_and_other_mounts_stay_dark() {
+        let blazebringer = mount_light(376).map(|(level, color)| (level, Some(color)));
+        assert_eq!(brightest_light([None, None, blazebringer]), Some((7, 198)));
+        assert_eq!(
+            brightest_light([Some((6, None)), Some((8, None)), blazebringer]),
+            Some((8, LIGHT_COLOR))
+        );
+        // An equal light does not replace the one before it.
+        assert_eq!(
+            brightest_light([Some((7, None)), None, blazebringer]),
+            Some((7, LIGHT_COLOR))
+        );
+        assert_eq!(mount_light(0), None);
+        assert_eq!(mount_light(374), None);
+        assert_eq!(brightest_light([Some((0, None)), None, None]), None);
+    }
 
     #[test]
     fn light_period_boundaries_wrap_and_respect_the_world_epoch() {

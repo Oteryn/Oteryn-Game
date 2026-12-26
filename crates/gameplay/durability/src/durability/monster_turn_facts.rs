@@ -297,6 +297,12 @@ impl MonsterTurnFacts {
         self.loaded_at.elapsed()
     }
 
+    /// Whether a party command of this Channel changed the party of `view` after this copy was
+    /// read. Nothing may be decided about the members then.
+    pub fn party_is_old(&self, runtime: &ChannelRuntimeV1, view: &PartySnapshot) -> bool {
+        runtime.party_changed_since(view, self.loaded_at)
+    }
+
     /// Whether a turn stopped for a fact this copy lacks.
     pub fn has_misses(&self) -> bool {
         self.wanted.lock().map_or(true, |wanted| {

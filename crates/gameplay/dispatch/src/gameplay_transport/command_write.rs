@@ -121,7 +121,7 @@ pub(crate) fn with_command_write<F: Future>(
     start: WriteState,
     future: F,
 ) -> impl Future<Output = (F::Output, WriteState)> {
-    let future = Box::pin(future);
+    let future = Box::pin(super::use_admission::with_use_attempt(future));
     COMMAND_WRITE.scope(Cell::new(start), async move {
         let output = PREWRITE_CHECKOUT.scope(Cell::new(false), future).await;
         (output, current_write())
@@ -145,6 +145,26 @@ pub(crate) fn record_use_error(error: &crate::durability::DurabilityError) -> bo
         }
         _ => false,
     }
+}
+
+/// Whether a read before any write failed because the database could not serve it now. The rows
+/// are not at fault, so the player is told that the server is busy and not that the request is
+/// wrong. A failure that repeating cannot change keeps the answer of its command.
+pub(crate) fn database_unreadable(error: &crate::durability::DurabilityError) -> bool {
+    use crate::durability::{DurabilityError as E, SqlxFailureClass as C};
+    error.is_holder_unavailable()
+        || matches!(
+            error,
+            E::Unavailable
+                | E::RootPassDeadlineExceeded
+                | E::Database(
+                    C::RetryableStatement
+                        | C::Deadlock
+                        | C::ServerCondition
+                        | C::Transport
+                        | C::Pool
+                )
+        )
 }
 
 /// A cancelled statement of a read proves nothing about its receipt. Let the caller's
@@ -224,6 +244,11 @@ pub(crate) fn record_house_commit_issue(reference: CommandRef) {
     if COMMAND_IDENTITY.try_with(|pending| pending.reference == reference) == Ok(true) {
         record_unresolved();
     }
+}
+
+/// The wire command whose attempt runs now. A parked command keeps it over its repeats.
+pub(super) fn current_command() -> Option<CommandRef> {
+    COMMAND_IDENTITY.try_with(|pending| pending.reference).ok()
 }
 
 pub(crate) fn unresolved_write() -> Option<WriteState> {

@@ -2465,9 +2465,10 @@ fn scenario_case(
             _ if rookie_pile => Some(5),
             // Senja’s trapped corridor damages the walker before the lever.
             _ if alawars_vault => Some(150),
-            // Koshei has 3000 health (Fandom); the starter staff must wear it down through his
-            // defence and armor within the fixture's bounded rounds.
-            _ if koshei => Some(300),
+            // Koshei has 3000 health and heals himself for 67 health a second on average
+            // (koshei_the_deathless.lua: 30 percent a second for 150 to 300). The starter staff
+            // must deal clearly more than that through his resistance, defence and armor.
+            _ if koshei => Some(1_900),
             // The trapped Senja corridor damages the walker before the lever.
             _ if alawars_vault => Some(150),
             _ if magnolia || full_shards => Some(550),

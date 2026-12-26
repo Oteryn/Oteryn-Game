@@ -6,6 +6,8 @@ use crate::durability::{
 };
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition, MovementPositionSnapshot};
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
+use crate::gameplay_transport::paced_movement::special_movement::tile_entries;
+use crate::map::boot::BundleMap;
 use oteryn_gameplay_quests::quest::world_callbacks::{Position, ground_add};
 
 struct Recipient {
@@ -48,11 +50,12 @@ pub(super) async fn reconcile(
     let Some(map) = admission.bundle_map() else {
         return false;
     };
-    let Some(rule) = ground_add::rules()
-        .ok()
-        .and_then(|rules| rules.iter().find(|rule| rule.key == delivery.transition))
-    else {
+    let Some(rule) = ground_add::by_key(&delivery.transition) else {
         return false;
+    };
+    let (Some(from), Some(_)) = (rule.recipient, rule.destination) else {
+        // An offering moves nobody, so its transaction left nothing to deliver.
+        return true;
     };
     let Some(key) = view::placement_key(tile(rule.anchor), rule.ordinal) else {
         return false;
@@ -76,7 +79,7 @@ pub(super) async fn reconcile(
     let Some((actor, at)) = occupant.filter(|(actor, at)| {
         actor.placement_identity() == delivery.actor
             && at.revision() == delivery.movement_revision
-            && at.position() == local(rule.recipient)
+            && at.position() == local(from)
     }) else {
         // The original live position no longer needs delivery. Fresh admission
         // uses the destination saved in the retirement transaction.
@@ -141,18 +144,20 @@ pub(super) async fn commit(
     {
         return None;
     }
+    // The Channel permit keeps the sign as it is until the item is taken.
+    let sign = match &rule.offering {
+        Some(offering) => Some((offering, ready_sign(map, offering)?)),
+        None => None,
+    };
 
     let occupant = {
         let runtime = admission.runtime.lock().await;
-        runtime
-            .current_top_actor_on_cell(local(rule.recipient))
-            .ok()
-            .flatten()
-            .and_then(|actor| {
-                let (session, lease) = runtime.present_player_lease(actor).ok()?;
-                let at = runtime.read_actor_position(actor).ok()?;
-                Some((Recipient { actor, session, at }, lease))
-            })
+        rule.recipients().find_map(|cell| {
+            let actor = runtime.current_top_actor_on_cell(local(cell)).ok()??;
+            let (session, lease) = runtime.present_player_lease(actor).ok()?;
+            let at = runtime.read_actor_position(actor).ok()?;
+            Some((Recipient { actor, session, at }, lease))
+        })
     };
     let mut recipient = None;
     let mut slot = None;
@@ -179,7 +184,7 @@ pub(super) async fn commit(
                 recipient_unavailable = true;
             } else {
                 let runtime = admission.runtime.lock().await;
-                if runtime.current_top_actor_on_cell(local(rule.recipient))
+                if runtime.current_top_actor_on_cell(occupant.at.position())
                     == Ok(Some(occupant.actor))
                     && runtime.read_actor_position(occupant.actor) == Ok(occupant.at)
                     && runtime.bound_attacker_lease(occupant.actor, occupant.session) == Ok(lease)
@@ -194,21 +199,25 @@ pub(super) async fn commit(
     let mut states = admission.states.spell_states.lock().await;
     let closed = crate::map::floor::BundleDoors(&map.facts);
     let frame = runtime.content_pin().frame_binding_digest();
-    let prepared = recipient.as_ref().and_then(|(occupant, fence, _)| {
-        let Recipient { actor, session, .. } = *occupant;
-        if !recipient_is_current(&runtime, actor, session, *fence, frame) {
-            return None;
-        }
-        let proof = prepare(admission, rule, occupant, &runtime, &states, &closed)?;
-        let mut saved = admission.placed_record(&runtime, local(rule.destination));
-        if let Some(player) = states.get(&runtime, actor, session) {
-            saved.record.vitals = player.saved_vitals().and_then(|(health, mana)| {
-                crate::durability::character_last_position::LastVitals::new(health, mana)
+    let prepared =
+        recipient
+            .as_ref()
+            .zip(rule.destination)
+            .and_then(|((occupant, fence, _), to)| {
+                let Recipient { actor, session, .. } = *occupant;
+                if !recipient_is_current(&runtime, actor, session, *fence, frame) {
+                    return None;
+                }
+                let proof = prepare(admission, to, occupant, &runtime, &states, &closed)?;
+                let mut saved = admission.placed_record(&runtime, local(to));
+                if let Some(player) = states.get(&runtime, actor, session) {
+                    saved.record.vitals = player.saved_vitals().and_then(|(health, mana)| {
+                        crate::durability::character_last_position::LastVitals::new(health, mana)
+                    });
+                    saved.record.rest = Some(player.bed_rest_snapshot(admission.owner_now().get()));
+                }
+                Some((proof, saved))
             });
-            saved.record.rest = Some(player.bed_rest_snapshot(admission.owner_now().get()));
-        }
-        Some((proof, saved))
-    });
     let staged = prepared.and_then(|(proof, saved)| {
         runtime
             .stage_source_step(proof)
@@ -264,11 +273,30 @@ pub(super) async fn commit(
     });
     match result {
         Ok(Ok(receipt)) => {
-            if let Some(arrival) = arrival
+            if receipt.taken
+                && let Some((offering, sign)) = sign
+            {
+                let now = admission.owner_now().get();
+                if show_taken(map, tile(rule.anchor), offering, sign, now) {
+                    states.owner_wake.notify_one();
+                }
+                if let Some((occupant, _, _)) = &recipient {
+                    admission.schedule_quest_refresh(occupant.session);
+                    if receipt.notice
+                        && let Some(notice) = &rule.notice
+                    {
+                        admission
+                            .states
+                            .chat
+                            .push_quest_feedback(occupant.session, &notice.text);
+                    }
+                }
+            }
+            if let (Some(arrival), Some(to)) = (arrival, rule.destination)
                 && let Some((Recipient { actor, session, at }, _, _)) = recipient
             {
                 map.facts
-                    .emit_movement_effect(tile(rule.destination), rule.arrival_effect);
+                    .emit_movement_effect(tile(to), rule.arrival_effect);
                 states.stage_special_movement_step(
                     &runtime,
                     map,
@@ -285,6 +313,34 @@ pub(super) async fn commit(
         Ok(Err(refusal)) => Some(Ok(Err(refusal))),
         Err(error) => Some(Err(error)),
     }
+}
+
+/// The sign object of a free place. A place that is not free takes nothing: the item lies there
+/// as on any other tile.
+fn ready_sign(map: &BundleMap, offering: &ground_add::Offering) -> Option<(u64, EntryFacts)> {
+    tile_entries(map, local(offering.sign))?
+        .entries
+        .into_iter()
+        .find(|(_, entry)| entry.appearance_id == offering.ready)
+}
+
+/// The place shows the offering until both of its objects change back.
+fn show_taken(
+    map: &BundleMap,
+    anchor: TilePos,
+    offering: &ground_add::Offering,
+    (key, before): (u64, EntryFacts),
+    now: u64,
+) -> bool {
+    let shown_us = u64::from(offering.for_ms) * 1_000;
+    let taken = map
+        .facts
+        .start_movement_decay(key, before, offering.taken, now, shown_us);
+    if taken {
+        map.facts
+            .create_timed_movement_item(anchor, offering.placed, now.saturating_add(shown_us));
+    }
+    taken
 }
 
 fn recipient_is_current(
@@ -319,14 +375,17 @@ async fn publish(
     if !recipient_is_current(&runtime, actor, session, fence, frame) {
         return;
     }
+    let Some(to) = rule.destination else {
+        return;
+    };
     let recipient = Recipient { actor, session, at };
     let closed = crate::map::floor::BundleDoors(&map.facts);
-    let Some(proof) = prepare(admission, rule, &recipient, &runtime, &states, &closed) else {
+    let Some(proof) = prepare(admission, to, &recipient, &runtime, &states, &closed) else {
         return;
     };
     if let Ok(arrival) = runtime.commit_source_step(proof) {
         map.facts
-            .emit_movement_effect(tile(rule.destination), rule.arrival_effect);
+            .emit_movement_effect(tile(to), rule.arrival_effect);
         states.stage_special_movement_step(
             &runtime,
             map,
@@ -342,13 +401,13 @@ async fn publish(
 
 fn prepare<'a>(
     admission: &'a ComposedFreshAdmission<'_, '_, '_>,
-    rule: &ground_add::GroundAdd,
+    destination: Position,
     &Recipient { actor, session, at }: &Recipient,
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
     closed: &'a dyn crate::map::floor::CellBlocker,
 ) -> Option<impl crate::foundation::SourceStepCommitProof + 'a> {
-    if runtime.current_top_actor_on_cell(local(rule.recipient)) != Ok(Some(actor))
+    if runtime.current_top_actor_on_cell(at.position()) != Ok(Some(actor))
         || states.is_dead(actor)
         || !states.spell_idle(runtime, actor, session)
         || !admission.states.player_trades.physical(session, None)
@@ -362,7 +421,7 @@ fn prepare<'a>(
         actor,
         session,
         at,
-        local(rule.destination),
+        local(destination),
         blocked,
         closed,
     )

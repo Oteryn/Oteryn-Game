@@ -332,6 +332,24 @@ jobs:
           swapon --show
           free -h
 
+      # These builds have lost the hosted runner to memory pressure. As in rust-fast-archive.yml,
+      # the archive step moves only the build into this cgroup, so the kernel stops the build,
+      # never the runner worker, and the report below measures the build alone.
+      - name: Cap library test build memory
+        if: matrix.archive != 'e2e'
+        run: |
+          set -uo pipefail
+          cgroup=/sys/fs/cgroup/oteryn-pg-lib-build
+          if sudo mkdir -p "$cgroup" \
+            && sudo test -f "$cgroup/memory.max" && sudo test -f "$cgroup/memory.swap.max" \
+            && echo 13G | sudo tee "$cgroup/memory.max" > /dev/null \
+            && echo 16G | sudo tee "$cgroup/memory.swap.max" > /dev/null; then
+            echo "OTERYN_BUILD_CGROUP=$cgroup" >> "$GITHUB_ENV"
+            echo "Capped $cgroup: memory.max=$(cat "$cgroup/memory.max") memory.swap.max=$(cat "$cgroup/memory.swap.max")"
+          else
+            echo "::warning title=Library build memory cap unavailable::no memory controller at $cgroup"
+          fi
+
       # Library tests that need PostgreSQL skip in the Rust Linux lib shards, which have no database;
       # these archives hold the library tests the partition jobs run against the service.
       - name: Archive PostgreSQL-backed library tests
@@ -370,15 +388,37 @@ jobs:
             if (( PG_SHARDS >= 4 )); then export OTERYN_DISPATCH_PG_UNITS=separate; fi
             # Keep the existing watchdog for the local dispatch archive build.
             status=0
-            timeout --kill-after=60s 32m cargo +1.100.1 nextest archive --locked \
-              --config profile.dev.package.oteryn-gameplay-dispatch.debug=0 \
-              -p oteryn-gameplay-dispatch --features test-support --lib \
-              --archive-file "$RUNNER_TEMP/pg-archives/pg-$ARCHIVE.tar.zst" || status=$?
+            (
+              # Only this subshell and its children (the build) enter the capped cgroup.
+              # Read $BASHPID here: inside the pipeline it would name the echo process.
+              build_pid=$BASHPID
+              if [[ -n "${OTERYN_BUILD_CGROUP:-}" ]] \
+                && ! echo "$build_pid" | sudo tee "$OTERYN_BUILD_CGROUP/cgroup.procs" > /dev/null; then
+                echo "::warning title=Library build memory cap unavailable::could not enter $OTERYN_BUILD_CGROUP"
+              fi
+              timeout --kill-after=60s 32m cargo +1.100.1 nextest archive --locked \
+                --config profile.dev.package.oteryn-gameplay-dispatch.debug=0 \
+                -p oteryn-gameplay-dispatch --features test-support --lib \
+                --archive-file "$RUNNER_TEMP/pg-archives/pg-$ARCHIVE.tar.zst"
+            ) || status=$?
             if [[ "$status" == 124 || "$status" == 137 ]]; then
-              echo "::error title=Dispatch archive stalled::$ARCHIVE local build exceeded 32 min; rerun this job once"
+              echo "::error title=Dispatch archive stalled::$ARCHIVE local build exceeded 32 min or its memory cap (see the memory report); rerun this job once"
               free -m || true
             fi
             if [[ "$status" != 0 ]]; then exit "$status"; fi
+          fi
+
+      - name: Report library test build memory
+        if: always() && matrix.archive != 'e2e'
+        run: |
+          set -uo pipefail
+          if [[ -n "${OTERYN_BUILD_CGROUP:-}" ]]; then
+            for file in memory.peak memory.swap.peak memory.events; do
+              if [[ -r "$OTERYN_BUILD_CGROUP/$file" ]]; then
+                echo "== $file"
+                cat "$OTERYN_BUILD_CGROUP/$file" || echo "::warning::could not read $file"
+              fi
+            done
           fi
 
       # Fail closed if mold did not link: every test binary relinked in this job must carry its tag.

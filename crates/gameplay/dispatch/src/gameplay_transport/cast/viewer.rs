@@ -84,13 +84,27 @@ pub(super) fn project_actor(
     if hidden {
         return Some(false);
     }
-    let world_spatial::EntityDetail::Actor {
-        appearance_ref,
-        health_percent,
-        ..
-    } = entity.detail
-    else {
-        return Some(false);
+    let (appearance_ref, health_percent) = match entity.detail {
+        world_spatial::EntityDetail::Actor {
+            appearance_ref,
+            health_percent,
+            ..
+        } => (appearance_ref, health_percent),
+        // The public frame has no mark for a hidden health bar, so it shows a full one.
+        world_spatial::EntityDetail::ActorWithIcons {
+            appearance_ref,
+            health_percent,
+            icons,
+            ..
+        } => (
+            appearance_ref,
+            if icons.health_hidden() {
+                100
+            } else {
+                health_percent
+            },
+        ),
+        _ => return Some(false),
     };
     let x = u16::try_from(entity.position.x.checked_sub(origin.x)?.checked_add(16)?).ok()?;
     let y = u16::try_from(
@@ -334,6 +348,41 @@ mod tests {
         let mut actors = Vec::new();
         project_actor(&mut actors, &entity, at, false).ok_or("actor")?;
         assert_eq!(actors[0].2, 16 + 8 * 32);
+        Ok(())
+    }
+    #[test]
+    fn a_creature_with_a_hidden_health_bar_stays_visible_and_tells_nothing() -> Result<(), String> {
+        let at = world_spatial::ActorPosition {
+            x: 32369,
+            y: 32241,
+            floor: 7,
+        };
+        let shown = oteryn_protocol_oteryn::world_spatial_entities::NativeCreatureIcons::default();
+        for (icons, health) in [(shown, 40), (shown.with_health_hidden(), 100)] {
+            let entity = world_spatial::WorldSpatialEntity {
+                motion: None,
+                display_name: None,
+                kind: world_spatial::EntityKind::Creature,
+                entity: world_spatial::EntityRef {
+                    identity: [1; 16],
+                    generation: 1,
+                },
+                position: at,
+                detail: world_spatial::EntityDetail::ActorWithIcons {
+                    direction: world_spatial::StepDirection::South,
+                    appearance_ref: 21,
+                    health_percent: 40,
+                    icons,
+                },
+            };
+            let mut actors = Vec::new();
+            assert_eq!(
+                project_actor(&mut actors, &entity, at, false),
+                Some(true),
+                "{health}"
+            );
+            assert_eq!((actors[0].3, actors[0].4), (21, health));
+        }
         Ok(())
     }
     #[test]

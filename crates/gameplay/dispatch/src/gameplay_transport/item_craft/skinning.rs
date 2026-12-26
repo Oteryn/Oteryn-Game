@@ -198,6 +198,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             _ => return Ok(None),
         };
+        // The rows of a corpse that lies in memory alone are saved first. The lane may be held, so
+        // the command parks and lets go.
+        if self
+            .states
+            .corpse_write(Corpses::These(&[corpse]))
+            .is_none()
+        {
+            return Err(JamRouteError::Busy(
+                crate::gameplay_transport::HolderBusy::deadline(),
+            ));
+        }
         // Other obsidian-knife uses (ice/marble) retain their existing owners.
         // This identifies the rule shape only; the durable provenance supplies the race.
         let ground = match self

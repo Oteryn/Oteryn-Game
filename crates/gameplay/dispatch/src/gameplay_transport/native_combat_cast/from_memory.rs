@@ -768,6 +768,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Some(at) = prepared.batch().now_us
             && batch.applied
         {
+            if crate::gameplay_transport::weapon_charge::spell_uses_a_charge(spell.key.as_str()) {
+                self.spend_weapon_charge(session);
+            }
             if spell.aggressive {
                 attack.record_aggressive_spell(runtime, actor, session, at);
             }

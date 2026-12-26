@@ -50,6 +50,8 @@ fn conforming_offers<'a>(
 #[derive(Deserialize)]
 struct PlatformUnit {
     unit_kind: String,
+    grant_key: String,
+    quantity: u16,
 }
 #[derive(Deserialize)]
 struct PlatformOffer {
@@ -109,12 +111,19 @@ fn active_platform_import_covers_every_dispatch_quote() -> TestResult {
                 .ok_or_else(|| format!("Platform import is missing {}", offer.key))?;
             assert_eq!(imported.currency, "COINS");
             assert_eq!(imported.unit_price.parse::<u64>()?, offer.price_coins);
-            let [unit] = imported.units.as_slice() else {
-                return Err(format!("expected one imported unit for {}", offer.key).into());
-            };
+            let stacks = catalogue.item_units(&offer.key);
+            assert_eq!(imported.units.len(), stacks.len().max(1), "{}", offer.key);
+            for (unit, stack) in imported.units.iter().zip(stacks) {
+                assert_eq!(
+                    (unit.grant_key.as_str(), unit.quantity),
+                    (stack.key.as_str(), stack.count),
+                    "{}",
+                    offer.key
+                );
+            }
             assert_eq!(
                 super::platform_unit_kind(revision, &offer.key),
-                Some(unit.unit_kind.as_str())
+                imported.units.first().map(|unit| unit.unit_kind.as_str())
             );
             assert!(quoted.insert(&offer.key));
         }
