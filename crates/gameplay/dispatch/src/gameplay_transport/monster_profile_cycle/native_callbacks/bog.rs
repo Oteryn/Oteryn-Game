@@ -56,14 +56,14 @@ pub(super) fn apply(
     };
     let appearance = native
         .spell_appearances()?
-        .for_creature("oteryn:creature.bog_raider", "definition-r1")
-        .filter(|appearance| appearance.look_type() == 299)?;
+        .for_creature(OUTFIT.creature, "definition-r1")
+        .filter(|appearance| appearance.look_type() == OUTFIT.look_type)?;
     let definition = crate::foundation::ConditionDefinition::new(
         "source:plagirath:bog-target-outfit",
         1,
         crate::foundation::ConditionValues::Outfit {
-            duration_ms: 10_000,
-            look_type: 299,
+            duration_ms: OUTFIT.duration_ms,
+            look_type: OUTFIT.look_type,
         },
     )?
     .with_appearance(appearance.selection())?;
@@ -411,4 +411,28 @@ mod tests {
         );
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OutfitContent {
+    creature: &'static str,
+    look_type: u32,
+    duration_ms: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static OUTFIT: std::sync::LazyLock<OutfitContent> = std::sync::LazyLock::new(|| {
+    let content: OutfitContent = serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/plagirath-bog.json"
+    ))
+    .expect("invalid encounters/plagirath-bog content");
+
+    content
+});
+
+#[test]
+fn load_outfit_content() {
+    assert!(!OUTFIT.creature.is_empty());
 }

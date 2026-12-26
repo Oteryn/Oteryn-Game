@@ -159,9 +159,9 @@ impl OutburstCasts {
                     .map(|(x, y, floor)| MovementLocalPosition { x, y, floor })
                     .ok_or(())
             };
-            let center = project([32234, 31284, 14])?;
-            let destination = project([32234, 31280, 14])?;
-            let spectators = project([32234, 31285, 14])?;
+            let center = project(super::outburst_events::OUTBURST.center)?;
+            let destination = project(super::outburst_events::OUTBURST.destination)?;
+            let spectators = project(super::outburst_events::OUTBURST.spectators)?;
             let proof = plan.native_stage().ok_or(())?.parent().clone();
             let child = native
                 .creature_profiles()
@@ -194,7 +194,7 @@ impl OutburstCasts {
                 runtime
                     .native_null_health_default_sample(native, &proof)
                     .map_err(|_| ())?
-            } else if globals.source_health() == 290000 {
+            } else if globals.source_health() == super::outburst_events::OUTBURST.health {
                 runtime
                     .native_null_health_entry_sample(native, &proof)
                     .map_err(|_| ())?
@@ -230,8 +230,10 @@ impl OutburstCasts {
                 };
                 let at = at.position();
                 if at.floor == spectators.floor
-                    && (i64::from(at.x) - i64::from(spectators.x)).abs() <= 10
-                    && (i64::from(at.y) - i64::from(spectators.y)).abs() <= 10
+                    && (i64::from(at.x) - i64::from(spectators.x)).abs()
+                        <= super::outburst_events::OUTBURST.range
+                    && (i64::from(at.y) - i64::from(spectators.y)).abs()
+                        <= super::outburst_events::OUTBURST.range
                 {
                     targets.push(Target {
                         actor,

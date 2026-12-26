@@ -157,13 +157,11 @@ impl NativeOutburstEvents {
                 .map_err(|_| ())?;
             globals.observe_health_sample(sample).ok_or(())?;
             let stage = globals.source_stage();
-            let threshold = match stage {
-                0 => 80,
-                1 => 60,
-                2 => 40,
-                3 => 20,
-                _ => 0,
-            };
+            let threshold = OUTBURST
+                .thresholds
+                .get(usize::from(stage))
+                .copied()
+                .unwrap_or(0);
             if threshold > 0
                 && i128::from(snapshot.health) * 100
                     <= i128::from(snapshot.state.policy.maximum_health) * threshold
@@ -174,15 +172,14 @@ impl NativeOutburstEvents {
                 let mut births = Vec::new();
                 births.try_reserve(5).map_err(|_| ())?;
                 let stamp = runtime.issue_owner_work().map_err(|_| ())?;
-                const POS: [[i32; 3]; 5] = [
-                    [32229, 31282, 14],
-                    [32230, 31287, 14],
-                    [32237, 31287, 14],
-                    [32238, 31282, 14],
-                    [32234, 31284, 14],
-                ];
+
                 // Prepare all five closed proofs while the original actor still exists.
-                for (index, point) in POS.into_iter().enumerate() {
+                for (index, point) in OUTBURST
+                    .sparks
+                    .into_iter()
+                    .chain([OUTBURST.center])
+                    .enumerate()
+                {
                     let child = if index == 4 {
                         source.charging()
                     } else {
@@ -266,4 +263,32 @@ impl NativeOutburstEvents {
         }
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct OutburstContent {
+    pub(super) sparks: [[i32; 3]; 4],
+    pub(super) center: [i32; 3],
+    thresholds: [i128; 4],
+    pub(super) destination: [i32; 3],
+    pub(super) spectators: [i32; 3],
+    pub(super) health: u64,
+    pub(super) range: i64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(super) static OUTBURST: std::sync::LazyLock<OutburstContent> = std::sync::LazyLock::new(|| {
+    let content: OutburstContent = serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/outburst-phases.json"
+    ))
+    .expect("invalid encounters/outburst-phases content");
+
+    content
+});
+
+#[test]
+fn load_outburst_content() {
+    assert!(OUTBURST.thresholds.windows(2).all(|p| p[0] > p[1]));
 }

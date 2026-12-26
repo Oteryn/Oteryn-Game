@@ -93,9 +93,9 @@ impl TenebrisPreludes {
             let source = pending.source.native_parent().ok_or(())?;
             let target = if let Some(context) = active.qualify_callback_source_context(room, runtime.content_pin(),
                 crate::content::bosses::activity_template::PinnedActivitySourceRoom::CallbackLadyTenebris) {
-                context.source_frame().physical_position([32912, 31599, 14])
+                context.source_frame().physical_position(TENEBRIS.center)
             } else if let Some(context) = active.qualify_published_world_context(room, runtime.content_pin()) {
-                context.source_frame().physical_position([32912, 31599, 14])
+                context.source_frame().physical_position(TENEBRIS.center)
             } else { return Err(()); }.ok_or(())?;
             let target = MovementLocalPosition {
                 x: target.0,
@@ -110,14 +110,14 @@ impl TenebrisPreludes {
                     let at = position.position();
                     if position.context() != runtime.pinned_movement_context()
                         || at.floor != target.floor
-                        || (i64::from(at.x) - i64::from(target.x)).abs() > 12
-                        || (i64::from(at.y) - i64::from(target.y)).abs() > 12
+                        || (i64::from(at.x) - i64::from(target.x)).abs() > TENEBRIS.range
+                        || (i64::from(at.y) - i64::from(target.y)).abs() > TENEBRIS.range
                     {
                         continue;
                     }
                     if session.is_none()
                         && !runtime
-                            .matches_live_creature_identity(actor, b"oteryn:creature.lady_tenebris")
+                            .matches_live_creature_identity(actor, TENEBRIS.creature.as_bytes())
                     {
                         continue;
                     }
@@ -174,10 +174,34 @@ impl TenebrisPreludes {
                 entry.done = true;
             }
             if let Some(line) = oteryn_gameplay_encounters::bosses::source_callbacks::callback_speech::CallbackSpeech::cast(
-                runtime, pending.proposal.issuer, "oteryn:creature.lady_tenebris", false,
+                runtime, pending.proposal.issuer, TENEBRIS.creature, false,
             ).map_err(|_| ())? { super::spawns::emit_speech(room, vec![line]); }
             self.0.remove(index);
         }
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TenebrisContent {
+    center: [i32; 3],
+    range: i64,
+    creature: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TENEBRIS: std::sync::LazyLock<TenebrisContent> = std::sync::LazyLock::new(|| {
+    let content: TenebrisContent = serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/tenebris-ultimate.json"
+    ))
+    .expect("invalid encounters/tenebris-ultimate content");
+
+    content
+});
+
+#[test]
+fn load_tenebris_content() {
+    assert!(!TENEBRIS.creature.is_empty());
 }

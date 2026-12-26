@@ -85,23 +85,16 @@ pub(super) fn initialize(
         native.source_digest(),
     )
     .map_err(|_| ())?;
-    for (ordinal, (x, y)) in [
-        (32229, 31282),
-        (32230, 31287),
-        (32237, 31287),
-        (32238, 31282),
-    ]
-    .into_iter()
-    .enumerate()
+    for (ordinal, point) in super::outburst_events::OUTBURST
+        .sparks
+        .into_iter()
+        .enumerate()
     {
         let entry = owner.outburst_entry.as_mut().ok_or(())?;
         let (actor, born) = if let Some(birth) = entry.sparks[ordinal] {
             birth
         } else {
-            let (x, y, floor) = context
-                .source_frame()
-                .physical_position([x, y, 14])
-                .ok_or(())?;
+            let (x, y, floor) = context.source_frame().physical_position(point).ok_or(())?;
             let at = MovementLocalPosition { x, y, floor };
             // This destination is a fresh accepted Instance. Prove the literal
             // centre is already eligible; no force grant or fallback is invented.
