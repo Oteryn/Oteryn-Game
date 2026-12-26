@@ -626,6 +626,22 @@ impl ServerMessageHub {
         self.changed.notify_waiters();
         Ok(())
     }
+    /// A status line for every player of this Channel. A player whose queue is full misses it.
+    pub(super) fn tell_everyone(&self, text: &str) -> Result<(), ()> {
+        let message = ServerMessage::StatusText(text.into());
+        encode_server_message(&message).map_err(|_| ())?;
+        let message = Arc::new(ServerNotification::from(message));
+        let mut state = self.state.lock().map_err(|_| ())?;
+        for recipient in state.recipients.values_mut() {
+            if recipient.queue.len() < MAX_ANNOUNCEMENTS {
+                recipient.queue.push_back(Arc::clone(&message));
+            }
+        }
+        drop(state);
+        self.changed.notify_waiters();
+        Ok(())
+    }
+
     pub(super) fn staff_forget(&self, operation: &str) {
         if let Ok(mut state) = self.state.lock() {
             state.staff_published.remove(operation);

@@ -177,6 +177,7 @@ mod npc_talk;
 mod npc_trade_command;
 mod npc_travel;
 mod npc_voice;
+mod online_record;
 mod outburst_entry;
 mod owner_copy;
 mod paced_movement;

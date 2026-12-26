@@ -545,9 +545,13 @@ pub async fn serve_gameplay(
         authority.run_world_respawns(shutdown),
     ));
     let mut respawns_done = false;
-    let mut lost_items = Box::pin(DurabilityRoot::with_background_holder(
-        authority.run_lost_items(shutdown),
-    ));
+    // With it, the look at the World's online record; neither delays a player.
+    let mut lost_items = Box::pin(DurabilityRoot::with_background_holder(async {
+        tokio::join!(
+            authority.run_lost_items(shutdown),
+            authority.run_online_record(shutdown),
+        )
+    }));
     let mut owner_failed = false;
     let mut owner_watch = Box::pin(authority.run_owner_watch());
     let mut countdown = pin!(authority.run_server_save_countdown(shutdown));
