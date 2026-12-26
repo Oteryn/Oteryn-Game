@@ -98,6 +98,6 @@ pub(super) fn project(data: &WheelGemData, vocation: &str) -> Option<Vec<wire::M
         })
         .collect()
 }
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
