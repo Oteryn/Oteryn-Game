@@ -59,6 +59,7 @@ async fn attempt<A: FreshAdmissionAuthority>(
         .contains(wire::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1);
     if let Some(page) = wire::decode_catalogue_query(command.payload) {
         let Some(result) = authority.house_furniture_catalogue(*admitted, page).await else {
+            catalogue_unanswered("content");
             return Err(WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable));
         };
         return Ok(
@@ -69,7 +70,10 @@ async fn attempt<A: FreshAdmissionAuthority>(
                             .encode_with_handles(|item| handles?.handle(&ItemKey::Instance(item)))
                     } else {
                         catalogue.encode()
-                    }.ok_or(WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable))?;
+                    }.ok_or_else(|| {
+                        catalogue_unanswered("encoding");
+                        WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable)
+                    })?;
                     Dispatch::Reply(CommandStatus::Accepted, payload)
                 }
                 Err(refusal) => Dispatch::Reply(
@@ -122,6 +126,13 @@ async fn attempt<A: FreshAdmissionAuthority>(
         wire::Reply::Refused(_) => CommandStatus::Rejected,
     };
     Ok(Dispatch::Reply(status, reply.encode()))
+}
+
+/// The list ends in a rejection without a reason, so the log keeps the cause.
+fn catalogue_unanswered(cause: &str) {
+    crate::gameplay_transport::operator_event(&format!(
+        "event=house_wrap_failed stage=catalogue outcome=unanswered error={cause}"
+    ));
 }
 
 fn decode_request(selected: bool, payload: &[u8]) -> Option<wire::Request> {

@@ -971,7 +971,7 @@
         "error"
       ],
       "codes": [],
-      "note": "Durable failure of a House furniture wrap or unwrap. Stage: lane or pass. Outcome: retried (another attempt follows), refused (nothing stored, Stale reply) or unresolved (the connection ends)."
+      "note": "Durable failure of a House furniture wrap or unwrap, or of the reading of its list. Stage: lane or pass, for the list catalogue_lane or catalogue. Outcome: retried (another attempt follows), refused (nothing stored, Stale reply), unanswered (the list could not be built, error content or encoding) or unresolved (the connection ends)."
     },
     {
       "event": "inspection_unavailable",

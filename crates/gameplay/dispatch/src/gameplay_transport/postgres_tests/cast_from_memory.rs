@@ -239,7 +239,7 @@ async fn first_cast(
 
 /// Stores or removes an open weekly board as historical input.
 async fn open_weekly_board(h: &Harness, open: bool) -> TestResult {
-    use oteryn_gameplay_quests::quest::task_board::{TaskBoardData, WeeklyBoard};
+    use oteryn_gameplay_quests::quest::task_board::full::{TaskBoardData, WeeklyBoard};
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)

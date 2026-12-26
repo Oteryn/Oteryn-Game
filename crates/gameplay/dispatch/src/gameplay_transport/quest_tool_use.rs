@@ -531,7 +531,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         || target
                             .transform
                             .as_ref()
-                            .is_some_and(|spec| spec.replacement == appearance)
+                            .is_some_and(|spec| u32::from(spec.replacement) == appearance)
                 })
             });
         }
