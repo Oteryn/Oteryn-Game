@@ -1,18 +1,15 @@
 //! Echo callbacks composed with the existing Channel actor, map and kill owners.
 use super::{ComposedFreshAdmission, operator_event};
-use crate::content::item_ref::ItemDefinitionIndex;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
-use crate::map::overlay::{ChannelOverlay, TilePos, VolatileItem};
+use crate::map::overlay::TilePos;
 use crate::monster_owner_cycle::respawn_job::RespawnExit;
 use oteryn_foundation::CancellationToken;
-use oteryn_gameplay_domain::domain::echo_warden::{
-    EchoRaidPlan, PORTAL_ITEM_ID, SPAWN_STEP_MS, WARDEN_ADDS,
-};
+use oteryn_gameplay_domain::domain::echo_warden::{EchoRaidPlan, SPAWN_STEP_MS, WARDEN_ADDS};
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::echo_warden::{PORTAL_KEY, PORTAL_MARKER};
+use oteryn_gameplay_dispatch_core::gameplay_transport::echo_warden::{PORTAL_KEY, tile};
 
 /// Server-owned draws use the physical death occurrence and the admitted generation.
 pub(super) fn draw(
@@ -35,14 +32,6 @@ pub(super) fn draw(
         i64::from(maximum),
     ))
     .ok()
-}
-
-fn tile(position: MovementLocalPosition) -> Option<TilePos> {
-    Some(TilePos {
-        x: u16::try_from(position.x).ok()?,
-        y: u16::try_from(position.y).ok()?,
-        floor: i8::try_from(position.floor.checked_neg()?).ok()?,
-    })
 }
 
 fn has_ground(
@@ -164,42 +153,6 @@ fn ordinary_raid_plan(
     // documents both families and their counts, but does not publish their split.
     let family = draw(runtime, occurrence, "ECHO_RAID_FAMILY", 0, 1)?;
     EchoRaidPlan::select(warden_roll, completed, family == 1, WARDEN_ADDS).ok()
-}
-
-/// Portals are volatile encounter objects. They never create a carried Item or custody row.
-pub(super) fn append_portals(
-    overlay: &mut ChannelOverlay,
-    runtime: &ChannelRuntimeV1,
-    index: Option<&ItemDefinitionIndex>,
-    now_ms: u64,
-) {
-    let Some(index) = index else { return };
-    let Some(revision) = index.revision(PORTAL_KEY) else {
-        return;
-    };
-    let Some(reference) = index.definition_ref("Item", PORTAL_KEY, revision) else {
-        return;
-    };
-    for portal in runtime.echo_portals(now_ms) {
-        let Some(position) = tile(portal.position) else {
-            continue;
-        };
-        let mut attributes = PORTAL_MARKER.to_vec();
-        attributes.extend_from_slice(&reference.get().to_be_bytes());
-        attributes.extend_from_slice(&portal.occurrence);
-        // The actor owner's monotonic timer removes it; overlay decay uses Unix time.
-        if let Err(error) = overlay.add_volatile(
-            position,
-            VolatileItem {
-                id: u32::from(PORTAL_ITEM_ID),
-                count: 1,
-                attributes,
-            },
-            None,
-        ) {
-            operator_event(&format!("echo_warden_portal_view_failed reason={error:?}"));
-        }
-    }
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {

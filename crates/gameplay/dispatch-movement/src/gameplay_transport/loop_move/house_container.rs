@@ -1,7 +1,7 @@
 //! Named-House containers retain the existing container handles and nested item owner.
 //! A carried read grants no House custody; current House roots have their own fenced read.
-use super::super::ComposedFreshAdmission;
 use super::super::container_view::ContainerObservation;
+use super::super::host::{MovementHost, MovementOwner};
 use super::super::item_ref_admission::{definition_ref, generation_item_facts, pinned_index};
 use super::super::item_view::{ItemKey, ViewItem};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -11,7 +11,7 @@ use oteryn_protocol_oteryn::container_tree::MAX_CONTAINER_VIEW_ENTRIES;
 use std::num::NonZeroU32;
 
 pub(super) async fn observe(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     actor: ExactActorRef,
     fence: Option<CurrentCharacterItemFence>,
     target: ItemKey,
@@ -25,7 +25,11 @@ pub(super) async fn observe(
         return Some(ContainerObservation::Gone);
     };
     let _lane = super::super::flag_lane_checkout(
-        admission.try_spell_lane_permit().await.checkout_outcome(),
+        admission
+            .host
+            .try_spell_lane_permit()
+            .await
+            .checkout_outcome(),
     )?;
     let (context, index) = {
         let runtime = admission.runtime.lock().await;
@@ -147,17 +151,17 @@ pub(super) async fn observe(
     })
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::gameplay_transport) enum HouseMoveCommitFault {
+pub enum HouseMoveCommitFault {
     DelayedResponse,
     LostResponse,
     Rollback,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
-    pub(in crate::gameplay_transport) static HOUSE_MOVE_COMMIT_FAULT: HouseMoveCommitFault;
+    pub static HOUSE_MOVE_COMMIT_FAULT: HouseMoveCommitFault;
 }
 
 #[allow(
@@ -165,7 +169,7 @@ tokio::task_local! {
     reason = "binds the named-House destination and source observation"
 )]
 pub(super) async fn move_item(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     actor: ExactActorRef,
     command: super::super::connection::UseCommand,
     request: super::super::item_move::LoopMove,
@@ -216,7 +220,7 @@ pub(super) async fn move_item(
         return refused(LoopMoveRefusal::Rejected);
     };
     let command_ref = crate::foundation::CommandRef::new(command.game_session_id, id);
-    admission.mark_item_mutation(
+    admission.host.mark_item_mutation(
         command_ref,
         super::super::session_ingress::ItemMutationReceipt::HouseMove(context.receipt_context()),
     );
@@ -241,7 +245,7 @@ pub(super) async fn move_item(
         binding,
         equipped_slot,
     );
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     let write = async {
         match HOUSE_MOVE_COMMIT_FAULT.try_with(|fault| *fault) {
             Ok(HouseMoveCommitFault::DelayedResponse) => {

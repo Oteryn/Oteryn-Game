@@ -7,9 +7,9 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 
 #[path = "rope_pull.rs"]
 mod pull;
-pub(in crate::gameplay_transport) use pull::is_hole;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::rope::{agent_tool_jams};
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::rope::{secret_agent_rope};
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::rope::is_hole;
 
 #[cfg(test)]
 tokio::task_local! {
@@ -670,7 +670,7 @@ fn rope_in_channel(
         if jam() {
             return RopeTurn::Jam;
         }
-    } else if let Some(placement) = placement.filter(|&placement| pull::is_hole(&map, placement)) {
+    } else if let Some(placement) = placement.filter(|&placement| is_hole(&map, placement)) {
         return if jam() {
             RopeTurn::Jam
         } else {

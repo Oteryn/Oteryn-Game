@@ -11,15 +11,18 @@ fn source(capture: CapturedMovementItem, reset_epoch: u64) -> CapturePickupSourc
     CapturePickupSource::new(capture.creature, reset_epoch)
 }
 
-pub(super) async fn reconcile(admission: &ComposedFreshAdmission<'_, '_, '_>, claim: &str) -> bool {
+pub(super) async fn reconcile(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
+    claim: &str,
+) -> bool {
     let (Some(map), Some(key)) = (
-        admission.bundle_map(),
+        admission.host.bundle_map(),
         CapturePickupSource::entry_key(claim),
     ) else {
         return true;
     };
     // Publish only while holding the same lane as pickup and map views.
-    let Some(_permit) = admission.optional_spell_lane_permit().await else {
+    let Some(_permit) = admission.host.optional_spell_lane_permit().await else {
         return false;
     };
     let Some(capture) = map
@@ -44,7 +47,7 @@ pub(super) async fn reconcile(admission: &ComposedFreshAdmission<'_, '_, '_>, cl
 }
 
 pub(super) async fn pickup(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     actor: ExactActorRef,
     command: UseCommand,
     request: LoopMove,
@@ -52,7 +55,7 @@ pub(super) async fn pickup(
     key: u64,
 ) -> LoopMoveResult {
     let refused = LoopMoveResult::Refused;
-    let Some(map) = admission.bundle_map() else {
+    let Some(map) = admission.host.bundle_map() else {
         return refused(LoopMoveRefusal::NotSupported);
     };
     let Some(capture) = map.facts.captured_movement_item(key) else {
@@ -101,7 +104,7 @@ pub(super) async fn pickup(
             return refused(LoopMoveRefusal::Rejected);
         }
         let Some(at) =
-            super::super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)
+            super::super::bundle_map_position(&mut runtime, &admission.movement_cells, actor)
         else {
             return refused(LoopMoveRefusal::Stale);
         };

@@ -631,7 +631,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         let source_refusal: Option<std::borrow::Cow<'_, str>> = if !source_map_initialized {
             Some("event=step_rejected_source_map".into())
         } else {
-            match self.host.reconcile_cask_collision().await {
+            match super::loop_move::reconcile_cask_collision(self).await {
                 crate::durability::CheckoutOutcome::Acquired(()) => None,
                 crate::durability::CheckoutOutcome::Busy(busy) => return super::park_step(busy),
                 crate::durability::CheckoutOutcome::Failed(error) => {

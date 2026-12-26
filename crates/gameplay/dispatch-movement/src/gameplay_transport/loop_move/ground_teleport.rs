@@ -7,7 +7,7 @@ use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::map::boot::BundleCollisionIndexExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-pub(super) fn drop_position(
+pub fn drop_position(
     base: &WorldBase,
     cells: &NativeEntryMovementCells,
     actor: (i32, i32, i16),
@@ -17,7 +17,7 @@ pub(super) fn drop_position(
     route(cells, to)
 }
 
-pub(super) fn route(
+pub fn route(
     cells: &NativeEntryMovementCells,
     entry: WorldTilePosition,
 ) -> Result<Option<Vec<WorldTilePosition>>, LoopMoveResult> {
@@ -80,8 +80,8 @@ fn landing(
     }))
 }
 
-pub(super) async fn move_guards<'a>(
-    admission: &'a ComposedFreshAdmission<'_, '_, '_>,
+pub async fn move_guards<'a>(
+    admission: &'a MovementOwner<'_, '_, '_, '_, impl MovementHost>,
 ) -> (
     tokio::sync::MutexGuard<'a, crate::foundation::ChannelRuntimeV1>,
     tokio::sync::MutexGuard<'a, super::super::actor_spell::ChannelSpellStates>,
@@ -96,7 +96,7 @@ pub(super) async fn move_guards<'a>(
     }
 }
 
-pub(super) struct GroundDropProof<'a> {
+pub struct GroundDropProof<'a> {
     pub actor: ExactActorRef,
     pub fence: CurrentCharacterItemFence,
     pub origin: (i32, i32, i16),
@@ -110,13 +110,13 @@ pub(super) struct GroundDropProof<'a> {
 }
 
 impl GroundDropProof<'_> {
-    pub(super) fn current<'a>(
+    pub fn current<'a>(
         &'a self,
-        admission: &'a ComposedFreshAdmission<'_, '_, '_>,
+        admission: &'a MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>> {
         Box::pin(async move {
             let session = self.fence.game_session_id;
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             if matches!(self.script, Some(SourceItemOrigin::Door { .. }))
                 && let Ok(barrier) = DOOR_RELOCATION_PROOF.try_with(std::sync::Arc::clone)
             {
@@ -152,7 +152,7 @@ impl GroundDropProof<'_> {
             {
                 return false;
             }
-            let cells = admission.movement_cells();
+            let cells = &admission.movement_cells;
             let Some(at) = super::super::bundle_map_position(&mut runtime, cells, self.actor)
             else {
                 return false;
@@ -191,7 +191,7 @@ impl GroundDropProof<'_> {
                         {
                             return false;
                         }
-                        super::super::paced_movement::door_step_out_destination(
+                        super::super::paced_movement::special_movement::door::door_step_out_destination(
                             admission,
                             &runtime,
                             at.map,
@@ -213,7 +213,7 @@ impl GroundDropProof<'_> {
                             y: self.entry.y,
                             z: -i32::from(self.entry.floor),
                         };
-                        let now = admission.owner_now();
+                        let now = admission.host.owner_now();
                         view::placement_of(hole).is_some_and(|(spot, _)| {
                             crate::map::overlay::pickup::within_reach(actor_tile, spot)
                                 && super::super::item_craft::rope::is_hole(&map, hole)
@@ -263,8 +263,8 @@ impl GroundDropProof<'_> {
     clippy::too_many_arguments,
     reason = "forward the fenced move and qualified hops"
 )]
-pub(super) async fn commit(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn commit(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     permit: &SpellLanePermit,
     fence: &CurrentCharacterItemFence,
     command: CommandRef,
@@ -303,7 +303,7 @@ fn ground_teleport_drop_uses_landing_without_extending_reach() -> Result<(), Str
         tests::{floor_items, floor_pins, teleport_bundle},
     };
 
-    let (runtime, _, _) = super::super::actor_spell::tests::runtime_with_player(0xbd);
+    let (runtime, _, _) = super::super::actor_spell::test_runtime::runtime_with_player(0xbd);
     let world = runtime.binding().world_id();
     let channel = runtime.binding().channel_id().ok_or("channel fixture")?;
     let room =
