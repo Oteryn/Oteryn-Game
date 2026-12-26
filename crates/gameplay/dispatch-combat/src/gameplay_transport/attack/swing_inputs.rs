@@ -130,12 +130,14 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         let (note, read) = if patient {
             // The combat tick is background work, which waits without a place in the queue.
             // A swing has nothing to work with before this read, so the read waits in turn.
-            crate::durability::DurabilityRoot::with_holder_owner(Box::pin(async {
-                oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget::for_command(self.root)
-                    .retry_unavailable(read)
-                    .await
-            }))
-            .await
+            // Boxed here: the callers' packages cannot prove that the closure's future is `Send`.
+            let turn: std::pin::Pin<Box<dyn Future<Output = _> + Send + '_>> =
+                Box::pin(async {
+                    oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget::for_command(self.root)
+                        .retry_unavailable(read)
+                        .await
+                });
+            crate::durability::DurabilityRoot::with_holder_owner(turn).await
         } else {
             read().await
         }

@@ -667,7 +667,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 .record_spell_kills(
                     &mut runtime,
                     &states,
-                    report.receipts.iter().map(|r| &r.batch),
+                    &report.receipts.iter().map(|r| &r.batch).collect::<Vec<_>>(),
                 )
                 .await;
             return Ok(report);
@@ -1081,7 +1081,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                     .record_spell_kills(
                         &mut runtime,
                         &states,
-                        report.receipts.iter().map(|r| &r.batch),
+                        &report.receipts.iter().map(|r| &r.batch).collect::<Vec<_>>(),
                     )
                     .await;
                 return Ok(report);
@@ -1107,7 +1107,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             .record_spell_kills(
                 &mut runtime,
                 &states,
-                report.receipts.iter().map(|r| &r.batch),
+                &report.receipts.iter().map(|r| &r.batch).collect::<Vec<_>>(),
             )
             .await;
         Ok(report)

@@ -236,11 +236,11 @@ pub trait CombatHost: Sync {
         prepared: PreparedNativeHealthNames,
     ) -> impl Future<Output = ReadNativeHealthNames>;
 
-    fn record_spell_kills<'r>(
+    fn record_spell_kills(
         &self,
         runtime: &mut ChannelRuntimeV1,
         states: &ChannelSpellStates,
-        receipts: impl Iterator<Item = &'r CombatBatchReceipt>,
+        receipts: &[&CombatBatchReceipt],
     ) -> impl Future<Output = ()>;
 
     fn record_spell_kills_locked<'r>(
