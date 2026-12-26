@@ -1,0 +1,33 @@
+{
+  "mages_tower_world_kills": 2000,
+  "mageslayer": "oteryn:achievement/mageslayer",
+  "mageslayer_goal": 2,
+  "roshamuul_goals": [
+    20,
+    20
+  ],
+  "voice_ms": 3600000,
+  "tower_ms": 300000,
+  "tower_center": [
+    33142,
+    31529,
+    2
+  ],
+  "tower_exit": [
+    33142,
+    31529,
+    3
+  ],
+  "tower_minimum": 250,
+  "tower_radius": 10,
+  "trapped_weight": 10,
+  "serpent_final": 2000,
+  "serpent_middle": 1000,
+  "serpent_reset": 2000,
+  "demon_step": 100,
+  "demon_jump": 400,
+  "voice_slots": 25,
+  "voice_goal": 100,
+  "hive_goal": 200,
+  "voice_waves": 25
+}

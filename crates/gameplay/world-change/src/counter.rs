@@ -1,5 +1,30 @@
 //! Credited World progress. Persistence, current authority and native source eligibility
 //! stay with the existing World-event owner and its consumers.
+type Key = &'static str;
+crate::content_constants! {
+    "../../../../content/encounters/world-changes/counter-goals.json",
+    mages_tower_world_kills: u64,
+    mageslayer: Key,
+    mageslayer_goal: u32,
+    roshamuul_goals: [u64; 2],
+    voice_ms: u64,
+    tower_ms: u64,
+    tower_center: (i32,i32,i16),
+    tower_exit: (i32,i32,i16),
+    tower_minimum: u64,
+    tower_radius: u32,
+    trapped_weight: u64,
+    serpent_final: u64,
+    serpent_middle: u64,
+    serpent_reset: u64,
+    demon_step: i128,
+    demon_jump: u128,
+    voice_slots: u8,
+    voice_goal: u64,
+    hive_goal: u64,
+    voice_waves: u64,
+}
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -61,7 +86,7 @@ impl CounterKind {
         match self {
             // BR revision 428136 omits both gates' counts. Use its documented
             // 20-task shared access threshold for Roshamuul Mountains.
-            Self::Roshamuul => Some([20, 20]),
+            Self::Roshamuul => Some(FACTS.roshamuul_goals),
             _ => None,
         }
     }
@@ -168,18 +193,22 @@ impl CounterState {
             CounterKind::MagesTower => (1..=4).contains(&self.stage),
             CounterKind::TheirMastersVoice => {
                 (1..=4).contains(&self.stage)
-                    && self.counts[2] < (1 << 25)
+                    && self.counts[2] < (1 << FACTS.voice_slots)
                     && match self.stage {
-                        1 => self.counts[0] < 100 && self.counts[1] == 0 && self.counts[2] == 0,
+                        1 => {
+                            self.counts[0] < FACTS.voice_goal
+                                && self.counts[1] == 0
+                                && self.counts[2] == 0
+                        }
                         2 => {
-                            self.counts[0] >= 100
-                                && (1..=25).contains(&self.counts[1])
-                                && self.counts[2] != (1 << 25) - 1
+                            self.counts[0] >= FACTS.voice_goal
+                                && (1..=FACTS.voice_waves).contains(&self.counts[1])
+                                && self.counts[2] != (1 << FACTS.voice_slots) - 1
                         }
                         _ => {
-                            self.counts[0] >= 100
-                                && self.counts[1] == 25
-                                && self.counts[2] == (1 << 25) - 1
+                            self.counts[0] >= FACTS.voice_goal
+                                && self.counts[1] == FACTS.voice_waves
+                                && self.counts[2] == (1 << FACTS.voice_slots) - 1
                         }
                     }
             }
@@ -297,22 +326,24 @@ impl CounterState {
                 if next.deadline_ms.is_none() {
                     next.deadline_ms = Some(
                         now_ms
-                            .checked_add(3_600_000)
+                            .checked_add(FACTS.voice_ms)
                             .ok_or(CounterError::Overflow)?,
                     );
                 }
                 add(&mut next.counts[0], 1)?;
-                if next.stage == 1 && next.counts[0] >= 100 {
+                if next.stage == 1 && next.counts[0] >= FACTS.voice_goal {
                     next.stage = 2;
                     next.counts[1] = 1;
                 }
             }
             (CounterKind::TheirMastersVoice, Credit::VoiceServant { wave, ordinal })
-                if next.stage == 2 && u64::from(wave) == next.counts[1] && ordinal < 25 =>
+                if next.stage == 2
+                    && u64::from(wave) == next.counts[1]
+                    && ordinal < FACTS.voice_slots =>
             {
                 next.counts[2] |= 1_u64 << ordinal;
-                if next.counts[2] == (1_u64 << 25) - 1 {
-                    if next.counts[1] == 25 {
+                if next.counts[2] == (1_u64 << FACTS.voice_slots) - 1 {
+                    if next.counts[1] == FACTS.voice_waves {
                         next.stage = 3;
                     } else {
                         next.counts[1] += 1;
@@ -337,9 +368,9 @@ impl CounterState {
             }
             (CounterKind::FireFeathered, Credit::Kill(0)) if next.stage < 3 => {
                 add(&mut next.counts[0], 1)?;
-                next.stage = if next.counts[0] >= 2000 {
+                next.stage = if next.counts[0] >= FACTS.serpent_final {
                     3
-                } else if next.counts[0] >= 1000 {
+                } else if next.counts[0] >= FACTS.serpent_middle {
                     2
                 } else {
                     1
@@ -361,7 +392,11 @@ impl CounterState {
             }
             (CounterKind::MagesTower, Credit::Kill(2)) if next.stage == 2 => {
                 next.stage = 3;
-                next.deadline_ms = Some(now_ms.checked_add(300_000).ok_or(CounterError::Overflow)?);
+                next.deadline_ms = Some(
+                    now_ms
+                        .checked_add(FACTS.tower_ms)
+                        .ok_or(CounterError::Overflow)?,
+                );
             }
             (CounterKind::MagesTower, Credit::Kill(1..=2)) => {}
             (CounterKind::HiveBorn, Credit::Task(task @ 0..=5)) => {
@@ -384,7 +419,7 @@ impl CounterState {
             (CounterKind::Overhunting, Credit::TrappedWolves(units))
                 if units > 0 && next.stage == 2 =>
             {
-                add(&mut next.counts[1], u64::from(units) * 10)?
+                add(&mut next.counts[1], u64::from(units) * FACTS.trapped_weight)?
             }
             (CounterKind::Overhunting, Credit::Kill(0..=1)) => {}
             (CounterKind::Deeplings, Credit::HeartDestroyed) if next.stage == 1 => {
@@ -422,7 +457,7 @@ impl CounterState {
         if kind == CounterKind::FireFeathered
             && next.stage == 3
             && next.condition
-            && next.counts[1] >= 2000
+            && next.counts[1] >= FACTS.serpent_reset
         {
             next.stage = 1;
             next.counts = [0; 3];
@@ -504,14 +539,14 @@ impl CounterState {
             }
             CounterKind::DemonWars => {
                 let difference = i128::from(next.counts[0]) - i128::from(next.counts[1]);
-                let step = if difference >= 100 {
+                let step = if difference >= FACTS.demon_step {
                     1_i8
-                } else if difference <= -100 {
+                } else if difference <= -FACTS.demon_step {
                     -1
                 } else {
                     0
                 };
-                if next.stage == 3 && difference.unsigned_abs() >= 400 {
+                if next.stage == 3 && difference.unsigned_abs() >= FACTS.demon_jump {
                     next.stage = if difference > 0 { 5 } else { 1 };
                 } else {
                     next.stage = u8::try_from((next.stage as i8 + step).clamp(1, 5))
@@ -524,11 +559,11 @@ impl CounterState {
                     .checked_sub(next.entered_epoch)
                     .ok_or(CounterError::InvalidState)?;
                 next.stage = match next.stage {
-                    1 if next.counts[0] >= 200 => 2,
-                    2 if next.counts[1] >= 200 => 3,
+                    1 if next.counts[0] >= FACTS.hive_goal => 2,
+                    2 if next.counts[1] >= FACTS.hive_goal => 3,
                     2 if age >= 3 => 1,
                     3 if age >= 5 => {
-                        if next.counts[1] >= 200 {
+                        if next.counts[1] >= FACTS.hive_goal {
                             2
                         } else {
                             1
@@ -994,15 +1029,15 @@ pub const PERSONAL_PHASE_GATES: [PersonalPhaseGate; 1] = [PersonalPhaseGate {
     kind: CounterKind::MagesTower,
     stage: 2,
     credit_lane: 0,
-    minimum: 250,
-    center: (33142, 31529, 2),
-    radius: 10,
-    exit: (33142, 31529, 3),
+    minimum: FACTS.tower_minimum,
+    center: FACTS.tower_center,
+    radius: FACTS.tower_radius,
+    exit: FACTS.tower_exit,
 }];
 
-pub const MAGES_TOWER_WORLD_KILLS: u64 = 2000;
-pub const MAGESLAYER: &str = "oteryn:achievement/mageslayer";
-pub const MAGESLAYER_GOAL: u32 = 2;
+pub const MAGES_TOWER_WORLD_KILLS: u64 = FACTS.mages_tower_world_kills;
+pub const MAGESLAYER: &str = FACTS.mageslayer;
+pub const MAGESLAYER_GOAL: u32 = FACTS.mageslayer_goal;
 
 impl CounterState {
     /// The death that converts the energized mage begins the final encounter.
