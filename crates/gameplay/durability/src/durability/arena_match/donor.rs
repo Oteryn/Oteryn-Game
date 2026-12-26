@@ -58,10 +58,50 @@ pub const OPPONENTS: [[&str; 10]; 3] = [
     ],
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Reward {
     pub root: u16,
     pub contents: Vec<(u16, u32)>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RankPrizes {
+    bag: Reward,
+    backpack: Reward,
+    weapons: [u16; 3],
+    trophy: u16,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Prizes {
+    ranks: [RankPrizes; 3],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PRIZES: std::sync::LazyLock<Prizes> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/arenas/svargrond-rewards.json"
+    ))
+    .expect("invalid encounters/arenas/svargrond-rewards.json")
+});
+
+#[test]
+fn loads_prizes() {
+    assert!(PRIZES.ranks.iter().all(|rank| {
+        [&rank.bag, &rank.backpack].iter().all(|reward| {
+            reward.root != 0
+                && !reward.contents.is_empty()
+                && reward
+                    .contents
+                    .iter()
+                    .all(|&(id, count)| id != 0 && (1..=100).contains(&count))
+        }) && !rank.weapons.contains(&0)
+            && rank.trophy != 0
+    }));
 }
 
 pub fn reward(rank: u8, category: u8, choice: u8) -> Option<Reward> {
@@ -71,40 +111,17 @@ pub fn reward(rank: u8, category: u8, choice: u8) -> Option<Reward> {
     {
         return None;
     }
-    let (root, contents): (u16, &[(u16, u32)]) = match (rank, category) {
-        (1, 1) => (
-            2856,
-            &[(2995, 1), (6570, 1), (6574, 1), (6569, 10), (7377, 1)],
-        ),
-        (2, 1) => (2856, &[(6569, 10), (7375, 1), (6574, 1), (7183, 1)]),
-        (3, 1) => (2856, &[(6569, 10), (6574, 1), (7372, 1), (5080, 1)]),
-        (1, 2) => (7342, &[(7364, 100), (7365, 100)]),
-        // A donor stack of 200 is delivered as two legal stacks of 100.
-        (2, 2) => (
-            7342,
-            &[
-                (7365, 100),
-                (3450, 100),
-                (3450, 100),
-                (11605, 1),
-                (11615, 1),
-            ],
-        ),
-        (3, 2) => (
-            7342,
-            &[(11603, 1), (11609, 1), (7443, 1), (7440, 1), (6528, 100)],
-        ),
-        (1, 3) => ([7392, 7380, 7406][usize::from(choice - 1)], &[]),
-        (2, 3) => ([7415, 7389, 7384][usize::from(choice - 1)], &[]),
-        (3, 3) => ([7429, 7434, 7390][usize::from(choice - 1)], &[]),
-        (1, 4) => (5807, &[]),
-        (2, 4) => (5806, &[]),
-        (3, 4) => (5805, &[]),
+    let prizes = &PRIZES.ranks[usize::from(rank - 1)];
+    let root = match category {
+        1 => return Some(prizes.bag.clone()),
+        2 => return Some(prizes.backpack.clone()),
+        3 => prizes.weapons[usize::from(choice - 1)],
+        4 => prizes.trophy,
         _ => return None,
     };
     Some(Reward {
         root,
-        contents: contents.to_vec(),
+        contents: Vec::new(),
     })
 }
 
