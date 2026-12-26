@@ -12,6 +12,7 @@ use crate::durability::character_build::{
     convert_vocation,
 };
 use crate::durability::character_progression::CharacterProgressionError;
+use crate::gameplay_transport::npc_command::dialogue::services::TEXT as LINES;
 
 /// Always derive `after` using the same cumulative-progress conversion the writer verifies
 /// (SKILLS-0 §3.3), never by copying raw levels/tries or resetting progress. A formula's `None`
@@ -449,7 +450,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || progress.level < 8
                 || before.vocation() != NO_VOCATION
             {
-                return cancel("Reach level 8 before making your first vocation choice.");
+                return cancel(LINES.vocation_choice_level);
             }
             // Crystal ff7ede59 dawnport.lua:55 calls setVocation; player.cpp:125-134
             // leaves existing stance/conditions intact. Preserve the durable key as well.
@@ -540,7 +541,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let current = match self.npc_vocation_fence_within(session, &budget).await {
             Ok(Some(current)) => current,
             Ok(None) => return reject("The choice committed; your session is no longer current."),
-            Err(_) => return reject("The choice committed; please ask me again in a moment."),
+            Err(_) => return reject(LINES.vocation_choice_retry),
         };
         if !same_authority(&retained.fence, &current)
             || current.expected_character_revision != character_revision
@@ -587,7 +588,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         answer(
             choice.npc,
             D::Ok,
-            &format!("Your vocation is now {}.", choice.selected),
+            &LINES.vocation_choice_success.render([&choice.selected]),
         )
     }
 }

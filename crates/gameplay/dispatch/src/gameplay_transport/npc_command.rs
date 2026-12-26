@@ -11,6 +11,7 @@
 //! against the server catalogue and the connection commits it as one durable NPC trade
 //! (NPC-TRADE-1). Nothing here is durable.
 
+use crate::gameplay_transport::npc_command::dialogue::services::TEXT as LINES;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 
@@ -743,10 +744,7 @@ impl NpcConversations {
                 return None;
             }
             if npc.key == RASHID_NPC_KEY && !rashid_trade_allowed() {
-                outcome = Self::bank_reply(
-                    intent,
-                    "Sorry, but you do not belong to my exclusive customers. I have to make sure that I can trust in the quality of your wares.".into(),
-                );
+                outcome = Self::bank_reply(intent, LINES.npc_command_rashid.into());
                 return self.close_window(session, None);
             }
             let selection = if let Some(category) = category {
@@ -1759,15 +1757,9 @@ pub(super) async fn npc_bank_talk(
                 return None;
             }
             let reply = match intent.text.trim().to_ascii_lowercase().as_str() {
-                "event" | "mission" | "torch" => {
-                    "Take a magical torch from the fire basin to the southwest. It lasts a day. Renew each of the ten basins once and keep every light burning until the event ends."
-                }
-                "location" | "locations" => {
-                    "Look in Dwacatra, Hero Cave, the Magician Quarter, Morguthis Tomb, Drefia, the Forbidden Lands, Formorgar Glacier, Hellgate, the Plains of Havoc, and Ramoa."
-                }
-                "reward" | "lightbearer" => {
-                    "If the world succeeded, look for Fafnar's statue to the north for your participation reward. Those who renewed all ten may also use the southeast basin and the west basin."
-                }
+                "event" | "mission" | "torch" => LINES.npc_command_torch,
+                "location" | "locations" => LINES.npc_command_locations,
+                "reward" | "lightbearer" => LINES.npc_command_reward,
                 _ => return None,
             };
             Some(quest_dialogue::Choice {
@@ -2240,8 +2232,8 @@ pub(super) async fn npc_bank_talk(
                 state.bank_amount = Some(prompt);
             }
             return reply(match kind {
-                BankAmountKind::Deposit => "You do not have enough gold.".into(),
-                BankAmountKind::Withdraw => "There is not enough gold on your account.".into(),
+                BankAmountKind::Deposit => LINES.npc_command_deposit_gold.into(),
+                BankAmountKind::Withdraw => LINES.npc_command_withdraw_gold.into(),
             });
         }
         Err(_) => return ordinary,
@@ -2339,12 +2331,12 @@ pub(super) async fn npc_bank_talk(
         return bank_balance::reply(&intent, preview.balance, preview.house_reserved);
     }
     if preview.junior {
-        return reply("You can use the bank once you have left the island.".into());
+        return reply(LINES.npc_command_island.into());
     }
     if let BankNpcIntent::Transfer { amount, .. } = &parsed
         && *amount > preview.balance
     {
-        return reply("There is not enough gold on your account.".into());
+        return reply(LINES.npc_command_withdraw_gold.into());
     }
     if let Some(refusal) = preview.recipient_refusal {
         return reply(bank_npc::refusal_reply(refusal).into());
@@ -2367,12 +2359,12 @@ pub(super) async fn npc_bank_talk(
             BankNpcOperation::Deposit(preview.eligible_coins)
         }
         BankNpcIntent::DepositAll => {
-            return reply("You do not have enough gold in your backpack.".into());
+            return reply(LINES.npc_command_backpack_gold.into());
         }
         BankNpcIntent::Withdraw(amount) => BankNpcOperation::Withdraw(amount),
         BankNpcIntent::Transfer { amount, .. } => {
             let Some((recipient, name)) = preview.recipient else {
-                return reply("This player does not exist.".into());
+                return reply(LINES.npc_command_player_missing.into());
             };
             BankNpcOperation::Transfer {
                 amount,
@@ -2382,7 +2374,7 @@ pub(super) async fn npc_bank_talk(
         }
     };
     if !matches!(operation, BankNpcOperation::Transfer { .. }) && coins.is_none() {
-        return reply("There is not enough room in your backpack.".into());
+        return reply(LINES.npc_command_backpack_room.into());
     }
     let line = operation.prompt();
     let Ok(confirmation) =
@@ -3206,5 +3198,29 @@ pub(super) mod dialogue {
         full: 1 => ["{}"],
         available: 1 => ["{tasks}"],
         assigned: 1 => ["{}"],
+    });
+
+    catalogue!(services, "../../../../../content/npcs/services-dialogue.json", [
+        vocation_choice_level, vocation_choice_retry, endgame_soul_task, endgame_cleanse,
+        endgame_regular, endgame_all_taints, endgame_expedition, endgame_mission,
+        endgame_sacrifice, endgame_detour, endgame_confirm, endgame_decline,
+        endgame_reward_locked, endgame_cleansed, endgame_cooldown, endgame_no_taints,
+        endgame_ineligible, endgame_bakragore, endgame_offerings, endgame_mission_level,
+        endgame_ask_time, endgame_quest_started, endgame_mission_started,
+        endgame_mission_accepted, paid_travel_platform, paid_travel_harlow, paid_travel_sails,
+        paid_travel_honeymoon, paid_travel_sinbeard, paid_travel_unavailable,
+        paid_travel_premium, paid_travel_cheese, paid_travel_stench, paid_travel_blood,
+        paid_travel_wait, paid_travel_arrival, paid_travel_expired, paid_travel_transfer,
+        paid_travel_funds, paid_travel_decline_transfer, paid_travel_leave_world,
+        paid_travel_storm, paid_travel_transfer_check, paid_travel_vengoth, npc_command_rashid,
+        npc_command_torch, npc_command_locations, npc_command_reward, npc_command_deposit_gold,
+        npc_command_withdraw_gold, npc_command_island, npc_command_backpack_gold,
+        npc_command_player_missing, npc_command_backpack_room,
+    ], {
+        vocation_choice_success: 1 => ["{}"],
+        paid_travel_charter: 1 => ["{}"],
+        paid_travel_return_fare: 1 => ["{fare}"],
+        paid_travel_sail_pass: 1 => ["{}"],
+        paid_travel_passage: 2 => ["{}", "{fare}"],
     });
 }
