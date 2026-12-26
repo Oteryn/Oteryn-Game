@@ -1,9 +1,13 @@
 //! Core part of `gameplay_transport::charm_progression`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+use super::AdmissionOwners;
+use super::item_ref_admission::pinned_index;
+use super::npc_command::bank_coin_definitions;
 use crate::content::ProjectEvidenceLimits;
 use crate::domain::bestiary::BestiaryRace;
-use crate::durability::charm_state::BestiaryCharmEntry;
-use crate::durability::charm_state::BestiaryCharmFacts;
+use crate::durability::charm_state::{BestiaryCharmEntry, BestiaryCharmFacts};
+use crate::durability::item_fee_burn::FeeChangeFacts;
+use oteryn_gameplay_items::item_ref_admission::generation_item_facts;
 use std::sync::LazyLock;
 
 tokio::task_local! {
@@ -45,6 +49,15 @@ pub struct Bestiary {
     pub races: Vec<BestiaryRace>,
     pub facts: BestiaryCharmFacts,
     pub bosses: Vec<crate::domain::bosstiary::BosstiaryBoss>,
+}
+
+/// W18: the finished Bestiary entry required to select a Tenacity display.
+pub fn bestiary_race_completion_threshold(key: &str) -> Option<u32> {
+    bestiary()?
+        .races
+        .iter()
+        .find(|race| race.key() == key)
+        .map(BestiaryRace::final_kill_threshold)
 }
 
 pub fn bestiary() -> Option<&'static Bestiary> {
@@ -97,4 +110,36 @@ pub fn bestiary() -> Option<&'static Bestiary> {
 /// The canonical Bestiary races in wire index order (index = position + 1).
 pub fn canonical_races() -> Option<&'static [BestiaryRace]> {
     bestiary().map(|b| b.races.as_slice())
+}
+
+/// The remove's coin facts: the current coin definitions and the main backpack's.
+pub fn fee_change(
+    admission: &AdmissionOwners<'_, '_, '_>,
+    runtime: &crate::foundation::ChannelRuntimeV1,
+    backpack: Option<&crate::durability::item_transfer::CharacterBackpack>,
+    item_instance_ids: [[u8; 16]; 2],
+) -> Option<FeeChangeFacts> {
+    let (gold, platinum, crystal) = bank_coin_definitions(admission, runtime)?;
+    let index = pinned_index(runtime, admission.active_generation)?;
+    let fallback = crate::durability::item_mint::TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: "oteryn:item.tibia.i2854".into(),
+        revision_ref: index.revision("oteryn:item.tibia.i2854")?.into(),
+    };
+    let native = admission
+        .active_generation
+        .and_then(crate::content::ActiveGeneration::native_gameplay)?;
+    let definition = backpack.map_or(&fallback, |b| &b.backpack.definition);
+    let backpack = generation_item_facts(native, definition).ok()?;
+    Some(FeeChangeFacts {
+        item_instance_ids,
+        gold,
+        platinum,
+        crystal,
+        backpack,
+    })
+}
+
+pub fn canonical_bosses() -> Option<&'static [crate::domain::bosstiary::BosstiaryBoss]> {
+    bestiary().map(|b| b.bosses.as_slice())
 }

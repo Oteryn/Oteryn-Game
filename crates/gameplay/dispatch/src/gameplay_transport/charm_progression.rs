@@ -15,10 +15,10 @@ use super::task_board::host::GuildReply;
 use super::task_board::host::{
     AdmissionRetryBudget, AdmittedSession, ComposedFreshAdmission, OfferedCapability,
 };
-use crate::domain::bestiary::BestiaryRace;
 use crate::durability::DurabilityError;
-use crate::durability::charm_state::{CharacterCharmState, CharmCommandOccurrence, CharmRemoveFee, CharmStateError};
-use crate::durability::item_fee_burn::FeeChangeFacts;
+use crate::durability::charm_state::{
+    CharacterCharmState, CharmCommandOccurrence, CharmRemoveFee, CharmStateError,
+};
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::charm::{
     CharmAssignDisposition, CharmAssignIntent, CharmUnlockStageIntent,
@@ -40,11 +40,6 @@ pub(super) async fn observe_guard<T>(
     } else {
         guard.await
     }
-}
-
-/// W18: the finished Bestiary entry required to select a Tenacity display.
-pub(super) fn bestiary_race_completion_threshold(key: &str) -> Option<u32> {
-    bestiary()?.races.iter().find(|race| race.key() == key).map(BestiaryRace::final_kill_threshold)
 }
 
 #[cfg(test)]
@@ -73,35 +68,6 @@ pub(super) fn offered_for_sources(
         }
     }
     offers
-}
-
-/// The remove's coin facts: the current coin definitions and the main backpack's.
-pub(super) fn fee_change(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    runtime: &crate::foundation::ChannelRuntimeV1,
-    backpack: Option<&crate::durability::item_transfer::CharacterBackpack>,
-    item_instance_ids: [[u8; 16]; 2],
-) -> Option<FeeChangeFacts> {
-    let (gold, platinum, crystal) =
-        super::task_board::host::bank_coin_definitions(admission, runtime)?;
-    let index = super::task_board::host::pinned_index(runtime, admission.active_generation)?;
-    let fallback = crate::durability::item_mint::TypedDefinitionRef {
-        family: "Item".into(),
-        production_key: "oteryn:item.tibia.i2854".into(),
-        revision_ref: index.revision("oteryn:item.tibia.i2854")?.into(),
-    };
-    let native = admission
-        .active_generation
-        .and_then(crate::content::ActiveGeneration::native_gameplay)?;
-    let definition = backpack.map_or(&fallback, |b| &b.backpack.definition);
-    let backpack = super::task_board::host::generation_item_facts(native, definition).ok()?;
-    Some(FeeChangeFacts {
-        item_instance_ids,
-        gold,
-        platinum,
-        crystal,
-        backpack,
-    })
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -605,15 +571,11 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::GUARD_STAGE;
-
-use oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::{Bestiary, bestiary};
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::canonical_races;
+use oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::{Bestiary, GUARD_STAGE, bestiary};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::{
+    bestiary_race_completion_threshold, canonical_bosses, canonical_races, fee_change,
+};
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "charm_progression_tests.rs"]
 mod tests;
-
-pub(super) fn canonical_bosses() -> Option<&'static [crate::domain::bosstiary::BosstiaryBoss]> {
-    bestiary().map(|b| b.bosses.as_slice())
-}

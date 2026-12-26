@@ -6,8 +6,8 @@ use super::weapon_proficiency_select;
 use crate::durability::weapon_proficiency_state::{
     ProficiencySubmission, ProficiencySubmissionReceipt,
 };
-use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::foundation::{ChannelId, GameSessionId};
+use crate::foundation::GameSessionId;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_proficiency_receipt::house_origin;
 use oteryn_protocol_oteryn::weapon_proficiency::{
     ModificationReply, ModificationResult, SelectPerkReply, SelectPerkResult,
 };
@@ -73,17 +73,6 @@ pub(super) async fn receipt_controller_current(
     owner.command_controller_current(admitted).await
         && (actor.runtime_scope() != fence.runtime_scope
             || actor_is_current(&*owner.runtime.lock().await, admitted))
-}
-
-pub(super) fn house_origin(
-    admitted: AdmittedSession,
-    fence: &CurrentCharacterItemFence,
-) -> Option<ChannelId> {
-    // The origin Channel still hosts the actor while the named House owns item custody.
-    admitted
-        .runtime_actor
-        .is_some_and(|actor| actor.runtime_scope() != fence.runtime_scope)
-        .then_some(admitted.channel_id)
 }
 
 pub(super) async fn authorize_replay(

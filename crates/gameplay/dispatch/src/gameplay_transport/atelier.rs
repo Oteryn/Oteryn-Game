@@ -11,6 +11,7 @@ mod v2;
 #[path = "atelier/workshop.rs"]
 mod workshop;
 
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::atelier::dispatch_atelier;
 pub use oteryn_gameplay_progression::atelier::{
     AtelierAction, AtelierCommit, AtelierRefusal, AtelierState,
 };
@@ -73,16 +74,6 @@ pub(super) mod checkout_probe {
     ) -> std::task::Poll<T> {
         std::future::poll_fn(|cx| std::task::Poll::Ready(read.as_mut().poll(cx))).await
     }
-}
-
-/// Pure state-transition boundary; the wire path below adds the admitted Character fence,
-/// ordinary item/fee custody and immutable durable receipts.
-pub fn dispatch_atelier(
-    state: &mut AtelierState,
-    expected_revision: u64,
-    action: AtelierAction,
-) -> Result<AtelierCommit, AtelierRefusal> {
-    state.commit(expected_revision, action)
 }
 
 /// Server commands on the admitted Character owner, shared by admission and the Wheel wire route.
