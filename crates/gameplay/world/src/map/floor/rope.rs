@@ -10,11 +10,32 @@ pub fn is_rope_spot_item(source_id: u32, ground: bool) -> bool {
     if ground {
         ROPE_GROUND.contains(&source_id)
     } else {
-        source_id == ROPE_OVERLAY
+        source_id == *ROPE_OVERLAY
     }
 }
 
-const ROPE_OVERLAY: u32 = 12935;
+#[allow(clippy::expect_used)] // Embedded spell parameters must identify a single overlay.
+static ROPE_OVERLAY: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| {
+    let spells: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/abilities/definitions/player-spells.json"
+    ))
+    .expect("player spells");
+    let parameters = spells["bundles"]
+        .as_array()
+        .expect("spell bundles")
+        .iter()
+        .filter_map(|row| row.pointer("/bundle/spell/execution/native_behavior/parameters"))
+        .find(|p| p["mode"] == "rope_up")
+        .expect("rope spell");
+    let [overlay]: [u32; 1] =
+        serde_json::from_value(parameters["rope_top_items"].clone()).expect("rope overlay");
+    overlay
+});
+
+#[test]
+fn rope_overlay_content_loads() {
+    assert_ne!(*ROPE_OVERLAY, 0);
+}
 
 /// Whether a resolved tile has a ground or top-level rope spot.
 pub fn is_bundle_rope_spot(tile: &crate::map::view::ComposedTile) -> bool {

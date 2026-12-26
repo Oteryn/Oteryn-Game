@@ -18,7 +18,11 @@ oteryn_gameplay_world_change::content_constants! {
     containers: [u16; 11],
     actions: [u16; 8],
     furniture: (u16,u16),
+    lock_actions: [u16; 2],
 }
+
+const LOCK_ACTION: u16 = FACTS.lock_actions[0];
+const ALT_LOCK_ACTION: u16 = FACTS.lock_actions[1];
 
 #[path = "door/key_use_observation.rs"]
 mod key_use_observation;
@@ -433,7 +437,9 @@ impl DoorBook {
         }
         match (door.initial_state, door.key_forms.is_some(), door.action) {
             (0, false, None) => Some(AuthoredClosedDoor::Plain),
-            (0, true, Some(101 | 1001)) | (2, true, _) => Some(AuthoredClosedDoor::KeyLocked),
+            (0, true, Some(LOCK_ACTION | ALT_LOCK_ACTION)) | (2, true, _) => {
+                Some(AuthoredClosedDoor::KeyLocked)
+            }
             (0, true, _) => Some(AuthoredClosedDoor::KeyUnlocked),
             _ => None,
         }
@@ -476,7 +482,7 @@ impl DoorBook {
             || (current & 3 == 0
                 && door.required_level.is_none()
                 && door.required_storage.is_none()
-                && matches!(door.action, Some(101 | 1001)))
+                && matches!(door.action, Some(LOCK_ACTION | ALT_LOCK_ACTION)))
         {
             return Some(DoorUse::Locked);
         }

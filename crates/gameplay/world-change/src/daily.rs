@@ -12,6 +12,7 @@
 //!
 //! SP02 projects fungus and trader tiles before map boot and adds Grimvale activation sources.
 
+type Key = &'static str;
 crate::content_constants! {
     "../../../../content/encounters/world-changes/daily-selection.json",
     thawing_percent: u8,
@@ -26,9 +27,12 @@ crate::content_constants! {
     nomads_permille: u16,
     flower_start: (u8,u8),
     flower_end: (u8,u8),
+    trader_npc: Key,
 }
 
 use crate::variants::NomadCamp;
+
+pub(crate) const TRADER_NPC: &str = FACTS.trader_npc;
 
 /// The donor `math.random(100) <= percent`, from one uniform 64-bit draw.
 fn percent_roll(draw: u64, percent: u64) -> bool {

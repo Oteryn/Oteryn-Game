@@ -461,7 +461,7 @@ mod tests {
                 .map_err(|e| format!("{e:?}"))?;
             let field = entries
                 .iter()
-                .find(|entry| entry.facts.appearance_id == FACTS.ground_item)
+                .find(|entry| entry.facts.appearance_id == 2126)
                 .ok_or("field facts")?
                 .facts;
             let ground_facts = GroundFacts(field);
