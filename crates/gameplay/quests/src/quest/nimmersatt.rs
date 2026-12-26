@@ -1,17 +1,25 @@
 //! Authored native callback bindings for the World-owned Nimmersatt raid.
 use super::world_callbacks::{Callback, parse};
 
-pub const QUEST: &str = "oteryn:quest.authored.nimmersatt_s_lair";
-pub const CLAIM: &str = "oteryn:quest-callback/nimmersatt-claim";
-pub const RETURN: &str = "oteryn:quest-callback/nimmersatt-return";
-pub const SNOW: &str = "oteryn:quest-callback/nimmersatt-snow";
-pub const WALL: &str = "oteryn:quest-callback/nimmersatt-wall";
+super::const_facts::facts!(include_str!("../../../../../content/quests/nimmersatt-admission.json"),
+    quest: Key,
+    claim: Key,
+    return_key: Key,
+    snow: Key,
+    wall: Key,
+    source: Key,
+);
+
+pub const QUEST: &str = DATA.quest;
+pub const CLAIM: &str = DATA.claim;
+pub const RETURN: &str = DATA.return_key;
+pub const SNOW: &str = DATA.snow;
+pub const WALL: &str = DATA.wall;
 
 pub(super) fn admitted_source(callback: &Callback, source: &str) -> bool {
     callback.quest == QUEST
         && matches!(callback.key.as_str(), CLAIM | RETURN | SNOW | WALL)
-        && source
-            == "tibia_fandom:104492:1058810; tibia_fandom:103960:1082105; Oteryn Carlin-shore placement"
+        && source == DATA.source
 }
 
 pub fn callbacks() -> Result<Vec<Callback>, String> {

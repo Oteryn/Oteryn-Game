@@ -1,0 +1,51 @@
+{
+  "attempt": "oteryn:quest-progress/make-believe/gong-attempt",
+  "started": "oteryn:quest-progress/make-believe/gong-started",
+  "pattern": "oteryn:quest-progress/make-believe/gong-pattern",
+  "input": "oteryn:quest-progress/make-believe/gong-input",
+  "length": 5,
+  "pulse_interval_us": 1000000,
+  "max_attempt": 1000000000,
+  "max_clock": 9999999999,
+  "phase": 5,
+  "completed": 6,
+  "wait_seconds": 5,
+  "prefix": "oteryn:quest-callback/authored-make-believe/",
+  "ordinal": 1,
+  "gong": [
+    "recifar-gong",
+    [
+      34091,
+      32367,
+      -8
+    ],
+    53781
+  ],
+  "red": [
+    "recifar-red",
+    [
+      34091,
+      32365,
+      -8
+    ],
+    8646
+  ],
+  "blue": [
+    "recifar-blue",
+    [
+      34094,
+      32365,
+      -8
+    ],
+    8647
+  ],
+  "green": [
+    "recifar-green",
+    [
+      34088,
+      32365,
+      -8
+    ],
+    8649
+  ]
+}

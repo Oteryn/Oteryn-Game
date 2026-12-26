@@ -2,39 +2,48 @@
 //! Siege dialogue preserves the existing source mission and clock tracks.
 use super::{QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTransition};
 
-pub const NPC: &str = "oteryn:npc.kesar_the_younger_day";
-pub const QUEST: &str = "oteryn:quest.the_order_of_the_lion_quest";
-pub const MISSION: &str =
-    "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission";
-pub const DOOR: &str =
-    "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/augustin_door";
-pub const START: &str = "oteryn:quest-transition/hero-of-bounac/request-siege";
-pub const PLAN: &str = "oteryn:quest-transition/hero-of-bounac/accept-plan";
-pub const ESCORT: &str = "oteryn:quest-transition/hero-of-bounac/accept-escort";
-pub const TIMER: &str =
-    "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_siege_timer";
-pub const FALCON: &str =
-    "oteryn:quest-progress/crystalserver/quest/u11_80/the_secret_library/falcon_bastion/access";
-pub const COBRA: &str = "oteryn:quest-progress/quest/u12_20/grave_danger/cobra_bastion/access";
-pub const COBRA_SOURCE: &str =
-    "oteryn:quest-progress/crystalserver/quest/u12_20/grave_danger/cobra_bastion/access";
-pub const COMPLETE: &str = "oteryn:quest-transition/hero-of-bounac/final-report";
-pub const ACHIEVEMENT: &str = "oteryn:achievement/lionheart";
+super::const_facts::facts!(include_str!("../../../../../content/quests/hero-of-bounac.json"),
+    npc: Key,
+    quest: Key,
+    mission: Key,
+    door: Key,
+    start: Key,
+    plan: Key,
+    escort: Key,
+    timer: Key,
+    falcon: Key,
+    cobra: Key,
+    cobra_source: Key,
+    complete: Key,
+    achievement: Key,
+    keyword: Key,
+    reply: [Key; 7],
+    siege: [(i64,i64); 3],
+    report: i64,
+    open_door: i64,
+    delay_seconds: i64,
+);
+
+pub const NPC: &str = DATA.npc;
+pub const QUEST: &str = DATA.quest;
+pub const MISSION: &str = DATA.mission;
+pub const DOOR: &str = DATA.door;
+pub const START: &str = DATA.start;
+pub const PLAN: &str = DATA.plan;
+pub const ESCORT: &str = DATA.escort;
+pub const TIMER: &str = DATA.timer;
+pub const FALCON: &str = DATA.falcon;
+pub const COBRA: &str = DATA.cobra;
+pub const COBRA_SOURCE: &str = DATA.cobra_source;
+pub const COMPLETE: &str = DATA.complete;
+pub const ACHIEVEMENT: &str = DATA.achievement;
 
 pub fn is_report(message: &str) -> bool {
-    super::classic_talk::contains(message, "siege")
+    super::classic_talk::contains(message, DATA.keyword)
 }
 
 pub fn reply() -> Vec<String> {
-    [
-        "It is done. Drume's forces lie broken on the battlefield. You witnessed the fall of a great enemy of the Order of the Lion. ...",
-        "You stood tall against the enemy forces and helped our cause wherever you could. ...",
-        "I will therefore announce you the 'Hero of Bounac'. You are an honourable citizen of this town now. ...",
-        "Feel free to roam Bounac as you please. This also means certain benefits when trading with our court trader Augustin. ...",
-        "Whenever you're here for a visit, the large house to the south of Bounac is now completely at your disposal. ...",
-        "And if we can persuade you into a longer stay perhaps, there is a small house further to the south of the island which may pique your interest. ...",
-        "Thank you for your service to Bounac, Hero.",
-    ].into_iter().map(str::to_owned).collect()
+    DATA.reply.into_iter().map(str::to_owned).collect()
 }
 
 pub(super) fn transition() -> QuestTransition {
@@ -45,13 +54,13 @@ pub(super) fn transition() -> QuestTransition {
         effects: vec![
             QuestEffect {
                 track: MISSION.into(),
-                from: QuestComparison::Ge(5),
-                effect: QuestEffectKind::Set(5),
+                from: QuestComparison::Ge(DATA.report),
+                effect: QuestEffectKind::Set(DATA.report),
             },
             QuestEffect {
                 track: DOOR.into(),
                 from: QuestComparison::Any,
-                effect: QuestEffectKind::Set(1),
+                effect: QuestEffectKind::Set(DATA.open_door),
             },
         ],
         completes: true,
@@ -60,7 +69,9 @@ pub(super) fn transition() -> QuestTransition {
 }
 
 pub(super) fn siege_transitions() -> [QuestTransition; 3] {
-    [(START, 0, 1), (PLAN, 1, 2), (ESCORT, 3, 4)].map(|(key, from, to)| {
+    std::array::from_fn(|i| {
+        let key = [START, PLAN, ESCORT][i];
+        let (from, to) = DATA.siege[i];
         let mut effects = vec![QuestEffect {
             track: MISSION.into(),
             from: QuestComparison::Eq(from),
@@ -70,7 +81,7 @@ pub(super) fn siege_transitions() -> [QuestTransition; 3] {
             effects.push(QuestEffect {
                 track: TIMER.into(),
                 from: if key == PLAN {
-                    QuestComparison::ElapsedAtLeast(600)
+                    QuestComparison::ElapsedAtLeast(DATA.delay_seconds)
                 } else {
                     QuestComparison::Any
                 },
