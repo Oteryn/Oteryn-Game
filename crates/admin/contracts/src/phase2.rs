@@ -1,7 +1,7 @@
 //! Wire types for Phase 2. The catalog exposes these before executors exist.
 use crate::{
     HouseOccupancyParams, HouseOccupancyResult, KillsByCreatureParams, KillsByCreatureResult,
-    Position, RiskClass, WireError,
+    PopulationParams, PopulationResult, Position, RiskClass, WireError,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -524,6 +524,7 @@ macro_rules! economy_queries {
             $($variant($params),)+
             HouseOccupancy(HouseOccupancyParams),
             KillsByCreature(KillsByCreatureParams),
+            Population(PopulationParams),
         }
 
         #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -532,13 +533,16 @@ macro_rules! economy_queries {
             $($variant($result),)+
             HouseOccupancy(HouseOccupancyResult),
             KillsByCreature(KillsByCreatureResult),
+            Population(PopulationResult),
         }
 
         impl AnalyticsQueryParams {
             pub fn minimum(&self) -> RiskClass {
                 match self {
                     $(Self::$variant(_) => RiskClass::$risk,)+
-                    Self::HouseOccupancy(_) | Self::KillsByCreature(_) => RiskClass::R0,
+                    Self::HouseOccupancy(_)
+                    | Self::KillsByCreature(_)
+                    | Self::Population(_) => RiskClass::R0,
                 }
             }
         }

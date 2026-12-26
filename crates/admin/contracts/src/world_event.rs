@@ -137,6 +137,32 @@ pub struct EventInstancePage {
     pub next_cursor: Option<EnforcementId>,
 }
 
+/// One raid that has a schedule in the active reset of the World.
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EventDefinition {
+    pub event_definition_id: String,
+    pub definition_revision: String,
+    pub state_revision: String,
+    pub reset_epoch: String,
+    /// Whether the scheduler would have taken a START at `observed_at_ms`. The node also checks its
+    /// own allowlist, the catalogue and the pause between raids.
+    pub startable: bool,
+    /// The reserved or running instance of this definition.
+    pub active_instance_id: Option<EnforcementId>,
+    pub last_started_at_ms: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EventDefinitionPage {
+    pub world_id: EnforcementId,
+    pub observed_at_ms: String,
+    #[schemars(length(max = 100))]
+    pub definitions: Vec<EventDefinition>,
+    pub next_cursor: Option<String>,
+}
+
 fn checked<'de, D: Deserializer<'de>>(
     deserializer: D,
     valid: impl FnOnce(&str) -> bool,
@@ -396,7 +422,11 @@ mod tests {
             changed[member] = value;
             assert!(op.validate_params(&changed).is_err(), "{member}");
         }
-        for op in [op, Operation::WorldEventInstanceList] {
+        for op in [
+            op,
+            Operation::WorldEventDefinitionList,
+            Operation::WorldEventInstanceList,
+        ] {
             for (member, value) in [
                 ("world_id", Value::Null),
                 ("node_id", json!(WORLD)),

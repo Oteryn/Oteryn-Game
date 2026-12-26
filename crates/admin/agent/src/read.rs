@@ -3,6 +3,7 @@ pub(crate) mod activity;
 pub(crate) mod adm_g12;
 pub(crate) mod adm_g14;
 mod adm_g14_house;
+mod adm_g14_population;
 mod agents;
 pub(crate) mod analytics;
 pub(crate) mod backup;
@@ -302,6 +303,15 @@ pub(crate) async fn execute(
         Operation::WorldList => {
             R::WorldList(topology::world_page(conn, &worlds, parse(params)?).await?)
         }
+        Operation::WorldEventDefinitionList => R::WorldEventDefinitionList(
+            world_event::definitions(
+                conn.ok_or(E::AdmTargetUnavailable)?,
+                target,
+                &worlds,
+                parse(params)?,
+            )
+            .await?,
+        ),
         Operation::WorldEventInstanceList => R::WorldEventInstanceList(
             world_event::instances(
                 conn.ok_or(E::AdmTargetUnavailable)?,

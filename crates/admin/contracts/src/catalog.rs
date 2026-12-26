@@ -23,6 +23,8 @@ macro_rules! closed {
 mod adm_g14;
 #[path = "adm_g14_house.rs"]
 mod adm_g14_house;
+#[path = "adm_g14_population.rs"]
+mod adm_g14_population;
 #[path = "bazaar_custody.rs"]
 mod bazaar_custody;
 mod incident;
@@ -32,6 +34,7 @@ pub use incident::*;
 mod phase2;
 pub use adm_g14::*;
 pub use adm_g14_house::*;
+pub use adm_g14_population::*;
 pub use bazaar_custody::*;
 pub use phase2::*;
 #[path = "restore_lifecycle.rs"]
@@ -207,6 +210,9 @@ macro_rules! operations {
                 crate::schema::insert_pair::<HouseOccupancyParams, HouseOccupancyResult>(
                     out, "analytics.query.house_occupancy",
                 )?;
+                crate::schema::insert_pair::<PopulationParams, PopulationResult>(
+                    out, "analytics.query.population",
+                )?;
                 crate::schema::insert_pair::<KillsByCreatureParams, KillsByCreatureResult>(
                     out, "analytics.query.kills_by_creature",
                 )
@@ -289,6 +295,7 @@ operations! {
     WorldBroadcast => ("world.broadcast", 2, Command, R2, "game.world.ops", MessageParams, BroadcastResult),
     WorldBroadcastPublish => ("world.broadcast.publish", 3, Command, R3, "game.world.broadcast", BroadcastPublishParams, BroadcastPublishResult),
     WorldEventControl => ("world.event.control", 3, Command, R4, "game.world.event.control", crate::EventControlParams, crate::EventControlResult),
+    WorldEventDefinitionList => ("world.event.definition.list", 1, Query, R1, "game.world.event.read", Page, crate::EventDefinitionPage),
     WorldEventInstanceList => ("world.event.instance.list", 1, Query, R1, "game.world.event.read", Page, crate::EventInstancePage),
     WorldGet => ("world.get", 1, Query, R0, "game.world.read", ReadParams, World),
     WorldList => ("world.list", 1, Query, R0, "game.world.read", Page, WorldPage),
@@ -375,6 +382,7 @@ impl Operation {
             Self::AccountSessionRevocationStatusGet
             | Self::WorldBroadcastPublish
             | Self::WorldEventControl
+            | Self::WorldEventDefinitionList
             | Self::WorldEventInstanceList => target
                 .world_id
                 .as_ref()
@@ -473,6 +481,7 @@ impl Operation {
             Self::AccountSessionRevocationStatusGet
             | Self::WorldBroadcastPublish
             | Self::WorldEventControl
+            | Self::WorldEventDefinitionList
             | Self::WorldEventInstanceList => {
                 target.node_id.is_some()
                     || target.character_id.is_some()

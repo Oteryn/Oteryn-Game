@@ -83,7 +83,7 @@ The active example uses the admitted Ab'Dendriel bears-and-wasps raid definition
 
 ## 10.2 ADM v1 operations
 
-Both operations need `target.world_id` and refuse any other target member. The
+The three operations need `target.world_id` and refuse any other target member. The
 agent offers them only when its policy has a rule for them, and there is no such
 rule by default. `world.event.control` also needs environment trust and a published
 Game authority snapshot. Add the rules only after Platform confirms that its
@@ -104,6 +104,21 @@ name, the frozen Channel IDs, and `cancellable`: whether the Game would have acc
 a CANCEL at `observed_at_ms`. It is `false` once an advance announcement
 or another stage was issued. The list takes no lock. The command checks the
 same conditions again under the scheduler fences.
+
+### `world.event.definition.list` v1
+
+A query at R1 with `game.world.event.read`. It lists the raids that have a schedule
+in the active reset of the World, in the byte order of their key. Parameters are
+`limit` (1 to 100) and `cursor`, the last `event_definition_id` of the previous page.
+A World without an active reset has an empty page.
+
+`definition_revision` is the digest of the active content bundle and `state_revision`
+the revision of the raid's schedule. `active_instance_id` names its reserved or
+running instance. `startable` says whether the scheduler would have taken a START at
+`observed_at_ms`. It covers what the database knows: the source of the raid, no other
+raid reserved or running, and no pending operator reservation. The node alone knows
+its allowlist, the catalogue and the pause between raids, so a START can still be refused.
+The list takes no lock.
 
 ### `world.event.control` v1
 

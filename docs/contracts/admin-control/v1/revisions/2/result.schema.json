@@ -202,6 +202,9 @@
         },
         {
           "$ref": "#/$defs/KillsByCreatureResult"
+        },
+        {
+          "$ref": "#/$defs/PopulationResult"
         }
       ]
     },
@@ -1820,6 +1823,83 @@
           "type": "object"
         }
       ]
+    },
+    "EventDefinition": {
+      "additionalProperties": false,
+      "description": "One raid that has a schedule in the active reset of the World.",
+      "properties": {
+        "active_instance_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The reserved or running instance of this definition."
+        },
+        "definition_revision": {
+          "type": "string"
+        },
+        "event_definition_id": {
+          "type": "string"
+        },
+        "last_started_at_ms": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reset_epoch": {
+          "type": "string"
+        },
+        "startable": {
+          "description": "Whether the scheduler would have taken a START at `observed_at_ms`. The node also checks its\nown allowlist, the catalogue and the pause between raids.",
+          "type": "boolean"
+        },
+        "state_revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "event_definition_id",
+        "definition_revision",
+        "state_revision",
+        "reset_epoch",
+        "startable"
+      ],
+      "type": "object"
+    },
+    "EventDefinitionPage": {
+      "additionalProperties": false,
+      "properties": {
+        "definitions": {
+          "items": {
+            "$ref": "#/$defs/EventDefinition"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "observed_at_ms": {
+          "type": "string"
+        },
+        "world_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "world_id",
+        "observed_at_ms",
+        "definitions"
+      ],
+      "type": "object"
     },
     "EventImpact": {
       "description": "What a transition does to rewards or to spawned assets.",
@@ -4312,6 +4392,9 @@
           "$ref": "#/$defs/EventControlResult"
         },
         {
+          "$ref": "#/$defs/EventDefinitionPage"
+        },
+        {
           "$ref": "#/$defs/EventInstancePage"
         },
         {
@@ -4776,6 +4859,113 @@
       },
       "required": [
         "operations"
+      ],
+      "type": "object"
+    },
+    "PopulationFilters": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "PopulationId": {
+      "enum": [
+        "level_distribution_daily",
+        "characters_created_daily",
+        "player_deaths_daily"
+      ],
+      "type": "string"
+    },
+    "PopulationParams": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "grain": {
+          "$ref": "#/$defs/HouseGrain"
+        },
+        "params": {
+          "$ref": "#/$defs/PopulationFilters"
+        },
+        "query_id": {
+          "$ref": "#/$defs/PopulationId"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query_id",
+        "params",
+        "from",
+        "to",
+        "grain"
+      ],
+      "type": "object"
+    },
+    "PopulationResult": {
+      "additionalProperties": false,
+      "properties": {
+        "completeness": {
+          "$ref": "#/$defs/Completeness"
+        },
+        "context": {
+          "$ref": "#/$defs/EconomyContext"
+        },
+        "filters": {
+          "$ref": "#/$defs/PopulationParams"
+        },
+        "metric_revision": {
+          "type": "string"
+        },
+        "query_id": {
+          "$ref": "#/$defs/PopulationId"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/PopulationRow"
+          },
+          "maxItems": 2000,
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark"
+        }
+      },
+      "required": [
+        "query_id",
+        "filters",
+        "metric_revision",
+        "watermark",
+        "completeness",
+        "context",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "PopulationRow": {
+      "additionalProperties": false,
+      "properties": {
+        "bucket_start": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Decimal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when fewer than five accounts are behind the number."
+        }
+      },
+      "required": [
+        "bucket_start",
+        "key"
       ],
       "type": "object"
     },

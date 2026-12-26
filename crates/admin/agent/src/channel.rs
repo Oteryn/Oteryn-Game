@@ -277,6 +277,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             Operation::AccountSessionRevocationStatusGet,
             Operation::AdminAgentList,
             Operation::CharacterDeletionStatusGet,
+            Operation::WorldEventDefinitionList,
             Operation::WorldEventInstanceList,
         ] {
             if self.policy.operations.get(op.name()).is_some_and(|rule| {
