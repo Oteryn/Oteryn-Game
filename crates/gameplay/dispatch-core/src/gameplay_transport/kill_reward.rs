@@ -2180,3 +2180,10 @@ impl KillSettlementQueue {
         }
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DrainOutcome {
+    Drained,
+    /// An entry's outcome is unknown or its MINTs wait for capacity; it stays queued.
+    Deferred,
+}

@@ -78,7 +78,7 @@ mod orc_sam_backpack;
 pub(super) use boss_reward_settlement::personal_death_id;
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::{
-    AppendOutcome, KILLRW_RL_01_UNSETTLED_ENTRIES_PER_CHANNEL_MAX, KillReleaseMark,
+    AppendOutcome, DrainOutcome, KILLRW_RL_01_UNSETTLED_ENTRIES_PER_CHANNEL_MAX, KillReleaseMark,
     KillSettlementQueue, PendingKillSettlement, ReleaseEnd, ReleasePhase, Seal, SettleReport,
     SettleVerdict, TakeOutcome, TakenKillSettlement,
 };
@@ -1606,13 +1606,6 @@ pub fn record_batch_kills(
         };
         record_creature_kill(runtime, sink, effect.target, lethal, now_ms, observed_at);
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DrainOutcome {
-    Drained,
-    /// An entry's outcome is unknown or its MINTs wait for capacity; it stays queued.
-    Deferred,
 }
 
 /// The durable half of a drain. Called with no channel guard held.
