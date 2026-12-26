@@ -4897,6 +4897,8 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         admission
             .credit_weapon_proficiency_points(entry, Some(1500))
             .await;
+        // Before the body may go: its receipts remember that the kill is counted.
+        admission.count_settled_kill(entry, &[]).await;
         release_settled_corpse(
             &mut *admission.runtime.lock().await,
             entry,
@@ -5255,6 +5257,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 .credit_prey_kill(entry, None, &mut slot, self.fence)
                 .await
                 .map_err(progression_failure)?;
+            admission.count_settled_kill(entry, &[]).await;
             let report = SettleReport {
                 verdict: SettleVerdict::Final,
                 no_progression: false,
@@ -5282,6 +5285,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     .await
                     .map_err(progression_failure)?;
             }
+            admission.count_settled_kill(entry, &[]).await;
             let report = SettleReport {
                 verdict: SettleVerdict::Final,
                 no_progression: false,
@@ -5352,6 +5356,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     .await?;
             }
             admission.credit_weapon_proficiency_kill(entry).await;
+            admission.count_settled_kill(entry, &[]).await;
             return Ok(record_settled_boss_rewards(
                 entry,
                 SettleReport {
@@ -6209,6 +6214,17 @@ pub(super) fn credit_soulpit_weapon_proficiency(
         points: daily_proficiency_points(Some(1500), daily_streak, roll),
         contributor,
     })
+}
+
+#[cfg(test)]
+impl KillSettlementQueue {
+    /// The queued deaths have no reward row, as a creature whose rewards the content leaves out.
+    pub(super) fn without_reward_rows(&self) {
+        for entry in &mut self.state().queued {
+            entry.soulpit_experience = None;
+            entry.row = None;
+        }
+    }
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
