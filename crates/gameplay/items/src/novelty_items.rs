@@ -264,8 +264,37 @@ pub fn rule_for_key(key: &str) -> Option<&'static NoveltyRule> {
 
 pub const GHOSTSILVER_LANTERN_UNLIT: u32 = 23734;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lantern<'a> {
+    #[serde(borrow)]
+    keys: [&'a str; 2],
+    lit: u32,
+    effect: u16,
+    cue: &'a str,
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static LANTERN: std::sync::LazyLock<Lantern<'static>> = std::sync::LazyLock::new(|| {
+    let data: Lantern = serde_json::from_str(include_str!(
+        "../../../../content/items/ghostsilver-lantern.json"
+    ))
+    .expect("invalid ghostsilver-lantern content");
+    assert!(
+        data.keys
+            == [GHOSTSILVER_LANTERN_UNLIT, data.lit].map(|id| format!("oteryn:item.tibia.i{id}"))
+    );
+    data
+});
+
+#[test]
+fn loads_lantern() {
+    std::sync::LazyLock::force(&LANTERN);
+}
+
 pub fn is_ghostsilver_lantern(key: &str) -> bool {
-    matches!(key, "oteryn:item.tibia.i23734" | "oteryn:item.tibia.i23738")
+    LANTERN.keys.contains(&key)
 }
 
 fn ghostsilver_lantern_rule(id: u32) -> Option<&'static NoveltyRule> {
@@ -274,8 +303,8 @@ fn ghostsilver_lantern_rule(id: u32) -> Option<&'static NoveltyRule> {
     RULES
         .get_or_init(|| {
             [
-                (GHOSTSILVER_LANTERN_UNLIT, 23738),
-                (23738, GHOSTSILVER_LANTERN_UNLIT),
+                (GHOSTSILVER_LANTERN_UNLIT, LANTERN.lit),
+                (LANTERN.lit, GHOSTSILVER_LANTERN_UNLIT),
             ]
             .map(|(source, output)| NoveltyRule {
                 item_ids: vec![source],
@@ -283,12 +312,12 @@ fn ghostsilver_lantern_rule(id: u32) -> Option<&'static NoveltyRule> {
                     .into(),
                 kind: NoveltyKind::CarriedTransform,
                 cues: if source == GHOSTSILVER_LANTERN_UNLIT {
-                    vec!["appearance:effect/energyarea".into()]
+                    vec![LANTERN.cue.into()]
                 } else {
                     Vec::new()
                 },
                 effect_ids: if source == GHOSTSILVER_LANTERN_UNLIT {
-                    vec![38]
+                    vec![LANTERN.effect]
                 } else {
                     Vec::new()
                 },

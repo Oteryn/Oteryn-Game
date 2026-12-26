@@ -8,58 +8,45 @@
 pub const BURNING_ROCKET: u16 = 30_329;
 pub const BURN_MS: u32 = 10_000;
 pub const IN_A_CONTAINER: &str = "You can't use this item in a container.";
-/// special_firework_rocket.lua:3 and :178.
-const RANDOM_STEPS: u8 = 5;
-const STEP_MS: u32 = 100;
 
-/// data/scripts/lib/register_spells.lua:263-271.
-const CIRCLE_3: [&str; 7] = [
-    "0011100", "0111110", "1111111", "1111111", "1111111", "0111110", "0011100",
-];
-/// data/scripts/lib/register_spells.lua:338-350.
-const CIRCLE_5: [&str; 11] = [
-    "00000000000",
-    "00001110000",
-    "00011111000",
-    "00111111100",
-    "01111111110",
-    "01111111110",
-    "01111111110",
-    "00111111100",
-    "00011111000",
-    "00001110000",
-    "00000000000",
-];
-/// data/scripts/lib/register_spells.lua:352-366.
-const CIRCLE_6: [&str; 13] = [
-    "0000001000000",
-    "0000011100000",
-    "0000111110000",
-    "0001111111000",
-    "0011111111100",
-    "0111111111110",
-    "1111111111111",
-    "0111111111110",
-    "0011111111100",
-    "0001111111000",
-    "0000111110000",
-    "0000011100000",
-    "0000001000000",
-];
-/// special_firework_rocket.lua:59-69.
-const HEART: [&str; 9] = [
-    "0011100011100",
-    "0111110111110",
-    "1111111111111",
-    "0111111111110",
-    "0011111111100",
-    "0001111111000",
-    "0000111110000",
-    "0000011100000",
-    "0000001000000",
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Fireworks<'a> {
+    #[serde(borrow)]
+    pictures: std::collections::BTreeMap<&'a str, Vec<&'a str>>,
+    #[serde(borrow)]
+    rockets: [(u32, &'a str, u16, Order); 11],
+    random_steps: u8,
+    step_ms: u32,
+}
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static FIREWORKS: std::sync::LazyLock<Fireworks<'static>> = std::sync::LazyLock::new(|| {
+    let data: Fireworks =
+        serde_json::from_str(include_str!("../../../../../content/items/fireworks.json"))
+            .expect("invalid fireworks content");
+    assert!(
+        data.random_steps > 0
+            && data.step_ms > 0
+            && data
+                .rockets
+                .iter()
+                .all(|row| data.pictures.contains_key(row.1))
+            && data.pictures.values().all(|picture| !picture.is_empty()
+                && picture.iter().all(|line| !line.is_empty()
+                    && line.len() == picture[0].len()
+                    && line.bytes().all(|b| matches!(b, b'0' | b'1'))))
+    );
+    data
+});
+
+#[test]
+fn loads_fireworks() {
+    std::sync::LazyLock::force(&FIREWORKS);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 enum Order {
     Instant,
     Random,
@@ -83,34 +70,17 @@ pub struct Spark {
     pub after_ms: u32,
 }
 
-const fn rocket(
-    id: u32,
-    area: &'static [&'static str],
-    effect: u16,
-    order: Order,
-) -> SpecialFirework {
-    SpecialFirework {
-        id,
-        area,
-        effect,
-        order,
-    }
-}
-
-/// special_firework_rocket.lua:5-111; effect numbers of src/utils/utils_definitions.hpp:60-199.
-static ROCKETS: [SpecialFirework; 11] = [
-    rocket(37_448, &CIRCLE_5, 5, Order::Random),
-    rocket(37_450, &CIRCLE_5, 214, Order::Rings),
-    rocket(37_451, &CIRCLE_6, 184, Order::Random),
-    rocket(37_452, &CIRCLE_6, 181, Order::Rings),
-    rocket(37_453, &CIRCLE_5, 54, Order::Rings),
-    rocket(37_454, &HEART, 36, Order::Instant),
-    rocket(37_455, &CIRCLE_3, 206, Order::Rings),
-    rocket(37_456, &CIRCLE_5, 73, Order::Random),
-    rocket(37_458, &CIRCLE_5, 234, Order::Random),
-    rocket(37_459, &CIRCLE_5, 233, Order::Random),
-    rocket(37_460, &CIRCLE_6, 37, Order::Random),
-];
+/// special_firework_rocket.lua:5-111 and register_spells.lua:263-366.
+static ROCKETS: std::sync::LazyLock<[SpecialFirework; 11]> = std::sync::LazyLock::new(|| {
+    FIREWORKS
+        .rockets
+        .map(|(id, area, effect, order)| SpecialFirework {
+            id,
+            area: &FIREWORKS.pictures[area],
+            effect,
+            order,
+        })
+});
 
 pub fn special_firework(id: u32) -> Option<&'static SpecialFirework> {
     ROCKETS.iter().find(|rocket| rocket.id == id)
@@ -147,7 +117,7 @@ impl SpecialFirework {
                         let mut value = 1;
                         for _ in ring..rings {
                             if value == 1 {
-                                value = 1 + draw() % RANDOM_STEPS;
+                                value = 1 + draw() % FIREWORKS.random_steps;
                             }
                         }
                         u32::from(value)
@@ -156,7 +126,7 @@ impl SpecialFirework {
                 sparks.push(Spark {
                     dx,
                     dy,
-                    after_ms: steps * STEP_MS,
+                    after_ms: steps * FIREWORKS.step_ms,
                 });
             }
         }

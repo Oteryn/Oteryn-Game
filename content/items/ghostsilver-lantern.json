@@ -1,0 +1,6 @@
+{
+  "keys": ["oteryn:item.tibia.i23734", "oteryn:item.tibia.i23738"],
+  "lit": 23738,
+  "effect": 38,
+  "cue": "appearance:effect/energyarea"
+}
