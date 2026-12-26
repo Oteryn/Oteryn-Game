@@ -34,10 +34,6 @@
       "reason": "Dawnport is excluded by the owner."
     },
     {
-      "claim": "oteryn:reward-claim.quest.u11_50.hidden_threats.rewards.key_fragment01",
-      "reason": "The native programme gives the Corym valuables from this chest (questpc7-hidden-valuables), so the source key fragment has no chest of its own."
-    },
-    {
       "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.asuras.black_skull",
       "reason": "The source portal in front of this chest first starts a boss fight; the native portal is a plain teleport without the boss."
     },
