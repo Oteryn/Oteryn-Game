@@ -244,7 +244,7 @@ def refresh_bestiary_inventory(root: Path) -> None:
             raise RuntimeError("BESTIARY_CORPUS_GOLDEN_SEAM")
     charm = (
         root
-        / "crates/gameplay/dispatch/src/gameplay_transport/charm_progression_tests.rs"
+        / "crates/gameplay/dispatch-progression/src/gameplay_transport/charm_progression_tests.rs"
     )
     charm_text, charm_pinned = re.subn(
         r"assert_eq!\(bestiary\.races\.len\(\), [0-9_]+\);",
@@ -261,7 +261,7 @@ def refresh_bestiary_inventory(root: Path) -> None:
         ("apps/game-server/src/qualification/client_phases/full_row_p05.rs", 1),
         ("apps/game-server/src/qualification/client_phases/full_row_w22b.rs", 1),
         ("crates/gameplay/content/src/content/creature_reward.rs", 1),
-        ("crates/gameplay/dispatch/src/gameplay_transport/charm_progression.rs", 2),
+        ("crates/gameplay/dispatch-core/src/gameplay_transport/charm_progression.rs", 2),
         (
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/echo_warden.rs",
             1,

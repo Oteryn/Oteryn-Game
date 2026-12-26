@@ -143,7 +143,7 @@ pub(super) fn page(source: &CanonicalCharmCatalogue, after: u8) -> Option<Page> 
         categories: vec!["Major".into(), "Minor".into()],
     })
 }
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
