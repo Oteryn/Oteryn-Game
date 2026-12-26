@@ -1,7 +1,24 @@
 //! Within the Tides, Of Feathers and Flowers. Crystal 201189f items.xml:71376–71385,
 //! 71446–71452 and the current Global Secret Chambers walkthrough give the directed pairs.
 
-pub const ASURI_TALISMAN: u32 = 38844;
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/items/asuri.json"),
+    asuri_talisman: u32,
+);
+
+#[test]
+fn loads_asuri() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../content/items/asuri.json"))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "asuri_talisman": PROFILE.asuri_talisman,
+        })
+    );
+    Ok(())
+}
+
+pub const ASURI_TALISMAN: u32 = PROFILE.asuri_talisman;
 
 pub struct Recipe {
     pub key: &'static str,

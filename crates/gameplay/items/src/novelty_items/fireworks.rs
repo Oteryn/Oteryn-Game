@@ -4,10 +4,32 @@
 //! The receipt takes the rocket from its tile. What follows is only a show: the burning rocket
 //! lies there for ten seconds, then its picture appears tile by tile.
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/burning-rocket.json"),
+    burning_rocket: u16,
+    burn_ms: u32,
+    in_a_container: Key,
+);
+
+#[test]
+fn loads_burning_rocket() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/items/burning-rocket.json"
+    ))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "burning_rocket": PROFILE.burning_rocket,
+            "burn_ms": PROFILE.burn_ms,
+            "in_a_container": PROFILE.in_a_container,
+        })
+    );
+    Ok(())
+}
+
 /// special_firework_rocket.lua:2: the rocket while it burns.
-pub const BURNING_ROCKET: u16 = 30_329;
-pub const BURN_MS: u32 = 10_000;
-pub const IN_A_CONTAINER: &str = "You can't use this item in a container.";
+pub const BURNING_ROCKET: u16 = PROFILE.burning_rocket;
+pub const BURN_MS: u32 = PROFILE.burn_ms;
+pub const IN_A_CONTAINER: &str = PROFILE.in_a_container;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]

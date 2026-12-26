@@ -20,7 +20,7 @@ impl StartingLoadout {
     ) -> Option<Self> {
         Some(Self {
             vocation: vocation.into(),
-            backpack: definition(2854)?,
+            backpack: definition(MAIN_BACKPACK.0)?,
             items: starting_loadout::items(vocation)?
                 .iter()
                 .map(|&(id, quantity, slot)| Some((definition(id)?, quantity, slot)))
@@ -33,8 +33,8 @@ impl StartingLoadout {
         let Some(source) = starting_loadout::items(&self.vocation) else {
             return false;
         };
-        self.backpack.family == "Item"
-            && self.backpack.production_key == "oteryn:item.tibia.i2854"
+        self.backpack.family == MAIN_BACKPACK.1.definition.family
+            && self.backpack.production_key == MAIN_BACKPACK.1.definition.production_key
             && source.len() == self.items.len()
             && source.iter().zip(&self.items).all(
                 |(&(id, quantity, slot), (definition, count, destination))| {
@@ -60,17 +60,84 @@ impl StarterTemplate {
     /// `oteryn:starter-template.main` (record `oteryn:starter.main_backpack`): one backpack
     /// `oteryn:item.tibia.i2854` into the `container` slot.
     pub fn main() -> Self {
-        Self {
-            key: "oteryn:starter-template.main".to_owned(),
-            revision: "starter-kit-r1".to_owned(),
-            definition: TypedDefinitionRef {
-                family: "Item".to_owned(),
-                production_key: "oteryn:item.tibia.i2854".to_owned(),
-                revision_ref: "definition-r1".to_owned(),
-            },
-            quantity: 1,
-        }
+        MAIN_BACKPACK.1.clone()
     }
+}
+
+#[allow(clippy::expect_used)]
+static MAIN_BACKPACK: std::sync::LazyLock<(u32, StarterTemplate)> =
+    std::sync::LazyLock::new(|| {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Shard {
+            family: String,
+            schema: String,
+            shard: serde::de::IgnoredAny,
+            records: [Record; 1],
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Record {
+            definition: Definition,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Definition {
+            destination: String,
+            identity: Identity,
+            item: Item,
+            quantity: u32,
+            template: String,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Identity {
+            #[serde(rename = "key")]
+            _key: String,
+            revision: String,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Item {
+            family: String,
+            key: String,
+            revision: String,
+        }
+        let shard: Shard = serde_json::from_str(include_str!(
+            "../../../../content/starter/starter-kits-00000-00000.json"
+        ))
+        .expect("starter kit");
+        assert_eq!(shard.family, "StarterKit");
+        assert_eq!(shard.schema, "OTERYN_STARTER_KIT_SHARD/v1");
+        let _ = shard.shard;
+        let [Record { definition: kit }] = shard.records;
+        assert_eq!(kit.destination, "container_slot");
+        assert_eq!(kit.item.family, "Item");
+        assert!(kit.quantity > 0);
+        let id = kit
+            .item
+            .key
+            .strip_prefix("oteryn:item.tibia.i")
+            .and_then(|s| s.parse().ok())
+            .expect("starter item id");
+        (
+            id,
+            StarterTemplate {
+                key: kit.template,
+                revision: kit.identity.revision,
+                definition: TypedDefinitionRef {
+                    family: kit.item.family,
+                    production_key: kit.item.key,
+                    revision_ref: kit.item.revision,
+                },
+                quantity: kit.quantity,
+            },
+        )
+    });
+
+#[test]
+fn loads_main_backpack() {
+    std::sync::LazyLock::force(&MAIN_BACKPACK);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

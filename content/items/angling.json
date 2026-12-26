@@ -1,0 +1,11 @@
+{
+  "fishing_rod": "oteryn:item.tibia.i3483",
+  "worm": "oteryn:item.tibia.i3492",
+  "fish": "oteryn:item.tibia.i3578",
+  "nail": "oteryn:item.tibia.i953",
+  "desert_fishing_water": 13989,
+  "desert_fishing_spent": 13988,
+  "sandfish": 13992,
+  "desert_fishing_recovery_ms": 1200000,
+  "dirty_loot_draw": 600
+}

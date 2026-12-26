@@ -1,8 +1,31 @@
 //! Pure map-authored item pickup eligibility.
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/items/parchment-seal.json"),
+    parchment_seal_item: Key,
+    placement: (u64,u64,u64,u64),
+);
+
+#[test]
+fn loads_parchment_seal() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../content/items/parchment-seal.json"
+    ))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "parchment_seal_item": PROFILE.parchment_seal_item,
+            "placement": PROFILE.placement,
+        })
+    );
+    Ok(())
+}
+
 // Crystal 201189f8, parchment_room/parchment.lua. The retained B3 seal is ordinal 2.
-pub const PARCHMENT_SEAL_PLACEMENT: u64 = (33063 << 32) | (31624 << 16) | (15 << 8) | 2;
-pub const PARCHMENT_SEAL_ITEM: &str = "oteryn:item.tibia.i2819";
+pub const PARCHMENT_SEAL_PLACEMENT: u64 = (PROFILE.placement.0 << 32)
+    | (PROFILE.placement.1 << 16)
+    | (PROFILE.placement.2 << 8)
+    | PROFILE.placement.3;
+pub const PARCHMENT_SEAL_ITEM: &str = PROFILE.parchment_seal_item;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]

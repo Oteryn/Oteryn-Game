@@ -2,8 +2,28 @@
 //! There is no generic ore mining table. A pick stays intact; one shiny stone
 //! becomes exactly one item. The owner supplies a retained, occurrence-bound draw.
 
-pub const PICK: &str = "oteryn:item.tibia.i3456";
-pub const SHINY_STONE: &str = "oteryn:item.tibia.i10310";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/mining-tools.json"),
+    pick: Key,
+    shiny_stone: Key,
+);
+
+#[test]
+fn loads_mining_tools() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/items/mining-tools.json"
+    ))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "pick": PROFILE.pick,
+            "shiny_stone": PROFILE.shiny_stone,
+        })
+    );
+    Ok(())
+}
+
+pub const PICK: &str = PROFILE.pick;
+pub const SHINY_STONE: &str = PROFILE.shiny_stone;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]

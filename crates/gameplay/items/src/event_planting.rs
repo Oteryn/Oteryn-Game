@@ -1,10 +1,40 @@
 //! W19b source rules. Crystal 201189f owns the seed, flower and bush actions.
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/items/planting-tools.json"),
+    ice_flower_seeds: u32,
+    empty_pot: u32,
+    wither_ms: i64,
+    late_wither_ms: i64,
+    opened_seashell: u16,
+    dryad_garden_effect_id: u16,
+    seed_poff_effect_id: u16,
+);
+
+#[test]
+fn loads_planting_tools() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../content/items/planting-tools.json"
+    ))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "ice_flower_seeds": PROFILE.ice_flower_seeds,
+            "empty_pot": PROFILE.empty_pot,
+            "wither_ms": PROFILE.wither_ms,
+            "late_wither_ms": PROFILE.late_wither_ms,
+            "opened_seashell": PROFILE.opened_seashell,
+            "dryad_garden_effect_id": PROFILE.dryad_garden_effect_id,
+            "seed_poff_effect_id": PROFILE.seed_poff_effect_id,
+        })
+    );
+    Ok(())
+}
+
 use crate::item_craft::CookingConversion;
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_domain::domain::item_definition::TypedDefinitionRef;
 
-pub const ICE_FLOWER_SEEDS: u32 = 13_844;
-pub const EMPTY_POT: u32 = 306;
+pub const ICE_FLOWER_SEEDS: u32 = PROFILE.ice_flower_seeds;
+pub const EMPTY_POT: u32 = PROFILE.empty_pot;
 
 /// Stable identity for a boot-created world-change object. The upper two bits are
 /// distinct from ordinary callback objects and volatile moved/player-grown items.
@@ -129,9 +159,9 @@ pub fn decay_steps(item: u32) -> &'static [DecayStep] {
 }
 
 #[cfg(test)]
-const WITHER_MS: i64 = 72_000_000;
+const WITHER_MS: i64 = PROFILE.wither_ms;
 #[cfg(test)]
-const LATE_WITHER_MS: i64 = 259_200_000;
+const LATE_WITHER_MS: i64 = PROFILE.late_wither_ms;
 
 /// Target zero removes a withered plant.
 fn pot_decay(item: u32) -> Option<DecayStep> {
@@ -253,7 +283,7 @@ pub struct HarvestOpening {
 }
 
 /// The empty form of the large seashell 197.
-pub const OPENED_SEASHELL: u16 = 198;
+pub const OPENED_SEASHELL: u16 = PROFILE.opened_seashell;
 
 /// data/scripts/actions/objects/large_seashell.lua: 16 percent pinch the fingers and 48 percent
 /// hold one of two pearls, which falls on the tile of the player.
@@ -365,9 +395,9 @@ pub fn planting_decays(after: u16) -> Vec<(u32, i64)> {
 
 /// Crystal201189f dryad_garden.lua:19 and utils_definitions.hpp:109.
 /// The source teleports first, then emits CONST_ME_WATERSPLASH at the destination.
-pub const DRYAD_GARDEN_EFFECT_ID: u16 = 54;
+pub const DRYAD_GARDEN_EFFECT_ID: u16 = PROFILE.dryad_garden_effect_id;
 /// Captured only: Crystal201189f ice_flower_seeds.lua:6,13 uses CONST_ME_POFF.
-pub const SEED_POFF_EFFECT_ID: u16 = 3;
+pub const SEED_POFF_EFFECT_ID: u16 = PROFILE.seed_poff_effect_id;
 
 /// Crystal ice_flower_seeds.lua:13: POFF belongs to the physical pot position.
 /// An inventory position is not a world tile and therefore emits no world effect.

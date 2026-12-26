@@ -1,15 +1,48 @@
 //! Global fishing rules shared by dispatch and the durable item owner.
 
-pub const FISHING_ROD: &str = "oteryn:item.tibia.i3483";
-pub const WORM: &str = "oteryn:item.tibia.i3492";
-pub const FISH: &str = "oteryn:item.tibia.i3578";
-pub const NAIL: &str = "oteryn:item.tibia.i953";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/items/angling.json"),
+    fishing_rod: Key,
+    worm: Key,
+    fish: Key,
+    nail: Key,
+    desert_fishing_water: u16,
+    desert_fishing_spent: u16,
+    sandfish: u16,
+    desert_fishing_recovery_ms: u32,
+    dirty_loot_draw: u32,
+);
 
-pub const DESERT_FISHING_WATER: u16 = 13989;
-pub const DESERT_FISHING_SPENT: u16 = 13988;
-pub const SANDFISH: u16 = 13992;
+#[test]
+fn loads_angling() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../content/items/angling.json"))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "fishing_rod": PROFILE.fishing_rod,
+            "worm": PROFILE.worm,
+            "fish": PROFILE.fish,
+            "nail": PROFILE.nail,
+            "desert_fishing_water": PROFILE.desert_fishing_water,
+            "desert_fishing_spent": PROFILE.desert_fishing_spent,
+            "sandfish": PROFILE.sandfish,
+            "desert_fishing_recovery_ms": PROFILE.desert_fishing_recovery_ms,
+            "dirty_loot_draw": PROFILE.dirty_loot_draw,
+        })
+    );
+    Ok(())
+}
+
+pub const FISHING_ROD: &str = PROFILE.fishing_rod;
+pub const WORM: &str = PROFILE.worm;
+pub const FISH: &str = PROFILE.fish;
+pub const NAIL: &str = PROFILE.nail;
+
+pub const DESERT_FISHING_WATER: u16 = PROFILE.desert_fishing_water;
+pub const DESERT_FISHING_SPENT: u16 = PROFILE.desert_fishing_spent;
+pub const SANDFISH: u16 = PROFILE.sandfish;
 /// Crystal 201189f data/items/items.xml:32065–32070.
-pub const DESERT_FISHING_RECOVERY_MS: u32 = 1_200_000;
+pub const DESERT_FISHING_RECOVERY_MS: u32 = PROFILE.desert_fishing_recovery_ms;
 pub const MECHANICAL_FISHING_WATER: [u16; 13] = [
     4597, 4598, 4599, 4600, 4601, 4602, 629, 630, 631, 632, 633, 634, 21312,
 ];
@@ -150,7 +183,7 @@ pub enum WaterFishing {
 }
 
 /// The baitless dirty-water table draws out of 600 (CRAFT-1 C4b weights).
-pub const DIRTY_LOOT_DRAW: u32 = 600;
+pub const DIRTY_LOOT_DRAW: u32 = PROFILE.dirty_loot_draw;
 
 fn dirty_water_loot(roll: u32) -> Option<u16> {
     Some(match roll {
