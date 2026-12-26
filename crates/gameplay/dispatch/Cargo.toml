@@ -16,7 +16,7 @@ release-role = "production"
 qualification-cast-evidence = ["oteryn-gameplay-spell/qualification-cast-evidence"]
 qualification-clock = ["oteryn-gameplay-world/qualification-clock"]
 qualification-taming = []
-test-support = ["oteryn-gameplay-encounters/test-support", "oteryn-gameplay-entities/test-support"]
+test-support = ["oteryn-gameplay-dispatch-core/test-support", "oteryn-gameplay-encounters/test-support", "oteryn-gameplay-entities/test-support"]
 
 [dependencies]
 oteryn-gameplay-world-change = { version = "=0.1.0", path = "../world-change" }
@@ -38,6 +38,7 @@ oteryn-gameplay-admission-evidence = { version = "=0.1.0", path = "../admission-
 oteryn-gameplay-character-recovery-fence = { version = "=0.1.0", path = "../character-recovery-fence" }
 oteryn-gameplay-combat = { version = "=0.1.0", path = "../combat" }
 oteryn-gameplay-content = { version = "=0.1.0", path = "../content" }
+oteryn-gameplay-dispatch-core = { version = "=0.1.0", path = "../dispatch-core" }
 oteryn-gameplay-domain = { version = "=0.1.0", path = "../domain" }
 oteryn-gameplay-durability = { version = "=0.1.0", path = "../durability" }
 oteryn-gameplay-encounter-rules = { version = "=0.1.0", path = "../encounter-rules" }
@@ -73,6 +74,7 @@ ed25519-dalek.workspace = true
 oteryn-dev-client = { version = "=0.1.0", path = "../../../tools/dev-client" }
 oteryn-gameplay-combat = { version = "=0.1.0", path = "../../gameplay/combat", features = ["test-support"] }
 oteryn-gameplay-content = { version = "=0.1.0", path = "../../gameplay/content", features = ["test-support"] }
+oteryn-gameplay-dispatch-core = { version = "=0.1.0", path = "../dispatch-core", features = ["test-support"] }
 oteryn-gameplay-durability = { version = "=0.1.0", path = "../../gameplay/durability", features = ["test-support"] }
 oteryn-gameplay-entities = { version = "=0.1.0", path = "../entities", features = ["test-support"] }
 oteryn-gameplay-foundation = { version = "=0.1.0", path = "../../gameplay/foundation", features = ["test-support"] }
