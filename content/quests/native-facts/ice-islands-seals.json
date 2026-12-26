@@ -1,0 +1,10 @@
+{
+  "PAINT": "oteryn:item.tibia.i7253",
+  "QUEST": "oteryn:quest.the_ice_islands_quest",
+  "QUESTLINE": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+  "TARGETS": "oteryn:quest-progress/quest/u8_0/the_ice_islands/painted_seal_targets",
+  "MISSION04": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission04",
+  "PAINT_STAGE": 8,
+  "NEXT_STAGE": 9,
+  "MISSION_COMPLETE": 2
+}

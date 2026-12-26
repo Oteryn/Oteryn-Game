@@ -85,6 +85,7 @@ pub mod make_believe;
 pub mod map_marks;
 mod mechanic_tables;
 pub mod monk_shrines;
+mod native_facts;
 pub mod native_kill_goals;
 pub mod native_kills;
 pub mod native_rules;
