@@ -16,6 +16,7 @@ fn fixture(link: crate::play::PlayLink) -> Result<App, Box<dyn std::error::Error
         .init_asset::<Image>()
         .add_plugins(bevy::text::TextPlugin)
         .init_resource::<bevy::input_focus::InputFocus>()
+        .add_message::<bevy::input::keyboard::KeyboardInput>()
         .insert_non_send(owner)
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
@@ -400,6 +401,47 @@ fn cyclopedia_map_bevy_resets_pois_donates_and_pages_the_region_atlas()
     app.update();
     assert!(has_text(&mut app, "Harbour > Quays [#2]"));
     assert!(has_text(&mut app, "(complete)"));
+    Ok(())
+}
+
+/// The window blocks everything under it, so both ways out must work at any moment.
+#[test]
+fn cyclopedia_map_closes_with_escape_and_with_close_while_a_page_loads()
+-> Result<(), Box<dyn std::error::Error>> {
+    use bevy::input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput},
+    };
+    let atlas_open = |app: &App| -> Result<bool, Box<dyn std::error::Error>> {
+        let owner = app.world().non_send::<HostOwner>();
+        let play = owner.play.as_ref().ok_or("play")?;
+        Ok(play.link.cyclopedia_map_panel().geometry.open)
+    };
+    let (mut app, _receiver, _outbox) = ready()?;
+    app.world_mut().write_message(KeyboardInput {
+        key_code: KeyCode::Escape,
+        logical_key: Key::Escape,
+        state: ButtonState::Pressed,
+        text: None,
+        repeat: false,
+        window: Entity::PLACEHOLDER,
+    });
+    app.update();
+    assert!(!atlas_open(&app)?);
+    assert!(!has_window_title(&mut app));
+
+    let (mut app, _receiver, _outbox) = ready()?;
+    // The shown page is already behind the session when the player clicks.
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .cyclopedia_map_edit(0, "5".into());
+    press(&mut app, Kind::Close)?;
+    assert!(!atlas_open(&app)?);
+    assert!(!has_window_title(&mut app));
     Ok(())
 }
 

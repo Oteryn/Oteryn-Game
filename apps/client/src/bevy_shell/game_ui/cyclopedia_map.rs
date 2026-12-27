@@ -108,8 +108,32 @@ pub(super) fn install(app: &mut App) {
     app.add_systems(Update, fit_canvas);
     app.init_resource::<State>()
         .init_resource::<terrain::Cache>()
-        .add_systems(Update, (project, terrain::project).chain())
+        .add_systems(Update, (escape, project, terrain::project).chain())
         .add_systems(PostUpdate, donate.after(bevy::text::EditableTextSystems));
+}
+fn escape(
+    mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,
+    owner: NonSend<HostOwner>,
+    state: Res<State>,
+    guard: ModalGuard,
+) {
+    // Every message is read, so an earlier press cannot close the window later.
+    let pressed = events
+        .read()
+        .filter(|event| {
+            event.key_code == KeyCode::Escape
+                && event.state == bevy::input::ButtonState::Pressed
+                && !event.repeat
+        })
+        .count()
+        > 0;
+    if pressed
+        && !owner.modal_active()
+        && state.root.is_some_and(|root| guard.allows(root))
+        && let Some(play) = &owner.play
+    {
+        play.link.cyclopedia_atlas_close();
+    }
 }
 fn activate(
     event: On<Activate>,
@@ -127,6 +151,11 @@ fn activate(
     let Some(play) = &owner.play else {
         return;
     };
+    if action.kind == Kind::Close && action.generation == owner.generation() {
+        // Pages that are still loading redraw the window; Close must not wait for them.
+        play.link.cyclopedia_atlas_close();
+        return;
+    }
     let panel = play.link.cyclopedia_map_panel();
     if action.generation != owner.generation()
         || action.serial != state.serial
@@ -180,7 +209,7 @@ fn activate(
             state.snapshot = None;
         }
         Kind::RaidWarnings => play.link.cyclopedia_raid_warnings_refresh(true),
-        Kind::Close => play.link.cyclopedia_atlas_close(),
+        Kind::Close => {}
         Kind::Atlas(index) => play.link.cyclopedia_atlas_action(index),
         Kind::Floor { previous } => play.link.cyclopedia_map_floor(previous),
         Kind::Explore(Intent::Donate) => state.donate = Some(state.serial),
