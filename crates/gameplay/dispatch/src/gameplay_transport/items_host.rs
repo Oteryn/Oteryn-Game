@@ -5,7 +5,6 @@ use super::quest_callbacks::temporary_portal::CARRIED_PORTALS;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::domain::premium::PremiumGate;
 use crate::durability::character_equipment::{EquipmentSnapshot, HotkeyPress};
-use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::command_replay::CommandReceipt;
 use crate::durability::consume_transform::{ConsumeTransformRequest, ConsumeTransformResult};
 use crate::durability::house_hireling::HirelingLampInput;
@@ -42,9 +41,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
     LaneGroundError, LoopGroundOverlay,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::RotationReply;
-use oteryn_gameplay_dispatch_items::gameplay_transport::atelier::{
-    GemBuildAttempt, GemBuildCommand, GemBuildOutcome,
-};
+use oteryn_gameplay_dispatch_core::gameplay_transport::wheel_allocation::FencedWheelChange;
 use oteryn_gameplay_dispatch_items::gameplay_transport::host::{
     ItemsHost, ItemsOwner, StashAccess,
 };
@@ -52,7 +49,7 @@ use oteryn_gameplay_dispatch_items::gameplay_transport::inspection::InspectionRe
 use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::from_memory::{CarriedUse, Turn};
 use oteryn_gameplay_progression::condition_potions::PotionCondition;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
-use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
+use oteryn_protocol_oteryn::atelier::v2;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, WorldObjectTarget};
 use std::any::Any;
 use std::sync::Arc;
@@ -63,6 +60,14 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             owners: self,
             host: self,
         })
+    }
+
+    pub(super) async fn hireling_stash_access(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> Result<Option<[u8; 16]>, DurabilityError> {
+        super::npc_command::hireling_services::stash_access(self, actor, command).await
     }
 }
 
@@ -109,20 +114,6 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::combat_lock_fact(self, actor, session).await
     }
 
-    async fn commit_gem_build_at(
-        &self,
-        session: GameSessionId,
-        command: GemBuildCommand<'_>,
-        at_temple: bool,
-        expected: Option<CurrentCharacterItemFence>,
-        refusal: Option<RefusalDetail>,
-    ) -> GemBuildAttempt {
-        ComposedFreshAdmission::commit_gem_build_at(
-            self, session, command, at_temple, expected, refusal,
-        )
-        .await
-    }
-
     async fn committed_equipment_move(
         &self,
         actor: ExactActorRef,
@@ -153,14 +144,6 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn drain_quest_timers(&self, actor: ExactActorRef, session: GameSessionId) {
         ComposedFreshAdmission::drain_quest_timers(self, actor, session).await;
-    }
-
-    async fn finish_gem_build(
-        &self,
-        session: GameSessionId,
-        result: GemBuildAttempt,
-    ) -> Result<GemBuildOutcome, CharacterProgressionError> {
-        ComposedFreshAdmission::finish_gem_build(self, session, result).await
     }
 
     async fn finish_house_clue(
@@ -625,5 +608,13 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
     ) -> Option<EquipmentSnapshot> {
         ComposedFreshAdmission::worn_equipment(self, actor, session).await
+    }
+
+    async fn replace_vessel(
+        &self,
+        admitted: AdmittedSession,
+        request: v2::ReplaceVesselRequest,
+    ) -> FencedWheelChange {
+        ComposedFreshAdmission::replace_vessel(self, admitted, request).await
     }
 }
