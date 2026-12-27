@@ -10,6 +10,7 @@ use oteryn_gameplay_quests::quest::{
     log::{JournalText, QuestJournal, loader::load_embedded_quest_log},
     podzilla, reward_callbacks,
 };
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected;
 use std::sync::Arc;
 
 #[test]
@@ -183,8 +184,9 @@ async fn expedition(h: &Harness) -> TestResult {
     .await?;
     super::qd_world_fixtures::select_talk_capabilities(&owner, &mut admitted, &[3, 6, 25])?;
     let talk = super::classic_quests_fixtures::talk;
+    let talk_expecting = super::classic_quests_fixtures::talk_expecting;
     talk(&mut owner, &admitted, captain, 601, "hi").await?;
-    let early = talk(&mut owner, &admitted, captain, 602, "gunther").await?;
+    let early = talk_expecting(&mut owner, &admitted, captain, 602, "gunther", Rejected).await?;
     assert_ne!(early, passage.reply);
     assert_eq!(progress(h).await?, None);
     talk(&mut owner, &admitted, captain, 603, "bye").await?;
@@ -216,7 +218,7 @@ async fn expedition(h: &Harness) -> TestResult {
     );
     assert_eq!(progress(h).await?, Some(passage.storage[0].set));
     assert_ne!(
-        talk(&mut owner, &admitted, captain, 613, "gunther").await?,
+        talk_expecting(&mut owner, &admitted, captain, 613, "gunther", Rejected).await?,
         passage.reply
     );
     talk(&mut owner, &admitted, captain, 614, "bye").await?;
@@ -224,14 +226,9 @@ async fn expedition(h: &Harness) -> TestResult {
     // Neither a premature claim nor a second attempt should deliver either reward.
     talk(&mut owner, &admitted, two_lips, 615, "hi").await?;
     for command in [616, 617] {
-        super::qengine_rewards_fixtures::talk(
-            &mut owner,
-            &mut admitted,
-            two_lips,
-            command,
-            "leader",
-        )
-        .await?;
+        let refusal =
+            talk_expecting(&mut owner, &admitted, two_lips, command, "leader", Rejected).await?;
+        assert_ne!(refusal, leader.reply);
         assert_eq!(progress(h).await?, Some(passage.storage[0].set));
     }
     let receipts: Vec<String> = sqlx::query_scalar("SELECT transition_key FROM game_character_quest_receipts WHERE quest_key=$1 ORDER BY transition_key")
