@@ -1169,12 +1169,13 @@ impl PlacementCheck<'_, '_, '_, '_> {
         // ENTRY can place a resident on the closed threshold. The recorded
         // origin must still resolve to this exact door in the pinned content.
         let retain_entry_threshold = self.allow_entry_threshold
-            && oteryn_gameplay_dispatch_house::gameplay_transport::house_transfer::door_destination(
+            && crate::gameplay_transport::house_transfer::door_destination(
                 self.owner,
                 &self.candidate.house,
                 movement(self.candidate.origin_position),
             )
-            .map(|(position, _)| position) == Some(self.candidate.position);
+            .map(|(position, _)| position)
+                == Some(self.candidate.position);
         let walkable = match cells.index().lookup(cells.scope(), at) {
             Ok(CollisionClass::Walkable) => true,
             Ok(CollisionClass::Blocked) if blocker.releases_static_blocker(at) => true,
