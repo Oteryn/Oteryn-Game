@@ -11,6 +11,7 @@ pub mod loop_move;
 pub mod map_ladder;
 pub mod movement_equipment;
 pub mod paced_movement;
+pub mod rope;
 pub mod tutorial_movement;
 pub mod world_spatial;
 

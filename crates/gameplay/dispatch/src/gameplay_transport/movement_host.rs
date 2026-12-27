@@ -7,7 +7,7 @@ use super::actor_spell::field_step_ingress::FieldStepTurn;
 use super::attack::ChannelAttackStates;
 use super::connection::AdmissionRefusal;
 use super::connection::AdmittedSession;
-use super::connection::UseCommand;
+use super::connection::{UseCommand, UseOutcome};
 use super::equipment_move::equipment_effects_owner::WornEquipmentSpeed;
 use super::item_move::LoopMoveResult;
 use super::item_view::ItemKey;
@@ -920,5 +920,19 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
         oteryn_gameplay_dispatch_combat::gameplay_transport::spell_character_facts::vocation_key(
             vocation,
         )
+    }
+
+    fn claims_use(&self, map: &BundleMap, position: TilePos, key: u64) -> bool {
+        super::quest_callbacks::claims_use(self, map, position, key)
+    }
+
+    async fn commit_agent_jam(
+        &self,
+        permit: &SpellLanePermit,
+        command: UseCommand,
+        tool: [u8; 16],
+        intent: Vec<u8>,
+    ) -> Result<UseOutcome, Option<HolderBusy>> {
+        ComposedFreshAdmission::commit_agent_jam(self, permit, command, tool, intent).await
     }
 }
