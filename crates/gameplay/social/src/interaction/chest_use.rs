@@ -53,6 +53,38 @@
 //! `tests/interaction_workflow.rs` recompiles `interaction/mod.rs` without Content or
 //! durability.
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/interactions/entry-chest.json"),
+    placement: Key,
+    chest_item: Key,
+    reward_item: Key,
+    reward_count: u32,
+    backpack_item: Key,
+    backpack_capacity: u16,
+    claim: Key,
+    cell: (i32,i32,i32),
+);
+
+#[test]
+fn loads_entry_chest() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/interactions/entry-chest.json"
+    ))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "placement": PROFILE.placement,
+            "chest_item": PROFILE.chest_item,
+            "reward_item": PROFILE.reward_item,
+            "reward_count": PROFILE.reward_count,
+            "backpack_item": PROFILE.backpack_item,
+            "backpack_capacity": PROFILE.backpack_capacity,
+            "claim": PROFILE.claim,
+            "cell": PROFILE.cell,
+        })
+    );
+    Ok(())
+}
+
 use crate::achievement_catalogue::AchievementCatalogue;
 use crate::combat::DurabilitySession;
 use crate::combat_pickup::{PickupContentError, resolve_item_definition_facts};
@@ -396,22 +428,23 @@ pub async fn settle_chest_use(
 /// Content and its digests stay unchanged: this clone is never hashed, pinned or projected to a
 /// client; only the chest `USE` reads it.
 pub mod entry_chest {
+    use super::PROFILE;
     /// The chest placement the client names in `USE_INTENT` field 1.
-    pub const PLACEMENT: &str = "oteryn:placement/entry-chest";
-    pub const CHEST_ITEM: &str = "oteryn:item/entry-chest";
-    pub const REWARD_ITEM: &str = "oteryn:item/entry-reward-coin";
-    pub const REWARD_COUNT: u32 = 10;
+    pub const PLACEMENT: &str = PROFILE.placement;
+    pub const CHEST_ITEM: &str = PROFILE.chest_item;
+    pub const REWARD_ITEM: &str = PROFILE.reward_item;
+    pub const REWARD_COUNT: u32 = PROFILE.reward_count;
     /// The main backpack definition the chest's MINT resolves. Until STARTER-BACKPACK provisions
     /// one, no production Character has a main backpack and the chest refuses `NoMainBackpack`.
-    pub const BACKPACK_ITEM: &str = "oteryn:item/entry-backpack";
-    pub const BACKPACK_CAPACITY: u16 = 20;
-    pub const CLAIM: &str = "oteryn:reward-claim/entry-chest";
+    pub const BACKPACK_ITEM: &str = PROFILE.backpack_item;
+    pub const BACKPACK_CAPACITY: u16 = PROFILE.backpack_capacity;
+    pub const CLAIM: &str = PROFILE.claim;
     pub const DEFINITION_REVISION: &str = "oteryn:rev/entry-chest-r1";
     /// Must equal `content::accepted::REVISIONS[1]` (the entry room's map revision).
     pub const MAP_REVISION: &str = "oteryn:map/entry-r2";
     /// The entry room's non-walkable `entry-north` cell (`content::accepted::CELLS[2]`): one step
     /// from the start cell and from the door, so the chest never stands on a walkable cell.
-    pub const CELL: (i32, i32, i32) = (0, -1, 0);
+    pub const CELL: (i32, i32, i32) = PROFILE.cell;
     /// The revisions a chest `USE` is bound to: the entry room's content, ruleset and sim
     /// revisions (`content::accepted::REVISIONS[0]`, `[2]` and `[6]`).
     pub const CONTENT_REVISION: &str = "oteryn:content/entry-r2";

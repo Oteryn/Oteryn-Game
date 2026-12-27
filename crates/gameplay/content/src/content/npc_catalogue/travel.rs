@@ -16,10 +16,9 @@ mod return_policy;
 pub use return_policy::TravelReturnRequirement;
 
 /// The donor storage advanced by each settled Postman tour passage.
-pub const POSTMAN_TOUR_TRACK: &str =
-    "oteryn:quest-progress/quest/u7_24/the_postman_missions/mission01";
+pub use super::service_bindings::POSTMAN_TOUR_TRACK;
 
-pub const TARGUNA_CASH_FARE: u64 = 5000;
+pub use super::service_bindings::TARGUNA_CASH_FARE;
 
 /// A paid ticket's purchase time is a Quest-owned Unix-second track.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -63,11 +62,11 @@ pub struct TravelRoute {
 impl TravelRoute {
     /// Each crossing can be paid for with a single Sail Pass instead of cash.
     pub fn accepts_sail_pass(&self) -> bool {
-        matches!(
-            (self.service.as_str(), self.route.key.as_str()),
-            ("oteryn:service.travel.captain_bluebear", "targuna")
-                | ("oteryn:service.travel.captain_indigo", "thais")
-        ) && self.route.price == TARGUNA_CASH_FARE
+        TRAVEL_PASSES.as_ref().is_ok_and(|data| {
+            data.sail
+                .iter()
+                .any(|(service, route)| *service == self.service && *route == self.route.key)
+        }) && self.route.price == TARGUNA_CASH_FARE
             && !self.postman
     }
 
@@ -168,24 +167,26 @@ fn corrections() -> &'static [Correction] {
 
 impl TravelRoute {
     pub fn is_transfer_platform(&self) -> bool {
-        self.service == "oteryn:service.travel.sharon" && self.route.key == "departure_platform"
+        self.service == super::service_bindings::TRANSFER_SERVICE
+            && self.route.key == super::service_bindings::TRANSFER_ROUTE
     }
 
     /// The before and after Postman stages for the exact route settled by paid travel.
     pub fn postman_tour_passage(&self) -> Option<(i64, i64)> {
-        match (self.service.as_str(), self.route.key.as_str()) {
-            ("oteryn:service.travel.captain_bluebear", "carlin") => Some((1, 2)),
-            ("oteryn:service.travel.uzon", "edron") => Some((2, 3)),
-            ("oteryn:service.travel.captain_seahorse", "venore") => Some((3, 4)),
-            ("oteryn:service.travel.brodrosch", "cormaya") => Some((4, 5)),
-            _ => None,
-        }
+        TRAVEL_PASSES
+            .as_ref()
+            .ok()?
+            .tour
+            .iter()
+            .find_map(|(service, route, before, after)| {
+                (*service == self.service && *route == self.route.key).then_some((*before, *after))
+            })
     }
 
     /// Existing routes retain both their spoken destination and their route key.
     pub fn matches_keyword(&self, text: &str) -> bool {
         let matches = |word: &str| {
-            if self.service == "oteryn:service.travel.harlow" {
+            if self.service == super::service_bindings::SUBSTRING_SERVICE {
                 text.contains(word)
             } else {
                 text == word
@@ -340,3 +341,25 @@ pub fn resolve(
 
 #[cfg(test)]
 mod tests;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TravelPasses {
+    sail: Vec<(String, String)>,
+    tour: Vec<(String, String, i64, i64)>,
+}
+
+static TRAVEL_PASSES: std::sync::LazyLock<Result<TravelPasses, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/npcs/travel-passes.json"
+        ))
+    });
+
+#[test]
+fn travel_passes_loads() -> Result<(), &'static serde_json::Error> {
+    let data = TRAVEL_PASSES.as_ref()?;
+    assert!(!data.sail.is_empty());
+    assert!(data.tour.iter().all(|(_, _, before, after)| before < after));
+    Ok(())
+}

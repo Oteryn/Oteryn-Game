@@ -2716,7 +2716,10 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_teleport_tree.lua:3-24"
       ],
       "effects": {
-        "requires_swap": "forgotten-knowledge/tree"
+        "requires_swap": "forgotten-knowledge/tree",
+        "force_failure_teleport": true,
+        "failure_magic": 11,
+        "failure_teleport_effect": 11
       },
       "failure_teleport": {
         "x": 32737,

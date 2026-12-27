@@ -563,7 +563,7 @@ async fn drive_thinks(
         }
         let maximum = players
             .iter()
-            .filter(|p| near(center(&key), p.position, 15))
+            .filter(|p| near(center(&key), p.position, ROTTEN_ROOMS.radius))
             .map(|p| p.taint)
             .max()
             .unwrap_or(0);
@@ -584,24 +584,24 @@ async fn drive_thinks(
         let jaw_count = count(
             vem::ELDER_BLOODJAW_KEY,
             if key == vem::VEMIATH_KEY {
-                17
+                ROTTEN_ROOMS.vemiath_range
             } else if key == bak::BAKRAGORE_KEY {
-                20
+                ROTTEN_ROOMS.bakragore_range
             } else {
-                15
+                ROTTEN_ROOMS.radius
             },
         );
         let pillar_count = count(
             vem::PILLAR_KEY,
             if key == vem::VEMIATH_KEY {
-                17
+                ROTTEN_ROOMS.vemiath_range
             } else if key == bak::BAKRAGORE_KEY {
-                20
+                ROTTEN_ROOMS.bakragore_range
             } else {
-                16
+                ROTTEN_ROOMS.pillar_range
             },
         );
-        let mushroom_count = count(bak::MUSHROOM_KEY, 20);
+        let mushroom_count = count(bak::MUSHROOM_KEY, ROTTEN_ROOMS.bakragore_range);
         let icon = if let Some(sources) = &retained_sources {
             Arc::clone(&sources.icon)
         } else {
@@ -648,7 +648,7 @@ async fn drive_thinks(
             census.iter().any(|(a, p, session)| {
                 session.is_none()
                     && runtime.contains_live_creature(*a)
-                    && near(center(&key), pos(p.position()), 15)
+                    && near(center(&key), pos(p.position()), ROTTEN_ROOMS.radius)
                     && super::super::soul_war_callbacks::source_actor(runtime, native, *a)
                         .as_deref()
                         == Some(bak::ELDER_BLOODJAW_KEY)

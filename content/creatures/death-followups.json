@@ -1,0 +1,9 @@
+{
+  "white_deer": "oteryn:creature.white_deer",
+  "enraged": "oteryn:creature.enraged_white_deer",
+  "desperate": "oteryn:creature.desperate_white_deer",
+  "fight_chance": 30,
+  "avenge_chance": 10,
+  "scouts": ["oteryn:creature.elf_scout", "oteryn:creature.elf_scout"],
+  "horses": ["Horse", "Wild Horse"]
+}

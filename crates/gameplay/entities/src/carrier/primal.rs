@@ -1,5 +1,9 @@
 //! Crystal 201189f hazard_primal.lua:60-70: forced masterless Fungosaurus.
 use super::*;
+use oteryn_gameplay_content::content::bosses::{
+    activity_template::primal::{FUNGUS_FLOOR, FUNGUS_X, FUNGUS_Y},
+    primal_closure::FUNGOSAURUS_KEY,
+};
 
 impl ChannelRuntimeV1 {
     /// Called only by the source-qualified, committed Pod callback consumer.
@@ -14,13 +18,13 @@ impl ChannelRuntimeV1 {
         if !matches!(
             self.binding().runtime_scope(),
             RuntimeScopeRefV1::Instance { .. }
-        ) || at.floor != 15
-            || !(33547..=33570).contains(&at.x)
-            || !(32749..=32769).contains(&at.y)
+        ) || at.floor != FUNGUS_FLOOR
+            || !(FUNGUS_X[0]..=FUNGUS_X[1]).contains(&at.x)
+            || !(FUNGUS_Y[0]..=FUNGUS_Y[1]).contains(&at.y)
         {
             return Err(EncounterSpawnError::Native(CarrierError::WrongScope));
         }
-        let key = "oteryn:creature.fungosaurus";
+        let key = FUNGOSAURUS_KEY;
         let revision = self
             .companion_policy(key)
             .map_err(EncounterSpawnError::Native)?

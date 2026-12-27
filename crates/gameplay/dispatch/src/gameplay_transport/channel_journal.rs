@@ -30,7 +30,7 @@ mod saver;
 
 pub use figures::{Figures, Spread};
 pub use list::AgedCorpses;
-pub use saver::{ChannelOwner, RunEnd, SaveReport};
+pub use saver::{ChannelOwner, RunEnd, SaveReport, SavedAll};
 
 use super::SecureIdentifiers;
 use crate::domain::CharacterId;
@@ -1028,6 +1028,14 @@ impl ChannelJournal {
         })
     }
 
+    fn thaw(&self, parties: &[SaveSession]) {
+        if let Some(mut list) = self.lock() {
+            list.thaw(parties);
+            drop(list);
+            self.moved.notify_waiters();
+        }
+    }
+
     /// Wait until no commit-first action has any of `parties`.
     pub async fn thawed(&self, parties: &[SaveSession]) {
         self.until(|list| (!list.is_frozen(parties)).then_some(()))
@@ -1175,15 +1183,34 @@ impl CommitFirst<'_> {
             list.released(session);
         }
     }
+
+    /// The result of the action is not known although its command is over. The freeze goes on
+    /// until the answer is dropped, by whoever finds the result out. `journal` is the one that
+    /// froze the parties.
+    pub(super) fn keep(mut self, journal: &Arc<ChannelJournal>) -> KeptFreeze {
+        KeptFreeze {
+            journal: Arc::clone(journal),
+            parties: std::mem::take(&mut self.parties),
+        }
+    }
+}
+
+/// The freeze of a [`CommitFirst`] whose command ended before its result was known.
+#[must_use]
+pub(super) struct KeptFreeze {
+    journal: Arc<ChannelJournal>,
+    parties: Vec<SaveSession>,
+}
+
+impl Drop for KeptFreeze {
+    fn drop(&mut self) {
+        self.journal.thaw(&self.parties);
+    }
 }
 
 impl Drop for CommitFirst<'_> {
     fn drop(&mut self) {
-        if let Some(mut list) = self.journal.lock() {
-            list.thaw(&self.parties);
-            drop(list);
-            self.journal.moved.notify_waiters();
-        }
+        self.journal.thaw(&self.parties);
     }
 }
 

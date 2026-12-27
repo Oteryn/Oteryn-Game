@@ -28,7 +28,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(index) = native.item_index() else {
             return false;
         };
-        !(2920..=2926).any(|id| {
+        !(TORCH_STAGES.first..=TORCH_STAGES.last).any(|id| {
             use crate::content::native_gameplay::{NativeItemDestination, NativeItemStackClass};
             let key = format!("oteryn:item.tibia.i{id}");
             index
@@ -217,4 +217,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ..UseOutcome::rejected()
         }))
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TorchStages {
+    first: u16,
+    last: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TORCH_STAGES: std::sync::LazyLock<TorchStages> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/items/torch-stages.json"
+    ))
+    .expect("invalid torch-stages content")
+});
+
+#[test]
+fn loads_torch_stages() {
+    assert!(TORCH_STAGES.first <= TORCH_STAGES.last);
 }

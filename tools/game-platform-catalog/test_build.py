@@ -8,7 +8,13 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
-from producer import build_snapshot, canonical_json_bytes, load_json_file, verify_snapshot, write_snapshot_files
+from producer import (
+    build_snapshot,
+    canonical_json_bytes,
+    load_json_file,
+    verify_snapshot,
+    write_snapshot_files,
+)
 
 
 class PublicViewArtifactTests(unittest.TestCase):
@@ -54,6 +60,13 @@ class PublicViewArtifactTests(unittest.TestCase):
             self.assertEqual({row["support"] for row in snapshot["capability_manifest"]}, {"unsupported"})
             self.assertEqual({row["state"] for row in snapshot["completeness_manifest"]}, {"unknown"})
             self.assertEqual([snapshot[key] for key in ("entities", "relations", "tombstones")], [[], [], []])
+
+    def test_towns_need_a_populated_mode(self):
+        from build import build
+
+        for mode in ({}, {"achievement_feed": True}):
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "towns need"):
+                build(Path("."), Path("private.json"), towns=True, **mode)
 
     def test_build_uses_pinned_projection_and_producer(self):
         from unittest.mock import patch
@@ -235,6 +248,7 @@ class AchievementFeedTests(unittest.TestCase):
 
     def test_public_upload_file_list_excludes_private_mode(self):
         import re
+
         from build import build
 
         root = Path(__file__).resolve().parents[2]

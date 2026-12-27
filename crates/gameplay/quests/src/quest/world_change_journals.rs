@@ -17,7 +17,11 @@ crate::quest::native_facts::objects::facts!("world-change-journals.json",
     lumberjack_program: &'static str => text,
     hive_quest: &'static str => text,
     lumberjack_rewards: [&'static str; 2] => texts,
+    escort_program: &'static str => text,
 );
+
+pub const LUMBERJACK_QUEST: &str = FACTS.lumberjack_quest;
+pub const LUMBERJACK_PROGRAM: &str = FACTS.lumberjack_program;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, bound(deserialize = "'de: 'static"))]
@@ -226,7 +230,7 @@ fn parse(source: &'static str) -> Result<Document, String> {
             || program.mode
                 != if program.reset_gate.is_some() {
                     "reset_bound"
-                } else if program.key == "noodles_is_gone" {
+                } else if program.key == FACTS.escort_program {
                     "shared_escort"
                 } else {
                     "personal_on_demand"

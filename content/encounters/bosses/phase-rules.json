@@ -1,0 +1,22 @@
+{
+  "arbaziloth_fire": 49362,
+  "arbaziloth_exit": [
+    34058,
+    32403,
+    14
+  ],
+  "arena_x": [
+    34026,
+    34040
+  ],
+  "arena_y": [
+    32324,
+    32340
+  ],
+  "arena_floor": -14,
+  "shard_damage": 2000,
+  "ward_effect": 50,
+  "portal": 1949,
+  "arbaziloth_minutes": 20,
+  "library_minutes": 17
+}

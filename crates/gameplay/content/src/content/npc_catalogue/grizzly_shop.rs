@@ -10,8 +10,36 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
 
-pub const NPC: &str = "oteryn:npc.grizzly_adams";
-const SERVICE: &str = "oteryn:service.grizzly_adams.trade";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/npcs/grizzly-vendor.json"),
+    npc: Key,
+);
+
+pub const NPC: &str = PROFILE.npc;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShopRequirements {
+    service: String,
+    offer_count: usize,
+    minimum_points: [i64; 4],
+    quantity: u32,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static SHOP: std::sync::LazyLock<ShopRequirements> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/grizzly-shop.json"
+    ))
+    .expect("invalid embedded npcs/grizzly-shop.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_shop() {
+    assert!(SHOP.quantity > 0 && SHOP.minimum_points.windows(2).all(|w| w[0] < w[1]));
+}
+
 const SOURCE: &str = include_str!("../../../../../../content/quests/killing-in-the-name-of.json");
 
 #[derive(Debug, Deserialize)]
@@ -30,7 +58,7 @@ impl GrizzlyShopOffer {
             direction: self.direction,
             unit_price: self.unit_price,
             currency: None,
-            count: Some(1),
+            count: Some(SHOP.quantity),
             sub_type: None,
             parity_pending: false,
         }
@@ -52,10 +80,10 @@ pub fn offers() -> Result<&'static [GrizzlyShopOffer], &'static str> {
                 serde_json::from_str(SOURCE).map_err(|_| "Grizzly shop data")?;
             if catalogue.schema != "OTERYN_GRIZZLY_ADAMS/v1"
                 || catalogue.source_revision != "201189f871d23597b82caf88fd611454a2ddefb8"
-                || catalogue.shop.len() != 56
+                || catalogue.shop.len() != SHOP.offer_count
                 || catalogue.shop.iter().any(|row| {
                     row.item.family != ProjectV2Family::Item
-                        || !matches!(row.minimum_points, 10 | 20 | 40 | 70)
+                        || !SHOP.minimum_points.contains(&row.minimum_points)
                         || row.unit_price == 0
                 })
             {
@@ -88,7 +116,7 @@ pub fn required_points(
     if npc != NPC {
         return Ok(None);
     }
-    if count != 1 {
+    if count != SHOP.quantity {
         return Err("Grizzly shop count");
     }
     offers()?
@@ -143,7 +171,7 @@ pub(super) fn declarations(
     };
     let service_ref = ProjectV2DefinitionRef {
         family: ProjectV2Family::Service,
-        key: SERVICE.into(),
+        key: SHOP.service.clone(),
         revision: "definition-r1".into(),
     };
     if records
@@ -163,7 +191,7 @@ pub(super) fn declarations(
             service_ref,
             ProjectV2Declaration::Service {
                 identity: ProjectV2Identity {
-                    key: SERVICE.into(),
+                    key: SHOP.service.clone(),
                     revision: "definition-r1".into(),
                 },
                 bank: false,

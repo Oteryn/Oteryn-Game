@@ -59,6 +59,7 @@ pub mod composed_test_owner;
 mod condition_persistence;
 mod condition_snapshots;
 mod connection;
+mod connection_source;
 mod consume_transform_use;
 mod container_view;
 mod control_loss;
@@ -126,6 +127,7 @@ mod item_ref_admission;
 mod item_spell_augments;
 mod item_transform;
 mod item_use;
+pub use item_use::premium_scroll::run_premium_scroll_grants;
 mod item_view;
 #[cfg(test)]
 mod item_writer_contract_tests;
@@ -143,6 +145,7 @@ mod logout;
 mod logout_tests;
 mod loop_move;
 mod loop_training;
+mod lost_items;
 pub mod mail;
 mod map_door;
 mod map_ladder;
@@ -175,6 +178,7 @@ mod npc_talk;
 mod npc_trade_command;
 mod npc_travel;
 mod npc_voice;
+mod online_record;
 mod outburst_entry;
 mod owner_copy;
 mod paced_movement;
@@ -318,7 +322,7 @@ pub use paced_movement::{AutoWalkRoute, AutoWalkTarget};
 pub use player_limit::ChannelPlayerLimit;
 pub use promotion_login::PremiumSessions;
 pub use quest_callbacks::load_step_content;
-pub use raid_notices::ChannelBroadcastRefusal;
+pub use raid_notices::{ChannelBroadcastRefusal, ChannelMessages, ChannelNotice};
 pub use seam_rooms::SeamRooms;
 #[allow(
     unused_imports,
@@ -401,6 +405,15 @@ use {
     },
     oteryn_gameplay_domain::domain::carrier_values::CarrierError,
 };
+
+/// Parses this crate's large embedded documents before the node serves.
+pub fn preload_content() {
+    furniture_catalog::preload_content();
+    monster_ai_cycle::companion::welter::preload_content();
+    quest_callbacks::phosphorus::preload_content();
+    store::preload_content();
+    world_respawns::secret_chamber_blooms::preload_content();
+}
 
 /// Registered Server Seam hard maximum of pre-admission connections
 /// (`NET03-PREADMISSION-CONNECTIONS`). A player who is online holds none of them.

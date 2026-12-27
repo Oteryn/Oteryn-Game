@@ -82,16 +82,37 @@ pub(in crate::durability) struct DeathTreeEntry {
 
 // These are the exact equipped-container roots admitted by game_item_loop_owner.
 // Their native destination policy accepts ammunition leaves only, capped at 20.
-pub(super) const EQUIPPED_QUIVERS: [&str; 8] = [
-    "oteryn:item.tibia.i35562",
-    "oteryn:item.tibia.i35848",
-    "oteryn:item.tibia.i35849",
-    "oteryn:item.tibia.i35524",
-    "oteryn:item.tibia.i36666",
-    "oteryn:item.tibia.i39150",
-    "oteryn:item.tibia.i39160",
-    "oteryn:item.tibia.i45644",
-];
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: String,
+    #[serde(borrow)]
+    quivers: [&'a str; 8],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/items/equipped-quivers.json"
+    ))
+    .expect("invalid embedded equipped-quivers")
+});
+pub(super) static EQUIPPED_QUIVERS: std::sync::LazyLock<[&'static str; 8]> =
+    std::sync::LazyLock::new(|| DATA.quivers);
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert_eq!(DATA.quivers.len(), 8);
+    assert!(
+        DATA.quivers
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !DATA.quivers[..i].iter().any(|other| other == row))
+    );
+}
 
 /// Retained historical direct entries and ordinary nested entries keep their exact edges.
 /// The materialized limit bounds traversal even when restored storage is malformed.
@@ -373,7 +394,7 @@ mod tests {
     #[test]
     fn equipped_quivers_keep_their_leaf_capacity_and_exact_source_scope() {
         for slot in [6, 10] {
-            for definition in EQUIPPED_QUIVERS {
+            for definition in *EQUIPPED_QUIVERS {
                 let mut tree = wide_tree(20);
                 for entry in &mut tree {
                     entry.kind = DeathEntryKind::Nested;

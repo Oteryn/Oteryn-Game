@@ -182,3 +182,40 @@ fn hireling_chat_keeps_current_house_customer_and_closes_other_house_or_dismisse
     assert!(chat.close_out_of_range(&runtime, sa));
     assert_eq!(chat.engaged(sa), None);
 }
+
+#[test]
+fn a_lit_mount_shines_in_its_own_house_only_and_only_while_its_rider_is_shown() {
+    let (mut runtime, _, _) = runtime_with_capacity(0x73, 8);
+    let (a, sa) = resident(&mut runtime, 40, "house:a");
+    let (b, sb) = resident(&mut runtime, 41, "house:b");
+    let states = actor_spell::ChannelSpellStates::default();
+    let read = |runtime: &ChannelRuntimeV1, observer| {
+        let view = entities(runtime, observer, 1)
+            .expect("view authority")
+            .expect("House view");
+        lights(runtime, &states, observer, &view.entities, 1).expect("lights")
+    };
+    assert!(read(&runtime, a).is_empty());
+    runtime
+        .set_house_riding(a, sa, 376, 0)
+        .expect("ride a lit mount");
+    runtime
+        .set_house_riding(b, sb, 374, 0)
+        .expect("ride a dark mount");
+    let shown = read(&runtime, a);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(
+        shown.get(&a.placement_identity()),
+        Some(&world_spatial::EntityLight {
+            level: 7,
+            color: 198
+        })
+    );
+    assert!(read(&runtime, b).is_empty());
+    assert!(
+        lights(&runtime, &states, a, &[], 1)
+            .expect("lights")
+            .is_empty(),
+        "a hidden resident gives no light away"
+    );
+}

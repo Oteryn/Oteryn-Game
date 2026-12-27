@@ -81,40 +81,119 @@ The pinned request and response fixtures are
 Fixtures are pinned at Game fixture tree `c23e466f2eb839d2b94fe12968117399978f1f05`.
 The active example uses the admitted Ab'Dendriel bears-and-wasps raid definition.
 
-## 10.2 Pending ADM v1 command
+## 10.2 ADM v1 operations
 
-`world.event.control` v1 is pending. It requires a scoped senior GM with
-`game.world.event.control`. The remaining contract and executor must cover
-`START`, `STOP`, and `CANCEL`, with `target.world_id` and `reason.ticket_ref`. Close the parameter object around `channel_id` (optional),
-`event_definition_id`, `definition_revision`, `event_instance_id`,
-`expected_state_revision`, `action` and the schedule window. The Game scheduler
-classifies the resolved transition and its reward and cleanup impact. Only
-allowlisted, non-destructive transitions on one Channel that is a strict
-subset of the World qualify for R3. Whole-World changes, including changes
-covering the only Channel, and destructive effects require R4. R3 requires
-step-up within five minutes and a Game dry run. R4 additionally requires
-independent scoped approval less than 30 minutes old. Unapproved definitions
-and unclassified impacts require refusal. The command contract must pin the
-mappings for `EVENT_DEFINITION_UNAPPROVED`,
-`EVENT_TRANSITION_INVALID`, `EVENT_SCHEDULE_CONFLICT`,
-`EVENT_CLEANUP_UNSAFE`, and `WORLD_NOT_READY` from Platform §10.
+The three operations need `target.world_id` and refuse any other target member. The
+agent offers them only when its policy has a rule for them, and there is no such
+rule by default. `world.event.control` also needs environment trust and a published
+Game authority snapshot. Add the rules only after Platform confirms that its
+pin with these schemas is deployed. The signed vector for the whole operator flow
+is `fixtures/gpo-11/world-event-control.v1.json`.
 
-Game needs the GPO-0 effect authorization fence and current scoped grants,
-R4 approval evidence bound to the exact preview and revisions, and the
-shared logical-operation ledger and delivery-attempt reconciliation. The typed
-preview must show resolved scope, the definition and instance revisions, the
-proposed transition, and reward and cleanup impact. A committed result needs
-the old and new state, definition and instance references, resulting state
-revision and transition time. A deferred result needs a distinct job-admission
-variant.
+### `world.event.instance.list` v1
 
-The scheduler must recheck the actor's current permission and scope at the
-commit boundary and, for R4, the independent approver's as well. It must
-commit the receipt atomically with the effect inside the authorized window.
-Deferred stages require stable effect keys and separate, current authorization. Destructive cleanup
-also needs a bounded authoritative asset manifest and a fenced cleanup owner.
-The command must keep unissued attempts, failed reads, unknown issued
-outcomes, and committed effects distinct.
+A query at R1 with `game.world.event.read`. The operator picks the instance to
+cancel here. The Runtime Status observation of §10.1 lists running firings only, so
+a reservation never appears there. Parameters are `limit` (1 to 100) and `cursor`,
+the last `event_instance_id` of the previous page. The result has the World, the
+database time `observed_at_ms`, and the instances in the order of their ID.
+
+An instance is `SCHEDULED` before its start and `RUNNING` until its deadline.
+Cancelled and ended instances are not listed. Each has every value a CANCEL has to
+name, the frozen Channel IDs, and `cancellable`: whether the Game would have accepted
+a CANCEL at `observed_at_ms`. It is `false` once an advance announcement
+or another stage was issued. The list takes no lock. The command checks the
+same conditions again under the scheduler fences.
+
+### `world.event.definition.list` v1
+
+A query at R1 with `game.world.event.read`. It lists the raids that have a schedule
+in the active reset of the World, in the byte order of their key. Parameters are
+`limit` (1 to 100) and `cursor`, the last `event_definition_id` of the previous page.
+A World without an active reset has an empty page.
+
+`definition_revision` is the digest of the active content bundle and `state_revision`
+the revision of the raid's schedule. `active_instance_id` names its reserved or
+running instance. `startable` says whether the scheduler would have taken a START at
+`observed_at_ms`. It covers what the database knows: the source of the raid, no other
+raid reserved or running, and no pending operator reservation. The node alone knows
+its allowlist, the catalogue and the pause between raids, so a START can still be refused.
+The list takes no lock.
+
+### `world.event.control` v1
+
+A command at R4 with `game.world.event.control`. This release has two transitions:
+`START` of a new firing, and `CANCEL` of a reservation before its start (§10.3). Both
+cover the whole World. `STOP` is refused with `EVENT_CLEANUP_UNSAFE` (§10.4).
+`channel_id` is reserved for a transition on one Channel and is refused with
+`ADM_INVALID_PARAMS`.
+
+For a `CANCEL` the parameters repeat the chosen instance: `action`, `event_instance_id`,
+`event_definition_id`, `definition_revision`, `expected_state_revision` and
+`schedule_window`. `reason.ticket_ref` is mandatory (`ADM_CONTROL_MISSING`).
+
+1. The dry run returns the frozen plan, one effect per instance and Channel, and
+   the preview digest. Values that differ from the schedule are refused with
+   `EVENT_SCHEDULE_CONFLICT`.
+2. The execution carries that digest in `preview_digest` and one independent
+   approval. Any change since the preview is refused with `ADM_PREVIEW_STALE`.
+
+Requester and approver each need a current grant for the World target and for that
+target with each frozen `channel_id`. The Game checks both in the transaction of the
+effect. A committed result has `kind: transitioned`, the old and new state, the
+resulting `state_revision` and `transitioned_at_ms`. The admin ledger returns the
+stored receipt for a repeated delivery of the same operation.
+
+#### START
+
+A START is one more firing of the native raid scheduler, through the same owner and
+fences as `world.raid.trigger` ([ADM-G13](adm-g13.md)). Rewards, announcements, waves
+and the end are those of the pinned definition, so the plan states both impacts as
+`DEFINITION`. The parameters have this meaning:
+
+| Param | Value for a START |
+| --- | --- |
+| `event_instance_id` | A new UUIDv7 of the console. It becomes the firing ID. |
+| `event_definition_id`, `definition_revision` | As `world.event.definition.list` shows them. The raid must also be on the node's `raid_allowlist`. |
+| `expected_state_revision` | `state_revision` of the definition. |
+| `schedule_window` | Bounds, not an exact time. The start must not be before `starts_at_ms` and the deadline of the firing not after `ends_at_ms`. Leave room for the approval. |
+
+The raid starts when the execution commits. `old_state` is `NOT_STARTED`. `new_state`
+is `RUNNING`, or `SCHEDULED` for a raid whose first wave comes early, which gets its
+warning time first. The runner sends that warning on its next tick, and after it a
+`CANCEL` is refused. Treat a START as final.
+
+| Refusal | Cause |
+| --- | --- |
+| `EVENT_DEFINITION_UNAPPROVED` | Not on the allowlist, not in the catalogue, or the node has no allowlist. |
+| `EVENT_SCHEDULE_CONFLICT`, on the execution `ADM_PREVIEW_STALE` | Another bundle or schedule revision, or the firing does not fit in the window. |
+| `EVENT_TRANSITION_INVALID` | The ID names an existing firing, or the raid cannot start in this reset: no interval raid, retired, needs a world change, or already ran and does not repeat. |
+| `ADM_BUSY` | Another raid is running or reserved, or the pause between raids is not over. |
+| `WORLD_NOT_READY` | The reset, the bundle or the custody of the Channel is not current. |
+| `ADM_TARGET_UNAVAILABLE`, `ADM_LIMIT_EXCEEDED` | A Channel is not ready, or the World has more than 12 Channels. |
+
+`NOT_STARTED` and `DEFINITION` are new members of closed enums. A Platform offers START
+only after its pin holds these schemas.
+
+### Event refusal codes
+
+The closed `ErrorCode` of this contract holds five event codes. A Platform whose
+pinned schema does not hold them would refuse the whole answer, so the agent
+sends the fallback code until the operator sets `event_error_codes_enabled = true`
+at the top level of the agent configuration. The switch is off by default. Turn it
+on only after Platform confirms that its new pin is deployed. It applies to every
+error the agent writes, so the retained answer and the agent ledger hold the code
+that was sent. The Game socket and database always use the event code. Turning the
+switch off again does not rewrite answers and ledger rows that were stored with an
+event code.
+
+| Code | Retry | Fallback |
+| --- | --- | --- |
+| `EVENT_CLEANUP_UNSAFE` | no | `ADM_PRECONDITION_FAILED` |
+| `EVENT_DEFINITION_UNAPPROVED` | no | `ADM_PRECONDITION_FAILED` |
+| `EVENT_SCHEDULE_CONFLICT` | no | `ADM_PRECONDITION_FAILED` |
+| `EVENT_TRANSITION_INVALID` | no | `ADM_PRECONDITION_FAILED` |
+| `WORLD_NOT_READY` | yes | `ADM_TARGET_UNAVAILABLE` |
 
 ## 10.3 Game effect for a reserved raid cancellation
 
@@ -138,15 +217,49 @@ the intent digest, World, instance and exact approved plan. The live raid
 runner checks the receipt after locking a cancelled firing, so a queued
 poll cannot issue an announcement, wave or LOST cleanup for the reservation.
 
-The ADM caller and the runtime and control database roles lack execute
-privilege on the two database owner functions. The runtime role can read only the
-firing IDs in the withdrawal view. The future GPO-0 owner must establish the
-actor's and approver's current scoped grants, signature and approval
-bindings in the same transaction before invoking the write. Its delivery
-ledger must authorize disclosure of retained receipts. These functions are
-an internal database interface. The Game ADM agent and socket registration,
-command fixtures, `START`, and `STOP` are pending.
+The runtime and control database roles lack execute privilege on these two owner
+functions. The runtime role can read only the firing IDs in the withdrawal view.
+Migration 5244 adds the two functions the node socket calls,
+`game_event_control_plan_v1` and `game_event_control_cancel_v1`. The second takes
+the approved plan from the stored preview, proves both grants with the shared effect
+authority, and passes the issuer and intent digest of the registered attempt to
+the owner. All of it commits with the socket receipt.
 
 [proposal]: https://github.com/Oteryn/Oteryn-Platform/blob/324919d1f98c1c196cbc005a18e6566ffabc6268/docs/contracts/PANEL_PROPOSED_GAME_OPERATIONS.md#10-game-event-controls
 [matrix]: https://github.com/Oteryn/Oteryn-Platform/blob/324919d1f98c1c196cbc005a18e6566ffabc6268/docs/architecture/PANELS_CAPABILITY_MATRIX.md
 [observation]: https://github.com/Oteryn/Oteryn-Platform/blob/324919d1f98c1c196cbc005a18e6566ffabc6268/docs/contracts/OTERYN_V2_RUNTIME_STATUS_PROJECTION_CONTRACT.md#required-semantic-observation-envelope
+
+## 10.4 STOP is refused: what a safe stop needs
+
+`STOP` of a running firing stays refused with `EVENT_CLEANUP_UNSAFE`. Setting the firing
+to cancelled would make each Channel end its run as lost and remove the raid creatures
+(`D/raid_runner/effects.rs`, `lose`). That is not a safe stop:
+
+- **Players inside.** Only a completed run evacuates the Pale Count lair and closes its
+  access. A lost run (`GT/raid_live.rs`) does not, so players would stay in it.
+- **No proof.** Each Channel cleans up on its own later tick. An offline Channel does it
+  under its next owner. A receipt written with the command could not state that the
+  World is clean.
+- **Pause between raids.** `last_end_at_ms` moves only when a running firing is
+  acknowledged. After a stop the next raid could start at once.
+- **Wrong evidence.** The run outcome would say that the source was lost, not that an
+  operator stopped it. A stop also races with a boss death and its reward.
+- **No manifest.** Nothing lists the creatures, placed objects, waiting steps, portals
+  and players of one firing.
+
+The design that would allow it, as one later change:
+
+1. The command moves the firing to a new state `STOPPING` under the scheduler lock, with
+   the approved plan. A boss death that committed first wins, and the stop is refused.
+2. Each target Channel commits one fenced `STOP` step under its owner generation. The step
+   withdraws the waiting steps first, so nothing new spawns. Then it closes the portals,
+   moves the players out through the exit of the definition, removes the placed objects,
+   and removes the creatures without loot or kill credit.
+3. The step writes the manifest of what it removed, by count and kind, and its own outcome
+   `STOPPED_BY_OPERATOR`. Loot and rewards that were already committed stay with the players.
+4. A Channel without an owner keeps the step pending. The next owner runs it before it
+   admits players.
+5. The last acknowledgement ends the firing and moves the scheduler clock. Until then the
+   instance list shows `STOPPING`, and no other raid starts.
+6. The command answers with `STOPPING`, not with a finished stop. The instance list and the
+   manifest prove the end.

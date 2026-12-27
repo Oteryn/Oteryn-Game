@@ -1,0 +1,8 @@
+{
+  "PREFIX": "oteryn:quest-callback/rotten-blood/prepare-",
+  "PILLAR_INACTIVE": 43507,
+  "PILLAR_ACTIVE": 43508,
+  "ACTIVATION": "essence of {} activated.",
+  "REQUIRED": 1,
+  "SPENT": 0
+}

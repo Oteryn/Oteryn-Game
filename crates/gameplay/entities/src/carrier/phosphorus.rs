@@ -2,8 +2,15 @@
 use super::runtime_actor_spell::ActorCombatState;
 use super::*;
 
-const PHOSPHORUS: &[u8] = b"oteryn:creature.phosphorus";
-const FAILURE_LIMIT: u8 = 10;
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/creatures/phosphorus-forms.json"),
+    failure_limit: u8,
+    initial: Key,
+    final_form: Key,
+);
+
+pub const PHOSPHORUS_FINAL: &str = PROFILE.final_form;
+const PHOSPHORUS: &[u8] = PROFILE.initial.as_bytes();
+const FAILURE_LIMIT: u8 = PROFILE.failure_limit;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) struct PhosphorusHall {
@@ -128,7 +135,7 @@ impl ChannelRuntimeV1 {
         else {
             return None;
         };
-        if *health != 0 || target_identity.as_ref() != b"oteryn:creature.phosphorus_final" {
+        if *health != 0 || target_identity.as_ref() != PHOSPHORUS_FINAL.as_bytes() {
             return None;
         }
         spell_combat.phosphorus_difficulty

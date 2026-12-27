@@ -1,4 +1,9 @@
 //! Source Icicle raw addHealth(-100): reuse native damage staging, no armor/resistance pipeline.
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/icicle-egg.json",
+    damage: i64,
+}
+
 use oteryn_gameplay_domain::domain::carrier_values::CarrierError;
 use oteryn_gameplay_entities::CurrentOwnerExactActorCommit;
 use oteryn_gameplay_entities::OwnerDamageCommand;
@@ -25,10 +30,10 @@ impl IcicleCarrierExt for CurrentOwnerExactActorCommit<'_> {
         self.commit_raw_creature_damage_batch(
             actors,
             OwnerDamageCommand {
-                target: b"oteryn:creature.dragon_egg",
+                target: super::creature_icicle::EGG.as_bytes(),
                 occurrence,
                 binding,
-                damage: 100,
+                damage: FACTS.damage,
             },
             prepare_receipt,
         )

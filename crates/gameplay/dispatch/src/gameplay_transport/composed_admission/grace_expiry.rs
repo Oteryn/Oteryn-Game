@@ -259,6 +259,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 tokio::time::sleep(next_backoff()).await;
                 continue;
             }
+            // The items of the player change while his list still takes the save.
+            if !Box::pin(self.settle_script_debts(session, false)).await {
+                pending("quest_script_debts");
+                deferred(DeferReason::CommandFollowUp, expired, attempts);
+                tokio::time::sleep(next_backoff()).await;
+                continue;
+            }
             let Some(leaving) = self
                 .leave_list(admitted.item_fence, super::super::list_end::LEFT_WITHIN)
                 .await
@@ -377,10 +384,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return GraceExpiryResult::Unknown;
                 }
             };
-            // The cooldown of a boss that died during the grace is due before the session ends.
-            if !self.settle_kill_charges(session).await {
-                pending("boss_cooldowns");
-                deferred(DeferReason::KillsDeferred, expired, attempts);
+            // The cooldown of a boss that died during the grace is due before the session ends, and
+            // a reward of the last kills may have started a script that owes something.
+            if let Err(open) = self.settle_session_debts(session, true).await {
+                pending(open);
+                deferred(DeferReason::CommandFollowUp, expired, attempts);
                 self.settle_kill_release(kills, ReleaseEnd::Retryable).await;
                 tokio::time::sleep(next_backoff()).await;
                 continue;

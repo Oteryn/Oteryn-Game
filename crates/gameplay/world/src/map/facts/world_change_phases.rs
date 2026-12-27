@@ -1,4 +1,12 @@
 //! Physical projections join the existing Channel callback fact owner.
+oteryn_gameplay_world_change::content_constants! {
+    "../../../../../../content/movement/mage-tower.json",
+    x: u16,
+    y: u16,
+    floor: i8,
+    portal: u16,
+}
+
 use super::*;
 
 /// Apply only after the existing World owner has resolved the current admitted
@@ -7,9 +15,9 @@ use super::*;
 impl BundleFacts {
     pub fn project_mage_tower_entry(&self, base: &super::super::WorldBase, closed: bool) -> bool {
         let at = TilePos {
-            x: 33143,
-            y: 31527,
-            floor: -2,
+            x: FACTS.x,
+            y: FACTS.y,
+            floor: FACTS.floor,
         };
         if self.house_tile(at) {
             return false;
@@ -35,7 +43,7 @@ impl BundleFacts {
         let Some(facts) = self.base_entry(at, ordinal, id) else {
             return false;
         };
-        if facts.appearance_id != 10840 {
+        if facts.appearance_id != FACTS.portal {
             return false;
         }
         if self.base_hidden(key) == closed {

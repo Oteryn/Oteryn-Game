@@ -17,6 +17,7 @@ use super::super::{
     store_hunting_xp,
 };
 use super::character_services::{ENTITLEMENT, StoreCharacterService, root_facts};
+use super::death_redemption::{self, ExperienceRedemption};
 use super::hireling_model::{HirelingStoreAction, HirelingStorePurchase};
 use super::hireling_reservation::apply_effect;
 use super::purchase;
@@ -26,11 +27,13 @@ use super::{
     DeliveryIdentity, PurchaseRequest, PurchaseRequestState, StoreDurabilityError,
     StorePurchaseHistoryEntry,
 };
+use super::{reward_access, service_blessings, temple_teleport};
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use oteryn_gameplay_native_admission_source::store::service::{
     self as wire, ServiceCode, ServiceDelivery, ServiceIntent, ServiceRequest,
 };
 use sqlx::{Postgres, Row, Transaction, types::Uuid};
+use std::sync::Arc;
 
 /// The offer of an intent, resolved from the catalogue revision it names.
 #[derive(Clone, Debug)]
@@ -56,6 +59,11 @@ pub enum StoreServiceEffect {
     HirelingSexChange,
     CharacterRename,
     CharacterSexChange,
+    /// A service that the ordinary Store reservation holds.
+    Service(StoreService),
+    /// With the progression policy of the session that decides. Only that session can
+    /// apply the experience.
+    DeathRedemption(Option<Arc<dyn ExperienceRedemption>>),
 }
 
 /// Who asks for the decision. Only a change of the Character itself needs it: it
@@ -148,6 +156,13 @@ impl DurabilityRoot {
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
                     purchase::lock_request_id(&mut tx, *subject.purchase.as_bytes()).await?;
+                    let restore = matches!(presence, StoreServicePresence::Restore);
+                    let session = match &presence {
+                        StoreServicePresence::Session { node, fence } => {
+                            Some((node.clone(), *fence))
+                        }
+                        _ => None,
+                    };
                     let presence = Presence::of(&mut tx, &subject, presence).await?;
                     let standing = standing(&mut tx, &subject).await?;
                     lock_operation(&mut tx, subject.operation).await?;
@@ -157,7 +172,11 @@ impl DurabilityRoot {
                         }
                         return Ok(replay);
                     }
-                    let decided = if in_use(&mut tx, subject.operation).await? {
+                    let unit = (subject.account, subject.entitlement);
+                    let decided = if expansion_granted(&mut tx, subject.operation, unit).await? {
+                        close_outbox(&mut tx, subject.operation).await?;
+                        Ok(ServiceCode::Ok)
+                    } else if in_use(&mut tx, subject.operation).await? {
                         Ok(ServiceCode::OperationConflict)
                     } else {
                         let context = Context {
@@ -165,6 +184,8 @@ impl DurabilityRoot {
                             subject: &subject,
                             delivery: &delivery,
                             presence,
+                            session,
+                            restore,
                         };
                         context.decide(&mut tx, offer, standing).await?
                     };
@@ -249,7 +270,12 @@ impl DurabilityRoot {
                         }
                         None => {
                             let used = in_use(&mut tx, delivery_operation).await?;
-                            let code = if used {
+                            let granted =
+                                expansion_granted(&mut tx, delivery_operation, unit).await?;
+                            let code = if granted {
+                                close_outbox(&mut tx, delivery_operation).await?;
+                                ServiceCode::Ok
+                            } else if used {
                                 ServiceCode::OperationConflict
                             } else {
                                 ServiceCode::LineRevoked
@@ -555,6 +581,26 @@ async fn in_use(
              OR EXISTS(SELECT 1 FROM game_store_prey_operations WHERE operation_id=$1)",
     )
     .bind(operation)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
+/// Whether the Task Board already granted this unit in a transaction of its own. A
+/// session that ended after that grant left only the decision open.
+async fn expansion_granted(
+    tx: &mut Transaction<'_, Postgres>,
+    operation: Uuid,
+    (account, entitlement): (Uuid, Uuid),
+) -> Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_store_service_purchases p
+             JOIN store_delivery_receipts d ON d.operation_id=p.operation_id
+             WHERE p.operation_id=$1 AND p.kind='WEEKLY_TASK_EXPANSION'
+               AND d.account_id=$2 AND d.fulfilment_unit_id=$3)",
+    )
+    .bind(operation)
+    .bind(account)
+    .bind(entitlement.to_string())
     .fetch_one(&mut **tx)
     .await?)
 }
@@ -906,6 +952,9 @@ struct Context<'a> {
     subject: &'a Subject,
     delivery: &'a ServiceDelivery,
     presence: Presence,
+    session: Option<(NodeIncarnationProof, CurrentCharacterGameplayFence)>,
+    /// Every session has ended, and none can take what waits for one.
+    restore: bool,
 }
 
 impl Context<'_> {
@@ -968,6 +1017,15 @@ impl Context<'_> {
                 let service = StoreService::XpBoost { tier };
                 return Ok(Ok(self.settle(tx, request, service).await?));
             }
+            (StoreServiceEffect::Service(StoreService::WeeklyTaskExpansion), _) => {
+                return self.await_expansion(tx, request).await;
+            }
+            (StoreServiceEffect::Service(service), _) => {
+                return Ok(Ok(self.settle(tx, request, service).await?));
+            }
+            (StoreServiceEffect::DeathRedemption(policy), _) => {
+                return self.redeem_death(tx, request, policy).await;
+            }
             // The proof of the delivery row adds the copy.
             (StoreServiceEffect::Blessing(key), _) => {
                 entitlement = Some(format!("store-blessing:{key}"));
@@ -1012,8 +1070,98 @@ impl Context<'_> {
         if entitlement.is_some() {
             raise_owner_revision(tx, subject.character.as_bytes()).await?;
         }
-        close_outbox(tx, subject).await?;
+        close_outbox(tx, subject.operation).await?;
         Ok(Ok(ServiceCode::Ok))
+    }
+
+    /// Give back the experience of the last death. A purchase that waits longer than
+    /// the death can be redeemed is refused, and Platform refunds it.
+    async fn redeem_death(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        request: PurchaseRequest,
+        policy: Option<Arc<dyn ExperienceRedemption>>,
+    ) -> Outcome<ServiceCode> {
+        let subject = self.subject;
+        let delivery = StoreServiceDelivery {
+            identity: subject.identity(),
+            request,
+            operation_id: *subject.operation.as_bytes(),
+            service: StoreService::DeathRedemption,
+        };
+        if !self.holds_reservation(tx, &delivery).await? {
+            return Ok(Ok(ServiceCode::TargetIneligible));
+        }
+        let death = death_redemption::last(tx, subject.character.as_bytes()).await?;
+        let Some(death) = death.filter(|_| !self.restore) else {
+            return Ok(Ok(ServiceCode::TargetIneligible));
+        };
+        let (Presence::Free, Some((node, fence)), Some(policy)) =
+            (self.presence, &self.session, policy)
+        else {
+            return Ok(Err(StoreServiceWait::InSession));
+        };
+        if !policy
+            .redeem(tx, node, *fence, delivery.operation_id, death.experience)
+            .await?
+        {
+            return Ok(Err(StoreServiceWait::InSession));
+        }
+        services::settle_service(tx, self.recovery, &delivery, true)
+            .await?
+            .map_err(unsettled)?;
+        death_redemption::redeemed(tx, death.occurrence, subject.purchase).await?;
+        close_outbox(tx, subject.operation).await?;
+        Ok(Ok(ServiceCode::Ok))
+    }
+
+    /// The Task Board of the buyer's session grants the expansion before it asks for
+    /// this decision, so an open reservation waits for that session.
+    async fn await_expansion(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        request: PurchaseRequest,
+    ) -> Outcome<ServiceCode> {
+        let service = StoreService::WeeklyTaskExpansion;
+        let delivery = StoreServiceDelivery {
+            identity: self.subject.identity(),
+            request,
+            operation_id: *self.subject.operation.as_bytes(),
+            service,
+        };
+        if !self.holds_reservation(tx, &delivery).await? {
+            return Ok(Ok(ServiceCode::TargetIneligible));
+        }
+        if let Some(refusal) = refusal(tx, self.subject, service).await? {
+            return Ok(Ok(refusal));
+        }
+        Ok(if self.restore {
+            Ok(ServiceCode::TargetIneligible)
+        } else {
+            Err(StoreServiceWait::InSession)
+        })
+    }
+
+    /// Whether the reservation of this unit is still open. `false`: there is none.
+    async fn holds_reservation(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        delivery: &StoreServiceDelivery,
+    ) -> Result<bool, DurabilityError> {
+        match services::settlement_state(
+            tx,
+            &delivery.request,
+            &delivery.identity,
+            delivery.operation_id,
+            delivery.service,
+        )
+        .await?
+        {
+            Some(false) => Ok(true),
+            None => Ok(false),
+            // Settled without its delivery row.
+            Some(true) => Err(DurabilityError::InvalidStoredState),
+        }
     }
 
     /// Apply a service that the ordinary Store reservation holds.
@@ -1029,19 +1177,8 @@ impl Context<'_> {
             operation_id: *self.subject.operation.as_bytes(),
             service,
         };
-        match services::settlement_state(
-            tx,
-            &delivery.request,
-            &delivery.identity,
-            delivery.operation_id,
-            service,
-        )
-        .await?
-        {
-            Some(false) => {}
-            None => return Ok(ServiceCode::TargetIneligible),
-            // Settled without its delivery row.
-            Some(true) => return Err(DurabilityError::InvalidStoredState),
+        if !self.holds_reservation(tx, &delivery).await? {
+            return Ok(ServiceCode::TargetIneligible);
         }
         if let Some(refusal) = refusal(tx, self.subject, service).await? {
             return Ok(refusal);
@@ -1049,7 +1186,7 @@ impl Context<'_> {
         services::settle_service(tx, self.recovery, &delivery, false)
             .await?
             .map_err(unsettled)?;
-        close_outbox(tx, self.subject).await?;
+        close_outbox(tx, self.subject.operation).await?;
         Ok(ServiceCode::Ok)
     }
 }
@@ -1241,13 +1378,13 @@ async fn prey_slot_refusal(
 /// Platform takes the service receipt, never the delivery row's own bytes.
 async fn close_outbox(
     tx: &mut Transaction<'_, Postgres>,
-    subject: &Subject,
+    operation: Uuid,
 ) -> Result<(), DurabilityError> {
     sqlx::query(
         "UPDATE store_receipt_outbox SET acknowledged_at=statement_timestamp()
          WHERE operation_id=$1 AND acknowledged_at IS NULL",
     )
-    .bind(subject.operation)
+    .bind(operation)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -1293,6 +1430,49 @@ async fn refusal(
                 (today >= store_hunting_xp::DAILY_BOOSTS).then_some(ServiceCode::LimitReached)
             })
         }
-        _ => Ok(Some(ServiceCode::Unsupported)),
+        StoreService::MainCharacterChange => Ok(super::main_character::is_main(
+            tx,
+            subject.account.as_bytes(),
+            subject.character.as_bytes(),
+        )
+        .await?
+        .then_some(ServiceCode::AlreadyOwned)),
+        StoreService::Blessings { count, .. } => {
+            let keys = service.blessing_keys()?;
+            let fits =
+                service_blessings::can_reserve(tx, subject.character.as_bytes(), keys, count)
+                    .await?;
+            Ok((!fits).then_some(ServiceCode::LimitReached))
+        }
+        StoreService::InstantRewardAccess { count } => {
+            let owned = reward_access::available(
+                tx,
+                subject.character.as_bytes(),
+                subject.world.as_bytes(),
+            )
+            .await?;
+            Ok((owned + i64::from(count) > reward_access::MOST_ACCESSES)
+                .then_some(ServiceCode::LimitReached))
+        }
+        StoreService::TempleTeleport => Ok(temple_teleport::waiting(
+            tx,
+            subject.character.as_bytes(),
+            subject.world.as_bytes(),
+        )
+        .await?
+        .map(|_| ServiceCode::LimitReached)),
+        StoreService::WeeklyTaskExpansion => {
+            let owned: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM game_task_board_expansion_deliveries
+                     WHERE character_id=$1)",
+            )
+            .bind(subject.character)
+            .fetch_one(&mut **tx)
+            .await?;
+            Ok(owned.then_some(ServiceCode::AlreadyOwned))
+        }
+        StoreService::DeathRedemption | StoreService::PremiumTime { .. } => {
+            Ok(Some(ServiceCode::Unsupported))
+        }
     }
 }

@@ -1,0 +1,9 @@
+{
+  "capture": "oteryn:quest-reward/within-the-tides/lovers-damselfly-capture",
+  "corpse_tool": "oteryn:item.tibia.i7532",
+  "night_message": "You can only see the constellations at night.",
+  "tracking": "oteryn:quest-progress/spike/tracking/reported_at",
+  "thermometer": "oteryn:item.tibia.i19206",
+  "melted": "Whew! That was that hot, it melted the thermometer! At least you've found the hot spot!",
+  "report": "Report the task to Gnomilly."
+}

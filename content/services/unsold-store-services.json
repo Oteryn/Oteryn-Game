@@ -1,0 +1,29 @@
+{
+  "services": {
+    "store:temple-teleport": {
+      "kind": "temple_teleport"
+    },
+    "store:instant-reward-access-30": {
+      "kind": "instant_reward_access",
+      "count": 30
+    },
+    "store:main-character-change": {
+      "kind": "main_character_change"
+    },
+    "store:blessings:all-regular-1": {
+      "kind": "blessings",
+      "blessing_id": null,
+      "count": 1
+    },
+    "store:blessings:all-regular-5": {
+      "kind": "blessings",
+      "blessing_id": null,
+      "count": 5
+    },
+    "store:blessings:twist-of-fate-5": {
+      "kind": "blessings",
+      "blessing_id": 1,
+      "count": 5
+    }
+  }
+}

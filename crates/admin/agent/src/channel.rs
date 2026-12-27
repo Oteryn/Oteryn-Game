@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     future::Future,
+    path::Path,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -95,6 +96,32 @@ impl Clock for SystemClock {
     }
 }
 
+/// The outbound client with this host's certificate. `only_ca` drops the
+/// public roots.
+pub(crate) fn mtls_client(
+    certificate: &Path,
+    private_key: &Path,
+    ca: &Path,
+    only_ca: bool,
+) -> Result<reqwest::Client, WireError> {
+    let mut pem = std::fs::read(certificate)?;
+    pem.push(b'\n');
+    pem.extend(std::fs::read(private_key)?);
+    let identity = reqwest::Identity::from_pem(&pem)?;
+    let ca = reqwest::Certificate::from_pem(&std::fs::read(ca)?)?;
+    let client = reqwest::Client::builder()
+        .identity(identity)
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(30));
+    let client = if only_ca {
+        client.tls_certs_only([ca])
+    } else {
+        client.add_root_certificate(ca)
+    };
+    Ok(client.build()?)
+}
+
 #[derive(Clone)]
 pub struct HttpsTransport {
     client: reqwest::Client,
@@ -102,22 +129,12 @@ pub struct HttpsTransport {
 }
 impl HttpsTransport {
     pub fn new(config: &Config) -> Result<Self, WireError> {
-        let mut pem = std::fs::read(&config.mtls_certificate_path)?;
-        pem.push(b'\n');
-        pem.extend(std::fs::read(&config.mtls_private_key_path)?);
-        let identity = reqwest::Identity::from_pem(&pem)?;
-        let ca = reqwest::Certificate::from_pem(&std::fs::read(&config.mtls_ca_path)?)?;
-        let client = reqwest::Client::builder()
-            .identity(identity)
-            .https_only(true)
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(30));
-        let client = if config.environment_trust.is_some() {
-            client.tls_certs_only([ca])
-        } else {
-            client.add_root_certificate(ca)
-        }
-        .build()?;
+        let client = mtls_client(
+            &config.mtls_certificate_path,
+            &config.mtls_private_key_path,
+            &config.mtls_ca_path,
+            config.environment_trust.is_some(),
+        )?;
         Ok(Self {
             client,
             origin: config.platform_endpoint.trim_end_matches('/').into(),
@@ -247,7 +264,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             .format(&Rfc3339)
             .map_err(|_| E::AdmInternal)
     }
-    fn operations(&self) -> BTreeSet<String> {
+    pub(crate) fn operations(&self) -> BTreeSet<String> {
         let mut operations = advertised();
         operations.retain(|name| {
             !staff::needs_revision_two(name)
@@ -256,19 +273,21 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                     && self.policy.operations.contains_key(name))
         });
         operations.extend(crate::read::activity::catalog_registration());
-        let deletion_status = Operation::CharacterDeletionStatusGet.name();
-        if self
-            .policy
-            .operations
-            .get(deletion_status)
-            .is_some_and(|rule| {
+        for op in [
+            Operation::AccountSessionRevocationStatusGet,
+            Operation::AdminAgentList,
+            Operation::CharacterDeletionStatusGet,
+            Operation::WorldEventDefinitionList,
+            Operation::WorldEventInstanceList,
+        ] {
+            if self.policy.operations.get(op.name()).is_some_and(|rule| {
                 self.config
                     .worlds
                     .iter()
                     .any(|world| rule.worlds.contains(world))
-            })
-        {
-            operations.insert(deletion_status.into());
+            }) {
+                operations.insert(op.name().into());
+            }
         }
         operations.extend(crate::read::bazaar_custody::configured_operation(
             &self.config,
@@ -283,20 +302,17 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
         operations
             .extend(crate::read::backup::advertised(&self.config, &self.policy).map(String::from));
-        if self
-            .policy
-            .operations
-            .get(incident::OP.name())
-            .is_some_and(|rule| {
+        for op in incident::OPS {
+            if self.policy.operations.get(op.name()).is_some_and(|rule| {
                 rule.min_risk_class == RiskClass::R1
                     && self
                         .config
                         .worlds
                         .iter()
                         .any(|world| rule.worlds.contains(world))
-            })
-        {
-            operations.insert(incident::OP.name().into());
+            }) {
+                operations.insert(op.name().into());
+            }
         }
         if self.config.adm_g18_migrations.is_some()
             && self.config.environment_trust.is_some()
@@ -326,7 +342,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                                 | Operation::HouseReset
                                 | Operation::HouseTransfer
                                 | Operation::MarketOfferCancel
+                                | Operation::PlayerMessage
+                                | Operation::WorldBroadcast
+                                | Operation::WorldEventControl
                                 | Operation::WorldMaintenanceControl
+                                | Operation::WorldSaveNow
                                 | Operation::PlayerGmGrant
                                 | Operation::PlayerStatsSet
                         ) || self.config.environment_trust.is_some())
@@ -408,7 +428,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         self.transport.post("heartbeat", json!({"agent_id":self.config.agent_id,"owner_epoch":self.config.owner_epoch,"clock":self.clock_text()?})).await?;
         Ok(())
     }
-    fn response(
+    pub(crate) fn response(
         &self,
         request: &Request,
         result: Result<Option<OperationResult>, E>,
@@ -422,6 +442,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         result: Result<Option<OperationResult>, E>,
         completed_at: OffsetDateTime,
     ) -> Result<Response, E> {
+        let result = result.map_err(|code| {
+            if self.config.event_error_codes_enabled {
+                code
+            } else {
+                code.event_fallback()
+            }
+        });
         let (status, error, result) = match result {
             Ok(value) => (Status::Succeeded, None, value),
             Err(code) => (
@@ -587,7 +614,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         if op == Operation::AnalyticsQuery {
             crate::read::adm_g14::check_request(r, &self.config)?;
         }
-        if op == incident::OP {
+        if incident::OPS.contains(&op) {
             return self.incident_execute(r).await;
         }
         let node_command = ACTIVE_NODE_OPERATIONS.contains(&op);
@@ -918,14 +945,20 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             .map(|(event, revision)| (event.to_owned(), revision.to_owned()));
         let result = (!request.dry_run
             || op.is_item_correction()
-            || op == Operation::WorldMaintenanceControl)
-            .then(|| receipt.result.into());
+            || matches!(
+                op,
+                Operation::WorldEventControl | Operation::WorldMaintenanceControl
+            ))
+        .then(|| receipt.result.into());
         let mut response = self.response(request, Ok(result))?;
         response.request_id = receipt.request_id;
         response.game_ledger_id = Some(receipt.ledger_id);
         response.completed_at = Some(receipt.completed_at);
         if let Some(preview) = receipt.preview {
-            if matches!(op, Operation::WorldStateSet | Operation::PlayerKick) {
+            if matches!(
+                op,
+                Operation::NodeDrain | Operation::PlayerKick | Operation::WorldStateSet
+            ) {
                 // Receipts retained before preview_revision carried the observation
                 // in the World admission effect.
                 let revision = receipt
@@ -935,7 +968,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                             .effects
                             .iter()
                             .find(|effect| match op {
-                                Operation::WorldStateSet => effect.aggregate == "world_admission",
+                                Operation::NodeDrain | Operation::WorldStateSet => {
+                                    effect.aggregate == "world_admission"
+                                }
                                 _ => effect.aggregate == "session_fence",
                             })
                             .map(|effect| {
@@ -1199,7 +1234,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             // Reconciliation owns recovery of the original query result.
             return Ok(());
         }
-        if request.operation == incident::OP.name() && response.status == Status::Succeeded {
+        if incident::is_page(&request) && response.status == Status::Succeeded {
             let body = serde_json::to_value(response).map_err(|_| E::AdmInternal)?;
             return self.incident_publish_page(&request, body).await;
         }
@@ -1597,7 +1632,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             if pending.owner_epoch != epoch {
                 continue;
             }
-            if pending.request.operation == incident::OP.name()
+            if incident::is_page(&pending.request)
                 && !pending.body.as_ref().is_some_and(|body| {
                     matches!(body["status"].as_str(), Some("rejected" | "expired"))
                 })
@@ -1820,6 +1855,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let agent_id = self.config.agent_id.clone();
         let owner_epoch = self.config.owner_epoch;
         let clock = self.clock.clone();
+        let presence = self.store.clone();
+        let config = self.config.clone();
+        let catalog_digest = crate::read::activity::catalog_digest()?;
         let heartbeat = async move {
             let mut interval = tokio::time::interval(Duration::from_secs(10));
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -1836,7 +1874,15 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                     )
                     .await
                 {
-                    Ok(_) | Err(E::AdmTargetUnavailable | E::AdmBusy) => {}
+                    Ok(_) => {
+                        // A slow database must not delay the next heartbeat.
+                        let _ = tokio::time::timeout(
+                            crate::store::DATABASE_REPLY_BUDGET,
+                            presence.record_presence(&config, &catalog_digest),
+                        )
+                        .await;
+                    }
+                    Err(E::AdmTargetUnavailable | E::AdmBusy) => {}
                     Err(error) => return Err(error),
                 }
             }

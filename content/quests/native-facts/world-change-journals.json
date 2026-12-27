@@ -9,5 +9,6 @@
   "lumberjack_rewards": [
     "oteryn:quest-reward/worldchg-m31/lumberjack/chip",
     "oteryn:quest-reward/worldchg-m31/lumberjack/report"
-  ]
+  ],
+  "escort_program": "noodles_is_gone"
 }

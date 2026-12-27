@@ -29,13 +29,14 @@ pub(super) fn qualified_records() -> Result<Vec<ItemProfileRecord>, ContentError
     let bindings: Vec<super::super::project::ProjectV2SourceIdentityBinding> =
         serde_json::from_value(packet["bindings"].clone())
             .map_err(|_| invalid("native boss reward binding shape"))?;
-    if bindings.len() != 9 {
+    let items = REWARD_ITEMS
+        .as_ref()
+        .map_err(|_| invalid("native boss reward Item identities"))?;
+    if bindings.len() != items.ids.len() {
         return Err(invalid("native boss reward binding bound"));
     }
-    for (binding, external) in bindings.iter().zip([
-        "43778", "43779", "43780", "43781", "43782", "43860", "43946", "43947", "44048",
-    ]) {
-        if binding.external_id != external
+    for (binding, external) in bindings.iter().zip(&items.ids) {
+        if binding.external_id != *external
             || binding.source_key != "oteryn:source.crystalserver"
             || binding.source_revision != "201189f871d23597b82caf88fd611454a2ddefb8"
             || binding.identity_namespace != "ots/item_server_id"
@@ -51,22 +52,9 @@ pub(super) fn qualified_records() -> Result<Vec<ItemProfileRecord>, ContentError
         .map_err(|_| invalid("native boss reward source Item profiles"))?;
     let records = records
         .into_iter()
-        .filter(|record| {
-            matches!(
-                record.production_binding.external_id.as_str(),
-                "43778"
-                    | "43779"
-                    | "43780"
-                    | "43781"
-                    | "43782"
-                    | "43860"
-                    | "43946"
-                    | "43947"
-                    | "44048"
-            )
-        })
+        .filter(|record| items.ids.contains(&record.production_binding.external_id))
         .collect::<Vec<_>>();
-    if records.len() != 9 {
+    if records.len() != items.ids.len() {
         return Err(invalid("native boss reward complete source Item set"));
     }
     for (record, binding) in records.iter().zip(&bindings) {
@@ -90,4 +78,24 @@ pub(super) fn qualified_records() -> Result<Vec<ItemProfileRecord>, ContentError
         }
     }
     Ok(records)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RewardItems {
+    ids: [String; 9],
+}
+
+static REWARD_ITEMS: std::sync::LazyLock<Result<RewardItems, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/items/boss-rewards.json"
+        ))
+    });
+
+#[test]
+fn reward_items_loads() -> Result<(), &'static serde_json::Error> {
+    let data = REWARD_ITEMS.as_ref()?;
+    assert!(data.ids.is_sorted());
+    Ok(())
 }

@@ -150,10 +150,10 @@ pub(super) async fn settle(
                 &format!("You have slayed {} out of 7 {species}.", change.after),
             );
             if change.after == counter.maximum {
-                owner
-                    .states
-                    .chat
-                    .push_quest_feedback(recipient.session, &format!("Report the task to {npc}."));
+                owner.states.chat.push_quest_feedback(
+                    recipient.session,
+                    &KILL_FEEDBACK.completed.replace("{npc}", npc),
+                );
             }
         }
         if let Ok(
@@ -175,22 +175,31 @@ pub(super) async fn settle(
             });
             feedback[index].get_or_init(|| {
                 let (species, npc) = match hunt.creature {
-                    "oteryn:creature.demon_skeleton" => ("Demon Skeletons", "Gnomilly"),
-                    "oteryn:creature.crystalcrusher" => ("Crystalcrushers", "Gnombold"),
-                    "oteryn:creature.drillworm" => ("Drillworms", "Gnomargery"),
+                    key if key == KILL_FEEDBACK.demon_skeleton.0 => (
+                        KILL_FEEDBACK.demon_skeleton.1,
+                        KILL_FEEDBACK.demon_skeleton.2,
+                    ),
+                    key if key == KILL_FEEDBACK.crystalcrusher.0 => (
+                        KILL_FEEDBACK.crystalcrusher.1,
+                        KILL_FEEDBACK.crystalcrusher.2,
+                    ),
+                    key if key == KILL_FEEDBACK.drillworm.0 => {
+                        (KILL_FEEDBACK.drillworm.1, KILL_FEEDBACK.drillworm.2)
+                    }
                     _ => unreachable!("known Spike hunt"),
                 };
                 owner.states.chat.push_quest_feedback(
                     recipient.session,
-                    &format!(
-                        "You have slayed {} out of {maximum} {species}.",
-                        change.after
-                    ),
+                    &KILL_FEEDBACK
+                        .progress
+                        .replace("{}", &change.after.to_string())
+                        .replace("{maximum}", &maximum.to_string())
+                        .replace("{species}", species),
                 );
                 if change.after == maximum {
                     owner.states.chat.push_quest_feedback(
                         recipient.session,
-                        &format!("Report the task to {npc}."),
+                        &KILL_FEEDBACK.completed.replace("{npc}", npc),
                     );
                 }
             });
@@ -250,20 +259,22 @@ pub(super) async fn settle(
                     return Err(DurabilityError::CommitRejected);
                 }
                 // Crystal's Pythius kill script moves the live top damager to the reward room.
-                if receipt.transition_key == "oteryn:quest-transition/native-kills/beregar/pythius"
+                if receipt.transition_key == KILL_FEEDBACK.pythius_transition
                     && recipient.character == *entry.facts.top_damage_character.as_bytes()
                     && !publish_reward_arrival(
                         owner,
                         recipient,
                         oteryn_gameplay_quests::quest::world_callbacks::Position {
-                            x: 32577,
-                            y: 31403,
-                            floor: -15,
+                            x: KILL_FEEDBACK.reward.0,
+                            y: KILL_FEEDBACK.reward.1,
+                            floor: KILL_FEEDBACK.reward.2,
                         },
                         |from| {
-                            from.floor == 15
-                                && (32559..=32573).contains(&from.x)
-                                && (31399..=31413).contains(&from.y)
+                            from.floor == -i16::from(KILL_FEEDBACK.reward.2)
+                                && (KILL_FEEDBACK.room_x.0..=KILL_FEEDBACK.room_x.1)
+                                    .contains(&from.x)
+                                && (KILL_FEEDBACK.room_y.0..=KILL_FEEDBACK.room_y.1)
+                                    .contains(&from.y)
                         },
                     )
                     .await
@@ -383,4 +394,34 @@ async fn publish_reward_arrival(
         None,
     );
     true
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct KillFeedback<'a> {
+    demon_skeleton: (&'a str, &'a str, &'a str),
+    crystalcrusher: (&'a str, &'a str, &'a str),
+    drillworm: (&'a str, &'a str, &'a str),
+    pub(super) defeated: &'a str,
+    pythius_transition: &'a str,
+    pub(super) room_x: (i32, i32),
+    pub(super) room_y: (i32, i32),
+    pub(super) reward: (u16, u16, i8),
+    progress: &'a str,
+    completed: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(super) static KILL_FEEDBACK: std::sync::LazyLock<KillFeedback<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/quests/kill-feedback.json"
+        ))
+        .expect("invalid kill-feedback content")
+    });
+
+#[test]
+fn loads_kill_feedback() {
+    assert!(KILL_FEEDBACK.room_x.0 <= KILL_FEEDBACK.room_x.1);
 }

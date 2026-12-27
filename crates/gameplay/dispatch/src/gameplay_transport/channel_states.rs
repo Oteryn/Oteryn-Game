@@ -74,7 +74,11 @@ pub struct ChannelSessionStates {
     pub(super) kill_reward_turn: Mutex<Option<crate::durability::HolderPlace>>,
     /// OPS-SAVE-2: closed by the shutdown flush; admissions and commands run under its permits.
     pub(super) kill_source_owner: super::public_kill_statistics::ActivityKillSourceOwner,
+    /// What opening a map object owes its user while the answer of the commit is not known.
+    pub(super) harvest_openings: super::item_craft::OwedOpenings,
     pub input_gate: std::sync::Arc<input_gate::InputGate>,
+    /// Every admission needs the peer address and a fresh ban projection, resume included.
+    pub(super) ip_ban_enabled: bool,
     pub(super) inspection_permissions: super::inspection::Permissions,
     /// Invalidates item views after a source-item deadline pass changes durable items.
     pub(super) item_deadline_epoch: std::sync::atomic::AtomicU64,
@@ -101,7 +105,7 @@ pub struct ChannelSessionStates {
     /// NPC-CMD-1a: the NPC conversation and talk limit of each session with capability 3.
     pub npc_conversations: npc_command::NpcConversations,
     /// The stored values a step needs, proven once per second. A leaf lock.
-    pub(super) owner_copies: super::owner_copy::OwnerCopies,
+    pub(super) owner_copies: std::sync::Arc<super::owner_copy::OwnerCopies>,
     pub(super) party_icon_updates: std::sync::Arc<super::party_skull::PartyIconUpdates>,
     pub(super) player_trades: super::player_trade::TradeBook,
     /// The world bonuses of potions, for a potion that is answered from memory. A leaf lock.
@@ -119,6 +123,8 @@ pub struct ChannelSessionStates {
     /// Frozen at listener startup; activity scopes inherit the same enforcement policy.
     pub(super) platform_enforcement_enabled: bool,
     pub(super) platform_jail_enabled: bool,
+    /// The Premium scroll publisher runs on this node; without it no scroll is consumed.
+    pub(super) premium_scroll_grants_enabled: bool,
     /// PREM-1b (D476): the sessions holding each account's Premium registration, so a late
     /// release of one session never cancels another's pulls.
     pub premium_sessions: std::sync::Mutex<PremiumSessions>,
@@ -388,7 +394,9 @@ impl ChannelSessionStates {
         Self {
             platform_enforcement_enabled: self.platform_enforcement_enabled,
             platform_jail_enabled: self.platform_jail_enabled,
+            premium_scroll_grants_enabled: self.premium_scroll_grants_enabled,
             security_revocation_stream_enabled: self.security_revocation_stream_enabled,
+            ip_ban_enabled: self.ip_ban_enabled,
             casts: self.casts.clone(),
             analyser: std::sync::Arc::clone(&self.analyser),
             boss_activity_handoff: self.boss_activity_handoff.clone(),
@@ -416,6 +424,7 @@ impl ChannelSessionStates {
         self.appearance_commands.forget(session);
         self.chat.forget(session);
         self.command_ingress.forget(session);
+        self.harvest_openings.forget(session);
         self.quest_callbacks.forget_ground_use(session);
         self.gameplay_idle_presence.forget(session);
         self.player_trades.forget(session);

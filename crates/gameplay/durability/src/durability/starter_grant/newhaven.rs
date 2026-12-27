@@ -71,9 +71,15 @@ pub(in crate::durability) async fn grant_newhaven_in_transaction(
             ItemStackClass::Stackable { proven_maximum } => proven_maximum.unwrap_or(100).min(100),
             ItemStackClass::Unknown => 0,
         };
-        if definition.family!="Item" || definition.production_key!=format!("oteryn:item.tibia.i{}",item.tibia_id)
-            || facts.definition!=*definition || facts.weight.is_none() || item.quantity>maximum
-            || (item.tibia_id==35562 && (!content.is_quiver(definition) || facts.container_capacity.is_none_or(|n|n<2))) {
+        if definition.family != "Item"
+            || definition.production_key != format!("oteryn:item.tibia.i{}", item.tibia_id)
+            || facts.definition != *definition
+            || facts.weight.is_none()
+            || item.quantity > maximum
+            || (item.tibia_id == oteryn_gameplay_items::starter_grant::newhaven_quiver()
+                && (!content.is_quiver(definition)
+                    || facts.container_capacity.is_none_or(|n| n < 2)))
+        {
             return Err(DurabilityError::InvalidStoredState);
         }
     }
@@ -107,8 +113,20 @@ pub(in crate::durability) async fn grant_newhaven_in_transaction(
                 (2,None,Some(backpack.item_instance_id),Some(ordinal))
             }
         };
-        if item.tibia_id==35562 { quiver=Some(instance); }
-        placements.push((item,definition,instance,transaction,event,destination,slot,parent,entry));
+        if item.tibia_id == oteryn_gameplay_items::starter_grant::newhaven_quiver() {
+            quiver = Some(instance);
+        }
+        placements.push((
+            item,
+            definition,
+            instance,
+            transaction,
+            event,
+            destination,
+            slot,
+            parent,
+            entry,
+        ));
     }
     if count+ i64::from(needed)>i64::from(capacity) { return Ok(NewhavenStarterOutcome::NotAdmitted); }
     let tree: i64 = sqlx::query_scalar("SELECT game_item_loop_tree_size(encode($1,'hex')::uuid)").bind(character.as_bytes().as_slice()).fetch_one(&mut **tx).await?;

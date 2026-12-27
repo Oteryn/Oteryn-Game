@@ -223,6 +223,152 @@ impl PublicContentView {
     }
 }
 
+/// The committed links from a World map town to its catalogue slug and Area.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TownLinks {
+    schema: String,
+    definition_revision: String,
+    #[serde(rename = "notes")]
+    _notes: String,
+    towns: Vec<TownLink>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TownLink {
+    town_id: u16,
+    name: String,
+    slug: String,
+    area: Option<TownArea>,
+    #[serde(rename = "evidence")]
+    _evidence: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TownArea {
+    key: String,
+    source_id: u64,
+}
+
+/// Add the optional ninth capability, `town`, to a populated export (export contract §16).
+///
+/// `world_towns` is the town list of the World map, `links` the committed table
+/// `tools/game-platform-catalog/world-towns.json` and `areas` the City, region and subregion
+/// Area files. The table must name exactly the towns of the map, and every linked Area must
+/// exist. Nothing calls this without an explicit switch.
+pub fn with_town_capability(
+    mut input: Value,
+    world_towns: &[u8],
+    links: &[u8],
+    areas: &[Vec<u8>],
+) -> Result<Value, ProjectError> {
+    const REFUSED: ProjectError = ProjectError::InvalidProject("public view world towns refused");
+    const MAX_NAME_BYTES: usize = 256;
+    const MAX_KEY_BYTES: usize = 512;
+
+    // Area key -> its level, client source id and the engine town it records, if any.
+    let mut known = BTreeMap::new();
+    for document in areas {
+        let document: Value = serde_json::from_slice(document).map_err(|_| REFUSED)?;
+        if document["schema"] != "OTERYN_AREA_AUTHORING/candidate-1" {
+            return Err(REFUSED);
+        }
+        for area in document["areas"].as_array().ok_or(REFUSED)? {
+            let key = area["identity"]["key"].as_str().ok_or(REFUSED)?;
+            let level = area["kind"].as_str().ok_or(REFUSED)?;
+            let source = &area["provenance"];
+            let engine_town = source["hometown"]["engine_town"]["town_id"].as_u64();
+            let facts = (level.to_owned(), source["source_id"].as_u64(), engine_town);
+            if known.insert(key.to_owned(), facts).is_some() {
+                return Err(REFUSED);
+            }
+        }
+    }
+
+    let world: Value = serde_json::from_slice(world_towns).map_err(|_| REFUSED)?;
+    let mut expected = BTreeMap::new();
+    for town in world["towns"].as_array().ok_or(REFUSED)? {
+        let id = town["town_id"].as_u64().ok_or(REFUSED)?;
+        let name = town["name"].as_str().ok_or(REFUSED)?;
+        if expected.insert(id, name).is_some() {
+            return Err(REFUSED);
+        }
+    }
+
+    let links: TownLinks = serde_json::from_slice(links).map_err(|_| REFUSED)?;
+    if links.schema != "OTERYN_CATALOG_WORLD_TOWNS/v1"
+        || !wire_revision(&links.definition_revision)
+        || links.towns.is_empty()
+    {
+        return Err(REFUSED);
+    }
+    let (mut keys, mut names, mut used) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    let mut rows = Vec::new();
+    for link in &links.towns {
+        let key = format!("oteryn:town.{}", link.slug);
+        if expected.remove(&u64::from(link.town_id)) != Some(link.name.as_str())
+            || link.slug.is_empty()
+            || !wire_key(&key)
+            || key.len() > MAX_KEY_BYTES
+            || !wire_source_text(&link.name)
+            || link.name.len() > MAX_NAME_BYTES
+            || !names.insert(link.name.as_str())
+        {
+            return Err(REFUSED);
+        }
+        let mut data = json!({
+            "payload_revision":1,"definition_revision":links.definition_revision,
+            "town_id":link.town_id,"name":link.name,
+        });
+        if let Some(area) = &link.area {
+            let (level, source_id, engine_town) = known.get(&area.key).ok_or(REFUSED)?;
+            let slug = area
+                .key
+                .strip_prefix("oteryn:content.area.")
+                .and_then(|rest| rest.strip_prefix(level.as_str()))
+                .and_then(|rest| rest.strip_prefix('.'))
+                .ok_or(REFUSED)?;
+            if !matches!(level.as_str(), "city" | "region" | "subregion")
+                || slug.is_empty()
+                || !slug
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                || area.key.len() > MAX_KEY_BYTES
+                || *source_id != Some(area.source_id)
+                || engine_town.is_some_and(|id| id != u64::from(link.town_id))
+                || !used.insert(area.key.as_str())
+            {
+                return Err(REFUSED);
+            }
+            data["area_key"] = json!(area.key);
+        }
+        if !keys.insert(key.clone()) {
+            return Err(REFUSED);
+        }
+        rows.push(json!({"type":"town","content_key":key,"capability_id":"town","data":data}));
+    }
+    // A town of the map without a row would make the export incomplete.
+    if !expected.is_empty() {
+        return Err(REFUSED);
+    }
+    for (field, added) in [
+        (
+            "capability_manifest",
+            vec![json!({"capability_id":"town","support":"supported"})],
+        ),
+        (
+            "completeness_manifest",
+            vec![json!({"capability_id":"town","state":"complete"})],
+        ),
+        ("entities", rows),
+    ] {
+        input[field].as_array_mut().ok_or(REFUSED)?.extend(added);
+    }
+    Ok(input)
+}
+
 fn is_catalogue_entity(row: &Value) -> bool {
     matches!(
         row["capability_id"].as_str(),
@@ -1622,6 +1768,106 @@ mod tests {
             })?
             .join()
             .map_err(|_| "spell projection thread panicked")?
+    }
+
+    #[test]
+    fn town_capability_exports_every_world_town_only_on_request() -> TestResult {
+        let world = include_bytes!(
+            "../../../../../../tools/content-schema/area-authoring/samples/crystal-world-towns-00ce02a5.json"
+        );
+        let links =
+            include_bytes!("../../../../../../tools/game-platform-catalog/world-towns.json");
+        let areas = [
+            include_bytes!("../../../../../../content/world/areas/cities/areas-00000-00021.json")
+                .to_vec(),
+            include_bytes!("../../../../../../content/world/areas/regions/areas-00000-00442.json")
+                .to_vec(),
+        ];
+        let base = json!({
+            "capability_manifest": CATALOG_CAPABILITIES.map(|id| json!({"capability_id":id})),
+            "completeness_manifest": CATALOG_CAPABILITIES.map(|id| json!({"capability_id":id})),
+            "entities": [],
+        });
+        assert!(!CATALOG_CAPABILITIES.contains(&"town"));
+        let input = with_town_capability(base.clone(), world, links, &areas)?;
+        assert_eq!(
+            input["capability_manifest"][8],
+            json!({"capability_id":"town","support":"supported"})
+        );
+        assert_eq!(
+            input["completeness_manifest"][8],
+            json!({"capability_id":"town","state":"complete"})
+        );
+        let towns = input["entities"].as_array().ok_or("entities absent")?;
+        assert_eq!(towns.len(), 35);
+        let unique = |field: &str| {
+            towns
+                .iter()
+                .map(|row| row["data"][field].to_string())
+                .collect::<BTreeSet<_>>()
+                .len()
+        };
+        assert_eq!((unique("town_id"), unique("name")), (35, 35));
+        let level = |level: &str| {
+            let prefix = format!("oteryn:content.area.{level}.");
+            towns
+                .iter()
+                .filter_map(|row| row["data"]["area_key"].as_str())
+                .filter(|key| key.starts_with(&prefix))
+                .count()
+        };
+        assert_eq!(
+            (level("city"), level("region"), level("subregion")),
+            (22, 3, 6)
+        );
+        let without_area: Vec<_> = towns
+            .iter()
+            .filter(|row| row["data"].get("area_key").is_none())
+            .filter_map(|row| row["data"]["name"].as_str())
+            .collect();
+        assert_eq!(
+            without_area,
+            [
+                "Dawnport Tutorial",
+                "Island of Destiny",
+                "Gnomprona",
+                "Home"
+            ]
+        );
+        assert!(towns.contains(&json!({
+            "type":"town","content_key":"oteryn:town.ab_dendriel","capability_id":"town",
+            "data":{"payload_revision":1,"definition_revision":"definition-r1","town_id":5,
+                "name":"Ab'Dendriel","area_key":"oteryn:content.area.city.ab_dendriel"}
+        })));
+
+        // Any disagreement between the table, the map and the Areas refuses the export.
+        let refused = |change: &dyn Fn(&mut Value)| -> Result<bool, serde_json::Error> {
+            let mut table: Value = serde_json::from_slice(links)?;
+            change(&mut table["towns"]);
+            let table = serde_json::to_vec(&table)?;
+            Ok(with_town_capability(base.clone(), world, &table, &areas).is_err())
+        };
+        assert!(!refused(&|_| {})?);
+        // Row 4 is Ab'Dendriel, row 5 Carlin and row 18 Krailos.
+        assert!(refused(&|towns| {
+            towns[18]["area"]["key"] = json!("oteryn:content.area.region.unknown");
+        })?);
+        assert!(refused(&|towns| towns[18]["area"]["source_id"] = json!(1))?);
+        assert!(refused(
+            &|towns| towns[4]["area"] = towns[5]["area"].clone()
+        )?);
+        assert!(refused(
+            &|towns| towns[4]["slug"] = towns[5]["slug"].clone()
+        )?);
+        assert!(refused(
+            &|towns| towns[4]["town_id"] = towns[5]["town_id"].clone()
+        )?);
+        assert!(refused(&|towns| towns[4]["name"] = json!("Elsewhere"))?);
+        assert!(refused(&|towns| {
+            towns.as_array_mut().map(Vec::pop);
+        })?);
+        assert!(with_town_capability(base.clone(), world, links, &areas[..1]).is_err());
+        Ok(())
     }
 
     #[test]

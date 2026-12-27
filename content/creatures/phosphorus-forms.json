@@ -1,0 +1,5 @@
+{
+  "failure_limit": 10,
+  "initial": "oteryn:creature.phosphorus",
+  "final_form": "oteryn:creature.phosphorus_final"
+}

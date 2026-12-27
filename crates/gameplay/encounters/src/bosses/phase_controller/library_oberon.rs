@@ -19,6 +19,13 @@ pub(super) struct Oberon {
     think: OberonThinkOwner,
     summons: Vec<ExactActorRef>,
     cue: Option<&'static str>,
+    /// The hits he took until the last look, blocked ones included.
+    hits: u64,
+}
+
+/// Crystal's OberonImmunity is registered with the question and goes with the right answer.
+fn struck(think: &OberonThinkOwner, seen: &mut u64, hits: u64) -> bool {
+    hits > std::mem::replace(seen, hits) && think.asking().is_some()
 }
 
 impl Oberon {
@@ -51,12 +58,26 @@ impl Oberon {
                 think: OberonThinkOwner::default(),
                 summons: Vec::new(),
                 cue: None,
+                hits: runtime.creature_damage_clock(boss).unwrap_or(0),
             },
         ))
     }
 
     pub(super) fn take_cue(&mut self) -> Option<(ExactActorRef, &'static str)> {
         self.cue.take().map(|text| (self.boss, text))
+    }
+
+    /// Where a hit since the last look glanced off, while his question stands. Several hits
+    /// between two looks show once.
+    pub(super) fn take_ward(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+    ) -> Option<MovementLocalPosition> {
+        let hits = runtime.creature_damage_clock(self.boss)?;
+        if !struck(&self.think, &mut self.hits, hits) {
+            return None;
+        }
+        Some(runtime.read_actor_position(self.boss).ok()?.position())
     }
 
     pub(super) fn advance(
@@ -144,6 +165,26 @@ impl Oberon {
                 runtime.remove_encounter_actor(actor)?;
             }
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hit_shows_the_ward_only_while_he_asks() -> Result<(), String> {
+        let mut think = OberonThinkOwner::default();
+        let mut seen = 4;
+        assert!(!struck(&think, &mut seen, 6), "no question stands");
+        think
+            .think(20, 100, |_| 0)
+            .map_err(|error| format!("{error:?}"))?;
+        assert!(think.asking().is_some());
+        assert!(!struck(&think, &mut seen, 6), "no hit since the last look");
+        assert!(struck(&think, &mut seen, 8));
+        assert!(!struck(&think, &mut seen, 8));
         Ok(())
     }
 }

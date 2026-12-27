@@ -13,18 +13,37 @@ pub(crate) fn owns(transition: &str) -> bool {
         .any(|counter| counter.transition == transition)
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DragonHunt {
+    areas: Vec<(u16, u16, u16, u16, i8)>,
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static DRAGON_HUNT: std::sync::LazyLock<DragonHunt> = std::sync::LazyLock::new(|| {
+    let data: DragonHunt = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/dragon-hunt-areas.json"
+    ))
+    .expect("invalid dragon-hunt-areas content");
+    assert!(
+        !data.areas.is_empty()
+            && data
+                .areas
+                .iter()
+                .all(|&(x, y, x1, y1, _)| x <= x1 && y <= y1)
+    );
+    data
+});
+
+#[test]
+fn loads_dragon_hunt() {
+    std::sync::LazyLock::force(&DRAGON_HUNT);
+}
+
 pub(crate) fn admits_position(position: Option<(u16, u16, i8)>) -> bool {
-    const AREAS: [(u16, u16, u16, u16, i8); 7] = [
-        (33061, 32646, 33081, 32665, -6),
-        (33027, 32634, 33081, 32658, -7),
-        (32983, 32616, 33026, 32631, -7),
-        (33007, 32612, 33020, 32623, -6),
-        (32987, 32621, 33043, 32661, -6),
-        (33002, 32614, 33023, 32642, -5),
-        (32993, 32632, 33042, 32688, -7),
-    ];
     position.is_some_and(|(x, y, floor)| {
-        AREAS.iter().any(|&(x0, y0, x1, y1, z)| {
+        DRAGON_HUNT.areas.iter().any(|&(x0, y0, x1, y1, z)| {
             floor == z && (x0..=x1).contains(&x) && (y0..=y1).contains(&y)
         })
     })

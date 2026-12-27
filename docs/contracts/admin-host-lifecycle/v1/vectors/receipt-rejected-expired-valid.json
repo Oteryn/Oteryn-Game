@@ -1,0 +1,22 @@
+{
+  "command_vector": "vectors/expired-invalid.json",
+  "expected": "valid",
+  "receipt": {
+    "audit_id": "test-audit",
+    "command_id": "test-stop",
+    "contract": "oteryn.admin-host-lifecycle.v1",
+    "error": "expired",
+    "host_id": "host-test",
+    "impact": null,
+    "last_consumed_seq": 7,
+    "node_id": "node-test",
+    "recorded_at": 1700000001,
+    "request_digest": "b1dfe37a9942354dbe84d52591c0f55ee62bca53535a6881203b0d13ad1a165f",
+    "safe_point": "before-effect",
+    "seq": 8,
+    "signature": "zK8kQWrTJ3Ye0MWCnk5D0pmLkKqzc7ykOF4L2gLZ_tU_iliauIa1-FHJFsYtYmQZfQ0t7xFFeFRsEkojgzUnCA",
+    "signer_key_id": "test-receipt",
+    "state": "unknown",
+    "status": "rejected"
+  }
+}

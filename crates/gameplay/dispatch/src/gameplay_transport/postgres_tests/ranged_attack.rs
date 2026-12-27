@@ -1070,6 +1070,22 @@ fn ranged_scenario_with_due_shot(
                             runtime.try_lock().is_ok(),
                             "the projectile read holds the Channel"
                         );
+                        // A hit of a monster trains during the read, without a new revision and at a
+                        // newer time than the shot took.
+                        {
+                            let runtime = runtime.lock().await;
+                            let mut states = owner.states.spell_states.lock().await;
+                            states
+                                .get_mut(&runtime, actor, session)
+                                .ok_or("shooter")?
+                                .train_skill(
+                                    oteryn_gameplay_progression::hit_training::SkillFamily::Shielding,
+                                    now.get() + 1,
+                                    native.training_formula().ok_or("training formula")?,
+                                    |_| 1,
+                                )
+                                .map_err(debug)?;
+                        }
                         resume.send(()).map_err(|()| "shot read cancelled")?;
                         Ok::<(), Box<dyn std::error::Error>>(())
                     };
@@ -1078,6 +1094,25 @@ fn ranged_scenario_with_due_shot(
                     })
                     .await?;
                     observed?;
+                    let runtime = runtime.lock().await;
+                    let states = owner.states.spell_states.lock().await;
+                    let checkpoint = states
+                        .get(&runtime, actor, session)
+                        .ok_or("shooter")?
+                        .prepare_training_checkpoint(
+                            now.get() + 1,
+                            native.training_formula().ok_or("training formula")?,
+                            crate::durability::character_build::BuildOccurrence::from_bytes(id(94))
+                                .map_err(debug)?,
+                            true,
+                        )
+                        .map_err(debug)?
+                        .ok_or("the shot took the shielding try back")?;
+                    assert_eq!(
+                        checkpoint.request.after.skills()[5].1,
+                        1,
+                        "the shot keeps what was trained while it was read"
+                    );
                 }
                 DueShot::WaitForPayment | DueShot::DieDuringPayment => {
                     let dies = matches!(shot, DueShot::DieDuringPayment);

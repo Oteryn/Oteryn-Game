@@ -141,6 +141,13 @@
         "message_digest": {
           "type": "string"
         },
+        "plan_digest": {
+          "description": "Digest of the deferred job, once the request signs one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "rendered_message": {
           "type": "string"
         },
@@ -706,7 +713,11 @@
         "CURSOR_STALE",
         "DELETION_SCHEDULE_SUPERSEDED",
         "DELETION_STATUS_UNAVAILABLE",
+        "EVENT_CLEANUP_UNSAFE",
+        "EVENT_DEFINITION_UNAPPROVED",
         "EVENT_FAMILY_DENIED",
+        "EVENT_SCHEDULE_CONFLICT",
+        "EVENT_TRANSITION_INVALID",
         "EVIDENCE_CUT_INCOMPLETE",
         "INVALID_ITEM_DEFINITION",
         "INVENTORY_CAPACITY",
@@ -723,7 +734,204 @@
         "SESSION_OWNER_SUPERSEDED",
         "SESSION_TERMINATION_UNCONFIRMED",
         "TEMPLATE_STALE",
-        "WINDOW_OUTSIDE_RETENTION"
+        "WINDOW_OUTSIDE_RETENTION",
+        "WORLD_NOT_READY"
+      ]
+    },
+    "EventAction": {
+      "type": "string",
+      "enum": [
+        "START",
+        "STOP",
+        "CANCEL"
+      ]
+    },
+    "EventChannelTarget": {
+      "type": "object",
+      "properties": {
+        "channel_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "owner_generation": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "channel_id",
+        "owner_generation"
+      ]
+    },
+    "EventControlResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "preview"
+            },
+            "plan": {
+              "$ref": "#/$defs/EventPlan"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "plan"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "definition_revision": {
+              "type": "string"
+            },
+            "event_definition_id": {
+              "type": "string"
+            },
+            "event_instance_id": {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "transitioned"
+            },
+            "new_state": {
+              "$ref": "#/$defs/EventState"
+            },
+            "old_state": {
+              "$ref": "#/$defs/EventState"
+            },
+            "state_revision": {
+              "type": "string"
+            },
+            "transitioned_at_ms": {
+              "type": "string"
+            },
+            "world_id": {
+              "$ref": "#/$defs/EnforcementId"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "world_id",
+            "event_instance_id",
+            "event_definition_id",
+            "definition_revision",
+            "old_state",
+            "new_state",
+            "state_revision",
+            "transitioned_at_ms"
+          ]
+        }
+      ]
+    },
+    "EventImpact": {
+      "description": "What a transition does to rewards or to spawned assets.",
+      "type": "string",
+      "enum": [
+        "NONE",
+        "DEFINITION"
+      ]
+    },
+    "EventPlan": {
+      "description": "The Game's frozen transition. It is the plan of the database owner, member for member.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        },
+        "cleanup_impact": {
+          "$ref": "#/$defs/EventImpact"
+        },
+        "definition_revision": {
+          "type": "string"
+        },
+        "event_definition_id": {
+          "type": "string"
+        },
+        "event_instance_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "new_state": {
+          "$ref": "#/$defs/EventState"
+        },
+        "old_state": {
+          "$ref": "#/$defs/EventState"
+        },
+        "reset_epoch": {
+          "type": "string"
+        },
+        "reward_impact": {
+          "$ref": "#/$defs/EventImpact"
+        },
+        "risk_class": {
+          "$ref": "#/$defs/RiskClass"
+        },
+        "schedule_window": {
+          "$ref": "#/$defs/EventScheduleWindow"
+        },
+        "state_revision": {
+          "type": "string"
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EventChannelTarget"
+          },
+          "maxItems": 12,
+          "minItems": 1
+        },
+        "world_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "risk_class",
+        "world_id",
+        "event_instance_id",
+        "event_definition_id",
+        "definition_revision",
+        "state_revision",
+        "reset_epoch",
+        "schedule_window",
+        "targets",
+        "old_state",
+        "new_state",
+        "reward_impact",
+        "cleanup_impact"
+      ]
+    },
+    "EventScheduleWindow": {
+      "description": "Unix milliseconds as canonical decimal strings.",
+      "type": "object",
+      "properties": {
+        "ends_at_ms": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,19}$"
+        },
+        "starts_at_ms": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,19}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "starts_at_ms",
+        "ends_at_ms"
+      ]
+    },
+    "EventState": {
+      "type": "string",
+      "enum": [
+        "SCHEDULED",
+        "RUNNING",
+        "CANCELLED",
+        "NOT_STARTED"
       ]
     },
     "GmGrantResult": {
@@ -1682,6 +1890,23 @@
           "properties": {
             "operation": {
               "type": "string",
+              "const": "world.event.control"
+            },
+            "result": {
+              "$ref": "#/$defs/EventControlResult"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
               "const": "world.maintenance.control"
             },
             "result": {
@@ -2073,6 +2298,16 @@
         "state"
       ]
     },
+    "RiskClass": {
+      "type": "string",
+      "enum": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ]
+    },
     "SafeDestinationId": {
       "type": "string",
       "maxLength": 64,
@@ -2081,6 +2316,12 @@
     "SaveReceipt": {
       "type": "object",
       "properties": {
+        "drain_receipt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "save_receipt_id": {
           "type": "string"
         },

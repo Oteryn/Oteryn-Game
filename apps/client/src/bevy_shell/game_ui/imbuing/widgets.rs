@@ -55,7 +55,7 @@ pub(super) fn build(
     source::dialog_caption(commands, window, "Imbuing", skins.font.clone());
     let selected_item = items.iter().find(|item| Some(item.handle) == panel.item);
     let selected_blank_scroll =
-        selected_item.is_some_and(|item| item.appearance_id == BLANK_SCROLL_APPEARANCE);
+        selected_item.is_some_and(|item| item.appearance_id == LABELS.blank_scroll_appearance);
     let scroll_created = panel.refresh_required
         && panel.feedback.is_none()
         && selected_item
@@ -111,10 +111,10 @@ pub(super) fn build(
         } else {
             ""
         };
-        let label = if item.appearance_id == BLANK_SCROLL_APPEARANCE {
+        let label = if item.appearance_id == LABELS.blank_scroll_appearance {
             format!(
-                "{selected}Blank imbuement scroll #{} × {}",
-                item.handle, item.count
+                "{selected}{} #{} × {}",
+                LABELS.blank_scroll_label, item.handle, item.count
             )
         } else {
             format!(
@@ -351,7 +351,30 @@ pub(super) fn build(
 // A wire definition reference is generation-local. Use the Tibia appearance
 // binding, including the filled appearance when the inventory update arrives
 // in the same frame as the successful inscription receipt.
-const BLANK_SCROLL_APPEARANCE: u16 = 51_442;
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImbuingLabels {
+    blank_scroll_appearance: u16,
+    blank_scroll_label: String,
+    material_labels: std::collections::HashMap<String, String>,
+}
+static LABELS: std::sync::LazyLock<ImbuingLabels> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../content/presentations/bindings/imbuing.json"
+    )))
+    .unwrap_or_else(|error| unreachable!("Invalid imbuing labels: {error}"))
+});
+
+#[test]
+fn imbuing_labels_load() {
+    assert_ne!(LABELS.blank_scroll_appearance, 0);
+    assert!(!LABELS.blank_scroll_label.is_empty());
+    assert!(!LABELS.material_labels.is_empty());
+    for (key, label) in &LABELS.material_labels {
+        assert_eq!(material_name(key), label);
+    }
+}
 
 fn filled_scroll(appearance: u16) -> bool {
     use std::{collections::HashSet, sync::LazyLock};
@@ -401,10 +424,8 @@ fn material_name(key: &str) -> &str {
             })
             .collect()
     });
-    // The current server uses Ghostly Tissue for basic Punch. The reference
-    // catalogue has yet to include that binding. Use its Item definition name.
-    if key == "oteryn:item.tibia.i9690" {
-        return "ghostly tissue";
+    if let Some(label) = LABELS.material_labels.get(key) {
+        return label;
     }
     NAMES.get(key).map_or(key, String::as_str)
 }

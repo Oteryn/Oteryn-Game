@@ -2,8 +2,6 @@
 //! One accepted Instance owns the source type counter (BOSS_RAID0 isolation).
 use super::*;
 pub(in crate::gameplay_transport) mod maw;
-const BOSS: &str = "oteryn:creature.goshnar_s_cruelty";
-pub(super) const EYE: &str = "oteryn:creature.a_greedy_eye";
 #[derive(Debug)]
 pub(super) struct CrueltyCallbacks {
     boss: ExactActorRef,
@@ -22,7 +20,7 @@ impl CrueltyCallbacks {
         use crate::content::bosses::activity_template::PinnedActivitySourceRoom as Role;
         if room.pinned_activity_source_room() != Some(Role::GoshnarsCruelty)
             || !qualifies_source(runtime, native)
-            || source_actor(runtime, native, boss).as_deref() != Some(BOSS)
+            || source_actor(runtime, native, boss).as_deref() != Some(CRUELTY_RULES.boss)
             || runtime.content_pin().frame_binding_digest() != room.frame_binding().digest()
             || runtime.map_revision_digest() != room.map_revision_digest()
             || runtime
@@ -30,9 +28,9 @@ impl CrueltyCallbacks {
                 .map_err(|_| ())?
                 .position()
                 != (MovementLocalPosition {
-                    x: 33856,
-                    y: 31866,
-                    floor: 7,
+                    x: CRUELTY_RULES.boss_spawn.0,
+                    y: CRUELTY_RULES.boss_spawn.1,
+                    floor: CRUELTY_RULES.boss_spawn.2,
                 })
         {
             return Err(());
@@ -40,16 +38,16 @@ impl CrueltyCallbacks {
         // BossLever.lua228–229: extended=true, force=true. The requested real
         // source tile exists even when occupied; no free-cell admission is added.
         let at = MovementLocalPosition {
-            x: 33856,
-            y: 31858,
-            floor: 7,
+            x: CRUELTY_RULES.eye_spawn.0,
+            y: CRUELTY_RULES.eye_spawn.1,
+            floor: CRUELTY_RULES.eye_spawn.2,
         };
         let eye = runtime
-            .spawn_soul_war_child(boss, EYE, at, |_, at| {
+            .spawn_soul_war_child(boss, SOUL_ROOMS.eye, at, |_, at| {
                 super::super::soul_war_scene::current_ground(room, at).map(|_| true)
             })
             .map_err(|_| ())?;
-        if source_actor(runtime, native, eye).as_deref() != Some(EYE) {
+        if source_actor(runtime, native, eye).as_deref() != Some(SOUL_ROOMS.eye) {
             return Err(());
         }
         Ok(Self {
@@ -88,14 +86,14 @@ pub(super) async fn drive(
     let boss = runtime
         .companion_snapshot(owner.boss)
         .ok()
-        .filter(|boss| boss.health > 0 && boss.state.policy.definition_key == BOSS);
+        .filter(|boss| boss.health > 0 && boss.state.policy.definition_key == CRUELTY_RULES.boss);
     let Some(boss) = boss else {
         if !owner.disappeared {
             // The source global name lookup removes one Eye, not every actor
             // of that type. This literal lever child is the oldest admitted
             // Eye in this private source room.
             if runtime.contains_live_creature(owner.eye)
-                && source_actor(runtime, native, owner.eye).as_deref() == Some(EYE)
+                && source_actor(runtime, native, owner.eye).as_deref() == Some(SOUL_ROOMS.eye)
             {
                 runtime.remove_encounter_actor(owner.eye).map_err(|_| ())?;
             }
@@ -125,4 +123,26 @@ pub(super) async fn drive(
         owner.last = Some(occurrence);
     }
     Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CrueltyRules<'a> {
+    boss: &'a str,
+    boss_spawn: (i32, i32, i16),
+    eye_spawn: (i32, i32, i16),
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static CRUELTY_RULES: std::sync::LazyLock<CrueltyRules<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/soul-war-cruelty.json"
+    ))
+    .expect("invalid soul-war-cruelty content")
+});
+
+#[test]
+fn loads_cruelty_rules() {
+    assert!(CRUELTY_RULES.boss_spawn != CRUELTY_RULES.eye_spawn);
 }

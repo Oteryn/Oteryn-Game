@@ -1,0 +1,11 @@
+{
+  "closed": "oteryn:item.tibia.i22074",
+  "closed_id": 22074,
+  "open": 22059,
+  "x": 33390,
+  "y": 31540,
+  "floor": 11,
+  "radius": 30,
+  "cue": "canary.appearance:effect/poff",
+  "effect": 3
+}

@@ -134,9 +134,12 @@ pub fn plan_source_item_removals(
     tiles: &[SourceRemovalTile],
 ) -> Result<Vec<(usize, ItemOperation)>, Error> {
     use crate::content::ProjectV2RemoveItemsSelection as S;
+    let data = REMOVAL_LISTS
+        .as_ref()
+        .map_err(|_| Error::InvalidParameter("source removal list"))?;
     let expected: &[u32] = match selection {
-        S::FirstListedPerTile => &[2130, 2129],
-        S::TopItemFirstTile => &[10181, 2128, 10182, 2130],
+        S::FirstListedPerTile => &data.first_listed,
+        S::TopItemFirstTile => &data.top_item,
     };
     if listed.len() != expected.len()
         || listed
@@ -291,4 +294,30 @@ mod source_removal_tests {
         reversed.swap(0, 1);
         assert!(plan_source_item_removals(S::TopItemFirstTile, &listed, &reversed).is_err());
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemovalLists {
+    first_listed: [u32; 2],
+    top_item: [u32; 4],
+}
+
+static REMOVAL_LISTS: std::sync::LazyLock<Result<RemovalLists, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/items/source-removal.json"
+        ))
+    });
+
+#[test]
+fn removal_lists_loads() -> Result<(), &'static serde_json::Error> {
+    let data = REMOVAL_LISTS.as_ref()?;
+    assert!(
+        data.first_listed
+            .iter()
+            .chain(&data.top_item)
+            .all(|id| *id > 0)
+    );
+    Ok(())
 }

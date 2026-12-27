@@ -1,5 +1,6 @@
 use super::{BankDialogueContext, GameSessionId, NpcConversations, NpcTalkIntent, NpcTalkOutcome};
 use crate::gameplay_transport::bank_npc::{self, BankNpcError, BankNpcIntent};
+use crate::gameplay_transport::npc_command::dialogue::banking::TEXT as LINES;
 use oteryn_gameplay_npc::bank_npc::BankAmountKind;
 use oteryn_protocol_oteryn::npc_service::{
     MAX_TALK_TEXT_BYTES, TRAVEL_CONFIRMATION_TIMEOUT_SECONDS,
@@ -20,8 +21,8 @@ impl NpcConversations {
         prompt: AmountPrompt,
     ) -> NpcTalkOutcome {
         let line = match prompt.kind {
-            BankAmountKind::Deposit => "How much gold would you like to deposit?",
-            BankAmountKind::Withdraw => "How much gold would you like to withdraw?",
+            BankAmountKind::Deposit => LINES.bank_dialogue_deposit,
+            BankAmountKind::Withdraw => LINES.bank_dialogue_withdraw,
         };
         let Ok(mut sessions) = self.sessions.lock() else {
             return NpcTalkOutcome::only(super::NpcIntentDisposition::Rejected);

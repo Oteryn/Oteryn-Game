@@ -1,0 +1,13 @@
+{
+  "ability": "oteryn:ability.creature.cerebellum.field-fill-heal_brain_head",
+  "position": [
+    31954,
+    32325,
+    10
+  ],
+  "target": "oteryn:creature.brain_head",
+  "missile": "canary.appearance:missile/holy",
+  "effect": "canary.appearance:effect/magic_blue",
+  "minimum": 300,
+  "maximum": 500
+}

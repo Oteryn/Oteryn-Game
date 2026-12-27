@@ -284,7 +284,7 @@ async fn run_fixture(harness: &Harness, case: Case, client: bool) -> TestResult 
         | Case::Stacked
         | Case::ConvinceReplay
         | Case::AnimateReplay => UseDisposition::Committed,
-        Case::BlackSkull | Case::EmptyBlackSkull => UseDisposition::Rejected,
+        Case::BlackSkull | Case::EmptyBlackSkull => UseDisposition::NotPossible,
         Case::EmptyEligible => UseDisposition::NoTarget,
         Case::EmptyCoolingDown => UseDisposition::Exhausted,
         Case::MissingRevision

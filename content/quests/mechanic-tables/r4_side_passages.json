@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "side_passage",
+      "callback": "oteryn:quest-callback/questpc7-grave-scarlett-wall",
+      "axis": "y",
+      "shift": 1,
+      "level_lands_lower": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/cobra_bastion/actions_scarlett.lua:90-96"
+      ]
+    }
+  ]
+}

@@ -447,6 +447,15 @@ impl CurrentOwnerExactActorLookup<'_> {
 }
 
 impl ChannelRuntimeV1 {
+    /// [`CurrentOwnerCombatDeath::top_damage_contributor`] for a caller that only looks.
+    pub fn top_damage_contributor(
+        &self,
+        actor: ExactActorRef,
+    ) -> Result<TopDamagePrincipal, CarrierError> {
+        self.carrier
+            .top_damage_contributor_inner(&self.continuity, actor.0)
+    }
+
     /// The live creatures of [`Self::visible_entities`] whose definition identity
     /// `selects`, in the same order.
     pub fn visible_creatures_identified_by(

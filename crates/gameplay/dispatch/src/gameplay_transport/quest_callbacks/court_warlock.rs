@@ -5,7 +5,7 @@ use crate::durability::{
     DurabilityError,
     boss_encounter::{SourceBossAdmission, SourceBossLever, SourceBossReservation, SourceRoom},
 };
-use crate::gameplay_transport::encounter_phases::{DoorCall, KillCharge, Registry};
+use crate::gameplay_transport::encounter_phases::{ChargeSource, DoorCall, KillCharge, Registry};
 use oteryn_gameplay_entities::ScopeRuntimeAssignmentBinding;
 use oteryn_gameplay_quests::quest::world_callbacks::{
     Encounter, EncounterPhase,
@@ -20,12 +20,49 @@ use std::sync::{
 /// How many players without a turn one pass of the Channel settles.
 const DEBTORS_PER_PASS: usize = 16;
 
-type SourceBossMember = (
+pub(super) type SourceBossMember = (
     ExactActorRef,
     MovementPositionSnapshot,
     GameSessionId,
     crate::foundation::CharacterLease,
 );
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BossLevers<'a> {
+    herald_position: (u16, u16, i8),
+    herald_appearance: u16,
+    drume: &'a str,
+    faceless_bane: &'a str,
+    nightmare_beast: &'a str,
+    arbaziloth: &'a str,
+    dread_maiden: &'a str,
+    fear_feaster: &'a str,
+    pale_worm: &'a str,
+    unwelcome: &'a str,
+    duke_krule: &'a str,
+    earl_osam: &'a str,
+    lord_azaram: &'a str,
+    scarlett_etzel: &'a str,
+}
+
+// Malformed embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static LEVERS: std::sync::LazyLock<BossLevers<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/boss-levers.json"
+    ))
+    .expect("invalid embedded boss-levers")
+});
+
+#[test]
+fn loads_boss_levers() {
+    assert!(
+        LEVERS.herald_position.2 < 0
+            && LEVERS.herald_appearance > 0
+            && LEVERS.drume != LEVERS.arbaziloth
+    );
+}
 
 struct SourceBossRoster {
     expected: MovementPositionSnapshot,
@@ -217,13 +254,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(target) = resolve_map_target(&source, target, |_| None::<()>) else {
             return Ok(None);
         };
-        if (target.pos.x, target.pos.y, target.pos.floor) != (32435, 32653, -15)
+        if (target.pos.x, target.pos.y, target.pos.floor) != LEVERS.herald_position
             || map
                 .overlay
                 .base()
                 .tile(target.pos.x, target.pos.y, target.pos.floor)
                 .and_then(|tile| tile.appearance(target.ordinal))
-                != Some(8911)
+                != Some(LEVERS.herald_appearance)
         {
             return Ok(None);
         }
@@ -288,6 +325,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     phase: None,
                     skirmish: None,
                     sequence: None,
+                    busy: None,
                 },
             });
         }
@@ -553,6 +591,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if staged.get().is_some() {
                     self.clear_source_boss(admission.id);
                 }
+                self.tell_entry_waits(map, lever, session, &roster.members, &party)
+                    .await;
                 return UseDisposition::Rejected;
             }
             Err(error)
@@ -1043,27 +1083,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
 pub(super) fn source_boss_lever(callback: &Callback) -> Option<SourceBossLever> {
     match callback.key.as_str() {
-        "oteryn:quest-callback/lion-drume-entry" => Some(SourceBossLever::Drume),
+        key if key == LEVERS.drume => Some(SourceBossLever::Drume),
         source::KEY => Some(SourceBossLever::CourtWarlock),
         oteryn_gameplay_quests::quest::world_callbacks::cradle::KEY => {
             Some(SourceBossLever::Cradle)
         }
-        "oteryn:quest-callback/dream-courts/faceless-bane" => Some(SourceBossLever::FacelessBane),
-        "oteryn:quest-callback/dream-courts/the-nightmare-beast" => {
-            Some(SourceBossLever::NightmareBeast)
-        }
-        "oteryn:quest-callback/nrwicked/arbaziloth" => Some(SourceBossLever::Arbaziloth),
-        "oteryn:quest-callback/q115-feaster-dread-maiden" => Some(SourceBossLever::DreadMaiden),
-        "oteryn:quest-callback/q115-feaster-fear-feaster" => Some(SourceBossLever::FearFeaster),
-        "oteryn:quest-callback/q115-feaster-pale-worm" => Some(SourceBossLever::PaleWorm),
-        "oteryn:quest-callback/q115-feaster-unwelcome" => Some(SourceBossLever::Unwelcome),
-        "oteryn:quest-callback/questpc7-grave-krule-lever" => Some(SourceBossLever::DukeKrule),
-        "oteryn:quest-callback/questpc7-grave-osam-lever" => Some(SourceBossLever::EarlOsam),
-        "oteryn:quest-callback/questpc7-grave-azaram-lever" => Some(SourceBossLever::LordAzaram),
-        "oteryn:quest-callback/questpc7-grave-scarlett-lever" => {
-            Some(SourceBossLever::ScarlettEtzel)
-        }
-        _ => room_lever(callback),
+        key if key == LEVERS.faceless_bane => Some(SourceBossLever::FacelessBane),
+        key if key == LEVERS.nightmare_beast => Some(SourceBossLever::NightmareBeast),
+        key if key == LEVERS.arbaziloth => Some(SourceBossLever::Arbaziloth),
+        key if key == LEVERS.dread_maiden => Some(SourceBossLever::DreadMaiden),
+        key if key == LEVERS.fear_feaster => Some(SourceBossLever::FearFeaster),
+        key if key == LEVERS.pale_worm => Some(SourceBossLever::PaleWorm),
+        key if key == LEVERS.unwelcome => Some(SourceBossLever::Unwelcome),
+        key if key == LEVERS.duke_krule => Some(SourceBossLever::DukeKrule),
+        key if key == LEVERS.earl_osam => Some(SourceBossLever::EarlOsam),
+        key if key == LEVERS.lord_azaram => Some(SourceBossLever::LordAzaram),
+        key if key == LEVERS.scarlett_etzel => Some(SourceBossLever::ScarlettEtzel),
+        _ => room_lever(callback).or_else(|| entry_cooldowns::lever(callback)),
     }
 }
 
@@ -1165,11 +1201,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         charge: &KillCharge,
         fence: CurrentCharacterItemFence,
     ) -> Result<(), DurabilityError> {
+        // The number of a boss and the number of a command may be equal.
+        let (kind, number) = match charge.source {
+            ChargeSource::Kill(boss) => ("boss-room-kill", boss),
+            ChargeSource::Script(command) => ("quest-script-cooldown", command.get()),
+        };
         let admission = SourceBossReservation {
             id: super::super::npc_trade_command::derived(
-                format!("boss-room-kill:{}", charge.boss).as_bytes(),
+                format!("{kind}:{}", charge.boss).as_bytes(),
                 charge.session,
-                charge.death,
+                number,
             ),
             lever: SourceBossLever::Room(SourceRoom {
                 boss: charge.boss,
@@ -1236,6 +1277,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session: GameSessionId,
     ) -> Result<Option<CurrentCharacterItemFence>, DurabilityError> {
+        let owner = self.debt_owner(session).await?;
+        Ok(owner.map(|fence| fence.item_fence()))
+    }
+
+    /// [`Self::debt_fence`] with the revision of the character.
+    pub(super) async fn debt_owner(
+        &self,
+        session: GameSessionId,
+    ) -> Result<Option<CurrentCharacterGameplayFence>, DurabilityError> {
         let read = super::super::AdmissionRetryBudget::for_command(self.root)
             .retry_preflight("boss_debt_fence", || {
                 self.root
@@ -1243,7 +1293,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await;
         match read {
-            Ok(fence) => Ok(fence.map(|fence| fence.item_fence())),
+            Ok(fence) => Ok(fence),
             Err(DurabilityError::CommitRejected | DurabilityError::InvalidStoredState) => Ok(None),
             Err(error) => Err(error),
         }
@@ -1431,7 +1481,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
 /// Crystal data/libs/functions/game.lua Game.getTimeInWords. Its search for the last comma
 /// never finds one before a number, so the parts stay separated by commas.
-fn time_in_words(seconds: u64) -> String {
+pub(super) fn time_in_words(seconds: u64) -> String {
     let parts = [
         (seconds / 86_400, "day"),
         (seconds / 3_600 % 24, "hour"),

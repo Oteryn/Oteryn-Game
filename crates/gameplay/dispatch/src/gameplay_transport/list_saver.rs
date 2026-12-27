@@ -128,6 +128,7 @@ impl ChannelOwner for ListOwner<'_, '_, '_, '_> {
             .is_err()
         {
             operator_event("event=channel_save_positions_late");
+            journal.values_left_out();
         }
         let training = self.owner.record_everybody_s_training(journal);
         if tokio::time::timeout(TRAINING_WITHIN, training)
@@ -135,16 +136,32 @@ impl ChannelOwner for ListOwner<'_, '_, '_, '_> {
             .is_err()
         {
             operator_event("event=channel_save_training_late");
+            journal.values_left_out();
         }
         let wear = self.owner.record_everybody_s_wear(journal);
         if tokio::time::timeout(WEAR_WITHIN, wear).await.is_err() {
             operator_event("event=channel_save_wear_late");
+            journal.values_left_out();
         }
     }
 
     fn report(&self, report: SaveReport) {
         if matches!(report, SaveReport::Saved { .. }) {
             self.show_saved_credits();
+        }
+        if let SaveReport::BodiesLeft { bodies } = report {
+            oteryn_error_codes::emit(
+                "oteryn-game-server",
+                &Line::new(
+                    Level::Warn,
+                    "gameplay_transport",
+                    "channel_stop_bodies_left",
+                )
+                .field(
+                    "bodies",
+                    FieldValue::U64(u64::try_from(bodies).unwrap_or(u64::MAX)),
+                ),
+            );
         }
         let Ok(mut log) = self.log.lock() else { return };
         let (alarm, due) = log.note(&report, Instant::now());
@@ -251,6 +268,8 @@ impl Log {
                 reason.key()
             )),
             SaveReport::LostRight => Some("event=channel_save_right_lost".into()),
+            // It has a line of its own.
+            SaveReport::BodiesLeft { .. } => None,
         };
         let due = now.saturating_duration_since(self.since) >= LINE_EVERY;
         if due {

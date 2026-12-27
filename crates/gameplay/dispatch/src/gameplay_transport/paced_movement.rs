@@ -1381,7 +1381,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     false,
                     blocking,
                 )
-                .is_ok_and(|step| step.destination() == super::quest_callbacks::erayo::STAIRS)
+                .is_ok_and(|step| step.destination() == super::quest_callbacks::erayo::stairs())
             })
         });
         let outcome = if let Some((map, origin)) = erayo_entry
@@ -1412,7 +1412,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         equipped_speed_delta,
                         &|| self.owner_now().get(),
                     )?;
-                    if step.proof().destination() != super::quest_callbacks::erayo::STAIRS {
+                    if step.proof().destination() != super::quest_callbacks::erayo::stairs() {
                         return Err(MovementError::Blocked);
                     }
                     let duration = step.duration();
@@ -2317,7 +2317,9 @@ impl channel_states::ChannelSessionStates {
     ) -> bool {
         use crate::map::door::DoorEntryRequirement;
         match requirement {
-            DoorEntryRequirement::MissingAction | DoorEntryRequirement::WalkBack => false,
+            DoorEntryRequirement::MissingAction => false,
+            // Crystal walkback.lua sends players and tutors back, but no staff above them.
+            DoorEntryRequirement::WalkBack => self.staff_world.is_staff(session),
             DoorEntryRequirement::Level(required) => level.is_some_and(|level| level >= required),
             DoorEntryRequirement::Storage(action) => self.door_storage_met(session, action),
         }

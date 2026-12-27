@@ -730,7 +730,7 @@ async fn summon_spells_hurt(
                 .attack
                 .lock()
                 .await
-                .queue_companion_hit(&runtime, &blow, fight.attacker, fight.victim.0)
+                .queue_companion_hit(&runtime, (&blow, &[]), fight.attacker, fight.victim.0)
                 .ok_or("the hit was not queued")?;
         }
         let rows = harm_rows(h).await?;

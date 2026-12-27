@@ -1,6 +1,10 @@
 use super::corpse_store::RetainedDeath;
 use super::*;
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/plain-projection.json"),
+    mortal_essence: Key,
+);
+
 /// MAP-ITEM-REF-1 Part B: the durable corpse Item a projected death materialized as. The runtime
 /// owner binds it once the corpse's MINT has committed: KILL-REWARD part B calls
 /// [`ChannelRuntimeV1::bind_corpse_item`] with the item instance id `commit_corpse_mint` returned
@@ -213,7 +217,7 @@ impl ChannelRuntimeV1 {
         {
             return Err(CarrierError::PlanConflict);
         }
-        if corpse == "oteryn:item.tibia.i33891" {
+        if corpse == PROFILE.mortal_essence {
             // Its exact binding above proves the physical ACK. Mortal Essence
             // stays a plain Ground Item, never an openable corpse projection.
             self.carrier.corpse_projections.unbind(completed.actor());

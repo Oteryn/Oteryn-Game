@@ -3,80 +3,15 @@
 //! order, with nonempty unescaped strings and unsigned decimal integers.
 //! Consuming each field exactly once also rejects unknown and duplicate keys.
 
-struct Input(&'static str);
-
-impl Input {
-    const fn space(&mut self) {
-        while matches!(
-            self.0.as_bytes().first(),
-            Some(b' ' | b'\n' | b'\r' | b'\t')
-        ) {
-            self.0 = self.0.split_at(1).1;
-        }
-    }
-
-    const fn token(&mut self, expected: u8) {
-        self.space();
-        assert!(
-            !self.0.is_empty() && self.0.as_bytes()[0] == expected,
-            "invalid binding JSON"
-        );
-        self.0 = self.0.split_at(1).1;
-    }
-
-    const fn string(&mut self) -> &'static str {
-        self.token(b'"');
-        let bytes = self.0.as_bytes();
-        let mut end = 0;
-        while end < bytes.len() && bytes[end] != b'"' {
-            assert!(
-                bytes[end] >= b' ' && bytes[end] != b'\\',
-                "invalid binding text"
-            );
-            end += 1;
-        }
-        assert!(end > 0 && end < bytes.len(), "missing binding text");
-        let (text, rest) = self.0.split_at(end);
-        self.0 = rest.split_at(1).1;
-        text
-    }
-
-    const fn field(&mut self, name: &str) {
-        let key = self.string().as_bytes();
-        assert!(key.len() == name.len(), "wrong binding field");
-        let mut i = 0;
-        while i < key.len() {
-            assert!(key[i] == name.as_bytes()[i], "wrong binding field");
-            i += 1;
-        }
-        self.token(b':');
-    }
-
-    const fn number(&mut self) -> u64 {
-        self.space();
-        let bytes = self.0.as_bytes();
-        let mut i = 0;
-        let mut n = 0u64;
-        while i < bytes.len() && bytes[i].is_ascii_digit() {
-            n = n * 10 + (bytes[i] - b'0') as u64;
-            i += 1;
-        }
-        assert!(
-            i > 0 && (i == 1 || bytes[0] != b'0'),
-            "invalid binding number"
-        );
-        self.0 = self.0.split_at(i).1;
-        n
-    }
-}
-
+use oteryn_gameplay_domain::domain::const_json::ConstJson as Input;
 type Text = &'static str;
+
 macro_rules! value {
     ($input:ident, Text) => {
-        $input.string()
+        $input.nonempty_text()
     };
     ($input:ident, $ty:ident) => {{
-        let number = $input.number();
+        let number = $input.u64();
         assert!(number <= <$ty>::MAX as u64, "binding out of range");
         number as $ty
     }};
@@ -102,7 +37,7 @@ macro_rules! bindings {
             }
         }
         pub(super) const $data: $name = {
-            let mut input = Input(include_str!(concat!("../../../../../content/quests/", $file)));
+            let mut input = Input::new(include_str!(concat!("../../../../../content/quests/", $file)));
             input.token(b'{');
             input.field(stringify!($first));
             let row = $name {
@@ -114,8 +49,7 @@ macro_rules! bindings {
                 },)+
             };
             input.token(b'}');
-            input.space();
-            assert!(input.0.is_empty(), "trailing binding data");
+            input.finish();
             row
         };
     };

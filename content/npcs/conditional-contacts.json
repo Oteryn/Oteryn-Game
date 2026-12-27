@@ -1,0 +1,9 @@
+{
+  "source": "Crystal 201189f8 world-npc.xml:484,804-805,1813-1814, BR NPC revision 357473 and Tibiopedia Hoaxette, Dia das Máscaras revision 419853, February 2026 event calendar",
+  "contacts": [
+    {"npc": "oteryn:npc.frosty", "position": {"Placement": 6}, "window": "Winterlight", "merchant": true},
+    {"npc": "oteryn:npc.hoaxette", "position": {"Fixed": [32380, 32215, 7]}, "window": {"Calendar": [[4, 1], [5, 1]]}, "merchant": false},
+    {"npc": "oteryn:npc.stan", "position": {"Placement": 6}, "window": {"Calendar": [[2, 1], [3, 1]]}, "merchant": true},
+    {"npc": "oteryn:npc.valentina", "position": {"Placement": 7}, "window": {"Calendar": [[2, 14], [2, 15]]}, "merchant": true}
+  ]
+}

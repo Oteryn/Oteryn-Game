@@ -1,6 +1,7 @@
 //! The real Kesar conversation reaches the existing fenced, replayable quest owner.
 use super::super::{ComposedFreshAdmission, connection::UseCommand};
 use super::*;
+use crate::gameplay_transport::npc_command::dialogue::quests::TEXT as LINES;
 use oteryn_gameplay_quests::quest::hero_of_bounac as quest;
 
 pub(super) enum Step {
@@ -57,23 +58,21 @@ pub(super) fn prepare(
                 reply: vec![text.into()],
             };
             Some(match (siege, mission, topic.number) {
-                (true, 0, _) => choice(Some(quest::START), 0,
-                    "You will have to wait until I have time to take care of your request."),
-                (true, 1, _) if super::super::npc_trade_command::unix_ms_now() / 1_000
-                    >= value(quest::TIMER).saturating_add(600) => choice(None, 1,
-                    "I will trust you, as I trust my men who already put faith in you. What do you say, are you interested in a plan?"),
-                (true, 1, _) => choice(None, 0,
-                    "I am still quite occupied, traveller. Please be patient and give me some time."),
-                (false, 1, 1) => choice(Some(quest::PLAN), 0,
-                    "Either Fugue, Drume or both will appear here soon. If they try anything funny - defend yourself."),
-                (true, 3, _) if allies => choice(None, 2,
-                    "Will you escort me to the camp of the usurpers?"),
-                (true, 3, _) => choice(None, 0,
-                    "Travel to the city of Edron and find out what you can about the order of the Falcon. And there is another order, I am not quite sure of its name but they travelled far south of Edron, into the desert."),
-                (false, 3, 2) if allies => choice(Some(quest::ESCORT), 0,
-                    "Good, however, we have to wait until the recent skirmishes along the coast have settled down."),
-                (true, 4, _) => choice(None, 0,
-                    "Drume wants war. We will meet him in battle near the eastern coast of Bounac."),
+                (true, 0, _) => choice(Some(quest::START), 0, LINES.hero_of_bounac_wait),
+                (true, 1, _)
+                    if super::super::npc_trade_command::unix_ms_now() / 1_000
+                        >= value(quest::TIMER).saturating_add(600) =>
+                {
+                    choice(None, 1, LINES.hero_of_bounac_trust)
+                }
+                (true, 1, _) => choice(None, 0, LINES.hero_of_bounac_occupied),
+                (false, 1, 1) => choice(Some(quest::PLAN), 0, LINES.hero_of_bounac_defend),
+                (true, 3, _) if allies => choice(None, 2, LINES.hero_of_bounac_escort),
+                (true, 3, _) => choice(None, 0, LINES.hero_of_bounac_falcon),
+                (false, 3, 2) if allies => {
+                    choice(Some(quest::ESCORT), 0, LINES.hero_of_bounac_skirmishes)
+                }
+                (true, 4, _) => choice(None, 0, LINES.hero_of_bounac_battle),
                 (true, 5.., _) => quest_dialogue::Choice {
                     transition: Some(quest::COMPLETE.into()),
                     next_topic: None,

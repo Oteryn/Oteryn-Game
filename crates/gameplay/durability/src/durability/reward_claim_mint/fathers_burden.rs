@@ -3,6 +3,7 @@
 use super::*;
 use crate::durability::item_loop_move::ItemLoopContent;
 use crate::durability::item_mint_audit::Type2Transaction;
+use crate::durability::quest_state::npc_program::HANDOFFS;
 
 pub(in crate::durability) async fn claim<C: ItemLoopContent>(
     tx: &mut Type2Transaction<'_>,
@@ -11,8 +12,8 @@ pub(in crate::durability) async fn claim<C: ItemLoopContent>(
     command: CommandRef,
     content: &C,
 ) -> Pass<()> {
-    let context: Option<(String,String)> = sqlx::query_as("SELECT ruleset_revision,simulation_revision FROM game_character_progression_state s WHERE s.character_id=encode($1,'hex')::uuid AND EXISTS(SELECT 1 FROM game_character_quest_tracks WHERE character_id=s.character_id AND track_key='oteryn:quest-progress/quest/u8_6/afathers_burden/status' AND value=1) AND EXISTS(SELECT 1 FROM game_character_quest_tracks WHERE character_id=s.character_id AND track_key='oteryn:quest-progress/quest/u8_6/afathers_burden/progress' AND value=8)")
-        .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut ***tx).await?;
+    let context: Option<(String,String)> = sqlx::query_as("SELECT ruleset_revision,simulation_revision FROM game_character_progression_state s WHERE s.character_id=encode($1,'hex')::uuid AND EXISTS(SELECT 1 FROM game_character_quest_tracks WHERE character_id=s.character_id AND track_key=$2 AND value=1) AND EXISTS(SELECT 1 FROM game_character_quest_tracks WHERE character_id=s.character_id AND track_key=$3 AND value=8)")
+        .bind(fence.character_id.as_bytes().as_slice()).bind(HANDOFFS.cape_status).bind(HANDOFFS.cape_progress).fetch_optional(&mut ***tx).await?;
     let Some((ruleset_revision, sim_revision)) = context else {
         return Ok(Err(RewardClaimMintError::InvalidInput));
     };
@@ -23,7 +24,7 @@ pub(in crate::durability) async fn claim<C: ItemLoopContent>(
     };
     let definition = TypedDefinitionRef {
         family: "Item".into(),
-        production_key: "oteryn:item.tibia.i11701".into(),
+        production_key: HANDOFFS.cape.into(),
         revision_ref: "definition-r1".into(),
     };
     let (Some(item), Some(backpack)) = (
@@ -44,10 +45,10 @@ pub(in crate::durability) async fn claim<C: ItemLoopContent>(
         command,
         claim: TypedDefinitionRef {
             family: "RewardClaim".into(),
-            production_key: "oteryn:reward-claim.npc.tereban.old_cape".into(),
+            production_key: HANDOFFS.cape_claim.into(),
             revision_ref: "fathers-burden-r1".into(),
         },
-        source_placement: "oteryn:npc.tereban/mission-complete".into(),
+        source_placement: format!("{}/mission-complete", HANDOFFS.tereban),
         item,
         quantity: 1,
         content_revision: format!(

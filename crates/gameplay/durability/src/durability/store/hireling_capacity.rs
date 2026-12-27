@@ -4,6 +4,7 @@ use super::super::character_progression::CurrentCharacterGameplayFence;
 use super::super::item_loop_move::{LoopError, carried_weight};
 use super::super::item_mint::TypedDefinitionRef;
 use super::super::item_transfer::{ItemWeightLookup, read_derived_transfer_capacity_centi_oz};
+use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use sqlx::{Postgres, Transaction};
 
 pub(super) async fn can_reserve_lamp(
@@ -16,7 +17,7 @@ pub(super) async fn can_reserve_lamp(
     };
     let lamp = TypedDefinitionRef {
         family: "Item".into(),
-        production_key: "oteryn:item.tibia.i29432".into(),
+        production_key: CUSTODY_ITEMS.hireling_lamp.into(),
         revision_ref: "definition-r1".into(),
     };
     can_receive_items(tx, fence, weights, &[(lamp, 1)]).await
@@ -69,10 +70,11 @@ async fn can_receive_items(
 
 /// The Gold Pouch is sold once per Character (Crystal
 /// data/modules/scripts/gamestore/init.lua, `OFFER_TYPE_ITEM_UNIQUE`).
-const GOLD_POUCH: &str = "oteryn:item.tibia.i23721";
-
 fn unique_item(units: &[(TypedDefinitionRef, u32)]) -> Option<&'static str> {
-    units.iter().any(|(definition, _)| definition.production_key == GOLD_POUCH).then_some(GOLD_POUCH)
+    units
+        .iter()
+        .any(|(definition, _)| definition.production_key == CUSTODY_ITEMS.pouch)
+        .then_some(CUSTODY_ITEMS.pouch)
 }
 
 async fn owns_unique_item(
@@ -83,12 +85,15 @@ async fn owns_unique_item(
     let Some(unique) = unique_item(units) else {
         return Ok(false);
     };
-    // A paid pouch that is still on its way holds a reservation instead of an item.
+    // A paid pouch that is still on its way holds a reservation instead of an item. A purchase
+    // whose every unit was delivered or revoked has none on its way.
     Ok(sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_item_bindings b JOIN game_item_instances i USING(item_instance_id)
                        WHERE b.character_id=encode($1,'hex')::uuid AND i.lifecycle=1 AND i.definition_production_key=$2)
              OR EXISTS(SELECT 1 FROM game_store_item_reservations r
-                       WHERE r.character_id=encode($1,'hex')::uuid AND r.unique_item=$2)",
+                       JOIN store_purchase_requests p USING(purchase_request_id)
+                       WHERE r.character_id=encode($1,'hex')::uuid AND r.unique_item=$2
+                         AND COALESCE(game_store_open_operations(p.answer),1)>0)",
     ).bind(character.as_slice()).bind(unique).fetch_one(&mut **tx).await?)
 }
 
@@ -108,7 +113,10 @@ pub(super) async fn inbox_occupancy(
 
 impl super::super::DurabilityRoot {
     /// Reserve one Inbox slot per unit together with the exact Platform request journal.
-    #[allow(clippy::too_many_arguments, reason = "the buyer, session and active item definition are independent authorities")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the buyer, session and active item definition are independent authorities"
+    )]
     pub async fn reserve_store_item_purchase(
         &self,
         authority: &super::super::character_authority::ReconciledCharacterAuthority<'_, '_>,
@@ -119,16 +127,24 @@ impl super::super::DurabilityRoot {
         weights: &dyn ItemWeightLookup,
     ) -> Result<Option<super::PurchaseRequestState>, super::StoreDurabilityError> {
         use super::super::character_authority::assert_recovery_fence;
-        use super::super::db::{begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations};
-        use super::storage::{PurchaseRequestState, StoreDurabilityError, account_matches, assert_store_fence};
+        use super::super::db::{
+            begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+        };
+        use super::storage::{
+            PurchaseRequestState, StoreDurabilityError, account_matches, assert_store_fence,
+        };
 
         request.validate()?;
         if request.character_id != *fence.character_id.as_bytes() {
             return Err(StoreDurabilityError::AuthorityRejected);
         }
-        let slots = i16::try_from(units.len()).ok().filter(|slots| (1..=8).contains(slots))
+        let slots = i16::try_from(units.len())
+            .ok()
+            .filter(|slots| (1..=8).contains(slots))
             .ok_or(StoreDurabilityError::AuthorityRejected)?;
-        let recovery = authority.record_for(self).map_err(|_| StoreDurabilityError::AuthorityRejected)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let node = node.clone();
         let mut weights = weights;
         self.issue_semantic_pass_in_turn().await?.run_with_context(&mut weights, move |holder, deadline, weights| Box::pin(async move {

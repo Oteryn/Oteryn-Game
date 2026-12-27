@@ -36,6 +36,8 @@ impl StaffRenameRoute {
             generation,
             staff_rename_recovery: StaffRenameRecovery::capture(root, authority),
             value_changes: None,
+            messages: None,
+            saves: None,
         })
     }
 
@@ -44,11 +46,15 @@ impl StaffRenameRoute {
         value_changes: Option<super::adm_g10::Owner<'a>>,
         raid: Option<super::raid::Context<'a, 'a, 'a>>,
         spawn: Option<super::spawn::Context<'a>>,
+        messages: Option<super::messages::Context<'a>>,
+        saves: crate::gameplay_transport::gameplay_drain::ChannelSaves,
     ) -> Scope<'a> {
         Scope {
             spawn,
             raid,
             value_changes,
+            messages,
+            saves: Some(saves),
             ..self.0
         }
     }

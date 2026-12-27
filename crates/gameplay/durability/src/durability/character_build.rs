@@ -466,6 +466,16 @@ pub fn convert_vocation(
     DurableBuildState::new(vocation, families[0], skills)
 }
 
+/// Whether the Character still has to choose its vocation in the game. A Character without a
+/// build row has the `none` seed.
+pub(super) async fn vocation_unchosen(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    character: &str,
+) -> std::result::Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar("SELECT NOT EXISTS (SELECT 1 FROM game_character_build_state WHERE character_id=$1::uuid AND vocation<>$2)")
+        .bind(character).bind(NO_VOCATION).fetch_one(&mut **tx).await?)
+}
+
 pub(super) async fn load_build_for_update(
     tx: &mut sqlx::Transaction<'_, Postgres>,
     character: CharacterId,

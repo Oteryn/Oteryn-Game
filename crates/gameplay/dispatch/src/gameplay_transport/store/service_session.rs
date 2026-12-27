@@ -3,16 +3,19 @@
 use super::{
     AdmittedSession, ComposedFreshAdmission, RuntimeCatalogue, StorePlatform, character_services,
     gameplay_fence, hireling, platform_unit_kind, purchase_recovery, refusal, rules,
-    service_worker, uuid_bytes, uuid_text, wire,
+    service_worker, services, uuid_bytes, uuid_text, wire,
 };
 use crate::durability::store::{
+    DeliveryIdentity, ExperienceRedemption, PurchaseRequest, StoreService, StoreServiceDelivery,
     StoreServiceOperation, StoreServiceOutcome, StoreServicePresence, StoreServicePurchase,
 };
+use crate::foundation::{CommandId, CommandRef};
 use crate::native_admission_source::store::{
     OperationKind, ProtocolError,
-    service::{ServiceCode, ServiceIntent},
+    service::{ServiceCode, ServiceIntent, ServiceRequest},
 };
 use service_worker::Unsettled;
+use std::sync::Arc;
 
 pub(super) const UNIT_KIND: &str = "SERVICE";
 
@@ -216,6 +219,15 @@ pub(super) async fn settle(
         }
         Err(error) => return unsettled(&operation, service_worker::unread(error)),
     };
+    // The decision reads what this grant left. A grant that failed leaves it open.
+    if let ServiceRequest::Deliver(delivery) = intent.request()
+        && delivery.grant_key == service_worker::WEEKLY_TASK_EXPANSION
+    {
+        let delivery = expansion(admitted, binding, operation_id, &intent)?;
+        let command = CommandRef::new(admitted.game_session_id, CommandId::new(1).ok()?);
+        let command = super::unit_command(command, &operation_id)?;
+        services::grant_expansion(owner, admitted, command, delivery).await;
+    }
     let decision = match decide(owner, admitted, &source, &intent).await? {
         Ok(decision) => decision,
         Err(reason) => return unsettled(&operation, reason),
@@ -241,6 +253,35 @@ pub(super) async fn settle(
     Some(result)
 }
 
+/// The accepted purchase as a delivery. Its reservation proves the offer and the buyer.
+fn expansion(
+    admitted: AdmittedSession,
+    binding: &rules::PurchaseStoreOffer,
+    operation_id: [u8; 16],
+    intent: &ServiceIntent,
+) -> Option<StoreServiceDelivery> {
+    let (account_id, character_id) = (
+        *binding.account_id.as_bytes(),
+        *binding.character_id.as_bytes(),
+    );
+    Some(StoreServiceDelivery {
+        identity: DeliveryIdentity {
+            account_id: uuid_bytes(intent.account_id()).filter(|account| *account == account_id)?,
+            character_id,
+            world_id: *admitted.world_id.as_bytes(),
+            fulfilment_unit_id: intent.entitlement_id().to_owned(),
+        },
+        request: PurchaseRequest {
+            purchase_request_id: *binding.purchase_request_id.as_bytes(),
+            account_id,
+            character_id,
+            binding: binding.binding_digest().to_vec(),
+        },
+        operation_id,
+        service: StoreService::WeeklyTaskExpansion,
+    })
+}
+
 /// A new permanent Prey slot gets its first list now instead of at the next login,
 /// also when the worker unlocked it. A slot that has a list keeps it.
 pub(super) async fn first_prey_list(
@@ -264,12 +305,31 @@ async fn decide(
     intent: &ServiceIntent,
 ) -> Option<Result<crate::durability::store::StoreServiceDecision, Unsettled>> {
     let character = admitted.item_fence?.character_id;
+    // An unbound session leaves a Death Redemption open.
+    let redemption = owner
+        .progression_binding(admitted.game_session_id)
+        .map(|binding| -> Arc<dyn ExperienceRedemption> { Arc::new(binding.policy.clone()) });
     let _guard = owner.revision_sequencer.acquire(character).await;
     let presence = StoreServicePresence::Session {
         node: owner.holder.clone(),
         fence: gameplay_fence(owner, admitted).await?,
     };
-    Some(service_worker::decide(owner.root, owner.character, source, intent, presence).await)
+    let decision = service_worker::decide(
+        owner.root,
+        owner.character,
+        source,
+        intent,
+        presence,
+        redemption,
+    )
+    .await;
+    if let (Ok(decided), ServiceRequest::Deliver(delivery)) = (&decision, intent.request())
+        && decided.code == ServiceCode::Ok
+        && delivery.grant_key == service_worker::DEATH_REDEMPTION
+    {
+        owner.states.level_refresh.mark([character]);
+    }
+    Some(decision)
 }
 
 /// The order and the operation of an accepted answer.
@@ -287,8 +347,7 @@ pub(super) fn ids(answer: &super::RetainedAnswer) -> Option<([u8; 16], [u8; 16])
 mod tests {
     use super::*;
     use crate::gameplay_transport::store::{
-        PLATFORM_OFFERS, PLATFORM_PREDECESSORS, RuntimeCatalogue, active_catalogue_revision,
-        load_active_catalogue, services,
+        PLATFORM_OFFERS, PLATFORM_PREDECESSORS, active_catalogue_revision, load_active_catalogue,
     };
 
     fn outcome(code: ServiceCode, published: bool) -> StoreServiceOutcome {

@@ -1100,7 +1100,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.character,
             self.holder,
             candidate
-                .with_security_revocation_freshness(self.states.security_revocation_stream_enabled),
+                .with_security_revocation_freshness(self.states.security_revocation_stream_enabled)
+                .with_connection_source(self.states.connection_source()),
             verified,
             attempt.transport,
             capabilities.current_check(),

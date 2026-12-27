@@ -9,8 +9,9 @@ impl ChatRuntime {
         actor: ExactActorRef,
         position: crate::foundation::MovementLocalPosition,
     ) {
+        let (golem, name, speech) = crate::gameplay_transport::cake_event::extraction_speech();
         if runtime.owner_fence().is_err()
-            || !runtime.matches_live_creature_identity(actor, b"oteryn:creature.cake_golem")
+            || !runtime.matches_live_creature_identity(actor, golem.as_bytes())
             || !runtime
                 .read_actor_position(actor)
                 .is_ok_and(|current| current.position() == position)
@@ -20,7 +21,7 @@ impl ChatRuntime {
         let (Some(generation), Ok(floor), Ok(text)) = (
             NonZeroU64::new(actor.actor_local_generation()),
             u8::try_from(position.floor),
-            ChatText::parse("CRUNSH!"),
+            ChatText::parse(speech),
         ) else {
             return;
         };
@@ -53,7 +54,7 @@ impl ChatRuntime {
         };
         for (listener, heard) in local_listeners(SpeechMode::Say, at, listeners) {
             if let Some(entry) = sessions.get_mut(&listener) {
-                let mut line = local_line(speaker, "Cake Golem", SpeechMode::Say, &text, at, heard);
+                let mut line = local_line(speaker, name, SpeechMode::Say, &text, at, heard);
                 if let ChatLine::Local { mode, .. } = &mut line {
                     *mode = ChatSpeechMode::MonsterSay;
                 }

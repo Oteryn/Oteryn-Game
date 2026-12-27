@@ -1,4 +1,5 @@
 //! A quest purchase shares its Character successor with the QuestState receipt.
+use crate::durability::npc_trade::PURCHASE_RULES;
 use super::*;
 use crate::durability::quest_state::{
     QuestCause, QuestTransitionRequest,
@@ -53,7 +54,7 @@ impl<'a> Stage<'a> {
         if catalogue.content_revision() != content_revision
             || !matches!(request.service, PurchaseService::Blessing(_))
             || request.service.key() != terms.service
-            || request.service.key() == "oteryn:service.blessing.henricus"
+            || request.service.key() == PURCHASE_RULES.henricus_service
             || request.npc_key != callback.npc
             || callback.minimum_level.is_some_and(|minimum| level < minimum)
             || !authored_admission::permits_level(catalogue, &callback.quest, i64::from(level))

@@ -6,12 +6,14 @@ pub(in crate::node) mod schedule;
 use crate::content::ProductionKey;
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::raid_schedule::{
-    OperatorRaidTrigger, OperatorRaidTriggerError, RaidStoreError,
+    OperatorRaidTrigger, OperatorRaidTriggerError, PreparedOperatorRaid, RaidStoreError,
 };
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::durability::{DurabilityError, DurabilityRoot};
 use crate::foundation::{ChannelId, ScopeOwnershipGeneration, WorldId};
-use crate::node::{config::AdminConfig, raid_scheduler::RaidScheduler, uuid_text};
+use crate::node::{
+    config::AdminConfig, operator_files::hex, raid_scheduler::RaidScheduler, uuid_text,
+};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use oteryn_admin_contracts::{
     Effect, EffectPreview, EffectPreviewImpact, ErrorCode as E, NodeAdminReply as Reply,
@@ -71,6 +73,41 @@ impl<'a, 'f, 's> Context<'a, 'f, 's> {
             allowlist: &config.raid_allowlist,
             schedule_enabled: config.raid_schedule_enabled,
         }))
+    }
+
+    /// The digest of the pinned bundle as `world.event.control` writes it.
+    pub(super) fn definition_revision(&self) -> String {
+        hex(&self.bundle_digest)
+    }
+
+    /// Plan an event START under the scheduler fences. An unlisted raid is an unknown raid.
+    pub(super) async fn prepare_event<'t, 'conn>(
+        &self,
+        tx: &'t mut PgTransaction<'conn>,
+        definition: &str,
+        firing_id: [u8; 16],
+    ) -> Result<PreparedOperatorRaid<'t, 'conn>, OperatorRaidTriggerError> {
+        let key = ProductionKey::new(definition)
+            .ok()
+            .filter(|_| self.allowlist.iter().any(|listed| listed == definition))
+            .ok_or(OperatorRaidTriggerError::UnknownRaid)?;
+        self.root
+            .prepare_operator_raid_trigger(
+                tx,
+                self.character,
+                self.node,
+                &self.catalogue,
+                OperatorRaidTrigger {
+                    world: self.world,
+                    channel: self.channel,
+                    generation: self.generation,
+                    reset_epoch: self.reset_epoch,
+                    bundle_digest: self.bundle_digest,
+                    key: &key,
+                    firing_id,
+                },
+            )
+            .await
     }
 }
 
@@ -311,7 +348,7 @@ async fn record_preview<P: EffectPreviewImpact>(
     Ok(Preview { effects, digest })
 }
 
-fn plan_error(error: OperatorRaidTriggerError) -> Reply {
+pub(super) fn plan_error(error: OperatorRaidTriggerError) -> Reply {
     use OperatorRaidTriggerError as B;
     match error {
         B::UnknownRaid => refused(E::AdmTargetNotFound),
@@ -329,7 +366,7 @@ fn plan_error(error: OperatorRaidTriggerError) -> Reply {
     }
 }
 
-fn store_error(error: RaidStoreError) -> Reply {
+pub(super) fn store_error(error: RaidStoreError) -> Reply {
     match error {
         RaidStoreError::Unavailable(DurabilityError::Database(
             crate::durability::SqlxFailureClass::RetryableStatement,
@@ -338,7 +375,7 @@ fn store_error(error: RaidStoreError) -> Reply {
     }
 }
 
-fn auth_error(error: AuthorityError) -> Reply {
+pub(super) fn auth_error(error: AuthorityError) -> Reply {
     match error {
         AuthorityError::Forbidden => refused(E::AdmForbidden),
         AuthorityError::Expired => refused(E::AdmExpired),
@@ -385,6 +422,8 @@ pub(crate) async fn dispatch_fixture(
         raid: Some(context),
         staff_rename_recovery: None,
         value_changes: None,
+        messages: None,
+        saves: None,
     };
     h.root.await_ready().await?;
     Ok(super::execute(&h.root, &scope, envelope).await)

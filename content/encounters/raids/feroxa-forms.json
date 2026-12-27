@@ -1,0 +1,12 @@
+{
+  "feroxa": "oteryn:creature.feroxa",
+  "feroxa2": "oteryn:creature.feroxa2",
+  "feroxa3": "oteryn:creature.feroxa3",
+  "feroxa4": "oteryn:creature.feroxa4",
+  "feroxa5": "oteryn:creature.feroxa5",
+  "first_health": 100000,
+  "second_health": 50000,
+  "second_threshold": 25000,
+  "intermediate_health": 130000,
+  "poff": 3
+}

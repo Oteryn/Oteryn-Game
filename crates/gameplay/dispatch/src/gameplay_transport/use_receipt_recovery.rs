@@ -1569,7 +1569,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             UseReceipt::Harvest => {
                 let native = self.active_generation?.native_gameplay()?;
-                self.root
+                let disposition = self
+                    .root
                     .harvest_map_item(
                         &permit,
                         self.character,
@@ -1585,7 +1586,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await
                     .ok()?
-                    .map_or(UseDisposition::Rejected, |result| result.disposition)
+                    .map_or(UseDisposition::Rejected, |result| result.disposition);
+                self.settle_harvest_opening(actor, reference, disposition)
+                    .await;
+                disposition
             }
             UseReceipt::Terrain => self
                 .root

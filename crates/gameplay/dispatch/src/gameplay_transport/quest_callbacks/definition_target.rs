@@ -856,7 +856,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<UseOutcome> {
         let find = |runtime: &ChannelRuntimeV1| bound_corpse(runtime, key);
         let corpse = find(&*self.runtime.lock().await)?;
-        if corpse.item.production_key != "oteryn:item.tibia.i7535" {
+        if corpse.item.production_key != crate::durability::quest_world_callback::koshei_corpse() {
             return None;
         }
         let outcome = |disposition| {

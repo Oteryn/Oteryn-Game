@@ -1,5 +1,21 @@
 //! Exact Crystal Smelly schedule adapter to existing owner timers and native player HP.
 //! No declarative Encounter interpreter; ambiguous top-creature tiles remain refused.
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/smelly-cheese.json",
+    creature: Key,
+    parent: Key,
+    encounter: Key,
+    pulse: Key,
+    element: Key,
+    source_encounter: Key,
+    monster_file: Key,
+    interval_ms: u64,
+    chance_ppm: u32,
+    minimum: i64,
+    maximum: i64,
+}
+
 use crate::bosses::smelly_cheese::native_owner::SmellyCheeseCarrierExt;
 use crate::content::{
     ProjectReferenceRecord as Record, ProjectV2AuthoringProfileData as Data,
@@ -22,8 +38,8 @@ use {
 };
 #[path = "native_source.rs"]
 mod native_source;
-pub const CREATURE: &str = "oteryn:creature.smelly_cheese";
-pub const PARENT: &str = "oteryn:ability.creature.smelly_cheese.berserk_bridge";
+pub const CREATURE: &str = FACTS.creature;
+pub const PARENT: &str = FACTS.parent;
 #[derive(Clone)]
 pub struct SourceSmelly {
     pub ability: Ref,
@@ -86,15 +102,12 @@ impl SourceSmelly {
         }
         for (family, key) in [
             (Family::Creature, CREATURE),
-            (Family::Encounter, "oteryn:encounter.crystal_smelly_cheese"),
+            (Family::Encounter, FACTS.encounter),
         ] {
             let (namespace, external_id) = if family == Family::Creature {
-                (
-                    "crystalserver/monster-file",
-                    "data-global/monster/quests/a_pirates_tail_quest/smelly_cheese.lua",
-                )
+                ("crystalserver/monster-file", FACTS.monster_file)
             } else {
-                ("crystalserver/encounter", "crystal_smelly_cheese")
+                ("crystalserver/encounter", FACTS.source_encounter)
             };
             if !d.state.source_identity_bindings.iter().any(|b| {
                 b.target.family == family
@@ -181,8 +194,8 @@ impl SourceSmelly {
         let e = b.attacks.first().ok_or(AttackError::InvalidSource)?;
         if e.ability.key != PARENT
             || e.ability.revision != "definition-r1"
-            || e.interval_ms != 2000
-            || e.chance_ppm != 500000
+            || e.interval_ms != FACTS.interval_ms
+            || e.chance_ppm != FACTS.chance_ppm
         {
             return Err(AttackError::InvalidSource);
         }
@@ -190,7 +203,7 @@ impl SourceSmelly {
             .state
             .authoring_profiles
             .iter()
-            .find(|p| p.target.key == "oteryn:ability.creature.smelly_cheese.berserk_pulse_2")
+            .find(|p| p.target.key == FACTS.pulse)
             .and_then(|p| match &p.data {
                 Data::Ability(a) => a.details.clone(),
                 _ => None,
@@ -577,7 +590,7 @@ fn execute_pulse(
             issuer: actor,
             ability: Ref {
                 family: Family::Ability,
-                key: "oteryn:ability.creature.smelly_cheese.berserk_pulse_2".into(),
+                key: FACTS.pulse.into(),
                 revision: "definition-r1".into(),
             },
             occurrence: format!("{id}:700"),
@@ -619,7 +632,7 @@ fn execute_pulse(
             continue;
         }
         let facts = reader
-            .combat(r, actor, target, session, Some("earth"), stamp)
+            .combat(r, actor, target, session, Some(FACTS.element), stamp)
             .ok_or(AttackError::MissingCombatFacts)?;
         let a = facts.attack;
         if a.issuer != actor
@@ -648,7 +661,7 @@ fn execute_pulse(
             .finalize();
         let mut n = [0; 8];
         n.copy_from_slice(&hash[..8]);
-        let raw = crate::spell::uniform_draw(u64::from_le_bytes(n), 400, 800);
+        let raw = crate::spell::uniform_draw(u64::from_le_bytes(n), FACTS.minimum, FACTS.maximum);
         let amount = u32::try_from((raw as u64) * u64::from(facts.multiplier_ppm) / 1_000_000)
             .map_err(|_| AttackError::NumericOverflow)?;
         accepted.push((

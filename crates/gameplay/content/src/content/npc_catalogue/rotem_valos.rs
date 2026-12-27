@@ -5,8 +5,8 @@ use crate::content::{
     ProjectV2Declaration, ProjectV2DefinitionRef, ProjectV2Family, ProjectV2Identity,
 };
 
-pub const NPC: &str = "oteryn:npc.rotem_valos";
-pub const PROMOTION_SERVICE: &str = "oteryn:service.promotion.rotem_valos";
+pub use super::service_bindings::NPC;
+pub use super::service_bindings::PROMOTION_SERVICE;
 
 pub(super) fn declarations(
     records: &[Record<'_>],

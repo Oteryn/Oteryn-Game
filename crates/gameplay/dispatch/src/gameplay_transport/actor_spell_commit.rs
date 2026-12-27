@@ -3,6 +3,29 @@
 //! clone, allocation and effect application occurs before either owner mutates. A physical
 //! receipt replay never charges resources or installs another player successor.
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reflection {
+    creature: String,
+    element: String,
+    percent: u32,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static REFLECTION: std::sync::LazyLock<Reflection> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/combat/damage-reflection.json"
+    ))
+    .expect("invalid embedded combat/damage-reflection.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_reflection() {
+    assert!(REFLECTION.percent <= 100 && !REFLECTION.creature.is_empty());
+}
+
 use super::{ChannelSpellStates, SpellCastDisposition};
 use crate::foundation::StagedSpellBatch;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
@@ -133,7 +156,7 @@ impl PlayerBatchPreflight {
         let mut next = expected.clone();
         let facts = ApplicationFacts {
             now: now.get(),
-            base_speed: 0,
+            base_speed: u16::try_from(replacement.next.owned_base_speed()).unwrap_or(u16::MAX),
             mana_shield_capacity: 0,
             target_reentry_protected: false,
             source_reentry_protected: false,
@@ -151,6 +174,24 @@ impl PlayerBatchPreflight {
             source_catalog_digest: digest,
             source_creation_command: self.batch.command.command_id().get(),
         };
+        let deflected = crate::spell::source_player_conditions::deflect_equipped_paralysis(
+            &mut next,
+            definition,
+            replacement
+                .next
+                .equipped_offence()
+                .paralysis_deflection_percent,
+            true,
+            &facts,
+        );
+        match deflected {
+            Ok(false) => {}
+            Ok(true) => {
+                let _ = replacement.next.apply_batch_conditions(&expected, &next);
+                return;
+            }
+            Err(_) => return,
+        }
         if next
             .apply_with_lineage(
                 definition,
@@ -749,12 +790,13 @@ impl PlayerBatchPreflight {
                     ));
                 }
                 // Crystal's Condensed Sins give a player's death damage back in full.
-                let phase_percent =
-                    if key == Some("death") && definition == b"oteryn:creature.condensed_sins" {
-                        100
-                    } else {
-                        runtime.encounter_reflection(effect.target)
-                    };
+                let phase_percent = if key == Some(REFLECTION.element.as_str())
+                    && definition == REFLECTION.creature.as_bytes()
+                {
+                    REFLECTION.percent
+                } else {
+                    runtime.encounter_reflection(effect.target)
+                };
                 if !healing && amount > 0 && phase_percent != 0 {
                     let reflected_amount = amount
                         .checked_mul(u64::from(phase_percent))

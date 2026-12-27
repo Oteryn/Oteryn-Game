@@ -1,0 +1,8 @@
+{
+  "ENTRY_KEY": "oteryn:quest-callback/tinder-box-summit-entry",
+  "ACTION": 50000,
+  "X": 32063,
+  "Y": 31091,
+  "FLOOR": -7,
+  "REFUSAL": "You cannot pass here outside the period from April 1st to May 1st."
+}

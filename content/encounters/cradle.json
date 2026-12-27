@@ -1,0 +1,38 @@
+{
+  "source": "Crystal 201189f8 the_monster_fight.lua:1–235, items.xml:42075",
+  "posts": [
+    [33834, 32585],
+    [33840, 32585],
+    [33845, 32587],
+    [33845, 32595],
+    [33840, 32597],
+    [33834, 32597],
+    [33829, 32595],
+    [33829, 32592],
+    [33829, 32590],
+    [33829, 32587]
+  ],
+  "cage": [33844, 32591, -12],
+  "roles": [
+    ["oteryn:creature.the_monster", 0],
+    ["oteryn:creature.antenna", 0],
+    ["oteryn:creature.antenna", 0],
+    ["oteryn:creature.antenna", 0],
+    ["oteryn:creature.antenna", 0]
+  ],
+  "doctor": "oteryn:creature.doctor_marrow",
+  "container_shell": 39949,
+  "bars": 2184,
+  "goo": 42075,
+  "container": "oteryn:creature.alchemist_container",
+  "phase": {
+    "cycle_us": 10000000,
+    "puddle_us": 10000000,
+    "attempt_us": 1200000000,
+    "victory_us": 60000000,
+    "shields": 20,
+    "threshold": 50,
+    "shield_percent": 5,
+    "effect": 177
+  }
+}

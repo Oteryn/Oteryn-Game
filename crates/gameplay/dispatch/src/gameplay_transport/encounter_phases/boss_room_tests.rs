@@ -3,6 +3,11 @@ use super::super::stage::fixture::{Room, arena, at, damage, health, is, spawn, w
 use super::*;
 use serde_json::{Value, json};
 
+#[path = "boss_room_gap_tests.rs"]
+mod gaps;
+#[path = "boss_room_link_tests.rs"]
+mod links;
+
 const BOSS: &str = "oteryn:creature.boss";
 const FORM: &str = "oteryn:creature.other_form";
 const ADD: &str = "oteryn:creature.add";
@@ -177,6 +182,35 @@ fn lost_health_counts_steps_and_a_guard_returns_after_a_heal() -> Result<(), Car
     assert_eq!(health(&fight.runtime, boss), 78_000, "the fight's own cut");
     damage(&mut fight.runtime, boss, 10_000, 4)?;
     assert_eq!(health(&fight.runtime, boss), 78_000, "still immune");
+    Ok(())
+}
+
+#[test]
+fn a_heal_of_the_fight_to_full_health_counts_as_back_at_full_health() -> Result<(), CarrierError> {
+    let mut fight = start(
+        json!([{"when": {"full": {"creature": BOSS}}, "actions": [wave(FORM, 1)]},
+            {"when": {"death": {"creature": ADD}}, "actions": [
+                {"heal": {"creature": BOSS, "amount": [6000, 6000]}}, wave(ADD, 1)]},
+            {"when": {"lost": {"creature": BOSS, "percent": 10}}, "actions": [wave(ADD, 1)]}]),
+        json!({}),
+    )?;
+    let boss = fight.boss;
+    assert!(fight.tick(SECOND)?);
+    damage(&mut fight.runtime, boss, 10_000, 1)?;
+    assert!(fight.tick(2 * SECOND)?);
+    assert_eq!(fight.count(ADD), 1);
+    fight.kill(ADD, 3 * SECOND);
+    assert!(fight.tick(3 * SECOND)?);
+    assert!(fight.tick(4 * SECOND)?);
+    assert_eq!(health(&fight.runtime, boss), 96_000);
+    assert_eq!(fight.count(FORM), 0, "not full yet");
+    fight.kill(ADD, 5 * SECOND);
+    assert!(fight.tick(5 * SECOND)?);
+    assert!(fight.tick(6 * SECOND)?);
+    assert_eq!(health(&fight.runtime, boss), 100_000);
+    assert_eq!(fight.count(FORM), 1);
+    assert!(fight.tick(7 * SECOND)?);
+    assert_eq!(fight.count(FORM), 1, "once for one heal");
     Ok(())
 }
 

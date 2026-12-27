@@ -7,10 +7,10 @@ use wire::browse::{Artwork, Category, Page, Product, Query};
 // Crystal 201189f8, gamestore.lua:12–15. These are opaque asset identifiers.
 pub(super) fn banners() -> wire::browse::Banners {
     wire::browse::Banners {
-        delay_seconds: 10,
+        delay_seconds: STORE_ARTWORK.delay_seconds,
         images: vec![
-            "home/banner_armouredarcher.png".into(),
-            "home/banner_podiumoftenacity.png".into(),
+            STORE_ARTWORK.first_banner.into(),
+            STORE_ARTWORK.second_banner.into(),
         ],
     }
 }
@@ -20,10 +20,7 @@ pub(super) fn banners() -> wire::browse::Banners {
 fn recently_added(preview: Option<&(u8, String)>) -> bool {
     preview.is_some_and(|(kind, key)| {
         *kind == 3
-            && matches!(
-                key.as_str(),
-                "oteryn:content.mount.corpsefire_skull" | "oteryn:content.mount.doom_skull"
-            )
+            && [STORE_ARTWORK.corpsefire_skull, STORE_ARTWORK.doom_skull].contains(&key.as_str())
     })
 }
 
@@ -179,22 +176,13 @@ fn artwork(
 
     if let Some(h) = catalogue.hireling(&offer.key) {
         let looks = if h.effect == "hire" {
-            Some([1108, 1107])
+            Some(STORE_ARTWORK.hire)
         } else {
-            [
-                (2001, 1110, 1109),
-                (2002, 1114, 1113),
-                (2003, 1116, 1115),
-                (2004, 1112, 1111),
-                (2005, 1118, 1117),
-                (2006, 1130, 1129),
-                (2007, 1132, 1131),
-                (2008, 1124, 1123),
-                (2009, 1126, 1125),
-            ]
-            .iter()
-            .find(|r| r.0 == h.source_id)
-            .map(|r| [r.1, r.2])
+            STORE_ARTWORK
+                .outfits
+                .iter()
+                .find(|r| r.0 == h.source_id)
+                .map(|r| [r.1, r.2])
         };
         if let Some(looks) = looks {
             return Some(Artwork { kind: 2, looks });
@@ -356,3 +344,34 @@ fn project_in_view(
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "browse/tests.rs"]
 mod tests;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoreArtwork<'a> {
+    corpsefire_skull: &'a str,
+    doom_skull: &'a str,
+    first_banner: &'a str,
+    second_banner: &'a str,
+    delay_seconds: u8,
+    hire: [u32; 2],
+    outfits: [(u16, u32, u32); 9],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static STORE_ARTWORK: std::sync::LazyLock<StoreArtwork<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/services/hireling-artwork.json"
+    ))
+    .expect("invalid hireling-artwork content")
+});
+
+#[test]
+fn loads_store_artwork() {
+    assert!(
+        STORE_ARTWORK
+            .outfits
+            .windows(2)
+            .all(|rows| rows[0].0 < rows[1].0)
+    );
+}

@@ -1,4 +1,5 @@
 //! Explicit account Friends consent, separate from character VIP consent.
+use super::super::store::main_character;
 use super::*;
 pub(super) async fn replay_account(
     tx: &mut Transaction<'_, Postgres>,
@@ -110,8 +111,9 @@ pub(super) async fn execute(
                 .bind(&account).execute(&mut **tx).await?;
             match write.operation {
                 Operation::MainCharacter => {
-                    sqlx::query("UPDATE game_account_social_profiles SET main_character=encode($2,'hex')::uuid WHERE account_id=encode($1,'hex')::uuid")
-                        .bind(&account).bind(actor).execute(&mut **tx).await?;
+                    if !main_character::choose_first(tx, &account, actor).await? {
+                        code = 10;
+                    }
                 }
                 Operation::FriendDisclosure => {
                     let groups: Vec<i16> = serde_json::from_value(write.request["groups"].clone())

@@ -1,0 +1,1564 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/grindstone-32849-0",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32849,
+            "y": 31890,
+            "floor": -13
+          },
+          "appearance": 15825,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_grindstone_hunt",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_status",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_stone.lua:1-22"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "chance_band": {
+          "from": 1,
+          "to": 12,
+          "of": 15
+        },
+        "transform": 15824,
+        "magic": {
+          "position": {
+            "x": 32849,
+            "y": 31890,
+            "floor": -13
+          },
+          "effect": 16
+        }
+      },
+      "success_message": "You had no luck this time."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/grindstone-32849-1",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32849,
+            "y": 31890,
+            "floor": -13
+          },
+          "appearance": 15825,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_grindstone_hunt",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_status",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_stone.lua:1-22"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "chance_band": {
+          "from": 13,
+          "to": 15,
+          "of": 15
+        },
+        "transform": 15824,
+        "magic": {
+          "position": {
+            "x": 32849,
+            "y": 31890,
+            "floor": -13
+          },
+          "effect": 16
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i15826",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      },
+      "success_message": "Your skill allowed you to grab a whetstone before the stone sinks into lava."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/grindstone-32873-0",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32873,
+            "y": 31908,
+            "floor": -13
+          },
+          "appearance": 15825,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_grindstone_hunt",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_status",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_stone.lua:1-22"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "chance_band": {
+          "from": 1,
+          "to": 12,
+          "of": 15
+        },
+        "transform": 15824,
+        "magic": {
+          "position": {
+            "x": 32873,
+            "y": 31908,
+            "floor": -13
+          },
+          "effect": 16
+        }
+      },
+      "success_message": "You had no luck this time."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/grindstone-32873-1",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32873,
+            "y": 31908,
+            "floor": -13
+          },
+          "appearance": 15825,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_grindstone_hunt",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_status",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_stone.lua:1-22"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "chance_band": {
+          "from": 13,
+          "to": 15,
+          "of": 15
+        },
+        "transform": 15824,
+        "magic": {
+          "position": {
+            "x": 32873,
+            "y": 31908,
+            "floor": -13
+          },
+          "effect": 16
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i15826",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      },
+      "success_message": "Your skill allowed you to grab a whetstone before the stone sinks into lava."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/grindstone-32892-0",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32892,
+            "y": 31917,
+            "floor": -13
+          },
+          "appearance": 15825,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_grindstone_hunt",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_status",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_stone.lua:1-22"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "chance_band": {
+          "from": 1,
+          "to": 12,
+          "of": 15
+        },
+        "transform": 15824,
+        "magic": {
+          "position": {
+            "x": 32892,
+            "y": 31917,
+            "floor": -13
+          },
+          "effect": 16
+        }
+      },
+      "success_message": "You had no luck this time."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/grindstone-32892-1",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32892,
+            "y": 31917,
+            "floor": -13
+          },
+          "appearance": 15825,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_grindstone_hunt",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/grindstone_status",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_stone.lua:1-22"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "chance_band": {
+          "from": 13,
+          "to": 15,
+          "of": 15
+        },
+        "transform": 15824,
+        "magic": {
+          "position": {
+            "x": 32892,
+            "y": 31917,
+            "floor": -13
+          },
+          "effect": 16
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i15826",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      },
+      "success_message": "Your skill allowed you to grab a whetstone before the stone sinks into lava."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-1-chest-0",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33016,
+            "y": 31872,
+            "floor": -9
+          },
+          "appearance": 16182,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_reward",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_rewards.lua:1-96"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "chance_band": {
+          "from": 1,
+          "to": 36,
+          "of": 40
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i16108",
+          "count": 100,
+          "contents": [],
+          "additional": [
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 50
+            },
+            {
+              "item": "oteryn:item.tibia.i16102",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i3043",
+              "count": 3
+            },
+            {
+              "item": "oteryn:item.tibia.i16121",
+              "count": 7
+            },
+            {
+              "item": "oteryn:item.tibia.i16129",
+              "count": 2
+            }
+          ]
+        },
+        "item_reward_per_use": true
+      },
+      "failure_message": "Deathstrike defends his belongings and will not let you open his chest.",
+      "achievements": [
+        "oteryn:achievement/final_strike"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_reward": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-1-chest-1",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33016,
+            "y": 31872,
+            "floor": -9
+          },
+          "appearance": 16182,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_reward",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_rewards.lua:1-96"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "chance_band": {
+          "from": 37,
+          "to": 37,
+          "of": 40
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i16108",
+          "count": 100,
+          "contents": [],
+          "additional": [
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 50
+            },
+            {
+              "item": "oteryn:item.tibia.i16102",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i3043",
+              "count": 3
+            },
+            {
+              "item": "oteryn:item.tibia.i16121",
+              "count": 7
+            },
+            {
+              "item": "oteryn:item.tibia.i16129",
+              "count": 2
+            },
+            {
+              "item": "oteryn:item.tibia.i16102",
+              "count": 1
+            }
+          ]
+        },
+        "item_reward_per_use": true
+      },
+      "failure_message": "Deathstrike defends his belongings and will not let you open his chest.",
+      "achievements": [
+        "oteryn:achievement/final_strike"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_reward": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-1-chest-2",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33016,
+            "y": 31872,
+            "floor": -9
+          },
+          "appearance": 16182,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_reward",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_rewards.lua:1-96"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "chance_band": {
+          "from": 38,
+          "to": 38,
+          "of": 40
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i16108",
+          "count": 100,
+          "contents": [],
+          "additional": [
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 50
+            },
+            {
+              "item": "oteryn:item.tibia.i16102",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i3043",
+              "count": 3
+            },
+            {
+              "item": "oteryn:item.tibia.i16121",
+              "count": 7
+            },
+            {
+              "item": "oteryn:item.tibia.i16129",
+              "count": 2
+            },
+            {
+              "item": "oteryn:item.tibia.i16233",
+              "count": 1
+            }
+          ]
+        },
+        "item_reward_per_use": true
+      },
+      "failure_message": "Deathstrike defends his belongings and will not let you open his chest.",
+      "achievements": [
+        "oteryn:achievement/final_strike"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_reward": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-1-chest-3",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33016,
+            "y": 31872,
+            "floor": -9
+          },
+          "appearance": 16182,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_reward",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_rewards.lua:1-96"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "chance_band": {
+          "from": 39,
+          "to": 39,
+          "of": 40
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i16108",
+          "count": 100,
+          "contents": [],
+          "additional": [
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 50
+            },
+            {
+              "item": "oteryn:item.tibia.i16102",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i3043",
+              "count": 3
+            },
+            {
+              "item": "oteryn:item.tibia.i16121",
+              "count": 7
+            },
+            {
+              "item": "oteryn:item.tibia.i16129",
+              "count": 2
+            },
+            {
+              "item": "oteryn:item.tibia.i16234",
+              "count": 1
+            }
+          ]
+        },
+        "item_reward_per_use": true
+      },
+      "failure_message": "Deathstrike defends his belongings and will not let you open his chest.",
+      "achievements": [
+        "oteryn:achievement/final_strike"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_reward": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-1-chest-4",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33016,
+            "y": 31872,
+            "floor": -9
+          },
+          "appearance": 16182,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_reward",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_rewards.lua:1-96"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "chance_band": {
+          "from": 40,
+          "to": 40,
+          "of": 40
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i16108",
+          "count": 100,
+          "contents": [],
+          "additional": [
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16108",
+              "count": 50
+            },
+            {
+              "item": "oteryn:item.tibia.i16102",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i3043",
+              "count": 3
+            },
+            {
+              "item": "oteryn:item.tibia.i16121",
+              "count": 7
+            },
+            {
+              "item": "oteryn:item.tibia.i16129",
+              "count": 2
+            },
+            {
+              "item": "oteryn:item.tibia.i16235",
+              "count": 1
+            }
+          ]
+        },
+        "item_reward_per_use": true
+      },
+      "failure_message": "Deathstrike defends his belongings and will not let you open his chest.",
+      "achievements": [
+        "oteryn:achievement/final_strike"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_reward": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-2-chest-0",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33024,
+            "y": 31884,
+            "floor": -9
+          },
+          "appearance": 16183,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_reward",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_rewards.lua:1-96"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "chance_band": {
+          "from": 1,
+          "to": 27,
+          "of": 30
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i16113",
+          "count": 100,
+          "contents": [],
+          "additional": [
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 50
+            },
+            {
+              "item": "oteryn:item.tibia.i16102",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i3043",
+              "count": 4
+            },
+            {
+              "item": "oteryn:item.tibia.i16119",
+              "count": 10
+            },
+            {
+              "item": "oteryn:item.tibia.i16129",
+              "count": 2
+            }
+          ]
+        },
+        "item_reward_per_use": true
+      },
+      "failure_message": "Gnomevil defends his belongings and will not let you open his chest.",
+      "achievements": [
+        "oteryn:achievement/gnomebane_s_bane"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_reward": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-2-chest-1",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33024,
+            "y": 31884,
+            "floor": -9
+          },
+          "appearance": 16183,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_reward",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_rewards.lua:1-96"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "chance_band": {
+          "from": 28,
+          "to": 28,
+          "of": 30
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i16113",
+          "count": 100,
+          "contents": [],
+          "additional": [
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 50
+            },
+            {
+              "item": "oteryn:item.tibia.i16102",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i3043",
+              "count": 4
+            },
+            {
+              "item": "oteryn:item.tibia.i16119",
+              "count": 10
+            },
+            {
+              "item": "oteryn:item.tibia.i16129",
+              "count": 2
+            },
+            {
+              "item": "oteryn:item.tibia.i16237",
+              "count": 1
+            }
+          ]
+        },
+        "item_reward_per_use": true
+      },
+      "failure_message": "Gnomevil defends his belongings and will not let you open his chest.",
+      "achievements": [
+        "oteryn:achievement/gnomebane_s_bane"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_reward": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-2-chest-2",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33024,
+            "y": 31884,
+            "floor": -9
+          },
+          "appearance": 16183,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_reward",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_rewards.lua:1-96"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "chance_band": {
+          "from": 29,
+          "to": 29,
+          "of": 30
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i16113",
+          "count": 100,
+          "contents": [],
+          "additional": [
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 50
+            },
+            {
+              "item": "oteryn:item.tibia.i16102",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i3043",
+              "count": 4
+            },
+            {
+              "item": "oteryn:item.tibia.i16119",
+              "count": 10
+            },
+            {
+              "item": "oteryn:item.tibia.i16129",
+              "count": 2
+            },
+            {
+              "item": "oteryn:item.tibia.i16238",
+              "count": 1
+            }
+          ]
+        },
+        "item_reward_per_use": true
+      },
+      "failure_message": "Gnomevil defends his belongings and will not let you open his chest.",
+      "achievements": [
+        "oteryn:achievement/gnomebane_s_bane"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_reward": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-2-chest-3",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33024,
+            "y": 31884,
+            "floor": -9
+          },
+          "appearance": 16183,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_reward",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_rewards.lua:1-96"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "chance_band": {
+          "from": 30,
+          "to": 30,
+          "of": 30
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i16113",
+          "count": 100,
+          "contents": [],
+          "additional": [
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 100
+            },
+            {
+              "item": "oteryn:item.tibia.i16113",
+              "count": 50
+            },
+            {
+              "item": "oteryn:item.tibia.i16102",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i3043",
+              "count": 4
+            },
+            {
+              "item": "oteryn:item.tibia.i16119",
+              "count": 10
+            },
+            {
+              "item": "oteryn:item.tibia.i16129",
+              "count": 2
+            },
+            {
+              "item": "oteryn:item.tibia.i16239",
+              "count": 1
+            }
+          ]
+        },
+        "item_reward_per_use": true
+      },
+      "failure_message": "Gnomevil defends his belongings and will not let you open his chest.",
+      "achievements": [
+        "oteryn:achievement/gnomebane_s_bane"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_reward": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-3-chest-0",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33028,
+            "y": 31900,
+            "floor": -9
+          },
+          "appearance": 16184,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone3_reward",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_rewards.lua:1-96"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "chance_band": {
+          "from": 1,
+          "to": 27,
+          "of": 30
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i16114",
+          "count": 1,
+          "contents": [],
+          "additional": [
+            {
+              "item": "oteryn:item.tibia.i16102",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i3043",
+              "count": 5
+            },
+            {
+              "item": "oteryn:item.tibia.i16120",
+              "count": 12
+            },
+            {
+              "item": "oteryn:item.tibia.i16129",
+              "count": 2
+            }
+          ]
+        },
+        "item_reward_per_use": true
+      },
+      "failure_message": "Abyssador defends his belongings and will not let you open his chest.",
+      "achievements": [
+        "oteryn:achievement/death_from_below"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone3_reward": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-3-chest-1",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33028,
+            "y": 31900,
+            "floor": -9
+          },
+          "appearance": 16184,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone3_reward",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_rewards.lua:1-96"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "chance_band": {
+          "from": 28,
+          "to": 28,
+          "of": 30
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i16114",
+          "count": 1,
+          "contents": [],
+          "additional": [
+            {
+              "item": "oteryn:item.tibia.i16102",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i3043",
+              "count": 5
+            },
+            {
+              "item": "oteryn:item.tibia.i16120",
+              "count": 12
+            },
+            {
+              "item": "oteryn:item.tibia.i16129",
+              "count": 2
+            },
+            {
+              "item": "oteryn:item.tibia.i16229",
+              "count": 1
+            }
+          ]
+        },
+        "item_reward_per_use": true
+      },
+      "failure_message": "Abyssador defends his belongings and will not let you open his chest.",
+      "achievements": [
+        "oteryn:achievement/death_from_below"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone3_reward": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-3-chest-2",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33028,
+            "y": 31900,
+            "floor": -9
+          },
+          "appearance": 16184,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone3_reward",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_rewards.lua:1-96"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "chance_band": {
+          "from": 29,
+          "to": 29,
+          "of": 30
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i16114",
+          "count": 1,
+          "contents": [],
+          "additional": [
+            {
+              "item": "oteryn:item.tibia.i16102",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i3043",
+              "count": 5
+            },
+            {
+              "item": "oteryn:item.tibia.i16120",
+              "count": 12
+            },
+            {
+              "item": "oteryn:item.tibia.i16129",
+              "count": 2
+            },
+            {
+              "item": "oteryn:item.tibia.i16230",
+              "count": 1
+            }
+          ]
+        },
+        "item_reward_per_use": true
+      },
+      "failure_message": "Abyssador defends his belongings and will not let you open his chest.",
+      "achievements": [
+        "oteryn:achievement/death_from_below"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone3_reward": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-3-chest-3",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33028,
+            "y": 31900,
+            "floor": -9
+          },
+          "appearance": 16184,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone3_reward",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_rewards.lua:1-96"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "chance_band": {
+          "from": 30,
+          "to": 30,
+          "of": 30
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i16114",
+          "count": 1,
+          "contents": [],
+          "additional": [
+            {
+              "item": "oteryn:item.tibia.i16102",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i3043",
+              "count": 5
+            },
+            {
+              "item": "oteryn:item.tibia.i16120",
+              "count": 12
+            },
+            {
+              "item": "oteryn:item.tibia.i16129",
+              "count": 2
+            },
+            {
+              "item": "oteryn:item.tibia.i16231",
+              "count": 1
+            }
+          ]
+        },
+        "item_reward_per_use": true
+      },
+      "failure_message": "Abyssador defends his belongings and will not let you open his chest.",
+      "achievements": [
+        "oteryn:achievement/death_from_below"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone3_reward": 0
+      }
+    }
+  ]
+}

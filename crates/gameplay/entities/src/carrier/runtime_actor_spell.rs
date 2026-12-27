@@ -165,6 +165,8 @@ pub struct ActorCombatState {
     /// None for ordinary creatures, an empty range while an encounter shield is raised.
     pub(super) encounter_vulnerability_ms: Option<std::ops::Range<u64>>,
     pub(super) arbaziloth_shields: Option<super::arbaziloth::ShieldSequence>,
+    /// The Characters that can hurt this creature; without it everybody can.
+    pub(super) harm_ward: Option<super::harm_ward::HarmWard>,
     pub(super) mimar_shield: Option<super::mimar::MimarShield>,
     pub(super) moonsnow: super::moonsnow::Revival,
     pub(super) thalassara_fanatic_armed: bool,
@@ -215,6 +217,7 @@ impl ActorCombatState {
         self.arbaziloth_shields = None;
         self.encounter_damage_rule = None;
         self.encounter_move_locked = false;
+        self.harm_ward = None;
         self.mimar_shield = None;
         self.encounter_health_floor = 0;
         self.encounter_hits = 0;

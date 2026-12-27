@@ -1,0 +1,13 @@
+{
+  "flowing": "river_runs_deep/flowing",
+  "dry": "river_runs_deep/dry",
+  "water": 13989,
+  "spent": 13988,
+  "fish": 13992,
+  "yield_per_100_000": 1000,
+  "decay_ms": 1200000,
+  "quest": "oteryn:quest.authored.river_runs_deep_mini_world_change",
+  "track": "oteryn:quest-progress/world-change-journal/river_runs_deep/caught",
+  "transition": "oteryn:quest-transition/world-change-fishing/river_runs_deep",
+  "achievement": "oteryn:achievement/desert_fisher"
+}

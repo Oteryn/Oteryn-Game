@@ -40,5 +40,16 @@
   "ordinal": 1,
   "use_range": 1,
   "use_effect": 3,
-  "speech_type": 36
+  "speech_type": 36,
+  "start_message": "Use the central white tile to take your next disguise, then find its matching portal.",
+  "mastered_message": "You mastered all eight personal forms. The return portal restores your usual appearance.",
+  "matched_message": "Matched. Return to the central chamber for your next form.",
+  "claim_message": "You claimed the Shapeshifter Ring. Return to Casper for your prize box.",
+  "refusal_message": "Only the winner of a timed round can claim this ring.",
+  "disguise_message": "You take the {} disguise. Find the matching portal.",
+  "condition_prefix": "quest.last_creep.",
+  "start_suffix": "start",
+  "return_suffix": "return",
+  "exit_suffix": "exit",
+  "winner_suffix": "winner"
 }

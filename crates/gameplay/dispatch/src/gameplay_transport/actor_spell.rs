@@ -3,6 +3,48 @@
 //! are re-exported here, as `world_spatial` does; this module adds the Channel owner's per-actor
 //! vitals and cooldowns and the owner work item of one cast.
 
+use crate::content::native_soul_war_callbacks::realm;
+
+#[cfg(test)]
+#[test]
+fn loads_realm() {
+    assert!(!realm::MALICE.is_empty() && !realm::CAGE.is_empty());
+}
+pub(super) fn cloak_of_terror() -> &'static [u8] {
+    realm::CLOAKOFTERROR.as_bytes()
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DirectHealth {
+    phosphorus_rift_percent: u8,
+    soulsnatcher: String,
+    white_tile: u32,
+    fishing_outfit: String,
+    fishing_look: u32,
+    fishing_ms: u32,
+    fishing_damage: u32,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static DIRECT_HEALTH: std::sync::LazyLock<DirectHealth> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/combat/direct-health.json"
+    ))
+    .expect("invalid embedded combat/direct-health.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_direct_health() {
+    assert!(
+        (1..100).contains(&DIRECT_HEALTH.phosphorus_rift_percent)
+            && DIRECT_HEALTH.fishing_ms > 0
+            && DIRECT_HEALTH.fishing_damage > 0
+    );
+}
+
 mod activity_transfer;
 #[path = "novelty_item_owner.rs"]
 mod novelty_item_owner;
@@ -142,6 +184,9 @@ pub struct ChannelSpellStates {
     pub(super) herald_field_schedule: super::herald_fire_fields::HeraldFieldSchedule,
     pub(super) welter_brood: super::monster_ai_cycle::companion::welter::WelterBrood,
     pub(super) maior_attempt: std::sync::Mutex<Option<super::quest_callbacks::maior::Attempt>>,
+    pub(super) script_triggers:
+        std::sync::Mutex<Vec<super::quest_callbacks::script_actors::Trigger>>,
+    pub(super) worn_copies: super::quest_callbacks::script_actors::WornCopies,
     pub(super) timira_ending: std::sync::Mutex<Option<super::quest_callbacks::timira::Ending>>,
     pub(super) phosphorus_trial: std::sync::Mutex<Option<super::quest_callbacks::phosphorus::Trial>>,
     pub(super) native_self_heals: crate::foundation::CreatureSelfHealLedger,
@@ -398,6 +443,8 @@ impl Default for ChannelSpellStates {
             herald_field_schedule: Default::default(),
             welter_brood: Default::default(),
             maior_attempt: Default::default(),
+            script_triggers: Default::default(),
+            worn_copies: Default::default(),
             timira_ending: Default::default(),
             phosphorus_trial: Default::default(),
             native_self_heals: Default::default(),
@@ -1603,10 +1650,9 @@ impl ChannelSpellStates {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> bool {
-        let Some(after) = self
-            .get(runtime, actor, session)
-            .and_then(|state| state.after_current_health_loss(40))
-        else {
+        let Some(after) = self.get(runtime, actor, session).and_then(|state| {
+            state.after_current_health_loss(DIRECT_HEALTH.phosphorus_rift_percent)
+        }) else {
             return false;
         };
         if self.is_dead(actor)
@@ -1780,19 +1826,15 @@ impl ChannelSpellStates {
         now: crate::foundation::owner_timer::SemanticTimeMicros,
     ) -> Option<CreatureHit> {
         let key = super::soul_war_callbacks::source_actor(runtime, native, source)?;
-        let blue = key == "oteryn:creature.goshnar_s_megalomania_blue";
+        let blue = key == realm::MEGALOMANIA_BLUE;
         let permitted = if blue {
             native.creature_profiles().records.iter().find(|row|row.profile.target.key==key)
                 .and_then(|row|native.soul_war_source_attacks(&row.profile.target))
                 .is_some_and(|proof|proof.abilities().keys().any(|ability|
                     proof.kind(ability)==Some(crate::content::native_soul_war::QualifiedSoulWarAttackKind::MegalomaniaBlue)))
         } else {
-            matches!(
-                key.as_str(),
-                "oteryn:creature.soulsnatcher"
-                    | "oteryn:creature.goshnar_s_malice"
-                    | "oteryn:creature.soul_cage"
-            ) && super::soul_war_callbacks::qualifies_source(runtime, native)
+            (key == DIRECT_HEALTH.soulsnatcher || key == realm::MALICE || key == realm::CAGE)
+                && super::soul_war_callbacks::qualifies_source(runtime, native)
         };
         if !permitted
             || !matches!(
@@ -1831,7 +1873,7 @@ impl ChannelSpellStates {
         use oteryn_gameplay_domain::domain::appearance::{AppearanceSelection, Colours};
 
         let appearance = AppearanceSelection {
-            outfit_key: "oteryn:outfit.source.canary.look33".into(),
+            outfit_key: DIRECT_HEALTH.fishing_outfit.clone(),
             colours: Colours::default(),
             addons: 0,
             mount_key: None,
@@ -1845,11 +1887,20 @@ impl ChannelSpellStates {
             None,
             |state| {
                 let (mut after, damage) =
-                    crate::spell::actor_conditions::stage_soul_war_lua_health_loss(state, 35, now)
-                        .ok()?;
+                    crate::spell::actor_conditions::stage_soul_war_lua_health_loss(
+                        state,
+                        DIRECT_HEALTH.fishing_damage,
+                        now,
+                    )
+                    .ok()?;
                 after
                     .conditions
-                    .overlay_outfit(33, appearance, 4_000, now)
+                    .overlay_outfit(
+                        DIRECT_HEALTH.fishing_look,
+                        appearance,
+                        DIRECT_HEALTH.fishing_ms,
+                        now,
+                    )
                     .ok()?;
                 Some((after, damage))
             },
@@ -1876,7 +1927,7 @@ impl ChannelSpellStates {
             runtime,
             target,
             session,
-            8000,
+            DIRECT_HEALTH.white_tile,
             crate::player_lethal::PlayerHitKind::Death,
             now,
             oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
@@ -3731,7 +3782,15 @@ impl ChannelSpellStates {
                 Err(error) => return Err(error),
             };
             for impact in &tick.impacts {
-                if let Some(source) = impact.source
+                // The damage of a player's creature counts for its master.
+                let source = impact.source.map(|source| {
+                    runtime
+                        .companion_snapshot_including_dead(source)
+                        .ok()
+                        .and_then(|creature| creature.state.master)
+                        .map_or(source, |master| master.actor)
+                });
+                if let Some(source) = source
                     && let Some((_, session, _)) = self.actors.iter().find(|(actor, session, _)| {
                         *actor == source && runtime.bound_attacker_lease(*actor, *session).is_ok()
                     })

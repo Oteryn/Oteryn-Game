@@ -105,6 +105,8 @@ impl CombatCharges {
             PlayerHitKind::Fire => Kind::Fire,
             PlayerHitKind::Ice => Kind::Ice,
             PlayerHitKind::Holy => Kind::Holy,
+            PlayerHitKind::LifeDrain => Kind::LifeDrain,
+            PlayerHitKind::Drowning => Kind::Drown,
             _ => return Some(magnitude),
         };
         if magnitude == 0 {

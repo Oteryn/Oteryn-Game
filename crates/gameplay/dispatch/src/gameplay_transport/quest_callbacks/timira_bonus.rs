@@ -49,7 +49,7 @@ pub(super) fn start(
         party: party.to_vec(),
         opened: [false; 2],
         admission,
-        expires: now.saturating_add(1_200_000_000),
+        expires: now.saturating_add(BONUS_TRIAL.duration_us),
         group: GroupProgress::default(),
     });
     project(map, [false; 2]);
@@ -118,10 +118,15 @@ fn project(map: &BundleMap, opened: [bool; 2]) {
 
 fn in_trial(at: MovementLocalPosition) -> bool {
     match at.floor {
-        10 => (33777..=33801).contains(&at.x) && (32673..=32700).contains(&at.y),
-        9 => {
-            ((33784..=33805).contains(&at.x) && (32701..=32713).contains(&at.y))
-                || ((33806..=33828).contains(&at.x) && (32690..=32715).contains(&at.y))
+        floor if floor == BONUS_TRIAL.water_floor => {
+            (BONUS_TRIAL.water_x.0..=BONUS_TRIAL.water_x.1).contains(&at.x)
+                && (BONUS_TRIAL.water_y.0..=BONUS_TRIAL.water_y.1).contains(&at.y)
+        }
+        floor if floor == BONUS_TRIAL.corruption_floor => {
+            ((BONUS_TRIAL.corruption_x.0..=BONUS_TRIAL.corruption_x.1).contains(&at.x)
+                && (BONUS_TRIAL.corruption_y.0..=BONUS_TRIAL.corruption_y.1).contains(&at.y))
+                || ((BONUS_TRIAL.passage_x.0..=BONUS_TRIAL.passage_x.1).contains(&at.x)
+                    && (BONUS_TRIAL.passage_y.0..=BONUS_TRIAL.passage_y.1).contains(&at.y))
         }
         _ => false,
     }
@@ -152,10 +157,10 @@ struct GroupProgress {
 }
 
 impl GroupProgress {
-    const fn minimum(room: Room) -> usize {
+    fn minimum(room: Room) -> usize {
         match room {
-            Room::Water => 15,
-            Room::Corruption => 10,
+            Room::Water => BONUS_TRIAL.water_minimum,
+            Room::Corruption => BONUS_TRIAL.corruption_minimum,
         }
     }
 }
@@ -382,10 +387,14 @@ fn command(cause: QuestCause) -> Option<CommandRef> {
 fn in_chamber(at: MovementLocalPosition, room: Room) -> bool {
     match room {
         Room::Water => {
-            at.floor == 10 && (33777..=33801).contains(&at.x) && (32673..=32700).contains(&at.y)
+            at.floor == BONUS_TRIAL.water_floor
+                && (BONUS_TRIAL.water_x.0..=BONUS_TRIAL.water_x.1).contains(&at.x)
+                && (BONUS_TRIAL.water_y.0..=BONUS_TRIAL.water_y.1).contains(&at.y)
         }
         Room::Corruption => {
-            at.floor == 9 && (33784..=33805).contains(&at.x) && (32701..=32713).contains(&at.y)
+            at.floor == BONUS_TRIAL.corruption_floor
+                && (BONUS_TRIAL.corruption_x.0..=BONUS_TRIAL.corruption_x.1).contains(&at.x)
+                && (BONUS_TRIAL.corruption_y.0..=BONUS_TRIAL.corruption_y.1).contains(&at.y)
         }
     }
 }
@@ -393,8 +402,8 @@ fn in_chamber(at: MovementLocalPosition, room: Room) -> bool {
 fn project_passage(map: &BundleMap, room: Room, opened: bool) -> bool {
     use crate::map::view::MapFacts;
     let (x, y, floor) = match room {
-        Room::Water => (33787, 32699, -10),
-        Room::Corruption => (33804, 32704, -9),
+        Room::Water => BONUS_TRIAL.water_gate,
+        Room::Corruption => BONUS_TRIAL.corruption_gate,
     };
     let pos = TilePos { x, y, floor };
     let Some(base) = map.overlay.base().tile(x, y, floor) else {
@@ -412,7 +421,11 @@ fn project_passage(map: &BundleMap, room: Room, opened: bool) -> bool {
     let Some(key) = placement_key(pos, 1) else {
         return false;
     };
-    let appearance = if opened { 35500 } else { 39238 };
+    let appearance = if opened {
+        BONUS_TRIAL.open
+    } else {
+        BONUS_TRIAL.closed
+    };
     if map
         .facts
         .base_entry(pos, 1, *id)
@@ -432,4 +445,38 @@ fn project_passage(map: &BundleMap, room: Room, opened: bool) -> bool {
         false,
         None,
     )
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BonusTrial {
+    water_x: (i32, i32),
+    water_y: (i32, i32),
+    corruption_x: (i32, i32),
+    corruption_y: (i32, i32),
+    passage_x: (i32, i32),
+    passage_y: (i32, i32),
+    water_gate: (u16, u16, i8),
+    corruption_gate: (u16, u16, i8),
+    duration_us: u64,
+    open: u16,
+    closed: u16,
+    water_minimum: usize,
+    water_floor: i16,
+    corruption_minimum: usize,
+    corruption_floor: i16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static BONUS_TRIAL: std::sync::LazyLock<BonusTrial> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/timira-bonus.json"
+    ))
+    .expect("invalid timira-bonus content")
+});
+
+#[test]
+fn loads_bonus_trial() {
+    assert!(BONUS_TRIAL.closed != BONUS_TRIAL.open);
 }

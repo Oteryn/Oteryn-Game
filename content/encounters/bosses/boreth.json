@@ -1,0 +1,13 @@
+{
+  "x": [
+    32936,
+    32944
+  ],
+  "y": [
+    31474,
+    31482
+  ],
+  "floor": 1,
+  "target": "oteryn:creature.plaguethrower",
+  "creature": "oteryn:creature.boreth"
+}

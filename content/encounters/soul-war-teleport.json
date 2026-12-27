@@ -1,0 +1,6 @@
+{
+  "teleport_chance_percent": 10,
+  "search_range_tiles": 30,
+  "teleport_delay_ms": 2000,
+  "cooldown_ms": 10000
+}

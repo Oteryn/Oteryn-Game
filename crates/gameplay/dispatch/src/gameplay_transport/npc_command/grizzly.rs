@@ -6,6 +6,7 @@ use crate::domain::CharacterId;
 use crate::durability::quest_state::grizzly::NoGrizzlyPremium;
 use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome};
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::npc_command::dialogue::grizzly::TEXT as LINES;
 use oteryn_gameplay_quests::quest::grizzly_adams::{
     self as quest, GrizzlyAction, GrizzlyActor, GrizzlyState,
 };
@@ -132,67 +133,56 @@ fn dialogue(state: &GrizzlyState, actor: GrizzlyActor, topic: &mut Topic, text: 
     let text = text.trim().to_ascii_lowercase();
     if matches!(text.as_str(), "no" | "bye" | "farewell") {
         *topic = Topic::None;
-        return Reply::text("All right. Ask me about tasks when you are ready.");
+        return Reply::text(LINES.decline);
     }
     if text == "yes" {
         match std::mem::take(topic) {
             Topic::Start(id) => {
-                return Reply::action(
-                    GrizzlyAction::StartTask(id),
-                    "Happy hunting! Return here when your task is complete.",
-                );
+                return Reply::action(GrizzlyAction::StartTask(id), LINES.started);
             }
             Topic::Cancel(id) => {
-                return Reply::action(
-                    GrizzlyAction::CancelTask(id),
-                    "Your task is cancelled. Its kill counter has been reset.",
-                );
+                return Reply::action(GrizzlyAction::CancelTask(id), LINES.cancelled);
             }
             Topic::CancelMenu => {
                 *topic = Topic::CancelMenu;
-                return Reply::text(format!(
-                    "Which task do you want to cancel: {}?",
-                    names(&quest::started_tasks(state))
-                ));
-            }
-            Topic::None if !quest::joined(state) => {
-                return Reply::action(
-                    GrizzlyAction::Join,
-                    "Welcome to the Paw and Fur - Hunting Elite! Ask me for a task.",
+                return Reply::text(
+                    LINES
+                        .cancel_menu
+                        .render([&names(&quest::started_tasks(state))]),
                 );
             }
-            _ => return Reply::text("Choose a task before confirming it."),
+            Topic::None if !quest::joined(state) => {
+                return Reply::action(GrizzlyAction::Join, LINES.joined);
+            }
+            _ => return Reply::text(LINES.choose_first),
         }
     }
     if text == "campaign" {
         return Reply::text(
             if state.get(quest::campaign::PHASE).copied().unwrap_or(0) == 11 {
-                "You have already collected your hunting campaign reward."
+                LINES.campaign_claimed
             } else {
-                "Join the programme, complete the Crocodile and Carniphila hunts and their bosses, earn your promotion, then complete the Hydra hunt and The Many. Report each victory to me."
+                LINES.campaign
             },
         );
     }
     if text == "join" {
         *topic = Topic::None;
         return if quest::joined(state) {
-            Reply::text("You are already a member. Ask me for tasks.")
+            Reply::text(LINES.member)
         } else {
-            Reply::action(
-                GrizzlyAction::Join,
-                "Welcome to the Paw and Fur - Hunting Elite! Ask me for a task.",
-            )
+            Reply::action(GrizzlyAction::Join, LINES.joined)
         };
     }
     if matches!(text.as_str(), "hi" | "hello") {
         *topic = Topic::None;
         return Reply::text(
             if state.get(quest::campaign::PHASE).copied().unwrap_or(0) == 10 {
-                "Your hunting campaign is complete. Ask me about campaign to collect your reward."
+                LINES.campaign_ready
             } else if quest::joined(state) {
-                "Welcome back! Ask me about tasks, status, promotion, bosses or special tasks."
+                LINES.welcome
             } else {
-                "Would you like to join the Paw and Fur - Hunting Elite?"
+                LINES.join_offer
             },
         );
     }
@@ -200,34 +190,33 @@ fn dialogue(state: &GrizzlyState, actor: GrizzlyActor, topic: &mut Topic, text: 
     if matches!(text.as_str(), "points" | "rank") {
         *topic = Topic::None;
         let rank = match quest::rank(state) {
-            1 => "Member",
-            2 => "Huntsman",
-            3 => "Ranger",
-            4 => "Big Game Hunter",
-            5 => "Trophy Hunter",
-            6 => "Elite Hunter",
-            _ => "Unranked",
+            1 => LINES.member_rank,
+            2 => LINES.huntsman,
+            3 => LINES.ranger,
+            4 => LINES.big_game_hunter,
+            5 => LINES.trophy_hunter,
+            6 => LINES.elite_hunter,
+            _ => LINES.unranked,
         };
-        return Reply::text(format!(
-            "You have {} Paw and Fur points. Your rank is {rank}.",
-            quest::storage_value(state, quest::POINTS_STORAGE).max(0)
-        ));
+        return Reply::text(LINES.points.render([
+            &quest::storage_value(state, quest::POINTS_STORAGE).max(0),
+            &rank,
+        ]));
     }
     if matches!(text.as_str(), "status" | "started") {
         if started.is_empty() {
-            return Reply::text("You have not started any task yet.");
+            return Reply::text(LINES.no_tasks);
         }
         return Reply::text(
             started
                 .iter()
                 .filter_map(|id| quest::task(*id))
                 .map(|task| {
-                    format!(
-                        "{}: {}/{}",
-                        task.name,
-                        quest::storage_value(state, quest::KILL_COUNTER_BASE + u32::from(task.id)),
-                        task.required
-                    )
+                    LINES.progress.render([
+                        &task.name,
+                        &quest::storage_value(state, quest::KILL_COUNTER_BASE + u32::from(task.id)),
+                        &task.required,
+                    ])
                 })
                 .collect::<Vec<_>>()
                 .join("; "),
@@ -236,12 +225,9 @@ fn dialogue(state: &GrizzlyState, actor: GrizzlyActor, topic: &mut Topic, text: 
     if matches!(text.as_str(), "promotion" | "promotions") {
         *topic = Topic::None;
         return if quest::promotion_due(state, actor.level).is_some() {
-            Reply::action(
-                GrizzlyAction::Promote,
-                "Congratulations! You have advanced to the next Paw and Fur rank.",
-            )
+            Reply::action(GrizzlyAction::Promote, LINES.promoted)
         } else {
-            Reply::text("You do not have the points and level required for another promotion.")
+            Reply::text(LINES.promotion_denied)
         };
     }
     if matches!(text.as_str(), "special" | "special task" | "special tasks") {
@@ -249,31 +235,22 @@ fn dialogue(state: &GrizzlyState, actor: GrizzlyActor, topic: &mut Topic, text: 
         if actor.level >= 80 && quest::storage_value(state, quest::POINTS_STORAGE) >= 70 {
             *topic = Topic::None;
         }
-        return Reply::action(
-            GrizzlyAction::StartSpecialTask,
-            "Your special hunting assignment is ready. Check your quest log.",
-        );
+        return Reply::action(GrizzlyAction::StartSpecialTask, LINES.special);
     }
     if text == "cancel" {
         if started.is_empty() {
-            return Reply::text("You have not started any task yet.");
+            return Reply::text(LINES.no_tasks);
         }
         *topic = Topic::CancelMenu;
-        return Reply::text(format!(
-            "Cancelling resets the kill counter. Which task: {}?",
-            names(&started)
-        ));
+        return Reply::text(LINES.cancel_warning.render([&names(&started)]));
     }
     if let Some(task) = quest::task_by_name(&text) {
         if *topic == Topic::CancelMenu {
             if !started.contains(&task.id) {
-                return Reply::text("You have not started that task.");
+                return Reply::text(LINES.not_started);
             }
             *topic = Topic::Cancel(task.id);
-            return Reply::text(format!(
-                "Cancel {} and reset its kill counter? Say yes or no.",
-                task.name
-            ));
+            return Reply::text(LINES.cancel_confirm.render([&task.name]));
         }
         // NPC:887-894 clears a pending choice when the player asks about an active
         // task. The earlier repeat checks (669-674) consume the first three brackets'
@@ -285,20 +262,16 @@ fn dialogue(state: &GrizzlyState, actor: GrizzlyActor, topic: &mut Topic, text: 
                 || text == "underwater quar")
         {
             *topic = Topic::None;
-            return Reply::text(format!(
-                "You currently killed {}/{} {}.",
-                quest::storage_value(state, quest::KILL_COUNTER_BASE + u32::from(task.id)).max(0),
-                task.required,
-                task.name
-            ));
+            return Reply::text(LINES.kills.render([
+                &quest::storage_value(state, quest::KILL_COUNTER_BASE + u32::from(task.id)).max(0),
+                &task.required,
+                &task.name,
+            ]));
         }
         match quest::can_start_task(state, actor, task.id) {
             Ok(()) => {
                 *topic = Topic::Start(task.id);
-                return Reply::text(format!(
-                    "Hunt {} {}. Do you want to start this task? Say yes or no.",
-                    task.required, task.name
-                ));
+                return Reply::text(LINES.hunt.render([&task.required, &task.name]));
             }
             Err(error) => return Reply::text(refusal(error)),
         }
@@ -308,10 +281,10 @@ fn dialogue(state: &GrizzlyState, actor: GrizzlyActor, topic: &mut Topic, text: 
         "task" | "tasks" | "mission" | "report" | "reports" | "boss" | "bosses"
     ) {
         if !quest::joined(state) {
-            return Reply::text("You must join before accepting tasks.");
+            return Reply::text(LINES.join_required);
         }
         let Ok(catalogue) = quest::catalogue() else {
-            return Reply::text("My task records are unavailable. Please try again.");
+            return Reply::text(LINES.unavailable);
         };
         // checkZ rearms failed visits, then reports the first completed ordinary boss.
         let mut actions = Vec::new();
@@ -327,10 +300,7 @@ fn dialogue(state: &GrizzlyState, actor: GrizzlyActor, topic: &mut Topic, text: 
                         actions.push(GrizzlyAction::ReportBoss(boss.id));
                         return Reply {
                             actions,
-                            line: format!(
-                                "You have defeated {}! Ask me for more tasks.",
-                                boss.name
-                            ),
+                            line: LINES.defeated.render([&boss.name]),
                         };
                     }
                     _ => {}
@@ -338,7 +308,10 @@ fn dialogue(state: &GrizzlyState, actor: GrizzlyActor, topic: &mut Topic, text: 
             }
         }
         if matches!(text.as_str(), "report" | "reports") {
-            return Reply { actions, line: "There is no completed boss to report. Unfinished boss assignments are ready to try again.".into() };
+            return Reply {
+                actions,
+                line: LINES.no_report.into(),
+            };
         }
         if matches!(text.as_str(), "boss" | "bosses") {
             *topic = Topic::BossMenu;
@@ -355,13 +328,13 @@ fn dialogue(state: &GrizzlyState, actor: GrizzlyActor, topic: &mut Topic, text: 
                 .join(", ");
             return Reply {
                 actions,
-                line: format!("You have {points} boss points. Available bosses: {bosses}."),
+                line: LINES.bosses.render([&points, &bosses]),
             };
         }
         if quest::promotion_due(state, actor.level).is_some() {
             return Reply {
                 actions,
-                line: "Ask me for a promotion before taking another task.".into(),
+                line: LINES.promotion_required.into(),
             };
         }
         let ready: Vec<_> = started
@@ -375,10 +348,7 @@ fn dialogue(state: &GrizzlyState, actor: GrizzlyActor, topic: &mut Topic, text: 
             })
             .collect();
         if !ready.is_empty() {
-            let line = format!(
-                "You have completed {}. Your rewards are recorded; ask about bosses and new tasks.",
-                names(&ready)
-            );
+            let line = LINES.completed.render([&names(&ready)]);
             actions.extend(ready.into_iter().map(GrizzlyAction::CompleteTask));
             return Reply { actions, line };
         }
@@ -386,10 +356,7 @@ fn dialogue(state: &GrizzlyState, actor: GrizzlyActor, topic: &mut Topic, text: 
             *topic = Topic::CancelMenu;
             return Reply {
                 actions,
-                line: format!(
-                    "You have three unfinished tasks. Choose one to cancel: {}.",
-                    names(&started)
-                ),
+                line: LINES.full.render([&names(&started)]),
             };
         }
         *topic = Topic::None;
@@ -402,7 +369,7 @@ fn dialogue(state: &GrizzlyState, actor: GrizzlyActor, topic: &mut Topic, text: 
             .join(", ");
         return Reply {
             actions,
-            line: format!("Available tasks: {tasks}. Choose the creature name."),
+            line: LINES.available.render([&tasks]),
         };
     }
     if *topic == Topic::BossMenu
@@ -410,29 +377,26 @@ fn dialogue(state: &GrizzlyState, actor: GrizzlyActor, topic: &mut Topic, text: 
     {
         return Reply::action(
             GrizzlyAction::SelectBoss(boss.id),
-            format!(
-                "Your {} assignment is ready. Enter its hideout when you are prepared.",
-                boss.name
-            ),
+            LINES.assigned.render([&boss.name]),
         );
     }
-    Reply::text("Ask me about tasks, status, cancel, promotion, bosses or special tasks.")
+    Reply::text(LINES.help)
 }
 
 fn refusal(error: quest::GrizzlyRefusal) -> &'static str {
     use quest::GrizzlyRefusal as R;
     match error {
-        R::Premium => "This task requires Premium.",
-        R::Level => "That task is outside your level range.",
-        R::Rank => "Your Paw and Fur rank is too low for this task.",
-        R::NotJoined => "You must join before accepting tasks.",
-        R::TaskLimit => "You already have three active tasks. Complete or cancel one first.",
-        R::RepeatLimit => "You have already completed that task the maximum number of times.",
-        R::AlreadyStarted => "You have already accepted or completed that task.",
-        R::KillsIncomplete => "You have not killed enough creatures yet.",
-        R::BossPoints => "You do not have enough boss points.",
-        R::BossActive => "That boss assignment is already active.",
-        _ => "That action is not available in your current quest state.",
+        R::Premium => LINES.premium,
+        R::Level => LINES.level,
+        R::Rank => LINES.rank,
+        R::NotJoined => LINES.join_required,
+        R::TaskLimit => LINES.limit,
+        R::RepeatLimit => LINES.repeats,
+        R::AlreadyStarted => LINES.accepted,
+        R::KillsIncomplete => LINES.incomplete,
+        R::BossPoints => LINES.boss_points,
+        R::BossActive => LINES.active,
+        _ => LINES.refused,
     }
 }
 
@@ -797,7 +761,7 @@ async fn reward_reply(
         state.grizzly.reward_settled = true;
     }
     if delivered == Some(UseDisposition::NoRoom) {
-        line.push_str(" Your item reward is waiting; make room and speak to me again.");
+        line.push_str(LINES.reward_waiting);
     }
     let mut reply = NpcConversations::bank_reply(intent, line);
     // An attempted MINT may have committed before its acknowledgement was lost.

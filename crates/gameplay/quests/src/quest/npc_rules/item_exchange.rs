@@ -19,7 +19,7 @@ pub(in crate::quest) fn matchmaker_target(draw: u8) -> Option<u16> {
 }
 
 impl NpcRuleCatalog {
-    /// A source NPC may require eight plain item types and grant twenty types.
+    /// A source NPC may require nine distinct plain item types across its recipes and grant twenty types.
     /// Outfit effects and the fixed Olrik wager use their dedicated durable participants.
     /// Bigfoot daily tools and promotion effects use the same fenced participants.
     pub fn item_exchange_keys(&self, npc: &str) -> Option<Vec<String>> {
@@ -131,7 +131,7 @@ impl NpcRuleCatalog {
                     _ => return None,
                 }
             }
-            if grants > 20 || keys.len() > 8 {
+            if grants > 20 || keys.len() > 9 {
                 return None;
             }
         }

@@ -1,0 +1,8 @@
+{
+  "refill": "oteryn:world-change.thornfire.refill",
+  "extinguish": "oteryn:world-change.thornfire.extinguish",
+  "release": "oteryn:world-change.thornfire.release",
+  "live_item": "oteryn:item.tibia.i12722",
+  "decay_item": "oteryn:item.tibia.i12819",
+  "decay_ms": 3600000
+}

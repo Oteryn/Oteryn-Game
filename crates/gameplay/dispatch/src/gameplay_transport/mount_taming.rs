@@ -2,6 +2,86 @@
 mod music_box_cues;
 pub(super) mod quest_objects;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EarnedAchievements {
+    #[serde(rename = "monk")]
+    _monk: serde::de::IgnoredAny,
+    #[serde(rename = "lost_palace")]
+    _lost_palace: serde::de::IgnoredAny,
+    #[serde(rename = "wrath")]
+    _wrath: serde::de::IgnoredAny,
+    #[serde(rename = "dance")]
+    _dance: serde::de::IgnoredAny,
+    #[serde(rename = "thornfire")]
+    _thornfire: serde::de::IgnoredAny,
+    taming: String,
+    #[serde(rename = "basin")]
+    _basin: serde::de::IgnoredAny,
+    #[serde(rename = "all_basins")]
+    _all_basins: serde::de::IgnoredAny,
+    #[serde(rename = "fire_earth")]
+    _fire_earth: serde::de::IgnoredAny,
+    #[serde(rename = "phant")]
+    _phant: serde::de::IgnoredAny,
+    #[serde(rename = "dance_before")]
+    _dance_before: serde::de::IgnoredAny,
+    #[serde(rename = "dance_after")]
+    _dance_after: serde::de::IgnoredAny,
+    #[serde(rename = "dance_mission")]
+    _dance_mission: serde::de::IgnoredAny,
+    #[serde(rename = "dance_questline")]
+    _dance_questline: serde::de::IgnoredAny,
+    #[serde(rename = "wrath_before")]
+    _wrath_before: serde::de::IgnoredAny,
+    #[serde(rename = "wrath_after")]
+    _wrath_after: serde::de::IgnoredAny,
+    #[serde(rename = "wrath_mission")]
+    _wrath_mission: serde::de::IgnoredAny,
+    #[serde(rename = "wrath_potion")]
+    _wrath_potion: serde::de::IgnoredAny,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static EARNED: std::sync::LazyLock<EarnedAchievements> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/quests/earned-achievements.json"
+    ))
+    .expect("invalid embedded quests/earned-achievements.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_earned() {
+    assert!(!EARNED.taming.is_empty());
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TamingEvents {
+    station_escape: String,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static TAMING_EVENTS: std::sync::LazyLock<TamingEvents> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/cosmetics/taming-events.json"
+    ))
+    .expect("invalid embedded cosmetics/taming-events.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_taming_events() {
+    assert!(
+        rules()
+            .iter()
+            .any(|rule| rule.creature_key == TAMING_EVENTS.station_escape)
+    );
+}
+
 use super::{
     ComposedFreshAdmission,
     connection::{UseCommand, UseOutcome},
@@ -462,8 +542,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ))
             }));
         }
+        let shown_key = match target {
+            Some(target) => target
+                .placement
+                .get(32..40)
+                .and_then(|bytes| <[u8; 8]>::try_from(bytes).ok())
+                .map(u64::from_be_bytes),
+            None => added_key,
+        };
         if tools.is_empty() {
-            return Ok(None);
+            let Some(key) = shown_key else {
+                return Ok(None);
+            };
+            let rest = self.use_unmatched_tool(actor, command, intent, source, (key, target));
+            if let Some(answer) = Box::pin(rest).await? {
+                return Ok(Some(answer));
+            }
+            return Ok(self
+                .use_tool_script(actor, command, intent, source, key)
+                .await);
         }
         let Some(fence) = command.item_fence else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
@@ -525,6 +622,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .all(|(tool, _, _, _)| super::world_respawns::timira_water::is_dump_tool(tool))
             {
                 return Ok(None);
+            }
+            if let Some(key) = shown_key {
+                let rest = self.use_unmatched_tool(actor, command, intent, source, (key, target));
+                if let Some(answer) = Box::pin(rest).await? {
+                    return Ok(Some(answer));
+                }
+                if let Some(answer) = self
+                    .use_tool_script(actor, command, intent, source, key)
+                    .await
+                {
+                    return Ok(Some(answer));
+                }
             }
             // A different liquid retains the ordinary map-fluid route.
             return Ok(
@@ -595,6 +704,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .selected_instance
                         .then_some((selected.item_instance_id, intent)),
                     weapon_attack,
+                    unmatched: None,
                 },
             )
             .await)
@@ -931,7 +1041,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .achievement_key
             .iter()
             .map(String::as_str)
-            .chain(std::iter::once("oteryn:achievement/natural_born_cowboy"))
+            .chain(std::iter::once(EARNED.taming.as_str()))
             .map(|key| AchievementGrantRequest {
                 achievement_key: key.into(),
                 catalogue: self.achievements.lookup(key),
@@ -939,7 +1049,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .collect();
         let station_escape_generation = if let Some((_, target)) = creature_target
-            && rule.creature_key == "oteryn:creature.wild_horse"
+            && rule.creature_key == TAMING_EVENTS.station_escape
         {
             let rule = crate::durability::world_event::creature_cycle::HORSE_STATION;
             let identity = runtime

@@ -17,6 +17,9 @@ mod survey;
 pub use survey::Survey;
 #[cfg(test)]
 mod carried_exchange_tests;
+mod clock_refresh;
+#[cfg(test)]
+mod clock_refresh_tests;
 mod colours_peer;
 mod corpse;
 mod inventory;
@@ -437,6 +440,9 @@ pub enum ActorConditionRequirement {
 
 pub use super::map_marks::{MapMarkKind as QuestMapMarkIcon, QuestMapMark};
 
+/// Longest side of a self-target area: one dungeon floor, never the whole map.
+const MAX_SELF_TARGET_SPAN: u16 = 255;
+
 /// Inclusive native bounds for an exact self-target carried quest action.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -457,8 +463,8 @@ impl SelfTarget {
             && (-15..=0).contains(&self.minimum.floor)
             && self.minimum.x <= self.maximum.x
             && self.minimum.y <= self.maximum.y
-            && self.maximum.x - self.minimum.x <= 16
-            && self.maximum.y - self.minimum.y <= 16
+            && self.maximum.x - self.minimum.x <= MAX_SELF_TARGET_SPAN
+            && self.maximum.y - self.minimum.y <= MAX_SELF_TARGET_SPAN
     }
 }
 
@@ -1027,7 +1033,9 @@ impl RewardCallback {
                 }
                 (matches!(self.take.as_slice(), [input]
                     if input.item == *source && input.count == 1 && input.fluid_subtype.is_none())
-                    && (self.give.is_none() || self.creature_target.is_some()))
+                    && (self.give.is_none()
+                        || self.creature_target.is_some()
+                        || self.self_target.is_some()))
                     || (self.corpse_target.is_some()
                         && self.take.is_empty()
                         && matches!(self.present.as_slice(), [tool]
@@ -2392,6 +2400,9 @@ fn validate_document_with_capacity(
                     || c.peer_requires.is_some()
                     || c.creature_target.is_some()
                     || c.storage.iter().all(|s| s.preserve)
+                    || c.give.as_ref().is_some_and(|give| {
+                        give.count != 1 || !give.contents.is_empty() || !give.additional.is_empty()
+                    })
             })
             || (!c.greeting_encounter.is_empty()
                 && (c.greeting_encounter.len() > 8
@@ -2482,12 +2493,14 @@ fn validate_document_with_capacity(
                         && (c.give.is_some()
                             || c.experience.is_some()
                             || c.world_contribution.is_some()
-                            || super::world_contributions::ship_coal(c).is_some())))
+                            || super::world_contributions::ship_coal(c).is_some()))
+                    || clock_refresh::refreshes(c))
                     || c.outfit.is_some()
                     || !c.outfits.is_empty()
                     || c.achievement.is_some()
                     || c.completes
                     || !(c.state_ops.is_empty()
+                        || clock_refresh::refreshes(c)
                         || (!c.take.is_empty()
                             && c.experience.is_some()
                             && matches!(c.state_ops.as_slice(), [StateOperation {
@@ -2749,6 +2762,7 @@ fn validate_document_with_capacity(
                     || (c.give.is_none()
                         && c.experience.is_none()
                         && c.world_contribution.is_none()
+                        && !clock_refresh::refreshes(c)
                         && super::world_contributions::ship_coal(c).is_none())
                     || c.cosmetic_targets().next().is_some()
                     || c.achievement.is_some()

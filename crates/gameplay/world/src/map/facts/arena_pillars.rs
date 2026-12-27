@@ -1,6 +1,13 @@
 //! M51 native pillar/portal view. Crystal 201189f
 //! scripts/quests/svargrond_arena/creaturescripts_arena_kill.lua:22-35 and
 //! lib/quests/svargrond_arena.lua:207-246.
+oteryn_gameplay_world_change::content_constants! {
+    "../../../../../../content/movement/arena-pillars.json",
+    pillar: u16,
+    portal: u16,
+}
+const PORTAL: u16 = FACTS.portal;
+
 use super::*;
 
 /// Channel-local projection after custody is proved by the fenced arena owner.
@@ -31,7 +38,7 @@ impl BundleFacts {
                     && !states.hidden.contains(key)
                     && states.passable.get(key) == Some(&true)
                     && states.changed.get(key).is_some_and(|(_, facts)| {
-                        facts.appearance_id == 5022 && facts.bound && !facts.pickupable
+                        facts.appearance_id == PORTAL && facts.bound && !facts.pickupable
                     })
             });
             base_open
@@ -41,7 +48,7 @@ impl BundleFacts {
                         && states.movement_items.get(&pos).is_some_and(|items| {
                             items.iter().any(|item| {
                                 item.source == view::EntrySource::Added(pillar.entry)
-                                    && item.facts.appearance_id == 5022
+                                    && item.facts.appearance_id == PORTAL
                                     && item.facts.bound
                                     && !item.facts.pickupable
                             })
@@ -89,12 +96,12 @@ impl BundleFacts {
         let Some(palette) = index.and_then(|index| self.palette.get(index as usize)) else {
             return false;
         };
-        if palette.id != id || palette.facts.appearance_id != 1841 || self.house_tile(pos) {
+        if palette.id != id || palette.facts.appearance_id != PILLAR || self.house_tile(pos) {
             return false;
         }
         let open = projection == ArenaPillarProjection::Victory;
         let mut after = if open {
-            let Some(portal) = self.movement_item_facts(5022) else {
+            let Some(portal) = self.movement_item_facts(PORTAL) else {
                 return false;
             };
             if portal.pickupable {
@@ -122,7 +129,7 @@ impl BundleFacts {
             .get(&key)
             .copied()
             .unwrap_or((0, palette.facts));
-        if !matches!(current.appearance_id, 1841 | 5022) {
+        if !matches!(current.appearance_id, PILLAR | PORTAL) {
             return false;
         }
         let changed = recreate || current != after || states.passable.get(&key) != Some(&open);
@@ -162,3 +169,5 @@ impl BundleFacts {
 #[cfg(test)]
 #[path = "arena_pillars/tests.rs"]
 mod tests;
+
+const PILLAR: u16 = FACTS.pillar;

@@ -6,8 +6,12 @@ use super::*;
 
 pub const ORB_CAUSE: u32 = 495;
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/items/proficiency-orb-use.json"),
+    lunar_ascension_orb: Key,
+);
+
 /// The one orb `ORB_RANK` burns.
-pub const LUNAR_ASCENSION_ORB: &str = "oteryn:item.tibia.i53695";
+pub const LUNAR_ASCENSION_ORB: &str = PROFILE.lunar_ascension_orb;
 
 /// Burn one orb in the caller's transaction, after its gameplay fence locked the holder's root.
 pub(in crate::durability) async fn burn_orb(

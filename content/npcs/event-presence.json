@@ -1,0 +1,6 @@
+{
+  "contacts": [
+    ["lumberjack", "oteryn:npc.chip", 32418, 31702, -7, true],
+    ["nimmersatts_lair", "oteryn:npc.rascalio", 32259, 31643, -7, false]
+  ]
+}

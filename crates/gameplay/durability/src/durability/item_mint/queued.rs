@@ -18,6 +18,7 @@ use super::super::spell_items_abi::SpellGroundTarget;
 use super::super::spell_owner_commit::SpellLane;
 use super::*;
 use crate::domain::CharacterId;
+use crate::durability::item_mint::DEATH_ITEMS;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -139,7 +140,7 @@ async fn corpse_room(
     let death = &request.cause.death;
     // A death that reached its transaction before keeps the ids of its reservation. The remains
     // of Koshei have a limit of their own.
-    if request.cause.loot_table.production_key == KOSHEI_CORPSE_KEY
+    if request.cause.loot_table.production_key == DEATH_ITEMS.koshei_corpse
         || load_reservation(tx, &request.cause).await?.is_some()
         || !fence_is_live(tx, death, node).await?
     {

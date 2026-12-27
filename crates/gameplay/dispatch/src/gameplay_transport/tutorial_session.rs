@@ -439,14 +439,17 @@ const NO_PROGRESS: TutorialProgress = TutorialProgress {
 
 /// The land behind the forcefield, where a position proves that it was crossed.
 fn past_islet(cell: MovementLocalPosition) -> bool {
-    tutorial_cell(cell) && !((32532..=32539).contains(&cell.x) && (32511..=32518).contains(&cell.y))
+    tutorial_cell(cell)
+        && !((ISLET.x.0..=ISLET.x.1).contains(&cell.x) && (ISLET.y.0..=ISLET.y.1).contains(&cell.y))
 }
 
 /// The forcefield and hunting transitions that `progress` still owes at `cell`, which is
 /// [`past_islet`]. The forcefield arms the hunting hint.
 fn owed(progress: TutorialProgress, cell: MovementLocalPosition) -> (bool, bool) {
     let forcefield = progress.step == TutorialStep::Islet;
-    let hunting = matches!((cell.x, cell.y, cell.floor), (32561 | 32562, 32485, 7))
+    let hunting = ISLET.hunting_x.contains(&cell.x)
+        && cell.y == ISLET.hunting_y
+        && cell.floor == ISLET.floor
         && (forcefield || progress.hunting);
     (forcefield, hunting)
 }
@@ -499,4 +502,28 @@ fn settled_or_missing_progress_owes_a_step_nothing_until_it_is_written() -> Resu
 
 pub(super) fn tutorial_cell(cell: MovementLocalPosition) -> bool {
     crate::content::newhaven_tutorial_land::contains(cell.x, cell.y, cell.floor)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Islet {
+    x: (i32, i32),
+    y: (i32, i32),
+    hunting_x: [i32; 2],
+    hunting_y: i32,
+    floor: i16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static ISLET: std::sync::LazyLock<Islet> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/quests/tutorial-islet.json"
+    ))
+    .expect("invalid tutorial-islet content")
+});
+
+#[test]
+fn loads_islet() {
+    assert!(ISLET.x.0 <= ISLET.x.1);
 }

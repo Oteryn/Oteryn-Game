@@ -24,6 +24,7 @@ pub(super) async fn world_page(
         .collect();
     let (mut worlds, next_cursor) = page(rows, params.limit, |row| row.world_id.clone());
     if let Some(conn) = conn {
+        let revisions = world_revisions(conn, &worlds).await?;
         let ids: Vec<_> = worlds
             .iter()
             .filter_map(|row| Uuid::parse_str(&row.world_id).ok())
@@ -56,12 +57,53 @@ pub(super) async fn world_page(
                 world.state = row.try_get("state").map_err(db_error)?;
                 world.admission_revision = row.try_get("revision").map_err(db_error)?;
             }
+            if let Some([ruleset, content, map, policy]) = revisions.get(&world.world_id) {
+                world.ruleset_revision.clone_from(ruleset);
+                world.content_revision.clone_from(content);
+                world.map_revision.clone_from(map);
+                world.policy_revision.clone_from(policy);
+            }
         }
     }
     Ok(WorldPage {
         worlds,
         next_cursor,
     })
+}
+
+/// The ruleset, content, map and World policy revision that the ready Channels of each World
+/// published. A revision is empty while the Channels of a World differ. A World without a
+/// ready Channel is absent, and so is every World until migration 5241 is applied: this
+/// agent also serves the database that still waits for its migrations.
+async fn world_revisions(
+    conn: &mut PgConnection,
+    worlds: &[World],
+) -> Result<std::collections::BTreeMap<String, [String; 4]>, E> {
+    let installed: bool =
+        sqlx::query_scalar("SELECT to_regclass('admin_read.world_revisions') IS NOT NULL")
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(db_error)?;
+    if !installed {
+        return Ok(std::collections::BTreeMap::new());
+    }
+    let ids: Vec<_> = worlds
+        .iter()
+        .filter_map(|row| Uuid::parse_str(&row.world_id).ok())
+        .collect();
+    let rows: Vec<(String, String, String, String, String)> = sqlx::query_as(
+        "SELECT world_id::text, COALESCE(ruleset_revision,''), COALESCE(content_revision,''),
+                COALESCE(map_revision,''), COALESCE(policy_revision,'')
+         FROM admin_read.world_revisions WHERE world_id=ANY($1)",
+    )
+    .bind(ids)
+    .fetch_all(conn)
+    .await
+    .map_err(db_error)?;
+    Ok(rows
+        .into_iter()
+        .map(|(world, ruleset, content, map, policy)| (world, [ruleset, content, map, policy]))
+        .collect())
 }
 
 /// Every World in `worlds` with each GameNode that holds one of its Channels now.

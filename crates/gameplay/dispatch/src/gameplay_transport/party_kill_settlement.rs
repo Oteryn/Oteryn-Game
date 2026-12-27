@@ -714,7 +714,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
                     super::quest_kill_objectives::publish(_attack.kills(), &objectives);
                     **beregar_reward = objectives.iter().any(|receipt| receipt.changes.iter().any(|change| {
-                        change.track == "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/pythius_defeated"
+                        change.track == super::quest_kills::KILL_FEEDBACK.defeated
                             && change.after == 1
                     }));
                     publish_stamina(states, runtime, &current, entry, &awards);
@@ -940,14 +940,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         };
         let at = position.position();
-        if at.floor != 15 || !(32559..=32573).contains(&at.x) || !(31399..=31413).contains(&at.y) {
+        let room = &*super::quest_kills::KILL_FEEDBACK;
+        if at.floor != -i16::from(room.reward.2)
+            || !(room.room_x.0..=room.room_x.1).contains(&at.x)
+            || !(room.room_y.0..=room.room_y.1).contains(&at.y)
+        {
             return;
         }
         let doors = crate::map::floor::BundleDoors(map.facts.doors());
         let destination = crate::foundation::MovementLocalPosition {
-            x: 32577,
-            y: 31403,
-            floor: 15,
+            x: i32::from(room.reward.0),
+            y: i32::from(room.reward.1),
+            floor: -i16::from(room.reward.2),
         };
         if let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport(
             runtime,

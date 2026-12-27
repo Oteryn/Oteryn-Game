@@ -711,6 +711,7 @@ impl MtlsPublicSink {
                 character_outfit: false,
                 character_online_sessions: false,
                 world_daily_kills: false,
+                world_daily: false,
             },
         }
     }
@@ -765,6 +766,7 @@ impl PublicSink for MtlsPublicSink {
                         | Operation::PublishHouseV2
                         | Operation::PublishCharacterOnlineSessionV2
                         | Operation::PublishWorldDailyKillsV2
+                        | Operation::PublishWorldDailyV2
                         | Operation::PublishPublicProjectionWatermarkV2
                 ) {
                     v2::decode_response(&raw)

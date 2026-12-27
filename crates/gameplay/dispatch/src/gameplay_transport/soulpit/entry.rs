@@ -120,8 +120,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // These fixed map objects have admitted identities but no carried custody
             // policy. Resolve the exact pinned Item key instead of requiring one.
             let source_id = match definition.production_key.as_str() {
-                "oteryn:item.tibia.i47367" => Some(OBELISK_INACTIVE_SOURCE_ID),
-                "oteryn:item.tibia.i47379" => Some(OBELISK_ACTIVE_SOURCE_ID),
+                key if key == OBELISK.inactive => Some(OBELISK_INACTIVE_SOURCE_ID),
+                key if key == OBELISK.active => Some(OBELISK_ACTIVE_SOURCE_ID),
                 _ => None,
             };
             if !matches!(
@@ -237,4 +237,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map(Some)
             .ok_or(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Obelisk<'a> {
+    inactive: &'a str,
+    active: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static OBELISK: std::sync::LazyLock<Obelisk<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/soulpit-obelisk.json"
+    ))
+    .expect("invalid soulpit-obelisk content")
+});
+
+#[test]
+fn loads_obelisk() {
+    assert!(OBELISK.inactive != OBELISK.active);
 }

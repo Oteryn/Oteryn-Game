@@ -119,6 +119,14 @@ fn deathstrike_waits_behind_the_charged_crystals() -> Result<(), CarrierError> {
     fight.step(0, tile(33103, 31908, 10))?;
     assert!(!fight.waits(&calls[0], 202)?, "he left the door");
     fight.step(0, door)?;
+    assert!(fight.waits(&calls[0], 202)?);
+    assert!(!fight.waits(&calls[0], 100_000)?, "the fight is over");
+    let mut other = calls[0].clone();
+    other.session = fight.party[1].1;
+    assert!(
+        !fight.waits(&other, 202)?,
+        "another session never stood here"
+    );
     assert_eq!(fight.answer(&calls[0], false)?, None);
     assert_eq!(
         fight.moved.borrow().last().map(|to| to.1),

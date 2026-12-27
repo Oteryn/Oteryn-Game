@@ -35,6 +35,18 @@ super::const_facts::facts!(include_str!("../../../../../content/quests/last-cree
     use_range: u8,
     use_effect: u16,
     speech_type: u8,
+    start_message: Key,
+    mastered_message: Key,
+    matched_message: Key,
+    claim_message: Key,
+    refusal_message: Key,
+    disguise_message: Key,
+    condition_prefix: Key,
+    start_suffix: Key,
+    return_suffix: Key,
+    exit_suffix: Key,
+    winner_suffix: Key,
+
 );
 
 pub const QUEST: &str = DATA.quest;
@@ -166,7 +178,11 @@ pub fn document() -> Result<&'static Document, String> {
                             || form.stage != stage(DATA.first_stage + i + 1)
                             || form.callback != callback_key(&form.slug)
                             || form.condition
-                                != format!("quest.last_creep.{}", form.slug.replace('-', "_"))
+                                != format!(
+                                    "{}{}",
+                                    DATA.condition_prefix,
+                                    form.slug.replace('-', "_")
+                                )
                     })
             {
                 return Err("invalid chosen Last Creep descriptor".into());
@@ -273,7 +289,7 @@ pub fn callbacks() -> Result<Vec<Callback>, String> {
     let mut result = Vec::with_capacity(document.forms.len() + 4);
     let mut start = callback(
         document,
-        "start",
+        DATA.start_suffix,
         Trigger::Use,
         document.start,
         document.start_appearance,
@@ -293,10 +309,7 @@ pub fn callbacks() -> Result<Vec<Callback>, String> {
         replacement: None,
         target_replacement: None,
     });
-    start.success_message = Some(
-        "Use the central white tile to take your next disguise, then find its matching portal."
-            .into(),
-    );
+    start.success_message = Some(DATA.start_message.into());
     result.push(start);
     for (index, form) in document.forms.iter().enumerate() {
         let mut portal = callback(
@@ -317,15 +330,15 @@ pub fn callbacks() -> Result<Vec<Callback>, String> {
                 condition: form.condition.clone(),
             });
         portal.success_message = Some(if index + 1 == document.forms.len() {
-            "You mastered all eight personal forms. The return portal restores your usual appearance.".into()
+            DATA.mastered_message.into()
         } else {
-            "Matched. Return to the central chamber for your next form.".into()
+            DATA.matched_message.into()
         });
         result.push(portal);
     }
     for (suffix, position, destination) in [
-        ("return", document.return_portal, document.central),
-        ("exit", document.exit_portal, document.outside),
+        (DATA.return_suffix, document.return_portal, document.central),
+        (DATA.exit_suffix, document.exit_portal, document.outside),
     ] {
         let mut leave = callback(
             document,
@@ -340,7 +353,7 @@ pub fn callbacks() -> Result<Vec<Callback>, String> {
     }
     let mut claim = callback(
         document,
-        "winner",
+        DATA.winner_suffix,
         Trigger::Use,
         document.return_portal,
         document.portal_appearance,
@@ -361,9 +374,8 @@ pub fn callbacks() -> Result<Vec<Callback>, String> {
         text: None,
         additional: Vec::new(),
     });
-    claim.success_message =
-        Some("You claimed the Shapeshifter Ring. Return to Casper for your prize box.".into());
-    claim.failure_message = Some("Only the winner of a timed round can claim this ring.".into());
+    claim.success_message = Some(DATA.claim_message.into());
+    claim.failure_message = Some(DATA.refusal_message.into());
     result.push(claim);
     super::world_callbacks::validate_callbacks(&result)?;
     Ok(result)
@@ -381,9 +393,9 @@ pub fn native_binding(key: &str) -> Option<NativeBinding> {
     let document = document().ok()?;
     let (position, appearance) = if key == START {
         (document.start, document.start_appearance)
-    } else if key == callback_key("return") || key == CLAIM {
+    } else if key == callback_key(DATA.return_suffix) || key == CLAIM {
         (document.return_portal, document.portal_appearance)
-    } else if key == callback_key("exit") {
+    } else if key == callback_key(DATA.exit_suffix) {
         (document.exit_portal, document.portal_appearance)
     } else {
         (
@@ -424,10 +436,9 @@ pub fn disguises() -> Vec<super::item_disguises::Rule> {
             }],
             activation: Some(document.central),
             restore: None,
-            use_text: format!(
-                "You take the {} disguise. Find the matching portal.",
-                form.slug.replace('-', " ")
-            ),
+            use_text: DATA
+                .disguise_message
+                .replace("{}", &form.slug.replace('-', " ")),
             restore_text: String::new(),
             use_effect: DATA.use_effect,
             speech_type: DATA.speech_type,

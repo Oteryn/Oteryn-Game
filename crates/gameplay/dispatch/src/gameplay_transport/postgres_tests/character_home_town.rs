@@ -462,23 +462,33 @@ async fn store_teleport(
     let temple = owner.home_temple(session).await.ok_or("home temple")?;
     assert_ne!(temple, cell(14));
     // Only the settled row matters here; the purchase itself is proven with the Store services.
-    let mut seed = h.pool.begin().await?;
-    sqlx::raw_sql("SET LOCAL session_replication_role=replica")
-        .execute(&mut *seed)
-        .await?;
-    sqlx::query(
-        "INSERT INTO game_store_service_purchases(purchase_id,account_id,world_id,character_id,kind,amount,blessing_keys,operation_id)
+    let bought = async |purchase, operation| -> TestResult {
+        let mut seed = h.pool.begin().await?;
+        sqlx::raw_sql("SET LOCAL session_replication_role=replica")
+            .execute(&mut *seed)
+            .await?;
+        sqlx::query(
+            "INSERT INTO game_store_service_purchases(purchase_id,account_id,world_id,character_id,kind,amount,blessing_keys,operation_id)
          SELECT encode($1,'hex')::uuid,account_id,world_id,character_id,'TEMPLE_TELEPORT',1,'{}',encode($2,'hex')::uuid
          FROM game_character_roots WHERE character_id=encode($3,'hex')::uuid",
-    )
-    .bind(id(90).as_slice())
-    .bind(id(91).as_slice())
-    .bind(id(41).as_slice())
-    .execute(&mut *seed)
-    .await?;
-    seed.commit().await?;
+        )
+        .bind(id(purchase).as_slice())
+        .bind(id(operation).as_slice())
+        .bind(id(41).as_slice())
+        .execute(&mut *seed)
+        .await?;
+        Ok(seed.commit().await?)
+    };
+    let uses = async || -> TestResult<i64> {
+        Ok(
+            sqlx::query_scalar("SELECT count(*) FROM game_store_temple_teleport_uses")
+                .fetch_one(&h.pool)
+                .await?,
+        )
+    };
+    bought(90, 91).await?;
     let pin = deps.runtime.lock().await.content_pin().clone();
-    for expected in [temple, cell(14)] {
+    for (expected, used) in [(temple, 1), (cell(14), 1), (temple, 2)] {
         save(14).await?;
         let mut fresh =
             Dependencies::with_content(pin.clone(), deps.room.clone(), deps.spells.clone())?;
@@ -507,11 +517,36 @@ async fn store_teleport(
                 .position(),
             expected
         );
-        let uses: i64 = sqlx::query_scalar("SELECT count(*) FROM game_store_temple_teleport_uses")
-            .fetch_one(&h.pool)
-            .await?;
-        assert_eq!(uses, 1);
+        assert_eq!(uses().await?, used);
         assert_eq!(owner.home_town(session, None).await, town);
+        if expected == temple {
+            continue;
+        }
+        // Another purchase settles while the actor stands there. A repeated entry of the
+        // same live actor moves nothing, so the teleport stays for the next login.
+        bought(92, 93).await?;
+        let (outcome, _, _) = Box::pin(login.initialize_first_entry(
+            request,
+            session,
+            crate::foundation::AuthenticatedTransportRefV1::decode(&[9; 16]).map_err(debug)?,
+            fresh.actor,
+        ))
+        .await;
+        assert_eq!(
+            outcome,
+            crate::gameplay_transport::connection::FirstEntryOutcome::Reconciled
+        );
+        assert_eq!(
+            fresh
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(fresh.actor)
+                .map_err(debug)?
+                .position(),
+            expected
+        );
+        assert_eq!(uses().await?, used);
     }
     Ok(())
 }

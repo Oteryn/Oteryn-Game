@@ -1,0 +1,28 @@
+{
+  "brainstealer": "oteryn:creature.the_brainstealer",
+  "ghulosh": "oteryn:creature.ghulosh",
+  "ghulosh_template": "oteryn:room.boss.ghulosh",
+  "deathgaze": "oteryn:creature.ghulosh_deathgaze",
+  "death_beam": "oteryn:ability.creature.ghulosh_deathgaze.attack-2",
+  "bone_jaw": "oteryn:creature.bone_jaw",
+  "book": "oteryn:creature.the_book_of_death",
+  "concentrated_death": "oteryn:creature.concentrated_death",
+  "death_callback": "ghuloshDeath",
+  "book_position": [
+    32755,
+    32716,
+    10
+  ],
+  "brain_parasite": "oteryn:creature.brain_parasite",
+  "brain_parasite_limit": 2,
+  "bone_jaw_position": [
+    32755,
+    32721,
+    10
+  ],
+  "ghulosh_position": [
+    32756,
+    32720,
+    10
+  ]
+}

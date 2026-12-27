@@ -43,7 +43,8 @@ impl MawState {
         let mut missing_type = false;
         let boss = match named {
             Some(named) if named.role == SourceNameRole::Creature => {
-                if source_actor(runtime, native, named.actor).as_deref() != Some(BOSS) {
+                if source_actor(runtime, native, named.actor).as_deref() != Some(CRUELTY_RULES.boss)
+                {
                     return Err(());
                 }
                 let snapshot = runtime

@@ -2,11 +2,12 @@
   "envelope": {
     "action": {
       "arguments": {
-        "drain_receipt": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "nodespec_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "profile_id": "test-profile"
       },
-      "verb": "stop"
+      "verb": "provision-node"
     },
-    "command_id": "test-stop",
+    "command_id": "test-provision-node",
     "contract": "oteryn.admin-host-lifecycle.v1",
     "controls": {
       "approvals": [
@@ -35,7 +36,7 @@
     "node_id": "node-test",
     "not_before": 1700000000,
     "seq": 8,
-    "signature": "4CQ6nY9hMskgtemXDlAcXKuHNznbdhfQUMTEQUmsEfKozA6cw2ynHbhy86CHp5RQqGo9weGylCyvaxFY9CaeDA",
+    "signature": "Q_Iqvgi7WE4Es8ydh8aD0rVmihqtpfX7QW08ANXa8pHQxJKBtZ4WUBhI3O77NmXd-COU8tT1gvjNB6p9cpikBA",
     "signer_key_id": "test-ops"
   },
   "expected": "control-missing",

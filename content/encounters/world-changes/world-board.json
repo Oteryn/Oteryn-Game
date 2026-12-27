@@ -1,0 +1,14 @@
+{
+  "granary_active": "Granary Watch: defeat rats anywhere on this world before the next save. Cleared {count}/{goal}.",
+  "granary_complete": "Granary Watch complete: {count}/{goal} rats cleared. The granaries are secure until the next save.",
+  "ankrahmun_north": "A sandstorm travels through Darama, leading to isles full of deadly creatures inside a nightmare. Avoid the Ankhramun tar pits!.",
+  "darashia_north": "A sandstorm travels through Darama, leading to isles full of deadly creatures inside a nightmare. Avoid the northernmost coast!",
+  "darashia_west": "A sandstorm travels through Darama, leading to isles full of deadly creatures inside a nightmare. Avoid the river near Drefia!",
+  "volcano": "The volcano on Goroma sends its fiery message into the sky. A lot of creatures are flooding the lands together with its lava.",
+  "fury_gates": "A fiery fury gate has opened near one of the major cities somewhere in Tibia.",
+  "grimvale": "The full moon has a strange impact on the island of Grimvale. The small forest there seems darker, filled with nightly howls.",
+  "lumberjack": "Looks like the Queen's own royal trees are being cut down! The lumberjacks responsible shall be put to justice.",
+  "oriental_trader": "Oriental ships sighted! A trader for exotic creature products may currently be visiting Carlin, Ankrahmun or Liberty Bay.",
+  "stampede": "Stampede! The Ape God has stirred up Tiquanda's elephants again!",
+  "thawing": "Judging by the unnerved mammoths in Svargrond, enough snow has melted away to reveal some very special flora."
+}

@@ -1,0 +1,43 @@
+{
+  "water_x": [
+    33777,
+    33801
+  ],
+  "water_y": [
+    32673,
+    32700
+  ],
+  "corruption_x": [
+    33784,
+    33805
+  ],
+  "corruption_y": [
+    32701,
+    32713
+  ],
+  "passage_x": [
+    33806,
+    33828
+  ],
+  "passage_y": [
+    32690,
+    32715
+  ],
+  "water_gate": [
+    33787,
+    32699,
+    -10
+  ],
+  "corruption_gate": [
+    33804,
+    32704,
+    -9
+  ],
+  "duration_us": 1200000000,
+  "open": 35500,
+  "closed": 39238,
+  "water_minimum": 15,
+  "water_floor": 10,
+  "corruption_minimum": 10,
+  "corruption_floor": 9
+}

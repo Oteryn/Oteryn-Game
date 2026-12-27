@@ -31,6 +31,55 @@ impl WheelUnread {
     }
 }
 
+/// What the read of a session's gems says about them.
+#[derive(Debug)]
+enum AtelierRead {
+    Known(Option<oteryn_gameplay_progression::atelier::AtelierState>),
+    /// A busy database says nothing: the gems are asked again at once, and the allocation that is
+    /// read already counts until then.
+    Busy,
+}
+
+impl AtelierRead {
+    fn of(
+        read: Result<
+            Option<oteryn_gameplay_progression::atelier::AtelierState>,
+            crate::durability::character_progression::CharacterProgressionError,
+        >,
+    ) -> Self {
+        match read {
+            Ok(atelier) => Self::Known(atelier),
+            Err(error) if WheelUnread::of(&error) == WheelUnread::Busy => Self::Busy,
+            Err(_) => Self::Known(None),
+        }
+    }
+
+    /// The gems of the session after this read. A busy one leaves what is known, and a session
+    /// without known gems has no entry: that is what [`gems_are_owed`] asks for.
+    fn install(self, gems: &mut SessionGems, session: GameSessionId) {
+        match self {
+            Self::Known(atelier) => {
+                gems.insert(session, atelier);
+            }
+            Self::Busy => {
+                if gems.get(&session).is_some_and(Option::is_none) {
+                    gems.remove(&session);
+                }
+            }
+        }
+    }
+}
+
+type SessionGems = std::collections::HashMap<
+    GameSessionId,
+    Option<oteryn_gameplay_progression::atelier::AtelierState>,
+>;
+
+/// Whether the read of the session's gems did not answer.
+fn gems_are_owed(gems: &SessionGems, session: GameSessionId) -> bool {
+    !gems.contains_key(&session)
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Installs the current Wheel maxima in the live vitals owner. Re-reading current actor
     /// eligibility makes allocation, Premium and level/promotion transitions converge here.
@@ -238,23 +287,46 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// revision slot, then the session's allocation. A failed load fails the session's Wheel
     /// closed (every stage 0), never the login.
     pub(in crate::gameplay_transport) async fn admit_wheel_session(&self, session: GameSessionId) {
-        let loaded = self.load_wheel_session(session).await;
-        match &loaded {
-            Ok(_) => {}
-            Err(WheelUnread::Busy) => self.schedule_unread_refresh(session),
-            Err(WheelUnread::Refused) => self.schedule_quest_refresh(session),
-            Err(WheelUnread::Absent) => {}
-        }
         // A Character without an allocation starts no Atelier either.
-        let (allocation, atelier) = match loaded {
+        let (allocation, atelier) = match self.load_wheel_session(session).await {
             Ok((allocation, atelier)) => (Some(allocation), atelier),
-            Err(_) => (None, None),
+            Err(unread) => {
+                match unread {
+                    WheelUnread::Busy => self.schedule_unread_refresh(session),
+                    WheelUnread::Refused => self.schedule_quest_refresh(session),
+                    WheelUnread::Absent => {}
+                }
+                (None, AtelierRead::Known(None))
+            }
         };
+        if matches!(atelier, AtelierRead::Busy) {
+            self.schedule_unread_refresh(session);
+        }
         if let Ok(mut sessions) = self.states.atelier_sessions.lock() {
-            sessions.insert(session, atelier);
+            atelier.install(&mut sessions, session);
         }
         if let Ok(mut sessions) = self.states.wheel_sessions.lock() {
             sessions.insert(session, allocation);
+        }
+    }
+
+    /// Whether the cadence loads the session's Wheel again: a load has failed, or its gems were not
+    /// read. A session that was never loaded owes nothing here.
+    pub(super) fn wheel_load_is_owed(&self, session: GameSessionId) -> bool {
+        let allocation = self
+            .states
+            .wheel_sessions
+            .lock()
+            .ok()
+            .and_then(|sessions| sessions.get(&session).map(Option::is_some));
+        match allocation {
+            None => false,
+            Some(false) => true,
+            Some(true) => self
+                .states
+                .atelier_sessions
+                .lock()
+                .is_ok_and(|gems| gems_are_owed(&gems, session)),
         }
     }
 
@@ -264,7 +336,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<
         (
             crate::durability::character_wheel::WheelAllocation,
-            Option<oteryn_gameplay_progression::atelier::AtelierState>,
+            AtelierRead,
         ),
         WheelUnread,
     > {
@@ -289,17 +361,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             let _ = self.initialize_atelier_session(fence.item_fence()).await;
         }
-        let atelier = match self
-            .root
-            .read_character_atelier(self.character, fence.character_id)
-            .await
-        {
-            Ok(atelier) => atelier,
-            Err(error) if WheelUnread::of(&error) == WheelUnread::Busy => {
-                return Err(WheelUnread::Busy);
-            }
-            Err(_) => None,
-        };
+        let atelier = AtelierRead::of(
+            self.root
+                .read_character_atelier(self.character, fence.character_id)
+                .await,
+        );
         Ok((allocation, atelier))
     }
 
@@ -433,7 +499,7 @@ mod tests {
 
 #[cfg(test)]
 mod unread_tests {
-    use super::WheelUnread;
+    use super::{AtelierRead, SessionGems, WheelUnread, gems_are_owed};
     use crate::durability::{
         DurabilityError, character_progression::CharacterProgressionError as Error,
     };
@@ -457,5 +523,29 @@ mod unread_tests {
         ] {
             assert_eq!(WheelUnread::of(&error), unread);
         }
+    }
+
+    /// The gems alone are asked again. What the session has stays, so its maxima do not fall and
+    /// rise again, and the allocation of the same load is not lost with them.
+    #[test]
+    fn a_busy_read_of_the_gems_leaves_the_known_ones() -> Result<(), Box<dyn std::error::Error>> {
+        use oteryn_gameplay_progression::atelier::AtelierState;
+        let session = crate::foundation::GameSessionId::decode(&[
+            1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 16,
+        ])?;
+        let busy = || AtelierRead::of(Err(Error::Unavailable(DurabilityError::RootNotReady)));
+        let known = || Some(AtelierState::default());
+        let mut gems = SessionGems::new();
+        busy().install(&mut gems, session);
+        assert!(gems_are_owed(&gems, session), "never read");
+        AtelierRead::of(Ok(known())).install(&mut gems, session);
+        busy().install(&mut gems, session);
+        assert_eq!(gems.get(&session), Some(&known()));
+        AtelierRead::of(Err(Error::AuthorityRejected)).install(&mut gems, session);
+        assert_eq!(gems.get(&session), Some(&None));
+        assert!(!gems_are_owed(&gems, session), "refused is an answer");
+        busy().install(&mut gems, session);
+        assert!(gems_are_owed(&gems, session));
+        Ok(())
     }
 }

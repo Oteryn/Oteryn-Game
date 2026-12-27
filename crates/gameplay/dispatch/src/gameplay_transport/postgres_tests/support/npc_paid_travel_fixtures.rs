@@ -54,12 +54,14 @@ pub(super) async fn dispatch_talk(
     command_id: u64,
     text: &str,
 ) -> TestResult<crate::gameplay_transport::npc_command::NpcTalkOutcome> {
+    let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(owner.root);
     let fence = owner
-        .current_quest_fence(dependencies.admitted.game_session_id)
+        .current_quest_fence_within(&budget, dependencies.admitted.game_session_id)
         .await
         .map_err(|_| "current fence")?
         .ok_or("live session")?
         .item_fence();
+    drop(budget);
     Ok(owner
         .npc_talk(
             dependencies.actor,

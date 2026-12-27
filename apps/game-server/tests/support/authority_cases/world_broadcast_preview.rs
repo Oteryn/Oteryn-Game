@@ -1,5 +1,8 @@
 use crate::bestiary_postgres_harness::{Harness, TestResult, configured_admin, runtime};
-use oteryn_admin_contracts::{BroadcastRisk, ErrorCode as E, Request, RiskClass, digest};
+use oteryn_admin_contracts::{
+    BroadcastPublishParams, BroadcastRisk, BroadcastScope, EnforcementId, ErrorCode as E, Request,
+    RiskClass, digest,
+};
 use oteryn_protocol_oteryn::zones_nologout::MAX_SERVER_MOTD_BYTES;
 use production_server::world_broadcast::{
     BroadcastPlanError, ResolvedBroadcastPlan, resolve_broadcast_plan,
@@ -10,6 +13,7 @@ use sqlx::PgPool;
 const WORLD: &str = "019b20b0-5ff0-7000-8000-000000000001";
 const CHANNEL: &str = "019b20b0-5ff0-7000-8000-000000000002";
 const OTHER_CHANNEL: &str = "019b20b0-5ff0-7000-8000-000000000042";
+const STAGE: &str = "019b20b0-5ff0-7000-8000-000000000301";
 
 async fn request(pool: &PgPool) -> TestResult<Request> {
     let mut request: Request = serde_json::from_str(include_str!(
@@ -70,6 +74,21 @@ fn preview(
         }) => Ok((preview, preview_digest)),
         other => Err(format!("expected Game preview, got {other:?}").into()),
     }
+}
+
+/// Sign the job Game expects for `scope`; returns the job ID an execution uses.
+fn sign_job(request: &mut Request, scope: &BroadcastScope) -> TestResult<String> {
+    let expires = request.params["broadcast_expires_at"]
+        .as_str()
+        .ok_or("no schedule end")?
+        .to_owned();
+    let ids = vec![EnforcementId::try_from(STAGE.to_owned())?];
+    let job = BroadcastPublishParams::job_plan(&ids, &expires, scope)
+        .map_err(|code| format!("{code:?}"))?;
+    request.params["plan_expires_at"] = json!(expires);
+    request.params["stage_ids"] = json!(ids);
+    request.params["plan_digest"] = json!(job.digest().map_err(|e| e.to_string())?);
+    Ok(job.job_id)
 }
 
 fn assert_refusal(result: Result<ResolvedBroadcastPlan, BroadcastPlanError>, code: E) {
@@ -140,8 +159,21 @@ async fn preview_cases(pool: &PgPool) -> TestResult {
     );
     assert_eq!(preview(plan(pool, &request).await?)?.1, approval_digest);
 
+    // A preview without the job cannot be executed.
     let mut execute = request.clone();
     execute.dry_run = false;
+    execute.params["preview_digest"] = json!(approval_digest);
+    assert_refusal(plan(pool, &execute).await?, E::AdmInvalidParams);
+
+    let mut signed = request.clone();
+    let job_id = sign_job(&mut signed, &shown.scope)?;
+    let (planned, signed_digest) = preview(plan(pool, &signed).await?)?;
+    assert_eq!(json!(planned.plan_digest), signed.params["plan_digest"]);
+    assert_ne!(signed_digest, approval_digest);
+    let approval_digest = signed_digest;
+    let mut execute = signed;
+    execute.dry_run = false;
+    execute.admin_operation_id = job_id;
     execute.params["preview_digest"] = json!(approval_digest);
     assert_eq!(preview(plan(pool, &execute).await?)?.1, approval_digest);
     execute.params["message"]["text"] = json!("A different announcement");

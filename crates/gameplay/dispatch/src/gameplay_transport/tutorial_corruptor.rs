@@ -9,6 +9,10 @@ use crate::durability::{
     character_progression::{CharacterProgressionError, CurrentCharacterGameplayFence},
 };
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/creatures/tutorial-guarantee.json"),
+    corruptor: Key,
+);
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn tutorial_corruptor_table(
         &self,
@@ -16,7 +20,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         entry: &kill_reward::PendingKillSettlement,
         mut table: LootTableDefinition,
     ) -> Result<(LootTableDefinition, Option<TutorialCorruptorClaim>), DurabilityError> {
-        if entry.creature != "oteryn:creature.the_corruptor"
+        if entry.creature != PROFILE.corruptor
             || entry.facts.top_damage_character.as_bytes() != fence.character_id.as_bytes()
             || !self.tutorial_enabled().await
         {

@@ -97,9 +97,13 @@ impl DamageReceipts {
     /// generation was superseded (fenced, and refused by [`DamageContributors::admission`], so
     /// it can never be re-applied) or the current session's mark covers its
     /// `(sequence, sub_ordinal)`. EQMOD2 reflections instead use the source stream's
-    /// retained clock. Other unsequenced receipts are never evictable.
+    /// retained clock. A hit that the world dealt in one call nobody repeats is evictable too.
+    /// Other unsequenced receipts are never evictable.
     fn oldest_evictable(&self, contributors: &DamageContributors) -> Option<usize> {
         self.entries.iter().position(|record| {
+            if record.one_shot {
+                return true;
+            }
             if let Some((key, sequence)) = record.reflection {
                 return self
                     .reflection_marks
@@ -1016,7 +1020,7 @@ impl ChannelActorCarrier {
                 self.runtime_scope,
                 &self.slots[index],
             )?;
-        let (effective_damage, arbaziloth_shields, mimar_protected) = match &self.slots[index] {
+        let (effective_damage, arbaziloth_shields, protected) = match &self.slots[index] {
             Slot::CreatureOccupied { spell_combat, .. } => {
                 let damage = if health_change_resolved {
                     // Periodic owner turns have already resolved each tick against its current HP.
@@ -1057,14 +1061,14 @@ impl ChannelActorCarrier {
                 } else {
                     damage
                 };
-                let mimar_protected = spell_combat
+                let protected = spell_combat
                     .mimar_shield
-                    .is_some_and(|shield| !shield.vulnerable(now_ms));
-                (
-                    if mimar_protected { 0 } else { damage },
-                    shields,
-                    mimar_protected,
-                )
+                    .is_some_and(|shield| !shield.vulnerable(now_ms))
+                    || spell_combat
+                        .harm_ward
+                        .as_ref()
+                        .is_some_and(|ward| ward.stops(attacker, source));
+                (if protected { 0 } else { damage }, shields, protected)
             }
             _ => return Err(CarrierError::NotCreature),
         };
@@ -1109,8 +1113,7 @@ impl ChannelActorCarrier {
         let mut prepared_w01_conditions = None;
         // Source prepareDeath can cancel the complete hit while healing or
         // transforming HP. This fact is independent of before/after HP deltas.
-        let mut source_damage_canceled =
-            herald_immune || mimar_protected || encounter_damage_canceled;
+        let mut source_damage_canceled = herald_immune || protected || encounter_damage_canceled;
         if !health_change_resolved
             && let Slot::CreatureOccupied {
             spell_combat,
@@ -1186,9 +1189,9 @@ impl ChannelActorCarrier {
                         now_ms.ok_or(CarrierError::InvalidCommitBinding)?,
                     )? {
                         let heal = if policy.kind() == K::HirintrorHeal {
-                            1000
+                            super::runtime_actor_conditions::ACTOR_CONDITIONS.hirintror_heal
                         } else {
-                            400
+                            super::runtime_actor_conditions::ACTOR_CONDITIONS.white_pale_heal
                         };
                         damage_phase_health = original_health
                             .checked_add(heal)
@@ -1264,6 +1267,7 @@ impl ChannelActorCarrier {
             ordinal,
             origin: attacker.map(AttackerCommand::origin),
             reflection: None,
+            one_shot: false,
         };
         if fail_before_write {
             return Err(CarrierError::InjectedCommitFailure);

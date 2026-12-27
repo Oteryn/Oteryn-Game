@@ -1,5 +1,11 @@
 //! Source-specific two-pulse scheduler on the existing physical-owner timer lane.
 //! This does not implement a generic Encounter engine, target lookup, damage or presentation.
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/smelly-pulses.json",
+    damage_us: u64,
+    presentation_us: u64,
+}
+
 use crate::bosses::smelly_cheese::native_owner::SmellyCheeseCarrierExt;
 use oteryn_gameplay_domain::domain::carrier_values::CarrierError;
 use oteryn_gameplay_entities::ChannelRuntimeV1;
@@ -119,8 +125,8 @@ impl SmellyCheeseTimers {
     ) -> Result<bool, SmellyScheduleError> {
         let entry = source.entry();
         if source.content() != runtime.content_pin().server_artifact_digest()
-            || entry.creature.key != "oteryn:creature.smelly_cheese"
-            || entry.ability.key != "oteryn:ability.creature.smelly_cheese.berserk_bridge"
+            || entry.creature.key != super::smelly_encounter_dispatch::CREATURE
+            || entry.ability.key != super::smelly_encounter_dispatch::PARENT
             || !runtime
                 .matches_live_creature_identity(occurrence.caster, entry.creature.key.as_bytes())
             || !fence.is_current_for_scope(self.lane.scope(), self.lane.generation())
@@ -197,7 +203,7 @@ impl SmellyCheeseTimers {
             SmellyPulse::Damage500,
             occurrence,
             Some(occurrence.caster),
-            SemanticTimeMicros::from_micros(saturating_deadline(now.get(), 500_000)),
+            SemanticTimeMicros::from_micros(saturating_deadline(now.get(), FACTS.damage_us)),
         )?;
         if let Err(error) = self.lane.schedule(
             fence,
@@ -205,7 +211,7 @@ impl SmellyCheeseTimers {
             SmellyPulse::Presentation700,
             occurrence,
             Some(occurrence.caster),
-            SemanticTimeMicros::from_micros(saturating_deadline(now.get(), 700_000)),
+            SemanticTimeMicros::from_micros(saturating_deadline(now.get(), FACTS.presentation_us)),
         ) {
             self.lane.cancel(SmellyPulse::Damage500, occurrence);
             return Err(error);

@@ -1,6 +1,10 @@
 use sqlx::{Postgres, Transaction};
 
-pub(in crate::durability) const MIMAR_CRYSTAL_KEY: &str = "oteryn:item.tibia.i54267";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/items/first-move-decay.json"),
+    mimar_crystal_key: Key,
+);
+
+pub(in crate::durability) const MIMAR_CRYSTAL_KEY: &str = PROFILE.mimar_crystal_key;
 
 pub(in crate::durability) enum PickupReceipt {
     Loop,

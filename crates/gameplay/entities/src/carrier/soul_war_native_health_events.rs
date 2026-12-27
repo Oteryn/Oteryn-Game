@@ -129,7 +129,8 @@ impl ChannelActorCarrier {
         let Some(policy) = spell_combat.soul_war_health.as_deref() else {
             return Ok(None);
         };
-        if companion.policy.definition_key != "oteryn:creature.cloak_of_terror"
+        if companion.policy.definition_key
+            != oteryn_gameplay_content::content::native_soul_war_callbacks::realm::CLOAKOFTERROR
             || !policy.matches(
                 source.content,
                 &companion.policy.definition_key,

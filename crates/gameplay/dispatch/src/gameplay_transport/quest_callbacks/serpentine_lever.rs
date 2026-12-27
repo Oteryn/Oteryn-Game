@@ -64,10 +64,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         self.callback_content().iter().find(|source| {
             source.key == SOURCE
-                && source.selector.action == Some(5633)
+                && source.selector.action == Some(SERPENTINE_OPENING.action)
                 && source.lever == journey.lever
                 && source.effects.scene.is_some()
                 && matches(map, source, key)
         })
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SerpentineOpening {
+    action: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static SERPENTINE_OPENING: std::sync::LazyLock<SerpentineOpening> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/quests/serpentine-opening.json"
+        ))
+        .expect("invalid serpentine-opening content")
+    });
+
+#[test]
+fn loads_serpentine_opening() {
+    assert!(SERPENTINE_OPENING.action > 0);
 }

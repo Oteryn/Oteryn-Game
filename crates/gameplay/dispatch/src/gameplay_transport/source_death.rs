@@ -1,6 +1,11 @@
 //! Copied source death handlers run through the canonical FIFO cursor.
 //! Invoke exactly one deferred task after the existing timer owner arbiter
 //! selects it using the notice's actual committed enqueue owner clock.
+use crate::content::native_soul_war_callbacks::realm;
+use oteryn_gameplay_encounters::bosses::rotten_blood::{
+    bakragore_think::BAKRAGORE_KEY, chagorz_think::CHAGORZ_KEY, vemiath_think::VEMIATH_KEY,
+};
+
 use super::actor_spell;
 use super::attack;
 use super::soul_war_callbacks::megalomania::phases::CopiedDeath as MegalomaniaDeath;
@@ -110,31 +115,32 @@ fn has_source_death_owner(
     use oteryn_gameplay_encounters::bosses::goshnars_greed::{GreedMinion, SOUL_SPHERE};
     use oteryn_gameplay_quests::quest::soul_war::SoulWarBoss;
     match event.name() {
-        "HeartBossDeath" => creature == "oteryn:creature.outburst",
+        "HeartBossDeath" => creature == DEATH_SOURCES.outburst,
         "SoulWarBossesDeath" => SoulWarBoss::from_creature(creature)
             .is_some_and(|boss| boss != SoulWarBoss::Megalomania),
         "MegalomaniaDeath" => {
             SoulWarBoss::from_creature(creature) == Some(SoulWarBoss::Megalomania)
         }
-        "SoulWarAspectOfPowerDeath" => creature == "oteryn:creature.aspect_of_power",
-        "NecromanticFocusDeath" => creature == "oteryn:creature.necromantic_focus",
-        "SoulCageDeath" => creature == "oteryn:creature.soul_cage",
+        "SoulWarAspectOfPowerDeath" => creature == realm::ASPECT,
+        "NecromanticFocusDeath" => creature == DEATH_SOURCES.necromantic_focus,
+        "SoulCageDeath" => creature == realm::CAGE,
         "GreedMonsterDeath" => GreedMinion::from_creature_key(creature).is_some(),
         "SoulSphereDeath" => creature == SOUL_SPHERE,
-        "VemiathMechanicsDeath" => creature == "oteryn:creature.vemiath",
-        "ChagorzMechanicsDeath" => creature == "oteryn:creature.chagorz",
-        "BakragoreMechanicsDeath" => creature == "oteryn:creature.bakragore",
-        "ThornKnightDeath" => matches!(
-            creature,
-            "oteryn:creature.mounted_thorn_knight" | "oteryn:creature.the_shielded_thorn_knight"
-        ),
-        "ChargingOutDeath" => creature == "oteryn:creature.charging_outburst",
-        "ChargedAnomalyDeath" => creature == "oteryn:creature.charged_anomaly",
-        "DisgustingOozeDeath" => creature == "oteryn:creature.disgusting_ooze",
-        "BoneCapsule" => creature == "oteryn:creature.bone_capsule",
-        "PossessedTree" => creature == "oteryn:creature.possessed_tree",
-        "MinionGazDeath" => creature == "oteryn:creature.minion_of_gaz_haragoth",
-        "CorruptedSoul" => creature == "oteryn:creature.corrupted_soul",
+        "VemiathMechanicsDeath" => creature == VEMIATH_KEY,
+        "ChagorzMechanicsDeath" => creature == CHAGORZ_KEY,
+        "BakragoreMechanicsDeath" => creature == BAKRAGORE_KEY,
+        "ThornKnightDeath" => [
+            DEATH_SOURCES.mounted_thorn_knight,
+            DEATH_SOURCES.the_shielded_thorn_knight,
+        ]
+        .contains(&creature),
+        "ChargingOutDeath" => creature == DEATH_SOURCES.charging_outburst,
+        "ChargedAnomalyDeath" => creature == DEATH_SOURCES.charged_anomaly,
+        "DisgustingOozeDeath" => creature == DEATH_SOURCES.disgusting_ooze,
+        "BoneCapsule" => creature == DEATH_SOURCES.bone_capsule,
+        "PossessedTree" => creature == DEATH_SOURCES.possessed_tree,
+        "MinionGazDeath" => creature == DEATH_SOURCES.minion_of_gaz_haragoth,
+        "CorruptedSoul" => creature == DEATH_SOURCES.corrupted_soul,
         library::DEATH_CALLBACK => matches!(creature, library::BOOK | library::CONCENTRATED_DEATH),
         name => crate::content::prepare_death_reward::prepare_death_reward(creature)
             .is_some_and(|rule| rule.event == name && rule.source_sha256 == event.source_sha256()),
@@ -232,7 +238,7 @@ fn source_death_held(
 /// admits a reward, so no entry can follow. Two copied handlers project their own death,
 /// where a projection proves nothing.
 fn kill_settlement_ended(runtime: &ChannelRuntimeV1, begin: &SourceCreatureDeathSeal) -> bool {
-    begin.definition_key() != "oteryn:creature.outburst"
+    begin.definition_key() != DEATH_SOURCES.outburst
         && begin.prepare_players().is_empty()
         && runtime.retains_corpse_projection(begin.actor())
 }
@@ -1012,7 +1018,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let rotten_loot = states
                 .rotten_blood_callbacks
                 .pending_bakragore_death_loot(&begin)?;
-            if (begin.definition_key() == "oteryn:creature.bakragore") != rotten_loot.is_some()
+            if (begin.definition_key() == BAKRAGORE_KEY) != rotten_loot.is_some()
                 || rotten_loot
                     .as_ref()
                     .is_some_and(|source| !source.matches_source(&begin))
@@ -1192,3 +1198,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeathSources<'a> {
+    outburst: &'a str,
+    necromantic_focus: &'a str,
+    mounted_thorn_knight: &'a str,
+    the_shielded_thorn_knight: &'a str,
+    charging_outburst: &'a str,
+    charged_anomaly: &'a str,
+    disgusting_ooze: &'a str,
+    bone_capsule: &'a str,
+    possessed_tree: &'a str,
+    minion_of_gaz_haragoth: &'a str,
+    corrupted_soul: &'a str,
+    transition: &'a str,
+    vortex: [i32; 3],
+    sealed: u16,
+    opened: u16,
+    action: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static DEATH_SOURCES: std::sync::LazyLock<DeathSources<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/source-death-creatures.json"
+    ))
+    .expect("invalid source-death-creatures content")
+});
+
+#[test]
+fn loads_death_sources() {
+    assert!(DEATH_SOURCES.sealed != DEATH_SOURCES.opened);
+}

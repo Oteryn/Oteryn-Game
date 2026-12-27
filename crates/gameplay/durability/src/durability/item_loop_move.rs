@@ -211,10 +211,7 @@ pub enum LoopMoveRefusal {
 
 /// The movable Ground stages of the Rat materialization chain.
 pub fn rat_drag_stage(key: &str) -> bool {
-    matches!(
-        key,
-        "oteryn:item.tibia.i3994" | "oteryn:item.tibia.i3995" | "oteryn:item.tibia.i3996"
-    )
+    CUSTODY_ITEMS.rat_stages.contains(&key)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -270,10 +267,10 @@ pub(super) async fn rotated_drawer_capacity(
     item: [u8; 16],
     definition: &TypedDefinitionRef,
 ) -> Result<Option<u16>, DurabilityError> {
-    if !matches!(
-        definition.production_key.as_str(),
-        "oteryn:item.tibia.i17355" | "oteryn:item.tibia.i17356"
-    ) {
+    if !CUSTODY_ITEMS
+        .drawers
+        .contains(&definition.production_key.as_str())
+    {
         return Ok(None);
     }
     let capacity: Option<i16> =
@@ -1133,7 +1130,7 @@ async fn plan_loop_destination<C: ItemLoopContent>(
                     return refuse(LoopMoveRefusal::NotSupported);
                 }
             }
-            let pouch = parent_definition.production_key == "oteryn:item.tibia.i23721";
+            let pouch = parent_definition.production_key == CUSTODY_ITEMS.pouch;
             if pouch {
                 if !is_loot_coin(definition) {
                     return refuse(LoopMoveRefusal::NotSupported);
@@ -3484,8 +3481,8 @@ impl DurabilityRoot {
                                     g.runtime_scope_ownership_generation::text, g.spatial_position, \
                                     g.corpse_ref, g.map_revision, g.content_revision, \
                                     g.native_room_placement_context, g.stack_ordinal, cr.item_instance_id IS NOT NULL AS native_corpse, COALESCE(cr.loot_table_family='PlayerDeath',false) AS player_corpse, (sa.transaction_id IS NOT NULL OR game_monster_item_push_ground_current(i.item_instance_id)) AS source_native_ground, game_item_plain_corpse_source(i.item_instance_id) AS source_plain_corpse, \
-                                    CASE WHEN ef.transaction_id IS NOT NULL THEN false WHEN fl.expires_at_unix_ms IS NOT NULL OR fc.item_instance_id IS NOT NULL OR (fl.definition_production_key='oteryn:item.tibia.i2126' AND (fl.definition_family,fl.definition_production_key,fl.definition_revision)=(i.definition_family,i.definition_production_key,i.definition_revision_ref)) THEN COALESCE(fc.blocks_movement,fl.blocks_movement) END AS field_blocks_movement, \
-                                    CASE WHEN ef.transaction_id IS NOT NULL THEN false WHEN fl.expires_at_unix_ms IS NOT NULL OR fc.item_instance_id IS NOT NULL OR (fl.definition_production_key='oteryn:item.tibia.i2126' AND (fl.definition_family,fl.definition_production_key,fl.definition_revision)=(i.definition_family,i.definition_production_key,i.definition_revision_ref)) THEN COALESCE(fc.blocks_projectile,fl.blocks_projectile) END AS field_blocks_projectile \
+                                    CASE WHEN ef.transaction_id IS NOT NULL THEN false WHEN fl.expires_at_unix_ms IS NOT NULL OR fc.item_instance_id IS NOT NULL OR (fl.definition_production_key=$6 AND (fl.definition_family,fl.definition_production_key,fl.definition_revision)=(i.definition_family,i.definition_production_key,i.definition_revision_ref)) THEN COALESCE(fc.blocks_movement,fl.blocks_movement) END AS field_blocks_movement, \
+                                    CASE WHEN ef.transaction_id IS NOT NULL THEN false WHEN fl.expires_at_unix_ms IS NOT NULL OR fc.item_instance_id IS NOT NULL OR (fl.definition_production_key=$6 AND (fl.definition_family,fl.definition_production_key,fl.definition_revision)=(i.definition_family,i.definition_production_key,i.definition_revision_ref)) THEN COALESCE(fc.blocks_projectile,fl.blocks_projectile) END AS field_blocks_projectile \
                                FROM game_item_ground_locations g \
                                JOIN game_item_instances i USING (item_instance_id, world_id) \
                                LEFT JOIN game_item_mint_receipts cr ON cr.item_instance_id=i.item_instance_id AND cr.transaction_id=i.minted_transaction_id \
@@ -3516,7 +3513,7 @@ impl DurabilityRoot {
                                 AND (ef.transaction_id IS NOT NULL OR cr.item_instance_id IS NOT NULL OR game_item_loop_drop_ref(g.corpse_ref) \
                                      OR game_monster_item_push_ground_current(i.item_instance_id) OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_quest_floor_reward_source(i.item_instance_id) OR game_item_plain_corpse_source(i.item_instance_id) \
                                      OR sa.transaction_id IS NOT NULL \
-                                     OR (fl.transaction_id IS NOT NULL AND (fl.expires_at_unix_ms IS NOT NULL OR fc.item_instance_id IS NOT NULL OR (fl.definition_production_key='oteryn:item.tibia.i2126' AND (fl.definition_family,fl.definition_production_key,fl.definition_revision)=(i.definition_family,i.definition_production_key,i.definition_revision_ref))))) \
+                                     OR (fl.transaction_id IS NOT NULL AND (fl.expires_at_unix_ms IS NOT NULL OR fc.item_instance_id IS NOT NULL OR (fl.definition_production_key=$6 AND (fl.definition_family,fl.definition_production_key,fl.definition_revision)=(i.definition_family,i.definition_production_key,i.definition_revision_ref))))) \
                               ORDER BY g.stack_ordinal, i.item_instance_id \
                               LIMIT ($3 + (SELECT count(*) FROM game_item_ground_locations player
                                   JOIN game_item_mint_receipts receipt USING(item_instance_id)
@@ -3528,6 +3525,7 @@ impl DurabilityRoot {
                         .bind(channel.map(|id| id.to_vec()))
                         .bind(bound + 1)
                         .bind(scope_kind).bind(instance.map(|id| id.to_vec()))
+                        .bind(crate::durability::item_imbuement::CRAFT_ITEMS.soil)
                         // Decode before collecting: retaining every raw PgRow also retains its
                         // WP3 wire and column-offset reservations until the root budget is full.
                         .map(|row| -> Result<_, DurabilityError> {
@@ -3691,4 +3689,74 @@ mod split_capacity_tests {
             run().map_err(|error| error.to_string())
         })?.join().map_err(|_| "split capacity test thread panicked")?.map_err(Into::into)
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct CustodyItems {
+    pub(in crate::durability) pouch: &'static str,
+    pub(in crate::durability) exaltation_chest: &'static str,
+    pub(in crate::durability) hireling_lamp: &'static str,
+    pub(in crate::durability) coins: [&'static str; 3],
+    pub(in crate::durability) drawers: [&'static str; 2],
+    pub(in crate::durability) rat_stages: [&'static str; 3],
+    pub(in crate::durability) converters: [&'static str; 2],
+    pub(in crate::durability) flat_crates: [(&'static str, u32); 2],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static CUSTODY_ITEMS: std::sync::LazyLock<CustodyItems> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!("../../../../../content/items/custody.json"))
+            .expect("invalid items/custody.json")
+    });
+
+#[test]
+fn loads_custody_items() {
+    assert!(
+        CUSTODY_ITEMS
+            .flat_crates
+            .iter()
+            .all(|&(_, capacity)| capacity > 0)
+            && CUSTODY_ITEMS
+                .coins
+                .iter()
+                .all(|key| key.starts_with("oteryn:item."))
+    );
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct Plants {
+    pub(in crate::durability) pot: &'static str,
+    pub(in crate::durability) preserve: &'static str,
+    pub(in crate::durability) seed: &'static str,
+    pub(in crate::durability) ice_seed: &'static str,
+    pub(in crate::durability) decay_target: &'static str,
+    pub(in crate::durability) ordinary: u16,
+    pub(in crate::durability) ice: u16,
+    pub(in crate::durability) pot_id: u32,
+    pub(in crate::durability) grown: u32,
+    pub(in crate::durability) ice_grown: u32,
+    pub(in crate::durability) decay_ms: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static PLANTS: std::sync::LazyLock<Plants> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/items/planting-actions.json"
+        ))
+        .expect("invalid items/planting-actions.json")
+    });
+
+#[test]
+fn loads_plants() {
+    assert!(
+        PLANTS.pot == format!("oteryn:item.tibia.i{}", PLANTS.pot_id)
+            && PLANTS.decay_target == format!("oteryn:item.tibia.i{}", PLANTS.ice_grown)
+            && PLANTS.decay_ms > 0
+    );
 }

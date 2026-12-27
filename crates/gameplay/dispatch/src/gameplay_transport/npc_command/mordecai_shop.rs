@@ -22,6 +22,29 @@ pub(super) struct Category {
     items: Vec<u32>,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShopDialogue<'a> {
+    separator: &'a str,
+    last_separator: &'a str,
+    alternative_separator: &'a str,
+    reply: &'a str,
+}
+
+// Malformed embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static DIALOGUE: std::sync::LazyLock<ShopDialogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/mordecai-dialogue.json"
+    ))
+    .expect("invalid embedded mordecai-dialogue")
+});
+
+#[test]
+fn loads_mordecai_dialogue() {
+    assert!(DIALOGUE.reply.matches("{alternatives}").count() == 1);
+}
+
 const SHOP_JSON: &str = include_str!("../../../../../../content/npcs/mordecai-shop.json");
 
 fn parse_shop(text: &str) -> Result<Shop, String> {
@@ -72,8 +95,11 @@ pub(super) fn formatted_category_names(npc: &str) -> Option<String> {
         .iter()
         .map(|category| format!("{{{}}}", category.name))
         .collect::<Vec<_>>()
-        .join(", ");
-    Some(format!("{preceding} and {{{}}}", last.name))
+        .join(DIALOGUE.separator);
+    Some(format!(
+        "{preceding}{}{{{}}}",
+        DIALOGUE.last_separator, last.name
+    ))
 }
 
 impl Category {
@@ -97,8 +123,8 @@ impl Category {
             .filter(|category| category.name != self.name)
             .map(|category| format!("{{{}}}", category.name))
             .collect::<Vec<_>>()
-            .join(" or ");
-        format!("Of course, just browse through my wares. You can also look at {alternatives}.")
+            .join(DIALOGUE.alternative_separator);
+        DIALOGUE.reply.replace("{alternatives}", &alternatives)
     }
 }
 

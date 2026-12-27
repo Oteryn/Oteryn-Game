@@ -1,0 +1,78 @@
+//! The World time and the boss fight that a USE row waits for.
+use super::*;
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use crate::world_clock::{DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS, WorldClockSource, in_world_time};
+use oteryn_gameplay_quests::quest::callback_gates::{self, FightPart, WorldTime};
+
+fn on_time(time: WorldTime, utc_ms: Option<u64>) -> bool {
+    utc_ms
+        .and_then(|now| WorldClockSource::new(DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS).tibian_minute(now))
+        .is_some_and(|minute| in_world_time(minute, time.from.into(), time.to.into()))
+}
+
+/// Whether a row with a tool takes the place of the bare desk.
+pub(super) fn replaces_bare_desk() -> bool {
+    callback_gates::rows()
+        .iter()
+        .any(|gate| gate.fight == Some(FightPart::LibraryDesk))
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Asked before anything of the row is written. A refused player reads the message.
+    pub(super) async fn gate_admits(
+        &self,
+        callback: &Callback,
+        (actor, session): (ExactActorRef, GameSessionId),
+        at: Position,
+    ) -> bool {
+        let Some(gate) = callback_gates::of(&callback.key) else {
+            return true;
+        };
+        #[cfg(test)]
+        let now = super::threatened_dreams::LIGHT_TEST_TIME
+            .try_with(|now| *now)
+            .ok();
+        #[cfg(not(test))]
+        let now = None;
+        let now = now.or_else(|| self.world_clock_utc_ms());
+        let in_time = gate.world_time.is_none_or(|time| on_time(time, now));
+        let admitted = in_time
+            && match gate.fight {
+                None => true,
+                Some(FightPart::LibraryDesk) => {
+                    let runtime = self.runtime.lock().await;
+                    let states = self.states.spell_states.lock().await;
+                    states
+                        .encounter_phases
+                        .library_desk_waits(&runtime, actor, session, local(at))
+                }
+            };
+        if let Some(message) = gate.message.filter(|_| !admitted) {
+            self.states.chat.push_quest_feedback(session, message);
+        }
+        admitted
+    }
+
+    /// The committed row moves the fight on. A fight that ended meanwhile stays as it is.
+    pub(super) async fn settle_gate(
+        &self,
+        callback: &Callback,
+        (actor, session): (ExactActorRef, GameSessionId),
+        at: Position,
+    ) {
+        if callback_gates::of(&callback.key).and_then(|gate| gate.fight)
+            != Some(FightPart::LibraryDesk)
+        {
+            return;
+        }
+        let runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
+        states
+            .encounter_phases
+            .unleash_library_desk(&runtime, actor, session, local(at));
+    }
+}
+
+#[cfg(test)]
+#[path = "callback_gates_tests.rs"]
+mod tests;

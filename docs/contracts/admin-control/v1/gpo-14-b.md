@@ -68,7 +68,9 @@ read and reconcile the original operation ID.
 
 `platform.world_transfer_receipts_enabled` defaults to false and requires
 `platform.services_v2_enabled`. When enabled, the v2 consumer reconciles
-retained World decisions and cannot create one. The node's generic v2
+retained World decisions and cannot create one. Fresh user transfers have
+[their own route](../../OTERYN_GAME_CHARACTER_AUTHORITY_COMMANDS_V2.md#its-own-route)
+behind the separate, default-off `platform.world_transfer_enabled`. The node's generic v2
 service decision entry refuses fresh World movement as well. A v2 request
 contains no R4 authorization or private commercial terms. Its receipt
 qualifies only for the exact bound native intent and cannot authorize a

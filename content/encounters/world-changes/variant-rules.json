@@ -1,0 +1,15 @@
+{
+  "warpath_ms": 86400000,
+  "spider_kills": 3,
+  "mechanical_rod": "oteryn:item.tibia.i9306",
+  "fish": 3578,
+  "benevola_position": [
+    32596,
+    31745,
+    7
+  ],
+  "benevola_quest": "oteryn:quest/worldchange/benevola",
+  "fearless": "oteryn:achievement/fearless",
+  "jars": 50,
+  "fire_earth_count": 50
+}

@@ -313,6 +313,7 @@
           "preserve": true
         }
       ],
+      "repeatable": true,
       "take": [
         {
           "item": "oteryn:item.tibia.i8453",

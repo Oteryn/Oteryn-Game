@@ -1,0 +1,52 @@
+{
+  "cuts": 13,
+  "coin_barriers": 1,
+  "root_barriers": 2,
+  "window_us": 45000000,
+  "cut_interval_us": 3000000,
+  "root_duration_us": 900000000,
+  "duration_us": 600000000,
+  "actions": [
+    [
+      "oteryn:quest-callback/podzilla/cut-roots",
+      "podzilla_roots",
+      "Cut"
+    ],
+    [
+      "oteryn:quest-callback/podzilla/weakened-barrier",
+      "podzilla_coin_toss",
+      {
+        "Barrier": 0
+      }
+    ],
+    [
+      "oteryn:quest-callback/podzilla/coin-toss",
+      "podzilla_coin_toss",
+      "Generator"
+    ],
+    [
+      "oteryn:quest-callback/podzilla/vortex",
+      "podzilla_rootkraken",
+      "Charge"
+    ],
+    [
+      "oteryn:quest-callback/podzilla/barrier-west",
+      "podzilla_rootkraken",
+      {
+        "Barrier": 0
+      }
+    ],
+    [
+      "oteryn:quest-callback/podzilla/barrier-east",
+      "podzilla_rootkraken",
+      {
+        "Barrier": 1
+      }
+    ],
+    [
+      "oteryn:quest-callback/podzilla/final-generator",
+      "podzilla_rootkraken",
+      "Generator"
+    ]
+  ]
+}

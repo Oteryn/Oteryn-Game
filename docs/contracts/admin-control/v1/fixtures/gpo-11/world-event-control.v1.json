@@ -1,0 +1,311 @@
+{
+  "execution_request": {
+    "actor": {
+      "admin_id": "gpo-event-requester",
+      "ip_hash": "fixture-operator",
+      "mfa_at": "2099-01-01T00:00:05Z",
+      "permission": "game.world.event.control",
+      "roles": [
+        "senior_gm"
+      ],
+      "session_ref": "fixture-session",
+      "step_up_at": "2099-01-01T00:00:05Z"
+    },
+    "admin_operation_id": "0197b300-8000-7000-8000-000000001203",
+    "approvals": [
+      {
+        "admin_id": "gpo-event-approver",
+        "approval_id": "gpo-11-fixture-approval",
+        "approved_at": "2099-01-01T00:00:10Z"
+      }
+    ],
+    "contract": "oteryn.admin-control.v1",
+    "dry_run": false,
+    "expires_at": "2099-01-01T00:05:05Z",
+    "issued_at": "2099-01-01T00:00:12Z",
+    "kind": "command",
+    "nonce": "KSkpKSkpKSkpKSkpKSkpKQ",
+    "operation": "world.event.control",
+    "operation_version": 1,
+    "params": {
+      "action": "CANCEL",
+      "definition_revision": "0707070707070707070707070707070707070707070707070707070707070707",
+      "event_definition_id": "raid:abdendriel.bearsandwasps",
+      "event_instance_id": "35020304-0506-7008-800a-0b0c0d0e0f35",
+      "expected_state_revision": "1",
+      "preview_digest": "cyMe34oTIPCLm6mgMk5rXpkkWAJsyicE9ELnz92UTpQ",
+      "schedule_window": {
+        "ends_at_ms": "4070909460000",
+        "starts_at_ms": "4070908860000"
+      }
+    },
+    "reason": {
+      "code": "EVENT_CONTROL",
+      "text": "Cancel the reserved raid",
+      "ticket_ref": "GPO-11"
+    },
+    "request_id": "0197b300-8000-7000-8000-000000001103",
+    "risk_class": "R4",
+    "signature": "g90dvwzAZuipdZpCiCzXgNXb6HvNVVy3ja2-khKfAPZplJWbj_3ic8_jdvtw7TyRpl3243wjGBVWKzJXFceKDw",
+    "signer_key_id": "gpo-11-fixture-key",
+    "target": {
+      "account_ref": null,
+      "character_id": null,
+      "node_id": null,
+      "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+    }
+  },
+  "execution_response": {
+    "admin_operation_id": "0197b300-8000-7000-8000-000000001203",
+    "agent_build": "fixture-build",
+    "agent_id": "gpo-11-fixture-agent",
+    "audit_event_ids": [],
+    "completed_at": "2099-01-01T00:00:13Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": null,
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "0197b300-8000-7000-8000-000000001103",
+    "result": {
+      "definition_revision": "0707070707070707070707070707070707070707070707070707070707070707",
+      "event_definition_id": "raid:abdendriel.bearsandwasps",
+      "event_instance_id": "35020304-0506-7008-800a-0b0c0d0e0f35",
+      "kind": "transitioned",
+      "new_state": "CANCELLED",
+      "old_state": "SCHEDULED",
+      "state_revision": "2",
+      "transitioned_at_ms": "4070908813000",
+      "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+    },
+    "signature": "0myY9E1a3Ct6KjFbzubHqHT_1zR1-1MZnVAfO1QlkgkZjiVSrssI6sAt4_dxQFr69MLeK3sk4s4MOA7L7OW9Bg",
+    "status": "succeeded"
+  },
+  "list_request": {
+    "actor": {
+      "admin_id": "gpo-event-requester",
+      "ip_hash": "fixture-operator",
+      "mfa_at": "2099-01-01T00:00:05Z",
+      "permission": "game.world.event.read",
+      "roles": [
+        "senior_gm"
+      ],
+      "session_ref": "fixture-session",
+      "step_up_at": "2099-01-01T00:00:05Z"
+    },
+    "admin_operation_id": "0197b300-8000-7000-8000-000000001101",
+    "approvals": [],
+    "contract": "oteryn.admin-control.v1",
+    "dry_run": false,
+    "expires_at": "2099-01-01T00:05:05Z",
+    "issued_at": "2099-01-01T00:00:05Z",
+    "kind": "query",
+    "nonce": "KSkpKSkpKSkpKSkpKSkpKQ",
+    "operation": "world.event.instance.list",
+    "operation_version": 1,
+    "params": {
+      "cursor": null,
+      "limit": 50
+    },
+    "reason": {
+      "code": "EVENT_CONTROL",
+      "text": "Cancel the reserved raid",
+      "ticket_ref": "GPO-11"
+    },
+    "request_id": "0197b300-8000-7000-8000-000000001101",
+    "risk_class": "R1",
+    "signature": "2K_y-6CSRtwKrlBQoeAJjNjx5gLnCAy26fRpC9YaX0z9cZ_zbfDmIG0uApQlFbeb8NoUSc5GuvslsEEllOp9AA",
+    "signer_key_id": "gpo-11-fixture-key",
+    "target": {
+      "account_ref": null,
+      "character_id": null,
+      "node_id": null,
+      "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+    }
+  },
+  "list_response": {
+    "admin_operation_id": "0197b300-8000-7000-8000-000000001101",
+    "agent_build": "fixture-build",
+    "agent_id": "gpo-11-fixture-agent",
+    "audit_event_ids": [],
+    "completed_at": "2099-01-01T00:00:13Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": null,
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "0197b300-8000-7000-8000-000000001101",
+    "result": {
+      "instances": [
+        {
+          "cancellable": true,
+          "channel_ids": [
+            "2b020304-0506-7008-800a-0b0c0d0e0f2b"
+          ],
+          "definition_revision": "0707070707070707070707070707070707070707070707070707070707070707",
+          "event_definition_id": "raid:abdendriel.bearsandwasps",
+          "event_instance_id": "35020304-0506-7008-800a-0b0c0d0e0f35",
+          "reset_epoch": "1",
+          "schedule_window": {
+            "ends_at_ms": "4070909460000",
+            "starts_at_ms": "4070908860000"
+          },
+          "state": "SCHEDULED",
+          "state_revision": "1"
+        }
+      ],
+      "next_cursor": null,
+      "observed_at_ms": "4070908805000",
+      "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+    },
+    "signature": "YgvDx7Owf6v5Le9GfASvGbsA0MqMvFhEJuIl_vBsBpPoryclw9CEJJjC7hRc1UdwuhFJFlzurp9r5tXhfMXkAA",
+    "status": "succeeded"
+  },
+  "preview_artifact": {
+    "contract": "oteryn.admin-effect-preview.v1",
+    "impact": {
+      "kind": "world_event",
+      "plan": {
+        "action": "CANCEL",
+        "cleanup_impact": "NONE",
+        "definition_revision": "0707070707070707070707070707070707070707070707070707070707070707",
+        "event_definition_id": "raid:abdendriel.bearsandwasps",
+        "event_instance_id": "35020304-0506-7008-800a-0b0c0d0e0f35",
+        "new_state": "CANCELLED",
+        "old_state": "SCHEDULED",
+        "reset_epoch": "1",
+        "reward_impact": "NONE",
+        "risk_class": "R4",
+        "schedule_window": {
+          "ends_at_ms": "4070909460000",
+          "starts_at_ms": "4070908860000"
+        },
+        "state_revision": "1",
+        "targets": [
+          {
+            "channel_id": "2b020304-0506-7008-800a-0b0c0d0e0f2b",
+            "owner_generation": "1"
+          }
+        ],
+        "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+      }
+    },
+    "intent_digest": "ldUXcGZAbGAwbZP7QT5jW12aSk0JLBdWatktMTlRr4c",
+    "operation": "world.event.control",
+    "operation_version": 1,
+    "target": {
+      "account_ref": null,
+      "character_id": null,
+      "node_id": null,
+      "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+    }
+  },
+  "preview_request": {
+    "actor": {
+      "admin_id": "gpo-event-requester",
+      "ip_hash": "fixture-operator",
+      "mfa_at": "2099-01-01T00:00:05Z",
+      "permission": "game.world.event.control",
+      "roles": [
+        "senior_gm"
+      ],
+      "session_ref": "fixture-session",
+      "step_up_at": "2099-01-01T00:00:05Z"
+    },
+    "admin_operation_id": "0197b300-8000-7000-8000-000000001202",
+    "approvals": [],
+    "contract": "oteryn.admin-control.v1",
+    "dry_run": true,
+    "expires_at": "2099-01-01T00:05:05Z",
+    "issued_at": "2099-01-01T00:00:05Z",
+    "kind": "command",
+    "nonce": "KSkpKSkpKSkpKSkpKSkpKQ",
+    "operation": "world.event.control",
+    "operation_version": 1,
+    "params": {
+      "action": "CANCEL",
+      "definition_revision": "0707070707070707070707070707070707070707070707070707070707070707",
+      "event_definition_id": "raid:abdendriel.bearsandwasps",
+      "event_instance_id": "35020304-0506-7008-800a-0b0c0d0e0f35",
+      "expected_state_revision": "1",
+      "schedule_window": {
+        "ends_at_ms": "4070909460000",
+        "starts_at_ms": "4070908860000"
+      }
+    },
+    "reason": {
+      "code": "EVENT_CONTROL",
+      "text": "Cancel the reserved raid",
+      "ticket_ref": "GPO-11"
+    },
+    "request_id": "0197b300-8000-7000-8000-000000001102",
+    "risk_class": "R4",
+    "signature": "tghEXqbZE2r9v9whMkAsi9WwcRLmSwpW7tXCf97LlMUDDWCNackLAlq818eeUBq--WT5WW1TZO5bIaCWuzloDQ",
+    "signer_key_id": "gpo-11-fixture-key",
+    "target": {
+      "account_ref": null,
+      "character_id": null,
+      "node_id": null,
+      "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+    }
+  },
+  "preview_response": {
+    "admin_operation_id": "0197b300-8000-7000-8000-000000001202",
+    "agent_build": "fixture-build",
+    "agent_id": "gpo-11-fixture-agent",
+    "audit_event_ids": [],
+    "completed_at": "2099-01-01T00:00:13Z",
+    "dry_run_preview": {
+      "digest": "cyMe34oTIPCLm6mgMk5rXpkkWAJsyicE9ELnz92UTpQ",
+      "effects": [
+        {
+          "after_revision": "2",
+          "aggregate": "event_instance",
+          "before_revision": "1",
+          "id": "35020304-0506-7008-800a-0b0c0d0e0f35"
+        },
+        {
+          "after_revision": "1",
+          "aggregate": "event_channel",
+          "before_revision": "1",
+          "id": "2b020304-0506-7008-800a-0b0c0d0e0f2b"
+        }
+      ]
+    },
+    "effective_revision": null,
+    "error": null,
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "0197b300-8000-7000-8000-000000001102",
+    "result": {
+      "kind": "preview",
+      "plan": {
+        "action": "CANCEL",
+        "cleanup_impact": "NONE",
+        "definition_revision": "0707070707070707070707070707070707070707070707070707070707070707",
+        "event_definition_id": "raid:abdendriel.bearsandwasps",
+        "event_instance_id": "35020304-0506-7008-800a-0b0c0d0e0f35",
+        "new_state": "CANCELLED",
+        "old_state": "SCHEDULED",
+        "reset_epoch": "1",
+        "reward_impact": "NONE",
+        "risk_class": "R4",
+        "schedule_window": {
+          "ends_at_ms": "4070909460000",
+          "starts_at_ms": "4070908860000"
+        },
+        "state_revision": "1",
+        "targets": [
+          {
+            "channel_id": "2b020304-0506-7008-800a-0b0c0d0e0f2b",
+            "owner_generation": "1"
+          }
+        ],
+        "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+      }
+    },
+    "signature": "gQoHMz8CCmSW5-54mrfr1mzLLRnvwoaHsHLc-EiMM2r6VgqseHlvpyoWcF0rjPUqV8mSKcVNFBoaoFW4y4doBw",
+    "status": "succeeded"
+  },
+  "public_key": "Zr5-Myx6RTMyvZ0Kf32wVfXF7xoGraZtmLOftoEMRzo"
+}

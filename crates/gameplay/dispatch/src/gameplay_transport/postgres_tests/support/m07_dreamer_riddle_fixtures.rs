@@ -1,6 +1,6 @@
 use super::{
     AdmittedSession, ComposedFreshAdmission, TestResult,
-    fixture::debug,
+    fixture::{Harness, debug},
     l6_world_pickups_fixtures::{NativeCrop, native_scene_with_tile_edit},
     quest_world_callbacks_fixtures::{callback, local, wire},
 };
@@ -15,6 +15,7 @@ use oteryn_gameplay_quests::quest::world_callbacks::{Callback, GroundScene, Posi
 use oteryn_protocol_oteryn::world_spatial::{
     StepDirection, StepDisposition, decode_step_result, encode_step_intent,
 };
+use std::collections::BTreeMap;
 
 const PREFIX: &str = "m07/dreamer-riddle-";
 
@@ -105,12 +106,147 @@ pub(super) fn world(
     })
 }
 
+/// Every board tile as its pillow's appearance and, once durable, its item.
+async fn pillows(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    callback: &Callback,
+) -> TestResult<BTreeMap<Position, (u16, Option<[u8; 16]>)>> {
+    use crate::gameplay_transport::{item_ref_admission::pinned_index, loop_move::loop_ground};
+    use crate::map::view::{EntrySource, compose_tile};
+    let Some(GroundScene::Solve { groups }) = &callback.effects.ground_scene else {
+        return Err("exit scene".into());
+    };
+    let map = owner.bundle_map().ok_or("map")?;
+    let index = {
+        let runtime = owner.runtime.lock().await;
+        pinned_index(&runtime, owner.active_generation).ok_or("Item index")?
+    };
+    let ground = loop_ground(owner, map.overlay.base(), Some(index))
+        .await
+        .ok_or("Ground")?;
+    let facts = ground.facts(&map.facts);
+    let mut board = BTreeMap::new();
+    for position in groups.iter().flat_map(|group| &group.cells) {
+        let at = TilePos {
+            x: position.x,
+            y: position.y,
+            floor: position.floor,
+        };
+        let stack = compose_tile(ground.overlay(), &facts, at)
+            .map_err(debug)?
+            .ok_or("board tile")?;
+        let [_, pillow] = stack.entries.as_slice() else {
+            return Err("one pillow per tile between two attempts".into());
+        };
+        let item = match pillow.source {
+            EntrySource::Ground(item) => Some(item),
+            _ => None,
+        };
+        board.insert(*position, (pillow.facts.appearance_id, item));
+    }
+    Ok(board)
+}
+
+/// Stop the solved exit between two MINT passes and then in the pass of the moves.
+/// The player comes back each time, the board looks untouched, and the next step
+/// keeps every pillow that is already a Ground item.
+async fn interrupt(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    harness: &Harness,
+    callback: &Callback,
+    origin: Position,
+) -> TestResult {
+    const STOPS: [(&str, &str); 2] = [
+        (
+            "game_map_item_mint_receipts",
+            "IF (SELECT count(*) FROM game_map_item_mint_receipts) >= 8 THEN
+               RAISE EXCEPTION 'test stop between two mint passes'; END IF; RETURN NEW;",
+        ),
+        (
+            "game_item_loop_move_receipts",
+            "RAISE EXCEPTION 'test stop in the pass of the moves';",
+        ),
+    ];
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let before = pillows(owner, callback).await?;
+    assert!(before.values().all(|(_, item)| item.is_none()));
+    let mut durable = BTreeMap::new();
+    for (stop, (table, body)) in STOPS.into_iter().enumerate() {
+        let create = format!(
+            "CREATE FUNCTION stop_test_riddle() RETURNS trigger LANGUAGE plpgsql AS
+               $$ BEGIN {body} END $$;
+             CREATE TRIGGER stop_test_riddle BEFORE INSERT ON {table}
+               FOR EACH ROW EXECUTE FUNCTION stop_test_riddle();"
+        );
+        sqlx::raw_sql(sqlx::AssertSqlSafe(create))
+            .execute(&harness.pool)
+            .await?;
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_secs(1))
+            .ok_or("pacing")?;
+        let command = u64::try_from(stop)? + 1;
+        let payload = encode_step_intent(StepDirection::East);
+        let reply = wire(owner, admitted, command, 1, payload).await?;
+        assert_eq!(
+            decode_step_result(&reply).map_err(debug)?,
+            StepDisposition::Moved
+        );
+        assert!(
+            owner
+                .settle_step_publications(actor, admitted.game_session_id)
+                .await
+        );
+        let position = owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position();
+        assert_eq!(position, local(origin), "a stopped exit returns the player");
+        let after = pillows(owner, callback).await?;
+        assert!(
+            after
+                .iter()
+                .zip(&before)
+                .all(|((at, now), (was_at, was))| at == was_at && now.0 == was.0),
+            "a stopped exit moves no pillow"
+        );
+        let minted: BTreeMap<_, _> = after
+            .into_iter()
+            .filter_map(|(at, (_, item))| Some((at, item?)))
+            .collect();
+        if stop == 0 {
+            assert_eq!(minted.len(), 8, "the first mint pass stays");
+        } else {
+            assert!(minted.len() > durable.len(), "the second attempt goes on");
+        }
+        assert!(
+            durable
+                .iter()
+                .all(|(at, item)| minted.get(at) == Some(item)),
+            "a finished mint is never repeated"
+        );
+        durable = minted;
+        let undo =
+            format!("DROP TRIGGER stop_test_riddle ON {table}; DROP FUNCTION stop_test_riddle();");
+        sqlx::raw_sql(sqlx::AssertSqlSafe(undo))
+            .execute(&harness.pool)
+            .await?;
+    }
+    Ok(())
+}
+
 pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
+    harness: &Harness,
     callback: &Callback,
-    solved: bool,
+    variant: &str,
 ) -> TestResult {
+    let solved = variant.starts_with("solved");
     let source = callback
         .selector
         .native
@@ -153,12 +289,18 @@ pub(super) async fn exercise(
             GroundScene::Solve { .. } => Vec::new(),
         }
     };
+    let command = if variant == "solved-stopped" {
+        interrupt(owner, admitted, harness, callback, origin).await?;
+        3
+    } else {
+        1
+    };
     owner.clock_origin = owner
         .clock_origin
         .checked_sub(std::time::Duration::from_secs(1))
         .ok_or("pacing")?;
     let payload = encode_step_intent(direction);
-    let reply = wire(owner, admitted, 1, 1, payload.clone()).await?;
+    let reply = wire(owner, admitted, command, 1, payload.clone()).await?;
     // The STEP is acknowledged before its callback publishes.
     let settled = owner
         .settle_step_publications(actor, admitted.game_session_id)

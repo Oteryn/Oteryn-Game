@@ -8,6 +8,8 @@ mod adm_g4r;
 mod character_deletion_status;
 mod character_rescue;
 mod gpo_3;
+#[path = "world_event.rs"]
+mod world_event;
 
 use super::*;
 use crate::{
@@ -1869,6 +1871,42 @@ async fn negotiated_staff_requires_revision_two_before_nonce_claim() -> Result<(
     assert_eq!(a.hello().await, Ok(()));
     let _ = a.process(&r).await;
     assert!(a.store.nonces.contains_key(&r.nonce));
+    Ok(())
+}
+
+/// Until the switch is on, Platform gets only codes its pinned schema holds.
+#[test]
+fn event_refusals_use_fallback_codes_until_the_switch_is_on() -> Result<(), WireError> {
+    let mut a = agent()?;
+    let r = request()?;
+    for (code, fallback, retryable) in [
+        (E::EventCleanupUnsafe, E::AdmPreconditionFailed, false),
+        (
+            E::EventDefinitionUnapproved,
+            E::AdmPreconditionFailed,
+            false,
+        ),
+        (E::EventScheduleConflict, E::AdmPreconditionFailed, false),
+        (E::EventTransitionInvalid, E::AdmPreconditionFailed, false),
+        (E::WorldNotReady, E::AdmTargetUnavailable, true),
+        (E::AdmBusy, E::AdmBusy, true),
+    ] {
+        for (enabled, sent) in [(false, fallback), (true, code)] {
+            a.config.event_error_codes_enabled = enabled;
+            let response = a.response(&r, Err(code)).map_err(|e| format!("{e:?}"))?;
+            let error = response.error.as_ref().ok_or("missing error")?;
+            assert_eq!((error.code, error.retryable), (sent, retryable));
+            assert_eq!(error.message, format!("{sent:?}"));
+            verify_signature(
+                &response,
+                &response.signature,
+                &a.signing_key.verifying_key(),
+            )?;
+        }
+    }
+    assert!(!Config::parse(AGENT_CONFIG)?.event_error_codes_enabled);
+    let on = format!("{AGENT_CONFIG}\nevent_error_codes_enabled = true");
+    assert!(Config::parse(&on)?.event_error_codes_enabled);
     Ok(())
 }
 

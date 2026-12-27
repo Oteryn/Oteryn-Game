@@ -289,8 +289,10 @@ pub(super) async fn spell_batch_notices(
     let session = admitted.game_session_id;
     // A death credits the counters and the party the Channel holds at that moment. The
     // join publishes both behind other holder work, so wait for them, not for a duration.
-    tokio::select! {
-        end = &mut connection => return Err(format!("serving ended before batch: {end:?}").into()),
+    // The wait is asked first: once it is over the connection gets no further turn, in which it
+    // could take the holder again and keep it while it is parked.
+    let ready = tokio::select! {
+        biased;
         ready = tokio::time::timeout(std::time::Duration::from_secs(20), async {
             loop {
                 owner.refresh_quest_session(session, false).await;
@@ -312,8 +314,10 @@ pub(super) async fn spell_batch_notices(
             while owner.root.await_ready().await.is_err() {
                 tokio::time::sleep(std::time::Duration::from_millis(20)).await;
             }
-        }) => ready.map_err(|_| "the join never published the quest copy and the party")?,
-    }
+        }) => ready,
+        end = &mut connection => return Err(format!("serving ended before batch: {end:?}").into()),
+    };
+    ready.map_err(|_| "the join never published the quest copy and the party")?;
     questlog_lines(&mut frames)?; // the baseline refresh itself changes no counter
     let now = owner.owner_now();
     let targets: Vec<_> = live(owner).await?.into_iter().take(2).collect();

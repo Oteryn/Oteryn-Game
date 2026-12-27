@@ -1,0 +1,14 @@
+{
+  "stages": [
+    [
+      "Mystic Repulse",
+      1
+    ],
+    [
+      "Thousand Fist Blows",
+      2
+    ]
+  ],
+  "individual_us": 4000000,
+  "focus_us": 2000000
+}

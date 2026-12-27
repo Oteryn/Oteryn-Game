@@ -19,6 +19,14 @@ use oteryn_protocol_oteryn::character_info::{
 };
 use sqlx::Row;
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/quests/title-tracks.json"),
+    weekly: Key,
+    cuisine_prefix: Key,
+    augustin: Key,
+    opticording: Key,
+    island: Key,
+);
+
 #[path = "character_title/charm.rs"]
 mod charm;
 #[path = "character_title/completion.rs"]
@@ -216,6 +224,11 @@ async fn read_title_facts(
             oteryn_gameplay_quests::quest::monk_shrines::FLAG_PREFIX
         ))
         .bind(i32::from(BOSS_POINTS_CATEGORY))
+        .bind(PROFILE.weekly)
+        .bind(PROFILE.cuisine_prefix)
+        .bind(PROFILE.augustin)
+        .bind(PROFILE.opticording)
+        .bind(PROFILE.island)
         .fetch_one(&mut **tx)
         .await?;
     let count = |value: i64| u32::try_from(value.max(0)).unwrap_or(u32::MAX);
@@ -311,12 +324,12 @@ async fn read_title_facts(
 // committed score from the same snapshot row that establishes first place.
 const TITLE_FACTS_SQL: &str = "WITH me AS (SELECT character_id,account_id,world_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid), \
  boss_categories AS MATERIALIZED (SELECT DISTINCT ON (boss_key) boss_key,category FROM game_character_bosstiary_kill_receipts WHERE character_id=encode($1,'hex')::uuid) SELECT \
- COALESCE((SELECT value FROM game_character_quest_tracks q WHERE q.character_id=me.character_id AND q.track_key='oteryn:taskboard/weekly/points'),0)::bigint AS task_board_points, \
- (SELECT count(*)=15 FROM game_character_quest_tracks q WHERE q.character_id=me.character_id AND q.track_key=ANY(ARRAY(SELECT 'oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/kv/cookcount-'||n::text FROM generate_series(2,16) n)) AND q.value>=1) AS hot_cuisine_menu, \
- EXISTS(SELECT 1 FROM game_character_quest_tracks q WHERE q.character_id=me.character_id AND q.track_key='oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/augustin_door' AND q.value=1) AS hero_of_bounac_finale, \
- EXISTS(SELECT 1 FROM game_character_quest_states q WHERE q.character_id=me.character_id AND q.quest_key='oteryn:quest.opticording_sphere_quest' AND q.completed_character_revision IS NOT NULL) AS planegazer_finale, \
+ COALESCE((SELECT value FROM game_character_quest_tracks q WHERE q.character_id=me.character_id AND q.track_key=$6),0)::bigint AS task_board_points, \
+ (SELECT count(*)=15 FROM game_character_quest_tracks q WHERE q.character_id=me.character_id AND q.track_key=ANY(ARRAY(SELECT $7::text||n::text FROM generate_series(2,16) n)) AND q.value>=1) AS hot_cuisine_menu, \
+ EXISTS(SELECT 1 FROM game_character_quest_tracks q WHERE q.character_id=me.character_id AND q.track_key=$8 AND q.value=1) AS hero_of_bounac_finale, \
+ EXISTS(SELECT 1 FROM game_character_quest_states q WHERE q.character_id=me.character_id AND q.quest_key=$9 AND q.completed_character_revision IS NOT NULL) AS planegazer_finale, \
  EXISTS(SELECT 1 FROM game_character_rotten_blood r WHERE r.character_id=me.character_id AND r.completed) AS rotten_blood_completed, \
- EXISTS(SELECT 1 FROM game_character_quest_tracks q WHERE q.character_id=me.character_id AND q.track_key='oteryn:quest-progress/schrodingers_island/visited' AND q.value=1) AS schrodinger_visit, \
+ EXISTS(SELECT 1 FROM game_character_quest_tracks q WHERE q.character_id=me.character_id AND q.track_key=$10 AND q.value=1) AS schrodinger_visit, \
  COALESCE((SELECT (progress->>'discovered')::boolean FROM game_character_cyclopedia c WHERE c.character_id=me.character_id),false) AS map_discovered, \
  EXISTS(SELECT 1 FROM game_character_quest_tracks q WHERE q.character_id=me.character_id AND q.track_key=$4 AND q.value=1) AS monk_pilgrimage, \
  COALESCE((SELECT balance FROM game_account_bank_balances b WHERE b.account_id=me.account_id AND b.world_id=me.world_id),0)::bigint AS bank_balance, \

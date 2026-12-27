@@ -1,4 +1,33 @@
 //! Source field identity conversion and safe-world eligibility, without Item authority.
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FieldItems {
+    pvp: [(u32, u32); 5],
+    safe: [(u32, u32); 2],
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static FIELD_ITEMS: std::sync::LazyLock<FieldItems> = std::sync::LazyLock::new(|| {
+    let data: FieldItems = serde_json::from_str(include_str!(
+        "../../../../../content/combat/field-items.json"
+    ))
+    .expect("invalid field-items content");
+    assert!(
+        data.pvp
+            .iter()
+            .chain(&data.safe)
+            .all(|&(from, to)| from != 0 && to != 0)
+    );
+    data
+});
+
+#[test]
+fn loads_field_items() {
+    std::sync::LazyLock::force(&FIELD_ITEMS);
+}
+
 pub fn select_safe_field(
     source_id: u32,
     world_no_pvp: bool,
@@ -24,20 +53,15 @@ pub fn select_source_field_id(
     no_pvp: bool,
     world_no_pvp: bool,
 ) -> u32 {
-    let pvp = match source_id {
-        2123 => 2118,
-        2124 => 2119,
-        2125 => 2120,
-        2126 => 2122,
-        2121 => 105,
-        other => other,
+    let convert = |table: &[(u32, u32)], id: u32| {
+        table
+            .iter()
+            .find_map(|&(from, to)| (from == id).then_some(to))
+            .unwrap_or(id)
     };
+    let pvp = convert(&FIELD_ITEMS.pvp, source_id);
     if player_owned && (no_pvp || world_no_pvp) {
-        match pvp {
-            105 => 2134,
-            2122 => 2135,
-            other => other,
-        }
+        convert(&FIELD_ITEMS.safe, pvp)
     } else {
         pvp
     }

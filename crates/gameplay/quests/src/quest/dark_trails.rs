@@ -7,19 +7,19 @@ use serde::Deserialize;
 // The public keys are used even without a Book. Read its header at compile
 // time and let the strict Data decoder below validate the whole document.
 const HEADER: (&str, &str, &str) = {
-    let mut reader = super::const_facts::Reader(EMBEDDED);
-    reader.token("{");
+    let mut reader = super::const_facts::Reader::new(EMBEDDED);
+    reader.token(b'{');
     reader.field("schema");
-    reader.text();
-    reader.token(",");
+    reader.nonempty_text();
+    reader.token(b',');
     reader.field("quest");
-    let quest = reader.text();
-    reader.token(",");
+    let quest = reader.nonempty_text();
+    reader.token(b',');
     reader.field("track_prefix");
-    let tracks = reader.text();
-    reader.token(",");
+    let tracks = reader.nonempty_text();
+    reader.token(b',');
     reader.field("transition_prefix");
-    (quest, tracks, reader.text())
+    (quest, tracks, reader.nonempty_text())
 };
 pub const QUEST: &str = HEADER.0;
 pub const TRACK_PREFIX: &str = HEADER.1;

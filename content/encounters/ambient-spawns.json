@@ -1,0 +1,41 @@
+{
+  "rooms": {
+    "soul-war-spite": {
+      "keys": [
+        "oteryn:creature.weeping_soul",
+        "oteryn:creature.spiteful_spitter"
+      ],
+      "count": 3,
+      "respawn_seconds": 10
+    },
+    "soul-war-hatred": {
+      "keys": [
+        "oteryn:creature.symbol_of_hatred"
+      ],
+      "count": 2,
+      "respawn_seconds": 10
+    },
+    "soul-war-cruelty": {
+      "keys": [
+        "oteryn:creature.poor_soul"
+      ],
+      "count": 1,
+      "respawn_seconds": 10
+    },
+    "soul-war-megalomania": {
+      "keys": [
+        "oteryn:creature.necromantic_focus",
+        "oteryn:creature.lesser_splinter_of_madness"
+      ],
+      "count": 3,
+      "respawn_seconds": 10
+    },
+    "callback-ragiaz": {
+      "keys": [
+        "oteryn:creature.bone_capsule"
+      ],
+      "count": 1,
+      "respawn_seconds": 60
+    }
+  }
+}

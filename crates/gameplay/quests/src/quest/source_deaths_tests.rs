@@ -300,6 +300,20 @@ fn ratmiral_source_death_binds_the_existing_damage_credit_transition() -> Result
         crate::quest::npc_rules::legacy_defaults(catalogue.catalogue(), &rule.quest, &hash)
             .is_some()
     );
+    let mount = rules()?
+        .iter()
+        .find(|other| other.quest == rule.quest && other.mount_reward.is_some())
+        .ok_or("missing mount credit")?;
+    let live = catalogue.catalogue();
+    let mut before_mount = live.transitions.clone();
+    for transitions in [&mut before_mount, &mut previous] {
+        transitions.insert(
+            mount.transition.clone(),
+            Rule::computed_predecessor(mount.transition()?),
+        );
+        let prior = crate::quest::definition_hash(&rule.quest, &live.tracks, transitions);
+        assert!(crate::quest::npc_rules::legacy_defaults(live, &rule.quest, &prior).is_some());
+    }
     let reward = rule.outfit_reward.as_ref().ok_or("Rascoohan base reward")?;
     assert_eq!(reward.grant_key(0), "oteryn:outfit.rascoohan/quest-grant/0");
     assert_eq!(reward.addons, 0);
@@ -468,5 +482,53 @@ fn poltergeist_prepare_death_received_transition_is_valid() -> Result<(), String
         QuestComparison::Eq(track.initial)
     );
     assert_eq!(transition.effects[0].effect, QuestEffectKind::Set(1));
+    Ok(())
+}
+
+#[test]
+fn a_mount_reward_belongs_to_every_damaging_player_once() -> Result<(), String> {
+    let track = "oteryn:quest-progress/quest/u12_60/apirates_tail/tentugly_killed";
+    let tentugly = serde_json::json!({
+        "creature": "oteryn:creature.tentugly_s_head",
+        "transition":
+            "oteryn:quest-transition/quest/u12_60/apirates_tail/tentugly_killed/creature_event_3",
+        "define_transition": false,
+        "mount_reward": "oteryn:content.mount.krakoloss",
+        "achievement": "oteryn:achievement/release_the_kraken",
+        "effects": [{
+            "track": track,
+            "default": 0,
+            "from": {"kind": "lt", "value": 1},
+            "set": 1
+        }]
+    });
+    let parse = |value: serde_json::Value| -> Result<Rule, String> {
+        let mut rule: Rule = serde_json::from_value(value).map_err(|error| error.to_string())?;
+        rule.quest = "oteryn:quest.a_pirates_tail".into();
+        Ok(rule)
+    };
+    let rule = parse(tentugly.clone())?;
+    validate_rule(&rule)?;
+    // The row a content file needs is the transition the catalogue already carries.
+    let loaded = crate::quest::loader::load_embedded_quest_state("tentugly-test")
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        loaded.catalogue().transition(&rule.transition),
+        Some(&rule.transition()?)
+    );
+    assert!(rule.recipient([0, 0, -7], true));
+    assert!(!rule.recipient([0, 0, -7], false));
+    assert!(rule.active(&BTreeMap::new()));
+    assert!(!rule.active(&BTreeMap::from([(track.into(), 1)])));
+    for (field, value) in [
+        ("mount_reward", serde_json::json!("oteryn:outfit.x")),
+        ("top_damage_only", serde_json::json!(true)),
+        ("encounter_only", serde_json::json!(true)),
+        ("room", serde_json::json!([1, 1, 2, 2, -7])),
+    ] {
+        let mut widened = tentugly.clone();
+        widened[field] = value;
+        assert!(validate_rule(&parse(widened)?).is_err(), "{field}");
+    }
     Ok(())
 }

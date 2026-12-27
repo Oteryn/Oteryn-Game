@@ -63,6 +63,13 @@
         "message_digest": {
           "type": "string"
         },
+        "plan_digest": {
+          "description": "Digest of the deferred job, once the request signs one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "rendered_message": {
           "type": "string"
         },

@@ -4,8 +4,16 @@ use crate::foundation::{MovementLocalPosition, MovementPositionSnapshot};
 use crate::map::overlay::TilePos;
 use crate::map::view::{MapFacts, placement_key};
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/services/travel/premium-tiles.json"),
+    adventurers_guild_return_action: u16,
+    floor: i16,
+    tile: (i32,i32),
+    x: (i32,i32),
+    y: (i32,i32),
+);
+
 /// Crystal 201189f8 `data-global/scripts/movements/teleport/adventurers_guild.lua:3-20`.
-const ADVENTURERS_GUILD_RETURN_ACTION: u16 = 4253;
+const ADVENTURERS_GUILD_RETURN_ACTION: u16 = PROFILE.adventurers_guild_return_action;
 // Crystal src/utils/utils_definitions.hpp:66, CONST_ME_TELEPORT.
 pub(super) const TELEPORT_EFFECT: u16 = 11;
 
@@ -112,9 +120,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let cell = stored.record.cell;
         if stored.record.world_id != self.world_id
-            || cell.floor != 7
-            || !((cell.x == 32367 && cell.y == 32231)
-                || ((32358..=32363).contains(&cell.x) && (32239..=32244).contains(&cell.y)))
+            || cell.floor != PROFILE.floor
+            || !((cell.x, cell.y) == PROFILE.tile
+                || ((PROFILE.x.0..=PROFILE.x.1).contains(&cell.x)
+                    && (PROFILE.y.0..=PROFILE.y.1).contains(&cell.y)))
         {
             return false;
         }

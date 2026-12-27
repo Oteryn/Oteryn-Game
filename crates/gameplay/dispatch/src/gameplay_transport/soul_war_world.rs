@@ -8,13 +8,39 @@ use crate::map::boot::BundleCollisionIndexExt;
 use oteryn_gameplay_encounter_rules::raid::source_claustrophobic::{Position, Raid, spec};
 use sha2::{Digest, Sha256};
 
-const REWARD_GATE: [i32; 3] = [33621, 31416, 10];
-const REWARD_LANDING: [i32; 3] = [33621, 31411, 10];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SoulWarWorldContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    reward_gate: [i32; 3],
+    reward_landing: [i32; 3],
+    hunts: [([i32; 3], [i32; 3]); 5],
+    low_level: &'static str,
+    denied: &'static str,
+    reward_refusal: &'static str,
+    level: u32,
+    effect: u16,
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static ENTRANCES: std::sync::LazyLock<SoulWarWorldContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/movement/soul-war-entrances.json"
+    ))
+    .expect("invalid soul war world content")
+});
+
+#[test]
+fn soul_war_world_content_invariants() {
+    assert_eq!(ENTRANCES.hunts.len(), 5);
+    assert!(ENTRANCES.hunts.windows(2).all(|w| w[0].0 < w[1].0));
+}
 
 pub(super) fn is_reward_gate_cell(at: MovementLocalPosition) -> bool {
     // The published World frame uses Global z. This only selects which
     // ordinary STEP needs a relocation acknowledgement.
-    [at.x, at.y, i32::from(at.floor)] == REWARD_GATE
+    [at.x, at.y, i32::from(at.floor)] == ENTRANCES.reward_gate
 }
 
 pub(super) async fn committed_step(
@@ -169,14 +195,15 @@ async fn hunt_entry(
     }
     let at = committed.position();
     let frame = context.source_frame();
-    let entrance = match frame.source_position((at.x, at.y, at.floor)) {
-        Some([33615, 31422, 10]) => Entrance::Hunt([34009, 31014, 9]),
-        Some([33618, 31422, 10]) => Entrance::Hunt([33972, 31041, 11]),
-        Some([33621, 31422, 10]) => Entrance::Hunt([33894, 31019, 8]),
-        Some([33624, 31422, 10]) => Entrance::Hunt([33858, 31831, 3]),
-        Some([33627, 31422, 10]) => Entrance::Hunt([33887, 31188, 10]),
-        Some(REWARD_GATE) if step.translated == committed => Entrance::Reward,
-        _ => return Ok(false),
+    let Some(source) = frame.source_position((at.x, at.y, at.floor)) else {
+        return Ok(false);
+    };
+    let entrance = if let Ok(index) = ENTRANCES.hunts.binary_search_by_key(&source, |row| row.0) {
+        Entrance::Hunt(ENTRANCES.hunts[index].1)
+    } else if source == ENTRANCES.reward_gate && step.translated == committed {
+        Entrance::Reward
+    } else {
+        return Ok(false);
     };
     let reward = matches!(entrance, Entrance::Reward);
     // The relocation rides on the STEP acknowledgement while its receipt is live.
@@ -228,10 +255,10 @@ async fn hunt_entry(
     };
     let (message, destination) = match entrance {
         Entrance::Hunt(destination) => {
-            let message = if player.character_facts().level < 250 {
-                Some("You need level 250 to enter here.")
+            let message = if player.character_facts().level < ENTRANCES.level {
+                Some(ENTRANCES.low_level)
             } else if !state.access() {
-                Some("Your soul does not yet resonate with the frequency required to enter here.")
+                Some(ENTRANCES.denied)
             } else {
                 None
             };
@@ -243,11 +270,11 @@ async fn hunt_entry(
             {
                 return Ok(true);
             }
-            (None, state.completed().then_some(REWARD_LANDING))
+            (None, state.completed().then_some(ENTRANCES.reward_landing))
         }
     };
     let reward_return = reward && destination.is_none();
-    let reward_message = "Defeat Goshnar's Megalomania before entering the reward room.";
+    let reward_message = ENTRANCES.reward_refusal;
     let destination = if let Some(destination) = destination {
         let Some((x, y, floor)) = frame.physical_position(destination) else {
             return Ok(true);
@@ -331,8 +358,10 @@ async fn hunt_entry(
             && let Some(z) = z.checked_neg()
             && let (Ok(x), Ok(y), Ok(floor)) = (x.try_into(), y.try_into(), z.try_into())
         {
-            map.facts
-                .emit_movement_effect(crate::map::overlay::TilePos { x, y, floor }, 11);
+            map.facts.emit_movement_effect(
+                crate::map::overlay::TilePos { x, y, floor },
+                ENTRANCES.effect,
+            );
         }
     };
     if message.is_none() && !reward {

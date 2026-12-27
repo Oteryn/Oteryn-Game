@@ -1,0 +1,34 @@
+{
+  "demon_skeleton": [
+    "oteryn:creature.demon_skeleton",
+    "Demon Skeletons",
+    "Gnomilly"
+  ],
+  "crystalcrusher": [
+    "oteryn:creature.crystalcrusher",
+    "Crystalcrushers",
+    "Gnombold"
+  ],
+  "drillworm": [
+    "oteryn:creature.drillworm",
+    "Drillworms",
+    "Gnomargery"
+  ],
+  "pythius_transition": "oteryn:quest-transition/native-kills/beregar/pythius",
+  "room_x": [
+    32559,
+    32573
+  ],
+  "room_y": [
+    31399,
+    31413
+  ],
+  "reward": [
+    32577,
+    31403,
+    -15
+  ],
+  "progress": "You have slayed {} out of {maximum} {species}.",
+  "completed": "Report the task to {npc}.",
+  "defeated": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/pythius_defeated"
+}

@@ -7,6 +7,7 @@ use crate::durability::quest_state::{
     CommittedQuestTransition, QuestCause, QuestTransitionOutcome, QuestTransitionRequest,
 };
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::npc_command::dialogue::quests::TEXT as LINES;
 use oteryn_gameplay_quests::quest::QuestRefusal;
 use oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback;
 use std::collections::BTreeMap;
@@ -382,7 +383,7 @@ pub(super) fn prepare(
     // two remaining souvenirs, retaining the real topic for the commit fence.
     use oteryn_gameplay_quests::quest::dark_trails::message_contains;
     let donor_topic = Topic::from(101);
-    let selection_topic = if context.2 == "oteryn:npc.jorge"
+    let selection_topic = if context.2 == crate::gameplay_transport::npc_command::JORGE
         && topic.number == 1
         && ["love elixir", "chaos critical dice"]
             .iter()
@@ -476,7 +477,7 @@ fn close_delivered_parcel(
     context: &Context,
     reply: &mut NpcTalkOutcome,
 ) {
-    if context.2 == "oteryn:npc.gnome_trooper"
+    if context.2 == crate::gameplay_transport::npc_command::GNOME_TROOPER
         && let Some(conversation) = &mut reply.conversation
         && let Some(npc) = chat.engaged(session)
         && chat.end_engagement(session, npc)
@@ -542,10 +543,7 @@ fn known_refusal(
             })
         };
         if reason == Some(QuestRefusal::SourceOfferingMissing) && failure_reply.is_empty() {
-            return (
-                completion,
-                vec!["You don't have the required items.".into()],
-            );
+            return (completion, vec![LINES.quest_dialogue_items.into()]);
         }
         return (completion, failure_reply);
     }
@@ -554,12 +552,8 @@ fn known_refusal(
         "oteryn:quest-reward/drift-watch-start" | "oteryn:quest-reward/drift-watch-report"
     ) {
         let line = match reason {
-            Some(QuestRefusal::RewardInventoryFull) => {
-                Some("Make some room in your backpack, then speak to me again.")
-            }
-            Some(QuestRefusal::RewardTooHeavy) => {
-                Some("Lighten your load, then speak to me again.")
-            }
+            Some(QuestRefusal::RewardInventoryFull) => Some(LINES.quest_dialogue_drift_room),
+            Some(QuestRefusal::RewardTooHeavy) => Some(LINES.quest_dialogue_drift_weight),
             _ => None,
         };
         if let Some(line) = line {
@@ -569,19 +563,15 @@ fn known_refusal(
     if reason == Some(QuestRefusal::TomeDeliveryCooldown) {
         return (
             Completion::KeepTopic,
-            vec!["I am still reading your last tome. I can accept another twenty hours after the last delivery.".into()],
+            vec![LINES.quest_dialogue_tome_cooldown.into()],
         );
     }
     // Crystal gnomally.lua:154–166 explains a failed delivery and closes this
     // exchange quote. Those lines do not belong to other NPCs.
     if transition.starts_with("oteryn:quest-reward/gnomally-exchange-") {
         let line = match reason {
-            Some(QuestRefusal::RewardInventoryFull) => {
-                Some("First make sure you have enough space in your inventory.")
-            }
-            Some(QuestRefusal::RewardTooHeavy) => {
-                Some("First make sure you have enough capacity to hold it.")
-            }
+            Some(QuestRefusal::RewardInventoryFull) => Some(LINES.quest_dialogue_gnomally_space),
+            Some(QuestRefusal::RewardTooHeavy) => Some(LINES.quest_dialogue_gnomally_capacity),
             _ => None,
         };
         if let Some(line) = line {
@@ -663,7 +653,7 @@ pub(super) async fn apply(
         unknown: true,
         ..rejected()
     };
-    if step.context.2 == "oteryn:npc.cledwyn"
+    if step.context.2 == crate::gameplay_transport::npc_command::CLEDWYN
         && step.transition.is_none()
         && step.next_topic == Some(Topic::from(3))
     {
@@ -674,7 +664,7 @@ pub(super) async fn apply(
         };
         if !outfits.contains_key(&845) && !outfits.contains_key(&846) {
             step.next_topic = None;
-            step.reply = vec!["Sorry, friend, but one good turn deserves another. You need to obtain the rift warrior outfit first.".into()];
+            step.reply = vec![LINES.quest_dialogue_rift_warrior.into()];
         }
     }
     // Resolve the admitted customer and existing wire bounds before a topic or

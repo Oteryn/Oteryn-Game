@@ -69,6 +69,8 @@ mod drinks;
 mod hireling;
 #[path = "store/inbox.rs"]
 mod inbox;
+#[path = "store/item_refund.rs"]
+mod item_refund;
 pub(super) use catalogue::RuntimeCatalogue;
 use catalogue::currency_text;
 
@@ -295,6 +297,25 @@ pub(super) fn active_catalogue_revision() -> &'static str {
 
 static BLESSING_CATALOGUE: LazyLock<Option<RuntimeCatalogue>> =
     LazyLock::new(RuntimeCatalogue::from_blessings);
+
+/// Parses the Store catalogues, the retained ones included, before the node serves.
+/// Login recovery reads all of them.
+pub(super) fn preload_content() {
+    assert!(PLATFORM_OFFERS.is_some(), "invalid Platform catalogue");
+    assert!(!PLATFORM_PREDECESSORS.is_empty(), "no retained catalogue");
+    assert!(
+        PREDECESSOR_CATALOGUES.iter().all(Option::is_some)
+            && [
+                &CATALOGUE,
+                &HIRELING_CATALOGUE,
+                &COSMETIC_CATALOGUE,
+                &BLESSING_CATALOGUE,
+            ]
+            .into_iter()
+            .all(|catalogue| catalogue.is_some()),
+        "invalid Store catalogue"
+    );
+}
 
 fn catalogue_for_key(key: &str) -> Option<&'static RuntimeCatalogue> {
     if key.starts_with(catalogue::BLESSING_OFFER_PREFIX) {
@@ -1634,6 +1655,7 @@ async fn deliver(
             intent.grant_key.as_deref() == Some(unit.key.as_str()) && unit.count == quantity
         }),
     }?;
+    let copies = catalogue.item_units(&binding.offer_key).iter().filter(|listed| *listed == unit).count();
     let (definition, furniture) = unit.delivered(&binding.offer_key);
     let native = owner.active_generation?.native_gameplay()?;
     let item = if matches!(purchase.map(|p| &p.action),Some(HirelingStoreAction::Hire {..})) {
@@ -1651,6 +1673,7 @@ async fn deliver(
         purchase_request_id: Some(*binding.purchase_request_id.as_bytes()),
         command,
         furniture,
+        listed_copies: u16::try_from(copies).ok()?,
         mint: RewardClaimInboxMintRequest {
             claim: TypedDefinitionRef {
                 family: "StoreOffer".into(),
@@ -1905,6 +1928,10 @@ pub(super) fn uuid_bytes(text: &str) -> Option<[u8; 16]> {
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "store/platform_price_list_tests.rs"]
 mod platform_price_list_tests;
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[path = "store/services_amendment_tests.rs"]
+mod services_amendment_tests;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "store/tests.rs"]

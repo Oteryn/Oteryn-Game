@@ -7,6 +7,7 @@ use super::spell_item_transaction::{
     check_transaction,
 };
 use super::spell_items_abi::{QualifiedItemDefinition, SpellItemTransactionRequest};
+use crate::durability::field_removal::GROUND_FIELDS;
 use sqlx::{Postgres, Row, Transaction};
 use std::time::Duration;
 
@@ -537,9 +538,9 @@ pub(super) async fn schedule_source_scope_intrinsic_transform_in_transaction(
         .as_ref()
         .ok_or(SpellItemError::Rejected("source transform decay missing"))?;
     if definition.definition.family != "Item"
-        || definition.definition.production_key != "oteryn:item.tibia.i43297"
+        || definition.definition.production_key != GROUND_FIELDS.transform
         || definition.definition.revision_ref != "definition-r1"
-        || decay.duration_millis != 248_000
+        || decay.duration_millis != GROUND_FIELDS.transform_ms
         || decay.target.is_some()
         || !definition.decay_chain.is_empty()
         || !definition.materializable
@@ -553,12 +554,11 @@ pub(super) async fn schedule_source_scope_intrinsic_transform_in_transaction(
             "closed source transform decay policy",
         ));
     }
-    let deadline =
-        original_execution_unix_ms
-            .checked_add(248_000)
-            .ok_or(SpellItemError::Rejected(
-                "source transform deadline overflow",
-            ))?;
+    let deadline = original_execution_unix_ms
+        .checked_add(i64::from(GROUND_FIELDS.transform_ms))
+        .ok_or(SpellItemError::Rejected(
+            "source transform deadline overflow",
+        ))?;
     sqlx::query("INSERT INTO game_spell_field_temporal_schedules(item_instance_id,source_stage,source_transaction_id,source_ordinal,duration_millis,expires_at_unix_ms,definition_family,definition_production_key,definition_revision,target_family,target_production_key,target_revision,content_digest,blocks_movement,blocks_projectile,immovable_block_solid) VALUES(encode($1,'hex')::uuid,1,encode($2,'hex')::uuid,$3,248000,$4,'Item','oteryn:item.tibia.i43297','definition-r1',NULL,NULL,NULL,$5,false,false,false)")
         .bind(item.as_slice()).bind(transaction_id.as_slice())
         .bind(i32::try_from(ordinal).map_err(|_|SpellItemError::Rejected("source transform ordinal"))?)

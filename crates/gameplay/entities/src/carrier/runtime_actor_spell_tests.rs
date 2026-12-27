@@ -1823,6 +1823,35 @@ fn raw_damage_batch_lethal_projection_retains_owner_timestamp() {
 }
 
 #[test]
+fn raw_hits_of_the_world_never_fill_the_receipts_of_a_creature() {
+    let mut f = fixture(1);
+    let target = f.targets[0];
+    let health = f.runtime.creature_combat_facts(target, 0).unwrap().health;
+    let hits = i64::try_from(COMBAT01_DAMAGE_RECEIPTS_PER_CREATURE_GENERATION_MAX).unwrap() + 2;
+    assert!(health > hits);
+    for hit in 1..=hits {
+        let occurrence = format!("test.raw.{hit}");
+        let binding = format!("{occurrence}\0binding");
+        let result = f
+            .runtime
+            .borrow_exact_actor_commit_at(456)
+            .commit_raw_creature_damage_batch(
+                &[target],
+                OwnerDamageCommand {
+                    target: b"test:creature",
+                    occurrence: occurrence.as_bytes(),
+                    binding: binding.as_bytes(),
+                    damage: 1,
+                },
+                |results| Ok(results[0]),
+            )
+            .unwrap();
+        assert!(result.applied);
+        assert_eq!(result.health_after, health - hit);
+    }
+}
+
+#[test]
 fn sapling_pressure_tick_binding_is_admitted_by_the_damage_ledger() {
     for due in [0, 256, u64::MAX] {
         let mut f = fixture(1);

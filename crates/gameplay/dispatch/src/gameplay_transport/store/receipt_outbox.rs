@@ -208,7 +208,7 @@ pub(super) async fn publish_delivery(
     .await
 }
 
-async fn publish_at_current_generation(
+pub(super) async fn publish_at_current_generation(
     root: &DurabilityRoot,
     client: &mut StoreClient,
     original_generation: &str,
@@ -248,6 +248,11 @@ async fn reconcile_operation(
         OperationKind::Deliver => {
             let intent = client.read_intent(OperationKind::Deliver, id).await.ok()?;
             reconcile_delivery(root, authority, restore_generation, client, intent).await
+        }
+        OperationKind::RevokeUnclaimed => {
+            // Only a stored service decision answers a service; this read leaves it alone.
+            let intent = client.read_intent(kind, id).await.ok()?;
+            super::item_refund::revoke(root, client, &intent).await.ok()
         }
         _ => None,
     }

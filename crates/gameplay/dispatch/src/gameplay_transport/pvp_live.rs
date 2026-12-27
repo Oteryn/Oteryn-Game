@@ -61,12 +61,40 @@ pub(super) async fn black_skull_is_clear(
 }
 
 pub(super) const POISON_ARROW_CONDITION: &str = "oteryn:weapon.poison_arrow";
+/// The damage over time that a hit of a player's creature leaves on another player.
+const SUMMON_HIT_CONDITION: &str = "oteryn:creature.summon_hit";
 
-pub(super) fn is_poison_arrow(
+/// Damage over time that a weapon or a creature of a player left on another player.
+pub(super) fn is_player_hit(
     provenance: &oteryn_gameplay_foundation::foundation::condition::ConditionProvenance<String>,
 ) -> bool {
     provenance.source_kind == crate::foundation::ConditionSourceKind::Player
-        && provenance.definition_key == POISON_ARROW_CONDITION
+        && [POISON_ARROW_CONDITION, SUMMON_HIT_CONDITION]
+            .contains(&provenance.definition_key.as_str())
+}
+
+/// The condition that a hit of a player's creature leaves on another player, as a condition of
+/// that player: its ticks are dealt by the owner of the poison arrow's.
+pub(super) fn summon_hit_condition(
+    definition: &crate::foundation::ConditionDefinition,
+) -> Option<crate::foundation::ConditionDefinition> {
+    use crate::foundation::{ConditionDefinition, ConditionValues};
+    let revision = definition.revision();
+    match definition.values() {
+        // That owner deals no agony.
+        ConditionValues::Agony { .. } | ConditionValues::AgonyRamp { .. } => None,
+        ConditionValues::DamageSchedule { element } => ConditionDefinition::new_damage_schedule(
+            SUMMON_HIT_CONDITION,
+            revision,
+            element,
+            definition.source_damage_schedule()?.clone(),
+        ),
+        values @ (ConditionValues::DamageOverTime { .. }
+        | ConditionValues::DamageSequence { .. }) => {
+            ConditionDefinition::new(SUMMON_HIT_CONDITION, revision, values)
+        }
+        _ => Some(definition.clone()),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -732,7 +760,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
         protection: PvpSwingProtection<'_, 'a>,
         damage: crate::spell::cast::PreparedWheelAttackHit,
-        condition: Option<(
+        conditions: Vec<(
             crate::foundation::ConditionDefinition,
             oteryn_simulation_determinism::DecisionOccurrenceId,
         )>,
@@ -759,7 +787,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .stage_pvp_swing_leech(runtime, &physical, leech)
                 .ok()?;
         }
-        if let Some((definition, occurrence)) = &condition {
+        for (definition, occurrence) in &conditions {
             player.stage_pvp_hit_condition(
                 runtime.content_pin().server_artifact_digest(),
                 target,
@@ -778,7 +806,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         for item in &protection.spends {
             binding.update(item);
         }
-        if let Some((definition, occurrence)) = condition {
+        for (definition, occurrence) in conditions {
             binding.update(format!("{definition:?}{occurrence:?}").as_bytes());
         }
         let binding = binding.finalize().into();
@@ -1622,5 +1650,52 @@ pub(super) mod faults {
         assert!(take(Point::BeforeCommit));
         assert_eq!(consumed.try_recv(), Ok(()));
         assert!(!take(Point::BeforeCommit));
+    }
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod summon_hit_tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use crate::foundation::{ConditionDefinition, ConditionValues, DotElement};
+
+    /// Only damage over time is renamed for the owner of its ticks; agony, which that owner
+    /// does not deal, is left out before it reaches a player.
+    #[test]
+    fn a_player_gets_the_poison_and_the_slowness_of_a_summon_but_no_agony() {
+        let made =
+            |values| summon_hit_condition(&ConditionDefinition::new("test:bite", 3, values)?);
+        let values = ConditionValues::DamageOverTime {
+            element: DotElement::Poison,
+            total_min: 10,
+            total_max: 10,
+            per_tick: 1,
+            interval_ms: 2_000,
+            delayed: true,
+        };
+        let poison = made(values).unwrap();
+        assert_eq!(
+            (poison.key(), poison.revision(), poison.values()),
+            (SUMMON_HIT_CONDITION, 3, values)
+        );
+        let slow = made(ConditionValues::Speed {
+            paralysis: true,
+            range: oteryn_gameplay_domain::domain::condition::SpeedRange {
+                a_min: 0,
+                b_min: -40,
+                a_max: 0,
+                b_max: -40,
+            },
+            duration_ms: 5_000,
+        });
+        assert_eq!(slow.unwrap().key(), "test:bite");
+        let agony = ConditionValues::Agony {
+            total_min: 10,
+            total_max: 10,
+            per_tick: 1,
+            interval_ms: 2_000,
+            delayed: true,
+        };
+        assert!(made(agony).is_none());
     }
 }

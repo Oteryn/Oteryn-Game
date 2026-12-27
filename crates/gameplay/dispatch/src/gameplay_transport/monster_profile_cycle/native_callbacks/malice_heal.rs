@@ -1,4 +1,27 @@
 //! Native area defenses: CombatNull dispel followed by filtered monster healing.
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AreaHeals {
+    named: String,
+    masterless: [String; 2],
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static AREA_HEALS: std::sync::LazyLock<AreaHeals> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/combat/area-heal-routing.json"
+    ))
+    .expect("invalid embedded combat/area-heal-routing.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_area_heals() {
+    assert!(!AREA_HEALS.masterless.contains(&AREA_HEALS.named));
+}
+
 use super::*;
 use crate::content::creature_attack_geometry::{self as geometry, Facing};
 use crate::creature_area_heal::{AreaHealSource, CreatureHealCatalog};
@@ -16,18 +39,18 @@ impl HealTargets {
         if proposal.list != crate::ai_think::profile_schedule::ScheduleList::Defence {
             return None;
         }
-        match proposal.ability.key.as_str() {
-            "oteryn:ability.spell.heal_malice"
-                if runtime.matches_live_creature_identity(
+        match &proposal.ability.key {
+            key if key == &AREA_HEALS.named
+                && runtime.matches_live_creature_identity(
                     proposal.issuer,
-                    b"oteryn:creature.soul_cage",
+                    crate::gameplay_transport::kill_reward::soul_cage().as_bytes(),
                 ) =>
             {
                 Some(Self::Named)
             }
             // Crystal 201189f data/scripts/spells/healing/heal_monsters{,_9x9}.lua.
-            "oteryn:ability.spell.heal_monster" | "oteryn:ability.spell.heal_monster_9x9"
-                if runtime.contains_live_creature(proposal.issuer) =>
+            key if AREA_HEALS.masterless.contains(key)
+                && runtime.contains_live_creature(proposal.issuer) =>
             {
                 Some(Self::Masterless)
             }
@@ -201,21 +224,7 @@ impl NativeAreaDefences {
                     .map_err(|_| ())?;
                 work.next_heal = end;
             }
-            let binding = runtime.binding();
-            for at in work.tiles.iter().copied().filter_map(visual_position) {
-                let facts = &index.map().facts;
-                let scope = binding.runtime_scope();
-                if matches!(scope, crate::foundation::RuntimeScopeRefV1::Instance { .. }) {
-                    facts.emit_scoped_movement_effect(
-                        scope,
-                        binding.scope_generation(),
-                        at,
-                        work.effect,
-                    );
-                } else {
-                    facts.emit_movement_effect(at, work.effect);
-                }
-            }
+            show_on(runtime, index.map(), &work.tiles, work.effect);
             let work = self.pending.take().ok_or(())?;
             self.memos.insert(
                 p.issuer,
@@ -230,61 +239,21 @@ impl NativeAreaDefences {
     }
 }
 
-async fn prepare(
+/// The tiles that the area of `details` reaches around `issuer` and that a combat may touch.
+pub(super) async fn area_tiles(
     runtime: &ChannelRuntimeV1,
-    states: &ChannelSpellStates,
     room: &QualifiedNativeEntryRoom,
-    native: &NativeGameplayState,
     map: &mut CurrentMonsterMap<'_, '_>,
-    (p, targets): (&ProfileAbilityProposal, HealTargets),
-    sequence: u64,
-) -> Result<Work, ()> {
-    let record = native
-        .creature_profiles()
-        .records
-        .iter()
-        .find(|record| {
-            runtime.matches_live_creature_identity(p.issuer, record.profile.target.key.as_bytes())
-        })
-        .ok_or(())?;
-    // This existing qualifier binds the actual Creature/defense/Ability/Heal
-    // Effect/Formula and target filter, including the paralysis dispel.
-    let source =
-        AreaHealSource::from_current_native(runtime, native, &record.profile.target, p.entry_index)
-            .map_err(|_| ())?;
-    if source.ability != p.ability || !source.requires_paralysis_removal() {
-        return Err(());
-    }
-    let filter = source.filter.as_ref().ok_or(())?;
-    let kind = match targets {
-        HealTargets::Named => crate::content::ProjectV2AffectsKind::NamedCreatures,
-        HealTargets::Masterless => crate::content::ProjectV2AffectsKind::MasterlessMonsters,
-    };
-    if filter.kind != kind {
-        return Err(());
-    }
-    let definitions = record.attack_definitions.as_ref().ok_or(())?;
-    let details = definitions
-        .profiles
-        .iter()
-        .find_map(|profile| {
-            if profile.target != p.ability {
-                return None;
-            }
-            let crate::content::ProjectV2AuthoringProfileData::Ability(ability) = &profile.data
-            else {
-                return None;
-            };
-            ability.details.as_deref()
-        })
-        .ok_or(())?;
+    issuer: ExactActorRef,
+    details: &crate::content::ProjectV2AbilityDetails,
+) -> Result<Vec<MovementLocalPosition>, ()> {
     let area = details.area.as_ref().ok_or(())?;
     let from = runtime
-        .read_actor_position(p.issuer)
+        .read_actor_position(issuer)
         .map_err(|_| ())?
         .position();
     let facing = match runtime
-        .read_actor_position(p.issuer)
+        .read_actor_position(issuer)
         .map_err(|_| ())?
         .facing()
         .ok_or(())?
@@ -350,6 +319,77 @@ async fn prepare(
     if !map.validate_transaction(runtime).await {
         return Err(());
     }
+    Ok(tiles)
+}
+
+/// Shows `effect` on every tile of `tiles`.
+pub(super) fn show_on(
+    runtime: &ChannelRuntimeV1,
+    map: &crate::map::boot::BundleMap,
+    tiles: &[MovementLocalPosition],
+    effect: u16,
+) {
+    let binding = runtime.binding();
+    for at in tiles.iter().copied().filter_map(visual_position) {
+        let facts = &map.facts;
+        let scope = binding.runtime_scope();
+        if matches!(scope, crate::foundation::RuntimeScopeRefV1::Instance { .. }) {
+            facts.emit_scoped_movement_effect(scope, binding.scope_generation(), at, effect);
+        } else {
+            facts.emit_movement_effect(at, effect);
+        }
+    }
+}
+
+async fn prepare(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    room: &QualifiedNativeEntryRoom,
+    native: &NativeGameplayState,
+    map: &mut CurrentMonsterMap<'_, '_>,
+    (p, targets): (&ProfileAbilityProposal, HealTargets),
+    sequence: u64,
+) -> Result<Work, ()> {
+    let record = native
+        .creature_profiles()
+        .records
+        .iter()
+        .find(|record| {
+            runtime.matches_live_creature_identity(p.issuer, record.profile.target.key.as_bytes())
+        })
+        .ok_or(())?;
+    // This existing qualifier binds the actual Creature/defense/Ability/Heal
+    // Effect/Formula and target filter, including the paralysis dispel.
+    let source =
+        AreaHealSource::from_current_native(runtime, native, &record.profile.target, p.entry_index)
+            .map_err(|_| ())?;
+    if source.ability != p.ability || !source.requires_paralysis_removal() {
+        return Err(());
+    }
+    let filter = source.filter.as_ref().ok_or(())?;
+    let kind = match targets {
+        HealTargets::Named => crate::content::ProjectV2AffectsKind::NamedCreatures,
+        HealTargets::Masterless => crate::content::ProjectV2AffectsKind::MasterlessMonsters,
+    };
+    if filter.kind != kind {
+        return Err(());
+    }
+    let definitions = record.attack_definitions.as_ref().ok_or(())?;
+    let details = definitions
+        .profiles
+        .iter()
+        .find_map(|profile| {
+            if profile.target != p.ability {
+                return None;
+            }
+            let crate::content::ProjectV2AuthoringProfileData::Ability(ability) = &profile.data
+            else {
+                return None;
+            };
+            ability.details.as_deref()
+        })
+        .ok_or(())?;
+    let tiles = area_tiles(runtime, room, map, p.issuer, details).await?;
     let catalog = CreatureHealCatalog::from_current_native(runtime, native).map_err(|_| ())?;
     let mut cures = Vec::new();
     let mut heals = Vec::new();

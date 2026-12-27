@@ -2,11 +2,11 @@
 //! execute dialogue/services, or modify the active world's Content generation.
 
 /// The source-bound Dawnport vocation-choice NPC.
-pub const DAWNPORT_CHOICE_NPC: &str = "oteryn:npc.oressa";
+pub use service_bindings::DAWNPORT_CHOICE_NPC;
 
 // Pinned Oressa BR revid 417244 names these four choices. Monk is a real vocation,
 // but its acquisition through this NPC needs its own qualified Reference evidence.
-pub const BASE_VOCATIONS: [&str; 4] = ["knight", "paladin", "druid", "sorcerer"];
+pub use service_bindings::BASE_VOCATIONS;
 
 use super::{
     ProjectError, ProjectEvidenceLimits, ProjectFilesystemError, ProjectFilesystemLimits,
@@ -270,3 +270,56 @@ impl NpcDataCatalogue {
 pub const VOICE_INTERVAL: &str = "oteryn:source.npc.voice_interval_ms";
 pub const VOICE_CHANCE: &str = "oteryn:source.npc.voice_chance_percent";
 pub const VOICE_LINES: &str = "oteryn:source.npc.voice_lines";
+
+pub mod weekday {
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../content/npcs/weekday-destinations.json"),
+        rashid: [(Key, u16, u16, i8); 7],
+        rashid_key: Key,
+    );
+    pub const RASHID: [(&str, u16, u16, i8); 7] = PROFILE.rashid;
+    pub const RASHID_KEY: &str = PROFILE.rashid_key;
+}
+#[test]
+fn weekday_destinations_loads() {
+    assert!(
+        weekday::RASHID
+            .iter()
+            .all(|(name, _, _, z)| !name.is_empty() && (0..=15).contains(z))
+    );
+}
+
+pub mod service_bindings {
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../content/npcs/service-bindings.json"),
+        dawnport_choice_npc: Key,
+        base_vocations: [Key; 4],
+        postman_tour_track: Key,
+        targuna_cash_fare: u64,
+        phoenix_preparation: Key,
+        phoenix_service: Key,
+        phoenix_storage: Key,
+        npc: Key,
+        promotion_service: Key,
+        transfer_service: Key,
+        transfer_route: Key,
+        substring_service: Key,
+    );
+    pub const DAWNPORT_CHOICE_NPC: &str = PROFILE.dawnport_choice_npc;
+    pub const BASE_VOCATIONS: [&str; 4] = PROFILE.base_vocations;
+    pub const POSTMAN_TOUR_TRACK: &str = PROFILE.postman_tour_track;
+    pub const TARGUNA_CASH_FARE: u64 = PROFILE.targuna_cash_fare;
+    pub const PHOENIX_PREPARATION: &str = PROFILE.phoenix_preparation;
+    pub const PHOENIX_SERVICE: &str = PROFILE.phoenix_service;
+    pub const PHOENIX_STORAGE: &str = PROFILE.phoenix_storage;
+    pub const NPC: &str = PROFILE.npc;
+    pub const PROMOTION_SERVICE: &str = PROFILE.promotion_service;
+    pub const TRANSFER_SERVICE: &str = PROFILE.transfer_service;
+    pub const TRANSFER_ROUTE: &str = PROFILE.transfer_route;
+    pub const SUBSTRING_SERVICE: &str = PROFILE.substring_service;
+}
+#[test]
+fn service_bindings_loads() {
+    assert!(BASE_VOCATIONS.iter().all(|v| !v.is_empty()));
+    const { assert!(service_bindings::TARGUNA_CASH_FARE > 0) };
+}

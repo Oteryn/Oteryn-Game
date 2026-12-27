@@ -1,5 +1,53 @@
 use std::collections::BTreeSet;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lines<'a> {
+    points: &'a str,
+    boss_points: &'a str,
+    ask: &'a str,
+    rank: &'a str,
+    hunted: &'a str,
+    required: &'a str,
+    creature: &'a str,
+    reported: &'a str,
+    complete: &'a str,
+    enter: &'a str,
+    entered: &'a str,
+    report: &'a str,
+    defeated: &'a str,
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
+    let source = include_str!("../../../../../../content/quests/grizzly-journal.json");
+    assert!(source.trim_start().starts_with('{'));
+    let lines: Lines = serde_json::from_str(source).expect("invalid grizzly-journal text");
+    assert!(
+        [
+            lines.hunted,
+            lines.required,
+            lines.creature,
+            lines.enter,
+            lines.entered,
+            lines.defeated
+        ]
+        .iter()
+        .all(|line| line.contains("{}"))
+    );
+    assert_eq!(source.matches('{').count(), 7);
+    assert_eq!(source.matches('}').count(), 7);
+    lines
+});
+
+#[test]
+fn embedded_grizzly_journal_loads() {
+    std::sync::LazyLock::force(&LINES);
+}
+
 use super::*;
 use crate::quest::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack, QuestTransition,
@@ -150,16 +198,14 @@ pub fn journal(
     let track = format!("oteryn:{}", source_track.split_once(':')?.1);
     let content = if track == storage_track(QUEST_LOG_STORAGE) {
         J::Fixed(T::Template(vec![
-            P::Text("Paw and Fur points: ".into()),
+            P::Text(LINES.points.into()),
             P::Track(storage_track(POINTS_STORAGE)),
-            P::Text(". Boss points: ".into()),
+            P::Text(LINES.boss_points.into()),
             P::Track(storage_track(BOSS_POINTS_STORAGE)),
-            P::Text(". Ask Grizzly Adams about tasks, promotions and bosses.".into()),
+            P::Text(LINES.ask.into()),
         ]))
     } else if track == storage_track(PROMOTION_STORAGE) {
-        J::Fixed(T::Text(
-            "Grizzly Adams has confirmed this Paw and Fur rank.".into(),
-        ))
+        J::Fixed(T::Text(LINES.rank.into()))
     } else if let Some(task) = super::catalogue()
         .ok()?
         .tasks
@@ -167,31 +213,22 @@ pub fn journal(
         .find(|task| track == storage_track(KILLS_STORAGE_BASE + u32::from(task.id)))
     {
         let mut pieces = vec![
-            P::Text(format!("Hunted {}: ", task.name)),
+            P::Text(LINES.hunted.replace("{}", &task.name)),
             P::TrackerCounter(storage_track(KILL_COUNTER_BASE + u32::from(task.id))),
-            P::Text(format!(
-                "/{}. Return to Grizzly Adams when the hunt is complete.",
-                task.required
-            )),
+            P::Text(LINES.required.replace("{}", &task.required.to_string())),
         ];
         for creature in &task.creatures {
             if let Some(storage) = creature.alt_storage {
                 pieces.extend([
-                    P::Text(format!(" {}: ", creature.name)),
+                    P::Text(LINES.creature.replace("{}", &creature.name)),
                     P::TrackerCounter(storage_track(storage)),
                 ]);
             }
         }
         J::PerStage(BTreeMap::from([
             (0, T::Template(pieces)),
-            (
-                1,
-                T::Text("You reported this hunt and received its rewards.".into()),
-            ),
-            (
-                2,
-                T::Text("You completed the available repetitions of this hunt.".into()),
-            ),
+            (1, T::Text(LINES.reported.into())),
+            (2, T::Text(LINES.complete.into())),
         ]))
     } else {
         let boss = super::catalogue()
@@ -200,28 +237,16 @@ pub fn journal(
             .iter()
             .find(|boss| track == storage_track(boss.storage))?;
         J::PerStage(BTreeMap::from([
-            (
-                1,
-                T::Text(format!("You may enter the lair of {}.", boss.name)),
-            ),
+            (1, T::Text(LINES.enter.replace("{}", &boss.name))),
             (
                 2,
                 T::Template(vec![
-                    P::Text(format!(
-                        "You entered the lair of {}. Boss kills: ",
-                        boss.name
-                    )),
+                    P::Text(LINES.entered.replace("{}", &boss.name)),
                     P::Track(storage_track(boss.kill_storage)),
-                    P::Text(". Report to Grizzly Adams after the encounter.".into()),
+                    P::Text(LINES.report.into()),
                 ]),
             ),
-            (
-                3,
-                T::Text(format!(
-                    "You defeated {} and reported the result.",
-                    boss.name
-                )),
-            ),
+            (3, T::Text(LINES.defeated.replace("{}", &boss.name))),
         ]))
     };
     Some(QuestLogMission {

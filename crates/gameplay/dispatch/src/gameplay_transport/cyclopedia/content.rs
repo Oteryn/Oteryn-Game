@@ -6,8 +6,6 @@ use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
 use crate::content::{ActiveGeneration, NativeEntryMovementCells};
 use crate::map::boot::{BundleCollisionIndexExt, BundleMap};
 
-const ROOKGAARD_SUBAREA: u32 = 317;
-
 pub(in crate::gameplay_transport) struct AdmittedArea {
     pub digest: [u8; 32],
     pub pool: Vec<Point>,
@@ -99,7 +97,8 @@ fn admit_source(
     let mut visible = Vec::with_capacity(sampling.generated_count);
     // Crystal 201189f8 restricts Rookgaard POIs to z=7 and z=8. Bundle floors negate z.
     'candidates: for run in table.runs.iter().filter(|run| {
-        run.subarea == subarea && (subarea != ROOKGAARD_SUBAREA || matches!(run.floor, -8 | -7))
+        run.subarea == subarea
+            && (subarea != DISCOVERY.rookgaard || DISCOVERY.floors.contains(&run.floor))
     }) {
         for x in run.begin..run.end {
             let point = Point {
@@ -146,10 +145,10 @@ fn rules(active: Option<&ActiveGeneration>) -> Option<BasicArea> {
     let native = active?.native_gameplay()?;
     let index = native.item_index()?;
     for key in [
-        "oteryn:item.tibia.i2854",
-        "oteryn:item.tibia.i3031",
-        "oteryn:item.tibia.i3035",
-        "oteryn:item.tibia.i3043",
+        DISCOVERY.backpack,
+        crate::domain::currency::Coin::Gold.production_key(),
+        crate::domain::currency::Coin::Platinum.production_key(),
+        crate::domain::currency::Coin::Crystal.production_key(),
     ] {
         index.revision(key)?;
     }

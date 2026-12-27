@@ -5,16 +5,41 @@
 use super::*;
 use crate::durability::spell_items_abi::QualifiedItemDefinition;
 
-const STAGES: [(u32, u32, u32); 8] = [
-    (35949, 200_000, 35950),
-    (35950, 1_000, 35951),
-    (35951, 200_000, 35952),
-    (35952, 1_000, 35949),
-    (35969, 200_000, 35970),
-    (35970, 1_000, 35971),
-    (35971, 200_000, 35972),
-    (35972, 1_000, 35969),
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: String,
+    stages: [(u32, u32, u32); 8],
+    #[serde(borrow)]
+    transforms: [(&'a str, &'a str); 4],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/houses/aqueduct.json"
+    ))
+    .expect("invalid embedded aqueduct")
+});
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert!(DATA.stages.windows(2).all(|w| w[0].0 < w[1].0));
+    assert!(
+        DATA.stages
+            .iter()
+            .all(|&(_, ms, next)| ms > 0 && DATA.stages.iter().any(|r| r.0 == next))
+    );
+    assert_eq!(DATA.transforms.len(), 4);
+    assert!(
+        DATA.transforms
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !DATA.transforms[..i].iter().any(|other| other == row))
+    );
+}
 
 pub(super) async fn prepare(
     tx: &mut crate::durability::item_mint_audit::Type2Transaction<'_>,
@@ -28,13 +53,8 @@ pub(super) async fn prepare(
         before.production_key.as_str(),
         after.production_key.as_str(),
     );
-    if !matches!(
-        pair,
-        ("oteryn:item.tibia.i35949", "oteryn:item.tibia.i35969")
-            | ("oteryn:item.tibia.i35969", "oteryn:item.tibia.i35949")
-            | ("oteryn:item.tibia.i35951", "oteryn:item.tibia.i35971")
-            | ("oteryn:item.tibia.i35971", "oteryn:item.tibia.i35951")
-    ) || before.family != "Item"
+    if !DATA.transforms.contains(&pair)
+        || before.family != "Item"
         || after.family != "Item"
         || before.revision_ref != after.revision_ref
     {
@@ -42,7 +62,7 @@ pub(super) async fn prepare(
     }
     // Validate the complete cycle from the activated policy. A missing intermediate
     // definition cannot become a guessed timer target after the first transition.
-    for (id, duration, next) in STAGES {
+    for (id, duration, next) in DATA.stages {
         let key = format!("oteryn:item.tibia.i{id}");
         let Some(qualified) = native
             .item_policy(&key, &before.revision_ref)

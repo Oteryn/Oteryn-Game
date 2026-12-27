@@ -96,6 +96,12 @@ with or without 803, and 0 only from its death until its corpse replaces it. Fie
 its name under capability 286, because that field is never blank; a client that selected 803 draws
 neither the name nor the bar over the creature.
 
+Capability 803 also admits one quest icon on a creature: field 14 with category 0, id 9
+(PurpleShield) and count 1..20, the shields of The Monster (Crystal
+`data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua:57,180-195`). Without 803 the
+encoder omits it and a decoder refuses it, so the bytes under capability 372 alone stay the same. On
+a player this icon fails closed.
+
 Source: Crystal `201189f8 src/server/network/protocol/protocolgame.cpp:7883-7894` and
 `:9204-9229` (hidden type, empty name, health byte 0). The mark follows the creature type's
 `healthHidden` flag. Scripts that switch the flag on a living creature are not modelled.
