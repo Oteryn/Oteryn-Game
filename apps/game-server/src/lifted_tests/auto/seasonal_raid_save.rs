@@ -77,18 +77,24 @@ async fn check_seasons(harness: &Harness) -> TestResult {
         active_layers: Vec::new(),
     };
     let catalogue = RaidCatalogue::embedded().map_err(debug)?;
+    let pumpkin = repeating_pumpkin()?;
+    const HOUR_MS: i64 = 3_600_000;
     const DAY_MS: i64 = 86_400_000;
-    for (key, first_save_utc, days) in [
+    for (catalogue, key, first_save_utc, days) in [
         (
+            &catalogue,
             "oteryn:raid.raid.undead_jester_invasion",
             "2026-04-01 08:00:00+00",
             14,
         ),
         (
+            &catalogue,
             "oteryn:raid.raid.grynch_clan_goblin_invasion",
             "2026-12-20 09:00:00+00",
             8,
         ),
+        // Before the next save this raid also returns every four hours.
+        (&pumpkin, PUMPKIN, "2027-10-31 09:00:00+00", 3),
     ] {
         let save_ms: i64 =
             sqlx::query_scalar("SELECT (extract(epoch FROM $1::text::timestamptz)*1000)::bigint")
@@ -103,7 +109,11 @@ async fn check_seasons(harness: &Harness) -> TestResult {
             (0, true, false),
             (CHECK_INTERVAL_MS, false, true),
             (2 * CHECK_INTERVAL_MS, false, false),
-            (DAY_MS - CHECK_INTERVAL_MS, false, false),
+            (4 * HOUR_MS - 1, false, false),
+            (4 * HOUR_MS + CHECK_INTERVAL_MS, false, key == PUMPKIN),
+            (8 * HOUR_MS - 1, false, false),
+            // The last four-hour slot of the save day.
+            (DAY_MS - CHECK_INTERVAL_MS, false, key == PUMPKIN),
             (DAY_MS, true, false),
             (DAY_MS + CHECK_INTERVAL_MS, false, true),
             ((days - 1) * DAY_MS, true, false),
@@ -116,7 +126,7 @@ async fn check_seasons(harness: &Harness) -> TestResult {
                 scheduler.reset_epoch += 1;
                 activate_epoch(harness, world, scheduler.reset_epoch, bundle, now_ms).await?;
             }
-            let proposals = candidates(&catalogue, &scheduler, now_ms, bundle).map_err(debug)?;
+            let proposals = candidates(catalogue, &scheduler, now_ms, bundle).map_err(debug)?;
             let candidate = proposals
                 .into_iter()
                 .find(|proposal| proposal.key.as_str() == key)
@@ -150,6 +160,29 @@ async fn check_seasons(harness: &Harness) -> TestResult {
         }
     }
     Ok(())
+}
+
+const PUMPKIN: &str = "oteryn:raid.northern_darama_raids.the_mutated_pumpkin";
+
+/// The retained record with the four-hour cadence its schedule observations name.
+fn repeating_pumpkin() -> TestResult<RaidCatalogue> {
+    let source: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/encounters/raids/catalogue.json"
+    ))?;
+    let mut record = source["records"]
+        .as_array()
+        .ok_or("catalogue records")?
+        .iter()
+        .find(|record| record["key"] == PUMPKIN)
+        .ok_or("Mutated Pumpkin record")?
+        .clone();
+    let window = record["schedule"]["window"].clone();
+    record["active"] = true.into();
+    record["inactive_reasons"] = serde_json::json!([]);
+    record["schedule"] =
+        serde_json::json!({"kind": "save_interval", "interval_ms": 14_400_000, "window": window});
+    let source = serde_json::json!({"schema": source["schema"], "records": [record]});
+    RaidCatalogue::from_json(&source.to_string()).map_err(debug)
 }
 
 async fn activate_epoch(
