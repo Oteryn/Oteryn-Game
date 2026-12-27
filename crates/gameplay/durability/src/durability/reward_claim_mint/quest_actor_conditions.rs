@@ -22,6 +22,18 @@ pub struct QuestActorConditionProof {
     active: BTreeSet<ActorConditionRequirement>,
 }
 
+/// The quest condition that this status counts as.
+const fn requirement_of(kind: ConditionType) -> Option<ActorConditionRequirement> {
+    match kind {
+        ConditionType::DamageOverTime(DotElement::Fire) => Some(ActorConditionRequirement::Fire),
+        ConditionType::DamageOverTime(DotElement::Poison) => {
+            Some(ActorConditionRequirement::Poison)
+        }
+        ConditionType::Status(StatusKind::Drunk) => Some(ActorConditionRequirement::Drunk),
+        _ => None,
+    }
+}
+
 /// The quest conditions `actor` shows now. A dialogue row reads them to choose its words;
 /// they authorize no write.
 pub fn active_conditions(
@@ -38,13 +50,7 @@ pub fn active_conditions(
         conditions
             .visible_statuses(now)
             .chain(spell_conditions.visible_statuses(now))
-            .filter_map(|(kind, _)| match kind {
-                ConditionType::DamageOverTime(DotElement::Fire) => {
-                    Some(ActorConditionRequirement::Fire)
-                }
-                ConditionType::Status(StatusKind::Drunk) => Some(ActorConditionRequirement::Drunk),
-                _ => None,
-            })
+            .filter_map(|(kind, _)| requirement_of(kind))
             .collect(),
     )
 }
@@ -75,13 +81,8 @@ impl QuestActorConditionProof {
         {
             return None;
         }
-        let active = active_conditions(
-            runtime,
-            actor,
-            fence.game_session_id,
-            spell_conditions,
-            now,
-        )?;
+        let active =
+            active_conditions(runtime, actor, fence.game_session_id, spell_conditions, now)?;
         Some(Self {
             fence,
             cause: QuestCause::Command(command),
@@ -233,5 +234,32 @@ impl QuestActorConditionProof {
             && request.transition_key == self.callback
             && generation == self.generation
             && required.iter().all(|kind| self.active.contains(kind))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ActorConditionRequirement, requirement_of};
+    use oteryn_gameplay_domain::domain::condition::{ConditionType, DotElement, StatusKind};
+
+    #[test]
+    fn a_quest_reads_fire_poison_and_drunkenness_only() {
+        for (kind, wanted) in [
+            (
+                ConditionType::DamageOverTime(DotElement::Fire),
+                Some(ActorConditionRequirement::Fire),
+            ),
+            (
+                ConditionType::DamageOverTime(DotElement::Poison),
+                Some(ActorConditionRequirement::Poison),
+            ),
+            (
+                ConditionType::Status(StatusKind::Drunk),
+                Some(ActorConditionRequirement::Drunk),
+            ),
+            (ConditionType::DamageOverTime(DotElement::Energy), None),
+        ] {
+            assert_eq!(requirement_of(kind), wanted);
+        }
     }
 }

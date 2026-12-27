@@ -222,6 +222,14 @@ pub fn check(look: &Look<'_>, turn: &Turn, check: &Check) -> Option<bool> {
                 SemanticTimeMicros::from_micros(look.now_us),
             )
         }
+        Check::Premium {} => turn.premium?,
+        Check::Vocation { any_of } => {
+            let state = look.states.get(look.runtime, turn.actor, turn.session?)?;
+            let vocation = state.character_facts().vocation;
+            any_of
+                .iter()
+                .any(|key| crate::spell::Vocation::from_key(key) == Some(vocation))
+        }
         Check::Object {
             position,
             appearance,
@@ -1057,6 +1065,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let command = CommandRef::new(session, CommandId::new(command.command_id).ok()?);
         let mut turn = Turn::of_player(actor, command, at);
         turn.carried = script.asks_carried().then(|| carried_keys(&inventory));
+        let turn = self.with_premium(turn, &[script]).await;
         let waits = self.boss_waits(&turn, &[script]).await;
         let (mut runtime, mut states) = self.lock_callback_guards().await;
         let near = place_of(&runtime, actor).is_some_and(|player| {

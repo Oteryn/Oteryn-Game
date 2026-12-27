@@ -523,11 +523,21 @@ fn a_used_or_paid_row_starts_a_script_that_knows_its_player() {
     let talk = json!({"reward": "oteryn:quest-reward/test"});
     assert!(with(talk, json!({"zone_locked": {}})).is_ok());
     assert!(with(paid.clone(), wears.clone()).is_ok());
+    // A vocation is known at once. The Premium time has to be read first, like the bags.
+    let paladins = json!({"vocation": {"any_of": ["paladin", "royal_paladin"]}});
+    assert!(with(paid.clone(), paladins.clone()).is_ok());
+    for refused in [json!([]), json!(["archer"]), json!(["paladin", "paladin"])] {
+        assert!(with(paid.clone(), json!({"vocation": {"any_of": refused}})).is_err());
+    }
+    let used = json!({"use": {"items": [item]}});
+    assert!(with(used, json!({"premium": {}})).is_ok());
+    assert!(with(paid.clone(), json!({"premium": {}})).is_err());
     // Nobody waits for the bags there.
     assert!(with(paid, carries).is_err());
     let death = json!({"death": {"creatures": ["oteryn:creature.snake"]}});
     assert!(with(death.clone(), wears).is_err());
-    assert!(with(death, json!({"zone_locked": {}})).is_err());
+    assert!(with(death.clone(), json!({"zone_locked": {}})).is_err());
+    assert!(with(death, paladins).is_err());
 }
 
 #[test]

@@ -224,6 +224,20 @@ fn the_first_failing_condition_gives_the_refusal() -> TestResult {
         ..turn.clone()
     };
     assert_eq!(check(&look, &known, &carries), Some(true));
+    // A Premium time that was not read answers nothing.
+    let premium = one(json!({"premium": {}}))?;
+    assert_eq!(check(&look, &turn, &premium), None);
+    for paid in [true, false] {
+        let read = Turn {
+            premium: Some(paid),
+            ..turn.clone()
+        };
+        assert_eq!(check(&look, &read, &premium), Some(paid));
+    }
+    let druid = one(json!({"vocation": {"any_of": ["druid"]}}))?;
+    assert_eq!(check(&look, &turn, &druid), Some(true));
+    let others = one(json!({"vocation": {"any_of": ["elder_druid", "paladin"]}}))?;
+    assert_eq!(check(&look, &turn, &others), Some(false));
     let locked = one(json!({"zone_locked": {}}))?;
     assert_eq!(check(&look, &turn, &locked), Some(false));
     let mut fighter = ChannelSpellStates::default();

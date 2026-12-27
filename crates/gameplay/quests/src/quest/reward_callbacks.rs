@@ -436,6 +436,7 @@ impl TrackRequirement {
 pub enum ActorConditionRequirement {
     Fire,
     Drunk,
+    Poison,
 }
 
 pub use super::map_marks::{MapMarkKind as QuestMapMarkIcon, QuestMapMark};

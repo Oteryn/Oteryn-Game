@@ -195,6 +195,12 @@ pub enum Check {
     /// The player attacked or killed another player shortly before and may not enter a
     /// protection zone.
     ZoneLocked {},
+    /// The player has current Premium.
+    Premium {},
+    /// The player has one of these vocations, promoted ones named on their own.
+    Vocation {
+        any_of: Vec<String>,
+    },
     /// The player may fight this boss again. Only in `require`.
     BossReady {
         boss: String,
@@ -811,6 +817,21 @@ impl Area {
     }
 }
 
+/// The vocation keys that a condition may name.
+const VOCATIONS: [&str; 11] = [
+    "none",
+    "druid",
+    "elder_druid",
+    "sorcerer",
+    "master_sorcerer",
+    "knight",
+    "elite_knight",
+    "paladin",
+    "royal_paladin",
+    "monk",
+    "exalted_monk",
+];
+
 impl Check {
     fn valid(&self) -> bool {
         match self {
@@ -858,7 +879,15 @@ impl Check {
             Self::Roll { from, to, of, .. } => {
                 *from != 0 && from <= to && to <= of && !(*from == 1 && to == of)
             }
-            Self::Facing(_) | Self::ProtectionZone {} | Self::ZoneLocked {} => true,
+            Self::Facing(_) | Self::ProtectionZone {} | Self::ZoneLocked {} | Self::Premium {} => {
+                true
+            }
+            Self::Vocation { any_of } => {
+                !any_of.is_empty()
+                    && any_of.iter().enumerate().all(|(at, key)| {
+                        VOCATIONS.contains(&key.as_str()) && !any_of[..at].contains(key)
+                    })
+            }
             Self::Outfit { looks } => (1..=MAX_NAMES).contains(&looks.len()) && !looks.contains(&0),
             Self::BossReady { boss, days } => {
                 name(boss, "oteryn:boss.")
@@ -897,6 +926,8 @@ impl Check {
             | Self::Wears { .. }
             | Self::ProtectionZone {}
             | Self::ZoneLocked {}
+            | Self::Premium {}
+            | Self::Vocation { .. }
             | Self::BossReady { .. } => true,
             Self::Unlocked { scope, .. } => *scope == LockScope::Player,
             Self::Any(checks) => checks.iter().any(Self::needs_player),
@@ -920,6 +951,10 @@ impl Check {
 
     fn asks_carried(&self) -> bool {
         self.has(|check| matches!(check, Self::Carries { .. }))
+    }
+
+    fn asks_premium(&self) -> bool {
+        self.has(|check| matches!(check, Self::Premium {}))
     }
 
     fn asks_target(&self) -> bool {
@@ -1281,8 +1316,8 @@ impl Script {
         if asks_target && !knows_target {
             return false;
         }
-        // The bags are read before the trigger, which nobody waits for here.
-        if self.asks_carried()
+        // The bags and the Premium time are read before the trigger, which nobody waits for here.
+        if (self.asks_carried() || self.asks_premium())
             && matches!(
                 self.on,
                 On::Worn(_) | On::Credited(_) | On::Missed(_) | On::Exchanged(_)
@@ -1361,6 +1396,12 @@ impl Script {
     #[must_use]
     pub fn asks_carried(&self) -> bool {
         self.checks().any(Check::asks_carried)
+    }
+
+    /// Whether the Premium time of the player has to be read before the script starts.
+    #[must_use]
+    pub fn asks_premium(&self) -> bool {
+        self.checks().any(Check::asks_premium)
     }
 
     /// The bosses whose retry time the conditions of the trigger ask for, with their weekdays.
