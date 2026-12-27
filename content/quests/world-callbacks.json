@@ -1118,8 +1118,10 @@
       "offerings": [],
       "return_on_failure": false,
       "failure_message": null,
+      "success_message": "You are drawn into the pages of the book.",
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:7"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:7",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/between_the_lines/actions_teleport_book_world.lua:12"
       ]
     },
     {
