@@ -4079,6 +4079,13 @@
     },
     {
       "kind": "content_train_successor",
+      "quest": "oteryn:quest.tibia_tales",
+      "unit": "c41bc0c269af7991629083436ab30d0f38edb3f6269466683616e1d90a80b15e",
+      "train": "2789ae6b0907bb9aeda4278b7af3956c744e6c5d2d74018dede2bfd367dc3578",
+      "note": "Quest audit batch. Measured with tibia_tales_before_fountain on 604e3a48c1."
+    },
+    {
+      "kind": "content_train_successor",
       "quest": "oteryn:quest.tinder_box_quest_chyllfroest",
       "unit": "52d374c16bb0017a26b8decde22b414bbbfbd83b18dba663b3bf765a9044fef6",
       "train": "559afe4184b3b5d98fdf71ad4ea2f346003c1ed6de3e5b15528c3449afb70a6d",
@@ -4382,9 +4389,25 @@
     {
       "kind": "npc_snapshot",
       "quest": "oteryn:quest.tibia_tales",
+      "active": "2789ae6b0907bb9aeda4278b7af3956c744e6c5d2d74018dede2bfd367dc3578",
+      "saved": "26e770c01a6deddd293cde040494caabee10def864f616bac7e8afa01b7d5dde",
+      "replacement": "634a24dcd885224f9b05daebd0dcb64fa6f3c2b85007568345d604adb97970f6",
+      "note": "Quest audit batch. Measured with tibia_tales_before_fountain on 604e3a48c1."
+    },
+    {
+      "kind": "npc_snapshot",
+      "quest": "oteryn:quest.tibia_tales",
       "active": "c41bc0c269af7991629083436ab30d0f38edb3f6269466683616e1d90a80b15e",
       "saved": "52cc0637ab01ee36326fbbd0f9f89aa45579e78d280cfea01ca44481eb27d64c",
       "replacement": "634a24dcd885224f9b05daebd0dcb64fa6f3c2b85007568345d604adb97970f6"
+    },
+    {
+      "kind": "npc_snapshot",
+      "quest": "oteryn:quest.tibia_tales",
+      "active": "2789ae6b0907bb9aeda4278b7af3956c744e6c5d2d74018dede2bfd367dc3578",
+      "saved": "52cc0637ab01ee36326fbbd0f9f89aa45579e78d280cfea01ca44481eb27d64c",
+      "replacement": "634a24dcd885224f9b05daebd0dcb64fa6f3c2b85007568345d604adb97970f6",
+      "note": "Quest audit batch. Measured with tibia_tales_before_fountain on 604e3a48c1."
     },
     {
       "kind": "source_route",

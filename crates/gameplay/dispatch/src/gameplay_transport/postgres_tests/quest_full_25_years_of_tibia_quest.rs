@@ -10,6 +10,7 @@ use super::{
     questpc8_authored_programmes_fixtures::{object_target, use_target},
 };
 use crate::content::channel_content_pin::ChannelContentPin;
+use crate::gameplay_transport::connection::FreshAdmissionAuthority as _;
 use crate::gameplay_transport::{
     capabilities::SelectedCapabilities, connection::FirstEntryOutcome,
 };
