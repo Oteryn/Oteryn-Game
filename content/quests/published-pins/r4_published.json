@@ -2353,7 +2353,7 @@
     {
       "kind": "gameplay",
       "quest": "oteryn:quest.the_dream_courts_quest",
-      "current": "75a92716c796f9567e972c1ceb12c8b2779151968fc2cbe166d108cdda6a7ac2",
+      "current": "25381e77ed369b94362465b2e87ffc38367c3192afb05c4a018e7eb6d4055734",
       "previous": [
         "c89c612f97cb1432dad032e8547ce766cb4fbd3d6584a056aaaab7603ad02940"
       ],
@@ -3955,21 +3955,21 @@
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_dream_courts_quest",
       "unit": "98c56662279e833a7eb8ac51c9b7f50617da843296f61af6b8d3a69d306464b5",
-      "train": "75a92716c796f9567e972c1ceb12c8b2779151968fc2cbe166d108cdda6a7ac2",
+      "train": "25381e77ed369b94362465b2e87ffc38367c3192afb05c4a018e7eb6d4055734",
       "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_dream_courts_quest",
       "unit": "9b3ceab7affc7d990a0cee19c8b7d32af276d397b377e03eabdbb87d58ec67c6",
-      "train": "75a92716c796f9567e972c1ceb12c8b2779151968fc2cbe166d108cdda6a7ac2",
+      "train": "25381e77ed369b94362465b2e87ffc38367c3192afb05c4a018e7eb6d4055734",
       "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_dream_courts_quest",
       "unit": "c89c612f97cb1432dad032e8547ce766cb4fbd3d6584a056aaaab7603ad02940",
-      "train": "75a92716c796f9567e972c1ceb12c8b2779151968fc2cbe166d108cdda6a7ac2",
+      "train": "25381e77ed369b94362465b2e87ffc38367c3192afb05c4a018e7eb6d4055734",
       "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
     },
     {
@@ -4381,7 +4381,7 @@
     {
       "kind": "npc_snapshot",
       "quest": "oteryn:quest.tibia_tales",
-      "active": "c41bc0c269af7991629083436ab30d0f38edb3f6269466683616e1d90a80b15e",
+      "active": "2789ae6b0907bb9aeda4278b7af3956c744e6c5d2d74018dede2bfd367dc3578",
       "saved": "26e770c01a6deddd293cde040494caabee10def864f616bac7e8afa01b7d5dde",
       "replacement": "634a24dcd885224f9b05daebd0dcb64fa6f3c2b85007568345d604adb97970f6",
       "note": "The q115 train 3 NPC snapshot (quest_definition_hashes --npc-predecessor on train 3 merged with origin/staging 9a08f65d7a) replaces both Lion's Rock snapshots. The q115 Spider Cult and Jack NPC snapshot replaces both Lion's Rock snapshots; it is unchanged under Arito's task (q115 train 2)."
@@ -4390,24 +4390,8 @@
       "kind": "npc_snapshot",
       "quest": "oteryn:quest.tibia_tales",
       "active": "2789ae6b0907bb9aeda4278b7af3956c744e6c5d2d74018dede2bfd367dc3578",
-      "saved": "26e770c01a6deddd293cde040494caabee10def864f616bac7e8afa01b7d5dde",
-      "replacement": "634a24dcd885224f9b05daebd0dcb64fa6f3c2b85007568345d604adb97970f6",
-      "note": "Quest audit batch. Measured with tibia_tales_before_fountain on 604e3a48c1."
-    },
-    {
-      "kind": "npc_snapshot",
-      "quest": "oteryn:quest.tibia_tales",
-      "active": "c41bc0c269af7991629083436ab30d0f38edb3f6269466683616e1d90a80b15e",
       "saved": "52cc0637ab01ee36326fbbd0f9f89aa45579e78d280cfea01ca44481eb27d64c",
       "replacement": "634a24dcd885224f9b05daebd0dcb64fa6f3c2b85007568345d604adb97970f6"
-    },
-    {
-      "kind": "npc_snapshot",
-      "quest": "oteryn:quest.tibia_tales",
-      "active": "2789ae6b0907bb9aeda4278b7af3956c744e6c5d2d74018dede2bfd367dc3578",
-      "saved": "52cc0637ab01ee36326fbbd0f9f89aa45579e78d280cfea01ca44481eb27d64c",
-      "replacement": "634a24dcd885224f9b05daebd0dcb64fa6f3c2b85007568345d604adb97970f6",
-      "note": "Quest audit batch. Measured with tibia_tales_before_fountain on 604e3a48c1."
     },
     {
       "kind": "source_route",
