@@ -64,6 +64,8 @@ pub(super) fn publish<H: NpcHost>(
         let at = match cue.target {
             Target::Player => player,
             Target::Npc => npc.position,
+            // A conversation drives no creature out; the row validator refuses such a cue.
+            Target::Creature => continue,
         };
         let position = crate::foundation::MovementLocalPosition {
             x: at.x,

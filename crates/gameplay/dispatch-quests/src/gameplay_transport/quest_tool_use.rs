@@ -14,9 +14,15 @@ pub mod carried_demand;
 pub mod corpse_transform;
 
 use crate::foundation::{CommandRef, ExactActorRef};
+use crate::gameplay_transport::cosmetic_item_use::capture_commit::{Capture, CaptureCommitGuard};
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
+use crate::map::facts::MovementSpeech;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::UseCommand;
+use oteryn_gameplay_quests::quest::npc_magic;
 use oteryn_protocol_oteryn::world_object::UseIntent;
+
+/// Crystal TALKTYPE_MONSTER_SAY.
+const MONSTER_SAY: u8 = 36;
 
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
@@ -111,6 +117,22 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             }
             result => result.ok(),
         }
+    }
+
+    /// Everyone near sees and hears the creature go. The receipt is already durable, so a full
+    /// presentation queue loses only the cue.
+    pub(crate) fn show_driven_out(&self, farewell: MovementSpeech, cues: &[npc_magic::Cue]) {
+        let Some(map) = self.bundle_map() else {
+            return;
+        };
+        for effect in cues
+            .iter()
+            .filter(|cue| cue.target == npc_magic::Target::Creature)
+            .filter_map(npc_magic::Cue::effect_id)
+        {
+            map.facts.emit_movement_effect(farewell.position, effect);
+        }
+        map.facts.emit_movement_speech(farewell);
     }
 
     /// The authored effects of a corpse that gave something appear at the player.
@@ -325,14 +347,16 @@ impl<'a, 'lane> CreatureTurn<'a, 'lane> {
         self.reservation.as_ref().map(ReservedQuestCreature::proof)
     }
 
+    /// Settles the turn. A creature that this commit drove out leaves its last line, read
+    /// while it still stood there.
     #[allow(clippy::result_unit_err)]
     pub async fn finish(
         turn: Option<Self>,
         outcome: &crate::durability::quest_state::QuestTransitionOutcome,
-        capture_key: Option<&str>,
-    ) -> Result<(), ()> {
+        capture: Option<Capture<'_>>,
+    ) -> Result<Option<MovementSpeech>, ()> {
         let Some(mut turn) = turn else {
-            return Ok(());
+            return Ok(None);
         };
         let mut runtime = turn.runtime.lock().await;
         let reservation = turn.reservation.take().ok_or(())?;
@@ -341,13 +365,22 @@ impl<'a, 'lane> CreatureTurn<'a, 'lane> {
             runtime.retire_owner_cycle();
             return Err(());
         }
-        let mut guard =
-            crate::gameplay_transport::cosmetic_item_use::capture_commit::CaptureCommitGuard::new(
-                &mut runtime,
-                capture_key.is_some(),
-            );
+        let farewell = capture
+            .and_then(|capture| capture.driven_out)
+            .zip(target)
+            .filter(|_| {
+                matches!(
+                    outcome,
+                    crate::durability::quest_state::QuestTransitionOutcome::Committed(_)
+                )
+            })
+            .and_then(|(out, target)| {
+                MovementSpeech::capture_monster(&runtime, target, MONSTER_SAY, &out.says)
+            });
+        let mut guard = CaptureCommitGuard::new(&mut runtime, capture.is_some());
         guard.arm();
-        guard.finish(outcome, target, capture_key)
+        guard.finish(outcome, target, capture)?;
+        Ok(farewell)
     }
 }
 
@@ -821,10 +854,14 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             intent: encoded,
         };
         let samples_corpse = callback.corpse_target.is_some();
-        let capture_key = callback
+        let capture = callback
             .creature_target
             .as_deref()
-            .filter(|_| callback.capture_creature);
+            .filter(|_| callback.capture_creature)
+            .map(|key| Capture {
+                key,
+                driven_out: callback.driven_out.as_ref(),
+            });
         let transform = callback.corpse_transform().cloned();
         let ground_change =
             oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::GroundChange(
@@ -872,7 +909,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .as_ref()
             .and_then(CreatureTurn::proof)
             .and_then(|proof| proof.staged_corpse_outcome());
-        CreatureTurn::finish(creature, &result, capture_key).await?;
+        if let Some(farewell) = CreatureTurn::finish(creature, &result, capture).await? {
+            self.show_driven_out(farewell, &callback.magic_effects);
+        }
         if matches!(result, QuestTransitionOutcome::Committed(_))
             && let Some(rule) = &transform
         {

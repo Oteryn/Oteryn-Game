@@ -731,10 +731,14 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             intent: encoded,
         };
         let samples_corpse = callback.corpse_target.is_some();
-        let capture_key = callback
+        let capture = callback
             .creature_target
             .as_deref()
-            .filter(|_| callback.capture_creature);
+            .filter(|_| callback.capture_creature)
+            .map(|key| capture_commit::Capture {
+                key,
+                driven_out: callback.driven_out.as_ref(),
+            });
         let result = sequence
             .commit_quest_reward(
                 self.root,
@@ -760,12 +764,13 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             )
             .await
             .map_err(|_| ())?;
-        crate::gameplay_transport::quest_tool_use::CreatureTurn::finish(
-            creature,
-            &result,
-            capture_key,
+        let farewell = crate::gameplay_transport::quest_tool_use::CreatureTurn::finish(
+            creature, &result, capture,
         )
         .await?;
+        if let Some(farewell) = farewell {
+            self.show_driven_out(farewell, &callback.magic_effects);
+        }
         drop(sequence);
         drop(permit);
         let disposition = if matches!(
