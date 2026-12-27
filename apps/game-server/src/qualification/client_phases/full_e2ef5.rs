@@ -326,17 +326,20 @@ async fn require_premium_spell_access(
     client: &mut DevClientSession,
     spell: &crate::spell::SpellDefinition,
 ) -> TestResult {
+    if !spell.premium {
+        return Ok(());
+    }
     // The join snapshot can precede the Premium fact of the new session; the server then serves
     // the changed catalogue with its next owner refresh.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    while spell.premium {
+    loop {
         let available = client.session_mut().spell_catalog()?.is_some_and(|catalog| {
             catalog.entries.iter().any(|entry| {
                 matches!(&spell.carrier, crate::spell::Carrier::Instant { words, .. } if words == &entry.words) && entry.available
             })
         });
         if available {
-            break;
+            return Ok(());
         }
         if tokio::time::Instant::now() < deadline {
             client.service_liveness(Duration::from_millis(100)).await?;
@@ -344,7 +347,6 @@ async fn require_premium_spell_access(
             return Err(format!("spell {} requires Premium and an available native catalog entry; source:crates/protocol-oteryn/src/actor_spell_catalog.rs:24", spell.key).into());
         }
     }
-    Ok(())
 }
 
 fn require_spell_level(spell: &crate::spell::SpellDefinition, observed: u32, xp: u64) -> TestResult {
