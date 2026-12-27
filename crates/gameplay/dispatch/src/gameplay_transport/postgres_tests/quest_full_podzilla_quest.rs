@@ -1,46 +1,53 @@
-//! The voyage lever and sailing challenge are missing after the passage briefing.
+//! The current deck action skips the sailing challenge and goes straight to landfall.
 use super::fixture::{Harness, debug, id, run};
+use super::l6_world_pickups_fixtures::{NativeCrop, native_scene};
+use super::stealth_ring_quest_journey_fixtures::{local, position, tile, use_placement};
 use super::{Dependencies, TestResult, prepare_current_session};
+use crate::foundation::ChannelContentPin;
 use crate::foundation::WorldId;
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
-use oteryn_gameplay_quests::quest::{
-    loader::load_embedded_quest_state,
-    log::{JournalText, QuestJournal, loader::load_embedded_quest_log},
-    podzilla, reward_callbacks,
+use oteryn_gameplay_quests::quest::log::{
+    JournalText, QuestJournal, loader::load_embedded_quest_log,
 };
+use oteryn_gameplay_quests::quest::{loader::load_embedded_quest_state, podzilla};
+use oteryn_gameplay_quests::quest::{reward_callbacks, world_callbacks};
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected;
+use oteryn_protocol_oteryn::world_object::UseDisposition;
 use std::sync::Arc;
+use std::time::Instant;
 
 #[test]
 fn expedition_to_voyage_gate() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     let result = super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
-        "podzilla-voyage",
+        "podzilla-landfall",
         256 << 20,
         || {
             run(async |admin| {
-                let h = Harness::create_with_admission_seed(admin, "podzilla_voyage", true, false)
-                    .await?;
-                let result = expedition(&h).await;
+                let h =
+                    Harness::create_with_admission_seed(admin, "podzilla_landfall", true, false)
+                        .await?;
+                let result = journey(&h).await;
                 h.cleanup().await?;
                 result
             })
         },
     );
     eprintln!(
-        "POSTGRES_CASE_COMPLETED podzilla-voyage duration={:?} success={}",
+        "POSTGRES_CASE_COMPLETED {} duration={:?} success={}",
+        podzilla::QUEST,
         start.elapsed(),
         result.is_ok()
     );
     result
 }
 
-async fn expedition(h: &Harness) -> TestResult {
+async fn journey(h: &Harness) -> TestResult {
     prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -51,29 +58,6 @@ async fn expedition(h: &Harness) -> TestResult {
     let world = WorldId::decode(&id(42)).map_err(debug)?;
     let (controller, pin) =
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
-    let deps = Dependencies::with_content_and_capacity(
-        pin.into_channel_pin(),
-        crate::content::qualify_native_entry_room(world).map_err(debug)?,
-        crate::spell::cast::v1_spell_book().map_err(debug)?,
-        7,
-    )?;
-    let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
-    h.root
-        .latch_premium_activation(
-            &activation.activation_id,
-            activation.switch_over_us,
-            activation.switch_over_us + 60_000_000,
-        )
-        .await?;
-    let premium = SpellPremiumCoordinator::new(
-        consumer,
-        Some(clock),
-        Some(activation),
-        Some(h.root.clone()),
-    );
-    let mut owner = deps.owner(h, &authority);
-    owner.active_generation = Some(controller.active().ok_or("active generation")?);
-    owner.premium_coordinator = Some(&premium);
     let state = load_embedded_quest_state("content-1").map_err(debug)?;
     let log = load_embedded_quest_log(&state)?.content;
     let mission = log
@@ -122,6 +106,81 @@ async fn expedition(h: &Harness) -> TestResult {
     assert!(
         matches!(entries.get(&leader.storage[0].set), Some(JournalText::Text(text)) if text.contains("Rootwalker") && text.contains("Amber Crusher"))
     );
+    let generation = controller.active().ok_or("active generation")?;
+    let landfall = world_callbacks::load_for(&catalogue)?
+        .into_iter()
+        .find(|c| c.quest == podzilla::QUEST && c.key.ends_with("/landfall"))
+        .ok_or("landfall")?;
+    let deck = landfall.selector.native.ok_or("native planks")?;
+    let p = deck.position;
+    let dest = landfall.teleport.ok_or("landing")?;
+    let start = tile(p.x - 1, p.y, p.floor);
+    let arrival = tile(dest.x, dest.y, dest.floor);
+    let crop = |at: crate::map::overlay::TilePos, bytes: &'static [u8]| NativeCrop {
+        bytes,
+        region: (at.floor.unsigned_abs(), at.x / 256, at.y / 256),
+        bounds: (at.x - 2, at.y - 2, at.x + 3, at.y + 3),
+        start: (at.x, at.y),
+        expected: vec![],
+    };
+    let scene = native_scene(
+        generation.native_gameplay().ok_or("native gameplay")?,
+        vec![
+            crop(
+                start,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../content/world/placements/region-z06-x129-y124.b3"
+                )),
+            ),
+            crop(
+                arrival,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../content/world/placements/region-z07-x132-y125.b3"
+                )),
+            ),
+        ],
+        &[],
+    )?;
+    let cells = scene
+        .movement_cells(pin.qualified_room().movement_cells())
+        .map_err(debug)?;
+    let at = local(start);
+    let channel_pin = ChannelContentPin::from_activation(
+        world,
+        1,
+        generation.identity().server_artifact_digest(),
+        generation.identity().client_artifact_digest(),
+        pin.frame_binding().digest(),
+        scene.map_revision_digest(),
+        (at.x, at.y, at.floor),
+    );
+    super::e2e_mkt_rows::record_activation(h, &channel_pin).await?;
+    let deps = Dependencies::with_content_and_capacity(
+        channel_pin,
+        pin.qualified_room().clone(),
+        crate::spell::cast::v1_spell_book().map_err(debug)?,
+        7,
+    )?;
+    let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+    h.root
+        .latch_premium_activation(
+            &activation.activation_id,
+            activation.switch_over_us,
+            activation.switch_over_us + 60_000_000,
+        )
+        .await?;
+    let premium = SpellPremiumCoordinator::new(
+        consumer,
+        Some(clock),
+        Some(activation),
+        Some(h.root.clone()),
+    );
+    let mut owner = deps.owner(h, &authority);
+    owner.active_generation = Some(generation);
+    owner.movement_cells = (&cells).into();
+    owner.premium_coordinator = Some(&premium);
     owner.quest_catalogue = Some(Arc::new(catalogue));
     let mut admitted = deps.admitted;
     admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
@@ -151,11 +210,9 @@ async fn expedition(h: &Harness) -> TestResult {
             .map_err(debug)?;
     }
     owner.admit_premium(id(40), admitted.game_session_id);
+    super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
     // An offer reads Premium from memory, so settle its activation as admission does.
     assert!(owner.premium_gate(id(40)).await.premium_current());
-    super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
-    let pin = owner.runtime.lock().await.content_pin().clone();
-    super::e2e_mkt_rows::record_activation(h, &pin).await?;
     // The harness row carries fixture revisions, which a progression binding refuses.
     super::qengine_outfit_stories_fixtures::seed_production_progression_context(
         h,
@@ -182,6 +239,7 @@ async fn expedition(h: &Harness) -> TestResult {
         [&accept.npc, &passage.npc, &leader.npc],
     )
     .await?;
+    let plain = admitted.continuity.selected_capabilities;
     super::qd_world_fixtures::select_talk_capabilities(&owner, &mut admitted, &[3, 6, 25])?;
     let talk = super::classic_quests_fixtures::talk;
     let talk_expecting = super::classic_quests_fixtures::talk_expecting;
@@ -245,6 +303,35 @@ async fn expedition(h: &Harness) -> TestResult {
     .fetch_one(&h.pool)
     .await?;
     assert!(!unlocked);
+    talk(&mut owner, &admitted, two_lips, 618, "bye").await?;
+    // The bare use wire does not include the appearance state negotiated for talk.
+    admitted.continuity.selected_capabilities = plain;
+    super::qd_world_fixtures::select_talk_capabilities(
+        &owner,
+        &mut admitted,
+        &[4, 6, 11, 13, 15, 16, 18],
+    )?;
+    use_placement(
+        &mut owner,
+        &mut admitted,
+        tile(p.x, p.y, p.floor),
+        deck.ordinal,
+        UseDisposition::Committed,
+    )
+    .await?;
+    assert_eq!(position(&owner, admitted).await?, local(arrival));
+    assert_eq!(progress(h).await?, Some(landfall.storage[0].set));
+    let receipts: Vec<String> = sqlx::query_scalar(
+    "SELECT transition_key FROM game_character_quest_receipts WHERE quest_key=$1 ORDER BY transition_key"
+).bind(podzilla::QUEST).fetch_all(&h.pool).await?;
+    assert_eq!(
+        receipts,
+        [
+            landfall.key.as_str(),
+            accept.key.as_str(),
+            passage.key.as_str()
+        ]
+    );
     Ok(())
 }
 
