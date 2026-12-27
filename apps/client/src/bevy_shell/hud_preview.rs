@@ -1,5 +1,8 @@
 //! Developer-only HUD with an in-process mailbox. No login, account or game server.
 use super::*;
+#[cfg(test)]
+#[path = "hud_snapshot.rs"]
+mod snapshot;
 #[derive(Resource)]
 pub(super) struct Preview;
 
@@ -123,6 +126,8 @@ pub(super) fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>>
     window.resize_constraints.min_width = 800.;
     window.decorations = false;
 
+    #[cfg(test)]
+    snapshot::install(&mut app);
     match app.run() {
         AppExit::Success => Ok(()),
         AppExit::Error(code) => Err(format!("HUD preview exited with {code}").into()),
