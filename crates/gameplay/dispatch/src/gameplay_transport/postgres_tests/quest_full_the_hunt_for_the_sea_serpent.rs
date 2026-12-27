@@ -113,6 +113,7 @@ async fn journey(h: &Harness) -> TestResult {
     let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
     let catalogue = Arc::new(lowered.catalogue().clone());
     prepare_current_session(h).await?;
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -544,6 +545,10 @@ async fn lookout(
         assert_eq!(observe(owner, admitted).await?, UseDisposition::Committed);
         let observation = stage(h, TRACKS[5]).await?.ok_or("no observation")?;
         let direction = stage(h, TRACKS[2]).await?.unwrap_or_default();
+        eprintln!(
+            "Haba observation={observation} direction={direction} next={}",
+            admitted.continuity.next_command_id
+        );
         match observation {
             3 => {
                 assert_eq!(direction, 0);
