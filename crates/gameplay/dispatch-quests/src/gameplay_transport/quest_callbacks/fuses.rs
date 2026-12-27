@@ -2,9 +2,7 @@
 //! barrels of the Dangerous Depths. They live in Channel memory: a restart removes them and the
 //! player pulls the lever again.
 
-#[cfg(any(test, feature = "test-support"))]
-use crate::foundation::GameSessionId;
-use crate::foundation::{CommandId, CommandRef, ExactActorRef};
+use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;

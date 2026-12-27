@@ -686,10 +686,6 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         )
     }
 
-    async fn session_premium_gate(&self, session: GameSessionId) -> PremiumGate {
-        ComposedFreshAdmission::session_premium_gate(self, session).await
-    }
-
     fn activity_connection(&self, session: GameSessionId) -> Option<AdmittedSession> {
         self.activity_runtimes.connection(session)
     }
