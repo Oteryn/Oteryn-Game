@@ -11,6 +11,7 @@ use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::domain::currency::{COIN_STACK_MAXIMUM, Coin};
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use oteryn_gameplay_encounters::bosses::endgame_entry::EntryRefusal;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::rotten_blood::{ACCESS_DOOR_TRACK, ACCESS_TRACK};
 use oteryn_gameplay_quests::quest::rotten_blood::{ACCESS_PRICE, REQUIRED_LEVEL, RottenBloodBoss};
 use oteryn_protocol_oteryn::world_object::UseDisposition::{Committed, Rejected};
@@ -101,13 +102,17 @@ fn decaying_defender_outfits_full_journey() -> TestResult {
             Err(EntryRefusal::QuestAccess)
         );
         // TibiaWiki Rotten Blood Quest/Spoiler (oldid 1107075), Method.
+        let speakers: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../content/npcs/endgame-speakers.json"
+        ))?;
+        let speaker = |name: &str| speakers[name].as_str().ok_or("endgame speaker");
         let npcs = super::classic_quests_fixtures::install_npcs(
             &owner,
             &admitted,
             &[
-                "oteryn:npc.torkada",
-                "oteryn:npc.bloodshade_sacrifice",
-                "oteryn:npc.bloodshade_rotten",
+                speaker("torkada")?,
+                speaker("bloodshade_sacrifice")?,
+                speaker("bloodshade_rotten")?,
             ],
             None,
             |i| (i - 1, 1),
