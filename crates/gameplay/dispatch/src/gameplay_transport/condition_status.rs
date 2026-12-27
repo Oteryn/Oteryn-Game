@@ -5,7 +5,6 @@ use super::actor_spell::ChannelSpellStates;
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::foundation::GameSessionId;
-#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::condition_status::offered;
 #[cfg(test)]
 #[allow(unused_imports)]

@@ -6,7 +6,6 @@ use oteryn_protocol_oteryn::daily_boost as wire;
 pub use oteryn_gameplay_dispatch_progression::gameplay_transport::daily_boost::{DailyBoostReply};
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_progression::gameplay_transport::daily_boost::PRE_DAILY_BOOST_REPLY;
-#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::daily_boost::offered;
 
 impl ComposedFreshAdmission<'_, '_, '_> {

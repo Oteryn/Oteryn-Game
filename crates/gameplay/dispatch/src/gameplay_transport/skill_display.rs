@@ -1,8 +1,6 @@
 //! NX-7 complete read-only skills projection over the existing fenced owners.
 use super::ComposedFreshAdmission;
 use super::connection::AdmittedSession;
-#[cfg(test)]
-#[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::skill_display::offered;
 macro_rules! authority_methods {
     () => {

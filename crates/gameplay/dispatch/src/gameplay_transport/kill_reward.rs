@@ -121,7 +121,7 @@ use list_kill::CorpseRoute;
 #[path = "boss_reward_contribution.rs"]
 mod boss_reward_contribution;
 #[path = "boss_reward_settlement.rs"]
-mod boss_reward_settlement;
+pub(super) mod boss_reward_settlement;
 mod late_prey;
 mod list_experience;
 mod list_kill;

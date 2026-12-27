@@ -6,7 +6,6 @@ use oteryn_protocol_oteryn::character_info::CharacterTitle;
 use super::ComposedFreshAdmission;
 use super::connection::AdmittedSession;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::character_info::unix_now_ms;
-#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::character_info::offered;
 
 macro_rules! authority_methods {

@@ -8,8 +8,6 @@ use host::{AdmittedSession, ComposedFreshAdmission};
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::task_board::CachedCatalogue;
 pub use oteryn_gameplay_dispatch_progression::gameplay_transport::task_board::TaskBoardReply;
-#[cfg(test)]
-#[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::task_board::offered;
 #[cfg(test)]
 #[allow(unused_imports)]
