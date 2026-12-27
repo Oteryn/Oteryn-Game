@@ -635,7 +635,7 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
         }
         #[cfg(any(test, feature = "test-support"))]
         trace.set("ai_uncredited");
-        if self.host.drain_uncredited_herald_defeat().await
+        if self.drain_uncredited_herald_defeat().await
             || self.host.uncredited_source_corpse_worked(&permit).await?
         {
             return Ok(());
@@ -664,7 +664,7 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
         }
         #[cfg(any(test, feature = "test-support"))]
         trace.set("ai_spite_due");
-        if !spite_step_allows_cycle(self.host.drive_spite_global_due(&permit, now.get()).await) {
+        if !spite_step_allows_cycle(self.drive_spite_global_due(&permit, now.get()).await) {
             return Ok(());
         }
         #[cfg(any(test, feature = "test-support"))]
@@ -683,7 +683,6 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
             return Ok(());
         }
         if self
-            .host
             .drain_detached_rotten_before_source_death(&permit, now.get())
             .await?
         {

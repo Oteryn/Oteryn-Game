@@ -11,6 +11,9 @@ use oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathS
 
 use crate::gameplay_transport::host::soul_war::megalomania::phases::{Capture, PendingAspect};
 
+pub mod death;
+mod timer;
+
 pub fn home() -> MovementLocalPosition {
     let (x, y, floor) = realm::HOME;
     MovementLocalPosition { x, y, floor }

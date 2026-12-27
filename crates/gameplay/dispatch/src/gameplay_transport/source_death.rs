@@ -5,8 +5,6 @@
 use super::actor_spell;
 use super::attack;
 use super::monster_profile_cycle::native_callbacks::NativeCallbacksSettlement as _;
-use super::soul_war_callbacks::megalomania::phases::CopiedDeath as MegalomaniaDeath;
-use super::soul_war_callbacks::megalomania::phases::CopiedDeathSettlement as _;
 use super::*;
 use crate::movement::monster_map::CurrentMonsterMap;
 
@@ -30,7 +28,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::source_death::SourceDeath
 use oteryn_gameplay_dispatch_monsters::gameplay_transport::source_death::{finish_without_corpse, next_owned_death_event, source_death_held};
 use oteryn_gameplay_dispatch_monsters::gameplay_transport::source_death::source_death_pending;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_monsters::gameplay_transport::source_death::{KillOutcome};
-pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::source_death::{SourceWorkFamily, next_source_work, source_work_cutoff};
+pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::source_death::{SourceWorkFamily, next_source_work};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn source_profile_pass_can_resume(
@@ -52,16 +50,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.monsters()
             .drain_detached_malice_before_source_death(permit, now)
             .await
-    }
-
-    /// The Megalomania handler reads the live map of the dispatch.
-    pub(super) async fn execute_megalomania_death(
-        &self,
-        megalomania: &MegalomaniaDeath,
-        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
-        action: &PreparedSourceDeathAction,
-    ) -> Result<(), KillDrainError> {
-        megalomania.execute(self, permit, action).await
     }
 
     /// The native callback owner settles the actions that no copied handler took.
@@ -114,8 +102,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else if let Some(soul_war) = &action.soul_war {
             soul_war::execute(soul_war, self, permit).await?;
         } else if let Some(megalomania) = &action.megalomania {
-            self.execute_megalomania_death(megalomania, permit, &action)
-                .await?;
+            oteryn_gameplay_dispatch_monsters::gameplay_transport::soul_war_callbacks::megalomania::phases::death::execute(
+                megalomania,
+                &self.owners,
+                permit,
+                &action,
+            )
+            .await?;
         } else if let Some(rotten) = &action.rotten {
             rotten::execute(rotten, self, &action).await?;
         } else {

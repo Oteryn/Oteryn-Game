@@ -1,17 +1,17 @@
-use oteryn_gameplay_dispatch_monsters::gameplay_transport::soul_war_callbacks::megalomania::phases::home;
-use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::megalomania::MEGA_RULES;
 use super::*;
-use crate::gameplay_transport::ComposedFreshAdmission;
+use crate::gameplay_transport::host::{MonsterHost, MonsterOwner};
+use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::megalomania::MEGA_RULES;
 use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::megalomania::splinter;
 
-impl ComposedFreshAdmission<'_, '_, '_> {
+impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
     /// One original source deadline, ahead of a newer copied death task. Map
     /// and all-role names are detached reads; only current seals publish it.
-    pub(in crate::gameplay_transport) async fn drain_detached_megalomania_timer(
+    pub async fn drain_detached_megalomania_timer(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         now: u64,
-    ) -> Result<bool, crate::gameplay_transport::source_death::KillDrainError> {
+    ) -> Result<bool, oteryn_gameplay_dispatch_core::gameplay_transport::source_death::KillDrainError>
+    {
         let Some(room) = self.effective_rooms().gate_monster_ai().filter(|room|
             room.pinned_activity_source_room() == Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::GoshnarsMegalomania))
         else { return Ok(false); };
@@ -136,7 +136,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(pass) => pass,
             crate::durability::CheckoutOutcome::Busy(busy) => {
-                return Err(crate::gameplay_transport::source_death::KillDrainError::Busy(busy));
+                return Err(oteryn_gameplay_dispatch_core::gameplay_transport::source_death::KillDrainError::Busy(busy));
             }
             crate::durability::CheckoutOutcome::Failed(error) => return Err(error.into()),
         };
@@ -148,7 +148,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let mut tx = crate::durability::spell_item_transaction::begin_spell_owner_transaction(holder, deadline).await?;
                     let authority = crate::durability::spell_item_transaction::assert_spell_item_scope_in_transaction(
                         &mut tx, permit, owner.root, owner.character, owner.holder, *scope, *generation,
-                    ).await.map_err(crate::gameplay_transport::spell_item_durability_error)?;
+                    ).await.map_err(oteryn_gameplay_dispatch_core::gameplay_transport::spell_item_durability_error)?;
                     let read = plan.read(&mut tx, &authority).await.ok_or_else(refuse)?;
                     {
                         let mut runtime = owner.runtime.lock().await;
