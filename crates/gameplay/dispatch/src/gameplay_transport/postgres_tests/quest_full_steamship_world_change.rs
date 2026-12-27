@@ -126,6 +126,9 @@ fn scenario() -> TestResult {
             ],
         )
         .await?;
+        owner
+            .refresh_quest_session(deps.admitted.game_session_id, true)
+            .await;
         talk(&owner, &deps, npc, 1, "hi").await?;
         assert!(line(&talk(&owner, &deps, npc, 2, "passage").await?).contains("Kazordoon"));
         assert!(line(&talk(&owner, &deps, npc, 3, "kazordoon").await?).contains("don't sail"));
