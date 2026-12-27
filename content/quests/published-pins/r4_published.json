@@ -2045,7 +2045,7 @@
     {
       "kind": "gameplay",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
-      "current": "953ce46ce85a988c0ccac79e1e259c2f22c760c57fce0b10f7f5af76483232ff",
+      "current": "a28bdf3cb4ad3b9f5d3b0a404710b73e0aed113d11072f092615c7676840843d",
       "previous": [
         "39800538b3c20a790038acdaa408a97c5a082006d8a7aad33e5dff54720024bb",
         "6fab101ececa5d8f2672f1cb05dcf595c9d56d2795e6fcd12f10205ad09a7395"
@@ -3057,42 +3057,42 @@
       "kind": "content_train_successor",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "unit": "2c3b037dd13d724ea7b0371afc5756318c94d91285bfc6620aa710bb3005899f",
-      "train": "953ce46ce85a988c0ccac79e1e259c2f22c760c57fce0b10f7f5af76483232ff",
+      "train": "a28bdf3cb4ad3b9f5d3b0a404710b73e0aed113d11072f092615c7676840843d",
       "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "unit": "39800538b3c20a790038acdaa408a97c5a082006d8a7aad33e5dff54720024bb",
-      "train": "953ce46ce85a988c0ccac79e1e259c2f22c760c57fce0b10f7f5af76483232ff",
+      "train": "a28bdf3cb4ad3b9f5d3b0a404710b73e0aed113d11072f092615c7676840843d",
       "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "unit": "4c96930f43d73c762b1f0e546c0f71aa11a24a504fbde760e03327b4e0db74ce",
-      "train": "953ce46ce85a988c0ccac79e1e259c2f22c760c57fce0b10f7f5af76483232ff",
+      "train": "a28bdf3cb4ad3b9f5d3b0a404710b73e0aed113d11072f092615c7676840843d",
       "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "unit": "574ac9da5dbd660644de67c2c22bd2c21e4314612322b3b2c1c4e942878bbd3d",
-      "train": "953ce46ce85a988c0ccac79e1e259c2f22c760c57fce0b10f7f5af76483232ff",
+      "train": "a28bdf3cb4ad3b9f5d3b0a404710b73e0aed113d11072f092615c7676840843d",
       "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "unit": "6fab101ececa5d8f2672f1cb05dcf595c9d56d2795e6fcd12f10205ad09a7395",
-      "train": "953ce46ce85a988c0ccac79e1e259c2f22c760c57fce0b10f7f5af76483232ff",
+      "train": "a28bdf3cb4ad3b9f5d3b0a404710b73e0aed113d11072f092615c7676840843d",
       "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "unit": "cbc0d3c2dfe847aa97daad45f4d322331ea90416ed774d5dddfc4cc7b4567281",
-      "train": "953ce46ce85a988c0ccac79e1e259c2f22c760c57fce0b10f7f5af76483232ff",
+      "train": "a28bdf3cb4ad3b9f5d3b0a404710b73e0aed113d11072f092615c7676840843d",
       "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
     },
     {
