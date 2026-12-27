@@ -337,7 +337,7 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
                                        actor: ExactActorRef,
                                        lethal: crate::combat::CapturedRewardPrincipal| {
                                     let activity = attack.shared_experience_cells();
-                                    self.host.record_creature_kill(
+                                    owner.host.record_creature_kill(
                                         runtime,
                                         KillSink {
                                             prey: Some(states),

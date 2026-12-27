@@ -412,7 +412,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         let left_to_its_owner = |item: &[u8; 16]| {
             definition(*item).is_none_or(|definition| {
                 definition.production_key
-                    == oteryn_gameplay_dispatch_movement::gameplay_transport::equipment_move::noxious_claw()
+                    == crate::gameplay_transport::equipment_move::noxious_claw()
                     || content.changes_with_time(definition) && !runs_out(item)
             }) || worn.imbuements().iter().any(|row| row.item == *item)
                 || !self.states.player_trades.physical(session, Some(*item))
