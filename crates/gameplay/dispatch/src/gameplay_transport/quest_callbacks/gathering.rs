@@ -5,19 +5,6 @@ use crate::map::floor::SceneEvacuation;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::gathering::admits;
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    #[cfg(test)]
-    pub(super) fn relocate(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        map: &BundleMap,
-        moves: Vec<SceneEvacuation>,
-    ) -> bool {
-        self.quests().relocate(runtime, states, map, moves)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

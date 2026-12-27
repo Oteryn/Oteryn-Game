@@ -42,7 +42,6 @@ pub(super) mod maior;
 mod make_believe;
 mod mead;
 pub(super) mod monsters;
-mod mummy;
 mod nearby_credit;
 #[cfg(test)]
 mod owner_tests;
@@ -113,8 +112,10 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::callback
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::local;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::native;
+#[cfg(any(test, feature = "test-support"))]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::matches;
 #[cfg(test)]
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{matches, tile};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::tile;
 
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::CorpseExpiryProbe;

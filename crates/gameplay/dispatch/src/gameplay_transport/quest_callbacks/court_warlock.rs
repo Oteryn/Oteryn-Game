@@ -81,11 +81,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     #[cfg(test)]
-    async fn settle_kill_charge(&self, charge: &KillCharge) -> Result<(), DurabilityError> {
-        self.quests().settle_kill_charge(charge).await
-    }
-
-    #[cfg(test)]
     pub(in crate::gameplay_transport) async fn write_kill_charge(
         &self,
         charge: &KillCharge,
@@ -103,15 +98,5 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
     ) -> bool {
         self.quests().end_door_calls(session).await
-    }
-
-    #[cfg(test)]
-    async fn close_door_call(&self, call: &DoorCall) {
-        self.quests().close_door_call(call).await;
-    }
-
-    #[cfg(test)]
-    async fn answer_door(&self, call: &DoorCall, admitted: bool) -> Option<Option<&'static str>> {
-        self.quests().answer_door(call, admitted).await
     }
 }

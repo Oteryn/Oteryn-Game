@@ -14,21 +14,6 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_tr
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::sequence::Fight;
 
 #[cfg(test)]
-pub(in crate::gameplay_transport) fn admit(
-    owner: &super::super::ComposedFreshAdmission<'_, '_, '_>,
-    runtime: &ChannelRuntimeV1,
-    party: &[(ExactActorRef, GameSessionId)],
-    sequence: &EncounterSequence,
-) -> Result<Vec<Participant>, CarrierError> {
-    oteryn_gameplay_dispatch_quests::gameplay_transport::encounter_phases::sequence::admit(
-        &owner.quests(),
-        runtime,
-        party,
-        sequence,
-    )
-}
-
-#[cfg(test)]
 mod tests {
     use super::{SettleStep, settle_step};
 

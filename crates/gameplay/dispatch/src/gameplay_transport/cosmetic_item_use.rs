@@ -22,18 +22,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .use_cosmetic_item_impl(actor, command, intent, source)
             .await
     }
-
-    #[cfg(test)]
-    pub(in crate::gameplay_transport) async fn finish_cosmetic_item(
-        &self,
-        actor: ExactActorRef,
-        request: &ConsumeTransformRequest,
-        receipt: crate::durability::consume_transform::ConsumeTransformResult,
-    ) -> Result<UseOutcome, ()> {
-        self.items()
-            .finish_cosmetic_item(actor, request, receipt)
-            .await
-    }
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {

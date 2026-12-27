@@ -24,25 +24,5 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phas
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::grave_danger::{Hit, mix};
 
 #[cfg(test)]
-pub(in crate::gameplay_transport) async fn use_relic(
-    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    map: &BundleMap,
-    pos: TilePos,
-    placement_key: u64,
-) -> Option<()> {
-    oteryn_gameplay_dispatch_quests::gameplay_transport::encounter_phases::grave_danger::use_relic(
-        &owner.quests(),
-        actor,
-        session,
-        map,
-        pos,
-        placement_key,
-    )
-    .await
-}
-
-#[cfg(test)]
 #[path = "grave_danger_tests.rs"]
 mod tests;

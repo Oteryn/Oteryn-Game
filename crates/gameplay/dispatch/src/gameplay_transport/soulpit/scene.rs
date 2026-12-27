@@ -9,13 +9,6 @@ pub(super) use oteryn_gameplay_dispatch_activities::gameplay_transport::soulpit:
 #[cfg(test)]
 use std::collections::BTreeMap;
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    #[cfg(test)]
-    pub(super) async fn reset_soulpit_obelisk(&self) -> Result<(), ()> {
-        self.activities().reset_soulpit_obelisk().await
-    }
-}
-
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
