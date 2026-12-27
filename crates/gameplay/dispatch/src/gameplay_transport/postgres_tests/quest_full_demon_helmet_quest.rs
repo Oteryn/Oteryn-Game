@@ -26,7 +26,7 @@ use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::{loader::load_embedded_quest_state, world_callbacks::Position};
 use oteryn_protocol_oteryn::{
     world_object::UseDisposition,
-    world_spatial::StepDirection::{East, South, West},
+    world_spatial::StepDirection::{East, North, West},
 };
 use std::sync::Arc;
 
@@ -133,27 +133,7 @@ async fn play(h: &Harness) -> TestResult {
         .find(|e| e.remove.is_some())
         .ok_or("stone")?
         .position;
-    let transitions: serde_json::Value = serde_json::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../content/world/transitions/teleports-00500-00885.json"
-    )))?;
-    let passage = transitions["records"]
-        .as_array()
-        .ok_or("transitions")?
-        .iter()
-        .map(|r| &r["declaration"])
-        .find(|r| r["identity"]["key"] == "oteryn:transition.teleport.x33234_y31642_z13")
-        .ok_or("passage")?;
-    let cell = |p: &serde_json::Value| -> TestResult<Position> {
-        Ok(Position {
-            x: u16::try_from(p["x"].as_u64().ok_or("x")?)?,
-            y: u16::try_from(p["y"].as_u64().ok_or("y")?)?,
-            floor: -i8::try_from(p["floor"].as_u64().ok_or("floor")?)?,
-        })
-    };
-    let entry = cell(&passage["from"])?;
-    let cave = cell(&passage["to"])?;
-    let mut positions = vec![entry, cave, source.position, portal, landing, stone];
+    let mut positions = vec![source.position, portal, landing, stone];
     positions.extend(walls.open.iter().map(|e| e.position));
     positions.extend(&walls.player_pads);
     let world = super::qc_pinned_world::crop(native, start, &positions)?;
@@ -276,17 +256,77 @@ async fn play(h: &Harness) -> TestResult {
     ));
     // One player fails, the second opens all walls, stepping off restores them.
     access::exercise(&mut owner, &mut a, access::PADS).await?;
+    // The second helper remains on the east plate. Reopen, hand the west
+    // plate to a teammate, then cross the actual middle wall from the south.
+    step(&mut owner, &mut a, 5, North).await?;
+    assert!(
+        crate::gameplay_transport::within_operation(
+            tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
+            owner.settle_step_publications(deps.actor, a.game_session_id)
+        )
+        .await?
+    );
+    let gate = walls.open.get(1).ok_or("middle wall")?.position;
+    let middle = placement_key(tile(gate), 1).ok_or("wall key")?;
+    assert!(owner.bundle_map().ok_or("map")?.facts.base_hidden(middle));
     move_actor(
         &owner,
         deps.actor,
         local(Position {
-            y: entry.y - 1,
-            ..entry
+            y: gate.y + 1,
+            ..gate
         }),
     )
     .await?;
-    step(&mut owner, &mut a, 5, South).await?;
-    assert_eq!(position(&owner, deps.actor).await?, local(cave));
+    {
+        let mut runtime = owner.runtime.lock().await;
+        let session = crate::foundation::GameSessionId::decode(&id(52)).map_err(debug)?;
+        let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let helper = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime
+            .initialize_pinned_test_position(helper, local(walls.player_pads[0]))
+            .map_err(debug)?;
+    }
+    step(&mut owner, &mut a, 6, North).await?;
+    assert_eq!(position(&owner, deps.actor).await?, local(gate));
+    step(&mut owner, &mut a, 7, North).await?;
+    assert_eq!(
+        position(&owner, deps.actor).await?,
+        local(Position {
+            y: gate.y - 1,
+            ..gate
+        })
+    );
+
+    // Find the sole portal west of the return landing on this cave sector.
+    let appearance = scene
+        .open
+        .iter()
+        .find(|e| e.position == portal)
+        .and_then(|e| e.create)
+        .ok_or("portal appearance")?;
+    let base = owner.bundle_map().ok_or("map")?.overlay.base();
+    let entrance = (landing.x / 32 * 32..landing.x)
+        .rev()
+        .find(|&x| {
+            base.tile(x, landing.y, landing.floor)
+                .is_some_and(|tile| tile.appearance(1) == Some(appearance))
+        })
+        .ok_or("cave portal")?;
+    move_actor(
+        &owner,
+        deps.actor,
+        local(Position {
+            x: entrance + 1,
+            ..landing
+        }),
+    )
+    .await?;
+    step(&mut owner, &mut a, 8, West).await?;
+    eprintln!(
+        "Chamber portal x={entrance}, after STEP {:?}",
+        position(&owner, deps.actor).await?
+    );
 
     // The map has no transition into the chamber. Resume beside its east lever.
     move_actor(&owner, deps.actor, local(access::start(access::LEVER)?)).await?;
@@ -300,7 +340,7 @@ async fn play(h: &Harness) -> TestResult {
             .base_hidden(stone_key)
     );
     assert_eq!(
-        use_target(&mut owner, &mut a, 6, &target).await?,
+        use_target(&mut owner, &mut a, 9, &target).await?,
         UseDisposition::Committed
     );
     let map = owner.bundle_map().ok_or("map")?;
@@ -309,7 +349,7 @@ async fn play(h: &Harness) -> TestResult {
         map.facts.quest_portal_destination(tile(portal), 0),
         Some(tile(landing))
     );
-    let mut command = 7;
+    let mut command = 10;
     for _ in stone.x..access::start(access::LEVER)?.x {
         step(&mut owner, &mut a, command, West).await?;
         command += 1;
@@ -350,17 +390,21 @@ async fn play(h: &Harness) -> TestResult {
         command += 1;
         assert_eq!(rewards(h, character).await?, expected);
     }
+    let addon_track = oteryn_gameplay_quests::quest::reward_callbacks::load()?
+        .into_iter()
+        .find(|r| r.quest == lever.quest && r.key.ends_with("/l3-demon-shield"))
+        .and_then(|r| r.storage.into_iter().next())
+        .ok_or("shield addon requirement")?
+        .track;
+    eprintln!(
+        "After three claims, Avar Tar track {addon_track}={}",
+        super::engworldchg_journals_fixtures::value(h, &addon_track).await?
+    );
     for _ in stone.x..portal.x {
         step(&mut owner, &mut a, command, East).await?;
         command += 1;
     }
-    step(
-        &mut owner,
-        &mut a,
-        command,
-        oteryn_protocol_oteryn::world_spatial::StepDirection::North,
-    )
-    .await?;
+    step(&mut owner, &mut a, command, North).await?;
     assert_eq!(position(&owner, deps.actor).await?, local(landing));
     Ok(())
 }
