@@ -160,6 +160,7 @@ tokio::task_local! {
 impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     /// Holds `session` in a publishing source-boss party, with a room no tile is in, until
     /// the returned guard drops.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn hold_source_boss_publication(
         &self,
         session: GameSessionId,

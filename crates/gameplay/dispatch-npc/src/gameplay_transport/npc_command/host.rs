@@ -238,7 +238,6 @@ pub trait NpcHost: ImbuementHost + Sync {
     /// The account of `session` as the premium sessions of the Channel hold it.
     fn premium_account(&self, session: GameSessionId) -> Option<[u8; 16]>;
     fn session_account(&self, session: GameSessionId) -> Option<[u8; 16]>;
-    fn premium_gate(&self, account: [u8; 16]) -> impl Future<Output = PremiumGate>;
     fn session_premium_gate(&self, session: GameSessionId) -> impl Future<Output = PremiumGate>;
     fn progression_binding(&self, session: GameSessionId)
     -> Option<Arc<SessionProgressionBinding>>;

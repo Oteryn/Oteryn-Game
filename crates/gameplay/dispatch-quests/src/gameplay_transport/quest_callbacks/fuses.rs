@@ -181,6 +181,7 @@ pub fn square(centre: TilePos, radius: u8) -> impl Iterator<Item = TilePos> {
 
 impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     /// As an item of this row that blew up here.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn owe_blast_for_test(
         &self,
         (actor, session): (ExactActorRef, GameSessionId),

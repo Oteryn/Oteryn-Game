@@ -180,10 +180,6 @@ impl NpcHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::session_account(self, session)
     }
 
-    async fn premium_gate(&self, account: [u8; 16]) -> PremiumGate {
-        self.owners.premium_gate(account).await
-    }
-
     async fn session_premium_gate(&self, session: GameSessionId) -> PremiumGate {
         ComposedFreshAdmission::session_premium_gate(self, session).await
     }
