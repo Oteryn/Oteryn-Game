@@ -2071,6 +2071,15 @@
       "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
     },
     {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "current": "96bbd4a7d4a4fdeb5c8fc6ede4a090197b90ee4bc64c4136fc2b1681e4b2e416",
+      "previous": [
+        "f1d82455975c430dd9ca2c04fd7af44f46663fbc743d1579c643d3eaf8b24680"
+      ],
+      "note": "The blood crystal charge became repeatable. Measured with load_embedded_quest_state on 802a2dc914 and fc2317930a."
+    },
+    {
       "kind": "native_gameplay",
       "quest": "oteryn:quest.the_new_frontier_quest",
       "current": "61034f9e3365c8817d659f8ffa59a0f21e404d2a41dfc6099a48a5cedd71018f",
@@ -3143,6 +3152,13 @@
       "unit": "fccf411202ebb611755a2198fd560bcf4aab2f25d70ab874d7403373e20714ac",
       "train": "5aed568e44407cc49f6c33d12062c9fb1f96a292967c8c8ffa09eae975d22686",
       "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "unit": "f1d82455975c430dd9ca2c04fd7af44f46663fbc743d1579c643d3eaf8b24680",
+      "train": "96bbd4a7d4a4fdeb5c8fc6ede4a090197b90ee4bc64c4136fc2b1681e4b2e416",
+      "note": "The blood crystal charge became repeatable. Measured with load_embedded_quest_state on 802a2dc914 and fc2317930a."
     },
     {
       "kind": "authored_gameplay",
