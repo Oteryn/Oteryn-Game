@@ -2,7 +2,6 @@
 //! prepared through the revision sequencer. No Windward progress is prepared.
 use super::classic_quest_native_fixtures::{expect_step, use_object};
 use super::classic_quests_fixtures::install_positions;
-use super::desert_earned_route_fixtures::walk_to;
 use super::fixture::{Harness, debug, id, run};
 use super::l6_paradox_native_fixtures::at;
 use super::qd_world_fixtures::select_talk_capabilities;
@@ -357,7 +356,11 @@ fn journey() -> TestResult {
             inspect.selector.position
         );
         assert_eq!(progress().await?, (2, 2, 0));
-        walk_to(&mut owner, &mut admitted, stance).await?;
+        // Follow the west side of the central pier, then stand south of the return wall.
+        for direction in [North, North, East] {
+            expect_step(&mut owner, &mut admitted, direction, Moved).await?;
+        }
+        assert_eq!(at(&owner, &admitted).await?, stance);
         assert_eq!(
             use_object(&mut owner, &mut admitted, target.position, target.ordinal).await?,
             UseDisposition::Committed
