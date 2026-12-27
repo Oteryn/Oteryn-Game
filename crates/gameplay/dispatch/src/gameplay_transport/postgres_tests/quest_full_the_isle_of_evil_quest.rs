@@ -300,14 +300,10 @@ async fn door(
         })
         .ok_or("published quest door")?;
     approach(owner, a, pos).await?;
-    let before = super::l6_paradox_native_fixtures::at(owner, a).await?;
     let outcome = use_object(owner, a, pos, ordinal).await?;
     eprintln!("Isle of Evil door {action}: {outcome:?}");
-    assert_eq!(outcome, UseDisposition::Locked);
-    assert_eq!(
-        super::l6_paradox_native_fixtures::at(owner, a).await?,
-        before
-    );
+    assert_eq!(outcome, UseDisposition::Committed);
+    assert_eq!(super::l6_paradox_native_fixtures::at(owner, a).await?, pos);
     Ok(())
 }
 
@@ -404,7 +400,7 @@ async fn play(
         );
     }
     stage!("questline", 1);
-    // The west room is optional. Its door and the kennel both read unprefixed tracks.
+    // The mission track that Rapanaio set opens the optional west room.
     door(owner, a, 42529).await?;
     approach(owner, a, npc_position(RAP)?).await?;
     talk(owner, a, rap, 609, "mission").await?;
@@ -445,7 +441,7 @@ async fn play(
     assert_eq!(carried(h, 9234).await?, 1);
     door(owner, a, 42534).await?;
     stage!("mission04", 2);
-    // Static check only. The blocked door prevents reaching the king in this run.
+    // Static check only. This run stops at the kennel door.
     let royal = reward_callbacks::load()?
         .into_iter()
         .find(|r| r.quest == isle::QUEST && r.completes)
