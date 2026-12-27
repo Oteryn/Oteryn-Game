@@ -607,7 +607,7 @@ async fn acquire(
     .await
 }
 
-async fn use_rune(
+pub(super) async fn use_rune(
     client: &mut DevClientSession,
     reference: NonZeroU32,
     entity: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,

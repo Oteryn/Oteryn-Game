@@ -66,7 +66,7 @@ pub(super) async fn wheel_action_ready(client: &mut DevClientSession) -> TestRes
     Ok(())
 }
 
-fn occurrence(session: crate::foundation::GameSessionId, ordinal: u8) -> [u8; 16] {
+pub(super) fn occurrence(session: crate::foundation::GameSessionId, ordinal: u8) -> [u8; 16] {
     use sha2::Digest;
     let digest = sha2::Sha256::new()
         .chain_update(b"E2E-P07/occurrence")
