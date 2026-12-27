@@ -88,6 +88,17 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:978-1147"
       ]
+    },
+    {
+      "key": "oteryn:quest-progress/ice-islands/geyser-water",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2147483647,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ice_islands_quest/actions_cure.lua:1-16"
+      ]
     }
   ],
   "callbacks": [

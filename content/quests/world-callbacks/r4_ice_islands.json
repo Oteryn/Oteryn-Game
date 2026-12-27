@@ -458,6 +458,13 @@
           "maximum": 44,
           "set": 21,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/ice-islands/geyser-water",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
         }
       ],
       "offerings": [],
@@ -474,7 +481,10 @@
       "effects": {
         "target_magic": 13
       },
-      "success_message": "You take some hot water from the geyser."
+      "success_message": "You take some hot water from the geyser.",
+      "track_initials": {
+        "oteryn:quest-progress/ice-islands/geyser-water": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/ice-islands/frostbite-herb",

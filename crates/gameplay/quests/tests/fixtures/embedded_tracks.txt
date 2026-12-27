@@ -660,6 +660,7 @@ oteryn:quest-progress/hunting-tasks/rotworms/count
 oteryn:quest-progress/hunting-tasks/rotworms/phase
 oteryn:quest-progress/hunting-tasks/trolls/count
 oteryn:quest-progress/hunting-tasks/trolls/phase
+oteryn:quest-progress/ice-islands/geyser-water
 oteryn:quest-progress/ice-islands/inukaya-sled/rides
 oteryn:quest-progress/krailos/floating-green-flask/used-at
 oteryn:quest-progress/kv/adoreduh/claimed

@@ -22,7 +22,6 @@
       },
       "lever": null,
       "reversible": false,
-      "requires_world_admission": true,
       "passages": [],
       "teleport": {
         "x": 31935,
@@ -109,7 +108,6 @@
       },
       "lever": null,
       "reversible": false,
-      "requires_world_admission": true,
       "passages": [],
       "teleport": {
         "x": 31925,
@@ -2781,7 +2779,6 @@
       },
       "lever": null,
       "reversible": false,
-      "requires_world_admission": true,
       "passages": [],
       "teleport": {
         "x": 32414,
@@ -2828,7 +2825,6 @@
       },
       "lever": null,
       "reversible": false,
-      "requires_world_admission": true,
       "passages": [],
       "teleport": {
         "x": 31962,
@@ -2867,7 +2863,6 @@
       },
       "lever": null,
       "reversible": false,
-      "requires_world_admission": true,
       "passages": [],
       "teleport": {
         "x": 32432,

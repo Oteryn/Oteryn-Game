@@ -133,7 +133,7 @@ fn dark_trails_ritual_tiles_and_quandon_corpse_bind_their_native_placements() ->
             Some((33419, 32106, -10))
         );
         assert_eq!(passage.present[0].item, "oteryn:item.tibia.i21124");
-        assert!(changes(catalogue, passage, &[("mission10", 1)]).is_some());
+        assert!(changes(catalogue, passage, &[("mission05", 1), ("mission10", 1)]).is_some());
         assert!(changes(catalogue, passage, &[("mission04", 1), ("mission05", 1)]).is_none());
     }
 
