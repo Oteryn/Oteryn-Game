@@ -5065,6 +5065,7 @@ dependencies = [
  "oteryn-gameplay-content-promotion",
  "oteryn-gameplay-dispatch",
  "oteryn-gameplay-dispatch-core",
+ "oteryn-gameplay-dispatch-progression",
  "oteryn-gameplay-domain",
  "oteryn-gameplay-durability",
  "oteryn-gameplay-economy",
