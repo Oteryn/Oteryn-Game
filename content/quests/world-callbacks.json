@@ -12321,10 +12321,11 @@
       "return_on_failure": false,
       "failure_message": "Empty.",
       "sources": [
+        "https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler#The_First_Visitor",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/actions_chairteleport.lua:1-18",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:5161-5165"
       ],
-      "success_message": "Teleport."
+      "success_message": "At least the instructions of the portable teleporter of this machine were readable in the strange notes you found!"
     },
     {
       "key": "oteryn:quest-callback/liquid-black-stairs-33510",
