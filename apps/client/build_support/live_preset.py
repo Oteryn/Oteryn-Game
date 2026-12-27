@@ -88,12 +88,47 @@ def sync_typography(expected, observed, baseline=None):
     return (match.group() if match else b"") + header.sub(b"", baseline, count=1)
 
 
+def sync_grid(expected, observed, preset):
+    """Accept only a valid F10 grid edit, optionally alongside a font change."""
+    if observed == expected:
+        return None
+    if not isinstance(preset, dict):
+        raise ValueError("Invalid preset")
+    try:
+        sync_typography(expected, observed)
+        return None
+    except RuntimeError:
+        pass
+    options = observed.decode("utf8").split("id: options", 1)
+    if len(options) != 2:
+        raise RuntimeError("Missing options grid")
+    size = re.search(r"(?m)^\s*cell-size: (\d+) \1\s*$", options[1])
+    gap = re.search(r"(?m)^\s*cell-spacing: (\d+)\s*$", options[1])
+    if not size or not gap:
+        raise RuntimeError("Invalid grid change")
+    pair = [int(size[1]), int(gap[1])]
+    sync_typography(grid(expected, *pair), observed)
+    return dict(preset, grid=pair)
+
+
 def run(preset, sidebar, watch):
     sheet = sidebar.with_name("widget-styles.json")
     original = current = (sheet.read_bytes(), sidebar.read_bytes())
     last = None
     while True:
         raw = preset.read_bytes()
+        if watch and last == raw:
+            observed = sidebar.read_bytes()
+            if observed != current[1]:
+                try:
+                    updated = sync_grid(current[1], observed, json.loads(raw))
+                except ValueError:
+                    time.sleep(.25)
+                    continue
+                if updated is not None:
+                    raw = publish(preset, raw, (json.dumps(updated, indent=2, ensure_ascii=False) + "\n").encode())
+                    current = (current[0], observed)
+                    original = (original[0], observed)
         if raw != last:
             last = raw
             try:

@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from live_preset import compile_preset, run, sync_typography
+from live_preset import compile_preset, run, sync_typography, sync_grid
 
 BAR = (b"id: options\r\nlayout:\r\n  type: grid\r\n  cell-size: 20 20\r\n"
        b"  cell-spacing: 2\r\nPanel\r\n  cell-size: 20 20\r\n")
@@ -37,6 +37,17 @@ class LivePreset(unittest.TestCase):
         self.assertEqual(sync_typography(BAR, changed, baseline), changed.replace(b"20 20", b"19 19"))
         with self.assertRaises(RuntimeError):
             sync_typography(BAR, changed.replace(b"20 20", b"19 19"))
+
+    def test_f10_grid_preserves_rules_and_rejects_other_edits(self):
+        changed = b"// Oteryn typography: 0 1 0\n" + BAR.replace(b"20 20", b"19 19", 1)
+        preset = {"grid": [20, 2], "rules": [{"names":["VIP"],"style":{"height":175}}]}
+        result = sync_grid(BAR, changed, preset)
+        self.assertEqual(result["grid"], [19, 2])
+        self.assertEqual(result["rules"], preset["rules"])
+        with self.assertRaises(RuntimeError):
+            sync_grid(BAR, changed + b"OtherPanel", preset)
+        with self.assertRaises(ValueError):
+            sync_grid(BAR, changed.replace(b"19 19", b"40 40"), preset)
 
     def test_bad_grid(self):
         for pair in ([20,4],[12,3],[22,0],[20,False]):
