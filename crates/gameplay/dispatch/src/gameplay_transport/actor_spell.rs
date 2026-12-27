@@ -124,8 +124,8 @@ mod source_creature_dot_owner_tests;
 pub(in crate::gameplay_transport) use drome_modifiers::DromeHealthLoss;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::drome_modifiers;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::hex;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{ChannelSpellStates, PendingSpellMarker, SpellCastOutcome};
+#[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{NonPlayerFieldContact, NonPlayerFieldOrigin};
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_public_death_cause;

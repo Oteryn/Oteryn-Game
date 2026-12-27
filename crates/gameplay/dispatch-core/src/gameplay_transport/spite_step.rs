@@ -407,3 +407,16 @@ pub fn finish(
     states.spite_steps.pending.remove(index);
     Ok(())
 }
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    pub static SPITE_STEP_CAPTURED_TEST_BARRIER: Arc<tokio::sync::Notify>;
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub async fn pause_captured_step_for_test() {
+    if let Ok(entered) = SPITE_STEP_CAPTURED_TEST_BARRIER.try_with(Arc::clone) {
+        entered.notify_one();
+        std::future::pending::<()>().await;
+    }
+}

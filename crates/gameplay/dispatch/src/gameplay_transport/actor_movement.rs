@@ -8,7 +8,7 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_mo
     StepInChannel, step_in_channel_with_source_step,
 };
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_movement::{
-    bundle_duration_onto, prepare_bundle_player_step, prewalk_forecast, spell_state_speed,
+    bundle_duration_onto, prewalk_forecast, spell_state_speed,
 };
 
 #[cfg(test)]

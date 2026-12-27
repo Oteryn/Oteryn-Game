@@ -128,7 +128,9 @@ fn kept_logout_session_read_uses_the_foreground_holder_queue() {
 
 #[test]
 fn field_step_reproves_its_predecessor_after_detached_sql() {
-    let ingress = include_str!("field_step_ingress.rs");
+    let ingress = include_str!(
+        "../../../dispatch-movement/src/gameplay_transport/actor_spell/field_step_ingress.rs"
+    );
     let (before, detached) = ingress.split_once("drop(previous);").unwrap_or_default();
     assert!(before.contains("previous.permit.read_fence()"));
     let (sql, publish) = detached
