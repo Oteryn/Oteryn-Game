@@ -9,6 +9,8 @@ use oteryn_dev_client::{DevClientSession, EntityRef, SessionEvent};
 use oteryn_protocol_oteryn::{attack, logout::LogoutResult, party, party_skull};
 
 const STEP_BUDGET: Duration = Duration::from_secs(10);
+/// How long a bot waits for someone who stands on its next tile.
+const BLOCKED_STEP_BUDGET: Duration = Duration::from_secs(15);
 
 pub(super) struct Bot<'p, 'a> {
     pub pair: &'p SeamClients<'a>,
@@ -414,8 +416,20 @@ pub(super) fn route_bot(
     goal: impl Fn(TilePos) -> bool,
 ) -> TestResult<Option<Vec<StepDirection>>> {
     let positions = positions(bots)?;
-    Ok(route_avoiding(world, positions[index], goal, |next| {
-        tile_available(&positions, index, next)
+    // Someone else who stands in the way, such as a wandering NPC, is walked around where a way
+    // around exists; `step_confirmed` waits for one that is met later.
+    let others = bots[index]
+        .session
+        .as_ref()
+        .map(visible_blocking_tiles)
+        .unwrap_or_default();
+    Ok(route_avoiding(world, positions[index], &goal, |next| {
+        tile_available(&positions, index, next) && !others.contains(&next)
+    })
+    .or_else(|| {
+        route_avoiding(world, positions[index], &goal, |next| {
+            tile_available(&positions, index, next)
+        })
     }))
 }
 
@@ -565,16 +579,32 @@ async fn step_confirmed(
     world: &BundleWorld,
     direction: StepDirection,
 ) -> TestResult {
-    if step_unless_blocked(bots, index, world, direction).await? {
-        return Ok(());
+    // A wandering NPC leaves the tile again. A tile that stays occupied still fails.
+    let deadline = tokio::time::Instant::now() + BLOCKED_STEP_BUDGET;
+    while !step_unless_blocked(bots, index, world, direction).await? {
+        let client = bots[index].client()?;
+        let origin = tile(client.world_spatial().actor_position)?;
+        let landing = destination(world, origin, direction);
+        let occupant: Vec<_> = client
+            .world_entities()
+            .into_iter()
+            .flat_map(|entities| entities.others())
+            .filter(|entry| tile(entry.position).ok() == landing)
+            .map(|entry| (entry.kind, entry.entity))
+            .collect();
+        let detail = format!(
+            "MP movement blocked;bot={index}:{};origin={origin:?};direction={direction:?};landing={landing:?};occupant={occupant:?}",
+            bots[index].name,
+        );
+        if tokio::time::Instant::now() >= deadline {
+            return Err(detail.into());
+        }
+        evidence(&detail);
+        for _ in 0..10 {
+            pump(bots).await?;
+        }
     }
-    let origin = tile(bots[index].client()?.world_spatial().actor_position)?;
-    Err(format!(
-        "MP movement blocked;bot={index}:{};origin={origin:?};direction={direction:?};landing={:?}",
-        bots[index].name,
-        destination(world, origin, direction)
-    )
-    .into())
+    Ok(())
 }
 
 /// One confirmed step, or `false` when something stands on the landing tile.

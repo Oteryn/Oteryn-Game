@@ -4809,10 +4809,14 @@ async fn companion_behavior(
             return Ok(hit);
         }
         if tokio::time::Instant::now() >= until {
-            return Err(
-                "companion lacks exact attributed damage and target HP loss after owner selection"
-                    .into(),
-            );
+            let place = |entity| creature(client, entity).map(|entry| (entry.position, entry.detail));
+            return Err(format!(
+                "companion lacks exact attributed damage and target HP loss after owner selection: hit={hit} initial_hp={initial_hp} owner={:?} companion={:?} target={:?}",
+                client.world_spatial().actor_position,
+                place(owned),
+                place(victim.entity),
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(25)).await?;
     }
