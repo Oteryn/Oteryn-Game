@@ -180,8 +180,8 @@ const INVENTORY: &[Worker] = &[
     Worker {
         name: "last position flush",
         owner: "write_due_last_positions",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/last_position/periodic.rs",
-        line: 40,
+        source: "crates/gameplay/dispatch-movement/src/gameplay_transport/last_position/periodic.rs",
+        line: 55,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/last_position_worker_liveness.rs",
             "last_position_worker_liveness_discards_gone_actor_and_flushes_successor",

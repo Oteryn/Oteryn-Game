@@ -8,7 +8,7 @@ use crate::content::daily_reward::DailyRewardContent;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::CheckoutResult;
 use crate::durability::DurabilityError;
-use crate::durability::channel_batch::SaveSession;
+use crate::durability::channel_batch::{ConditionValue, SaveSession};
 use crate::durability::character_death::PlayerDeathOccurrence;
 use crate::durability::character_equipment::{EquipmentSnapshot, MovementEquipmentSnapshot};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
@@ -25,6 +25,7 @@ use crate::durability::spell_item_transaction::{
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{CheckoutOutcome, HolderBusy};
 use crate::foundation::CommandRef;
+use crate::foundation::LocalPosition;
 use crate::foundation::ScopeOwnershipGeneration;
 use crate::foundation::VisibleRuntimeCorpse;
 use crate::foundation::{
@@ -632,6 +633,17 @@ pub trait MovementHost: ImbuementHost + Sync {
     ) -> impl Future<Output = Option<()>>;
 
     fn vocation_key(&self, vocation: Vocation) -> &'static str;
+
+    fn has_pending_paid_quest_callback(&self, session: GameSessionId) -> bool;
+
+    /// The street tile of the House with this key.
+    fn house_entrance(&self, key: &str) -> Option<LocalPosition>;
+
+    fn present_conditions(
+        &self,
+        actor: ExactActorRef,
+        session: SaveSession,
+    ) -> impl Future<Output = Option<ConditionValue>>;
 
     fn claims_use(&self, map: &BundleMap, position: TilePos, key: u64) -> bool;
 

@@ -8,8 +8,10 @@ use oteryn_gameplay_dispatch_combat::gameplay_transport::condition_persistence::
     checkpoint_cooldowns, prepare_cooldowns,
 };
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::condition_persistence::{
-    is_bare, prepare, restore,
+    prepare, restore,
 };
+#[cfg(test)]
+use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::listed::is_bare;
 #[cfg(test)]
 use oteryn_gameplay_domain::domain::condition::ConflictKey;
 #[cfg(test)]

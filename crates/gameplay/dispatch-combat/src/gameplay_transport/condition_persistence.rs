@@ -163,17 +163,6 @@ pub fn snapshot<S: Clone>(
     })
 }
 
-/// Nothing runs: the next login finds the same as without a snapshot.
-pub fn is_bare(saved: &CharacterConditionSnapshot) -> bool {
-    saved.pve_logout_deadline.is_none()
-        && saved.spell_cooldowns.is_empty()
-        && saved
-            .conditions
-            .get("conditions")
-            .and_then(serde_json::Value::as_array)
-            .is_some_and(Vec::is_empty)
-}
-
 pub fn restore(
     state: &mut crate::spell::cast::PlayerSpellState,
     prepared: PreparedConditions,

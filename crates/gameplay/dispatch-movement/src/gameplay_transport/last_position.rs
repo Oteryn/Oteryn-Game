@@ -60,6 +60,11 @@
 //! write captured later always orders after one captured earlier in the same lease, including
 //! the final write after an in-flight periodic one.
 
+pub mod admission;
+pub mod capture;
+pub mod listed;
+pub mod periodic;
+
 use crate::durability::DB_PASS_DEADLINE;
 use crate::durability::character_last_position::{LAST_POSITION_WRITE_BATCH, LastPositionCell};
 use crate::foundation::MovementLocalPosition;
