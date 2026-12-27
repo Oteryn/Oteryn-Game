@@ -216,7 +216,7 @@ pub type Lanes = HashMap<[u8; 16], Lane>;
 /// Leaf locks, never held across an await. Under `lanes` only `commands` and the list of the
 /// Channel are locked.
 #[derive(Default)]
-pub(super) struct WeaponCharges {
+pub struct WeaponCharges {
     lanes: Mutex<HashMap<GameSessionId, Lanes>>,
     /// Sessions whose command may move their weapon, where no list knows of the command.
     commands: Mutex<HashSet<GameSessionId>>,
