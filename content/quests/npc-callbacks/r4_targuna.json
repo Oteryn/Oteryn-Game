@@ -410,7 +410,8 @@
       ],
       "repeatable": true,
       "fee": {
-        "gold": 1000
+        "gold": 1000,
+        "include_bank": false
       },
       "failure_reply": [
         "You don't have enough gold."
