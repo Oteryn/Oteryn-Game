@@ -1,0 +1,1 @@
+The first database run reached world setup and failed after 65.97 seconds. The tile north of Arkulius is blocked. I pushed a fix that checks adjacent tiles against the published map and uses one the server admits.

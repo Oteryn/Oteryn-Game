@@ -1,0 +1,40 @@
+**VERDICT SLICE** — The quest cannot be completed in Fandom order. The first missing progression occurs after the white gem.
+
+**Pushed SHA** `e969c1a08b752c94d47ccf64d700f7c9d7dcbca4`  
+Branch `claude/happy-davinci-ijz3wy-qa-too-hot-to-handle-quest` — remote delivery verified.
+
+**Audit — 13 OK, 3 WRONG, 15 MISSING**  
+Sources reviewed · [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8) and [Fandom walkthrough](https://tibia.fandom.com/wiki/Too_Hot_to_Handle_Quest/Spoiler).
+
+| Status | Steps | Local evidence under `content/quests/` |
+|---|---|---|
+| OK ×3 | Level 80, Premium and Recruitment gate, Gnomystery investigation, Brodraem commission | `npc-callbacks/too-hot-to-handle.json:18–82` |
+| OK ×2 | Coffin supplies and hourly restock | `world-callbacks/too-hot-repairs.json:435–509` |
+| OK ×3 | Five sarcophagi, three columns, four marble repairs | `world-callbacks/too-hot-repairs.json:5,511`, `m07-too-hot-columns.json:5` |
+| OK ×1 | White Gem ×1 | `npc-callbacks/too-hot-to-handle.json:85` |
+| OK ×4 | Shield portal, level-250 lever, boss kill credit, final casket and achievement | `world-callbacks/too-hot-finale.json:5,55`, `native-death-bindings/too-hot-finale.json:13`, `npc-callbacks/too-hot-finale.json:18` |
+| WRONG ×3 | Immediate shield 6, substitute boss phases, automatic shield 7 | `npc-callbacks/too-hot-finale.json:31,70`, `world-callbacks/too-hot-finale.json:173` |
+| MISSING ×15 | Discovery, news, journal, economy, heat, seven tasks, upgrades, first casket, purchases | `definitions/quests-00200-00299.json:1` |
+
+**Test** `quest_full_too_hot_to_handle_quest::cursed_crypt_through_white_gem` — **test not run**. Four compilation attempts ended with `signal: 9, SIGKILL: kill` from the container memory limit. No PostgreSQL duration or pass claimed.  
+`cargo check --tests` passed in 5m 22s. Formatting passed.  
+Prepared level, Premium, published NPC positions, travel and the earlier Recruitment transition through the durable production owner. No SQL quest-progress writes.
+
+**Content fix** Added level 80 and Premium admission to Gnomystery’s investigation callback. Quest definition hash changes. Published pins untouched.
+
+**SERVER/JSON**
+- Rust facts · `crates/gameplay/content/src/content/bosses/activity_template/library.rs:55,57,68–70` hard-codes the Brainstealer donor lever path, SHA-256 and `BossLeverOnDeath` binding. These belong in `content/encounters/bosses/library.json`.
+- Unimplemented mechanics · Shield economy, depletion, heat, research tasks and source-faithful Madness/Nexus combat.
+- Inactive JSON · `definitions/quests-00200-00299.json:1` contains the research recipe with `runtime_enabled:false`. Its discovery and reporting objectives have no playable binding.
+
+**GAP — content** · `too-hot-repairs.json:435–1009` ends at repairs. Fandom requires crack descent, teleport, six Diremaws, discovery credit, Gnomystery’s news report and hub access.
+**GAP — content** · `definitions/quests-00200-00299.json:1` disables the quest journal despite Fandom’s quest-log updates.
+**GAP — server** · `too-hot-finale.json:57–92` skips shield levels 1–5. Fandom requires protective layers, splinters, timed depletion, heat and three progressively unlocked hunting areas.
+**GAP — server** · The same definition deliberately omits Treasure Hunting, Monster Killing, Gnomish Explorer, Wax Research, Lava Fishing, Lost Structure and Mega Magmaoid.
+**GAP — content** · `npc-callbacks/too-hot-finale.json:18–92` omits the level-3 casket, 75-splinter purchases and separate level-7 upgrade with heat immunity.
+**GAP — server** · `world-callbacks/too-hot-finale.json:173–217` substitutes glyphs, parasites and curse ticks for Fandom’s Mental-Nexus, Fleeting Thoughts and contagious Madness.
+
+The recorded Oteryn approximation explicitly omits the economy and deeper tasks. I preserved that decision.
+
+**Evidence row**  
+`oteryn:quest.too_hot_to_handle_quest | Slice | quest_full_too_hot_to_handle_quest::cursed_crypt_through_white_gem | Recruitment and eligibility through coffin repairs, unique White Gem and replay refusal; PostgreSQL execution unverified.`

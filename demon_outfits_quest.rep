@@ -1,0 +1,1 @@
+The first PostgreSQL run reached the chest and failed after 67.33 seconds. My test client hadn’t enabled the channel that carries the achievement message. I’ll enable it and keep the exact message assertion.

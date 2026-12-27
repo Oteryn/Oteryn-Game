@@ -1,0 +1,36 @@
+**VERDICT SLICE** — The quest cannot be completed continuously from its intended entrance.
+
+**Pushed SHA** `a8c8da8557e38e4c44a9c3d9a385180ce5e0a382`  
+Branch `claude/happy-davinci-ijz3wy-qa-waterfall-quest` verified remotely.
+
+**Audit — 8 OK, 1 WRONG, 0 MISSING**
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 0, Premium, no earlier quest | OK | `quests-00000-00099.json:1` |
+| Hidden hole near Blind Prophet | OK | `quest_full_waterfall_quest.rs:80` |
+| Western cave and four rope climbs | OK | `quest_full_waterfall_quest.rs:108` |
+| Eastward cliff descent | WRONG | `paced_movement.rs:1208`, `floor.rs:492` |
+| Waterfall descent and splash | OK | `shared-access-callbacks.json:6269` |
+| Swim north into cave | OK | `shared-access-callbacks.json:6148` |
+| Beach and pirate chest | OK | `reward-claim-variants-00000-00099.json:1` |
+| Once-only backpack, hat and ring | OK | `bundle_chest.rs:376` |
+| Return teleport | OK | `shared-access-callbacks.json:6186` |
+
+Sources checked against Crystal `201189f8` movement, chest and Blind Prophet scripts, plus Fandom [quest](https://tibia.fandom.com/wiki/Waterfall_Quest) and [spoiler](https://tibia.fandom.com/wiki/Waterfall_Quest/Spoiler). No required dialogue, lever, door, kill or timer.
+
+**PostgreSQL 18.6** — `quest_full_waterfall_quest::waterfall_from_hidden_hole`  
+`test result: ok. 1 passed; 0 failed; 0 ignored; finished in 149.59s`
+
+Prepared Premium, rope, jungle starting position and a separate water-side starting position. Verified blocked descent, out-of-reach refusal, exact nested rewards, refused replay and exit. No SQL progress writes.
+
+**Content fixes** — None. No definitions or pins changed. Formatting passed. Cargo check was interrupted and Clippy was not run.
+
+**SERVER/JSON** — No production Rust quest literals found. Callback routing reads `callback-routes.json:81–86`. The supplementary five-stage recipe remains intentionally runtime-disabled in `quests-00000-00099.json:1`. No additional missing mechanic identified.
+
+**GAP — server** — `paced_movement.rs:1208–1228`, `floor.rs:492`. The eastward floor change encounters the blocked cliff before its callback can teleport the player. Crystal `movements_waterfall.lua:16–18` and Fandom require the jump into the upper pool.
+
+**GAP — content** — `content/world/placements/index.json:1`. Provisional item 7288 produces unresolved geometry beside the hidden hole. The compiled map permits an alternative approach. Shared map correction is outside scope.
+
+**Evidence row**  
+`oteryn:quest.waterfall_quest | Slice | quest_full_waterfall_quest::waterfall_from_hidden_hole | Hidden hole and four rope climbs to the blocked cliff, then independent water-side traversal through the exact once-only pirate chest and exit.`

@@ -1,0 +1,46 @@
+**VERDICT SLICE** — Both missions are playable through their final rewards. The automatic hunt entry described by Fandom is missing.
+
+**Pushed SHA** `7814776c43070dd80875deb123908defe2b78e2c`  
+Branch `claude/happy-davinci-ijz3wy-qa-adventurers-guild` — remote verified.
+
+### Audit — 12 OK, 1 WRONG, 1 MISSING
+
+| Step | Status | Oteryn source |
+|---|---|---|
+| Automatic dragon-lair quest start | MISSING | `world-callbacks/great-dragon-hunt.json:5` |
+| Dead Explorer and one Red Dragon Scale | OK | `great-dragon-hunt.json:5–48` |
+| Dragon and Dragon Lord kill credit | OK | `kill-counters/r4_native.json:179–198` |
+| Eligible hunting areas | OK | `dragon-hunt-areas.json:2–10` |
+| Refusal below 50 kills | OK | `great-dragon-hunt.json:72–86` |
+| Six random reward outcomes | OK | `great-dragon-hunt.json:88–124` |
+| Counter reset and immediate repetition | OK | `great-dragon-hunt.json:71–92` |
+| Tenth-claim achievement | OK | `great-dragon-hunt.json:125–133` |
+| Tarun offer, acceptance and waiting | OK | `lost-brother.json:28–189` |
+| Palace cracks entry | WRONG | `engenc-asura-palace.json:208–258` |
+| Remains, warning and green effect | OK | `world-callbacks.json:15618–15665` |
+| Report, Red Gem and 3,000 XP | OK | `lost-brother.json:105–147` |
+| All 24 trade offers unlocked | OK | `shared-quest-shops.json:4584` |
+| Lost Palace Raider achievement | OK | `lost_palace_raider.rs:5–33` |
+
+Crystal `201189f8` and Oteryn group these two missions. Fandom’s other three guild entries have separate quest definitions.
+
+### PostgreSQL proof
+`quest_full_adventurers_guild::adventurers_guild_journey`  
+`test result: ok. 1 passed; 0 failed; 0 ignored; finished in 320.67s`
+One character completed Asura Palace, Tarun’s report, 500 credited kills, ten payouts and both achievements. Early claims and reward replay were refused.
+Prepared Premium, native position changes and backpacks. No SQL quest-progress writes.
+Formatting, cargo check and Clippy passed. Existing shard warnings remain.
+
+**Content fixes** — Restored the green remains effect and exact early-hoard refusal. Callback definitions changed. Published pins untouched.
+
+### SERVER/JSON
+- GAP **server** — `lost_palace_raider.rs:5–6,16–19,31` hard-codes both transition keys, thresholds 1 and 3, and achievement event identity. Belongs in `native-facts/transition-writer.json`.
+- GAP **server** — `quest_state/storage.rs:942` hard-codes the hoard callback key already defined in `native-facts/transition-writer.json:16`.
+- GAP **server** — `quest_callbacks/committed_copy.rs:34` hard-codes the reward sentence. Belongs in `hoard-treasures.json`.
+- GAP **content** — `great-dragon-hunt.json:5` starts through explorer use. Fandom specifies automatic passage entry.
+- GAP **content** — `engenc-asura-palace.json:208–258` uses a Premium-gated object action instead of Fandom’s walk-on cracks. Another quest owns this row.
+- GAP **content** — `hoard-treasures.json:3–8` retains Crystal’s reward wording, including incorrect plurals, pinned by the existing shared test.
+- No additional unread runtime JSON or absent generic mechanics identified.
+
+**Evidence row**  
+`oteryn:quest.adventurers_guild | Slice | quest_full_adventurers_guild::adventurers_guild_journey | Both missions through both achievements without seeded progress, excluding automatic passage entry and exact cracks traversal.`

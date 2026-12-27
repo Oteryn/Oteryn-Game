@@ -1,0 +1,1 @@
+The isolated Cargo build also hit the memory limit. I’m retrying with one CPU and the dependencies Cargo already built. The only completed PostgreSQL runs so far used the original entry condition, and both reproduced `StageMismatch`.

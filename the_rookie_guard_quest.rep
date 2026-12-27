@@ -1,0 +1,1 @@
+Four build attempts hit the same memory limit, including a smaller shard with one build job. I pushed a follow-up that checks explicit stone refusals and settles scheduled XP before reading the balance. I’ll run a compile check on that revision and report the missing PostgreSQL proof plainly.

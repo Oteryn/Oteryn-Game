@@ -1,0 +1,1 @@
+The smaller shard also exceeded 16 GiB while compiling unrelated cases. I’ll use the repository’s mount helper in a temporary build directory to select just this test. The production code, fixtures, PostgreSQL route, and repository files will stay unchanged.

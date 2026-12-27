@@ -1,0 +1,38 @@
+**VERDICT SLICE** — Swamp Fever World Change is partially playable. The authored five-pouch quest cannot reach completion.
+
+**Delivery**
+- Pushed SHA `99d075ec2c4f8b51d58c674ae5cbe3bb82509e0f`
+- Verified remote SHA `ad61069b8e0f6c9d0094058de132167ecbd4972a`, incorporating my commits and another writer’s bag-inspection extension.
+- Only `quest_full_swamp_fever_world_change.rs` changed. No content fixes, pin changes or PR.
+
+**Audit — 6 OK, 1 WRONG, 2 MISSING**
+
+| Step | Status | Evidence under `content/` |
+|---|---|---|
+| Level 0, free account, no prerequisite | OK | `quests/definitions/quests-00200-00299.json:1` |
+| Speak to Ottokar in Venore | OK | `quests/authored-bindings/r4_d07_swamp_fever_world_change.json:14–36` |
+| Collect five Medicine Pouches | OK | Same binding, lines 52–75 |
+| Hand in five pouches as quest progress | MISSING | Same binding ends at line 80 |
+| Personal exchange, one pouch for one bag and Doctor! Doctor! progress | OK | `quests/shared-reward-callbacks.json:9359–9393` |
+| Inspect bag and complete authored quest | MISSING | Recipe s4, no completion binding |
+| Donate medicine toward 100-pouch daily threshold | OK | `quests/shared-reward-callbacks.json:11044–11072` |
+| Feverish Citizen raid and cloth drops | OK | `encounters/raids/catalogue.json:51640`, `loot/loot-00000-00499.json:1` |
+| Donation-dependent outbreak timing | WRONG | `encounters/raids/catalogue.json:51643–51649` |
+
+Sources checked against [Crystal 201189f8](https://github.com/zimbadev/crystalserver/blob/201189f8/data-global/npc/ottokar.lua#L61-L78), [Fandom spoiler](https://tibia.fandom.com/wiki/Swamp_Fever_World_Change/Spoiler), bag and achievement pages. The separate donation threshold is deliberate (`WPKG-CONTRACT-NOTES.md:869,883`).
+
+**PostgreSQL** — `quest_full_swamp_fever_world_change::collect_then_exchange_postgres`
+`test result: ok. 1 passed; 0 failed; 0 ignored; finished in 50.94s`
+Prepared published NPC position, fresh character, save metadata, backpack and loose medicine loot. Verified short collection, fifth pickup, exact exchange, replay idempotence, four donations, missing-payment refusals and bag inspection.
+The normal build exceeded 16 GiB. The successful run used an isolated test mount with unchanged production code and fixtures. Formatting passed.
+
+**SERVER/JSON**
+- Hard-coded `swamp_fever` selector belongs in `encounters/world-changes/owner-catalogue.json` — `world-change/src/{owner.rs:312,bindings.rs:167}`, `durability/src/durability/world_event/changes.rs:364`, `apps/game-server/src/node/serve/channel_boot.rs:416`.
+- Unexecuted JSON — recipe s3, s4 and reward intent in `quests/definitions/quests-00200-00299.json:1`. The reader verifies recipe evidence without executing those stages.
+
+**GAP — content** — Binding `:52–80` ends at collection. Add the five-pouch hand-in and completion without duplicating personal rewards. Existing tests require exactly one stage (`r4_d07_swamp_fever_world_change.rs:96`, `quest_collect_owed.rs:928`).
+**GAP — server** — Bag inspection works, but no quest completion or Crystal random-bag USE is bound. Crystal `random_items.lua:2–32,196–218`; Oteryn deliberately selected inspection.
+**GAP — no certain source** — Raid schedule `:51643` uses Crystal’s daily interval. Fandom describes 30–60-minute donation-dependent spawning without precise thresholds.
+
+**Evidence row**  
+`oteryn:quest.swamp_fever_world_change | Slice | quest_full_swamp_fever_world_change::collect_then_exchange_postgres | Proves collection, independent exchange and donations, replay protection and bag inspection while authored completion remains absent.`

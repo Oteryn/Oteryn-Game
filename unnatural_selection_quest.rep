@@ -1,0 +1,1 @@
+I checked the committed map data directly. Both sealed doors have the expected action IDs, and the bone pile, crystal, and Tome chest occupy the expected stack positions. I’m rebuilding the corrected case with one compiler worker to reduce peak memory.

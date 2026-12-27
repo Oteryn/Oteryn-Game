@@ -1,0 +1,42 @@
+**VERDICT SLICE** — Tutorial cannot be completed. The first kill awards XP but produces no loot or quest progress.
+
+**Pushed SHA** `ec4fed787c48587b7aa411f65c0c01efb7194057`
+Branch `claude/happy-davinci-ijz3wy-qa-tutorial`, based on the exact requested commit. Remote delivery verified.
+
+### Audit — 2 OK, 1 WRONG, 8 MISSING
+
+Sources include [Crystal 201189f8 Menesto](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/menesto.lua#L53-L95), [Fandom Tutorial](https://tibia.fandom.com/wiki/Tutorial) and [walkthrough](https://tibia.fandom.com/wiki/Tutorial/Spoiler).
+`Q` = `content/quests/definitions/quests-00200-00299.json:1`, record 58.
+`B` = `content/quests/missions/completion-binding-plan.json:1`.
+
+| Step | Status | Evidence |
+|---|---|---|
+| Level 0, free account, no prerequisite | OK | Q requirements |
+| Optional introduction, movement and dagger pickup | MISSING | Q deliberately shortens introduction |
+| Kill Wounded Cave Draptor | OK | `content/creatures/definitions/creatures-02000-02137.json:1` |
+| Loot three gold coins | WRONG | `content/loot/loot-01000-01360.json:1` |
+| Record kill credit | MISSING | B s1 |
+| Menesto exchanges dagger for meat, player eats | MISSING | `content/dialogues/classic-quest-branches.json:794–812` |
+| Say ready and receive rope | MISSING | B s2 |
+| Climb western ladder | MISSING | Q abbreviated route |
+| Use rope on hole | MISSING | B s3 |
+| Crystal teleporter to Dawnport | MISSING | B s4 |
+| Complete once, backpack, rope, torch and three coins | MISSING | B s5 |
+
+### PostgreSQL
+`quest_full_tutorial::tutorial_draptor_kill_stops_before_loot`
+`POSTGRES_CASE_COMPLETED tutorial-draptor duration=30.269798238s success=true`
+`1 passed; 0 failed; 0 ignored` — PostgreSQL 18.6. Isolated test mount after two larger builds exceeded memory.
+Prepared fixture character, combat stats, backpack, purse and adjacent native creature. Verified premature loot refusal, 50 base XP, absent loot/progress and refused repeat attack.
+Final reward replay is unreachable. Formatting, cargo check and library clippy passed.
+**Content fixes:** None. No definition or pin changes.
+
+### SERVER/JSON and gaps
+- **Rust facts:** Clean for this quest. Existing vocation code implements separate Newhaven gameplay.
+- **GAP content** — `Q`, `B` s1–s5 contain disabled recipe and unbound transitions. Fandom’s route needs executable callbacks, placements and completion.
+- **GAP content** — `creatures-02000-02137.json:1` lacks a corpse item. `creature_reward.rs:1113` rejects loot settlement despite Fandom’s guaranteed three coins.
+- **GAP server** — `classic-quest-branches.json:794–812` contains Menesto replies without a selectable quest adapter or exchange effects. Crystal `menesto.lua:57–89` and Fandom establish the sequence.
+- **GAP no certain source** — Q leaves rope and torch identities ambiguous. No verified mapping supports a safe quest-only fix.
+- **Unread JSON:** B and `quest-state-completion-candidate.json:1` remain non-runtime plans. No tutorial reward delivery binding exists.
+
+**Evidence row** `oteryn:quest.tutorial | Slice | quest_full_tutorial::tutorial_draptor_kill_stops_before_loot | Native draptor kill settles XP once but produces no corpse, loot or Tutorial stage credit.`

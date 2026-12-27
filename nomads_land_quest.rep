@@ -1,0 +1,1 @@
+The first live run took 86.64 seconds. The pillar correctly refused early entry, then Arito’s dialogue returned `Rejected`. I’ll check each spoken line separately and verify Premium and the carried scroll before the conversation, so the next run can pinpoint the refusal.

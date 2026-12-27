@@ -1,0 +1,38 @@
+**VERDICT COMPLETE** — Both supply claims are playable through the final reward, in either order.
+
+**Pushed SHA** `c9bc5759c33f5fec91949fa22b7523f9f5f0603b`  
+Base `ed11e038a7157c3e07427fa22ddb598b7a785a59`. Remote delivery verified.
+
+### Audit — 2 OK, 0 WRONG, 0 MISSING
+
+| Step | Result | Oteryn evidence |
+|---|---|---|
+| Collect one Colourful Mushroom (30009) from the stump | OK | `dream-courts.json:763–865` |
+| Collect one Anatomy Book (29991) from the bookshelf | OK | `dream-courts.json:5–107` |
+
+Crystal `201189f8`, `actions_container_rewards.lua:66–81,118–140`, and the [Fandom walkthrough](https://tibia.fandom.com/wiki/The_Dream_Courts_Quest/Spoiler) support both pickups.
+Neither requires a separate NPC conversation, timer, level, Premium or preceding claim. The later labyrinth puzzles belong to the parent quest.
+
+### PostgreSQL
+
+`quest_full_the_dream_courts_quest_labyrinth_supplies::labyrinth_supplies_full_journey`
+
+```text
+POSTGRES_CASE_COMPLETED labyrinth_supplies_full_journey duration=74.936586845s success=true
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1683 filtered out; finished in 74.94s
+```
+
+Verified both orders, exact inventory rewards, persisted tracks, completion, refused replays and out-of-range refusal. Prepared the backpack and approach positions. No quest progress was seeded through SQL.
+
+**Content fixes** — None required. Published pins unchanged. Formatting passed.
+
+### SERVER/JSON
+
+- Hard-coded quest facts in production Rust — clean.
+- Missing server mechanics — clean.
+- Unread JSON — clean.
+- **GAP** — None within the dedicated supply key.
+
+### Evidence row
+
+`oteryn:quest.the_dream_courts_quest.labyrinth_supplies` | Journey | `quest_full_the_dream_courts_quest_labyrinth_supplies::labyrinth_supplies_full_journey` | Both retained-map supply pickups complete in either order with exact one-time rewards and range enforcement.

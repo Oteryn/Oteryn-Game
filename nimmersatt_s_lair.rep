@@ -1,0 +1,1 @@
+The smaller compiler settings still hit the memory limit. I’ll use the repository’s build script in a temporary directory with only this test as input. That keeps the real dispatch code, shared fixtures, and content intact while excluding unrelated test cases from compilation.

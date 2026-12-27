@@ -1,0 +1,1 @@
+The first live PostgreSQL run failed after 92.13 seconds with `CapacityExceeded`. The fixture allowed 64 actors, and the server reserves half those slots for players. I’ll size the fixture from the 54 authored homes and rerun without changing the server limit.

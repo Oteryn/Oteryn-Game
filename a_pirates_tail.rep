@@ -1,0 +1,1 @@
+`cargo fmt --check` and `cargo check` passed for dispatch. Clippy is still running. The branch contains only the new test and Eustacio’s dialogue rule. Quest definitions and published pins are unchanged.

@@ -1,0 +1,1 @@
+The PostgreSQL run confirmed that Rosemarie greets the player, then returns no reply to `offer`, `seeds`, or either `yes`. All five seeds remain and neither pot appears. I’ll tighten the test to distinguish those unanswered commands from a lost conversation or an out-of-range player.
