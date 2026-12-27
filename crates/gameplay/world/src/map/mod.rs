@@ -713,6 +713,17 @@ fn check_pins(manifest: &Manifest, pins: &BundlePins) -> Result<(), LoadError> {
     Ok(())
 }
 
+/// The ground speed of a walkable ground that shipped under an Item key.
+fn item_ground_speed(entry: &bundle::PaletteEntry) -> Option<u16> {
+    if entry.family != bundle::Family::Item {
+        return None;
+    }
+    FACTS
+        .item_ground
+        .iter()
+        .find_map(|&(key, speed)| (entry.key == key).then_some(speed))
+}
+
 /// The compact id and ground semantics of every palette index.
 fn palette(manifest: &Manifest) -> Vec<PaletteGround> {
     manifest
@@ -729,10 +740,7 @@ fn palette(manifest: &Manifest) -> Vec<PaletteGround> {
                         .then_some((terrain.walkable?, terrain.ground_speed?))
                 })
                 // Shovel covers and walkable banks shipped under Item keys.
-.or_else(|| {
- if entry.family != oteryn_world_bundle::bundle::Family::Item { return None; }
- FACTS.item_ground.iter().find_map(|&(key,speed)| (entry.key==key).then_some((true,speed)))
-}),
+                .or_else(|| item_ground_speed(entry).map(|speed| (true, speed))),
         })
         .collect()
 }
