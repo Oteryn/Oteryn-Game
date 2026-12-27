@@ -2,6 +2,12 @@
 //!
 //! The module tree mirrors `oteryn-gameplay-dispatch`, which re-exports every item at its old
 //! path. This crate depends on no feature and never on `oteryn-gameplay-dispatch`.
+#![allow(
+    clippy::len_without_is_empty,
+    clippy::new_without_default,
+    clippy::result_unit_err,
+    reason = "moved from the Dispatch crate, where these items were private to it"
+)]
 
 pub mod gameplay_transport;
 

@@ -2,6 +2,10 @@
 //!
 //! The module tree mirrors `oteryn-gameplay-dispatch`, which registers the commands and implements
 //! `StoreHost`. This crate depends on no other feature and never on `oteryn-gameplay-dispatch`.
+#![allow(
+    clippy::result_unit_err,
+    reason = "moved from the Dispatch crate, where these items were private to it"
+)]
 
 pub mod gameplay_transport;
 

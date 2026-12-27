@@ -4,6 +4,10 @@
 //! The module tree mirrors `oteryn-gameplay-dispatch`, which drives the turns and settles what they
 //! do. Nothing here reads or writes the database. This crate depends on no other feature and never
 //! on `oteryn-gameplay-dispatch`.
+#![allow(
+    clippy::result_unit_err,
+    reason = "moved from the Dispatch crate, where these items were private to it"
+)]
 
 pub mod gameplay_transport;
 

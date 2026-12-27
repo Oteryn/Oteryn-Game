@@ -220,10 +220,12 @@ fn token_value(value: &Value, allow_path: bool) -> bool {
     })
 }
 
-/// Attributes that make the next item test-only: `#[cfg(test)]` and the Dispatch unit-test gate
-/// that keeps a module out of secondary PostgreSQL shards.
-const TEST_ONLY_MARKERS: [&str; 2] = [
+/// Attributes that make the next item test-only: `#[cfg(test)]`, its form for the split Dispatch
+/// packages, whose fixtures live in another package, and the Dispatch unit-test gate that keeps a
+/// module out of secondary PostgreSQL shards.
+const TEST_ONLY_MARKERS: [&str; 3] = [
     "#[cfg(test)]",
+    "#[cfg(any(test, feature = \"test-support\"))]",
     "#[cfg(all(test, not(oteryn_pg_shard_secondary)))]",
 ];
 
