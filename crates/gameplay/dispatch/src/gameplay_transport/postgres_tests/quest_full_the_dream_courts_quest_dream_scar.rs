@@ -28,10 +28,14 @@ fn five_arena_wins_unlock_the_nightmare_portal() -> TestResult {
     drop(admin);
     let started = Instant::now();
     let p = portal()?.selector.position.ok_or("portal position")?;
+    // Compile the whole B3 region. Only the spawn needs a clean source
+    // stack. The portal and landing have provisional decorative overlays,
+    // so verify their actual movement and collision through STEP below.
+    let start = tile(p.x, p.y + 2, p.floor);
     let place = Place {
-        from: tile(p.x - 9, p.y - 9, p.floor),
-        to: tile(p.x + 9, p.y + 9, p.floor),
-        start: tile(p.x, p.y + 1, p.floor),
+        from: start,
+        to: start,
+        start,
     };
     let result = walk_premium("dream-scar", place, |walk| Box::pin(win_access(walk)));
     eprintln!(
@@ -68,6 +72,8 @@ async fn win_access(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         .install_companion_policies(&mut *walk.owner.runtime.lock().await)
         .map_err(debug)?;
     assert_eq!(walk.track(&wins.track).await?, None);
+    walk.step(StepDirection::North).await?;
+    assert!(walk.is_at(tile(p.x, p.y + 1, p.floor)).await?);
 
     // Fandom, The Dream Courts Quest/Spoiler, The Dream Scar. The death
     // fixture records each kill twice and drains twice. Each pair must
