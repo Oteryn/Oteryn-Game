@@ -8,7 +8,7 @@ use crate::gameplay_transport::AdmissionOwners;
 use oteryn_error_codes::FieldValue;
 use oteryn_error_codes::Level;
 use oteryn_error_codes::Line;
-use oteryn_protocol_oteryn::logout::LogoutResult;
+use oteryn_protocol_oteryn::logout::{LogoutResult, MAX_LOGOUT_RETRY_AFTER_MS};
 use std::time::Duration;
 
 tokio::task_local! {
@@ -500,4 +500,33 @@ impl AdmissionOwners<'_, '_, '_> {
         };
         self.logout_zones_for_cell(&runtime, cell)
     }
+}
+
+/// `retry_after_ms` of an in-fight refusal: the time left until `until`, rounded up to whole
+/// milliseconds and within `1..=ATTACK0-RL-03`.
+pub fn in_fight_retry_after_ms(until_micros: u64, now_micros: u64) -> u32 {
+    let left = until_micros.saturating_sub(now_micros).div_ceil(1_000);
+    u32::try_from(left)
+        .unwrap_or(u32::MAX)
+        .clamp(1, MAX_LOGOUT_RETRY_AFTER_MS)
+}
+
+/// The `retry_after_ms` of a logout refused for a fight, or `None`. An actor whose cell is a
+/// qualified protection zone is not refused, PvP block or not, as Canary's
+/// `ProtocolGame::logout` (`protocolgame.cpp:1158`) checks `CONDITION_INFIGHT` (which carries
+/// the pz lock) only outside `TILESTATE_PROTECTIONZONE`. Elsewhere, and on an unknown cell, a
+/// live PvP block refuses, then the PvE in-fight deadline.
+pub fn in_fight_logout_retry(
+    pvp_blocked: bool,
+    pve_in_fight_until_micros: Option<u64>,
+    now_micros: u64,
+    in_protection_zone: Option<bool>,
+) -> Option<u32> {
+    if in_protection_zone == Some(true) {
+        return None;
+    }
+    if pvp_blocked {
+        return Some(1000);
+    }
+    pve_in_fight_until_micros.map(|until| in_fight_retry_after_ms(until, now_micros))
 }

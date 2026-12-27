@@ -13,6 +13,7 @@ pub mod falcon_chests;
 pub mod forge_preview;
 pub mod forge_world_open;
 pub mod host;
+pub mod hotkey_equip;
 pub mod inbox_container;
 pub mod inspection;
 pub mod item_craft;

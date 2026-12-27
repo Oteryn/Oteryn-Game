@@ -1,36 +1,33 @@
 //! INSPECT-1 read-only composition. Handles, current custody and the content pin are
 //! revalidated after metadata I/O; instance identities never leave the server.
-use super::item_look::{ItemObservationError, observe_item};
+use super::ComposedFreshAdmission;
+use super::connection::AdmittedSession;
 #[cfg(test)]
-use super::item_ref_admission::definition_ref;
-use super::item_ref_admission::pinned_index;
-use super::{
-    ComposedFreshAdmission,
-    connection::AdmittedSession,
-    item_view::{ItemKey, SessionItemView},
-};
+use super::item_look::ItemObservationError;
+use super::item_view::SessionItemView;
 #[cfg(test)]
 use crate::content::ReferenceItemField::Known;
 #[cfg(test)]
 use crate::content::native_gameplay::ItemProfileRecord;
-use crate::durability::spell_owner_commit::{SpellLaneObservation, SpellLaneReadFence};
+#[cfg(test)]
 use crate::durability::{inspection::ItemMetadata, item_mint::TypedDefinitionRef};
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
-use oteryn_gameplay_dispatch_items::gameplay_transport::inspection::{
-    InspectionRetry, inspect_with_retry, item_observation, own_entity_for,
-};
+#[cfg(test)]
+use crate::foundation::GameSessionId;
+use oteryn_gameplay_dispatch_items::gameplay_transport::inspection::InspectionRetry;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_items::gameplay_transport::inspection::{
-    details, pause_item_lookup, retry_inspection,
+    InspectionRead, details, inspect_with_retry, item_observation, retry_inspection,
 };
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::inspection::{
     PAUSE_ITEM_LOOKUP, PAUSE_PUBLICATION, TRADE_BEFORE_METADATA, tier_description,
 };
+#[cfg(test)]
 #[path = "inspection/catalogue.rs"]
 mod catalogue;
 #[path = "inspection_imbuements.rs"]
 mod imbuement_text;
+#[cfg(test)]
 #[path = "inspection/sources.rs"]
 mod sources;
 
@@ -68,7 +65,10 @@ pub(super) use composed_methods;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::inspection::Permissions;
-use oteryn_protocol_oteryn::inspection::{InspectedItem, Reply, Request};
+#[cfg(test)]
+use oteryn_protocol_oteryn::inspection::InspectedItem;
+use oteryn_protocol_oteryn::inspection::{Reply, Request};
+#[cfg(test)]
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 pub(super) async fn inspect(
@@ -78,15 +78,17 @@ pub(super) async fn inspect(
     request: Request,
     views: Option<&SessionItemView>,
 ) -> Option<Reply> {
-    inspect_with_retry(
+    oteryn_gameplay_dispatch_items::gameplay_transport::inspection::inspect(
+        &owner.items(),
+        admitted,
+        id,
         request,
-        || super::AdmissionRetryBudget::for_command(owner.root),
-        async |retry| inspect_once(owner, admitted, id, request, views, retry).await,
+        views,
     )
     .await
 }
 
-fn trade_item_observation<T>(
+pub(super) fn trade_item_observation<T>(
     result: Result<T, super::player_trade::CheckError>,
     retry: &mut InspectionRetry,
 ) -> Option<T> {
@@ -94,398 +96,6 @@ fn trade_item_observation<T>(
         *retry = InspectionRetry::Holder;
     }
     result.ok()
-}
-
-async fn inspect_once(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
-    id: u64,
-    request: Request,
-    views: Option<&SessionItemView>,
-    retry: &mut InspectionRetry,
-) -> Option<Reply> {
-    let actor = admitted.runtime_actor?;
-    {
-        let runtime = owner
-            .root
-            .without_holder_reservation(owner.runtime.lock())
-            .await;
-        runtime.owner_fence().ok()?;
-        if runtime
-            .player_control_facts(actor, admitted.game_session_id)
-            .ok()?
-            .control_loss
-            .is_some()
-        {
-            return None;
-        }
-        pinned_index(&runtime, owner.active_generation)?;
-    }
-    match request {
-        Request::CatalogueQuery(query) => catalogue::inspect(owner, admitted, query).await,
-        Request::Item(handle) => {
-            let read = InspectionRead::begin(&owner.spell_lane, retry)?;
-            let views = views?;
-            #[cfg(test)]
-            pause_item_lookup(false).await;
-            let (definition, count, _) = item_observation(
-                observe_item(owner, actor, admitted.game_session_id, admitted.item_fence, views, handle)
-                    .await,
-                retry,
-            )?;
-            let key = views.resolve(handle)?;
-            let metadata = metadata(owner, admitted, key, &definition, count, retry).await?;
-            // Unmaterialized map entries have no durable instance attributes. Their
-            // first MINT has tier zero and no applied imbuements; this is an actual
-            // object inspection rather than a catalogue template. Corpse entities
-            // retain their separate owner and are not assigned synthetic contents.
-            let metadata = metadata.or_else(|| {
-                matches!(key, ItemKey::MapBase { .. } | ItemKey::MapAdded(_)).then(|| {
-                    ItemMetadata {
-                        definition: definition.clone(),
-                        quantity: count,
-                        tier: 0,
-                        imbuements: Vec::new(),
-                        contents: vec![(definition.clone(), count)],
-                        charges: None,
-                        remaining_ms: None,
-                    }
-                })
-            });
-
-            #[cfg(test)]
-            pause_item_lookup(true).await;
-            let (after, after_count, _) = item_observation(
-                observe_item(owner, actor, admitted.game_session_id, admitted.item_fence, views, handle)
-                    .await,
-                retry,
-            )?;
-            if after != definition || after_count != count {
-                return None;
-            }
-            let item = project(owner, 0, &definition, count, metadata.as_ref()).await?;
-            read.prove_session(owner, admitted, retry).await?;
-            let (runtime, _observation) = read.lock_current(owner, retry).await?;
-            if views.resolve(handle) != Some(key)
-                || !current_inspector(owner, &runtime, admitted, actor)
-            {
-                return None;
-            }
-            Some(Reply {
-                status: 1,
-                requests: Vec::new(),
-                catalogue: None,
-                items: vec![item],
-            })
-        }
-        Request::CataloguePage(query) => catalogue::query(&owner.items(), query).await,
-        Request::CatalogueSources { definition, after } => {
-            sources::query(owner, definition, after).await
-        }
-        Request::Catalogue(reference) => {
-            let definition = {
-                let runtime = owner
-                    .root
-                    .without_holder_reservation(owner.runtime.lock())
-                    .await;
-                super::item_look::typed_definition(
-                    pinned_index(&runtime, owner.active_generation)?,
-                    std::num::NonZeroU32::new(reference)?,
-                )?
-            };
-            Some(Reply {
-                status: 1,
-                requests: Vec::new(),
-                catalogue: None,
-                items: vec![project(owner, 0, &definition, 1, None).await?],
-            })
-        }
-        Request::Trade { counter, index } => {
-            // The trade authority only admits Channel assignments.
-            owner.spell_lane.runtime_scope().channel_id()?;
-            let (instance, definition, count) = trade_item_observation(
-                owner
-                    .inspection_trade_item_once(admitted, id, counter, index)
-                    .await,
-                retry,
-            )?;
-            #[cfg(test)]
-            if let Ok(barrier) = TRADE_BEFORE_METADATA.try_with(std::sync::Arc::clone) {
-                barrier.0.notify_one();
-                barrier.1.notified().await;
-            }
-            let metadata = metadata(
-                owner,
-                admitted,
-                ItemKey::Instance(instance),
-                &definition,
-                count,
-                retry,
-            )
-            .await??;
-            let after = trade_item_observation(
-                owner
-                    .inspection_trade_item_once(admitted, id, counter, index)
-                    .await,
-                retry,
-            )?;
-            if after != (instance, definition.clone(), count) {
-                return None;
-            }
-            Some(Reply {
-                status: 1,
-                requests: Vec::new(),
-                catalogue: None,
-                items: vec![project(owner, 0, &definition, count, Some(&metadata)).await?],
-            })
-        }
-        Request::Permission { action, target } => permission(owner, admitted, action, target).await,
-        Request::Player(target) => {
-            let (target_actor, session) = player(owner, actor, target).await?;
-            if target_actor != actor
-                && !owner.states.inspection_permissions.allowed(
-                    session,
-                    admitted.game_session_id,
-                    own_entity(owner, actor).await?,
-                    target,
-                )
-            {
-                return Some(Reply::refused(6));
-            }
-            let read = InspectionRead::begin(&owner.spell_lane, retry)?;
-            let equipment = owner.worn_equipment(target_actor, session).await?;
-            let character = crate::domain::CharacterId::from_bytes(equipment.character).ok()?;
-            let backpack = item_observation(
-                owner.root.read_character_backpack(owner.character, character).await
-                    .map_err(ItemObservationError::corpse_read),
-                retry,
-            )?;
-            let mut items = Vec::new();
-            if let Some(backpack) = &backpack {
-                let item = &backpack.backpack;
-                let metadata = metadata(
-                    owner,
-                    admitted,
-                    ItemKey::Instance(item.item_instance_id),
-                    &item.definition,
-                    item.quantity,
-                    retry,
-                )
-                .await??;
-                items.push(
-                    project(owner, 10, &item.definition, item.quantity, Some(&metadata)).await?,
-                );
-            }
-            for item in &equipment.items {
-                let slot = oteryn_protocol_oteryn::item_view::wire_slot(item.slot)? as u8;
-                let metadata = metadata(
-                    owner,
-                    admitted,
-                    ItemKey::Instance(item.item_instance_id),
-                    &item.definition,
-                    item.quantity,
-                    retry,
-                )
-                .await??;
-                items.push(
-                    project(
-                        owner,
-                        slot,
-                        &item.definition,
-                        item.quantity,
-                        Some(&metadata),
-                    )
-                    .await?,
-                );
-            }
-            items.sort_by_key(|item| item.slot);
-            if item_observation(
-                owner.root.read_character_backpack(owner.character, character).await
-                    .map_err(ItemObservationError::corpse_read),
-                retry,
-            )?
-                != backpack
-                || owner.worn_equipment(target_actor, session).await? != equipment
-            {
-                return None;
-            }
-            read.prove_session(owner, admitted, retry).await?;
-            let (mut runtime, _observation) = read.lock_current(owner, retry).await?;
-            if !current_inspector(owner, &runtime, admitted, actor)
-                || player_for(owner, &mut runtime, actor, target)? != (target_actor, session)
-            {
-                return None;
-            }
-            if target_actor != actor
-                && !owner.states.inspection_permissions.allowed(
-                    session,
-                    admitted.game_session_id,
-                    own_entity_for(&runtime, actor)?,
-                    target,
-                )
-            {
-                return Some(Reply::refused(6));
-            }
-            Some(Reply {
-                status: 1,
-                items,
-                requests: Vec::new(),
-                catalogue: None,
-            })
-        }
-    }
-}
-
-struct InspectionRead(SpellLaneReadFence);
-
-impl InspectionRead {
-    fn begin(lane: &crate::durability::spell_owner_commit::SpellLane, retry: &mut InspectionRetry) -> Option<Self> {
-        let fence = lane.try_observe_read_fence();
-        if fence.is_none() {
-            *retry = InspectionRetry::LaneBusy;
-        }
-        fence.map(Self)
-    }
-
-    async fn prove_session(
-        &self,
-        owner: &ComposedFreshAdmission<'_, '_, '_>,
-        admitted: AdmittedSession,
-        retry: &mut InspectionRetry,
-    ) -> Option<()> {
-        use crate::durability::{DurabilityError, SqlxFailureClass};
-
-        let Some(fence) = admitted.item_fence else {
-            return owner.spell_lane.channel_id().is_some().then_some(());
-        };
-        let store = super::FreshAdmissionStore::from_root(owner.root.clone());
-        let (current, _) = match store.current_session_at(admitted.game_session_id).await {
-            Ok(current) => current,
-            Err(error) => {
-                *retry = match error {
-                    error if error.is_holder_unavailable() => InspectionRetry::Holder,
-                    DurabilityError::Database(SqlxFailureClass::RetryableStatement) => InspectionRetry::Changed,
-                    _ => InspectionRetry::None,
-                };
-                return None;
-            }
-        };
-        (current.session_state() == super::GameSessionState::Active
-            && current.current_connection_generation().get()
-                == admitted.continuity.connection_generation
-            && super::item_fence_of(current) == Some(fence))
-        .then_some(())
-    }
-
-    async fn lock_current<'owner>(
-        &self,
-        owner: &'owner ComposedFreshAdmission<'_, '_, '_>,
-        retry: &mut InspectionRetry,
-    ) -> Option<(
-        tokio::sync::MutexGuard<'owner, ChannelRuntimeV1>,
-        Option<SpellLaneObservation>,
-    )> {
-        let guards = owner
-            .root
-            .without_holder_reservation(async {
-                #[cfg(test)]
-                if let Ok(Some((entered, resume))) =
-                    PAUSE_PUBLICATION.try_with(std::cell::Cell::take)
-                {
-                    entered.notify_one();
-                    resume.notified().await;
-                }
-                owner
-                    .spell_lane
-                    .try_observe_unchanged(&self.0)
-                    .and_then(|observation| {
-                        Some((owner.runtime.try_lock().ok()?, Some(observation)))
-                    })
-            })
-            .await;
-        if guards.is_none() {
-            *retry = InspectionRetry::Changed;
-        }
-        guards
-    }
-}
-
-fn current_inspector(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    runtime: &ChannelRuntimeV1,
-    admitted: AdmittedSession,
-    actor: ExactActorRef,
-) -> bool {
-    oteryn_gameplay_dispatch_items::gameplay_transport::inspection::current_inspector(
-        &owner.items(),
-        runtime,
-        admitted,
-        actor,
-    )
-}
-
-async fn player(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    actor: crate::foundation::ExactActorRef,
-    target: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
-) -> Option<(
-    crate::foundation::ExactActorRef,
-    crate::foundation::GameSessionId,
-)> {
-    oteryn_gameplay_dispatch_items::gameplay_transport::inspection::player(
-        &owner.items(),
-        actor,
-        target,
-    )
-    .await
-}
-
-fn player_for(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    runtime: &mut ChannelRuntimeV1,
-    actor: ExactActorRef,
-    target: EntityRef,
-) -> Option<(ExactActorRef, GameSessionId)> {
-    oteryn_gameplay_dispatch_items::gameplay_transport::inspection::player_for(
-        &owner.items(),
-        runtime,
-        actor,
-        target,
-    )
-}
-async fn metadata(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
-    key: ItemKey,
-    definition: &TypedDefinitionRef,
-    count: u32,
-    retry: &mut InspectionRetry,
-) -> Option<Option<ItemMetadata>> {
-    oteryn_gameplay_dispatch_items::gameplay_transport::inspection::metadata(
-        &owner.items(),
-        admitted,
-        key,
-        definition,
-        count,
-        retry,
-    )
-    .await
-}
-async fn project(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    slot: u8,
-    definition: &TypedDefinitionRef,
-    count: u32,
-    metadata: Option<&ItemMetadata>,
-) -> Option<InspectedItem> {
-    oteryn_gameplay_dispatch_items::gameplay_transport::inspection::project(
-        &owner.items(),
-        slot,
-        definition,
-        count,
-        metadata,
-    )
-    .await
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
@@ -1051,31 +661,6 @@ mod tests {
         assert!(!loaded.attributes.iter().any(|(label, _)| label == "Weight"));
         Ok(())
     }
-}
-
-async fn own_entity(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    actor: ExactActorRef,
-) -> Option<EntityRef> {
-    oteryn_gameplay_dispatch_items::gameplay_transport::inspection::own_entity(
-        &owner.items(),
-        actor,
-    )
-    .await
-}
-async fn permission(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
-    action: u8,
-    target: Option<EntityRef>,
-) -> Option<Reply> {
-    oteryn_gameplay_dispatch_items::gameplay_transport::inspection::permission(
-        &owner.items(),
-        admitted,
-        action,
-        target,
-    )
-    .await
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

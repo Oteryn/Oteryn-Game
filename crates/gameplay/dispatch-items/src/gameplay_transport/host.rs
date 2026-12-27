@@ -1,39 +1,54 @@
 //! What the item features use from the rest of the transport.
 
 use crate::content::item_ref::ItemDefinitionIndex;
-use crate::content::native_gameplay::NativeGameplayState;
+use crate::content::native_gameplay::{ItemProfileRecord, NativeGameplayState};
 use crate::domain::premium::PremiumGate;
-use crate::durability::character_equipment::EquipmentSnapshot;
+use crate::durability::character_equipment::{EquipmentSnapshot, HotkeyPress};
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::command_replay::CommandReceipt;
 use crate::durability::consume_transform::{ConsumeTransformRequest, ConsumeTransformResult};
-use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::house_hireling::HirelingLampInput;
+use crate::durability::item_loop_move::QuickLootInput;
+use crate::durability::item_mint::TypedDefinitionRef;
+use crate::durability::item_transfer::{CurrentCharacterItemFence, InventoryItem};
 use crate::durability::item_use::{ItemUseInventory, ItemUseRequest};
-use crate::durability::map_item_mint::MapItemMintRequest;
+use crate::durability::map_item_mint::{MapItemMintError, MapItemMintRequest};
 use crate::durability::quest_state::collect_outcome::{CollectProbe, RecoverableCollectReceipt};
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::durability::{CheckoutResult, DurabilityError};
+use crate::durability::{CheckoutOutcome, CheckoutResult, DurabilityError};
 use crate::foundation::{
     ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
 use crate::gameplay_transport::atelier::{GemBuildAttempt, GemBuildCommand, GemBuildOutcome};
+use crate::gameplay_transport::inspection::InspectionRetry;
 use crate::gameplay_transport::item_use::from_memory::{CarriedUse, Turn};
 use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::ChannelJournal;
+use oteryn_gameplay_dispatch_core::gameplay_transport::combat_lock_fact::CombatLockFact;
 use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::ReceiptOutcome;
-use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
+    AdmittedSession, UseCommand, UseOutcome,
+};
 use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::{Hosted, ImbuementHost};
-use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::FishingTry;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::enchanting::PendingEnchanting;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{
+    EquipmentMove, EquipmentMoveResult, LoopMoveResult,
+};
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::StoredItems;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::{ItemKey, SessionItemView};
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
     LaneGroundError, LoopGroundOverlay,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::RotationReply;
+use oteryn_gameplay_progression::condition_potions::PotionCondition;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
-use oteryn_protocol_oteryn::world_object::{UseIntent, WorldObjectTarget};
+use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, WorldObjectTarget};
+use std::any::Any;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -74,6 +89,12 @@ pub trait ItemsHost: ImbuementHost + Sync {
 
     fn collect_probe(&self, command: &UseCommand) -> Option<Arc<CollectProbe>>;
 
+    fn combat_lock_fact(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = CombatLockFact>;
+
     fn commit_gem_build_at(
         &self,
         session: GameSessionId,
@@ -103,6 +124,13 @@ pub trait ItemsHost: ImbuementHost + Sync {
         command: UseCommand,
     ) -> impl Future<Output = ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>>;
 
+    fn credit_fishing_try(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        attempt: &FishingTry,
+    ) -> impl Future<Output = ()>;
+
     fn drain_due_corpses(&self) -> impl Future<Output = ()>;
 
     fn drain_quest_timers(
@@ -111,17 +139,18 @@ pub trait ItemsHost: ImbuementHost + Sync {
         session: GameSessionId,
     ) -> impl Future<Output = ()>;
 
-    fn finish_dispenser(
-        &self,
-        session: GameSessionId,
-        receipt: Option<ConsumeTransformResult>,
-    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>>;
-
     fn finish_gem_build(
         &self,
         session: GameSessionId,
         result: GemBuildAttempt,
     ) -> impl Future<Output = Result<GemBuildOutcome, CharacterProgressionError>>;
+
+    fn finish_house_clue(
+        &self,
+        actor: ExactActorRef,
+        request: &ConsumeTransformRequest,
+        result: &ConsumeTransformResult,
+    ) -> impl Future<Output = Result<(), ()>>;
 
     fn finish_novelty_item(
         &self,
@@ -138,6 +167,27 @@ pub trait ItemsHost: ImbuementHost + Sync {
         park_on_busy: bool,
     ) -> impl Future<Output = Result<(), DurabilityError>>;
 
+    fn flush_stamina_for_extension(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        permit: &SpellLanePermit,
+    ) -> impl Future<Output = bool>;
+
+    fn home_temple(
+        &self,
+        session: GameSessionId,
+    ) -> impl Future<Output = Option<MovementLocalPosition>>;
+
+    fn inspected_trade_item(
+        &self,
+        admitted: AdmittedSession,
+        id: u64,
+        counter: bool,
+        index: u8,
+        retry: &mut InspectionRetry,
+    ) -> impl Future<Output = Option<([u8; 16], TypedDefinitionRef, u32)>>;
+
     fn install_admission_suppressions(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -145,6 +195,8 @@ pub trait ItemsHost: ImbuementHost + Sync {
         session: GameSessionId,
         effects: Option<AdmissionEffects>,
     ) -> impl Future<Output = Option<()>>;
+
+    fn is_carried_portal(&self, item: &str) -> bool;
 
     fn loop_ground(
         &self,
@@ -159,9 +211,42 @@ pub trait ItemsHost: ImbuementHost + Sync {
         index: &ItemDefinitionIndex,
     ) -> impl Future<Output = Result<Arc<LoopGroundOverlay>, LaneGroundError>>;
 
+    fn move_hotkey_carried(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        definition: TypedDefinitionRef,
+        slot: u8,
+        upgrade_tier: Option<u8>,
+    ) -> impl Future<Output = EquipmentMoveResult>;
+
+    fn move_hotkey_equipment(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: EquipmentMove,
+    ) -> impl Future<Output = EquipmentMoveResult>;
+
+    fn open_carried_portal(
+        &self,
+        item: &str,
+        index: &ItemDefinitionIndex,
+        session: GameSessionId,
+        at: MovementLocalPosition,
+    ) -> UseDisposition;
+
     fn optional_spell_lane_permit(
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>;
+
+    fn park_enchanting(pending: PendingEnchanting) -> Box<dyn Any + Send>;
+
+    fn press_hotkey_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        press: &HotkeyPress,
+    ) -> impl Future<Output = Option<LoopMoveResult>>;
 
     fn probe_owner_receipt(
         &self,
@@ -183,10 +268,36 @@ pub trait ItemsHost: ImbuementHost + Sync {
 
     fn queued_spell_lane_permit(&self) -> impl Future<Output = Option<SpellLanePermit>>;
 
+    fn quick_loot_from_memory(
+        &self,
+        admitted: AdmittedSession,
+        command: UseCommand,
+        input: &QuickLootInput<'_>,
+        wire: (u32, &[u8]),
+        view: Option<&SessionItemView>,
+    ) -> impl Future<Output = Option<Vec<u8>>>;
+
     fn read_admission_effects(
         &self,
         session: GameSessionId,
     ) -> impl Future<Output = Result<Option<AdmissionEffects>, ()>>;
+
+    fn read_current_equipment(
+        &self,
+        session: GameSessionId,
+    ) -> impl Future<Output = Option<EquipmentSnapshot>>;
+
+    fn read_field_removal_receipt(
+        &self,
+        fence: CurrentCharacterItemFence,
+        command: u64,
+        tool: [u8; 16],
+        binding: [u8; 32],
+    ) -> impl Future<Output = Option<bool>>;
+
+    fn reconcile_cask_collision(
+        &self,
+    ) -> impl Future<Output = CheckoutOutcome<(), MapItemMintError>>;
 
     fn recover_mint_origin(
         &self,
@@ -197,6 +308,12 @@ pub trait ItemsHost: ImbuementHost + Sync {
     fn recover_quest_session(&self, session: GameSessionId) -> impl Future<Output = ()>;
 
     fn refresh_cake_world_map(&self) -> impl Future<Output = bool>;
+
+    fn refresh_pvp_locks_for_use(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = bool>;
 
     fn refresh_quest_session(
         &self,
@@ -210,6 +327,8 @@ pub trait ItemsHost: ImbuementHost + Sync {
         session: GameSessionId,
     ) -> impl Future<Output = bool>;
 
+    fn refuse_stone(&self, session: GameSessionId) -> UseDisposition;
+
     fn reload_quest_copy(&self, session: GameSessionId) -> impl Future<Output = ()>;
 
     fn removal_permitted(
@@ -217,6 +336,19 @@ pub trait ItemsHost: ImbuementHost + Sync {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> impl Future<Output = bool>;
+
+    fn repeats_move_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> impl Future<Output = bool>;
+
+    fn replay_lamp(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        input: HirelingLampInput,
+    ) -> impl Future<Output = Result<Option<UseDisposition>, ()>>;
 
     fn reshape_hireling_stash(
         &self,
@@ -239,6 +371,11 @@ pub trait ItemsHost: ImbuementHost + Sync {
         reply: RotationReply,
         generic_wire: Option<&[u8]>,
     ) -> impl Future<Output = Option<UseOutcome>>;
+
+    fn save_before_stored_items(
+        &self,
+        fence: &CurrentCharacterItemFence,
+    ) -> impl Future<Output = StoredItems>;
 
     fn schedule_quest_refresh(&self, session: GameSessionId);
 
@@ -274,6 +411,14 @@ pub trait ItemsHost: ImbuementHost + Sync {
         Box<dyn std::future::Future<Output = CheckoutResult<SpellLanePermit>> + Send + '_>,
     >;
 
+    fn use_adventurers_stone(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        fence: CurrentCharacterItemFence,
+        item: [u8; 16],
+    ) -> impl Future<Output = Result<UseDisposition, UseDisposition>>;
+
     fn use_carried_demand(
         &self,
         actor: ExactActorRef,
@@ -291,6 +436,29 @@ pub trait ItemsHost: ImbuementHost + Sync {
         fence: CurrentCharacterItemFence,
         intent: &UseIntent,
     ) -> Result<Option<UseOutcome>, ()>;
+
+    #[allow(clippy::too_many_arguments)]
+    fn use_condition_potion(
+        &self,
+        permit: &mut SpellLanePermit,
+        actor: ExactActorRef,
+        command: UseCommand,
+        fence: CurrentCharacterItemFence,
+        native: &NativeGameplayState,
+        inventory: &ItemUseInventory,
+        item: &InventoryItem,
+        equipped: bool,
+        record: &ItemProfileRecord,
+        potion: PotionCondition,
+    ) -> impl Future<Output = Result<UseDisposition, UseDisposition>>;
+
+    fn use_lamp(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        lamp: [u8; 16],
+        input: HirelingLampInput,
+    ) -> impl Future<Output = Option<UseDisposition>>;
 
     fn use_shared_callback_handle(
         &self,
