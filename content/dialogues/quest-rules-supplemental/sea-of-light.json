@@ -129,8 +129,7 @@
         }
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:203-212",
-        "https://tibia.fandom.com/wiki/Sea_of_Light_Quest"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:203-212"
       ],
       "topics": [
         1
