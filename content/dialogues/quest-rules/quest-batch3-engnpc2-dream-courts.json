@@ -3,6 +3,11 @@
   "quest": "oteryn:quest.the_dream_courts_quest",
   "source_files": [
     {
+      "path": "data-global/npc/myzzi.lua",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "8a362f3651f4a15643cce9aad258195050d75ad6a3c3b79b8869d548bec27db1"
+    },
+    {
       "path": "data-global/npc/stricken_soul.lua",
       "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
       "sha256": "506efb1fc93172d5a9fef91360686e1cb080d6830897d44e5cb8dfd86ea8b39c"
@@ -18,9 +23,226 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/stricken_soul.lua:52-93"
       ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/questline",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/myzzi.lua:67-95"
+      ]
     }
   ],
   "rules": [
+    {
+      "key": "oteryn:quest-npc/the_dream_courts/myzzi/greet",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "npc": "oteryn:npc.myzzi",
+      "trigger": "greet",
+      "guards": [],
+      "reply": [
+        "Hello adventurer. It is {good} to see you."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/myzzi.lua:100-100"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/the_dream_courts/myzzi/good",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "npc": "oteryn:npc.myzzi",
+      "trigger": "say",
+      "keywords": [
+        "good"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/questline",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "I'm just a mere messenger and I'm here to find brave adventurers that might {help} my friends in this time of need."
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/myzzi.lua:68-70"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/the_dream_courts/myzzi/help",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "npc": "oteryn:npc.myzzi",
+      "trigger": "say",
+      "keywords": [
+        "help"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/questline",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Lady Alivar of the Summer Court and Lord Cadion of the Winter Court are in need of brave adventurers to avert a great {threat} for the whole world."
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/myzzi.lua:71-73"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/the_dream_courts/myzzi/threat",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "npc": "oteryn:npc.myzzi",
+      "trigger": "say",
+      "keywords": [
+        "threat"
+      ],
+      "topics": [
+        3
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/questline",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "I know only little and I forget so much. So many things going around my mind! ...",
+        "However, I can grant you access to the {Courts} of Summer and Winter if you promise to help! There you can meet with Undal or Vanys, the servants of Lord Cadion and Lady Alivar. They will be able to tell you more about the issue."
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 4
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/myzzi.lua:74-79"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/the_dream_courts/myzzi/courts",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "npc": "oteryn:npc.myzzi",
+      "trigger": "say",
+      "keywords": [
+        "courts"
+      ],
+      "topics": [
+        4
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/questline",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "There are {entrances} to the hidden Courts of Summer and Winter in secluded places. You can find the portal to the Winter Court high in the mountains of Tyrsung and the portal to the Summer Court in the meadows of Feyrist. ...",
+        "With my magic you will be able to enter the Courts. Find Undal or Vanys and talk to them."
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 5
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/myzzi.lua:80-82"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/the_dream_courts/myzzi/entrances",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "npc": "oteryn:npc.myzzi",
+      "trigger": "say",
+      "keywords": [
+        "entrances"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/questline",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "So, are you willing to help in this time of need?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 6
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/myzzi.lua:83-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/the_dream_courts/myzzi/yes",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "npc": "oteryn:npc.myzzi",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        6
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/questline",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "You are a true hero! Here, take my enchantment and you will be able to pass the portals. Now hurry, my friends are waiting."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/questline",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/myzzi.lua:86-90"
+      ]
+    },
     {
       "key": "oteryn:quest-npc/the_dream_courts/stricken_soul/greet_new",
       "quest": "oteryn:quest.the_dream_courts_quest",
