@@ -1,4 +1,4 @@
-//! Druid route through the entry machine. No quest progress or boss drops are seeded.
+//! Druid route through the Earth altar. No quest progress or boss drops are seeded.
 use super::{
     Dependencies, TestResult,
     classic_quests_fixtures::{install_positions, talk},
@@ -134,8 +134,13 @@ async fn exercise(h: &Harness) -> TestResult {
         ..pos
     };
     let destination = machine.teleport.ok_or("sphere")?;
-    let world =
-        super::qc_pinned_world::crop(native, approach, &[npc_pos, pos, beside, destination])?;
+    let altar = oteryn_gameplay_quests::quest::elemental_arrival::recipes()
+        .iter()
+        .find(|r| r.creature == "oteryn:creature.earth_overlord")
+        .ok_or("Earth altar")?;
+    let mut places = vec![npc_pos, pos, beside, destination, altar.summon];
+    places.extend(altar.positions);
+    let world = super::qc_pinned_world::crop(native, approach, &places)?;
     let cells = world
         .movement_cells(activated.qualified_room().movement_cells())
         .map_err(debug)?;
@@ -305,5 +310,81 @@ async fn exercise(h: &Harness) -> TestResult {
         local(destination)
     );
     assert_eq!(stage(h, track).await?, Some(1));
+    let &(soil, inactive, _) = oteryn_gameplay_items::elemental_soil::CHARGES
+        .iter()
+        .find(|(_, _, charged)| *charged == altar.charged)
+        .ok_or("Earth soil")?;
+    let soil_key = format!("oteryn:item.tibia.i{soil}");
+    let needed = u16::try_from(altar.positions.len())?;
+    // The hunt helper selects native rolls with this drop, runs the lethal swing
+    // and transfers the item from each settled corpse into the backpack.
+    super::l6_tomb_native_fixtures::hunt_loot(
+        &owner,
+        &admitted,
+        h,
+        "jagged_earth_elemental",
+        &soil_key,
+        needed,
+        20_000,
+    )
+    .await?;
+    assert_eq!(carried(h, u32::from(soil)).await?, i64::from(needed));
+    assert_eq!(stage(h, track).await?, Some(1));
+    // The first charge starts the source countdown. Target the published
+    // inactive mushroom and check the terrain change as well as consumption.
+    use crate::map::view::{MapEntryKey, compose_tile, placement_key};
+    let at = *altar.positions.first().ok_or("first mushroom")?;
+    let approach = Position { y: at.y + 1, ..at };
+    super::questpc8_mystery_geometry_fixtures::arrive(&owner, &admitted, tile(approach)).await?;
+    let appearance = || -> TestResult<u16> {
+        let map = owner.bundle_map().ok_or("map")?;
+        let t = compose_tile(&map.overlay, &map.facts, tile(at))
+            .map_err(debug)?
+            .ok_or("altar tile")?;
+        let key = placement_key(tile(at), 1).ok_or("altar placement")?;
+        t.entries
+            .iter()
+            .find(|e| e.source.key() == MapEntryKey::Base(key))
+            .map(|e| e.facts.appearance_id)
+            .ok_or_else(|| "mushroom".into())
+    };
+    assert_eq!(appearance()?, inactive);
+    let source:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(i.item_instance_id) FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.lifecycle=1 AND i.definition_production_key=$3 ORDER BY i.item_instance_id LIMIT 1")
+        .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(&soil_key).fetch_one(&h.pool).await?;
+    let reference = native
+        .item_index()
+        .and_then(|i| i.definition_ref("Item", &soil_key, "definition-r1"))
+        .ok_or("soil")?;
+    let result = owner
+        .use_cooking_conversion(
+            deps.actor,
+            crate::gameplay_transport::connection::UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: 20_001 + u64::from(needed),
+                item_fence: Some(
+                    owner
+                        .current_quest_fence(admitted.game_session_id)
+                        .await
+                        .map_err(debug)?
+                        .ok_or("hunter fence")?
+                        .item_fence(),
+                ),
+            },
+            UseIntent {
+                target: UseTarget::ItemByDefinition(reference),
+                use_with: None,
+                use_with_position: None,
+                use_with_map_item: Some(MapUseTarget::Object(object_target(&owner, tile(at), 1)?)),
+            },
+            Some(crate::gameplay_transport::item_view::ItemKey::Instance(
+                source.try_into().map_err(|_| "soil instance")?,
+            )),
+            None,
+        )
+        .await
+        .ok_or("soil route")?;
+    assert_eq!(result.disposition, UseDisposition::Committed);
+    assert_eq!(appearance()?, altar.charged);
+    assert_eq!(carried(h, u32::from(soil)).await?, i64::from(needed) - 1);
     Ok(())
 }
