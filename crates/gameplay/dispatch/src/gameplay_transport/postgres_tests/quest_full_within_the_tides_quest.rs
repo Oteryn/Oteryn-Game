@@ -196,7 +196,19 @@ async fn play(
             .fetch_one(&h.pool)
             .await?;
     assert_eq!(status, 3);
-    speak_quest_wire(owner, admitted, tarun, &["hi", "asuri", "yes"]).await?;
+    assert_eq!(quantity(h, owner, 3039).await?, 1);
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    assert!(
+        owner
+            .session_premium_gate(admitted.game_session_id)
+            .await
+            .premium_current()
+    );
+    let offer = talk(owner, admitted, tarun, 3604, "asuri").await?;
+    assert!(offer.join(" ").contains("return to the palace"));
+    talk(owner, admitted, tarun, 3605, "yes").await?;
     assert_eq!(track(h, "story").await?, 1);
     carried_prerequisites(owner, admitted, tarun_at, &[38634, 38635, 38633]).await?;
     let case = site("ornate-case")?;
@@ -221,10 +233,12 @@ async fn play(
     );
     assert_eq!(quantity(h, owner, 639).await?, 1);
     travel(owner, admitted, tarun_at).await?;
-    speak_quest_wire(owner, admitted, tarun, &["hi", "asuri"]).await?;
+    talk(owner, admitted, tarun, 3606, "hi").await?;
+    talk(owner, admitted, tarun, 3607, "asuri").await?;
     assert_eq!(track(h, "story").await?, 3);
     travel(owner, admitted, at(32933, 32670, -5)).await?;
-    speak_quest_wire(owner, admitted, gilmak, &["hi", "naga"]).await?;
+    talk(owner, admitted, gilmak, 3610, "hi").await?;
+    talk(owner, admitted, gilmak, 3611, "naga").await?;
     assert_eq!(track(h, "story").await?, 4);
     eprintln!("Earned the investigation and chamber clues");
     for (flower, material, prize, dx) in [
