@@ -7,9 +7,8 @@ use crate::durability::item_mint::TypedDefinitionRef;
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
 use crate::gameplay_transport::connection::FirstEntryOutcome;
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+use oteryn_gameplay_quests::quest::world_callbacks::{Callback, load};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
-
-use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position, load};
 
 #[test]
 fn labyrinth_supplies_full_journey() -> TestResult {
@@ -204,9 +203,23 @@ fn journey(first: &Callback, second: &Callback, last: &Callback) -> TestResult {
                 (5, &last_target, UseDisposition::Rejected, 2),
             ] {
                 if command == 4 {
-                    super::explorer_society_journey_fixtures::relocate(
-                        &owner, &admitted, Position { x: next.x, y: next.y, floor: next.floor }
-                    ).await?;
+                    // Arrange only the approach to the next retained map object.
+                    // Both USE commands still have to pass the server's reach check.
+                    let actor = admitted.runtime_actor.ok_or("supply collector")?;
+                    let mut runtime = owner.runtime.lock().await;
+                    let context = runtime.encounter_position_context();
+                    let (carrier, continuity) = runtime.encounter_parts_mut();
+                    let before = carrier.read_position(continuity, actor.0).map_err(debug)?;
+                    carrier.compare_commit_position(
+                        continuity,
+                        before,
+                        context,
+                        crate::domain::carrier_values::LocalPosition {
+                            x: i32::from(next.x),
+                            y: i32::from(next.y),
+                            floor: -i16::from(next.floor),
+                        },
+                    ).map_err(debug)?;
                 }
                 let results = super::quest_callbacks_fixtures::wire_use_targets_retained(
                     &owner, &mut admitted, &[(command, object)]
