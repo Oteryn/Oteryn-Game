@@ -181,7 +181,7 @@ struct Catalogue<'a> {
     #[serde(rename = "source")]
     _source: String,
     #[serde(borrow)]
-    grants: [SourceMountGrant<'a>; 13],
+    grants: [SourceMountGrant<'a>; 14],
 }
 
 // Malformed embedded data is a build defect.
@@ -195,7 +195,7 @@ static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(
 
 #[test]
 fn embedded_rows_preserve_source_invariants() {
-    assert_eq!(DATA.grants.len(), 13);
+    assert_eq!(DATA.grants.len(), 14);
     assert!(DATA.grants.iter().enumerate().all(|(i, row)| {
         !DATA.grants[..i]
             .iter()

@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.s_zallar_m_andar",
+      "keywords": [
+        "unrest"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/graveborn/totem",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "The spirits in the dragon cemetery are restless. Will you travel to Draconia and find the cause?"
+      ]
+    }
+  ]
+}
