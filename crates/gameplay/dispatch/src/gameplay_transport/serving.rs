@@ -511,11 +511,12 @@ pub async fn serve_gameplay(
         authority.run_world_respawns(shutdown),
     ));
     let mut respawns_done = false;
-    // With it, the look at the World's online record; neither delays a player.
+    // With it, the looks at the World's online record and its cake event; none delays a player.
     let mut lost_items = Box::pin(DurabilityRoot::with_background_holder(async {
         tokio::join!(
             authority.run_lost_items(shutdown),
             authority.run_online_record(shutdown),
+            authority.run_cake_news(shutdown),
         )
     }));
     let mut owner_failed = false;

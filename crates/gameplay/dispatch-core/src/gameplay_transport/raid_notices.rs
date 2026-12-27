@@ -634,7 +634,13 @@ impl ServerMessageHub {
     }
     /// A status line for every player of this Channel. A player whose queue is full misses it.
     pub fn tell_everyone(&self, text: &str) -> Result<(), ()> {
-        let message = ServerMessage::StatusText(text.into());
+        self.message_everyone(ServerMessage::StatusText(text.into()))
+    }
+    /// The same as an event line in the middle of the screen.
+    pub fn advance_everyone(&self, text: String) -> Result<(), ()> {
+        self.message_everyone(ServerMessage::Advance(text))
+    }
+    fn message_everyone(&self, message: ServerMessage) -> Result<(), ()> {
         encode_server_message(&message).map_err(|_| ())?;
         let message = Arc::new(ServerNotification::from(message));
         let mut state = self.state.lock().map_err(|_| ())?;
