@@ -588,8 +588,8 @@ fn project(
         for parent in &tabs {
             commands.entity(parent).despawn_children();
             for (tab, label) in current_tabs.iter().zip(&labels) {
-                // Allow translated labels to grow without changing the reference minimum.
-                let width = (label.chars().count() as f32 * 8. + 14.).max(widgets::TAB_WIDTH);
+                let layout = widgets::tab_layout(label);
+                let width = layout.1.size.x;
                 let button = widgets::button(
                     &mut commands,
                     &skins,
@@ -598,9 +598,7 @@ fn project(
                     Action::Tab(tab.clone()),
                     owner.generation(),
                 );
-                commands
-                    .entity(button)
-                    .try_insert(widgets::fixed(Vec2::new(width, widgets::TAB_HEIGHT)));
+                commands.entity(button).try_insert(layout);
                 if selected(tab) {
                     commands.entity(button).try_insert(bevy::ui::Checked);
                 }

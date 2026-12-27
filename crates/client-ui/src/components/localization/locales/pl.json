@@ -1200,6 +1200,8 @@
  "Item cooldown query unavailable; no action sent": "Nie można odczytać czasu odnowienia przedmiotu; nie wysłano akcji",
  "Item cooldown data unavailable in this session": "Czas odnowienia przedmiotów jest niedostępny w tej sesji",
  "Correct the connection settings to open Platform pages in the browser.": "Popraw ustawienia połączenia, aby otworzyć strony Platformy w przeglądarce.",
+  "Soft": "Stonowany",
+  "Classic": "Klasyczny",
   "Interface Theme": "Motyw interfejsu",
   "Loading...": "Wczytywanie…",
   "Description": "Opis",

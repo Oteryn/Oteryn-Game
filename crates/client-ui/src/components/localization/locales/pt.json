@@ -1200,6 +1200,8 @@
  "Item cooldown query unavailable; no action sent": "Não foi possível consultar a recarga do item; nenhuma ação enviada",
  "Item cooldown data unavailable in this session": "Os dados de recarga de itens não estão disponíveis nesta sessão",
  "Correct the connection settings to open Platform pages in the browser.": "Corrija as configurações de conexão para abrir páginas da Plataforma no navegador.",
+  "Soft": "Suave",
+  "Classic": "Clássico",
   "Interface Theme": "Tema da interface",
   "Loading...": "Carregando…",
   "Description": "Descrição",

@@ -89,8 +89,8 @@ pub(super) fn choices(
         .id();
     for (index, (theme, name)) in [
         (InterfaceTheme::Oteryn, "Oteryn"),
-        (InterfaceTheme::Soft, "Stonowany"),
-        (InterfaceTheme::Classic, "Klasyczny"),
+        (InterfaceTheme::Soft, tr!("Soft")),
+        (InterfaceTheme::Classic, tr!("Classic")),
     ]
     .into_iter()
     .enumerate()

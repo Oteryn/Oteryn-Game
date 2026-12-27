@@ -1200,6 +1200,8 @@
  "Item cooldown query unavailable; no action sent": "Abklingzeit des Gegenstands nicht abfragbar; keine Aktion gesendet",
  "Item cooldown data unavailable in this session": "Abklingzeiten von Gegenständen sind in dieser Sitzung nicht verfügbar",
  "Correct the connection settings to open Platform pages in the browser.": "Korrigiere die Verbindungseinstellungen, um Plattformseiten im Browser zu öffnen.",
+  "Soft": "Sanft",
+  "Classic": "Klassisch",
   "Interface Theme": "Oberflächendesign",
   "Loading...": "Wird geladen…",
   "Description": "Beschreibung",

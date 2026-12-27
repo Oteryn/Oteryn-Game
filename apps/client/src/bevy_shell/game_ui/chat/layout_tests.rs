@@ -835,3 +835,55 @@ fn npc_reply_marks_the_hidden_npc_tab_unread() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn short_channel_tabs_give_up_padding_before_clipping_local_chat() -> TestResult {
+    for zoom in [0.75, 1., 1.5, 2.] {
+        let mut app = app(Vec2::new(510. * zoom, 190. * zoom), zoom)?;
+        let strip = single::<With<Tabs>>(&mut app)?;
+        app.world_mut().entity_mut(strip).despawn_children();
+        let mut ids = Vec::new();
+        for label in ["Local Chat", "Loot", "Server Log", "NPC"] {
+            let id = app.world_mut().spawn(widgets::tab_layout(label)).id();
+            app.world_mut().entity_mut(strip).add_child(id);
+            ids.push(id);
+        }
+        app.update();
+        app.update();
+        let area = rect(&app, strip)?;
+        assert!(rect(&app, ids[0])?.min.x >= area.min.x - 1.);
+        assert!(rect(&app, ids[3])?.max.x <= area.max.x + 1.);
+        for (id, minimum) in ids.into_iter().zip([94., 56., 94., 56.]) {
+            assert!(rect(&app, id)?.width() >= minimum * zoom - 1.);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn plain_chat_message_reflows_when_split_narrows_history() -> TestResult {
+    let mut app = app(Vec2::new(500., 220.), 1.)?;
+    let message = single::<With<Transcript>>(&mut app)?;
+    let history = single::<With<HistoryScroll>>(&mut app)?;
+    let measure = app.world().get::<Children>(message).ok_or("measurement")?[0];
+    let value = "Choose a valid player name and try again with a different name";
+    app.world_mut().get_mut::<Text>(measure).ok_or("text")?.0 = value.into();
+    let mut editor = EditableText::new(value);
+    editor.visible_lines = None;
+    app.world_mut().entity_mut(message).insert(editor);
+    for _ in 0..3 {
+        app.update();
+    }
+    let before = rect(&app, message)?;
+    app.world_mut()
+        .get_mut::<Node>(history)
+        .ok_or("history")?
+        .width = percent(50.);
+    for _ in 0..3 {
+        app.update();
+    }
+    let after = rect(&app, message)?;
+    assert!(after.width() < before.width());
+    assert!(after.height() > before.height(), "{before:?} -> {after:?}");
+    Ok(())
+}

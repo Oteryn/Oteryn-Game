@@ -141,9 +141,11 @@ fn chat_transcript_preserves_retained_speech_colours() -> TestResult {
     ] {
         assert!(
             app.world_mut()
-                .query::<(&Text, &TextColor)>()
+                .query_filtered::<(&EditableText, &TextColor), With<Transcript>>()
                 .iter(app.world())
-                .any(|(text, color)| text.0.contains(message) && color.0 == colour),
+                .any(
+                    |(text, color)| text.value().to_string().contains(message) && color.0 == colour
+                ),
             "{message} needs its retained speech colour"
         );
     }

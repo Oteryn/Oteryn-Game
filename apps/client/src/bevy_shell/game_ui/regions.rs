@@ -66,6 +66,7 @@ pub(in crate::bevy_shell) fn setup(
         .id();
     let bars = commands
         .spawn((
+            Name::new("hud.action_bars"),
             Node {
                 width: percent(100.),
                 min_height: px(36.),
@@ -80,6 +81,7 @@ pub(in crate::bevy_shell) fn setup(
         .id();
     let chat = commands
         .spawn((
+            Name::new("hud.console"),
             source::frame(skins.frame.clone(), [2.; 4]),
             Node {
                 width: percent(100.),

@@ -35,9 +35,9 @@ pub(in crate::bevy_shell::game_ui::chat) fn message_row(
     // retained in row.text for copying, but would create a second empty line.
     let text = row.text.strip_suffix('\n').unwrap_or(&row.text);
     let mut editor = EditableText::new(text);
-    if row.npc.is_some() {
-        editor.visible_lines = None;
-    }
+    // A read-only message must reflow when the mirror or sidebar narrows the log.
+    // The composer is a separate single-line editor.
+    editor.visible_lines = None;
     let entity = commands
         .spawn((
             Transcript,
@@ -60,6 +60,7 @@ pub(in crate::bevy_shell::game_ui::chat) fn message_row(
         ))
         .try_insert((
             chat_font(font_size),
+            TextLayout::default(),
             Pickable::default(),
             TextColor(row.ink()),
             line_height,
@@ -121,6 +122,25 @@ pub(in crate::bevy_shell::game_ui::chat) fn message_row(
         }
         span(&text[offset..], false);
         commands.entity(entity).add_child(rich);
+    } else {
+        // EditableText owns the viewport, selection and visible glyphs. Give Taffy
+        // a separate non-pickable text measurement so the row follows its wraps.
+        commands.entity(entity).remove::<Text>();
+        commands.spawn((
+            ChildOf(entity),
+            Text::new(text),
+            font,
+            chat_font(font_size),
+            line_height,
+            TextLayout::default(),
+            Visibility::Hidden,
+            Pickable::IGNORE,
+            Node {
+                width: percent(100.),
+                min_width: px(0.),
+                ..default()
+            },
+        ));
     }
     entity
 }
@@ -770,6 +790,7 @@ fn message_action(
                 commands.entity(parent).despawn_children();
                 let entity = message_row(&mut commands, &skins, owner.generation(), &row);
                 let mut input = EditableText::new(&row.text);
+                input.visible_lines = None;
                 input.queue_edit(bevy::text::TextEdit::SelectAll);
                 commands.entity(entity).try_insert((input, ChildOf(parent)));
                 state.row_entities = vec![entity];
