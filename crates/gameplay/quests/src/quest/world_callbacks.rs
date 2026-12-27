@@ -945,6 +945,29 @@ impl Callback {
         })
     }
 
+    /// A bare use that teleports the player and changes nothing on the map or in the bag.
+    pub fn only_carries_its_user(&self) -> bool {
+        let effects = &self.effects;
+        self.trigger == Trigger::Use
+            && self.actor_kind == ActorKind::Player
+            && self.teleport.is_some()
+            && self.remote_teleport.is_none()
+            && self.lever.is_none()
+            && self.passages.is_empty()
+            && self.offerings.is_empty()
+            && self.item_on_target.is_none()
+            && self.item_reward.is_none()
+            && self.world_requirements.is_empty()
+            && effects.iter().next().is_none()
+            && **effects
+                == CallbackEffects {
+                    teleport_effect: effects.teleport_effect,
+                    teleport_departure_effect: effects.teleport_departure_effect,
+                    achievement_at: effects.achievement_at.clone(),
+                    ..CallbackEffects::default()
+                }
+    }
+
     /// Crystal's return use changes only the switch; its opening timers keep running.
     pub fn chayenne_timed_lever(&self) -> bool {
         self.key == FACTS.realm_trial
