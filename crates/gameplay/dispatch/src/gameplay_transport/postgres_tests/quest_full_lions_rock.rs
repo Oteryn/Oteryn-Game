@@ -10,7 +10,7 @@ use crate::content::channel_content_pin::ChannelContentPin;
 use crate::durability::{fresh_admission::FreshAdmissionStore, item_mint::TypedDefinitionRef};
 use crate::gameplay_transport::{
     capabilities::SelectedCapabilities,
-    connection::FirstEntryOutcome,
+    connection::{FirstEntryOutcome, FreshAdmissionAuthority},
     item_ref_admission::NativeItemWeights,
     last_position::AdmissionPosition,
     spell_premium_coordinator::{SpellPremiumCoordinator, purchase_fixture},
