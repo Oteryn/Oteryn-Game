@@ -408,6 +408,15 @@ fn every_live_operation_keeps_the_tracks_that_world_callbacks_protect() -> Resul
         .authored_world_callbacks()
         .ok_or("composed World callbacks")?;
     let dream = crate::quest::wrath_sleeping_dragon::COMPLETE;
+    // Only an operation that settles a World claim runs with the World context.
+    let published = crate::quest::reward_callbacks::load()?;
+    let authored = catalogue.authored_bindings().ok_or("authored bindings")?;
+    let claims: BTreeSet<_> = published
+        .iter()
+        .chain(authored.reward_callbacks())
+        .filter(|callback| callback.world_claim.is_some())
+        .map(|callback| callback.key.as_str())
+        .collect();
     let live: Vec<_> = catalogue
         .transitions
         .values()
@@ -421,9 +430,8 @@ fn every_live_operation_keeps_the_tracks_that_world_callbacks_protect() -> Resul
     let refused: Vec<_> = live
         .into_iter()
         .filter_map(|transition| {
-            let admit = |world| validate_resolved_world(catalogue, transition, world, callbacks);
-            let error = admit(false).err()?;
-            admit(true).err()?;
+            let world = claims.contains(transition.key.as_str());
+            let error = validate_resolved_world(catalogue, transition, world, callbacks).err()?;
             Some(format!("{}: {error}", transition.key))
         })
         .collect();
