@@ -120,8 +120,8 @@ pub const MAX_CALLBACKS: usize = 512;
 pub const BRAINDEATH_COFFIN: &str = FACTS.braindeath_coffin;
 // The published world, native, and restored Twenty Miles cohorts share a boot bound.
 // Standalone source documents retain the 512-callback bound above.
-// Eight documents' worth: the authored quest rows outgrew the five- and six-document bounds.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 8 * MAX_CALLBACKS;
+// Ten documents' worth: the authored quest rows outgrew the eight-document bound.
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 10 * MAX_CALLBACKS;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS + spike_mound::MAX_PUBLISHED;
