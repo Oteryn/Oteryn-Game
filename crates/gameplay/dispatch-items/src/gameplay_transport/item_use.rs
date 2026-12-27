@@ -774,6 +774,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         // item commit and its effect, so no spell stages or commits a successor of this actor's
         // state meanwhile. `None` is retryable with no side effect while the lane is fenced.
         let permit = self
+            .host
             .optional_spell_lane_permit()
             .await
             .ok_or(UseDisposition::Rejected)?;
@@ -1008,6 +1009,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             // Travel re-proves a carried Stone, as the Temple Scroll does.
             entry.ok_or(UseDisposition::NothingToUse)?;
             return self
+                .host
                 .use_adventurers_stone(actor, command, fence, source)
                 .await;
         }
@@ -1097,6 +1099,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             )
         {
             let result = self
+                .host
                 .use_condition_potion(
                     &mut permit,
                     actor,
@@ -1139,6 +1142,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             _ if concoction == Some(Concoction::StaminaExtension) => {
                 let binding = wire_binding.ok_or(UseDisposition::NothingToUse)?;
                 if !self
+                    .host
                     .flush_stamina_for_extension(actor, session, &permit)
                     .await
                 {

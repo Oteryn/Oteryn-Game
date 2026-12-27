@@ -851,7 +851,6 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
         if states.rotten_area.pending()
             && (!retained_work
                 || self
-                    .host
                     .source_profile_pass_can_resume(&runtime, &states, content, now.get())
                     .unwrap_or(false))
         {
@@ -1342,7 +1341,6 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
         trace.set("ai_rotten");
         if states.rotten_area.pending()
             && self
-                .host
                 .source_profile_pass_can_resume(&runtime, &states, content, now.get())
                 .unwrap_or(false)
         {
@@ -1877,7 +1875,7 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
             .kills()
             .bind_kill_notices(&self.states.server_messages);
         for (target, lethal, at) in std::mem::take(&mut states.equipment_reflection_kills) {
-            self.host.record_creature_kill(
+            self.record_creature_kill(
                 &mut runtime,
                 oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::KillSink {
                     prey: Some(&states),
