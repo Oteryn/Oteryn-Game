@@ -2,7 +2,9 @@
 
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{QualifiedNativeEntryRoom, QualifiedPublishedWorldContext};
+use crate::durability::DurabilityRoot;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use crate::movement::monster_map::CurrentMonsterMap;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::qualifies_source;
 use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::taints::{
@@ -73,4 +75,51 @@ pub fn taint_readers(
         return Ok(Vec::new());
     }
     players_inside(runtime, states, &current)
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one source turn borrows current authority, native map and published World proof"
+)]
+pub async fn refresh(
+    root: &DurabilityRoot,
+    runtime: &mut ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    room: &QualifiedNativeEntryRoom,
+    native: &NativeGameplayState,
+    map: &mut CurrentMonsterMap<'_, '_>,
+    now: u64,
+    published: Option<&QualifiedPublishedWorldContext>,
+) -> Result<(), ()> {
+    let mut next = current_context(runtime, room, published);
+    if next.context.is_none() {
+        states.soul_war_callbacks.taints = next;
+        return Ok(());
+    }
+    if !qualifies_source(runtime, native) {
+        // No source rule was qualified: leave ordinary combat independent of
+        // this optional context. A qualified encounter with lost authority
+        // instead retains its geometry and refuses only its source hit below.
+        next.context = None;
+        states.soul_war_callbacks.taints = next;
+        return Ok(());
+    }
+    let actors = players_inside(runtime, states, &next)?;
+    let Some(players) = map.current_soul_war_taints(root, runtime, &actors).await else {
+        states.soul_war_callbacks.taints = next;
+        return Ok(());
+    };
+    next.observed_at = Some(now);
+    next.players = players;
+    if let Some((_, geometry)) = next.context {
+        crate::gameplay_transport::soul_war_callbacks::player_source::publish_reflection_sources(
+            runtime,
+            states,
+            geometry,
+            &next.players,
+            now,
+        )?;
+    }
+    states.soul_war_callbacks.taints = next;
+    Ok(())
 }

@@ -289,6 +289,64 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         }
     }
 
+    pub async fn tame_mount_impl(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: UseIntent,
+        source: Option<ItemKey>,
+        item_target: Option<ItemKey>,
+        visible: bool,
+    ) -> Result<Option<UseOutcome>, ()> {
+        if intent.use_with_position.is_some() {
+            return self
+                .host
+                .use_quest_tool_object(actor, command, &intent, source, item_target)
+                .await;
+        }
+        let world_object = matches!(intent.use_with_map_item, Some(MapUseTarget::Object(_)));
+        let world_machine = self.is_mount_taming_machine(&intent);
+        // Machine receipts have their own durable owner. Reconcile them before
+        // quest work or fresh input admission, including after tool consumption.
+        if !world_machine {
+            if world_object
+                && let Some(result) = self
+                    .host
+                    .use_carried_quest_item(actor, command, &intent, source, None, None, false)
+                    .await?
+            {
+                return Ok(Some(result));
+            }
+            if let Some(result) = self
+                .host
+                .use_quest_tool_object(actor, command, &intent, source, item_target)
+                .await?
+            {
+                return Ok(Some(result));
+            }
+        }
+        match self
+            .tame(
+                actor,
+                command,
+                intent,
+                (source, item_target),
+                visible,
+                world_machine,
+            )
+            .await
+        {
+            Ok(value) => {
+                if world_machine && value.is_none() {
+                    self.mark_use_receipt(command, None);
+                }
+                Ok(value.map(outcome))
+            }
+            Err(Some(disposition)) => Ok(Some(outcome(disposition))),
+            Err(None) => Err(()),
+        }
+    }
+
     pub async fn tame(
         &self,
         actor: ExactActorRef,

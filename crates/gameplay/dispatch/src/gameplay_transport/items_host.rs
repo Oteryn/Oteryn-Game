@@ -560,6 +560,30 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    #[allow(clippy::too_many_arguments)]
+    async fn use_carried_quest_item(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: &UseIntent,
+        source: Option<ItemKey>,
+        corpse: Option<[u8; 16]>,
+        views: Option<&SessionItemView>,
+        visible_target: bool,
+    ) -> Result<Option<UseOutcome>, ()> {
+        ComposedFreshAdmission::use_carried_quest_item(
+            self,
+            actor,
+            command,
+            intent,
+            source,
+            corpse,
+            views,
+            visible_target,
+        )
+        .await
+    }
+
     fn use_channel_watch(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -598,6 +622,25 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
         input: HirelingLampInput,
     ) -> Option<UseDisposition> {
         super::hireling::use_lamp(self, actor, command, lamp, input).await
+    }
+
+    async fn use_quest_tool_object(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: &UseIntent,
+        source: Option<ItemKey>,
+        item_target: Option<ItemKey>,
+    ) -> Result<Option<UseOutcome>, ()> {
+        ComposedFreshAdmission::use_quest_tool_object(
+            self,
+            actor,
+            command,
+            intent,
+            source,
+            item_target,
+        )
+        .await
     }
 
     async fn use_shared_callback_handle(

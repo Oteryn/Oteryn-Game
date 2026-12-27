@@ -1,6 +1,7 @@
 //! Gives `oteryn-gameplay-dispatch-quests` what it needs from the composed admission.
 use super::ComposedFreshAdmission;
 use super::paced_movement::PendingStepReward;
+use super::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use crate::content::QualifiedNativeEntryRoom;
 use crate::content::bosses::activity_template::{
     PinnedActivitySourceRoom, QualifiedActivityRoomTemplate,
@@ -8,11 +9,12 @@ use crate::content::bosses::activity_template::{
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::domain::premium::PremiumGate;
+use crate::domain::{CharacterId, CharacterRevision};
 use crate::durability::activity_handoff::boss_room::BossRoomDefinition;
 use crate::durability::activity_handoff::{
     ActivityEnterRequest, ActivityRefusal, ActivityReturnReason,
 };
-use crate::durability::character_build::BuildFormula;
+use crate::durability::character_build::{BuildFormula, CommittedBuildChange};
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::character_last_position::FinalLastPosition;
 use crate::durability::character_progression::{
@@ -38,7 +40,7 @@ use crate::foundation::{
 use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
 use crate::map::floor::PreparedSceneRelocations;
-use crate::spell::mana_training::CompiledTrainingFormula;
+use crate::spell::cast::CharacterCastFacts;
 use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
 use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::{
     ActivityRefusalPrune, RegisteredRuntime,
@@ -320,16 +322,21 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::checkpoint_timed_equipment(self, actor, session, force).await
     }
 
-    async fn commit_dawnport_trial(
+    async fn commit_retained_npc_vocation(
         &self,
-        actor: ExactActorRef,
         slot: &mut RevisionSlot,
         retained: &RetainedNpcVocation,
         formula: &dyn BuildFormula,
-        level: u32,
-    ) -> Result<(), CharacterProgressionError> {
-        ComposedFreshAdmission::commit_dawnport_trial(self, actor, slot, retained, formula, level)
-            .await
+    ) -> Result<CommittedBuildChange, CharacterProgressionError> {
+        crate::gameplay_transport::vocation_choice::commit_retained_npc_vocation(
+            slot,
+            self.root,
+            self.character,
+            self.holder,
+            retained,
+            formula,
+        )
+        .await
     }
 
     fn committed(
@@ -388,17 +395,6 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         .await
     }
 
-    async fn install_dawnport_trial(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        retained: &RetainedNpcVocation,
-        formula: &CompiledTrainingFormula,
-    ) -> Option<()> {
-        ComposedFreshAdmission::install_dawnport_trial(self, actor, session, retained, formula)
-            .await
-    }
-
     async fn npc_vocation_fence(
         &self,
         session: GameSessionId,
@@ -421,6 +417,20 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::prepare_quest_scene_moves(
             self, runtime, states, map, callback, close,
         )
+    }
+
+    async fn ready_cast_facts(
+        &self,
+        character_id: CharacterId,
+    ) -> Option<(CharacterCastFacts, CharacterRevision)> {
+        let CastFactsLoad::Ready {
+            facts,
+            character_revision,
+        } = load_character_cast_facts(self.root, self.character, character_id).await
+        else {
+            return None;
+        };
+        Some((facts, character_revision))
     }
 
     async fn read_admission_effects(

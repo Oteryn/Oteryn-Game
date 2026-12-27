@@ -2,10 +2,10 @@
 //! Crystal 201189f the_primal_menace.lua:156-347 and hazard_primal.lua:60-80.
 use crate::durability::DurabilityError;
 #[cfg(test)]
-use crate::foundation::MovementLocalPosition;
-#[cfg(test)]
 use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::ExactActorRef;
+#[cfg(test)]
+use crate::foundation::MovementLocalPosition;
 #[cfg(test)]
 use oteryn_gameplay_encounters::bosses::hazard_primal::primal_menace_think::{
     PrimalMenaceEffect, WaveKind,
