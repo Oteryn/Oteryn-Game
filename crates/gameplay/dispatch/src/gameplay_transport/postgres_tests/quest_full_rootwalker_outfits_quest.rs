@@ -94,7 +94,7 @@ async fn scenario(h: &Harness) -> TestResult {
     let landfall = object(&callbacks, "landfall")?;
     let start = landfall.position;
     let end = object(&callbacks, "cut-roots")?.position;
-    let map = super::source_world_crop::compile_regions(
+    let (map, diagnostics) = super::source_world_crop::compiled_regions_with_diagnostics(
         TilePos {
             x: start.x,
             y: start.y,
@@ -106,19 +106,6 @@ async fn scenario(h: &Harness) -> TestResult {
         }),
         tile(start),
         generation.native_gameplay().ok_or("native")?,
-        |d| {
-            callbacks
-                .iter()
-                .filter(|c| c.quest == podzilla::QUEST)
-                .any(|c| {
-                    c.selector.position
-                        == Some(Position {
-                            x: d.x,
-                            y: d.y,
-                            floor: d.floor,
-                        })
-                })
-        },
     )?;
     let cells = map
         .movement_cells(activated.qualified_room().movement_cells())
@@ -229,6 +216,30 @@ async fn scenario(h: &Harness) -> TestResult {
     )?;
     let o = &mut owner;
     let a = &mut admitted;
+    // A provisional decoration can share the tile. Require the actual selector
+    // (including top-level ordinal and appearance) on the compiled stack.
+    for callback in callbacks.iter().filter(|c| c.quest == podzilla::QUEST) {
+        let selector = callback
+            .selector
+            .native
+            .as_ref()
+            .ok_or("Podzilla selector")?;
+        let p = selector.position;
+        let placement =
+            crate::map::view::placement_key(tile(p), selector.ordinal).ok_or("placement")?;
+        let diagnostic = diagnostics
+            .iter()
+            .find(|d| (d.x, d.y, d.floor) == (p.x, p.y, p.floor));
+        assert!(
+            crate::gameplay_transport::quest_callbacks::matches(
+                o.bundle_map().ok_or("map")?,
+                callback,
+                placement
+            ),
+            "{} {selector:?} {diagnostic:?}",
+            callback.key
+        );
+    }
     let npc = |key: &str| {
         bindings
             .reward_callbacks()
@@ -288,7 +299,7 @@ async fn scenario(h: &Harness) -> TestResult {
     talk(o, a, atui, 610, "help").await?;
     assert_eq!(track(h, podzilla::TRACK).await?, 4);
     assert_eq!(carried(h, 48510).await?, 1);
-    talk(o, a, atui, 611, "help").await?;
+    super::qengine_rewards_fixtures::talk(o, a, atui, 611, "help").await?;
     assert_eq!(
         receipts(h, "oteryn:quest-reward/podzilla/clues", None).await?,
         1
@@ -300,12 +311,13 @@ async fn scenario(h: &Harness) -> TestResult {
     assert_eq!(track(h, podzilla::TRACK).await?, 5);
     approach(o, a, places[3]).await?;
     talk(o, a, lips, 613, "hi").await?;
-    super::qengine_rewards_fixtures::talk(o, a, lips, 630, "leader").await?;
+    super::qengine_rewards_fixtures::talk(o, a, lips, 614, "leader").await?;
     assert!(grants(h).await?.is_empty());
-    talk(o, a, lips, 614, "worth").await?;
+    talk(o, a, lips, 615, "worth").await?;
     assert_eq!(track(h, podzilla::TRACK).await?, 6);
     assert_eq!(carried(h, 48413).await?, 1);
-    talk(o, a, lips, 615, "bye").await?;
+    talk(o, a, lips, 616, "bye").await?;
+    eprintln!("Podzilla expedition, passage, landfall, Demon Root and sickle verified");
     let mut command = 10000;
     enter(o, a, &callbacks, "roots-entry", &mut command).await?;
     let cuts = object(&callbacks, "cut-roots")?;
@@ -334,10 +346,10 @@ async fn scenario(h: &Harness) -> TestResult {
         assert_eq!(track(h, &cut_track.key).await?, count);
     }
     approach(o, a, places[3]).await?;
-    talk(o, a, lips, 616, "hi").await?;
-    talk(o, a, lips, 617, "worth").await?;
+    talk(o, a, lips, 617, "hi").await?;
+    talk(o, a, lips, 618, "worth").await?;
     assert_eq!(track(h, podzilla::TRACK).await?, 7);
-    talk(o, a, lips, 618, "bye").await?;
+    talk(o, a, lips, 619, "bye").await?;
     activate(o, a, &callbacks, "bloom-entry").await?;
     assert_eq!(track(h, podzilla::TRACK).await?, 8);
     let spawns: serde_json::Value = serde_json::from_str(include_str!(concat!(
@@ -404,10 +416,10 @@ async fn scenario(h: &Harness) -> TestResult {
                 assert_eq!(track(h, &dew.key).await?, count);
             }
             approach(o, a, places[4]).await?;
-            talk(o, a, sentinel, 619, "hi").await?;
-            talk(o, a, sentinel, 620, "help").await?;
+            talk(o, a, sentinel, 620, "hi").await?;
+            talk(o, a, sentinel, 621, "help").await?;
             assert_eq!(track(h, podzilla::TRACK).await?, 10);
-            talk(o, a, sentinel, 621, "bye").await?;
+            talk(o, a, sentinel, 622, "bye").await?;
         }
     }
     enter(o, a, &callbacks, "coin-toss-entry", &mut command).await?;
@@ -436,8 +448,8 @@ async fn scenario(h: &Harness) -> TestResult {
     assert_eq!(track(h, &quota("/rootkraken")?.key).await?, 1);
     assert_eq!(track(h, podzilla::TRACK).await?, 14);
     activate(o, a, &callbacks, "return-to-two-lips").await?;
-    talk(o, a, lips, 622, "hi").await?;
-    for command in [623, 624] {
+    talk(o, a, lips, 623, "hi").await?;
+    for command in [624, 625] {
         super::qengine_rewards_fixtures::talk(o, a, lips, command, "leader").await?;
         assert_eq!(track(h, podzilla::TRACK).await?, 15);
         assert_eq!(
@@ -447,7 +459,7 @@ async fn scenario(h: &Harness) -> TestResult {
         assert_eq!(carried(h, 46628).await?, 1);
         assert_eq!(grants(h).await?, ["oteryn:outfit.rootwalker/quest-grant/0"]);
     }
-    talk(o, a, lips, 625, "bye").await?;
+    talk(o, a, lips, 626, "bye").await?;
     let mut earned = grants(h).await?;
     for (item, addon) in [(48514, 1), (48515, 2)] {
         assert_eq!(carried(h, item).await?, 1);
