@@ -1,5 +1,6 @@
 //! Developer-only overrides for named Bevy widgets. No script evaluation.
 use bevy::prelude::*;
+use oteryn_client_ui_bevy::{Frame, FrameFill};
 use std::{
     collections::BTreeMap,
     io::Read,
@@ -109,6 +110,7 @@ struct Base {
     column_gap: Val,
     text: Option<Color>,
     background: Option<Color>,
+    fill: Option<FrameFill>,
 }
 fn apply(
     mut commands: Commands,
@@ -120,12 +122,14 @@ fn apply(
         Option<&mut TextColor>,
         Option<&mut BackgroundColor>,
         Option<&Base>,
+        Has<Frame>,
+        Option<&FrameFill>,
     )>,
 ) {
     if sheet.0.is_empty() && !sheet.is_changed() {
         return;
     }
-    for (entity, name, mut node, text, background, saved) in &mut widgets {
+    for (entity, name, mut node, text, background, saved, frame, fill) in &mut widgets {
         if !sheet.is_changed() && !name.is_changed() {
             continue;
         }
@@ -141,6 +145,7 @@ fn apply(
             column_gap: node.column_gap,
             text: text.as_ref().map(|v| v.0),
             background: background.as_ref().map(|v| v.0),
+            fill: fill.copied(),
         });
         let style = rule.cloned().unwrap_or_default();
         node.width = style.width.map_or(base.width, |v| px(v as f32));
@@ -163,6 +168,19 @@ fn apply(
                 .background
                 .map_or(default, |[r, g, b, a]| Color::srgba_u8(r, g, b, a));
         }
+        if frame {
+            let next = style
+                .background
+                .map(|[r, g, b, a]| FrameFill(Color::srgba_u8(r, g, b, a)))
+                .or(base.fill);
+            if next != fill.copied() {
+                if let Some(value) = next {
+                    commands.entity(entity).try_insert(value);
+                } else {
+                    commands.entity(entity).remove::<FrameFill>();
+                }
+            }
+        }
         if rule.is_none() {
             commands.entity(entity).remove::<Base>();
         } else if saved.is_none() {
@@ -174,6 +192,29 @@ fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn frame_style_can_replace_and_restore_a_textured_centre() {
+        let mut app = App::new();
+        app.init_resource::<Current>().add_systems(Update, apply);
+        let id = app
+            .world_mut()
+            .spawn((
+                Name::new("prey.details"),
+                Node::default(),
+                Frame { insets: [1.; 4] },
+            ))
+            .id();
+        app.world_mut().resource_mut::<Current>().0 =
+            parse(r#"{"prey.details":{"background":[73,73,73,255]}}"#).unwrap();
+        app.update();
+        assert_eq!(
+            app.world().get::<FrameFill>(id),
+            Some(&FrameFill(Color::srgba_u8(73, 73, 73, 255)))
+        );
+        app.world_mut().resource_mut::<Current>().0.clear();
+        app.update();
+        assert!(app.world().get::<FrameFill>(id).is_none());
+    }
     #[test]
     fn live_widget_rules_update_existing_and_new_nodes_and_restore_defaults() {
         let mut app = App::new();

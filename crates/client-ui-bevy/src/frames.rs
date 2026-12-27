@@ -54,8 +54,13 @@ pub fn frame(image: Handle<Image>, insets: [f32; 4]) -> impl Bundle {
     )
 }
 
+/// Override only the centre tile, leaving the skin's four edges and corners intact.
+#[derive(Component, Clone, Copy, PartialEq, Debug)]
+pub struct FrameFill(pub Color);
+
 #[derive(PartialEq)]
 struct Stamp {
+    fill: Option<FrameFill>,
     brightness: u8,
     source: AssetId<Image>,
     source_size: Vec2,
@@ -84,10 +89,11 @@ pub(super) fn project(
         Option<&mut Pieces>,
         Option<&FramePalette>,
         Option<super::ButtonState>,
+        Option<&FrameFill>,
     )>,
     mut pieces: Query<(&mut Node, &mut ImageNode, &mut Visibility), Without<Frame>>,
 ) {
-    for (entity, frame, computed, mut image, mut state, palette, button) in &mut frames {
+    for (entity, frame, computed, mut image, mut state, palette, button, fill) in &mut frames {
         if image.color != Color::NONE {
             image.color = Color::NONE;
         }
@@ -115,6 +121,7 @@ pub(super) fn project(
             _ => 255,
         };
         let stamp = Stamp {
+            fill: fill.copied(),
             brightness,
             source: image.image.id(),
             source_size,
@@ -139,6 +146,14 @@ pub(super) fn project(
         }
         let geometry = geometry(&stamp);
         let piece = |index: usize| {
+            if index == 4
+                && let Some(fill) = fill
+            {
+                return ImageNode {
+                    image_mode: NodeImageMode::Stretch,
+                    ..ImageNode::solid_color(fill.0)
+                };
+            }
             palette.map_or_else(
                 || {
                     let mut tile = crop(image.image.clone(), geometry[index].1);
