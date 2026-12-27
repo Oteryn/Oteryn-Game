@@ -11,7 +11,7 @@ use oteryn_gameplay_quests::quest::{
 };
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_protocol_oteryn::world_object::UseDisposition::{Committed, Locked, NothingToUse};
-use oteryn_protocol_oteryn::world_spatial::StepDirection::{East, West};
+use oteryn_protocol_oteryn::world_spatial::StepDirection::{East, North, South, West};
 use std::{sync::Arc, time::Instant};
 
 const NAME: &str = "vampire_hunter_quest";
@@ -71,7 +71,7 @@ fn storkus_to_blood_skull() -> TestResult {
                     quest: "oteryn:quest.vampire_hunter_quest",
                     claim: CLAIM,
                     reward: (SKULL, 1),
-                    bounds: [cell(x - 4, y - 2, floor), cell(cx + 2, cy + 2, -z)],
+                    bounds: [cell(x - 8, y - 2, floor), cell(cx + 2, cy + 3, -z)],
                     start: cell(x + 1, y, -z),
                     ground_loot: &[],
                     level: None,
@@ -103,8 +103,15 @@ fn storkus_to_blood_skull() -> TestResult {
                     j.use_at(gate, gate_index, Committed).await?;
                     j.assert_at(gate).await?;
                     j.walk(&[West, West]).await?;
-                    j.assert_at(cell(x - 2, y, floor)).await?;
-                    for _ in x - 2..cx - 1 {
+                    // The east-facing stairs land one tile west of the return step.
+                    // Circle the stairwell's south wall before walking east.
+                    j.assert_at(cell(x - 3, y, floor)).await?;
+                    j.walk(&[West; 4]).await?;
+                    j.walk(&[South; 3]).await?;
+                    j.walk(&[East; 6]).await?;
+                    j.walk(&[North; 3]).await?;
+                    j.assert_at(cell(x - 1, y, floor)).await?;
+                    for _ in x - 1..cx - 1 {
                         j.walk(&[East]).await?;
                     }
                     j.assert_at(cell(cx - 1, y, floor)).await?;
