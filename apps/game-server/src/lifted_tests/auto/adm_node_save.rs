@@ -93,13 +93,19 @@ async fn exercise(h: &Harness) -> TestResult {
         Some(E::AdmForbidden)
     );
     // Neither does a registered attempt without that grant, and none of the two starts a save.
+    // Attempts are registered only once the authority is there, so it starts with no grant.
+    let ready: bool = sqlx::query_scalar("SELECT game_admin_replace_effect_authority('test',1,$1)")
+        .bind(json!([]))
+        .fetch_one(&h.pool)
+        .await?;
+    assert!(ready);
     assert_eq!(code(send(&save, &off, 78).await?), Some(E::AdmForbidden));
     assert_eq!(off.asked_for_test(), 0);
     let grant = |request: &Request, permission: &str| {
         json!({"admin_id":request.actor.admin_id,"operation":request.operation,"version":1,
                "permission":permission,"target":request.target})
     };
-    let ready: bool = sqlx::query_scalar("SELECT game_admin_replace_effect_authority('test',1,$1)")
+    let ready: bool = sqlx::query_scalar("SELECT game_admin_replace_effect_authority('test',2,$1)")
         .bind(json!([
             grant(&save, "game.world.ops"),
             grant(&drain, "game.node.ops")
@@ -179,7 +185,7 @@ async fn exercise(h: &Harness) -> TestResult {
     sqlx::query("UPDATE admin_host_drain_receipts SET ownership_generation=ownership_generation+1")
         .execute(&h.pool)
         .await?;
-    let moved = saved(send(&save, &off, 78).await?)?;
+    let moved = saved(send(&save, &off, 79).await?)?;
     assert_eq!(moved.drain_receipt, None);
     assert_eq!(h.count("admin_host_drain_receipts").await?, 1);
     Ok(())

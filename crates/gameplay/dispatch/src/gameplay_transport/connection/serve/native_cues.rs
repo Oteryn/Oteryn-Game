@@ -326,6 +326,7 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
         CreatureVisualKind::PlayerSwingDamage {
             attacker, target, ..
         } => *attacker == session.actor || *target == session.actor,
+        CreatureVisualKind::CompanionDamage { master, .. } => *master == session.actor,
         _ => true,
     });
     let effects = if selected {
@@ -515,6 +516,22 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                         applied.get(),
                         element,
                         perfect_shot,
+                    ),
+                    CreatureVisualKind::CompanionDamage {
+                        position,
+                        attacker,
+                        target,
+                        applied,
+                        element,
+                        ..
+                    } => damage_text(
+                        position,
+                        attacker,
+                        target,
+                        wire::PresentationValueKind::DamageOthers,
+                        applied.get(),
+                        element,
+                        false,
                     ),
                     _ => None,
                 }

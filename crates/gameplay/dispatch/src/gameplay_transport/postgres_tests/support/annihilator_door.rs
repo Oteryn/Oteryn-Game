@@ -162,17 +162,15 @@ pub(super) async fn exercise(
         UseDisposition::Committed
     );
     assert_eq!(map.facts.object_revision(door_key), 2);
-    assert_eq!(
-        owner
-            .runtime
-            .lock()
-            .await
-            .read_actor_position(actor)
-            .map_err(debug)?
-            .position()
-            .x,
-        initial.position().x
-    );
+    let pushed = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?;
+    // The tile east of the door holds a quest chest, so the closing door pushes south.
+    assert_eq!(pushed.position().x, inside.position().x);
+    assert_eq!(pushed.position().y, inside.position().y + 1);
     assert_eq!(
         use_target(owner, admitted, 3, &target(2)).await?,
         UseDisposition::Committed

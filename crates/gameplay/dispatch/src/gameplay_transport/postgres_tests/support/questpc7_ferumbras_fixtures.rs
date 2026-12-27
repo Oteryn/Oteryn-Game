@@ -211,6 +211,36 @@ pub(super) async fn guardian(
     Ok(found.first().copied())
 }
 
+/// The lever of a boss room owns this fight, so an earned objective spawns no guardian of its
+/// own. Places the room's boss for a test that starts at the kill.
+pub(super) async fn admit_room_boss(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    creature: &str,
+    at: Position,
+) -> TestResult<crate::foundation::ExactActorRef> {
+    assert_eq!(
+        guardian(owner, at).await?,
+        None,
+        "the objective must not spawn a second {creature}"
+    );
+    let mut runtime = owner.runtime.lock().await;
+    let health = runtime
+        .companion_policy(creature)
+        .map_err(debug)?
+        .maximum_health;
+    let boss = runtime
+        .admit_encounter_actor(
+            creature,
+            health,
+            super::quest_world_callbacks_fixtures::local(at),
+        )
+        .map_err(debug)?;
+    runtime
+        .install_creature_policy(boss, creature)
+        .map_err(debug)?;
+    Ok(boss)
+}
+
 async fn move_essence(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     a: &AdmittedSession,
@@ -483,7 +513,7 @@ pub(super) async fn exercise(
         let target = if i + 1 == ARENAS.len() {
             linked_fight(owner, a, pos(*center)).await?
         } else {
-            guardian(owner, pos(*center)).await?.ok_or("native seal boss")?
+            admit_room_boss(owner, &format!("oteryn:creature.{name}"), pos(*center)).await?
         };
         if let Some(next) = ARENAS.get(i + 1) {
             assert_eq!(

@@ -1322,6 +1322,26 @@ impl PreparedNativeCombatCast {
                 );
                 let generation = damage.target.actor_local_generation();
                 use oteryn_error_codes::{FieldValue, Level, Line};
+                if let Some(roll) = evidence.harmony {
+                    let line = Line::new(Level::Warn, "gameplay_transport", "c12_harmony_damage")
+                        .field("session", FieldValue::Token(&session))
+                        .field("command", FieldValue::U64(command))
+                        .field("target", FieldValue::Token(&target))
+                        .field("generation", FieldValue::U64(generation))
+                        .field("pre_harmony_low", FieldValue::U64(roll.low))
+                        .field("pre_harmony_high", FieldValue::U64(roll.high))
+                        .field("multiplier_numerator", FieldValue::U64(roll.numerator))
+                        .field(
+                            "multiplier_denominator",
+                            FieldValue::U64(crate::spell::harmony::MULTIPLIER_DENOMINATOR),
+                        )
+                        .field("rolled_damage", FieldValue::U64(roll.rolled))
+                        .field("committed_damage", FieldValue::Owned(committed.to_string()));
+                    oteryn_error_codes::emit("oteryn-game-server", &line);
+                }
+                if !evidence.base {
+                    continue;
+                }
                 let line = Line::new(Level::Warn, "gameplay_transport", "c12_base_damage")
                     .field("session", FieldValue::Token(&session))
                     .field("command", FieldValue::U64(command))
