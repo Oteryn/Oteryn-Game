@@ -107,7 +107,26 @@ async fn play(h: &Harness) -> TestResult {
     super::tutorial_vitals_fixture::publish_native_activation(h, &activation).await?;
     let generation = controller.active().ok_or("production generation")?;
     let native = generation.native_gameplay().ok_or("native gameplay")?;
-    let world = super::source_world_crop::compiled_region(minimum, maximum, start, native)?;
+    let (world, diagnostics) = super::source_world_crop::compiled_regions_with_diagnostics(
+        minimum, maximum, start, native,
+    )?;
+    // The retained region includes unresolved decorations over solid corner walls.
+    // No such tile may supply walkable ground anywhere along the journey.
+    for d in diagnostics.iter().filter(|d| {
+        (minimum.floor..=maximum.floor).contains(&d.floor)
+            && (minimum.x..=maximum.x).contains(&d.x)
+            && (minimum.y..=maximum.y).contains(&d.y)
+    }) {
+        assert_eq!(d.key, "donor:crystalserver@00ce02a5:item/12415");
+        assert!(
+            !world.enterable(TilePos {
+                x: d.x,
+                y: d.y,
+                floor: d.floor
+            }),
+            "unresolved walkable tile {d:?}"
+        );
+    }
     let cells = world
         .movement_cells(activation.qualified_room().movement_cells())
         .map_err(debug)?;
