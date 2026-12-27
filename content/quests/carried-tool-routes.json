@@ -63,6 +63,7 @@
     "oteryn:quest-callback/secret-service-tbi-s6",
     "oteryn:quest-callback/secret-service-tbi-s7",
     "oteryn:quest-callback/alawars-vault-folda-shaft",
+    "oteryn:quest-callback/kissing-a-pig/ghost-beard-burn",
     "oteryn:quest-callback/m07/realm-begin",
     "oteryn:quest-callback/an-interest-in-botany/s2",
     "oteryn:quest-callback/an-interest-in-botany/s3",
@@ -117,6 +118,8 @@
     "oteryn:quest-callback/children-poison-water",
     "oteryn:quest-callback/explorer-society/collect-bells",
     "oteryn:quest-callback/explorer-society/cut-ice",
+    "oteryn:quest-callback/secret-library/chalk",
+    "oteryn:quest-callback/secret-library/desk",
     "oteryn:quest-callback/secret-library/scythe-entry",
     "oteryn:quest-callback/to-blind-the-enemy/mirror",
     "oteryn:quest-callback/postman-folda-mailbox",
@@ -161,6 +164,7 @@
     "oteryn:quest-callback/inquisition-eclipse-brew-32658-31927",
     "oteryn:quest-callback/inquisition-eclipse-brew-32657-31928",
     "oteryn:quest-callback/inquisition-eclipse-brew-32658-31928",
+    "oteryn:quest-callback/sea-serpent-bait",
     "oteryn:quest-callback/sea-of-light/mine",
     "oteryn:quest-callback/sea-of-light/well",
     "oteryn:quest-callback/tibia-tales/fill-ale-bottle",
@@ -175,16 +179,88 @@
   ],
   "quest_prefixes": [
     [
+      "oteryn:quest.authored.podzilla_quest",
+      "oteryn:quest-callback/podzilla/"
+    ],
+    [
       "oteryn:quest.bigfoot_s_burden_quest",
       "oteryn:quest-callback/bigfoot-daily/"
+    ],
+    [
+      "oteryn:quest.cults_of_tibia_quest",
+      "oteryn:quest-callback/cults_of_tibia/"
     ],
     [
       "oteryn:quest.dangerous_depths_quest",
       "oteryn:quest-callback/dangerous-depths-daily/"
     ],
     [
+      "oteryn:quest.elemental_spheres_quest",
+      "oteryn:quest-callback/elemental_spheres/charge-"
+    ],
+    [
+      "oteryn:quest.ferumbras_ascension_quest",
+      "oteryn:quest-callback/authored-ferumbras-"
+    ],
+    [
+      "oteryn:quest.forgotten_knowledge_quest",
+      "oteryn:quest-callback/authored-forgotten-knowledge/"
+    ],
+    [
+      "oteryn:quest.forgotten_knowledge_quest",
+      "oteryn:quest-callback/forgotten-knowledge/"
+    ],
+    [
+      "oteryn:quest.kilmaresh_quest",
+      "oteryn:quest-callback/kilmaresh/statue-"
+    ],
+    [
+      "oteryn:quest.roshamuul_quest",
+      "oteryn:quest-callback/authored-q115-face-"
+    ],
+    [
       "oteryn:quest.spike_task",
       "oteryn:quest-callback/spike-daily/"
+    ],
+    [
+      "oteryn:quest.the_dream_courts_quest",
+      "oteryn:quest-callback/dream-courts/"
+    ],
+    [
+      "oteryn:quest.the_first_dragon_quest",
+      "oteryn:quest-callback/first-dragon-lair-offer-"
+    ],
+    [
+      "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "oteryn:quest-callback/gravedigger-"
+    ],
+    [
+      "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/"
+    ],
+    [
+      "oteryn:quest.the_isle_of_evil_quest",
+      "oteryn:quest-callback/isle-of-evil/"
+    ],
+    [
+      "oteryn:quest.the_rookie_guard_quest",
+      "oteryn:quest-callback/rookie-"
+    ],
+    [
+      "oteryn:quest.the_secret_library_quest",
+      "oteryn:quest-callback/secret-library/asura-key-"
+    ],
+    [
+      "oteryn:quest.the_secret_library_quest",
+      "oteryn:quest-callback/secret-library/museum-"
+    ],
+    [
+      "oteryn:quest.the_secret_library_quest",
+      "oteryn:quest-callback/secret-library/totem-"
+    ],
+    [
+      "oteryn:quest.wrath_of_the_emperor_quest",
+      "oteryn:quest-callback/wrath-rebel-pool-"
     ]
   ],
   "place_item": 12187

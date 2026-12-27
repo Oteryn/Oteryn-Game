@@ -93,7 +93,12 @@ fn a_sarcophagus_gives_a_key_or_a_mummy_and_then_rests() -> TestResult {
     const TOMB: TilePos = tile(33081, 32349, -8);
     walk(
         "dream-courts-sarcophagus",
-        around(TOMB, tile(33082, 32349, -8)),
+        // The room of the tomb. Decorations further north have no item definition.
+        Place {
+            from: tile(TOMB.x - 3, TOMB.y - 3, TOMB.floor),
+            to: tile(TOMB.x + 3, TOMB.y + 3, TOMB.floor),
+            start: tile(33082, 32349, -8),
+        },
         |walk| Box::pin(open_tomb(walk, TOMB)),
     )
 }

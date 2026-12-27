@@ -1608,14 +1608,15 @@
       "quest": "oteryn:quest.wrath_of_the_emperor_quest",
       "trigger": "use",
       "selector": {
-        "position": {
-          "x": 33282,
-          "y": 31036,
-          "floor": -10
-        },
-        "unique": null,
-        "action": 8025,
-        "appearance": 10494
+        "native": {
+          "position": {
+            "x": 33282,
+            "y": 31036,
+            "floor": -10
+          },
+          "appearance": 10494,
+          "ordinal": 0
+        }
       },
       "lever": null,
       "reversible": false,
@@ -1657,14 +1658,15 @@
       "quest": "oteryn:quest.wrath_of_the_emperor_quest",
       "trigger": "use",
       "selector": {
-        "position": {
-          "x": 33282,
-          "y": 31037,
-          "floor": -10
-        },
-        "unique": null,
-        "action": 8025,
-        "appearance": 10494
+        "native": {
+          "position": {
+            "x": 33282,
+            "y": 31037,
+            "floor": -10
+          },
+          "appearance": 10494,
+          "ordinal": 0
+        }
       },
       "lever": null,
       "reversible": false,

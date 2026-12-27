@@ -958,6 +958,10 @@ const BLOCKING_CREATURE_FIGHTS: u32 = 4;
 /// Waits before a creature that is seen standing in the way is fought: a chasing one stays.
 const SEEN_CREATURE_WAITS: u32 = 2;
 
+/// How many more steps a way around a creature may take before it is fought instead. A cave can
+/// offer a way around that is ten times as long, with the next creature in it.
+const LONG_DETOUR_STEPS: usize = 24;
+
 /// The creature this client sees on `at`, if any.
 fn blocking_creature(
     client: &oteryn_dev_client::DevClientSession,
@@ -1096,6 +1100,9 @@ async fn walk_with_landing_budget(
                     |at| !blocked.contains(&at),
                     &landing,
                 )
+                && (fights > 0
+                    || detour.len() <= path.len() + 1 + LONG_DETOUR_STEPS
+                    || blocking_creature(client, occupied).is_none())
             {
                 blocked.insert(occupied);
                 path = detour.into();

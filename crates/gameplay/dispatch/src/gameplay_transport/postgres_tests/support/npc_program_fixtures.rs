@@ -39,10 +39,10 @@ pub(super) async fn exercise(
                 && p.document.quest != "oteryn:quest.troll_sabotage_quest"
                 && p.document.quest != "oteryn:quest.spike_task"
                 && !matches!(p.document.program_key.as_deref(),
-                    Some("oteryn:quest-npc-program.citizen-source-sagas" | "oteryn:quest-npc-program.dangerous-depths-subterranean-life"))
+                    Some("oteryn:quest-npc-program.citizen-source-sagas" | "oteryn:quest-npc-program.dangerous-depths-subterranean-life" | "oteryn:quest-npc-program.dream-courts-unsafe-release"))
         })
         .collect::<Vec<_>>();
-    assert_eq!(source.programs().len(), 29);
+    assert_eq!(source.programs().len(), 30);
     assert_eq!(inherited.len(), 24);
     // Quest package 3 (#3290) added seven rules for Gelidrazah's Thirst.
     // Under oteryn:quest-npc/the_first_dragon_quest/gelidrazahs_thirst/:
@@ -66,6 +66,7 @@ pub(super) async fn exercise(
     for (quest, program_key, count, npcs) in [
         ("oteryn:quest.spike_task", None, 137, vec!["oteryn:npc.a_behemoth", "oteryn:npc.a_dragon_lord", "oteryn:npc.a_drillworm", "oteryn:npc.a_lost_basher", "oteryn:npc.a_lost_husher", "oteryn:npc.a_lost_thrower", "oteryn:npc.a_nightmare_scion", "oteryn:npc.a_vulcongra", "oteryn:npc.a_wyrm", "oteryn:npc.gnomargery", "oteryn:npc.gnombold", "oteryn:npc.gnomilly"]),
         ("oteryn:quest.dangerous_depths_quest", Some("oteryn:quest-npc-program.dangerous-depths-subterranean-life"), 7, vec!["oteryn:npc.klom_stonecutter"]),
+        ("oteryn:quest.the_dream_courts_quest", Some("oteryn:quest-npc-program.dream-courts-unsafe-release"), 22, vec!["oteryn:npc.andrew_lyze"]),
         (
             "oteryn:quest.the_paradox_tower_quest",
             None,

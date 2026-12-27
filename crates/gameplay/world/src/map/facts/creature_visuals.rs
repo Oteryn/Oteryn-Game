@@ -33,6 +33,16 @@ pub enum CreatureVisualKind {
         /// Direct ranged damage that received a Perfect Shot bonus.
         perfect_shot: bool,
     },
+    /// A hit of a summon, convinced creature or familiar on another creature.
+    CompanionDamage {
+        position: TilePos,
+        /// The player the creature fights for.
+        master: ExactActorRef,
+        attacker: ExactActorRef,
+        target: ExactActorRef,
+        applied: std::num::NonZeroU64,
+        element: oteryn_protocol_oteryn::damage_element::DamageElement,
+    },
 }
 
 /// The damage stages of one accepted creature melee hit on an exact player.
@@ -207,6 +217,33 @@ impl CreatureVisualCue {
                 applied,
                 element,
                 perfect_shot,
+            },
+        )
+    }
+
+    /// Record a committed hit of a player's creature. The number names the creature that struck,
+    /// not its master.
+    pub fn companion_damage(
+        runtime: &ChannelRuntimeV1,
+        stamp: RuntimeWorkStamp,
+        master: ExactActorRef,
+        attacker: ExactActorRef,
+        target: ExactActorRef,
+        applied: std::num::NonZeroU64,
+        element: oteryn_protocol_oteryn::damage_element::DamageElement,
+    ) -> Option<Self> {
+        let position = Self::damage_position(runtime, target)?;
+        Self::capture_binding(
+            runtime,
+            stamp,
+            attacker,
+            CreatureVisualKind::CompanionDamage {
+                position,
+                master,
+                attacker,
+                target,
+                applied,
+                element,
             },
         )
     }

@@ -19,10 +19,12 @@ use tokio::sync::Notify;
 const OFFER: &str = "store:gold-pouch";
 
 /// Platform holds a debit until the other purchase has its answer, so the two overlap.
-/// If both reach the debit, both go through after the wait and the test fails.
+/// If the second one finds the first still open, it joins it: both ask for the same debit then,
+/// so the wait ends without an answer and Platform takes the coins once.
 struct SlowDebit {
     platform: FakePlatform,
     answered: Arc<Notify>,
+    debit_started: Arc<Notify>,
 }
 
 impl StoreTransport for SlowDebit {
@@ -35,6 +37,7 @@ impl StoreTransport for SlowDebit {
     > {
         Box::pin(async move {
             if operation == Operation::PurchaseStoreOfferV1 {
+                self.debit_started.notify_one();
                 let _ =
                     tokio::time::timeout(Duration::from_secs(3), self.answered.notified()).await;
             }
@@ -45,16 +48,27 @@ impl StoreTransport for SlowDebit {
 
 #[test]
 fn store_overlapping_gold_pouch_purchases_debit_and_deliver_once() -> TestResult {
+    race(false)
+}
+
+#[test]
+fn store_gold_pouch_retry_joins_the_pending_debit() -> TestResult {
+    race(true)
+}
+
+fn race(join_pending: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("store-gold-pouch-race", || run(scenario))
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-gold-pouch-race", move || {
+        run(async |admin| scenario(admin, join_pending).await)
+    })
 }
 
-async fn scenario(admin: String) -> TestResult {
+async fn scenario(admin: String, join_pending: bool) -> TestResult {
     let harness =
         Harness::create_with_admission_seed(admin, "store_gold_pouch_race", true, false).await?;
-    let result = exercise(&harness).await;
+    let result = exercise(&harness, join_pending).await;
     harness.cleanup().await?;
     result
 }
@@ -64,13 +78,13 @@ async fn attempt(
     admitted: &mut AdmittedSession,
     seed: u8,
     answered: &Notify,
-) -> TestResult<wire::StorePurchaseCode> {
+) -> TestResult<wire::StorePurchaseResult> {
     let result = purchase(owner, admitted, purchase_request(seed, OFFER, 900)?).await;
     answered.notify_one();
-    Ok(result?.code)
+    result
 }
 
-async fn exercise(harness: &Harness) -> TestResult {
+async fn exercise(harness: &Harness, join_pending: bool) -> TestResult {
     use sqlx::ConnectOptions as _;
     prepare_current_session(harness).await?;
     let options = harness
@@ -97,6 +111,7 @@ async fn exercise(harness: &Harness) -> TestResult {
         world: uuid(first_deps.admitted.world_id.as_bytes()),
         ..Ledger::default()
     }));
+    let debit_started = Arc::new(Notify::new());
     let answered = Arc::new(Notify::new());
     let current = FreshAdmissionStore::from_root(harness.root.clone())
         .current_session_at(first_deps.admitted.game_session_id)
@@ -121,6 +136,7 @@ async fn exercise(harness: &Harness) -> TestResult {
             Box::new(SlowDebit {
                 platform: FakePlatform(Arc::clone(&ledger)),
                 answered: Arc::clone(&answered),
+                debit_started: Arc::clone(&debit_started),
             }),
             "oteryn-game/store-consumer".into(),
         ))));
@@ -140,25 +156,41 @@ async fn exercise(harness: &Harness) -> TestResult {
         wire::StorePurchaseCode::OfferUnavailable
     );
 
-    let (left, right) = join_two(
-        attempt(&first, &mut first_session, 80, &answered),
-        attempt(&second, &mut second_session, 81, &answered),
-    )
+    let (left, right) = join_two(attempt(&first, &mut first_session, 80, &answered), async {
+        if join_pending {
+            // The first request is journaled before Platform receives its debit.
+            tokio::time::timeout(Duration::from_secs(3), debit_started.notified()).await?;
+        }
+        attempt(&second, &mut second_session, 81, &answered).await
+    })
     .await;
-    let codes = [left?, right?];
-    for code in [
-        wire::StorePurchaseCode::Accepted,
-        wire::StorePurchaseCode::OfferUnavailable,
-    ] {
+    let results = [left?, right?];
+    let codes = results.each_ref().map(|result| result.code);
+    let answers = |code| codes.iter().filter(|answer| **answer == code).count();
+    let accepted = answers(wire::StorePurchaseCode::Accepted);
+    // The second purchase is refused, or it is a retry of the first and gets the same answer.
+    assert!(accepted >= 1, "{codes:?}");
+    assert_eq!(
+        accepted + answers(wire::StorePurchaseCode::OfferUnavailable),
+        2,
+        "{codes:?}"
+    );
+    if join_pending {
+        assert_eq!(accepted, 2, "the retry must join the open purchase");
+    }
+    if accepted == 2 {
+        assert!(results[0].order_id.is_some());
+        assert_eq!(results[0].order_id, results[1].order_id, "one order");
+        assert!(results[0].operation_id.is_some());
         assert_eq!(
-            codes.iter().filter(|answer| **answer == code).count(),
-            1,
-            "{codes:?}"
+            results[0].operation_id, results[1].operation_id,
+            "one delivery"
         );
     }
     {
         let platform = ledger.lock().map_err(|_| "ledger")?;
-        assert_eq!((platform.purchases, &platform.debits), (1, &vec![900]));
+        assert!((1..=accepted).contains(&platform.purchases));
+        assert_eq!(platform.debits, [900]);
         assert_eq!(platform.balance, 4_100);
     }
     let stored: (i64, i64, i64, i64) = sqlx::query_as(
@@ -172,11 +204,14 @@ async fn exercise(harness: &Harness) -> TestResult {
     .await?;
     assert_eq!(
         stored,
-        (1, 1, 1, 0),
+        (1, 1, i64::try_from(accepted)?, 0),
         "pouches, deliveries, journals, reservations"
     );
-    eprintln!(
-        "POSTGRES_CASE_COMPLETED store_overlapping_gold_pouch_purchases_debit_and_deliver_once"
-    );
+    let case = if join_pending {
+        "store_gold_pouch_retry_joins_the_pending_debit"
+    } else {
+        "store_overlapping_gold_pouch_purchases_debit_and_deliver_once"
+    };
+    eprintln!("POSTGRES_CASE_COMPLETED {case} accepted={accepted}");
     Ok(())
 }
