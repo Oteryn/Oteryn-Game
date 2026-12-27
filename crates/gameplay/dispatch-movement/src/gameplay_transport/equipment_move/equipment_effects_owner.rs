@@ -505,7 +505,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             self.host.load_proficiency_equipment(session, &equipment)
         })
         .await?;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Ok(proceed) = ADMISSION_IMBUEMENT_CHECKOUT.try_with(std::sync::Arc::clone) {
             proceed.0.notify_one();
             proceed.1.notified().await;

@@ -61,6 +61,7 @@ pub struct Pending {
     pub effects: VecDeque<GreedEffect>,
     pub sphere: Option<SphereRead>,
     /// Statements committed so far; only tests read it.
+    #[cfg(any(test, feature = "test-support"))]
     pub committed: usize,
 }
 

@@ -823,6 +823,11 @@ fn a_hostile_monster_that_sees_only_a_protected_player_still_steps() {
         &facts.at(at(100, 100), 20, &[player(10, at(104, 100))], 1_000_000),
     );
     assert!(matches!(hunted.goal, MovementGoal::Chase { .. }));
+    // Placed beside an occupied spawn cell, it strolls around the spawn cell.
+    let mut state = CreatureAiState::new(rat(), profile.clone(), at(101, 100));
+    state.spawn = Some(at(100, 100));
+    let report = think(&mut state, 1, &facts.at(at(101, 100), 20, &[protected], 0));
+    assert_eq!(report.goal, random);
     // A summon follows its master and never strolls off by itself.
     let mut state = CreatureAiState::new(rat(), profile, at(100, 100));
     state.is_summon = true;
