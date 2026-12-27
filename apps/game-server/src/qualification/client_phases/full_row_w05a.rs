@@ -273,7 +273,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
     }
 
     relog_and_check(&mut client, clients, saved).await?;
-    evidence("W05a_GAP step=countdown observed=no-domain-40-delta-within-70s need=admission-near-planned-reset-window source=crates/gameplay/dispatch/src/gameplay_transport/server_save_countdown.rs:90");
+    evidence("W05a_GAP step=countdown observed=no-domain-40-delta-within-70s need=admission-near-planned-reset-window source=crates/gameplay/dispatch/src/gameplay_transport/server_save_countdown.rs:45");
     Ok(Outcome::ResetNotScheduled)
 }
 

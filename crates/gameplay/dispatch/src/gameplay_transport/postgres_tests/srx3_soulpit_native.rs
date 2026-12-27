@@ -190,10 +190,10 @@ fn run_native_soulpit_scenario(
             owner.movement_cells = room.movement_cells().into();
             owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
             {
-                let runtime = owner.runtime.lock().await;
+                let runtime = owner.owners.runtime.lock().await;
                 let offers = crate::gameplay_transport::world_required_capabilities::with_native_map_presentation_offer(
                     owner.offered_capabilities(),Some(active),Some(&room),runtime.content_pin());
-                owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
+                owner.owners.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
                     &[11,18,30],runtime.binding().runtime_scope(),runtime.binding().scope_generation().get(),"policy-1",offers)
                     .map_err(debug)?;
             }

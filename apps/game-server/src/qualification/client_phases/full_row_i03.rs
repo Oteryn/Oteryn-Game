@@ -264,7 +264,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=relog-spellbook observed=final-logout-refused".into());
     }
-    Err("step=carried-document missing=ordinary-written-document-acquisition-and-relog-comparison owner=crates/gameplay/dispatch/src/gameplay_transport/item_look.rs:565".into())
+    Err("step=carried-document missing=ordinary-written-document-acquisition-and-relog-comparison owner=crates/gameplay/dispatch-items/src/gameplay_transport/item_look.rs:415".into())
 }
 
 fn carried_handle(
