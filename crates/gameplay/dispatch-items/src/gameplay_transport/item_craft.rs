@@ -5,7 +5,6 @@ pub mod dispenser;
 pub mod enchanting;
 pub mod harvest;
 pub mod planting;
-pub mod rope;
 pub mod skinning;
 pub mod terrain;
 pub mod thornfire;
@@ -99,7 +98,6 @@ tokio::task_local! {
     pub static HARVEST_INITIAL_READ_BARRIER: std::sync::Arc<tokio::sync::Barrier>;
     pub static CRAFT_RECEIPT_BARRIER: std::cell::RefCell<Option<std::sync::Arc<tokio::sync::Barrier>>>;
     pub static FISHING_CHECKOUT_BARRIER: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-    pub static FISHING_CREDIT_ATTEMPTS: std::cell::Cell<u32>;
 }
 
 #[allow(clippy::result_unit_err)]

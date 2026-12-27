@@ -1,27 +1,59 @@
-use super::*;
-use crate::content::CollisionClass;
-use crate::foundation::SourceStepCommitProof;
-use crate::gameplay_transport::paced_movement::special_movement::ghost_swimming_blocked;
-use crate::gameplay_transport::world_map::MapViewSource;
+//! What the rope pulls up through an open hole: a creature, a player or the top item.
+
+use crate::content::{CollisionClass, LogicalCell, NativeEntryMovementCells};
+use crate::foundation::{
+    ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, SourceStepCommitProof,
+};
+use crate::gameplay_transport::paced_movement::monster_trap::apply_monster_trap_steps;
 use crate::map::boot::BundleMap;
 use crate::map::floor::{self, BundleDoors, CellBlocker};
 use crate::map::overlay::TilePos;
-use crate::map::view::{EntrySource, MapFacts};
-pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::rope::pull::Pull;
-use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::rope::pull::position;
+use crate::map::view::{self, EntrySource, MapFacts};
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::channel_states::ChannelSessionStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
+use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::PlayerDoorAccess;
+use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::ghost_swimming_blocked;
+use oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::locks::pz_blocked;
+use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::MapViewSource;
 use oteryn_gameplay_entities::SceneActorKind;
+use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_simulation_determinism::SemanticTimeMicros;
+
+pub enum Pull {
+    Item {
+        item: ItemKey,
+        from: TilePos,
+        landings: Vec<TilePos>,
+    },
+    Player {
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementLocalPosition,
+        revision: u64,
+    },
+    Creature,
+}
+
+pub fn position(tile: TilePos) -> MovementLocalPosition {
+    MovementLocalPosition {
+        x: i32::from(tile.x),
+        y: i32::from(tile.y),
+        floor: -i16::from(tile.floor),
+    }
+}
 
 #[allow(
     clippy::too_many_arguments,
     reason = "one Channel turn binds the hole, current custody and landing"
 )]
-pub(super) fn pull(
+pub fn pull(
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
     cells: &NativeEntryMovementCells,
     map: &BundleMap,
     ground: &MapViewSource<'_, impl MapFacts>,
-    channel: &crate::gameplay_transport::channel_states::ChannelSessionStates,
+    channel: &ChannelSessionStates,
     spot: TilePos,
     now: SemanticTimeMicros,
     optional_pvp: Option<bool>,
@@ -125,17 +157,11 @@ pub(super) fn pull(
                         from: target.position.position(),
                         to: moved.position(),
                     });
-                crate::gameplay_transport::paced_movement::monster_trap::apply_monster_trap_steps(
-                    runtime,
-                    states,
-                    &mut attack,
-                    map,
-                    now.get(),
-                );
+                apply_monster_trap_steps(runtime, states, &mut attack, map, now.get());
                 Ok(Pull::Creature)
             }
             SceneActorKind::Player(session) => {
-                let access = crate::gameplay_transport::paced_movement::PlayerDoorAccess {
+                let access = PlayerDoorAccess {
                     inner: &doors,
                     level: states
                         .get(runtime, target.actor, session)
@@ -148,12 +174,7 @@ pub(super) fn pull(
                 }
                 use oteryn_gameplay_spell_rules::cast::{STAIRHOP_COOLDOWN_KEY, STAIRHOP_MICROS};
                 let until = now.checked_add(STAIRHOP_MICROS).map_err(|_| impossible)?;
-                let blocked = crate::gameplay_transport::pvp_live::pz_blocked(
-                    states,
-                    target.actor,
-                    session,
-                    now,
-                );
+                let blocked = pz_blocked(states, target.actor, session, now);
                 let proof = landings()
                     .find_map(|tile| {
                         let destination = position(tile);
@@ -204,7 +225,7 @@ pub(super) fn pull(
                     after.position(),
                     optional_pvp,
                 );
-                use crate::gameplay_transport::paced_movement::underwater_drown::underwater;
+                use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::underwater_drown::underwater;
                 states.stage_underwater_step(
                     runtime,
                     target.actor,

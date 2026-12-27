@@ -450,8 +450,10 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 reset_epoch: self.reset_epoch,
             };
             let resolved = intent.use_with_map_item.as_ref().and_then(|intent| {
-                crate::gameplay_transport::item_craft::rope::terrain_target(&map, intent, target)
-                    .ok()
+                oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::rope::terrain_target(
+                    &map, intent, target,
+                )
+                .ok()
             });
             let Some((pos, key)) = resolved.filter(|(_, key)| agent_tool || key.is_some()) else {
                 return Ok(Some(outcome(UseDisposition::StaleState)));

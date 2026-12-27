@@ -1,17 +1,16 @@
 //! CRAFT-1: existing bounded USE/use-with → current map station → atomic item owner.
 
+use super::ComposedFreshAdmission;
 use super::connection::{FreshAdmissionAuthority, UseCommand, UseOutcome};
-use super::item_ref_admission::pinned_index;
 use super::item_view::{ItemKey, SessionItemView};
-use super::{AdmissionRefusal, AdmissionRetryBudget, ComposedFreshAdmission};
 #[cfg(test)]
 use crate::durability::item_mint::TypedDefinitionRef;
-use crate::durability::item_use::ItemUseError;
-use crate::foundation::{CommandId, CommandRef, ExactActorRef};
-use crate::map::view;
-use oteryn_gameplay_progression::hit_training::{FISHING_TRIES_PER_USE, SkillFamily};
-use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget};
-use std::sync::atomic::Ordering;
+use crate::foundation::ExactActorRef;
+#[cfg(test)]
+use crate::foundation::{CommandId, CommandRef};
+#[cfg(test)]
+use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseIntent, UseTarget};
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::FishingTry;
 
@@ -25,13 +24,12 @@ mod harvest;
 mod planting;
 pub(super) mod rope;
 mod skinning;
-pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::retry_item_use_holder;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::sacred_antler_feedback;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::{
-    CRAFT_RECEIPT_BARRIER, FISHING_CHECKOUT_BARRIER, FISHING_CREDIT_ATTEMPTS,
-    HARVEST_INITIAL_READ_BARRIER, HOLD_EVENT_CRAFT_HOLDER, STALL_EVENT_CRAFT_COMMIT,
+    CRAFT_RECEIPT_BARRIER, FISHING_CHECKOUT_BARRIER, HARVEST_INITIAL_READ_BARRIER,
+    HOLD_EVENT_CRAFT_HOLDER, STALL_EVENT_CRAFT_COMMIT,
 };
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::{
@@ -40,6 +38,8 @@ pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::{
 #[cfg(test)]
 pub(super) use skinning::FAIL_SKINNING_PROJECTION;
 pub(super) mod terrain;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::skill_training::FISHING_CREDIT_ATTEMPTS;
 
 pub(super) async fn dispatch<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -189,34 +189,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: crate::foundation::GameSessionId,
         attempt: &FishingTry,
     ) {
-        let Some(native) = self
-            .active_generation
-            .and_then(|generation| generation.native_gameplay())
-        else {
-            return;
-        };
-        let mut due = Vec::new();
-        {
-            let runtime = self.runtime.lock().await;
-            let mut states = self.states.spell_states.lock().await;
-            if attempt.credited.swap(true, Ordering::Relaxed) {
-                return;
-            }
-            #[cfg(test)]
-            let _ = FISHING_CREDIT_ATTEMPTS.try_with(|count| count.set(count.get() + 1));
-            super::attack::skill_training::train_hit(
-                &mut states,
-                &runtime,
-                native.training_formula(),
-                actor,
-                session,
-                SkillFamily::Fishing,
-                attempt.at.max(self.owner_now().get()),
-                |_| FISHING_TRIES_PER_USE,
-                &mut due,
-            );
-        }
-        self.save_trained_levels(due).await;
+        self.combat()
+            .credit_fishing_try(actor, session, attempt)
+            .await;
     }
 }
 

@@ -8,8 +8,12 @@ use crate::gameplay_transport::host::{CombatHost, CombatOwner};
 use crate::spell::mana_training::CompiledTrainingFormula;
 use oteryn_gameplay_combat_rules::resolution::{MeleeSkill, SwingWeapon};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::FishingTry;
 use oteryn_gameplay_foundation::scheduled_events::{NEUTRAL_RATE, current_rates, scale_gain};
-use oteryn_gameplay_progression::hit_training::{HitBlock, HitTrainingCounters, SkillFamily};
+use oteryn_gameplay_progression::hit_training::{
+    FISHING_TRIES_PER_USE, HitBlock, HitTrainingCounters, SkillFamily,
+};
+use std::sync::atomic::Ordering;
 
 /// The players whose banked tries reach a level in this owner pass.
 pub type TrainingDue = Vec<(ExactActorRef, GameSessionId)>;
@@ -85,7 +89,48 @@ pub fn train_hit(
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    pub static FISHING_CREDIT_ATTEMPTS: std::cell::Cell<u32>;
+}
+
 impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    pub async fn credit_fishing_try(
+        &self,
+        actor: ExactActorRef,
+        session: crate::foundation::GameSessionId,
+        attempt: &FishingTry,
+    ) {
+        let Some(native) = self
+            .active_generation
+            .and_then(|generation| generation.native_gameplay())
+        else {
+            return;
+        };
+        let mut due = Vec::new();
+        {
+            let runtime = self.runtime.lock().await;
+            let mut states = self.states.spell_states.lock().await;
+            if attempt.credited.swap(true, Ordering::Relaxed) {
+                return;
+            }
+            #[cfg(any(test, feature = "test-support"))]
+            let _ = FISHING_CREDIT_ATTEMPTS.try_with(|count| count.set(count.get() + 1));
+            train_hit(
+                &mut states,
+                &runtime,
+                native.training_formula(),
+                actor,
+                session,
+                SkillFamily::Fishing,
+                attempt.at.max(self.host.owner_now().get()),
+                |_| FISHING_TRIES_PER_USE,
+                &mut due,
+            );
+        }
+        self.save_trained_levels(due).await;
+    }
+
     pub async fn save_trained_levels(&self, due: TrainingDue) {
         if !due.is_empty() {
             self.states.training_checkpoint_due.notify_one();

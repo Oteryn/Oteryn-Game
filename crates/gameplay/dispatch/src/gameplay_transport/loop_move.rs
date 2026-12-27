@@ -44,8 +44,10 @@ use crate::map::view;
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 use std::sync::Arc;
 
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::SourceRelocationControlLost;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
-    GroundChange, LaneGroundError, SourceRelocationControlLost, retryable_move_error,
+    GroundChange, LaneGroundError, retryable_move_error,
 };
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
     LoopGroundCache, LoopGroundFacts, LoopGroundOverlay,
@@ -53,18 +55,20 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{ground_cell, sha256_revision};
 use oteryn_gameplay_dispatch_movement::gameplay_transport::loop_move as package;
 #[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::loop_move::SourceItemOrigin;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::loop_move::{
     BEFORE_FRESH_CORPSE_PUBLICATION, CONTAINER_USE_CHECKOUT_PROBE, DOOR_RELOCATION_PROOF,
     DREAMER_REPLAY_OFFERING_READ, FAIL_GROUND_MOVE_READ_ONCE, GROUND_MOVE_READ,
     HOUSE_MOVE_COMMIT_FAULT, HouseMoveCommitFault, fail_next_herald_projection,
     foreground_projection_read, projection_read,
 };
-pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::loop_move::{
-    SourceItemOrigin, checked_source_drop_cell, source_drop_cell,
-};
 use oteryn_gameplay_dispatch_movement::gameplay_transport::loop_move::{
     TILE_ITEMS_MAX, dreamer_ring, floor_assembly, ground_add, ground_teleport, in_reach,
     items_on_tile, seed_drop,
+};
+pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::loop_move::{
+    checked_source_drop_cell, source_drop_cell,
 };
 
 pub(super) async fn refresh_herald_rune_fields(
@@ -161,6 +165,7 @@ pub(super) async fn reconcile_drag_equipment(
     package::reconcile_drag_equipment(&owner.movement(), actor, command).await
 }
 
+#[cfg(test)]
 pub(super) async fn relocate_source_item(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     permit: &crate::durability::spell_owner_commit::SpellLanePermit,

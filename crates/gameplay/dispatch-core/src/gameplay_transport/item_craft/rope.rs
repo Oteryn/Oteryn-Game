@@ -1,8 +1,10 @@
 //! Carried rope climbs a rope spot or pulls through a resolved open hole.
 
 use crate::gameplay_transport::connection::UseCommand;
+use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::world_map::MapViewSource;
 use crate::map::view::{self, MapFacts};
+use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition};
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -64,4 +66,30 @@ pub fn is_hole(map: &MapViewSource<'_, impl MapFacts>, placement: u64) -> bool {
         })
         .and_then(|(&id, _)| map.facts.base_entry(pos, ordinal, id))
         .is_some_and(|entry| PULL.holes.binary_search(&entry.appearance_id).is_ok())
+}
+
+/// Resolve a tool's selected entry to its tile, retaining the placement only for base transforms.
+pub fn terrain_target(
+    map: &crate::gameplay_transport::world_map::MapViewSource<'_, impl view::MapFacts>,
+    intent: &MapUseTarget,
+    key: Option<ItemKey>,
+) -> Result<(crate::map::overlay::TilePos, Option<u64>), UseDisposition> {
+    use crate::gameplay_transport::world_map::MapHandleTarget;
+    use crate::gameplay_transport::world_map::resolve_map_handle;
+    use crate::gameplay_transport::world_map::resolve_map_target;
+    match intent {
+        MapUseTarget::Object(object) => resolve_map_target(map, object, |_| None::<()>)
+            .map(|target| (target.pos, Some(target.placement_key)))
+            .map_err(|_| UseDisposition::StaleState),
+        MapUseTarget::Item(_) => {
+            match resolve_map_handle(map, key.ok_or(UseDisposition::StaleState)?)? {
+                MapHandleTarget::Base {
+                    pos, placement_key, ..
+                } => Ok((pos, Some(placement_key))),
+                MapHandleTarget::Added { pos, .. } | MapHandleTarget::Ground { pos, .. } => {
+                    Ok((pos, None))
+                }
+            }
+        }
+    }
 }
