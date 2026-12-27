@@ -44,18 +44,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         self.owners.lock_spell_cast_owners(needs_objects).await
     }
 
-    pub(in crate::gameplay_transport) async fn reconcile_pending_parameters_for_control_loss<
-        A: super::super::spell_access_facts::CurrentSpellAccessOwner + Sync,
-    >(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        access: &A,
-    ) -> Option<ParameterCastDispatch> {
-        self.combat()
-            .reconcile_pending_parameters_for_control_loss(actor, session, access)
-            .await
-    }
     #[cfg(test)]
     pub(in crate::gameplay_transport) async fn cast_parameters<
         A: super::super::spell_access_facts::CurrentSpellAccessOwner + Sync,

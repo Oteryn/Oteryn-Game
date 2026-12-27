@@ -1,12 +1,25 @@
 //! Native map presentation negotiation; it grants no cast or map mutation authority.
+#[cfg(test)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::native_cue_offer::current_actor_frame;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::native_cue_offer::offered;
 #[cfg(test)]
-#[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::native_cue_offer::source_available;
 
-#[cfg(test)]
-#[allow(unused_imports)]
-use oteryn_gameplay_dispatch_core::gameplay_transport::native_cue_offer::current_actor_frame;
+impl super::ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn current_actor_map_cue_frame(
+        &self,
+        actor: crate::foundation::ExactActorRef,
+        session: crate::foundation::GameSessionId,
+    ) -> Option<bool> {
+        self.combat()
+            .current_actor_map_cue_frame(actor, session)
+            .await
+    }
+
+    pub(super) async fn native_map_cue_source_frame(&self) -> Option<bool> {
+        self.combat().native_map_cue_source_frame().await
+    }
+}
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod boot_tests {

@@ -21,7 +21,7 @@ use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::DurabilityError;
 #[cfg(test)]
 use crate::durability::character_build::BuildOccurrence;
-use crate::durability::spell_owner_commit::{SpellLanePermit, UnresolvedLane};
+use crate::durability::spell_owner_commit::SpellLanePermit;
 #[cfg(test)]
 use crate::foundation::{ChannelRuntimeV1, CharacterId, MovementLocalPosition};
 use crate::foundation::{CommandRef, ExactActorRef, GameSessionId};
@@ -144,32 +144,27 @@ mod wheel_consumer_tests {
 pub(in crate::gameplay_transport) mod ordinary_combat;
 
 impl super::super::ComposedFreshAdmission<'_, '_, '_> {
-    /// Take the Channel spell lane and resolve its retained work before dispatch.
-    /// Erase the future because those resolvers can reenter writer paths.
     pub(in crate::gameplay_transport) fn spell_lane_permit(
         &self,
     ) -> std::pin::Pin<
         Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
     > {
-        Box::pin(self.queued_spell_lane())
+        Box::pin(async move { self.combat().spell_lane_permit().await })
     }
 
-    /// [`Self::spell_lane_permit`] for a cast, which can refuse the player's command: it stops
-    /// waiting for a lane that another writer holds when the command's holder window ends.
-    /// Most other callers have no answer for that end, so they wait as long as the lane is held.
     pub(in crate::gameplay_transport) fn cast_spell_lane_permit(
         &self,
     ) -> std::pin::Pin<
         Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
     > {
-        Box::pin(self.wait_for_spell_lane(true))
+        Box::pin(async move { self.combat().cast_spell_lane_permit().await })
     }
 
     pub(in crate::gameplay_transport) fn optional_spell_lane_permit(
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>
     {
-        Box::pin(self.queued_spell_lane_permit())
+        Box::pin(async move { self.combat().optional_spell_lane_permit().await })
     }
 
     pub(in crate::gameplay_transport) async fn queued_spell_lane_permit(
@@ -184,10 +179,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         self.combat().queued_spell_lane().await
     }
 
-    async fn wait_for_spell_lane(&self, bounded: bool) -> Result<SpellLanePermit, DurabilityError> {
-        self.combat().wait_for_spell_lane(bounded).await
-    }
-
     pub(in crate::gameplay_transport) fn try_spell_lane_permit(
         &self,
     ) -> std::pin::Pin<
@@ -197,87 +188,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 + '_,
         >,
     > {
-        use super::super::{CheckoutOutcome, CheckoutResult, LaneStepError};
-        Box::pin(async move {
-            let (result, refused) = crate::durability::observe_checkout_refusal(async {
-                #[cfg(test)]
-                let _ = SPELL_LANE_WAIT.try_with(|waiting| waiting.notify_one());
-                let acquire = self
-                    .root
-                    .without_holder_reservation(self.spell_lane.acquire());
-                let acquired = match crate::durability::holder_deadline() {
-                    Some(deadline) => match tokio::time::timeout_at(deadline, acquire).await {
-                        Ok(acquired) => acquired,
-                        Err(_) => {
-                            return CheckoutOutcome::Busy(crate::durability::HolderBusy::deadline());
-                        }
-                    },
-                    None => acquire.await,
-                };
-                let permit = match acquired {
-                    Ok(permit) => permit,
-                    Err(unresolved) => match self
-                        .resolve_unresolved_spell_commit(unresolved)
-                        .await
-                        .checkout_outcome()
-                    {
-                        CheckoutOutcome::Acquired(permit) => permit,
-                        CheckoutOutcome::Busy(busy) => return CheckoutOutcome::Busy(busy),
-                        CheckoutOutcome::Failed(error) => return CheckoutOutcome::Failed(error),
-                    },
-                };
-                if permit.has_unresolved() {
-                    return CheckoutOutcome::Failed(DurabilityError::Unavailable);
-                }
-                match CheckoutResult::classify(self.resolve_player_trades(&permit).await)
-                    .checkout_outcome()
-                {
-                    CheckoutOutcome::Acquired(()) => {}
-                    CheckoutOutcome::Busy(busy) => return CheckoutOutcome::Busy(busy),
-                    CheckoutOutcome::Failed(error) => return CheckoutOutcome::Failed(error),
-                }
-                match CheckoutResult::classify(self.resolve_primal_pod_steps(&permit).await)
-                    .checkout_outcome()
-                {
-                    CheckoutOutcome::Acquired(()) => {}
-                    CheckoutOutcome::Busy(busy) => return CheckoutOutcome::Busy(busy),
-                    CheckoutOutcome::Failed(error) => return CheckoutOutcome::Failed(error),
-                }
-                match self.resolve_cloak_blood_steps(&permit).await {
-                    Ok(true) => {}
-                    Ok(false) => return CheckoutOutcome::Failed(DurabilityError::Unavailable),
-                    Err(busy) => return CheckoutOutcome::Busy(busy),
-                }
-                match self.resolve_spite_steps(&permit).await {
-                    Ok(true) => {}
-                    Ok(false) | Err(LaneStepError::Unavailable) => {
-                        return CheckoutOutcome::Failed(DurabilityError::Unavailable);
-                    }
-                    Err(LaneStepError::Busy(busy)) => return CheckoutOutcome::Busy(busy),
-                }
-                if super::super::loop_move::refresh_herald_rune_fields(self)
-                    .await
-                    .is_none()
-                {
-                    return CheckoutOutcome::Failed(DurabilityError::Unavailable);
-                }
-                CheckoutOutcome::Acquired(permit)
-            })
-            .await;
-            CheckoutResult::from_outcome(if let Some(busy) = refused {
-                CheckoutOutcome::Busy(busy)
-            } else {
-                result
-            })
-        })
-    }
-    async fn resolve_unresolved_spell_commit(
-        &self,
-        unresolved: UnresolvedLane,
-    ) -> super::super::CheckoutResult<SpellLanePermit> {
-        self.combat()
-            .resolve_unresolved_spell_commit(unresolved)
-            .await
+        Box::pin(async move { self.combat().try_spell_lane_permit().await })
     }
 }
 
@@ -307,6 +218,7 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_c
 };
 
 impl super::super::ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
     pub(in crate::gameplay_transport) async fn reconcile_pending_native_for_control_loss<
         A: super::super::spell_access_facts::CurrentSpellAccessOwner + Sync,
     >(

@@ -2,24 +2,18 @@
 #[cfg(test)]
 #[allow(unused_imports)]
 use super::actor_spell::ChannelSpellStates;
-use super::capabilities::OfferedCapability;
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::foundation::GameSessionId;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::condition_status::offered;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_domain::domain::condition::ConditionType;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_protocol_oteryn::condition_status::ActiveCondition;
-use oteryn_protocol_oteryn::condition_status::CAPABILITY_CONDITION_STATUS_V1;
 
-pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {
-    base.iter()
-        .copied()
-        .filter(|entry| available || entry.id != CAPABILITY_CONDITION_STATUS_V1)
-        .collect()
-}
 macro_rules! authority_methods {
     () => {
         fn condition_status_available(&self) -> bool {
@@ -54,12 +48,10 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::condition_status::snapshot;
 #[cfg(test)]
 #[allow(unused_imports)]
-use oteryn_gameplay_dispatch_core::gameplay_transport::condition_status::{
-    append, catalogue, merge,
-};
+use oteryn_gameplay_dispatch_core::gameplay_transport::condition_status::catalogue;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::condition_status::snapshot;
 
 #[cfg(test)]
 mod tests {

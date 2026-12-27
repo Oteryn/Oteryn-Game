@@ -124,7 +124,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         let cake_deadline = self.host.cake_regeneration_deadline();
         let seasonal_deadline = self.host.seasonal_regeneration_deadline();
         // Lock order (§1.2): the lane before any Channel guard.
-        let permit = self.host.optional_spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let wait = wait_runtime(RuntimeUser::Conditions);
         let mut runtime = wait.held(self.runtime.lock().await);
         let mut states = self.states.spell_states.lock().await;
