@@ -98,13 +98,27 @@ fn palette_gauges_health_icons_and_text_reach_bevy_and_native_capture() -> TestR
             health_percent: 50,
         },
     };
-    view = view.with_entities(vec![actor])?;
-    view.set_presentations(vec![VisibleAppearance {
-        entity: actor,
-        look: None,
-        light: None,
-        forge_stacks: None,
-    }])?;
+    // NPCs have badges, but only combatants have health bars.
+    let creature = WorldSpatialEntity {
+        entity: EntityRef {
+            identity: [8; 16],
+            generation: 1,
+        },
+        kind: EntityKind::Creature,
+        position: ActorPosition { x: 101, ..position },
+        ..actor
+    };
+    view = view.with_entities(vec![actor, creature])?;
+    view.set_presentations(
+        [actor, creature]
+            .map(|entity| VisibleAppearance {
+                entity,
+                look: None,
+                light: None,
+                forge_stacks: None,
+            })
+            .to_vec(),
+    )?;
     outbox.push(vec![SessionEvent::Presentation(AppliedDelta {
         server_sequence: 1,
         base_revision: 0,
@@ -143,7 +157,7 @@ fn palette_gauges_health_icons_and_text_reach_bevy_and_native_capture() -> TestR
         ([12., 103.], [102, 255, 102]),
         // The merged creature HUD places its 50% health bar above the actor;
         // the native palette quantizes the yellow threshold to three 51-step channels.
-        ([x + 4., (y - 4.).max(10.) + 1.], [153, 153, 0]),
+        ([x + side * 1.5 - 5., y - 3.], [153, 153, 0]),
         ([x + side - 7., y + 1.], [0, 204, 255]),
         // The glyph starts two pixels left of the OTClient (+24, +8) anchor.
         ([x + 22., y + 9.], [255, 153, 0]),
