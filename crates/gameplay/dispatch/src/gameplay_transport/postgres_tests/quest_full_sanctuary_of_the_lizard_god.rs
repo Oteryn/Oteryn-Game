@@ -1,10 +1,10 @@
 //! Dawnport slice. The beach pick route needs a shared carried-tool registration.
-use super::classic_quest_native_fixtures::{p, use_object, use_tool};
+use super::classic_quest_native_fixtures::{expect_step, p, use_object, use_tool, walk_to};
 use super::explorer_society_journey_fixtures::relocate;
 use super::fixture::{Harness, debug, id, run};
 use super::l6_paradox_native_fixtures::at;
 use super::quest_world_callbacks_fixtures::callback;
-use super::questpc7_ferumbras_fixtures::{step, value};
+use super::questpc7_ferumbras_fixtures::value;
 use super::questpc7_outfit_items_fixtures::quantity;
 use super::questpc8_venore_fixtures::{arrive_near, carry};
 use super::{ComposedFreshAdmission, Dependencies, TestResult};
@@ -18,7 +18,9 @@ use crate::gameplay_transport::last_position::AdmissionPosition;
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
-use oteryn_protocol_oteryn::world_spatial::StepDirection;
+use oteryn_protocol_oteryn::world_spatial::{
+    CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1, StepDirection, StepDisposition,
+};
 use std::time::Instant;
 
 const NAME: &str = "sanctuary_of_the_lizard_god_slice";
@@ -66,9 +68,7 @@ fn journey() -> TestResult {
     run(async |admin| {
         let h =
             Harness::create_with_admission_seed(admin, "lizard_sanctuary", false, false).await?;
-        let result = play(&h).await;
-        h.cleanup().await?;
-        result
+        super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(h, play).await
     })
 }
 
@@ -151,9 +151,19 @@ async fn play(h: &Harness) -> TestResult {
     let mut admitted = deps.admitted;
     admitted.runtime_actor = Some(deps.actor);
     admitted.first_entry = FirstEntryOutcome::Positioned;
-    admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 15, 18])
-            .ok_or("sanctuary capabilities")?;
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(),
+        &[
+            4,
+            6,
+            11,
+            CAPABILITY_PACED_MOVEMENT_V1,
+            15,
+            18,
+            CAPABILITY_DIAGONAL_MOVEMENT_V1,
+        ],
+    )
+    .ok_or("sanctuary capabilities")?;
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -227,6 +237,7 @@ async fn play(h: &Harness) -> TestResult {
     if entry == UseDisposition::Committed {
         assert_eq!(at(&owner, &admitted).await?, landing);
     } else {
+        assert_eq!(entry, UseDisposition::NothingToUse);
         assert_eq!(at(&owner, &admitted).await?, CRACK);
         eprintln!("Beach pick returned {entry:?}. Preparing cave landing for the remaining slice.");
         relocate(&owner, &admitted, landing).await?;
@@ -258,7 +269,7 @@ async fn play(h: &Harness) -> TestResult {
         h,
         "sacred_snake",
         &eggs.item,
-        eggs.count.try_into()?,
+        eggs.count,
         70000,
     )
     .await?;
@@ -269,11 +280,17 @@ async fn play(h: &Harness) -> TestResult {
         x: gate.x - 1,
         ..gate
     };
-    relocate(&owner, &admitted, before).await?;
-    step(&owner, &mut admitted, StepDirection::East).await?;
+    walk_to(&mut owner, &mut admitted, before, 0).await?;
+    expect_step(
+        &mut owner,
+        &mut admitted,
+        StepDirection::East,
+        StepDisposition::Moved,
+    )
+    .await?;
     assert_eq!(at(&owner, &admitted).await?, before);
     assert_eq!(value(&owner, &admitted, track).await?, -1);
-    relocate(&owner, &admitted, approach).await?;
+    walk_to(&mut owner, &mut admitted, approach, 0).await?;
     let target = ordinal(
         &owner,
         altar_pos,
@@ -289,17 +306,32 @@ async fn play(h: &Harness) -> TestResult {
         held - i64::from(eggs.count)
     );
     assert_eq!(value(&owner, &admitted, track).await?, altar.storage[0].set);
-    relocate(&owner, &admitted, before).await?;
-    step(&owner, &mut admitted, StepDirection::East).await?;
+    walk_to(&mut owner, &mut admitted, before, 0).await?;
+    expect_step(
+        &mut owner,
+        &mut admitted,
+        StepDirection::East,
+        StepDisposition::Moved,
+    )
+    .await?;
     assert_eq!(
         at(&owner, &admitted).await?,
         portal.teleport.ok_or("destination")?
     );
-    arrive_near(&owner, &admitted, tile(corpse)).await?;
+    // Walk the gas corridor on the published map, with no move past the portal supplied.
+    walk_to(&mut owner, &mut admitted, corpse, 1).await?;
     let body = ordinal(&owner, corpse, chest.appearance, Some(chest.unique))?;
     assert_eq!(chest.root, "oteryn:item.tibia.i3374");
     let complete = async || -> TestResult<bool> {
-        Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 AND completed_character_revision IS NOT NULL)").bind(id(41).as_slice()).bind(&altar.quest).fetch_one(&h.pool).await?)
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_character_quest_states WHERE
+             character_id=encode($1,'hex')::uuid AND quest_key=$2
+             AND completed_character_revision IS NOT NULL)",
+        )
+        .bind(id(41).as_slice())
+        .bind(&altar.quest)
+        .fetch_one(&h.pool)
+        .await?)
     };
     assert!(!complete().await?);
     assert_eq!(quantity(h, 3374).await?, 0);
@@ -309,14 +341,10 @@ async fn play(h: &Harness) -> TestResult {
     );
     assert!(complete().await?);
     assert_eq!(quantity(h, 3374).await?, i64::from(chest.quantity));
-    let refusal = if super::source_quest_rewards_fixtures::legacy_world_owned(&chest.claim)? {
-        UseDisposition::Rejected
-    } else {
-        UseDisposition::NothingToUse
-    };
+
     assert_eq!(
         use_object(&mut owner, &mut admitted, corpse, body).await?,
-        refusal
+        UseDisposition::NothingToUse
     );
     assert_eq!(quantity(h, 3374).await?, i64::from(chest.quantity));
     assert!(complete().await?);
