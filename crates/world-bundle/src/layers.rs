@@ -58,21 +58,24 @@ pub fn validate(manifest: &Manifest, layers: &[Layer]) -> Result<(), Error> {
 /// Hands every sector of a bundle to its visitor in table order.
 pub type SectorVisitor<'a> = dyn FnMut(&Manifest, Sector) -> Result<(), Error> + 'a;
 
+/// The replacing tiles of one sector by `(y, x)`.
+type SectorTiles = BTreeMap<(u16, u16), sector::Tile>;
+
 /// The layers one epoch selects, laid over the base bundle one sector at a time: the World
 /// has millions of tiles, so the decoded base is never kept.
 #[derive(Clone, Debug)]
 pub struct Selection {
     /// The base manifest with the palettes of the selected layers appended.
     manifest: Manifest,
-    /// The replacing tiles by sector, then by `(y, x)`.
-    sectors: BTreeMap<(i8, u16, u16), BTreeMap<(u16, u16), sector::Tile>>,
+    /// The replacing tiles by sector.
+    sectors: BTreeMap<(i8, u16, u16), SectorTiles>,
 }
 
 impl Selection {
     /// Select only layers admitted by this bundle; the caller supplies the epoch selection.
     /// No layer precedence is invented: overlapping selections are refused.
     pub fn new(mut manifest: Manifest, layers: &[Layer], selected: &[&str]) -> Result<Self, Error> {
-        let mut sectors: BTreeMap<_, BTreeMap<_, _>> = BTreeMap::new();
+        let mut sectors: BTreeMap<_, SectorTiles> = BTreeMap::new();
         for key in selected {
             let layer = layers
                 .iter()
@@ -126,7 +129,7 @@ impl Selection {
             }
             visitor(&self.manifest, sector)
         };
-        let own = |(floor, sy, sx): (i8, u16, u16), tiles: &BTreeMap<_, sector::Tile>| Sector {
+        let own = |(floor, sy, sx): (i8, u16, u16), tiles: &SectorTiles| Sector {
             floor,
             sy,
             sx,
@@ -191,7 +194,7 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_selection_composes_nothing() {
+    fn a_refused_selection_composes_nothing() -> Result<(), Error> {
         let manifest = manifest();
 
         let tile = sector::Tile {
@@ -224,11 +227,12 @@ mod tests {
         let base = |visitor: &mut SectorVisitor<'_>| visitor(&manifest, sector.clone());
         let layers = [layer];
         // The base tile belongs to a House.
-        let event = Selection::new(manifest.clone(), &layers, &["event"]).expect("one layer");
+        let event = Selection::new(manifest.clone(), &layers, &["event"])?;
         assert!(event.stream(base, &mut |_, _| Ok(())).is_err());
         for selection in [vec!["event", "missing"], vec!["event", "event"]] {
             assert!(Selection::new(manifest.clone(), &layers, &selection).is_err());
         }
+        Ok(())
     }
 
     #[test]
