@@ -131,6 +131,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             return Err(format!("M05 {family} close observed {:?}", closed.disposition).into());
         }
         let closed = next_overlay(&mut client).await?;
+        if open.placement != placement
+            || closed.placement != placement
+            || open.state == closed.state
+            || closed.revision <= open.revision
+        {
+            return Err(format!(
+                "M05 {family} overlays do not show this door open and then closed: \
+                 open={}@{} closed={}@{}",
+                String::from_utf8_lossy(&open.state),
+                open.revision,
+                String::from_utf8_lossy(&closed.state),
+                closed.revision
+            )
+            .into());
+        }
         captured.push((format!("{family}-open"), open));
         captured.push((format!("{family}-closed"), closed));
     }

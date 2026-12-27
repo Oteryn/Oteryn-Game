@@ -191,6 +191,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         if !same_checkpoint(&selected, slot(&after, number)?) {
             return Err("P03 step=bonus-reroll-refusal observed=active-state-mutated".into());
         }
+        // Only a character without a wildcard may be refused here.
+        if active.wildcard_balance > 0 {
+            return Err(format!(
+                "P03 step=bonus-reroll observed=refused-with-{}-wildcards need=reroll",
+                active.wildcard_balance
+            )
+            .into());
+        }
         selected
     } else {
         return Err(format!(

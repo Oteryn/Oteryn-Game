@@ -60,6 +60,15 @@ fn occurrence(session: crate::foundation::GameSessionId, ordinal: u8) -> [u8; 16
     id
 }
 
+/// The grade of one modifier; a modifier without a row was never graded.
+fn grade_of(reply: &atelier::AtelierReply, modifier: (u8, u16)) -> u8 {
+    reply
+        .grades
+        .iter()
+        .find(|row| (row.kind, row.mod_id) == modifier)
+        .map_or(0, |row| row.grade)
+}
+
 fn atelier_reply(response: &wheel_allocation::WheelResponse) -> TestResult<atelier::AtelierReply> {
     atelier::decode_reply(&response.payload).map_err(|error| format!("P07 reply: {error:?}").into())
 }
@@ -208,7 +217,8 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
         Ok(reply)
             if response.status == CommandStatus::Accepted
                 && !reply.refused
-                && reply.revision > revision =>
+                && reply.revision > revision
+                && reply.gems.iter().all(|kept| kept.id != gem) =>
         {
             revision = reply.revision;
             seen.pass("3-dismantle-fragments");
@@ -239,7 +249,8 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
         Ok(reply)
             if response.status == CommandStatus::Accepted
                 && !reply.refused
-                && reply.revision > revision =>
+                && reply.revision > revision
+                && grade_of(&reply, grade) > grade_of(&initial, grade) =>
         {
             revision = reply.revision;
             seen.pass("4-grade");

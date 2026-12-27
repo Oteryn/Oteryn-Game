@@ -282,6 +282,13 @@ async fn journey(verdict: &mut Verdict, clients: &SeamClients<'_>) -> TestResult
     if refused != wire::TrainingResult::REFUSED {
         return Err(format!("invalid START reply={refused:?}; need=REFUSED without delta").into());
     }
+    let unchanged = command(&mut client, wire::ExerciseIntent::Status).await?;
+    if unchanged != initial {
+        return Err(format!(
+            "invalid START changed state={initial:?}->{unchanged:?}; need=no charge or revision delta"
+        )
+        .into());
+    }
     verdict.pass(2, refused);
 
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;

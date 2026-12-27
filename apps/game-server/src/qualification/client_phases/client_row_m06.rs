@@ -117,6 +117,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         &delta.payload,
     )
     .map_err(|error| format!("{error:?}"))?;
+    if entry.placement != target(world, door)?.placement {
+        return Err("M06 client overlay names another placement than the unlocked door".into());
+    }
     if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
         let root = Path::new(&root);
         capture(root, "m06-overlay.bin", &delta.payload);
