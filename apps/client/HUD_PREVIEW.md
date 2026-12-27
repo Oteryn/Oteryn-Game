@@ -50,6 +50,18 @@ F10 opens the live inspector. Select a widget and check its source file, line, g
 
 Repeat at 1280 x 720, 1920 x 1080 and 2560 x 1440. Check bottom chat, toolbar, unclipped glyphs and both states of a filter. Collapse and restore Battle List by clicking its scaled header control. Recheck after returning to the baseline. Record the commit, backend, resolution, zoom and reference revision with each result. Keep captures, local profiles, scratch files and credentials out of Git.
 
+## Native PNG without replacing the running preview
+
+To verify recent Rust changes, use the ignored library test with the same asset and sidebar environment as the preview. From the repository root in PowerShell, choose a new absolute PNG path in an existing directory.
+
+```powershell
+$env:OTERYN_HUD_TEST_PNG = Join-Path $env:TEMP ("hud-" + [guid]::NewGuid() + ".png")
+$env:OTERYN_PREVIEW_SCALE = "122"
+cargo test --locked -p oteryn-client --features live-ui --lib -- --ignored --test-threads=1 offline_hud_png --nocapture
+```
+
+This compiles the library test harness and opens a separate offline window on an interactive desktop. It leaves the game executable alone. The fixture uses the regular preview owner with no login. It waits for the HUD frame asset, text layout and GPU readback, then exits. The capture must contain bright pixels and red pixels. These checks reject blank frames and do not establish visual parity. Compare matching dimensions, language, panel state and scale using build_support/compare_otui.py. To retest only asset changes, invoke the same test executable with the arguments following the double dash and a fresh output path.
+
 ## Checking typography and zoom
 
 Use the F10 text controls at fixed viewport size. Compare Skills, the chat input, channel names and action hotkeys after at least three frames. Module font size is the base size plus the F10 delta, then multiplied by the module zoom. The independent chat and action bar zoom levels remain unchanged. The Skills rows reserve a five-unit gap and reduce horizontal glyph width only when a column runs out of space.
