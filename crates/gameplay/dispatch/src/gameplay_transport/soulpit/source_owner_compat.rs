@@ -15,7 +15,10 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 now.max(self.owner_now().get())
                     .saturating_add(oteryn_gameplay_dispatch_activities::gameplay_transport::soulpit::handoff_owner::READ_RETRY_MICROS),
             )),
-            Err(_) => Err(()),
+            Err(failure) => {
+                eprintln!("soulpit pass failed step={} error={}", failure.step, failure.error_token());
+                Err(())
+            }
         }
     }
     pub(in crate::gameplay_transport) async fn drive_one_soulpit(
