@@ -1,10 +1,8 @@
 //! Gives `oteryn-gameplay-dispatch-progression` the owners it needs.
-use super::AdmissionRetryBudget;
 use super::CheckoutOutcome;
 use super::ComposedFreshAdmission;
 use super::SessionProgressionBinding;
 use super::actor_spell::ChannelSpellStates;
-use super::actor_spell::TrainingSave;
 use super::attack::ChannelAttackStates;
 use super::connection::FreshAdmissionAuthority;
 use super::connection::{AdmittedSession, UseCommand};
@@ -16,19 +14,26 @@ use super::quest_admission::QuestSession;
 use super::session_ingress::UseReceipt;
 use super::task_board::CachedCatalogue;
 use super::weapon_proficiency::WeaponProficiencyDispatch;
+use crate::content::creature_reward::CreatureRewardTable;
 use crate::domain::CharacterId;
 use crate::domain::premium::PremiumGate;
 use crate::durability::DurabilityError;
+use crate::durability::character_wheel::WheelChangeRequest;
+use crate::durability::cyclopedia_character::combat::CombatSnapshotReceipt;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::{ItemUseError, ItemUseInventory};
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::ExactActorRef;
 use crate::foundation::{CommandRef, GameSessionId};
+use oteryn_gameplay_dispatch_core::gameplay_transport::character_info::CharacterInfoReply;
+use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_progression::gameplay_transport::host::{
     ProgressionHost, ProgressionOwner,
 };
+use oteryn_gameplay_dispatch_progression::gameplay_transport::wheel_allocation::FencedWheelChange;
 use oteryn_protocol_oteryn::charm_progression::catalogue::Page;
+use oteryn_protocol_oteryn::cyclopedia_character;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -126,28 +131,6 @@ impl ProgressionHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::progression_binding(self, session)
     }
 
-    async fn save_weapon_proficiency(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        force: bool,
-    ) -> TrainingSave {
-        ComposedFreshAdmission::save_weapon_proficiency(self, actor, session, force).await
-    }
-
-    async fn save_weapon_proficiency_with_budget(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        force: bool,
-        budget: &AdmissionRetryBudget<'_>,
-    ) -> TrainingSave {
-        ComposedFreshAdmission::save_weapon_proficiency_with_budget(
-            self, actor, session, force, budget,
-        )
-        .await
-    }
-
     async fn use_inventory(
         &self,
         fence: CurrentCharacterItemFence,
@@ -223,5 +206,54 @@ impl ProgressionHost for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn task_board_lane_after_kills(&self) -> CheckoutOutcome<Option<SpellLanePermit>> {
         ComposedFreshAdmission::task_board_lane_after_kills(self).await
+    }
+
+    async fn cyclopedia_movement_speed(
+        &self,
+        admitted: AdmittedSession,
+        fence: CurrentCharacterItemFence,
+    ) -> Option<cyclopedia_character::MovementSpeed> {
+        ComposedFreshAdmission::cyclopedia_movement_speed(self, admitted, fence).await
+    }
+
+    async fn query(&self, admitted: AdmittedSession) -> CharacterInfoReply {
+        crate::gameplay_transport::premium_overview::query(self, admitted).await
+    }
+
+    async fn read_displayed_effects(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Result<Option<AdmissionEffects>, ()> {
+        ComposedFreshAdmission::read_displayed_effects(self, actor, session).await
+    }
+
+    async fn refresh_cyclopedia_combat(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        expected_fence: Option<CurrentCharacterItemFence>,
+    ) -> Result<CombatSnapshotReceipt, ()> {
+        ComposedFreshAdmission::refresh_cyclopedia_combat(self, actor, session, expected_fence)
+            .await
+    }
+
+    async fn refresh_wheel_vitals(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        ComposedFreshAdmission::refresh_wheel_vitals(self, actor, session).await
+    }
+
+    fn reward_table(&self) -> &CreatureRewardTable {
+        ComposedFreshAdmission::reward_table(self)
+    }
+
+    async fn wheel_fenced_change(
+        &self,
+        admitted: AdmittedSession,
+        item_fence: CurrentCharacterItemFence,
+        request: WheelChangeRequest,
+        permit: SpellLanePermit,
+    ) -> FencedWheelChange {
+        ComposedFreshAdmission::wheel_fenced_change(self, admitted, item_fence, request, permit)
+            .await
     }
 }

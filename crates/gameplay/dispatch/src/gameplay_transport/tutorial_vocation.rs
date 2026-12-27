@@ -7,32 +7,15 @@ use crate::durability::character_build::{BuildFormula, BuildOccurrence, NO_VOCAT
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::character_revision_sequencer::NewhavenBuildContext;
 use crate::durability::starter_grant::{NewhavenKit, NewhavenStarterOutcome};
-use crate::foundation::{ExactActorRef, GameSessionId};
+use crate::foundation::ExactActorRef;
+use oteryn_gameplay_dispatch_progression::gameplay_transport::tutorial_vocation::InitialVitalsHold;
+pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::tutorial_vocation::newhaven_kit_definitions;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::tutorial_vocation::{
+    MISSING_KIT_REVISION, VOCATION_READBACK_PAUSE,
+};
 use oteryn_gameplay_quests::tutorial::TutorialStep;
 use oteryn_protocol_oteryn::tutorial_vocation as wire;
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static MISSING_KIT_REVISION: u32;
-    pub(super) static VOCATION_READBACK_PAUSE: (
-        std::sync::Arc<tokio::sync::Notify>,
-        std::sync::Arc<tokio::sync::Notify>,
-    );
-}
-
-struct InitialVitalsHold<'a> {
-    sessions: &'a super::tutorial_session::TutorialSessions,
-    session: GameSessionId,
-    occurrence: Option<BuildOccurrence>,
-}
-
-impl Drop for InitialVitalsHold<'_> {
-    fn drop(&mut self) {
-        if let Some(occurrence) = self.occurrence {
-            self.sessions.clear_vocation(self.session, occurrence);
-        }
-    }
-}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     async fn newhaven_kit_has_room(
@@ -372,27 +355,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         .encode()
     }
-}
-pub(super) fn newhaven_kit_definitions(
-    native: &crate::content::native_gameplay::NativeGameplayState,
-    vocation: &str,
-) -> Option<Vec<crate::durability::item_mint::TypedDefinitionRef>> {
-    let index = native.item_index()?;
-    oteryn_gameplay_items::starter_grant::newhaven_starter_items(vocation)?
-        .iter()
-        .map(|item| {
-            #[cfg(test)]
-            if MISSING_KIT_REVISION.try_with(|missing| *missing == item.tibia_id) == Ok(true) {
-                return None;
-            }
-            let key = format!("oteryn:item.tibia.i{}", item.tibia_id);
-            Some(crate::durability::item_mint::TypedDefinitionRef {
-                family: "Item".into(),
-                revision_ref: index.revision(&key)?.to_owned(),
-                production_key: key,
-            })
-        })
-        .collect()
 }
 
 macro_rules! authority_methods {

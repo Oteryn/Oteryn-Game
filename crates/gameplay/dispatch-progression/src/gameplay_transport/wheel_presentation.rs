@@ -179,3 +179,33 @@ fn refusal_text(r: oteryn_gameplay_progression::wheel::WheelRefusal) -> String {
     }
     .into()
 }
+
+pub async fn gift_status_snapshot(
+    owner: &ProgressionOwner<'_, '_, '_, '_, impl ProgressionHost>,
+    admitted: AdmittedSession,
+) -> Option<(u8, Option<u64>)> {
+    let runtime = owner.runtime.lock().await;
+    if !oteryn_gameplay_dispatch_core::gameplay_transport::battle_instinct_status::actor_is_current(
+        &runtime, admitted,
+    ) {
+        return None;
+    }
+    let states = owner.states.spell_states.lock().await;
+    let actor = admitted.runtime_actor?;
+    let session = admitted.game_session_id;
+    if !states.current_cooldown_transport(actor, session, admitted.continuity.connection_generation)
+    {
+        return None;
+    }
+    let state = states.get(&runtime, actor, session)?;
+    let now = owner.owner_now().get();
+    let stage = state.wheel_gift_stage(now);
+    let remaining = if stage == 0 {
+        Some(0)
+    } else {
+        state
+            .wheel_gift_save(now, true)
+            .map(|(_, remaining)| remaining)
+    };
+    Some((stage, remaining))
+}

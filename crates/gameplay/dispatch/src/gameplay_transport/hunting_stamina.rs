@@ -22,42 +22,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
     ) -> bool {
-        if self.owes_training(session) {
-            return false;
-        }
-        if !self
-            .states
-            .spell_states
-            .lock()
+        self.progression()
+            .flush_stamina_for_extension(actor, session, permit)
             .await
-            .stamina_to_flush(actor, session)
-        {
-            return true;
-        }
-        let budget = AdmissionRetryBudget::for_command(self.root);
-        if !self
-            .flush_prey_under_lane_with_budget(session, permit, &budget)
-            .await
-        {
-            return false;
-        }
-        for resting in [true, false] {
-            for _ in 0..2 {
-                let result = if resting {
-                    self.save_resting_stamina_after_prey(actor, session, &budget)
-                        .await
-                } else {
-                    self.save_hunting_stamina_after_prey(actor, session, &budget)
-                        .await
-                };
-                match result {
-                    TrainingSave::Saved => {}
-                    TrainingSave::NotApplicable => break,
-                    TrainingSave::FencedOut | TrainingSave::Unknown => return false,
-                }
-            }
-        }
-        true
     }
 
     pub(super) async fn save_resting_stamina_with_budget(

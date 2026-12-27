@@ -9,29 +9,16 @@ use super::ComposedFreshAdmission;
 use super::character_progression_binding::level_up_binding_matches;
 use super::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use crate::domain::CharacterId;
-use crate::durability::character_progression::ExperienceCommitOutcome;
 use crate::foundation::{ExactActorRef, GameSessionId};
+#[cfg(test)]
 use crate::spell::Vocation;
+#[cfg(test)]
 use crate::spell::cast::CharacterCastFacts;
 use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::level_up_live::LevelRefresh;
-
-/// The Character of an award that crossed a level boundary, replayed awards included.
-pub(super) fn leveled_character(outcome: &ExperienceCommitOutcome) -> Option<CharacterId> {
-    let (ExperienceCommitOutcome::Committed(award)
-    | ExperienceCommitOutcome::AlreadyCommitted(award)) = outcome;
-    (award.level_after > award.level_before).then_some(award.character_id)
-}
-
-/// Crystal data-global/scripts/creaturescripts/others/rookgaard_advance.lua: said at level 8 to
-/// a player that has no vocation yet.
-fn island_advice(facts: &CharacterCastFacts) -> Option<&'static str> {
-    (facts.level == 8 && facts.vocation == Vocation::None).then_some(
-        "Congratulations! You are ready to leave this island and choose a vocation now. \
-         Go see the Oracle over the academy in Rookgaard before you advance to level 10!",
-    )
-}
+use oteryn_gameplay_dispatch_progression::gameplay_transport::level_up_live::island_advice;
+pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::level_up_live::leveled_character;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// A failed read keeps the mark for the next tick. A pending commit or a dead actor waits
