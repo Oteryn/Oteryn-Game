@@ -1,59 +1,38 @@
-//! Shadowthorn's shared phase is arranged with world-owner home credits.
-//! The player's flask, bucket and both native map interactions go over USE.
+//! Shadowthorn uses shared home credits and the save owner, not a personal quest track.
+use super::engworldchg_journals_fixtures::kill_actor;
 use super::fixture::{Harness, debug, id};
-use super::item_craft_fixtures::{exchange, exchange_carried};
-use super::l6_world_pickups_fixtures::{NativeCrop, native_scene};
-use super::{Dependencies, TestResult, prepare_current_session};
-use crate::durability::world_event::changes::counters::{
-    CounterKind, Credit, CreditEvent, CreditOutcome,
+use super::kill_reward_e2e_fixtures::scenario_thread;
+use super::quest_world_callbacks_fixtures::local;
+use super::shards_research_fixtures::{interact_from, quantity};
+use super::{
+    AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
-use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, MovementLocalPosition};
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
-use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
-use crate::map::{overlay::TilePos, view::MapFacts};
+use crate::content::channel_content_pin::ChannelContentPin;
+use crate::foundation::ChannelRuntimeV1;
+use crate::gameplay_transport::connection::FirstEntryOutcome;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
-use oteryn_gameplay_world_change::phase;
+use oteryn_gameplay_world_change::{counter::CounterKind, phase};
 use oteryn_protocol_oteryn::world_object::{
-    MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
+    MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
 };
-use std::{num::NonZeroU64, time::Instant};
 
 #[test]
-fn shadowthorn_bucket_and_fire_dispatch() -> TestResult {
+fn thornfire_homes_save_and_bog_water() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    let start = Instant::now();
-    let result = super::kill_reward_e2e_fixtures::scenario_thread::run_async_with_stack(
-        256 << 20,
-        async |admin| {
-            super::reset();
-            let h = Harness::create_with_admission_seed(admin, "thornfire_dispatch", true, false)
-                .await?;
-            super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(h, play).await
-        },
-    );
+    let start = std::time::Instant::now();
+    scenario_thread::run_async_with_stack(256 << 20, async |admin| {
+        let h =
+            Harness::create_with_admission_seed(admin, "thornfire_journey", false, false).await?;
+        scenario_thread::with_fixture(h, play).await
+    })?;
     eprintln!(
-        "POSTGRES_CASE_COMPLETED shadowthorn_bucket_and_fire_dispatch duration={:?} success={}",
-        start.elapsed(),
-        result.is_ok()
+        "POSTGRES_CASE_COMPLETED thornfire_homes_save_and_bog_water duration={:?}",
+        start.elapsed()
     );
-    result
-}
-
-fn payload(target: MapUseTarget) -> TestResult<Vec<u8>> {
-    Ok(encode_item_use_intent(&UseIntent {
-        target: UseTarget::Item(NonZeroU64::MIN),
-        use_with: None,
-        use_with_map_item: Some(target),
-        use_with_position: None,
-    })
-    .map_err(debug)?)
-}
-
-async fn backpack(h: &Harness) -> TestResult<Vec<(String, i64)>> {
-    Ok(sqlx::query_as("SELECT definition_production_key,quantity FROM game_item_instances JOIN game_item_container_entries USING(item_instance_id) WHERE character_id=encode($1,'hex')::uuid AND lifecycle=1 ORDER BY definition_production_key")
-    .bind(id(41).as_slice()).fetch_all(&h.pool).await?)
+    Ok(())
 }
 
 async fn play(h: &Harness) -> TestResult {
@@ -65,74 +44,68 @@ async fn play(h: &Harness) -> TestResult {
         .await
         .map_err(debug)?;
     let mut deps = Dependencies::new()?;
-    let world = deps.admitted.world_id;
-    let (controller, pin) =
-        crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
-    let active = controller.active().ok_or("active")?;
-    let native = active.native_gameplay().ok_or("native")?;
-    let index = native.item_index().ok_or("items")?;
-    let reference = |key: &str| {
-        index
-            .definition_ref("Item", key, "definition-r1")
-            .ok_or("item definition")
-    };
-    let membership = phase::membership().ok_or("Shadowthorn")?;
-    let &(bog, _) = membership
-        .stations
-        .iter()
-        .find(|(_, i)| *i == phase::BOG)
-        .ok_or("bog")?;
-    let &(fire, flame) = membership
-        .stations
-        .iter()
-        .filter(|(p, i)| p.2 == bog.2 && *i != phase::BOG)
-        .min_by_key(|(p, _)| p.0.abs_diff(bog.0) + p.1.abs_diff(bog.1))
-        .ok_or("fire")?;
-    let crop = |(x, y, z): phase::Position| NativeCrop {
-        bytes: include_bytes!("../../../../../../content/world/placements/region-z07-x129-y125.b3"),
-        region: (z as u8, x / 256, y / 256),
-        bounds: (x - 1, y - 1, x + 2, y + 2),
-        start: (x, y),
-        expected: vec![],
-    };
-    let map = native_scene(native, vec![crop(bog), crop(fire)], &[])?;
-    let station = |(x, y, z): phase::Position, appearance| -> TestResult<Vec<u8>> {
-        let pos = TilePos { x, y, floor: -z };
-        let tile = map.base().tile(x, y, -z).ok_or("station tile")?;
-        let ordinal = tile
-            .ids()
+    let wid = deps.admitted.world_id;
+    let (controller, activated) =
+        super::death_ml_loss_composed_fixtures::production_generation_with_pin(wid, "content-1")?;
+    let generation = controller.active().ok_or("generation")?;
+    let native = generation.native_gameplay().ok_or("native")?;
+    let epoch = 1;
+    let data = phase::membership().ok_or("Shadowthorn membership")?;
+    let area: Vec<_> = data.stations.iter().map(|&((x, y, _), _)| (x, y)).collect();
+    let world = super::qc_pinned_world::world_near(native, &area)?;
+    let map = &world;
+    let stations = |bog: bool| {
+        data.stations
             .iter()
-            .enumerate()
-            .find_map(|(n, &entry)| {
-                let n = u8::try_from(n).ok()?;
-                (map.facts().base_entry(pos, n, entry)?.appearance_id == appearance).then_some(n)
+            .filter_map(move |&((x, y, z), appearance)| {
+                if (appearance == phase::BOG) != bog {
+                    return None;
+                }
+                let floor = -z;
+                let ordinal = super::qc_pinned_world::ordinal(
+                    map.base().tile(x, y, floor)?,
+                    appearance,
+                    None,
+                )
+                .ok()?;
+                let approach = [x - 1, x + 1]
+                    .into_iter()
+                    .find(|&x| map.enterable(crate::map::overlay::TilePos { x, y, floor }))?;
+                Some((
+                    Position {
+                        x: approach,
+                        y,
+                        floor,
+                    },
+                    Position { x, y, floor },
+                    ordinal,
+                ))
             })
-            .ok_or("native station")?;
-        let mut placement = map.base().digest().to_vec();
-        placement.extend_from_slice(
-            &crate::map::view::placement_key(pos, ordinal)
-                .ok_or("station key")?
-                .to_be_bytes(),
-        );
-        payload(MapUseTarget::Object(WorldObjectTarget {
-            placement,
-            expected_revision: 0,
-        }))
     };
-    let water = station(bog, phase::BOG)?;
-    let extinguish = station(fire, flame)?;
-    let actor_cell = (i32::from(bog.0), i32::from(bog.1 + 1), i16::from(bog.2));
-    let cells = map
-        .movement_cells(deps.room.movement_cells())
+    let bog = stations(true).next().ok_or("published bog")?;
+    let fires = stations(false);
+    let craft: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/items/thornfire-craft.json"
+    ))?;
+    let origin = local(bog.0);
+    let cells = world
+        .movement_cells(activated.qualified_room().movement_cells())
         .map_err(debug)?;
-    let content_pin = ChannelContentPin::from_activation(
+    let room = super::rust_lottery_fixtures::bundle_action_room(
+        activated.qualified_room(),
+        &world,
         deps.admitted.world_id,
-        pin.activation_sequence(),
-        pin.identity().server_artifact_digest(),
-        pin.identity().client_artifact_digest(),
-        pin.frame_binding().digest(),
-        pin.qualified_room().map_revision_digest(),
-        actor_cell,
+        &cells,
+    )?;
+    let bundle_frame = room.frame_binding().digest();
+    let pin = ChannelContentPin::from_activation(
+        deps.admitted.world_id,
+        1,
+        generation.identity().server_artifact_digest(),
+        generation.identity().client_artifact_digest(),
+        bundle_frame,
+        room.map_revision_digest(),
+        (origin.x, origin.y, origin.floor),
     );
     let mut runtime = ChannelRuntimeV1::from_committed_assignment(
         deps.admitted.world_id,
@@ -142,185 +115,364 @@ async fn play(h: &Harness) -> TestResult {
         1,
         1,
         "runtime-scope-assignment:1",
-        2,
-        content_pin,
+        64,
+        pin,
     )
     .map_err(debug)?;
+    // This generic bundle view has no qualified native onDeath source room.
+    runtime.use_classic_creature_deaths().map_err(debug)?;
     let reservation = runtime
         .reserve_fresh_session(deps.admitted.game_session_id)
         .map_err(debug)?;
     deps.actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
     runtime
-        .initialize_pinned_test_position(
-            deps.actor,
-            MovementLocalPosition {
-                x: actor_cell.0,
-                y: actor_cell.1,
-                floor: actor_cell.2,
-            },
-        )
+        .initialize_pinned_test_position(deps.actor, origin)
         .map_err(debug)?;
     deps.runtime = tokio::sync::Mutex::new(runtime);
+    deps.combat_room = Some(room);
     let mut owner = deps.owner(h, &authority);
-    owner.active_generation = Some(active);
+    owner.reset_epoch = epoch;
+    owner.active_generation = Some(generation);
     owner.movement_cells = (&cells).into();
-    deps.initialize(&owner).await;
-    let current =
-        crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
-            .current_session_at(deps.admitted.game_session_id)
-            .await?
-            .0;
-    let fence = crate::gameplay_transport::item_fence_of(current).ok_or("fence")?;
-    sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&h.pool).await?;
-    sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
-    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
+    let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(debug)?;
+    owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
     let mut admitted = deps.admitted;
-    admitted.runtime_actor = Some(deps.actor);
     admitted.first_entry = FirstEntryOutcome::Positioned;
-    admitted.item_fence = Some(fence);
-    deps.bind_lease(fence).await?;
-    let supported = [4, 6, 11, 15, 18];
-    admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(owner.offered_capabilities(), &supported)
-            .ok_or("craft offer selectable")?;
-    // Other players' shared home kills, through the same credit owner as the save case.
-    super::world_journey_day::publish(h, world, 1).await?;
-    let day = h
-        .root
-        .world_changes(world, 1)
-        .await?
-        .ok_or("restored day")?;
-    assert_eq!(day.thornfire_stage, phase::RESTORED);
-    for (at, creature, _) in membership.homes(phase::RESTORED) {
-        let ordinal = membership.home_ordinal(*at, creature).ok_or("home")?;
-        let mut occurrence = world.as_bytes().to_vec();
-        occurrence.extend_from_slice(admitted.channel_id.as_bytes());
-        occurrence.extend_from_slice(&fence.scope_ownership_generation.get().to_be_bytes());
-        occurrence.extend_from_slice(&u32::from(ordinal).to_be_bytes());
-        occurrence.extend_from_slice(&1_u64.to_be_bytes());
-        let event = CreditEvent {
-            source_kind: 1,
-            occurrence,
-            credits: vec![(CounterKind::Thornfire, Credit::Kill(ordinal))],
-            counter_generations: day.counter_generations,
-            occurred_at_ms: 100,
-            character: Some(fence.character_id),
-        };
-        assert!(matches!(
-            h.root
-                .credit_world_change_event(
-                    &authority,
-                    &h.node,
-                    fence.runtime_scope,
-                    fence.scope_ownership_generation,
-                    1,
-                    event
-                )
-                .await?,
-            CreditOutcome::Applied { .. }
-        ));
-    }
-    owner.reset_epoch = 2;
-    super::world_journey_day::publish(h, world, owner.reset_epoch).await?;
-    let burning = h.root.world_changes(world, 2).await?.ok_or("burning day")?;
-    assert_eq!(burning.thornfire_stage, phase::BURNING);
-    assert_eq!(
-        burning.counter_progress[CounterKind::Thornfire.index()][1],
-        0
-    );
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "fence")?
+        .ok_or("fence")?;
+    admitted.item_fence = Some(fence.item_fence());
+    deps.bind_lease(fence.item_fence()).await?;
+    admitted.runtime_actor = Some(deps.actor);
+    // Admission and carried starter bag as in engworldchg_journals.rs:242-287.
+    sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice())
+            .bind(generation.identity().server_artifact_digest().as_slice())
+            .bind(generation.identity().client_artifact_digest().as_slice())
+            .bind(bundle_frame.as_slice()).execute(&h.pool).await?;
+    super::world_journey_day::publish(h, wid, epoch).await?;
+    let day = h.root.world_changes(wid, epoch).await?.ok_or("day")?;
+    let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
+    h.root
+        .initialize_admission_equipment(
+            &authority,
+            &h.node,
+            &fence.item_fence(),
+            generation.identity().server_artifact_digest(),
+            fresh.operation(),
+        )
+        .await
+        .map_err(debug)?;
 
-    let recipes: serde_json::Value =
-        serde_json::from_str(include_str!("../../../../../../content/craft/recipes.json"))?;
-    let recipe = recipes["records"]
-        .as_array()
-        .ok_or("recipes")?
-        .iter()
-        .find(|r| r["identity"]["key"] == "oteryn:item-conversion.thornfire-prepared-bucket")
-        .ok_or("bucket recipe")?;
-    let operands = &recipe["recipe"]["operands"];
-    let fluid = operands[0]["item_id"]["key"].as_str().ok_or("fluid")?;
-    let bucket = operands[1]["item_id"]["key"].as_str().ok_or("bucket")?;
-    let empty = format!("oteryn:item.tibia.i{}", phase::EMPTY_BUCKET);
-    let filled = format!("oteryn:item.tibia.i{}", phase::FILLED_BUCKET);
-    assert_eq!(operands[1]["output_item_id"]["key"], empty);
-    super::item_look_fixtures::seed_main_backpack(h, &[(fluid, 1), (bucket, 1)]).await?;
-    let inputs = backpack(h).await?;
-    let (admitted, wrong, _) =
-        exchange(&owner, admitted, 1, &water, Some(reference(bucket)?)).await?;
-    assert!(
-        matches!(
-            wrong,
-            UseDisposition::Rejected | UseDisposition::NothingToUse | UseDisposition::NotPossible
-        ),
-        "{wrong:?}"
-    );
-    assert_eq!(backpack(h).await?, inputs);
-    let mix = payload(MapUseTarget::Item(NonZeroU64::MIN))?;
-    let (admitted, mixed, _) = exchange_carried(
-        &owner,
-        admitted,
-        2,
-        &mix,
-        Some(reference(fluid)?),
-        Some(reference(bucket)?),
-    )
-    .await?;
-    assert_eq!(mixed, UseDisposition::Committed);
-    assert_eq!(backpack(h).await?, [(empty.clone(), 1)]);
-    let (admitted, refilled, _) =
-        exchange(&owner, admitted, 3, &water, Some(reference(&empty)?)).await?;
-    assert_eq!(refilled, UseDisposition::Committed);
-    assert_eq!(backpack(h).await?, [(filled.clone(), 1)]);
-    let profile: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../content/items/thornfire-craft.json"
-    ))?;
-    let lifetime:i64=sqlx::query_scalar("SELECT duration_millis FROM game_spell_item_temporal_schedules WHERE definition_production_key=$1").bind(&filled).fetch_one(&h.pool).await?;
-    assert_eq!(profile["decay_ms"], lifetime);
-    let (x, y, z) = fire;
-    let approach = (x - 1..=x + 1)
-        .flat_map(|a| (y - 1..=y + 1).map(move |b| (a, b)))
-        .find(|&(a, b)| {
-            (a, b) != (x, y)
-                && map.enterable(TilePos {
-                    x: a,
-                    y: b,
-                    floor: -z,
-                })
-        })
-        .ok_or("fire approach")?;
-    super::explorer_society_journey_fixtures::relocate(
+    h.root
+        .grant_starter_items(
+            &authority,
+            &h.node,
+            &fence.item_fence(),
+            &crate::gameplay_transport::item_ref_admission::NativeItemWeights(native),
+            &crate::durability::starter_grant::StarterTemplate {
+                definition: crate::durability::item_mint::TypedDefinitionRef {
+                    family: "Item".into(),
+                    production_key: "oteryn:item.tibia.i2854".into(),
+                    revision_ref: "definition-r1".into(),
+                },
+                ..crate::durability::starter_grant::StarterTemplate::main()
+            },
+        )
+        .await
+        .map_err(debug)?;
+    owner.admit_progression_session(&mut admitted).await;
+    deps.initialize(&owner).await;
+    owner.admit_quest_session(&admitted).await;
+    native
+        .install_companion_policies(&mut *owner.runtime.lock().await)
+        .map_err(debug)?;
+    owner
+        .runtime
+        .lock()
+        .await
+        .install_world_change_cycles(
+            epoch,
+            day.counter_cycles()
+                .map(|(key, generation)| (key.to_owned(), generation))
+                .collect(),
+        )
+        .map_err(debug)?;
+    assert_eq!(day.thornfire_stage, phase::RESTORED);
+    clear_homes(h, &owner, &admitted).await?;
+    owner.reset_epoch += 1;
+    super::world_journey_day::publish(h, wid, owner.reset_epoch).await?;
+    let burning = h
+        .root
+        .world_changes(wid, owner.reset_epoch)
+        .await?
+        .ok_or("burning day")?;
+    assert_eq!(burning.thornfire_stage, phase::BURNING);
+    assert_eq!(counter(h).await?.counts, [0; 3]);
+
+    // Purchased elsewhere. Crystal 201189f8 prepared_bucket.lua and content/craft/recipes.json.
+    super::nihaka_fixtures::carried_prerequisites(
         &owner,
         &admitted,
-        Position {
-            x: approach.0,
-            y: approach.1,
-            floor: -z,
-        },
+        bog.0,
+        &[11466, 2873, 12547, 12547],
     )
     .await?;
-    let (admitted, used, _) =
-        exchange(&owner, admitted, 4, &extinguish, Some(reference(&filled)?)).await?;
-    assert_eq!(used, UseDisposition::Committed);
-    assert_eq!(backpack(h).await?, [(empty.clone(), 1)]);
-    let (_, repeat, _) =
-        exchange(&owner, admitted, 5, &extinguish, Some(reference(&empty)?)).await?;
-    assert!(
-        matches!(
-            repeat,
-            UseDisposition::StaleState | UseDisposition::Rejected | UseDisposition::NothingToUse
-        ),
-        "{repeat:?}"
-    );
-    assert_eq!(backpack(h).await?, [(empty, 1)]);
+    super::qd_world_fixtures::select_talk_capabilities(
+        &owner,
+        &mut admitted,
+        &[4, 6, 11, 14, 15, 18],
+    )?;
+    let refused = interact_from(&mut owner, &mut admitted, 2873, bog.0, bog.1, bog.2).await?;
+    assert_eq!(refused, UseDisposition::NothingToUse);
+    assert_eq!(quantity(h, &owner, 2873).await?, 1);
+    let index = native.item_index().ok_or("item index")?;
+    let reference = |key| {
+        index
+            .definition_ref("Item", key, "definition-r1")
+            .ok_or("ingredient")
+    };
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(std::num::NonZeroU64::MIN),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Item(std::num::NonZeroU64::MIN)),
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let (mut admitted, result, _) = super::item_craft_fixtures::exchange_carried(
+        &owner,
+        admitted,
+        admitted.continuity.next_command_id,
+        &payload,
+        Some(reference("oteryn:item.tibia.i11466")?),
+        Some(reference("oteryn:item.tibia.i2873")?),
+    )
+    .await?;
+    assert_eq!(result, UseDisposition::Committed);
+    for item in [11466, 2873] {
+        assert_eq!(quantity(h, &owner, item).await?, 0);
+    }
+    let empty = u32::from(phase::EMPTY_BUCKET);
+    let filled = u32::from(phase::FILLED_BUCKET);
+    assert_eq!(quantity(h, &owner, empty).await?, 1);
+    let mut attempts = 0;
+    for (n, fire) in (1_u64..).zip(fires) {
+        assert_eq!(
+            interact_from(&mut owner, &mut admitted, empty, bog.0, bog.1, bog.2).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(quantity(h, &owner, filled).await?, 1);
+        assert_eq!(quantity(h, &owner, empty).await?, 0);
+        let lifetime:i64 = sqlx::query_scalar("SELECT duration_millis FROM game_spell_item_temporal_schedules WHERE definition_production_key=$1 AND EXISTS (SELECT 1 FROM game_item_instances i WHERE i.item_instance_id=game_spell_item_temporal_schedules.item_instance_id AND i.lifecycle=1)").bind(format!("oteryn:item.tibia.i{filled}")).fetch_one(&h.pool).await?;
+        assert_eq!(craft["decay_ms"], lifetime);
+        assert_eq!(
+            interact_from(&mut owner, &mut admitted, filled, fire.0, fire.1, fire.2).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(quantity(h, &owner, empty).await?, 1);
+        assert_eq!(quantity(h, &owner, filled).await?, 0);
+        assert_eq!(counter(h).await?.counts, [0, n, 0]);
+        let personal:i64=sqlx::query_scalar("SELECT progress FROM game_character_achievement_progress WHERE achievement_key='oteryn:achievement/firefighter'").fetch_one(&h.pool).await?;
+        assert_eq!(personal, i64::try_from(n)?);
+
+        let wolf = {
+            let rt = owner.runtime.lock().await;
+            rt.visible_entities()
+                .creatures
+                .iter()
+                .find(|c| rt.matches_live_creature_identity(c.actor, phase::WOLF.as_bytes()))
+                .map(|c| c.actor)
+        };
+        if let Some(wolf) = wolf {
+            tame(
+                h,
+                &mut owner,
+                &mut admitted,
+                bog.0,
+                bog.1,
+                wolf,
+                attempts == 0,
+            )
+            .await?;
+            attempts += 1;
+            if attempts == 2 {
+                break;
+            }
+        }
+    }
     assert_eq!(
-        h.root
-            .world_changes(world, 2)
-            .await?
-            .ok_or("fire credit")?
-            .counter_progress[CounterKind::Thornfire.index()][1],
-        1
+        attempts, 2,
+        "a second genuine wolf must refuse the owned mount"
     );
-    let progress:i64=sqlx::query_scalar("SELECT progress FROM game_character_achievement_progress WHERE character_id=encode($1,'hex')::uuid AND achievement_key=$2").bind(fence.character_id.as_bytes().as_slice()).bind("oteryn:achievement/firefighter").fetch_one(&h.pool).await?;
-    assert_eq!(progress, 1);
+    Ok(())
+}
+
+async fn clear_homes(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult {
+    use oteryn_gameplay_entities::carrier::ActivationSpawnPoint;
+    let homes = phase::membership().ok_or("homes")?.homes(phase::RESTORED);
+    let cycles = counter(h).await?;
+    assert_eq!(cycles.counts, [0; 3]);
+    let cohorts: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/raids/world-change-spawns.json"
+    ))?;
+    let prefix = cohorts["thornfire_prefix"].as_str().ok_or("home prefix")?;
+    let actors = {
+        let mut runtime = owner.runtime.lock().await;
+        let mut points = Vec::new();
+        for &((x, y, z), ref creature, delay) in homes {
+            let policy = runtime.companion_policy(creature).map_err(debug)?;
+            let spawn = ActivationSpawnPoint::from((
+                (i32::from(x), i32::from(y), i16::from(z)),
+                delay,
+                creature.clone(),
+                u64::try_from(policy.maximum_health)?,
+                policy.blocked_by_nearby_players,
+            ));
+            points.push((vec![spawn], 5_000));
+        }
+        runtime
+            .begin_activation_spawn_sources(points)
+            .map_err(debug)?;
+        runtime.realize_activation_spawn_window(0).map_err(debug)?;
+        let actors = runtime.spawn_point_creatures();
+        for (point, _, _) in &actors {
+            runtime
+                .bind_world_spawn_source(
+                    point.source,
+                    &format!("{prefix}{}", point.source),
+                    cycles.credit_generation,
+                )
+                .map_err(debug)?;
+        }
+        actors
+    };
+    assert_eq!(actors.len(), homes.len());
+    let mut mask = 0;
+    for (point, _, actor) in actors {
+        kill_actor(
+            owner,
+            admitted,
+            actor.ok_or("live elf")?,
+            1000 + u64::from(point.source),
+        )
+        .await?;
+        mask |= 1_u64 << point.source;
+        let state = counter(h).await?;
+        assert_eq!(state.stage, phase::RESTORED);
+        assert_eq!(state.counts, [mask, 0, 0]);
+    }
+    Ok(())
+}
+async fn counter(h: &Harness) -> TestResult<oteryn_gameplay_world_change::counter::CounterState> {
+    let sqlx::types::Json(state) =
+        sqlx::query_scalar("SELECT state FROM game_world_change_counters WHERE change_key=$1")
+            .bind(CounterKind::Thornfire.key())
+            .fetch_one(&h.pool)
+            .await?;
+    Ok(state)
+}
+
+async fn tame(
+    h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    approach: Position,
+    bog: Position,
+    wolf: crate::foundation::ExactActorRef,
+    first: bool,
+) -> TestResult {
+    use super::quest_world_callbacks_fixtures::wire;
+    use oteryn_protocol_oteryn::world_object::{COMMAND_TYPE_USE_INTENT, decode_use_result};
+    let rule = crate::content::native_gameplay::mount_taming::rules()
+        .iter()
+        .find(|rule| rule.item_key == "oteryn:item.tibia.i12547")
+        .ok_or("Diapason")?;
+    let entity = {
+        let mut rt = owner.runtime.lock().await;
+        let before = rt.read_actor_position(wolf).map_err(debug)?;
+        let pad = before.position();
+        assert!(phase::WOLF_PADS.contains(&(
+            u16::try_from(pad.x)?,
+            u16::try_from(pad.y)?,
+            i8::try_from(pad.floor)?
+        )));
+        // Prepare the end of the lure. Commit the final adjacent step and run its real tile callback.
+        let edge = rt
+            .borrow_movement_position()
+            .commit_creature_relocation(wolf, before, local(approach))
+            .map_err(debug)?;
+        let moved = rt
+            .borrow_movement_position()
+            .commit_cardinal(edge, local(bog))
+            .map_err(debug)?;
+        crate::movement::monster_map::apply_committed_step_in(
+            &mut rt,
+            owner.movement_cells(),
+            wolf,
+            moved.position(),
+        );
+        assert!(!rt.contains_live_creature(wolf));
+        let visible = rt.visible_entities();
+        let crystal = visible
+            .creatures
+            .iter()
+            .find(|c| rt.matches_live_creature_identity(c.actor, rule.creature_key.as_bytes()))
+            .ok_or("transformed Crystal Wolf")?;
+        let snapshot = rt.companion_snapshot(crystal.actor).map_err(debug)?;
+        assert_eq!(snapshot.position, local(bog));
+        assert_eq!(snapshot.health, snapshot.state.policy.maximum_health);
+        oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+            identity: crystal.actor.placement_identity(),
+            generation: crystal.generation,
+        }
+    };
+    super::classic_quests_fixtures::travel(owner, admitted, approach).await?;
+    let tool = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .and_then(|n| n.item_index())
+        .and_then(|i| i.definition_ref("Item", &rule.item_key, "definition-r1"))
+        .ok_or("Diapason definition")?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(tool),
+        use_with: Some(entity),
+        use_with_map_item: None,
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let command = admitted.continuity.next_command_id;
+    crate::gameplay_transport::mount_taming::test_draw::set(0);
+    let reply = wire(owner, admitted, command, COMMAND_TYPE_USE_INTENT, payload).await?;
+    assert_eq!(
+        decode_use_result(&reply).map_err(debug)?,
+        if first {
+            UseDisposition::Committed
+        } else {
+            UseDisposition::RequirementNotMet
+        }
+    );
+    assert_eq!(quantity(h, owner, 12547).await?, 1);
+    let grants: Vec<String> =
+        sqlx::query_scalar("SELECT unlock_key FROM game_account_appearance_unlocks")
+            .fetch_all(&h.pool)
+            .await?;
+    assert_eq!(grants, [rule.grant_key.as_str()]);
+    let achievements:Vec<String>=sqlx::query_scalar("SELECT achievement_key FROM game_account_achievements WHERE achievement_key IN ('oteryn:achievement/natural_born_cowboy','oteryn:achievement/the_right_tone') ORDER BY achievement_key").fetch_all(&h.pool).await?;
+    assert_eq!(
+        achievements,
+        [
+            "oteryn:achievement/natural_born_cowboy",
+            "oteryn:achievement/the_right_tone"
+        ]
+    );
     Ok(())
 }
