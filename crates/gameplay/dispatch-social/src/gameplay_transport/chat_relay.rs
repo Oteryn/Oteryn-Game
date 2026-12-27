@@ -25,6 +25,7 @@
 
 use crate::chat::relay::{RelayKey, RelayKeyRing};
 use crate::durability::SlotMember;
+use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use oteryn_gameplay_dispatch_core::gameplay_transport::chat_relay::{ChatRelay, RelayConfigError};
 use oteryn_gameplay_dispatch_core::gameplay_transport::operator_event;

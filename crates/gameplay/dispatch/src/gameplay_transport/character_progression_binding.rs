@@ -21,7 +21,6 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::character_progression
     ProgressionBinding, ProgressionDurable, ProgressionRounds, bind_character_progression,
 };
 pub use oteryn_gameplay_dispatch_progression::gameplay_transport::character_progression_binding::{LevelUpEffectPlan, LevelUpPlanError, plan_committed_experience_level_up};
-pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::character_progression_binding::{level_up_binding_matches};
 
 /// The test fault seam around the initializer call (§2.2): each call takes the next scripted
 /// fault and is counted. Outside [`seam::scoped`] no fault is injected.

@@ -7,13 +7,14 @@
 //! Dawnport caps remain specifically unqualified; no cap,
 //! departure destination or world-start coordinate is inferred here.
 
+#[cfg(test)]
 use crate::durability::character_build::BuildFormula;
 #[cfg(test)]
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState,
 };
+#[cfg(test)]
 use crate::durability::character_progression::CharacterProgressionError;
-use crate::gameplay_transport::npc_command::dialogue::services::TEXT as LINES;
 
 // D1103 native owner composition in gameplay_transport.
 #[cfg(test)]
@@ -23,50 +24,28 @@ use crate::durability::DurabilityError;
 use crate::durability::DurabilityRoot;
 #[cfg(test)]
 use crate::durability::character_build::BuildCommitOutcome;
+#[cfg(test)]
 use crate::durability::character_build::NO_VOCATION;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
-use crate::gameplay_transport::actor_spell::TrainingSave;
+use crate::foundation::{ExactActorRef, GameSessionId};
+use crate::gameplay_transport::ComposedFreshAdmission;
 #[cfg(test)]
 use crate::gameplay_transport::chat_intent::ChatRuntime;
 use crate::gameplay_transport::npc_command::NpcTalkOutcome;
-use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
-use crate::gameplay_transport::{AdmissionRetryBudget, ComposedFreshAdmission};
-use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
+#[cfg(test)]
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
+use oteryn_protocol_oteryn::npc_service::NpcTalkIntent;
 #[cfg(test)]
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
-
-use oteryn_gameplay_npc::vocation_choice::answer;
 
 pub use oteryn_gameplay_content::content::npc_catalogue::DAWNPORT_CHOICE_NPC;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::vocation_choice::{
     ConfirmedNpcVocation, NpcVocationConversation, RetainedNpcVocation, dawnport_choice_dialogue,
 };
 pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::vocation_choice::same_authority;
-use oteryn_gameplay_dispatch_progression::gameplay_transport::vocation_choice::{
-    CHOICE_BUSY, choice_read,
-};
 pub use oteryn_gameplay_dispatch_progression::gameplay_transport::vocation_choice::{
     commit_retained_npc_vocation, vocation_choice_request,
 };
-
-fn current_npc_owner(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    runtime: &ChannelRuntimeV1,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    choice: &ConfirmedNpcVocation,
-    fence: &CurrentCharacterGameplayFence,
-) -> bool {
-    oteryn_gameplay_dispatch_progression::gameplay_transport::vocation_choice::current_npc_owner(
-        &owner.progression(),
-        runtime,
-        actor,
-        session,
-        choice,
-        fence,
-    )
-}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn npc_vocation_fence(
@@ -76,22 +55,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.progression().npc_vocation_fence(session).await
     }
 
-    pub(super) async fn npc_vocation_fence_within(
-        &self,
-        session: GameSessionId,
-        budget: &AdmissionRetryBudget<'_>,
-    ) -> Result<Option<CurrentCharacterGameplayFence>, DurabilityError> {
-        self.progression()
-            .npc_vocation_fence_within(session, budget)
-            .await
-    }
-
-    /// Runs only after native NPC admission and explicit confirmation. The CP caller hunk invokes
-    /// this after dropping the runtime lock. No runtime/spell/NPC lock crosses the build write.
-    #[allow(
-        dead_code,
-        reason = "D1220: A2 NPC dispatch is held under D1173; preserve the real native finish operation."
-    )]
     pub async fn finish_npc_vocation_choice(
         &self,
         actor: ExactActorRef,
@@ -99,269 +62,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: &NpcTalkIntent,
         fallback: NpcTalkOutcome,
     ) -> NpcTalkOutcome {
-        use NpcIntentDisposition as D;
-        let Some(choice) = self.states.npc_conversations.dawnport_choice(session) else {
-            return fallback;
-        };
-        let reject = |line: &str| answer(choice.npc, D::Rejected, line);
-        // A refusal before retention releases the confirmation: the conversation continues and
-        // no later line commits this choice without a new `yes`.
-        let cancel = |line: &str| {
-            self.states
-                .npc_conversations
-                .cancel_dawnport_choice(session, choice.occurrence);
-            reject(line)
-        };
-        // Nothing was written and nothing was refused: a database that could not answer in time
-        // leaves the quoted vocation in place, so the next `yes` asks again. A retained request
-        // stays for its own retry.
-        let busy = |line: &str| {
-            self.states
-                .npc_conversations
-                .ask_dawnport_choice_again(session, choice.occurrence);
-            answer(choice.npc, D::RateLimited, line)
-        };
-        if choice.actor != actor || choice.npc != intent.npc_actor {
-            return cancel("The confirmed NPC is no longer current.");
-        }
-        let Some(formula) = self
-            .active_generation
-            .and_then(|active| active.native_gameplay())
-            .and_then(|native| native.training_formula())
-        else {
-            return cancel("Vocation conversion is temporarily unavailable.");
-        };
-        let budget = AdmissionRetryBudget::for_command(self.root);
-        let initial_fence = match self.npc_vocation_fence_within(session, &budget).await {
-            Ok(Some(fence)) => fence,
-            Ok(None) => return cancel("Your session is no longer current."),
-            Err(_) => return busy(CHOICE_BUSY),
-        };
-        let (retained, _slot) = if let Some(retained) = choice.retained.clone() {
-            let mut slot = self
-                .revision_sequencer
-                .acquire(retained.fence.character_id)
-                .await;
-            if let Err(error) = commit_retained_npc_vocation(
-                &mut slot,
-                self.root,
-                self.character,
-                self.holder,
-                &retained,
-                formula,
-            )
+        self.progression()
+            .finish_npc_vocation_choice(actor, session, intent, fallback)
             .await
-            {
-                if matches!(error, CharacterProgressionError::CharacterRevisionMismatch) {
-                    self.states
-                        .npc_conversations
-                        .rollback_dawnport_request(session, choice.occurrence);
-                }
-                return reject("The choice is still being checked. Please try again.");
-            }
-            (retained, slot)
-        } else {
-            match self
-                .save_spell_training_checked_with_budget(actor, session, true, &budget)
-                .await
-            {
-                Ok(TrainingSave::Saved | TrainingSave::NotApplicable) => {}
-                // The training owner keeps its own occurrence; the choice was not touched.
-                Ok(TrainingSave::Unknown) | Err(_) => {
-                    return busy("Your training is still being saved. Please try again.");
-                }
-                Ok(TrainingSave::FencedOut) => return cancel("Your session is no longer current."),
-            }
-            let fence = match self.npc_vocation_fence_within(session, &budget).await {
-                Ok(Some(fence)) => fence,
-                Ok(None) => return cancel("Your session is no longer current."),
-                Err(_) => return busy(CHOICE_BUSY),
-            };
-            if !same_authority(&initial_fence, &fence) {
-                return cancel("Your session changed while training was saved.");
-            }
-            let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-            let before = match choice_read(&budget, "npc_vocation_build", || {
-                self.root
-                    .read_character_build_state(self.character, fence.character_id)
-            })
-            .await
-            {
-                Ok(Some(before)) => before,
-                Ok(None) => return cancel("Your build is temporarily unavailable."),
-                Err(_) => return busy(CHOICE_BUSY),
-            };
-            match choice_read(&budget, "npc_vocation_stance", || {
-                self.root
-                    .read_character_stance(self.character, fence.character_id)
-            })
-            .await
-            {
-                Ok(Some(_)) => {}
-                Ok(None) => return cancel("Your stance is temporarily unavailable."),
-                Err(_) => return busy(CHOICE_BUSY),
-            }
-            let progress = match choice_read(&budget, "npc_vocation_progress", || {
-                self.root
-                    .read_character_progression(self.character, fence.character_id)
-            })
-            .await
-            {
-                Ok(Some(Some(progress))) => progress,
-                Ok(_) => return cancel("Your progress is temporarily unavailable."),
-                Err(_) => return busy(CHOICE_BUSY),
-            };
-            let current = match self.npc_vocation_fence_within(session, &budget).await {
-                Ok(Some(current)) => current,
-                Ok(None) => return cancel("Your session is no longer current."),
-                Err(_) => return busy(CHOICE_BUSY),
-            };
-            if !same_authority(&fence, &current)
-                || current.expected_character_revision != fence.expected_character_revision
-                || progress.character_revision > current.expected_character_revision
-                || progress.level < 8
-                || before.vocation() != NO_VOCATION
-            {
-                return cancel(LINES.vocation_choice_level);
-            }
-            // Crystal ff7ede59 dawnport.lua:55 calls setVocation; player.cpp:125-134
-            // leaves existing stance/conditions intact. Preserve the durable key as well.
-            {
-                let runtime = self.runtime.lock().await;
-                let states = self.states.spell_states.lock().await;
-                if !current_npc_owner(self, &runtime, actor, session, &choice, &current)
-                    || states.has_pending_spell_commit(actor, session)
-                {
-                    return cancel("Your current action must finish first.");
-                }
-                if states.is_dead(actor)
-                    || states.get(&runtime, actor, session).is_none_or(|state| {
-                        state.character_facts().vocation != crate::spell::Vocation::None
-                            || state.has_training_to_flush()
-                    })
-                {
-                    return cancel("The existing live build must be settled by its owner first.");
-                }
-            }
-            let Ok(request) =
-                vocation_choice_request(choice.occurrence, before, choice.selected, formula, None)
-            else {
-                return cancel("This vocation cannot be converted with the current content.");
-            };
-            let retained = RetainedNpcVocation {
-                fence: current,
-                request,
-                formula_digest: formula.digest(),
-            };
-            if !self.states.npc_conversations.retain_dawnport_choice(
-                session,
-                choice.occurrence,
-                retained.clone(),
-            ) {
-                return reject("The confirmed choice is no longer current.");
-            }
-            if !self
-                .save_first_vocation_vitals(actor, session, current, &retained.request.before)
-                .await
-            {
-                self.states
-                    .npc_conversations
-                    .rollback_dawnport_request(session, choice.occurrence);
-                return reject("Your vitals are still being saved. Please try again.");
-            }
-            let receipt = commit_retained_npc_vocation(
-                &mut slot,
-                self.root,
-                self.character,
-                self.holder,
-                &retained,
-                formula,
-            )
-            .await;
-            if let Err(error) = receipt {
-                if matches!(error, CharacterProgressionError::CharacterRevisionMismatch) {
-                    self.states
-                        .npc_conversations
-                        .rollback_dawnport_request(session, choice.occurrence);
-                }
-                return reject("The choice is still being checked. Please try again.");
-            }
-            (retained, slot)
-        };
-        let CastFactsLoad::Ready {
-            facts,
-            character_revision,
-        } = load_character_cast_facts(self.root, self.character, retained.fence.character_id).await
-        else {
-            return reject("Your committed choice is waiting for current character facts.");
-        };
-        let Ok(build) = self
-            .root
-            .read_character_build_state(self.character, retained.fence.character_id)
-            .await
-        else {
-            return reject("Your committed build is temporarily unavailable.");
-        };
-        let Ok(stance) = self
-            .root
-            .read_character_stance(self.character, retained.fence.character_id)
-            .await
-        else {
-            return reject("Your committed stance is temporarily unavailable.");
-        };
-        // The request stays retained after its commit, so any later line repeats this readback.
-        let current = match self.npc_vocation_fence_within(session, &budget).await {
-            Ok(Some(current)) => current,
-            Ok(None) => return reject("The choice committed; your session is no longer current."),
-            Err(_) => return reject(LINES.vocation_choice_retry),
-        };
-        if !same_authority(&retained.fence, &current)
-            || current.expected_character_revision != character_revision
-            || build != retained.request.after
-        {
-            return reject("The choice committed; current character state must be reloaded.");
-        }
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        if !current_npc_owner(self, &runtime, actor, session, &choice, &current) {
-            return reject("The choice committed; current actor authority changed.");
-        }
-        if states.has_pending_spell_commit(actor, session) {
-            return reject("Your current action must finish first.");
-        }
-        let Some(state) = states.get(&runtime, actor, session) else {
-            return reject("Your live vitals must be restored by admission first.");
-        };
-        let Some(next) = state.after_first_vocation(
-            &retained.request.before,
-            &build,
-            facts,
-            formula,
-            self.owner_now(),
-        ) else {
-            return reject("Your live build must be settled by its owner first.");
-        };
-        let Some(state) = states.get_mut(&runtime, actor, session) else {
-            return reject("Your live vitals are temporarily unavailable.");
-        };
-        *state = next;
-        if !states.load_owned_build(&runtime, actor, session, &build)
-            || !states.load_owned_stance(&runtime, actor, session, &stance, self.spells)
-            || states
-                .get_mut(&runtime, actor, session)
-                .is_none_or(|state| state.enable_owned_training(&build, formula).is_err())
-        {
-            return reject("The choice committed; your actor is waiting for its owned build.");
-        }
-        self.invalidate_first_vocation_position(session, actor, std::time::Instant::now());
-        self.states
-            .npc_conversations
-            .complete_dawnport_choice(session, choice.occurrence);
-        answer(
-            choice.npc,
-            D::Ok,
-            &LINES.vocation_choice_success.render([&choice.selected]),
-        )
     }
 }
 // Exercise the existing request cases against this actual private adapter.
