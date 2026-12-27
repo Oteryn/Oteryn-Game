@@ -124,7 +124,7 @@ fn journey() -> TestResult {
             .await?;
             let ordinal = object(j, room, room_item)?;
             j.use_at(room, ordinal, Locked).await?;
-            use_key(j, room, ordinal, 0, Committed).await?;
+            assert_eq!(use_key(j, room, ordinal, 0).await?, Committed);
             j.walk(&[North, North, East, East]).await?;
             check(j, &entry, 1).await?;
             claim(j, cookies, Committed).await?;
@@ -142,10 +142,17 @@ fn journey() -> TestResult {
             .await?;
             let ordinal = object(j, barracks, barracks_item)?;
             // Only 3800 is in the main backpack. The bag's key is still nested.
-            use_key(j, barracks, ordinal, 0, KeyMismatch).await?;
+            assert_eq!(use_key(j, barracks, ordinal, 0).await?, KeyMismatch);
             assert!(!j.world.enterable(barracks));
             take_key(j).await?;
-            use_key(j, barracks, ordinal, 1, Committed).await?;
+            // Both copper keys now project the same definition. Handle order
+            // is not a key number, so try the other handle only on mismatch.
+            let mut outcome = use_key(j, barracks, ordinal, 0).await?;
+            if outcome == KeyMismatch {
+                assert!(!j.world.enterable(barracks));
+                outcome = use_key(j, barracks, ordinal, 1).await?;
+            }
+            assert_eq!(outcome, Committed);
             j.walk(&[West, West, North, North]).await?;
             claim(j, last, Committed).await?;
             check(j, &entry, 3).await?;
@@ -180,8 +187,7 @@ async fn use_key(
     at: TilePos,
     ordinal: u8,
     offset: usize,
-    expected: UseDisposition,
-) -> TestResult {
+) -> TestResult<UseDisposition> {
     let reference = j
         .owner
         .active_generation
@@ -207,8 +213,7 @@ async fn use_key(
     )
     .await?;
     j.admitted = next;
-    assert_eq!(disposition, expected, "key on {at:?}");
-    Ok(())
+    Ok(disposition)
 }
 
 async fn check(j: &Journey<'_, '_, '_>, entry: &Callback, stage: usize) -> TestResult {
