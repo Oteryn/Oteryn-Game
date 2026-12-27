@@ -31,7 +31,7 @@ tokio::task_local! {
     pub static SOULPIT_TEST_HANDOFF_ID: [u8; 16];
 }
 
-#[cfg_attr(test, track_caller)]
+#[cfg_attr(any(test, feature = "test-support"), track_caller)]
 pub fn outcome(disposition: UseDisposition) -> UseOutcome {
     #[cfg(any(test, feature = "test-support"))]
     eprintln!(

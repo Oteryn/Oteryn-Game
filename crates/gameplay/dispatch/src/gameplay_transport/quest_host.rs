@@ -31,7 +31,7 @@ use crate::durability::item_use::ItemUseInventory;
 use crate::durability::monster_turn_facts::{FactArea, MonsterTurnFacts};
 use crate::durability::npc_travel::PendingArrival;
 use crate::durability::quest_world_callback::QuestWorldContext;
-use crate::durability::reward_claim_mint::{RewardClaimMintError, RewardClaimMintOutcome};
+use crate::durability::reward_claim_mint::RewardClaimMintOutcome;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{CheckoutResult, DurabilityError, HolderBusy};
 use crate::foundation::{
@@ -454,10 +454,6 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
 
     fn reward_occurrence(&self, mint: RewardClaimMintOutcome) -> [u8; 16] {
         crate::gameplay_transport::bundle_chest::reward_occurrence(mint)
-    }
-
-    fn reward_use_unresolved(&self, error: &RewardClaimMintError) -> bool {
-        ComposedFreshAdmission::reward_use_unresolved(self, error)
     }
 
     async fn run_soulpits(&self, shutdown: &CancellationToken) -> RespawnExit {

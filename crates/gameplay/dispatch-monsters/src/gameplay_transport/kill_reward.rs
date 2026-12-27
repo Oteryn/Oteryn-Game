@@ -1574,12 +1574,16 @@ pub fn record_batch_kills<H: MonsterHost>(
 }
 
 /// The durable half of a drain. Called with no channel guard held.
+#[allow(
+    async_fn_in_trait,
+    reason = "every caller names its settler, so the compiler sees whether the future is Send"
+)]
 pub trait KillSettle {
-    fn settle(
+    async fn settle(
         &self,
         entry: &PendingKillSettlement,
         inflight_before: usize,
-    ) -> impl Future<Output = Result<SettleReport, DurabilityError>> + Send;
+    ) -> Result<SettleReport, DurabilityError>;
 }
 
 /// Settle `session`'s entries at `lease_generation` one at a time. The `attack` guard is held
