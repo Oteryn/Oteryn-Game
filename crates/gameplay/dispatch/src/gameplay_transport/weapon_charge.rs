@@ -714,7 +714,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         if charges
             .failing_reads
-            .fetch_update(
+            .try_update(
                 std::sync::atomic::Ordering::Relaxed,
                 std::sync::atomic::Ordering::Relaxed,
                 |left| left.checked_sub(1),

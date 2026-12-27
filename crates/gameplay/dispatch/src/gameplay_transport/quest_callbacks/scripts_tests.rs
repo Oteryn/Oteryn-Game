@@ -438,7 +438,7 @@ fn unsafe_release_bait_spawns_on_entry_and_rests_only_that_tile() -> TestResult 
             }
         }
     }
-    let rest = u64::from(roll(&runtime, &first, (0, 10)).ok_or("rest roll")?) * 60 * SECOND_US;
+    let rest = u64::from(roll(&runtime, &first, (0, 10)).ok_or("rest roll")?) * 60_000_000;
     assert!(!holds(
         &runtime,
         &scripts,
