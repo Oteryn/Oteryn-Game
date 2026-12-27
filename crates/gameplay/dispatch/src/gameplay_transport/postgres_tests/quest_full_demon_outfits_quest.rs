@@ -1,43 +1,45 @@
-//! Annihilator reward room to Avar Tar. The chest claim and NPC track are separate owners.
+//! From the real Annihilator armour chest to Avar Tar, without importing any quest state.
 use super::{
     Dependencies, TestResult,
-    annihilator_route_fixtures::{target, use_target, use_target_with_achievement_status},
-    chest_quest_journey_fixtures::cell,
-    classic_quests_fixtures::{install_positions, talk, talk_expecting},
-    fixture::{Harness, debug, id},
+    annihilator_route_fixtures::{use_target, use_target_with_achievement_status},
+    classic_quests_fixtures::{install_positions, talk},
+    fixture::{Harness, debug, id, run},
+    quest_catalogue_chests_fixtures::cases_including,
 };
-use crate::{
-    content::channel_content_pin::ChannelContentPin,
-    foundation::ChannelRuntimeV1,
-    gameplay_transport::{
-        capabilities::SelectedCapabilities, connection::FirstEntryOutcome,
-        item_ref_admission::NativeItemWeights, last_position::AdmissionPosition,
-    },
+use crate::content::channel_content_pin::ChannelContentPin;
+use crate::foundation::ChannelRuntimeV1;
+use crate::gameplay_transport::{
+    capabilities::SelectedCapabilities,
+    connection::{FirstEntryOutcome, FreshAdmissionAuthority},
+    item_ref_admission::NativeItemWeights,
+    last_position::AdmissionPosition,
 };
-use oteryn_gameplay_quests::quest::{
-    loader::load_embedded_quest_state, reward_callbacks, world_callbacks::Position,
-};
-use oteryn_protocol_oteryn::{npc_service::NpcIntentDisposition, world_object::UseDisposition};
-use std::{sync::Arc, time::Instant};
+use crate::map::overlay::TilePos;
+use oteryn_gameplay_quests::quest::{reward_callbacks, world_callbacks::Position};
+use oteryn_protocol_oteryn::world_object::UseDisposition;
+use std::time::Instant;
 
 #[test]
-fn demon_outfits_earned_claim_to_avar_tar() -> TestResult {
+fn annihilator_chest_to_avar_tar() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     let start = Instant::now();
-    let result = super::kill_reward_e2e_fixtures::scenario_thread::run_async_with_stack(
+    let name = "demon_outfits_quest";
+    let result = super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        name,
         256 << 20,
-        async move |admin| {
-            let h =
-                Harness::create_with_admission_seed(admin, "demon_outfits", false, false).await?;
-            let result = play(&h).await;
-            h.cleanup().await?;
-            result
+        move || {
+            run(|admin| async move {
+                let h = Harness::create_with_admission_seed(admin, name, false, false).await?;
+                let result = play(&h).await;
+                h.cleanup().await?;
+                result
+            })
         },
     );
     eprintln!(
-        "POSTGRES_CASE_COMPLETED demon_outfits duration={:?} success={}",
+        "POSTGRES_CASE_COMPLETED {name} duration={:?} success={}",
         start.elapsed(),
         result.is_ok()
     );
@@ -45,38 +47,47 @@ fn demon_outfits_earned_claim_to_avar_tar() -> TestResult {
 }
 
 async fn play(h: &Harness) -> TestResult {
-    let catalogue = Arc::new(
-        load_embedded_quest_state("content-1")
-            .map_err(debug)?
-            .catalogue()
-            .clone(),
-    );
-    let base = reward_callbacks::load_for(&catalogue)?
+    let catalogue = super::quest_container_chests_fixtures::embedded_catalogue()?;
+    let base = reward_callbacks::offered_rows(&catalogue)?
         .into_iter()
-        .find(|r| r.key.ends_with("/l3-demon-base"))
-        .ok_or("Demon base")?;
-    let exit: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../content/quests/annihilator-exit.json"
-    ))?;
+        .find(|c| c.key == "oteryn:quest-reward/l3-demon-base")
+        .ok_or("Demon base callback")?;
+    let [gate] = base.storage.as_slice() else {
+        return Err("base prerequisite".into());
+    };
+    let exit: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/quests/annihilator-exit.json"
+    )))?;
     let claim = exit["claim"].as_str().ok_or("Annihilator claim")?;
-    let chest = super::quest_catalogue_chests_fixtures::cases_including(|k| k == claim)?
+    let chest = cases_including(|k| k == claim)?
         .into_iter()
-        .find(|c| c.servable && c.claim == claim && c.root == "oteryn:item.tibia.i3388")
-        .ok_or("Demon Armor chest")?;
+        .find(|c| c.claim == claim && c.servable && c.root == "oteryn:item.tibia.i3388")
+        .ok_or("Crystal Demon armor placement")?;
     let (x, y, floor) = chest.position;
-    let start = cell(x, y + 1, floor);
-    let placements: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../content/world/npc-placements/placements-00000-00055.json"
-    ))?;
-    let npc = &placements["records"]
+    let at = TilePos { x, y, floor };
+    let start = TilePos { y: y + 1, ..at };
+    let placements: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/world/npc-placements/placements-00000-00055.json"
+    )))?;
+    let npc = placements["records"]
         .as_array()
-        .ok_or("NPC placements")?
+        .ok_or("placements")?
         .iter()
         .map(|r| &r["declaration"])
         .find(|r| r["npc"] == base.npc)
-        .ok_or("Avar Tar")?["cell"];
-    let mut at: Position = serde_json::from_value(npc.clone())?;
-    at.floor = -at.floor;
+        .ok_or("Avar Tar")?;
+    let cell = &npc["cell"];
+    let avar = Position {
+        x: serde_json::from_value(cell["x"].clone())?,
+        y: serde_json::from_value(cell["y"].clone())?,
+        floor: -serde_json::from_value::<i8>(cell["floor"].clone())?,
+    };
+    let approach = Position {
+        y: avar.y - 1,
+        ..avar
+    };
     let admission = super::prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -93,16 +104,20 @@ async fn play(h: &Harness) -> TestResult {
     super::tutorial_vitals_fixture::publish_native_activation(h, &activation).await?;
     let generation = controller.active().ok_or("production generation")?;
     let native = generation.native_gameplay().ok_or("native gameplay")?;
-    let world = super::source_world_crop::compile_regions(
-        cell(x, y, floor),
-        cell(at.x + 1, at.y + 1, at.floor),
-        start,
+    let world = super::source_world_crop::compiled_step_passage(
+        [
+            start,
+            at,
+            TilePos {
+                x: approach.x,
+                y: approach.y,
+                floor: approach.floor,
+            },
+        ],
         native,
-        |d| {
-            (d.x == x && d.y == y && d.floor == floor)
-                || (d.x == at.x && d.y == at.y && d.floor == at.floor)
-        },
     )?;
+    let target =
+        super::reward_journey_fixtures::object(&world, at, chest.appearance, Some(chest.unique))?;
     let cells = world
         .movement_cells(activation.qualified_room().movement_cells())
         .map_err(debug)?;
@@ -127,7 +142,7 @@ async fn play(h: &Harness) -> TestResult {
         1,
         1,
         "runtime-scope-assignment:1",
-        4,
+        16,
         pin,
     )
     .map_err(debug)?;
@@ -161,11 +176,11 @@ async fn play(h: &Harness) -> TestResult {
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);
     owner.movement_cells = (&cells).into();
-    owner.quest_catalogue = Some(catalogue);
+    owner.quest_catalogue = Some(catalogue.clone());
     let mut admitted = deps.admitted;
     admitted.runtime_actor = Some(deps.actor);
     admitted.first_entry = FirstEntryOutcome::Positioned;
-    let caps: &[u32] = &[4, 6, 13, 15, 16];
+    let caps = &[4, 6, 13, 15, 16];
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), caps)
             .ok_or("journey capabilities")?;
@@ -230,68 +245,96 @@ async fn play(h: &Harness) -> TestResult {
     owner.premium_coordinator = Some(&premium);
     owner.admit_premium(id(40), admitted.game_session_id);
     super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, 100).await?;
-    let armor = target(owner.bundle_map().ok_or("map")?, x, y)?;
+    let assert_unearned = || async {
+        let state = h
+            .root
+            .read_character_quest_state(&authority, fence.character_id)
+            .await
+            .map_err(debug)?;
+        assert_eq!(
+            state.tracks().get(&gate.track),
+            None,
+            "no Annihilator storage despite the independent claim"
+        );
+        TestResult::Ok(())
+    };
+    assert_unearned().await?;
     assert_eq!(
         use_target_with_achievement_status(
             &mut owner,
             &mut admitted,
-            &armor,
+            &target,
             Some("Congratulations! You earned the achievement \"Annihilator\".")
         )
         .await?,
         UseDisposition::Committed
     );
     assert_eq!(
-        use_target(&mut owner, &mut admitted, &armor).await?,
+        use_target(&mut owner, &mut admitted, &target).await?,
         UseDisposition::NothingToUse
     );
-    let earned:(i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM game_reward_claims WHERE claim_production_key=$1),(SELECT count(*) FROM game_item_instances WHERE definition_production_key=$2),(SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/annihilator')").bind(claim).bind(&chest.root).fetch_one(&h.pool).await?;
+    let earned:(i64,i64,i64) = sqlx::query_as("SELECT (SELECT count(*) FROM game_reward_claims WHERE claim_production_key=$1), (SELECT count(*) FROM game_item_instances WHERE definition_production_key=$2), (SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/annihilator')")
+        .bind(claim).bind(&chest.root).fetch_one(&h.pool).await?;
     assert_eq!(earned, (1, 1, 1));
-    {
-        let mut runtime = owner.runtime.lock().await;
-        let before = runtime.read_actor_position(deps.actor).map_err(debug)?;
-        let beside = super::quest_world_callbacks_fixtures::local(Position { y: at.y + 1, ..at });
-        let step = crate::map::floor::prepare_quest_callback_teleport(
-            &runtime,
-            &cells,
-            deps.actor,
-            admitted.game_session_id,
-            before,
-            beside,
-            false,
-            &Default::default(),
-        )
-        .map_err(debug)?;
-        runtime.commit_source_step(step).map_err(debug)?;
-    }
-    let [avar] = install_positions(&owner, &admitted, [&base.npc], [at]).await?;
-    let id = admitted.continuity.next_command_id;
-    talk(&mut owner, &admitted, avar, id, "hi").await?;
-    for (offset, word) in [(1, "outfit"), (2, "yes")] {
-        assert_eq!(
-            talk(&mut owner, &admitted, avar, id + offset, word).await?,
-            ["Choose the base, shield or helmet."]
+    super::explorer_society_journey_fixtures::relocate(&owner, &admitted, approach).await?;
+    let [npc] = install_positions(&owner, &admitted, [base.npc.as_str()], [avar]).await?;
+    // Check the Fandom plural separately before using Crystal's singular prompt.
+    assert!(
+        !talk(&mut owner, &admitted, npc, 2600, "hi")
+            .await?
+            .is_empty()
+    );
+    let plural = super::qengine_rewards_fixtures::talk_outcome(
+        &mut owner,
+        &mut admitted,
+        npc,
+        2601,
+        "outfits",
+    )
+    .await?;
+    eprintln!(
+        "outfits {:?} {:?}",
+        plural.disposition,
+        plural.conversation.map(|c| c.lines)
+    );
+    // The chest claim does not advance the NPC's storage. Try base first, then
+    // restart the conversation to exercise both addon gates independently.
+    assert_unearned().await?;
+    for (id, word) in [(2602, "base"), (2607, "shield"), (2612, "helmet")] {
+        talk(&mut owner, &admitted, npc, id, "bye").await?;
+        assert!(
+            !talk(&mut owner, &admitted, npc, id + 1, "hi")
+                .await?
+                .is_empty()
         );
-    }
-    // No base for the shield. Even base is currently unreachable because the
-    // shared chest claim does not populate Avar Tar's required progress track.
-    for (offset, word) in [(3, "shield"), (4, "base")] {
-        talk_expecting(
+        for (command, prompt) in [(id + 2, "outfit"), (id + 3, "yes")] {
+            assert_eq!(
+                talk(&mut owner, &admitted, npc, command, prompt).await?,
+                ["Choose the base, shield or helmet."]
+            );
+        }
+        let reply = super::qengine_rewards_fixtures::talk_outcome(
             &mut owner,
-            &admitted,
-            avar,
-            id + offset,
+            &mut admitted,
+            npc,
+            id + 4,
             word,
-            NpcIntentDisposition::Rejected,
         )
         .await?;
+        eprintln!(
+            "Avar Tar {word} {:?} {:?}",
+            reply.disposition,
+            reply.conversation.map(|c| c.lines)
+        );
+        assert_eq!(
+            reply.disposition,
+            oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+            "{word} without prerequisite"
+        );
+        assert!(!reply.inventory_changed);
+        assert_unearned().await?;
+        let grants:(i64,i64) = sqlx::query_as("SELECT (SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key LIKE 'oteryn:outfit.demon/quest-grant/%'), (SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/true_dedication')").fetch_one(&h.pool).await?;
+        assert_eq!(grants, (0, 0));
     }
-    let missing:(i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM game_character_quest_tracks WHERE track_key=$1 AND value>0),(SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key LIKE 'oteryn:outfit.demon/%'),(SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/true_dedication')").bind(&base.storage[0].track).fetch_one(&h.pool).await?;
-    assert_eq!(
-        missing,
-        (0, 0, 0),
-        "replace this slice when chest credit reaches Avar Tar"
-    );
-    eprintln!("POSTGRES_CASE_OBSERVED Annihilator earned once, Demon base unavailable");
     Ok(())
 }
