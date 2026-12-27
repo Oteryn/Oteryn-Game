@@ -15,6 +15,10 @@ use std::path::{Path, PathBuf};
 use syn::ext::IdentExt as _;
 use syn::visit::{self, Visit};
 
+#[allow(
+    clippy::duplicate_mod,
+    reason = "three source scans share one package list"
+)]
 #[path = "../../../../../tools/architecture-check/src/dispatch_packages.rs"]
 mod dispatch_packages;
 
