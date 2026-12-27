@@ -496,6 +496,100 @@
         }
       ]
     },
+    "content/quests/npc-callbacks/l13-outfits.json": {
+      "callbacks": [
+        {
+          "key": "oteryn:quest-reward/l13-revenant-first",
+          "quest": "oteryn:quest.revenant_outfits_quest",
+          "npc": "oteryn:npc.flickering_soul",
+          "keywords": [
+            "accessory"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i34075",
+              "count": 1
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.revenant",
+            "addons": 2
+          },
+          "achievement": null,
+          "reply": [
+            "Now the beast is unleashed!"
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/flickering_soul.lua:sha256:67a704c084d2490ea37ad337d472a7f3075375f0a3a043b1a615be12d5ac2405",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/scripts/actions/items/usable_outfit_items.lua:26-31:sha256:69b5b133b329a76628dcd678f13d86bc3e5bd97902dc79998340c886e860af37"
+          ],
+          "carried_item": "oteryn:item.tibia.i34075",
+          "minimum_level": 250,
+          "requires_premium": true,
+          "requires_outfits": [
+            "oteryn:outfit.revenant"
+          ],
+          "forbids_addons": [
+            {
+              "outfit": "oteryn:outfit.revenant",
+              "addons": 2
+            }
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l13-revenant-second",
+          "quest": "oteryn:quest.revenant_outfits_quest",
+          "npc": "oteryn:npc.flickering_soul",
+          "keywords": [
+            "accessory"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i34076",
+              "count": 1
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.revenant",
+            "addons": 1
+          },
+          "achievement": "oteryn:achievement/unleash_the_beast",
+          "reply": [
+            "Wild power flows though your body!"
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/flickering_soul.lua:sha256:67a704c084d2490ea37ad337d472a7f3075375f0a3a043b1a615be12d5ac2405",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/scripts/actions/items/usable_outfit_items.lua:26-31:sha256:69b5b133b329a76628dcd678f13d86bc3e5bd97902dc79998340c886e860af37"
+          ],
+          "carried_item": "oteryn:item.tibia.i34076",
+          "minimum_level": 250,
+          "requires_premium": true,
+          "requires_outfits": [
+            "oteryn:outfit.revenant"
+          ],
+          "forbids_addons": [
+            {
+              "outfit": "oteryn:outfit.revenant",
+              "addons": 1
+            }
+          ],
+          "requires_addons": [
+            {
+              "outfit": "oteryn:outfit.revenant",
+              "addons": 2
+            }
+          ]
+        }
+      ]
+    },
     "content/quests/npc-callbacks/no-rest-for-the-wicked.json": {
       "tracks": [
         {
@@ -1669,6 +1763,112 @@
           ],
           "sources": [
             "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/broken_servant_sentry.lua:sha256:d46dec4a9ad615539e6e918d650770a9e7dbe86777e4e9c842bc94c2f8380796"
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l2-festive-feather",
+          "quest": "oteryn:quest.festive_outfits_quest",
+          "npc": "oteryn:npc.muriel",
+          "keywords": [
+            "feather",
+            "feathers"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u11_02/festive_outfits/addon2",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 2
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i25089",
+              "count": 50
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.festive",
+            "addons": 2
+          },
+          "achievement": null,
+          "reply": [
+            "Very good! You gained the second addon to the festive outfit."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/muriel.lua:sha256:7bd9180ba903509cb3a4a6fe01a7b73d9038eff99d15c68bf95fed5ec697d4cc"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/feathers",
+              "minimum": 2,
+              "maximum": 2
+            }
+          ],
+          "requires_outfits": [
+            "oteryn:outfit.festive"
+          ],
+          "achievement_progress": [
+            {
+              "key": "oteryn:achievement/reason_to_celebrate",
+              "target": 2
+            }
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l2-festive-mask",
+          "quest": "oteryn:quest.festive_outfits_quest",
+          "npc": "oteryn:npc.muriel",
+          "keywords": [
+            "mask",
+            "masks"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u11_02/festive_outfits/addon1",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 2
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i25088",
+              "count": 3
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.festive",
+            "addons": 1
+          },
+          "achievement": null,
+          "reply": [
+            "Very good! You gained the first addon to the festive outfit."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/muriel.lua:sha256:7bd9180ba903509cb3a4a6fe01a7b73d9038eff99d15c68bf95fed5ec697d4cc"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/feathers",
+              "minimum": 2,
+              "maximum": 2
+            }
+          ],
+          "requires_outfits": [
+            "oteryn:outfit.festive"
+          ],
+          "achievement_progress": [
+            {
+              "key": "oteryn:achievement/reason_to_celebrate",
+              "target": 2
+            }
           ]
         },
         {
