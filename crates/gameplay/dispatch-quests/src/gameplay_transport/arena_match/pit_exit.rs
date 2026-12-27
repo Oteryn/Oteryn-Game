@@ -84,7 +84,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             return entered;
         };
         let _ = self
-            .host
             .arena_match_native(
                 caller,
                 cause,

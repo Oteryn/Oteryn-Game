@@ -3,15 +3,14 @@
 use crate::content::bosses::activity_template::primal;
 
 use super::ComposedFreshAdmission;
-use super::connection::AdmittedSession;
 use crate::content::bosses::activity_template::{
     PinnedActivitySourceRoom, QualifiedActivityRoomTemplate,
 };
 use crate::durability::activity_handoff::ActivityRefusal;
 use crate::durability::activity_handoff::boss_room::BossRoomDefinition;
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::primal_entry::{
-    BOSS, is_primal,
-};
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::primal_entry::BOSS;
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::primal_entry::is_primal;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn primal_template(&self) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal> {
@@ -57,15 +56,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 ActivityRefusal::ContentUnavailable
             })
-    }
-    pub(super) async fn prepare_primal_catalogue(
-        &self,
-        admitted: AdmittedSession,
-        command_id: u64,
-    ) -> Result<(), ActivityRefusal> {
-        self.quests()
-            .prepare_primal_catalogue(admitted, command_id)
-            .await
     }
     pub(super) async fn ensure_primal_definition_runtime(
         &self,
