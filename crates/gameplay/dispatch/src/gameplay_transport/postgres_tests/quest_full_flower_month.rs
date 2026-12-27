@@ -8,12 +8,14 @@ use super::quest_world_callbacks_fixtures::local;
 use super::{Dependencies, FirstEntryOutcome, TestResult, prepare_current_session};
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_gameplay_world_change::daily::DailyWorldChanges;
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use std::time::Instant;
 
 // Crystal 201189f8 data-global/npc/rosemarie.lua and Fandom Rosemarie/Transcripts.
 // There is no authored exchange row to read these from yet.
 const SEEDS: u32 = 647;
 const PRICE: u16 = 5;
+
 // The donor gives 306 (empty), but describes a planted pot (316).
 async fn assert_unspent(h: &Harness) -> TestResult {
     let pots: serde_json::Value = serde_json::from_str(include_str!(concat!(
@@ -132,19 +134,23 @@ async fn visit(h: &Harness) -> TestResult {
     assert_unspent(h).await?;
     let greeting = talk(&mut owner, &admitted, npc, 601, "hi").await?;
     assert_eq!(greeting, ["Greetings and nature's blessing, traveller!"]);
-    // Confirming before a request must not spend the five seeds.
-    talk_outcome(&mut owner, &mut admitted, npc, 602, "yes").await?;
-    assert_unspent(h).await?;
-
-    // npc_talk.rs admits the native greeting but drops the authored literal
-    // topics. Capture that boundary separately from the missing paid callback.
-    for (id, word) in [(603, "offer"), (604, "seeds"), (605, "yes"), (606, "yes")] {
+    // A premature yes, then the missing offer, confirmation and retry.
+    // Check that the NPC stays in range and focused throughout the slice.
+    for (id, word) in [
+        (602, "yes"),
+        (603, "offer"),
+        (604, "seeds"),
+        (605, "yes"),
+        (606, "yes"),
+    ] {
         let reply = talk_outcome(&mut owner, &mut admitted, npc, id, word).await?;
         eprintln!(
             "POSTGRES_FLOWER_MONTH {word} disposition={:?} reply={:?}",
             reply.disposition,
             reply.conversation.as_ref().map(|c| &c.lines)
         );
+        assert_eq!(reply.disposition, NpcIntentDisposition::Ok, "{word}");
+        assert!(reply.conversation.is_none(), "unexpected reply at {word}");
         assert!(!reply.inventory_changed, "{word}");
         assert_unspent(h).await?;
     }
