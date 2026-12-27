@@ -8,7 +8,7 @@
 
 use oteryn_protocol_oteryn::actor_spell::{MAX_SOUL, MAX_VITAL_POOL};
 
-use crate::domain::{CharacterId, CharacterRevision};
+use crate::domain::CharacterId;
 use crate::durability::DurabilityRoot;
 use crate::durability::character_authority::{
     CharacterAuthorityRecord, ReconciledCharacterAuthority,
@@ -137,7 +137,7 @@ mod tests {
     mod vocationless_vitals_tests;
     use super::*;
     use crate::domain::progression::ProgressionRevisionContext;
-    use crate::domain::{AccountId, WorldId};
+    use crate::domain::{AccountId, CharacterRevision, WorldId};
     use oteryn_simulation_determinism::ExactI64;
 
     fn uuid(tag: u8) -> [u8; 16] {
