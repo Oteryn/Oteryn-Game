@@ -1,6 +1,6 @@
 //! Opt-in combat observations. Never print identities, names or coordinates.
 use super::*;
-use oteryn_session::{ActorPosition, EntityDetail, EntityRef, PresentationValueKind};
+use oteryn_session::{ActorPosition, EntityRef, PresentationValueKind};
 
 fn distance(play: &PlayView, position: ActorPosition) -> Option<u32> {
     let own = play.scene.own_identity()?;
@@ -18,11 +18,7 @@ fn health(play: &PlayView, target: EntityRef) -> Option<u8> {
         if entry.entity.entity != target {
             return None;
         }
-        match entry.entity.detail {
-            EntityDetail::Actor { health_percent, .. }
-            | EntityDetail::ActorWithIcons { health_percent, .. } => Some(health_percent),
-            _ => None,
-        }
+        oteryn_client_ui::creature_health_hidden::health(&entry.entity)
     })
 }
 

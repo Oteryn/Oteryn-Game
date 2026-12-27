@@ -433,11 +433,8 @@ fn click(
     }
 }
 fn name(row: &WorldSpatialEntity) -> String {
-    row.display_name
-        .as_ref()
-        .and_then(|name| name.as_str().ok())
-        .map(str::to_owned)
-        .unwrap_or_else(|| format!("{:?}", row.kind))
+    oteryn_client_ui::creature_health_hidden::name(row)
+        .map_or_else(|| format!("{:?}", row.kind), str::to_owned)
 }
 // Separate ECS queries update retained controls without rebuilding them on health packets.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -597,7 +594,7 @@ pub(super) fn project(
     }
     let same_rows = shown.rows.len() == rows.len()
         && shown.rows.iter().zip(&rows).all(|(old, new)| {
-            old.entity == new.entity && old.display_name == new.display_name && old.kind == new.kind
+            old.entity == new.entity && name(old) == name(new) && old.kind == new.kind
         });
     let language = localization::current();
     if shown.generation == Some(generation)

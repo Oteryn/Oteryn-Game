@@ -100,6 +100,19 @@ pub(super) fn spawn(
     commands
         .entity(caption_row)
         .add_children(&[shield, skull, caption]);
+    commands.entity(entry).add_children(&[icon, caption_row]);
+    if !oteryn_client_ui::creature_health_hidden::hidden(row) {
+        let track = health_track(commands, row);
+        commands.entity(entry).add_child(track);
+    }
+    if player_status || live_status.1 {
+        super::live_status::spawn(commands, skins, entry, generation, row, player_status);
+    }
+    commands.entity(parent).add_child(entry);
+    entry
+}
+
+fn health_track(commands: &mut Commands, row: &WorldSpatialEntity) -> Entity {
     let track = commands
         .spawn((
             Node {
@@ -133,14 +146,7 @@ pub(super) fn spawn(
         ))
         .id();
     commands.entity(track).add_child(fill);
-    commands
-        .entity(entry)
-        .add_children(&[icon, caption_row, track]);
-    if player_status || live_status.1 {
-        super::live_status::spawn(commands, skins, entry, generation, row, player_status);
-    }
-    commands.entity(parent).add_child(entry);
-    entry
+    track
 }
 
 #[cfg(test)]

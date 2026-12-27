@@ -67,7 +67,9 @@ pub(in crate::bevy_shell::game_ui::hud) fn captions(
         };
         let mut caption = name(actor);
         for label in oteryn_client_ui::native_creature_icons::labels(actor) {
-            caption.push(' ');
+            if !caption.is_empty() {
+                caption.push(' ');
+            }
             caption.push_str(&label);
         }
         if let Some(icon) = party.icons.iter().find(|icon| icon.entity == row.0)
@@ -202,7 +204,9 @@ pub(in crate::bevy_shell::game_ui::hud) fn hover(
         };
         let panel = play.link.battle_panel();
         let actor = panel.visible_actors.iter().find(|a| a.entity == target)?;
-        if let Some(name) = actor.display_name {
+        if !oteryn_client_ui::creature_health_hidden::hidden(actor)
+            && let Some(name) = actor.display_name
+        {
             hint = pointer().map(|pos| (pos, TipLabel::Creature(name)));
         }
         let scene = play.view.scene();

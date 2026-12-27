@@ -427,16 +427,16 @@ impl Scene {
                     entry.forge_stacks,
                 );
                 let name = if name_visible {
-                    entity
-                        .display_name
-                        .as_ref()
-                        .and_then(|name| name.as_str().ok())
+                    oteryn_client_ui::creature_health_hidden::name(entity)
                         .or_else(|| marker.map(|_| tr!("Creature")))
                         .unwrap_or_default()
                 } else {
                     ""
                 };
                 let mut label = oteryn_client_ui::forge_creature::label(name, marker);
+                if name.is_empty() {
+                    label.truncate(label.trim_end().len());
+                }
                 if name_visible {
                     let icons = oteryn_client_ui::native_creature_icons::labels(entity).join(" ");
                     if !icons.is_empty() {
@@ -445,8 +445,6 @@ impl Scene {
                         }
                         label.push_str(&icons);
                     }
-                } else {
-                    label.truncate(label.trim_end().len());
                 }
                 if !label.is_empty() {
                     let mut name = self.cache.actor_name(
