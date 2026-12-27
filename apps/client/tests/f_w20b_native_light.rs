@@ -196,8 +196,10 @@ async fn replay() -> TestResult {
             .view()
             .tile_to_screen(TileCoord::new(position.x, position.y));
         let half_tile = scene.view().tile_px() as f32 / 2.0;
-        let tint = expected.map_or([0.0; 3], |(_, color)| {
-            color.map(|value| f32::from(value) / 255.0)
+        let tint = expected.map_or([0.0; 3], |(level, color)| {
+            // Each tile of radius adds one fifth of the peak, up to full strength.
+            let strength = (level * 0.2).min(1.0);
+            color.map(|value| f32::from(value) / 255.0 * strength)
         });
         assert_eq!(
             lighting.sample([x + half_tile, y + half_tile]),

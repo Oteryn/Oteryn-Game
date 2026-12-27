@@ -20,6 +20,7 @@ fn last_character(folder: &std::path::Path) -> Option<LastCharacter> {
     }
     serde_json::from_slice(&bytes).ok()
 }
+#[cfg(bevy_shell)]
 fn saved_selection(
     folder: &std::path::Path,
     rows: &[crate::character_selection::CharacterRow],
@@ -41,6 +42,7 @@ fn saved_selection(
     })
 }
 
+#[cfg(bevy_shell)]
 impl DeviceLogin {
     /// This hint is usable only with the current account's authenticated directory.
     pub(crate) fn returning_choice(

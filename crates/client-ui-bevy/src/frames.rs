@@ -251,7 +251,7 @@ fn geometry(stamp: &Stamp) -> [(Node, Rect); 9] {
 }
 
 #[test]
-fn only_button_frames_receive_the_idle_tint() {
+fn only_button_frames_receive_the_idle_tint() -> Result<(), Box<dyn std::error::Error>> {
     let mut app = App::new();
     app.init_resource::<Assets<Image>>()
         .add_systems(Update, project);
@@ -271,9 +271,13 @@ fn only_button_frames_receive_the_idle_tint() {
         ))
         .id();
     app.update();
-    let centre = app.world().get::<Pieces>(root).unwrap().entities[4];
-    let tint = |app: &App| app.world().get::<ImageNode>(centre).unwrap().color;
-    assert_eq!(tint(&app), Color::srgb_u8(255, 255, 255));
+    let centre = app.world().get::<Pieces>(root).ok_or("pieces")?.entities[4];
+    let tint = |app: &App| {
+        app.world()
+            .get::<ImageNode>(centre)
+            .map(|image| image.color)
+    };
+    assert_eq!(tint(&app), Some(Color::srgb_u8(255, 255, 255)));
     app.world_mut()
         .entity_mut(root)
         .insert(super::ButtonImages {
@@ -281,16 +285,18 @@ fn only_button_frames_receive_the_idle_tint() {
             down: handle,
         });
     app.update();
-    assert_eq!(tint(&app), Color::srgb_u8(230, 230, 230));
+    assert_eq!(tint(&app), Some(Color::srgb_u8(230, 230, 230)));
     app.world_mut()
         .entity_mut(root)
         .remove::<super::ButtonImages>();
     app.update();
-    assert_eq!(tint(&app), Color::srgb_u8(255, 255, 255));
+    assert_eq!(tint(&app), Some(Color::srgb_u8(255, 255, 255)));
+    Ok(())
 }
 
 #[test]
-fn live_fill_only_replaces_the_middle_piece_and_restores_it() {
+fn live_fill_only_replaces_the_middle_piece_and_restores_it()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut app = App::new();
     app.init_resource::<Assets<Image>>()
         .add_systems(Update, project);
@@ -314,17 +320,19 @@ fn live_fill_only_replaces_the_middle_piece_and_restores_it() {
         ))
         .id();
     app.update();
-    let ids = app.world().get::<Pieces>(root).unwrap().entities;
-    let colours = |app: &App| ids.map(|id| app.world().get::<ImageNode>(id).unwrap().color);
+    let ids = app.world().get::<Pieces>(root).ok_or("pieces")?.entities;
+    let colours =
+        |app: &App| ids.map(|id| app.world().get::<ImageNode>(id).map(|image| image.color));
     let before = colours(&app);
-    assert_eq!(before[4], palette.fill);
+    assert_eq!(before[4], Some(palette.fill));
     let grey = Color::srgb_u8(73, 73, 73);
     app.world_mut().entity_mut(root).insert(FrameFill(grey));
     app.update();
     let mut expected = before;
-    expected[4] = grey;
+    expected[4] = Some(grey);
     assert_eq!(colours(&app), expected);
     app.world_mut().entity_mut(root).remove::<FrameFill>();
     app.update();
     assert_eq!(colours(&app), before);
+    Ok(())
 }

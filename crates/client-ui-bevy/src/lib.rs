@@ -404,7 +404,8 @@ fn button_captions(
 mod caption_tests {
     use super::*;
     #[test]
-    fn frame_preserves_tab_ink_and_resets_pressed_button() {
+    fn frame_preserves_tab_ink_and_resets_pressed_button() -> Result<(), Box<dyn std::error::Error>>
+    {
         let mut app = App::new();
         let mut table = [([200, 201, 202, 255], [0, 0]); 32];
         table[2] = ([230, 231, 232, 255], [1, 1]);
@@ -438,13 +439,23 @@ mod caption_tests {
             .add_children(&[normal, tab]);
         app.update();
         assert_eq!(
-            app.world().get::<TextColor>(normal).unwrap().0,
+            app.world().get::<TextColor>(normal).ok_or("caption")?.0,
             Color::srgb_u8(230, 231, 232)
         );
-        assert_eq!(app.world().get::<Node>(normal).unwrap().left, px(1.));
+        assert_eq!(
+            app.world().get::<Node>(normal).ok_or("caption node")?.left,
+            px(1.)
+        );
         app.world_mut().entity_mut(parent).remove::<Pressed>();
         app.update();
-        assert_eq!(app.world().get::<Node>(normal).unwrap().left, px(0.));
-        assert_eq!(app.world().get::<TextColor>(tab).unwrap().0, Color::WHITE);
+        assert_eq!(
+            app.world().get::<Node>(normal).ok_or("caption node")?.left,
+            px(0.)
+        );
+        assert_eq!(
+            app.world().get::<TextColor>(tab).ok_or("tab")?.0,
+            Color::WHITE
+        );
+        Ok(())
     }
 }

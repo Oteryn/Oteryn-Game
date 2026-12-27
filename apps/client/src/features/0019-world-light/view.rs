@@ -1,5 +1,6 @@
 use crate::play::PlayView;
 impl PlayView {
+    #[cfg(bevy_shell)]
     pub(crate) fn minimap_minute(&self) -> Option<u16> {
         self.world_clock.map(|clock| clock.tibian_minute)
     }

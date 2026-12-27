@@ -1,5 +1,7 @@
 //! Walks a scenario step by step from what the client observes.
-use super::{Scenario, Step, StepKind};
+#[cfg(bevy_shell)]
+use super::Step;
+use super::{Scenario, StepKind};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -46,6 +46,7 @@ pub struct ArcLayout {
     pub condition_icons: Vec<String>,
 }
 impl ArcPreferences {
+    #[cfg(bevy_shell)]
     /// Relative radii and stroke widths for the three display sizes.
     /// Explicit dimensions always mean Custom, including a square.
     pub(crate) fn preset(self) -> usize {
@@ -57,6 +58,7 @@ impl ArcPreferences {
         }
     }
 
+    #[cfg(bevy_shell)]
     pub(crate) fn apply_preset(&mut self, choice: usize) {
         if let Some(size) = [36, 60, 96].get(choice) {
             self.size = *size;
@@ -68,6 +70,7 @@ impl ArcPreferences {
         }
     }
 
+    #[cfg(bevy_shell)]
     pub(crate) fn stroke_px(self) -> f32 {
         [6., 10., 16., 3.][self.preset()]
     }

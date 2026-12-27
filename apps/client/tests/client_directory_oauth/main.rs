@@ -22,6 +22,8 @@ const CHARACTER: &str = "019a5f4a-3000-7000-8000-000000000008";
 const CLIENT: &str = "019a5f4a-1000-7000-8000-000000000001";
 const TOKEN: &str = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2A";
 const PUBLIC: &str = "GET /v1/client/directory anonymous";
+/// The open picker may ask for optional latency probes, and may drop that request at any time.
+const PROBES: &str = "GET /v1/client/channel-probes";
 const OWNER: &str = "GET /v1/client/directory bearer";
 const ROSTER: &str = "GET /api/v1/game-auth/native-characters bearer";
 const EXCHANGE: &str = "POST /oauth/token anonymous";
@@ -196,7 +198,18 @@ impl Script {
 fn serve(script: &Mutex<Script>, mut stream: impl Read + Write) -> TestResult {
     let mut reader = BufReader::new(&mut stream);
     let mut line = String::new();
-    reader.read_line(&mut line)?;
+    let read = reader.read_line(&mut line);
+    if matches!(read, Ok(0)) || (read.is_err() && line.is_empty()) {
+        return Ok(());
+    }
+    read?;
+    if line.starts_with(PROBES) {
+        let _ = write!(
+            stream,
+            "HTTP/1.1 404 Test\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+        );
+        return Ok(());
+    }
     let request = line
         .split_whitespace()
         .take(2)

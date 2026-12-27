@@ -2,7 +2,9 @@
 use super::survey::distance;
 use oteryn_client_runtime::spell_catalog::SpellCatalogEntry;
 use oteryn_client_ui::npc_shop::{NpcTradeSide, Quote};
-use oteryn_session::{ActorPosition, EntityKind, EntityRef, WorldSpatialEntity};
+use oteryn_session::ActorPosition;
+#[cfg(bevy_shell)]
+use oteryn_session::{EntityKind, EntityRef, WorldSpatialEntity};
 
 /// How far from an NPC the character may stand to talk to it.
 pub(crate) const TALK_RANGE: u32 = 3;
@@ -36,6 +38,7 @@ pub(crate) fn cheapest(quotes: &[Quote]) -> Option<Quote> {
 }
 
 /// The NPCs on the character's floor, the nearest first.
+#[cfg(bevy_shell)]
 pub(crate) fn npcs(entities: &[WorldSpatialEntity], own: ActorPosition) -> Vec<EntityRef> {
     let mut rows = entities
         .iter()
