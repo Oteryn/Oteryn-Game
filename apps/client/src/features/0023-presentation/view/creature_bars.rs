@@ -49,7 +49,8 @@ impl PlayView {
                         }),
                 )
         {
-            let Some(health_percent) = oteryn_client_ui::creature_health_hidden::health(entity) else {
+            let Some(health_percent) = oteryn_client_ui::creature_health_hidden::health(entity)
+            else {
                 continue;
             };
             let is_own = own_identity == Some(entity.entity.identity);
