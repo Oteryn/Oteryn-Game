@@ -5725,7 +5725,7 @@
         }
       ],
       "reply": [
-        "Have you brought 10 of the requested materials?"
+        "Did you get me the 10 bat wings?"
       ]
     },
     {
@@ -5744,7 +5744,7 @@
         }
       ],
       "reply": [
-        "Have you brought 20 of the requested materials?"
+        "Ah! Have you brought 20 pieces of brown cloth?"
       ]
     },
     {
@@ -5763,7 +5763,7 @@
         }
       ],
       "reply": [
-        "Have you brought 30 of the requested materials?"
+        "Is this the lovely smell of 30 heaven blossoms?"
       ]
     },
     {
@@ -5782,7 +5782,7 @@
         }
       ],
       "reply": [
-        "Have you brought 50 of the requested materials?"
+        "Were you able to obtain 50 pieces of minotaur leather?"
       ]
     },
     {
@@ -5807,7 +5807,9 @@
         }
       ],
       "reply": [
-        "Will you help gather the materials for my creation?"
+        "I think I'm having an innovative vision! I feel that people are getting tired of attempting to look wealthy and of displaying their treasures. ...",
+        "A really new and innovative look would be - the 'poor man's look'! I can already see it in front of me... yes... a little ragged... but not too shabby! ...",
+        "I need material right now! Argh - the vision starts to fade... please hurry, can you bring me some stuff?"
       ]
     },
     {
@@ -5826,7 +5828,7 @@
         }
       ],
       "reply": [
-        "Have you come to collect your new outfit?"
+        "Eureka! Alas, the poor man's outfit is finished, but... to be honest... it turned out much less appealing than I expected. However, you can have it if you want, okay?"
       ]
     },
     {
@@ -5851,7 +5853,9 @@
         }
       ],
       "reply": [
-        "I need 20 brown pieces of cloth, 50 minotaur leathers, 10 bat wings and 30 heaven blossoms, in that order. Will you help?"
+        "Good! Listen, I need the following material - first, 20 pieces of brown cloth, like the worn and ragged ghoul clothing. ...",
+        "Secondly, 50 pieces of minotaur leather. Third, I need bat wings, maybe 10. And 30 heaven blossoms, the flowers elves cultivate. ...",
+        "Have you noted down everything and will help me gather the material?"
       ]
     },
     {
@@ -7269,7 +7273,7 @@
         }
       ],
       "reply": [
-        "Did you bring the ape fur?"
+        "Have you really managed to fulfil the task and brought me 100 pieces of ape fur?"
       ]
     },
     {
@@ -7288,7 +7292,7 @@
         }
       ],
       "reply": [
-        "Did you bring the blue cloth?"
+        "Ah, have you brought the 100 pieces of blue cloth?"
       ]
     },
     {
@@ -7307,7 +7311,7 @@
         }
       ],
       "reply": [
-        "Did you bring the enchanted chicken wings?"
+        "Were you able to get hold of two enchanted chicken wings?"
       ]
     },
     {
@@ -7326,7 +7330,7 @@
         }
       ],
       "reply": [
-        "Did you bring the fish fins?"
+        "Were you able to discover the undersea race and retrieved 100 fish fins?"
       ]
     },
     {
@@ -7351,7 +7355,7 @@
         }
       ],
       "reply": [
-        "Bring ape fur, fish fins, enchanted chicken wings and blue cloth in order."
+        "You mean, you would like to prove that you deserve to wear such a veil?"
       ]
     },
     {
@@ -7376,7 +7380,12 @@
         }
       ],
       "reply": [
-        "Bring ape fur, fish fins, enchanted chicken wings and blue cloth in order."
+        "Alright, then listen to the following requirements. We are currently in dire need of ape fur since the Caliph has requested a new bathroom carpet. ...",
+        "Thus, please bring me 100 pieces of ape fur. Secondly, it came to our ears that the explorer society has discovered a new undersea race of fishmen. ...",
+        "Their fins are said to allow humans to walk on water! Please bring us 100 of these fish fin. ...",
+        "Third, if the plan of walking on water should fail, we need enchanted chicken wings to prevent the testers from drowning. Please bring me two. ...",
+        "Last but not least, just drop by with 100 pieces of blue cloth and I will happily show you how to make a turban. ...",
+        "Did you understand everything I told you and are willing to handle this task?"
       ]
     },
     {
@@ -8559,7 +8568,7 @@
         }
       ],
       "reply": [
-        "Did you bring the ape fur?"
+        "Have you really managed to fulfil the task and brought me 100 pieces of ape fur?"
       ]
     },
     {
@@ -8578,7 +8587,7 @@
         }
       ],
       "reply": [
-        "Did you bring the blue cloth?"
+        "Ah, have you brought the 100 pieces of blue cloth?"
       ]
     },
     {
@@ -8597,7 +8606,7 @@
         }
       ],
       "reply": [
-        "Did you bring the enchanted chicken wings?"
+        "Were you able to get hold of two enchanted chicken wings?"
       ]
     },
     {
@@ -8616,7 +8625,7 @@
         }
       ],
       "reply": [
-        "Did you bring the fish fins?"
+        "Were you able to discover the undersea race and retrieved 100 fish fins?"
       ]
     },
     {
@@ -8641,7 +8650,7 @@
         }
       ],
       "reply": [
-        "Bring ape fur, fish fins, enchanted chicken wings and blue cloth in order."
+        "You mean, you would like to prove that you deserve to wear such a turban?"
       ]
     },
     {
@@ -8666,7 +8675,12 @@
         }
       ],
       "reply": [
-        "Bring ape fur, fish fins, enchanted chicken wings and blue cloth in order."
+        "Alright, then listen to the following requirements. We are currently in dire need of ape fur since the Caliph has requested a new bathroom carpet. ...",
+        "Thus, please bring me 100 pieces of ape fur. Secondly, it came to our ears that the explorer society has discovered a new undersea race of fishmen. ...",
+        "Their fins are said to allow humans to walk on water! Please bring us 100 of these fish fin. ...",
+        "Third, if the plan of walking on water should fail, we need enchanted chicken wings to prevent the testers from drowning. Please bring me two. ...",
+        "Last but not least, just drop by with 100 pieces of blue cloth and I will happily show you how to make a turban. ...",
+        "Did you understand everything I told you and are willing to handle this task?"
       ]
     },
     {
@@ -9204,8 +9218,7 @@
     {
       "npc": "oteryn:npc.simon_the_beggar",
       "keywords": [
-        "100 ape fur",
-        "ape fur"
+        "100 ape fur"
       ],
       "topic": 0,
       "next_topic": 3,
@@ -9225,7 +9238,7 @@
         }
       ],
       "reply": [
-        "Did you bring the fur and the 20000 gold fee?"
+        "Have you brought me the 100 pieces of ape fur and 20000 gold pieces?"
       ]
     },
     {
@@ -9250,7 +9263,7 @@
         }
       ],
       "reply": [
-        "Our deal is finished. And no, you cannot have my staff!"
+        "No, no. Our deal is finished, no complaining now, I don't have time all day. And no, you can't have my staff."
       ]
     },
     {
@@ -9276,8 +9289,7 @@
     {
       "npc": "oteryn:npc.simon_the_beggar",
       "keywords": [
-        "outfit",
-        "beard"
+        "outfit"
       ],
       "topic": 0,
       "next_topic": 1,
@@ -9290,7 +9302,7 @@
         }
       ],
       "reply": [
-        "Want to know how I grew this beard?"
+        "Haha, that beard is - well, not fake, but there's a trick behind it. I noticed people tend to be more generous towards a poor gramps. Want to know my trick?"
       ]
     },
     {
@@ -9316,7 +9328,7 @@
         }
       ],
       "reply": [
-        "Did you bring my favourite staff?"
+        "Did you bring my favourite staff??"
       ]
     },
     {
@@ -9360,7 +9372,7 @@
         }
       ],
       "reply": [
-        "Well, I do have a suggestion. Will you listen?"
+        "I said, no! Or well - I have a suggestion to make. Will you listen?"
       ]
     },
     {
@@ -9385,7 +9397,9 @@
         }
       ],
       "reply": [
-        "I lost my favourite staff in the ruins north of Edron. Will you bring it back in exchange for this one?"
+        "When I was wandering around in Tibia, I lost my favourite staff somewhere in the northern ruins in Edron. ...",
+        "Uh, don't ask me what I was doing there... sort of a pilgrimage. Well anyway, if you could bring that staff back to me, I promise I'll give you my current one. ...",
+        "What do you say?"
       ]
     },
     {
@@ -10019,7 +10033,7 @@
       "reply": [
         "The Nightmare Knights are almost extinct now, and as far as I know I am the only teacher that is left. But you might beright and its time to accept new disciples ...",
         "After all you have passed the Dream Challenge to reach this place, which used to be the process of initiation in the past...",
-        "So I ask you: do you wish to become a member of the ancient order of the Nightmare Knights, |PLAYERNAME|?"
+        "So I ask you: do you wish to become a member of the ancient order of the Nightmare Knights?"
       ],
       "requires": [
         {
@@ -10058,7 +10072,7 @@
       "reply": [
         "The Nightmare Knights are almost extinct now, and as far as I know I am the only teacher that is left. But you might beright and its time to accept new disciples ...",
         "After all you have passed the Dream Challenge to reach this place, which used to be the process of initiation in the past...",
-        "So I ask you: do you wish to become a member of the ancient order of the Nightmare Knights, |PLAYERNAME|?"
+        "So I ask you: do you wish to become a member of the ancient order of the Nightmare Knights?"
       ],
       "requires": [
         {

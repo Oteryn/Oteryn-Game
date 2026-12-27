@@ -5118,7 +5118,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Ahhh, this softness! I'm impressed. You're on the best way to earn that turban. Now, please retrieve 100 fish fins."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/miraia.lua:sha256:7114cc53c7119cd7a42947a5be07611956e11e7f7c8833f68197f136be5e353f"
@@ -5155,7 +5155,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Ah! Congratulations - I hope this veil will turn out as beautiful as you are. Here, I'll do it for you."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/miraia.lua:sha256:7114cc53c7119cd7a42947a5be07611956e11e7f7c8833f68197f136be5e353f"
@@ -5295,7 +5295,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "I never thought you'd make it. Now we only need two enchanted chicken wings to start our waterwalking test!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/miraia.lua:sha256:7114cc53c7119cd7a42947a5be07611956e11e7f7c8833f68197f136be5e353f"
@@ -5330,7 +5330,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Excellent! Come back to me once you have collected 100 pieces of ape fur."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/miraia.lua:sha256:7114cc53c7119cd7a42947a5be07611956e11e7f7c8833f68197f136be5e353f"
@@ -5364,7 +5364,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great, thank you very much. Just bring me 100 pieces of blue cloth now and I will happily show you how to make a turban."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/miraia.lua:sha256:7114cc53c7119cd7a42947a5be07611956e11e7f7c8833f68197f136be5e353f"
@@ -5398,7 +5398,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Ahhh, this softness! I'm impressed. You're on the best way to earn that turban. Now, please retrieve 100 fish fins."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/razan.lua:sha256:c12e695654ada3a5f4b1775657835fa18e5957b0870e735803a5ead2e7483acb"
@@ -5435,7 +5435,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Ah! Congratulations - even if you are not a true weaponmaster, you surely deserve to wear this turban. Here, I'll tie it for you."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/razan.lua:sha256:c12e695654ada3a5f4b1775657835fa18e5957b0870e735803a5ead2e7483acb"
@@ -5575,7 +5575,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "I never thought you'd make it. Now we only need two enchanted chicken wings to start our waterwalking test!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/razan.lua:sha256:c12e695654ada3a5f4b1775657835fa18e5957b0870e735803a5ead2e7483acb"
@@ -5610,7 +5610,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Excellent! Come back to me once you have collected 100 pieces of ape fur."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/razan.lua:sha256:c12e695654ada3a5f4b1775657835fa18e5957b0870e735803a5ead2e7483acb"
@@ -5644,7 +5644,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great, thank you very much. Just bring me 100 pieces of blue cloth now and I will happily show you how to make a turban."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/razan.lua:sha256:c12e695654ada3a5f4b1775657835fa18e5957b0870e735803a5ead2e7483acb"
@@ -5676,7 +5676,7 @@
       },
       "achievement": null,
       "reply": [
-        "Here is your beggar outfit. I hope you like it more than I do!"
+        "Here you go. Maybe you enjoy if after all."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -5728,7 +5728,7 @@
       },
       "achievement": null,
       "reply": [
-        "What a splendid beard! You can wear it with your beggar outfit now."
+        "Aha! I can see it! Now that you've waited patiently without shaving, your beard is perfect! All thanks to my, err, potion. Yes. Goodbye!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -5770,7 +5770,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "A few drops of Instabeard should do it. Come back in five days and ask about your beard."
+        "Hmm, I'm not done yet with your potion. But here, let me sprinkle a few drops of my own potion on your face... there you go. Now you just have to wait."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -5815,7 +5815,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I can start sewing now! Come back in a day and ask me about your outfit."
+        "This is it! I will immediately start to work on this outfit. Come back in a day or something... then my new creation will be born!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -5859,7 +5859,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Just ragged enough! Now bring me 50 minotaur leathers."
+        "Yes, yes, that's it! Very well, now I need 50 pieces of minotaur leather to continue."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -5896,7 +5896,7 @@
       },
       "achievement": null,
       "reply": [
-        "Here is the gypsy dress and pearl necklace I promised you."
+        "Oh, I'm sorry... I almost forgot! Okay, okay... here is your promised dress. I'm sure it will look so much better on you than on me- I mean, my, err, sister."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -5937,7 +5937,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I have what I need. Ask me about your beard or your gypsy dress."
+        "Ahh! Very good. I will start mixing the potion immediately. Come back later. Bye bye."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -5981,7 +5981,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Bring me 100 ape fur and 20000 gold and I can brew my potion."
+        "Great! Come back to me once you have the 100 pieces of ape fur and I'll do my part of the deal."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -6017,7 +6017,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "That will do for the leather. Next I need 10 bat wings."
+        "Great! This leather will suffice. Now, please, the 10 bat wings."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -6060,7 +6060,7 @@
       },
       "achievement": "oteryn:achievement/life_on_the_streets",
       "reply": [
-        "My favourite staff! Take the one I have been using, as promised."
+        "Yes!! That's it! I'm so glad! Here, you can have my other one. Thanks!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74",
@@ -6096,7 +6096,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Look for my favourite staff in the ruins north of Edron. Bring it back to me!"
+        "Good! Come back to me once you have retrieved my staff. Good luck."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
@@ -6130,7 +6130,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Hurry! Bring me 20 brown pieces of cloth first."
+        "Terrific! What are you waiting for?! Start right away gathering 20 pieces of brown cloth and come back once you have them!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
@@ -6164,7 +6164,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Perfectly ugly! Bring me 30 heaven blossoms to cover that ghastly smell."
+        "Hooray! These bat wings are ugly enough. Now the last thing: Please bring me 30 heaven blossoms to neutralise the ghoulish stench."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"

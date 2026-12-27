@@ -644,6 +644,116 @@
         }
       ]
     },
+    "content/quests/npc-callbacks/outfit-completions.json": {
+      "callbacks": [
+        {
+          "key": "oteryn:quest-reward/l2-elementalist-cap-full-outfit",
+          "quest": "oteryn:quest.elementalist_outfits_quest",
+          "npc": "oteryn:npc.broken_servant_sentry",
+          "keywords": [
+            "cap",
+            "mage"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u9_1/elementalist_outfits/outfit",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 2,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u9_1/elementalist_outfits/addon1",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 1
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i12599",
+              "count": 1
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.elementalist",
+            "addons": 1
+          },
+          "achievement": "oteryn:achievement/mystic_fabric_magic",
+          "reply": [
+            "Yo-Yo-Your*chhhrk*. Cap. Is. Slimed. I. Can. Clean. It. *chhhhrrrkchrk* ...",
+            "Here. You. Are. chhhrrrrkchrk"
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/broken_servant_sentry.lua:sha256:d46dec4a9ad615539e6e918d650770a9e7dbe86777e4e9c842bc94c2f8380796",
+            "https://tibia.fandom.com/index.php?curid=62867&oldid=844815"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/quest/u9_1/elementalist_outfits/addon2",
+              "minimum": 1,
+              "maximum": 1
+            }
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l2-elementalist-staff-full-outfit",
+          "quest": "oteryn:quest.elementalist_outfits_quest",
+          "npc": "oteryn:npc.broken_servant_sentry",
+          "keywords": [
+            "staff",
+            "spike"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u9_1/elementalist_outfits/outfit",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 2,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u9_1/elementalist_outfits/addon2",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 1
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i12803",
+              "count": 1
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.elementalist",
+            "addons": 2
+          },
+          "achievement": "oteryn:achievement/mystic_fabric_magic",
+          "reply": [
+            "Yo-Yo-Your*chhhrk*. Cap. Is. Slimed. I. Can. Clean. It. *chhhhrrrkchrk* ...",
+            "Here. You. Are. *chhhrrrrkchrk*"
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/broken_servant_sentry.lua:sha256:d46dec4a9ad615539e6e918d650770a9e7dbe86777e4e9c842bc94c2f8380796",
+            "https://tibia.fandom.com/index.php?curid=62867&oldid=844815"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/quest/u9_1/elementalist_outfits/addon1",
+              "minimum": 1,
+              "maximum": 1
+            }
+          ]
+        }
+      ]
+    },
     "content/quests/npc-callbacks/quest-handoffs.json": {
       "callbacks": [
         {
@@ -1387,6 +1497,181 @@
           "requires_premium": true
         },
         {
+          "key": "oteryn:quest-reward/l2-elementalist-base",
+          "quest": "oteryn:quest.elementalist_outfits_quest",
+          "npc": "oteryn:npc.broken_servant_sentry",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 4,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u9_1/elementalist_outfits/outfit",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 2
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i12601",
+              "count": 20
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.elementalist",
+            "addons": 0
+          },
+          "achievement": null,
+          "reply": [
+            "Please. Wait. I. Can. Not. Han-Han-Han*chhhhhrrrchrk*Handle. *chhhhrchrk* This. Is. Enough. Material. *chrrrchhrk* ...",
+            "I. Have-ve-ve-veee*chrrrck*. Also. Cleaned. Your. Clothes. Master. It. Is. No-No-No*chhrrrrk*Now. Free. Of. Sample. Stains."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/broken_servant_sentry.lua:sha256:d46dec4a9ad615539e6e918d650770a9e7dbe86777e4e9c842bc94c2f8380796"
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l2-elementalist-cap",
+          "quest": "oteryn:quest.elementalist_outfits_quest",
+          "npc": "oteryn:npc.broken_servant_sentry",
+          "keywords": [
+            "cap",
+            "mage"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u9_1/elementalist_outfits/outfit",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 2,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u9_1/elementalist_outfits/addon1",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 1
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i12599",
+              "count": 1
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.elementalist",
+            "addons": 1
+          },
+          "achievement": null,
+          "reply": [
+            "Yo-Yo-Your*chhhrk*. Cap. Is. Slimed. I. Can. Clean. It. *chhhhrrrkchrk* ...",
+            "Here. You. Are. chhhrrrrkchrk"
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/broken_servant_sentry.lua:sha256:d46dec4a9ad615539e6e918d650770a9e7dbe86777e4e9c842bc94c2f8380796"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/quest/u9_1/elementalist_outfits/addon2",
+              "minimum": -1,
+              "maximum": 0
+            }
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l2-elementalist-staff",
+          "quest": "oteryn:quest.elementalist_outfits_quest",
+          "npc": "oteryn:npc.broken_servant_sentry",
+          "keywords": [
+            "staff",
+            "spike"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u9_1/elementalist_outfits/outfit",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 2,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u9_1/elementalist_outfits/addon2",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 1
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i12803",
+              "count": 1
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.elementalist",
+            "addons": 2
+          },
+          "achievement": null,
+          "reply": [
+            "Yo-Yo-Your*chhhrk*. Cap. Is. Slimed. I. Can. Clean. It. *chhhhrrrkchrk* ...",
+            "Here. You. Are. *chhhrrrrkchrk*"
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/broken_servant_sentry.lua:sha256:d46dec4a9ad615539e6e918d650770a9e7dbe86777e4e9c842bc94c2f8380796"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/quest/u9_1/elementalist_outfits/addon1",
+              "minimum": -1,
+              "maximum": 0
+            }
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l2-elementalist-start",
+          "quest": "oteryn:quest.elementalist_outfits_quest",
+          "npc": "oteryn:npc.broken_servant_sentry",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 2,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u9_1/elementalist_outfits/outfit",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u9_1/elementalist_outfits/questline",
+              "minimum": -1,
+              "maximum": 1,
+              "set": 1
+            }
+          ],
+          "take": [],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Thank. I. Will. Start. Analysing. No-No-No-No*chhrrrk*Now."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/broken_servant_sentry.lua:sha256:d46dec4a9ad615539e6e918d650770a9e7dbe86777e4e9c842bc94c2f8380796"
+          ]
+        },
+        {
           "key": "oteryn:quest-reward/l3-glooth-engineer-first-high",
           "quest": "oteryn:quest.glooth_engineer_outfits_quest",
           "npc": "oteryn:npc.ezebeth",
@@ -1739,6 +2024,887 @@
           ],
           "sources": [
             "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l5-oriental-female-ape-fur",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.miraia",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 3,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 2
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i5883",
+              "count": 100
+            }
+          ],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Ahhh, this softness! I'm impressed. You're on the best way to earn that turban. Now, please retrieve 100 fish fins."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/miraia.lua:sha256:7114cc53c7119cd7a42947a5be07611956e11e7f7c8833f68197f136be5e353f"
+          ],
+          "creation_sex": "female"
+        },
+        {
+          "key": "oteryn:quest-reward/l5-oriental-female-blue-cloth",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.miraia",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 3,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": 4,
+              "maximum": 4,
+              "set": 5
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i5912",
+              "count": 100
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.oriental",
+            "addons": 2
+          },
+          "achievement": null,
+          "reply": [
+            "Ah! Congratulations - I hope this veil will turn out as beautiful as you are. Here, I'll do it for you."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/miraia.lua:sha256:7114cc53c7119cd7a42947a5be07611956e11e7f7c8833f68197f136be5e353f"
+          ],
+          "creation_sex": "female",
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/first_oriental_addon",
+              "minimum": -1,
+              "maximum": 1
+            }
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l5-oriental-female-fish-fins",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.miraia",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 3,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 3
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i5895",
+              "count": 100
+            }
+          ],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "I never thought you'd make it. Now we only need two enchanted chicken wings to start our waterwalking test!"
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/miraia.lua:sha256:7114cc53c7119cd7a42947a5be07611956e11e7f7c8833f68197f136be5e353f"
+          ],
+          "creation_sex": "female"
+        },
+        {
+          "key": "oteryn:quest-reward/l5-oriental-female-second-start",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.miraia",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 2,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/outfit_quest/default_start",
+              "minimum": -1,
+              "maximum": 1,
+              "set": 1
+            }
+          ],
+          "take": [],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Excellent! Come back to me once you have collected 100 pieces of ape fur."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/miraia.lua:sha256:7114cc53c7119cd7a42947a5be07611956e11e7f7c8833f68197f136be5e353f"
+          ],
+          "creation_sex": "female"
+        },
+        {
+          "key": "oteryn:quest-reward/l5-oriental-female-wings",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.miraia",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 3,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": 3,
+              "maximum": 3,
+              "set": 4
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i5891",
+              "count": 2
+            }
+          ],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Great, thank you very much. Just bring me 100 pieces of blue cloth now and I will happily show you how to make a turban."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/miraia.lua:sha256:7114cc53c7119cd7a42947a5be07611956e11e7f7c8833f68197f136be5e353f"
+          ],
+          "creation_sex": "female"
+        },
+        {
+          "key": "oteryn:quest-reward/l5-oriental-male-ape-fur",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.razan",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 3,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 2
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i5883",
+              "count": 100
+            }
+          ],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Ahhh, this softness! I'm impressed. You're on the best way to earn that turban. Now, please retrieve 100 fish fins."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/razan.lua:sha256:c12e695654ada3a5f4b1775657835fa18e5957b0870e735803a5ead2e7483acb"
+          ],
+          "creation_sex": "male"
+        },
+        {
+          "key": "oteryn:quest-reward/l5-oriental-male-blue-cloth",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.razan",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 3,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": 4,
+              "maximum": 4,
+              "set": 5
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i5912",
+              "count": 100
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.oriental",
+            "addons": 2
+          },
+          "achievement": null,
+          "reply": [
+            "Ah! Congratulations - even if you are not a true weaponmaster, you surely deserve to wear this turban. Here, I'll tie it for you."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/razan.lua:sha256:c12e695654ada3a5f4b1775657835fa18e5957b0870e735803a5ead2e7483acb"
+          ],
+          "creation_sex": "male",
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/first_oriental_addon",
+              "minimum": -1,
+              "maximum": 1
+            }
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l5-oriental-male-fish-fins",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.razan",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 3,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 3
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i5895",
+              "count": 100
+            }
+          ],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "I never thought you'd make it. Now we only need two enchanted chicken wings to start our waterwalking test!"
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/razan.lua:sha256:c12e695654ada3a5f4b1775657835fa18e5957b0870e735803a5ead2e7483acb"
+          ],
+          "creation_sex": "male"
+        },
+        {
+          "key": "oteryn:quest-reward/l5-oriental-male-second-start",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.razan",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 2,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/outfit_quest/default_start",
+              "minimum": -1,
+              "maximum": 1,
+              "set": 1
+            }
+          ],
+          "take": [],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Excellent! Come back to me once you have collected 100 pieces of ape fur."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/razan.lua:sha256:c12e695654ada3a5f4b1775657835fa18e5957b0870e735803a5ead2e7483acb"
+          ],
+          "creation_sex": "male"
+        },
+        {
+          "key": "oteryn:quest-reward/l5-oriental-male-wings",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.razan",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 3,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": 3,
+              "maximum": 3,
+              "set": 4
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i5891",
+              "count": 2
+            }
+          ],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Great, thank you very much. Just bring me 100 pieces of blue cloth now and I will happily show you how to make a turban."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/razan.lua:sha256:c12e695654ada3a5f4b1775657835fa18e5957b0870e735803a5ead2e7483acb"
+          ],
+          "creation_sex": "male"
+        },
+        {
+          "key": "oteryn:quest-reward/l6-beggar-base",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.hugo",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 5,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 5,
+              "maximum": 5,
+              "set": 6
+            }
+          ],
+          "take": [],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.beggar",
+            "addons": 0
+          },
+          "achievement": null,
+          "reply": [
+            "Here you go. Maybe you enjoy if after all."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
+          ],
+          "requires_premium": true,
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit_timer",
+              "from": {
+                "kind": "elapsed_at_least",
+                "seconds": 86401
+              },
+              "effect": {
+                "kind": "add",
+                "value": 0
+              }
+            }
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l6-beggar-beard",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.simon_the_beggar",
+          "keywords": [
+            "beard",
+            "addon"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 9,
+              "maximum": 9,
+              "set": 10
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_first_addon_door",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 1
+            }
+          ],
+          "take": [],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.beggar",
+            "addons": 1
+          },
+          "achievement": null,
+          "reply": [
+            "Aha! I can see it! Now that you've waited patiently without shaving, your beard is perfect! All thanks to my, err, potion. Yes. Goodbye!"
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
+          ],
+          "creation_sex": "male",
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit_timer_addon",
+              "from": {
+                "kind": "elapsed_at_least",
+                "seconds": 432000
+              },
+              "effect": {
+                "kind": "add",
+                "value": 0
+              }
+            }
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l6-beggar-beard-start",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.simon_the_beggar",
+          "keywords": [
+            "beard"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 8,
+              "maximum": 8,
+              "set": 9
+            }
+          ],
+          "take": [],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Hmm, I'm not done yet with your potion. But here, let me sprinkle a few drops of my own potion on your face... there you go. Now you just have to wait."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
+          ],
+          "creation_sex": "male",
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit_timer_addon",
+              "from": {
+                "kind": "any"
+              },
+              "effect": {
+                "kind": "set_now"
+              }
+            }
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l6-beggar-blossoms",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.hugo",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 4,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 4,
+              "maximum": 4,
+              "set": 5
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i5921",
+              "count": 30
+            }
+          ],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "This is it! I will immediately start to work on this outfit. Come back in a day or something... then my new creation will be born!"
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
+          ],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit_timer",
+              "from": {
+                "kind": "any"
+              },
+              "effect": {
+                "kind": "set_now"
+              }
+            }
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l6-beggar-cloth",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.hugo",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 4,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 2
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i5913",
+              "count": 20
+            }
+          ],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Yes, yes, that's it! Very well, now I need 50 pieces of minotaur leather to continue."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l6-beggar-dress",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.simon_the_beggar",
+          "keywords": [
+            "gypsy dress"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 8,
+              "maximum": 8,
+              "set": 10
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_first_addon_door",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 1
+            }
+          ],
+          "take": [],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.beggar",
+            "addons": 1
+          },
+          "achievement": null,
+          "reply": [
+            "Oh, I'm sorry... I almost forgot! Okay, okay... here is your promised dress. I'm sure it will look so much better on you than on me- I mean, my, err, sister."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
+          ],
+          "creation_sex": "female"
+        },
+        {
+          "key": "oteryn:quest-reward/l6-beggar-first-materials",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.simon_the_beggar",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 3,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 7,
+              "maximum": 7,
+              "set": 8
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_first_addon_door",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 0,
+              "preserve": true
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i5883",
+              "count": 100
+            }
+          ],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Ahh! Very good. I will start mixing the potion immediately. Come back later. Bye bye."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
+          ],
+          "fee": {
+            "gold": 20000,
+            "include_bank": true
+          },
+          "requires_premium": true,
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit_timer_addon",
+              "from": {
+                "kind": "any"
+              },
+              "effect": {
+                "kind": "set_now"
+              }
+            }
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l6-beggar-first-start",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.simon_the_beggar",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 2,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 6,
+              "maximum": 6,
+              "set": 7
+            }
+          ],
+          "take": [],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Great! Come back to me once you have the 100 pieces of ape fur and I'll do my part of the deal."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
+          ],
+          "requires_outfits": [
+            "oteryn:outfit.beggar"
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l6-beggar-leather",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.hugo",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 4,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 3
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i5878",
+              "count": 50
+            }
+          ],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Great! This leather will suffice. Now, please, the 10 bat wings."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l6-beggar-staff",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.simon_the_beggar",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 7,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 11,
+              "maximum": 11,
+              "set": 11,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_second_addon",
+              "minimum": 0,
+              "maximum": 1,
+              "set": 2
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i6107",
+              "count": 1
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.beggar",
+            "addons": 2
+          },
+          "achievement": "oteryn:achievement/life_on_the_streets",
+          "reply": [
+            "Yes!! That's it! I'm so glad! Here, you can have my other one. Thanks!"
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74",
+            "https://tibia.fandom.com/index.php?curid=62859&oldid=753124"
+          ],
+          "requires_premium": true
+        },
+        {
+          "key": "oteryn:quest-reward/l6-beggar-staff-start",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.simon_the_beggar",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 6,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 10,
+              "maximum": 10,
+              "set": 11
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_first_addon_door",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 1
+            }
+          ],
+          "take": [],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Good! Come back to me once you have retrieved my staff. Good luck."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/simon_the_beggar.lua:84-222:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l6-beggar-start",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.hugo",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 3,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/outfit_quest/default_start",
+              "minimum": 0,
+              "maximum": 1,
+              "set": 1
+            }
+          ],
+          "take": [],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Terrific! What are you waiting for?! Start right away gathering 20 pieces of brown cloth and come back once you have them!"
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
+          ],
+          "requires_premium": true
+        },
+        {
+          "key": "oteryn:quest-reward/l6-beggar-wings",
+          "quest": "oteryn:quest.outfit_and_addon_quests",
+          "npc": "oteryn:npc.hugo",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 4,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 3,
+              "maximum": 3,
+              "set": 4
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i5894",
+              "count": 10
+            }
+          ],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Hooray! These bat wings are ugly enough. Now the last thing: Please bring me 30 heaven blossoms to neutralise the ghoulish stench."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hugo.lua:55-199:sha256:60069ed647e4379a2e1177d32652602d86d8d50ad8da066f7dc65529b92fa55d"
           ]
         },
         {
@@ -2172,6 +3338,92 @@
           ]
         },
         {
+          "npc": "oteryn:npc.broken_servant_sentry",
+          "keywords": [
+            "slime",
+            "mould",
+            "fungus",
+            "sample"
+          ],
+          "topic": 0,
+          "next_topic": 1,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u9_1/elementalist_outfits/outfit",
+              "minimum": -1,
+              "maximum": 0,
+              "set": -1,
+              "preserve": true
+            }
+          ],
+          "reply": [
+            "If. You. Bring. Slime. Fungus. Samples. Fro-Fro-Fro-Frrrr*chhhhchrk*From. Other. Tower. You. Must. Be. The. Master. Are. You. There. Master?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.broken_servant_sentry",
+          "keywords": [
+            "slime",
+            "mould",
+            "fungus",
+            "sample"
+          ],
+          "topic": 0,
+          "next_topic": 3,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u9_1/elementalist_outfits/outfit",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 1,
+              "preserve": true
+            }
+          ],
+          "reply": [
+            "If. You. Bring. Slime. Fungus. Samples. Fro-Fro-Fro-Frrrr*chhhhchrk*From. Other. Tower. You. Must. Be. The. Master. Are. You. There. Master?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.broken_servant_sentry",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 1,
+          "next_topic": 2,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u9_1/elementalist_outfits/outfit",
+              "minimum": -1,
+              "maximum": 0,
+              "set": -1,
+              "preserve": true
+            }
+          ],
+          "reply": [
+            "I. Greet. You. Ma-Ma-Ma-ster! Did. You. Bring. Mo-Mo-Mo-M*chhhhrrrk*ore. Samples. For. Me. To-To-To. Analyse-lyse-lyse?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.broken_servant_sentry",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 3,
+          "next_topic": 4,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u9_1/elementalist_outfits/outfit",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 1,
+              "preserve": true
+            }
+          ],
+          "reply": [
+            "I. Greet. You. Ma-Ma-Ma-ster! Did. You. Bring. Mo-Mo-Mo-M*chhhhrrrk*ore. Samples. For. Me. To-To-To. Analyse-lyse-lyse?"
+          ]
+        },
+        {
           "npc": "oteryn:npc.dedoras",
           "keywords": [
             "addon"
@@ -2253,6 +3505,286 @@
             "Do you want to trade a gnomish voucher type MB for 20 major tokens?"
           ],
           "any_topic": true
+        },
+        {
+          "npc": "oteryn:npc.hugo",
+          "keywords": [
+            "10 bat wings"
+          ],
+          "topic": 0,
+          "next_topic": 4,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 3,
+              "maximum": 3,
+              "set": 4
+            }
+          ],
+          "reply": [
+            "Did you get me the 10 bat wings?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.hugo",
+          "keywords": [
+            "20 brown pieces of cloth"
+          ],
+          "topic": 0,
+          "next_topic": 4,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 2
+            }
+          ],
+          "reply": [
+            "Ah! Have you brought 20 pieces of brown cloth?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.hugo",
+          "keywords": [
+            "30 heaven blossoms"
+          ],
+          "topic": 0,
+          "next_topic": 4,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 4,
+              "maximum": 4,
+              "set": 5
+            }
+          ],
+          "reply": [
+            "Is this the lovely smell of 30 heaven blossoms?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.hugo",
+          "keywords": [
+            "50 minotaur leathers"
+          ],
+          "topic": 0,
+          "next_topic": 4,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 3
+            }
+          ],
+          "reply": [
+            "Were you able to obtain 50 pieces of minotaur leather?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.hugo",
+          "keywords": [
+            "outfit"
+          ],
+          "topic": 0,
+          "next_topic": 2,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/outfit_quest/default_start",
+              "minimum": 0,
+              "maximum": 1,
+              "set": 1
+            }
+          ],
+          "reply": [
+            "I think I'm having an innovative vision! I feel that people are getting tired of attempting to look wealthy and of displaying their treasures. ...",
+            "A really new and innovative look would be - the 'poor man's look'! I can already see it in front of me... yes... a little ragged... but not too shabby! ...",
+            "I need material right now! Argh - the vision starts to fade... please hurry, can you bring me some stuff?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.hugo",
+          "keywords": [
+            "outfit"
+          ],
+          "topic": 0,
+          "next_topic": 5,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 5,
+              "maximum": 5,
+              "set": 6
+            }
+          ],
+          "reply": [
+            "Eureka! Alas, the poor man's outfit is finished, but... to be honest... it turned out much less appealing than I expected. However, you can have it if you want, okay?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.hugo",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 2,
+          "next_topic": 3,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/outfit_quest/default_start",
+              "minimum": 0,
+              "maximum": 1,
+              "set": 1
+            }
+          ],
+          "reply": [
+            "Good! Listen, I need the following material - first, 20 pieces of brown cloth, like the worn and ragged ghoul clothing. ...",
+            "Secondly, 50 pieces of minotaur leather. Third, I need bat wings, maybe 10. And 30 heaven blossoms, the flowers elves cultivate. ...",
+            "Have you noted down everything and will help me gather the material?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.miraia",
+          "keywords": [
+            "ape fur"
+          ],
+          "topic": 0,
+          "next_topic": 3,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 2
+            }
+          ],
+          "reply": [
+            "Have you really managed to fulfil the task and brought me 100 pieces of ape fur?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.miraia",
+          "keywords": [
+            "blue cloth"
+          ],
+          "topic": 0,
+          "next_topic": 3,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": 4,
+              "maximum": 4,
+              "set": 5
+            }
+          ],
+          "reply": [
+            "Ah, have you brought the 100 pieces of blue cloth?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.miraia",
+          "keywords": [
+            "enchanted chicken wings"
+          ],
+          "topic": 0,
+          "next_topic": 3,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": 3,
+              "maximum": 3,
+              "set": 4
+            }
+          ],
+          "reply": [
+            "Were you able to get hold of two enchanted chicken wings?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.miraia",
+          "keywords": [
+            "fish fins"
+          ],
+          "topic": 0,
+          "next_topic": 3,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 3
+            }
+          ],
+          "reply": [
+            "Were you able to discover the undersea race and retrieved 100 fish fins?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.miraia",
+          "keywords": [
+            "task"
+          ],
+          "topic": 0,
+          "next_topic": 1,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/outfit_quest/default_start",
+              "minimum": -1,
+              "maximum": 1,
+              "set": 1
+            }
+          ],
+          "reply": [
+            "You mean, you would like to prove that you deserve to wear such a veil?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.miraia",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 1,
+          "next_topic": 2,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/outfit_quest/default_start",
+              "minimum": -1,
+              "maximum": 1,
+              "set": 1
+            }
+          ],
+          "reply": [
+            "Alright, then listen to the following requirements. We are currently in dire need of ape fur since the Caliph has requested a new bathroom carpet. ...",
+            "Thus, please bring me 100 pieces of ape fur. Secondly, it came to our ears that the explorer society has discovered a new undersea race of fishmen. ...",
+            "Their fins are said to allow humans to walk on water! Please bring us 100 of these fish fin. ...",
+            "Third, if the plan of walking on water should fail, we need enchanted chicken wings to prevent the testers from drowning. Please bring me two. ...",
+            "Last but not least, just drop by with 100 pieces of blue cloth and I will happily show you how to make a turban. ...",
+            "Did you understand everything I told you and are willing to handle this task?"
+          ]
         },
         {
           "npc": "oteryn:npc.norma",
@@ -2392,6 +3924,285 @@
           ],
           "reply": [
             "Would you like to donate 7,500 silver tokens and 6,250 gold tokens for the shield?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.razan",
+          "keywords": [
+            "ape fur"
+          ],
+          "topic": 0,
+          "next_topic": 3,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 2
+            }
+          ],
+          "reply": [
+            "Have you really managed to fulfil the task and brought me 100 pieces of ape fur?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.razan",
+          "keywords": [
+            "blue cloth"
+          ],
+          "topic": 0,
+          "next_topic": 3,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": 4,
+              "maximum": 4,
+              "set": 5
+            }
+          ],
+          "reply": [
+            "Ah, have you brought the 100 pieces of blue cloth?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.razan",
+          "keywords": [
+            "enchanted chicken wings"
+          ],
+          "topic": 0,
+          "next_topic": 3,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": 3,
+              "maximum": 3,
+              "set": 4
+            }
+          ],
+          "reply": [
+            "Were you able to get hold of two enchanted chicken wings?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.razan",
+          "keywords": [
+            "fish fins"
+          ],
+          "topic": 0,
+          "next_topic": 3,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 3
+            }
+          ],
+          "reply": [
+            "Were you able to discover the undersea race and retrieved 100 fish fins?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.razan",
+          "keywords": [
+            "task"
+          ],
+          "topic": 0,
+          "next_topic": 1,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/outfit_quest/default_start",
+              "minimum": -1,
+              "maximum": 1,
+              "set": 1
+            }
+          ],
+          "reply": [
+            "You mean, you would like to prove that you deserve to wear such a turban?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.razan",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 1,
+          "next_topic": 2,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/second_oriental_addon",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/outfit_quest/default_start",
+              "minimum": -1,
+              "maximum": 1,
+              "set": 1
+            }
+          ],
+          "reply": [
+            "Alright, then listen to the following requirements. We are currently in dire need of ape fur since the Caliph has requested a new bathroom carpet. ...",
+            "Thus, please bring me 100 pieces of ape fur. Secondly, it came to our ears that the explorer society has discovered a new undersea race of fishmen. ...",
+            "Their fins are said to allow humans to walk on water! Please bring us 100 of these fish fin. ...",
+            "Third, if the plan of walking on water should fail, we need enchanted chicken wings to prevent the testers from drowning. Please bring me two. ...",
+            "Last but not least, just drop by with 100 pieces of blue cloth and I will happily show you how to make a turban. ...",
+            "Did you understand everything I told you and are willing to handle this task?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.simon_the_beggar",
+          "keywords": [
+            "100 ape fur"
+          ],
+          "topic": 0,
+          "next_topic": 3,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 7,
+              "maximum": 7,
+              "set": 8
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_first_addon_door",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 0,
+              "preserve": true
+            }
+          ],
+          "reply": [
+            "Have you brought me the 100 pieces of ape fur and 20000 gold pieces?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.simon_the_beggar",
+          "keywords": [
+            "addon"
+          ],
+          "topic": 0,
+          "next_topic": 4,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 10,
+              "maximum": 10,
+              "set": 11
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_first_addon_door",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 1
+            }
+          ],
+          "reply": [
+            "No, no. Our deal is finished, no complaining now, I don't have time all day. And no, you can't have my staff."
+          ]
+        },
+        {
+          "npc": "oteryn:npc.simon_the_beggar",
+          "keywords": [
+            "outfit"
+          ],
+          "topic": 0,
+          "next_topic": 1,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 6,
+              "maximum": 6,
+              "set": 7
+            }
+          ],
+          "reply": [
+            "Haha, that beard is - well, not fake, but there's a trick behind it. I noticed people tend to be more generous towards a poor gramps. Want to know my trick?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.simon_the_beggar",
+          "keywords": [
+            "staff"
+          ],
+          "topic": 0,
+          "next_topic": 7,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 11,
+              "maximum": 11,
+              "set": 11,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_second_addon",
+              "minimum": 0,
+              "maximum": 1,
+              "set": 2
+            }
+          ],
+          "reply": [
+            "Did you bring my favourite staff??"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.simon_the_beggar",
+          "keywords": [
+            "staff"
+          ],
+          "topic": 4,
+          "next_topic": 5,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 10,
+              "maximum": 10,
+              "set": 11
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_first_addon_door",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 1
+            }
+          ],
+          "reply": [
+            "I said, no! Or well - I have a suggestion to make. Will you listen?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.simon_the_beggar",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 5,
+          "next_topic": 6,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_outfit",
+              "minimum": 10,
+              "maximum": 10,
+              "set": 11
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_8/beggar_outfits/beggar_first_addon_door",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 1
+            }
+          ],
+          "reply": [
+            "When I was wandering around in Tibia, I lost my favourite staff somewhere in the northern ruins in Edron. ...",
+            "Uh, don't ask me what I was doing there... sort of a pilgrimage. Well anyway, if you could bring that staff back to me, I promise I'll give you my current one. ...",
+            "What do you say?"
           ]
         },
         {
@@ -2617,7 +4428,7 @@
           "reply": [
             "The Nightmare Knights are almost extinct now, and as far as I know I am the only teacher that is left. But you might beright and its time to accept new disciples ...",
             "After all you have passed the Dream Challenge to reach this place, which used to be the process of initiation in the past...",
-            "So I ask you: do you wish to become a member of the ancient order of the Nightmare Knights, |PLAYERNAME|?"
+            "So I ask you: do you wish to become a member of the ancient order of the Nightmare Knights?"
           ],
           "requires": [
             {
@@ -2656,7 +4467,7 @@
           "reply": [
             "The Nightmare Knights are almost extinct now, and as far as I know I am the only teacher that is left. But you might beright and its time to accept new disciples ...",
             "After all you have passed the Dream Challenge to reach this place, which used to be the process of initiation in the past...",
-            "So I ask you: do you wish to become a member of the ancient order of the Nightmare Knights, |PLAYERNAME|?"
+            "So I ask you: do you wish to become a member of the ancient order of the Nightmare Knights?"
           ],
           "requires": [
             {
