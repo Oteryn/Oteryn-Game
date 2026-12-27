@@ -132,3 +132,17 @@ The preset writes battle.filters, battle.filters.row and battle.filters.button.
 Explicit rules take priority. Remove battle_grid to restore the baseline.
 The standalone menu is unaffected. Editing filterPanel margin-top in the
 sidebar file alone still affects only the compiled defaults.
+
+### Expanded equipment grid
+
+The importer checks all ten 34 by 34 slots under maininventorypanel/onPanel
+before deriving equipment.row width and column_gap and equipment.column row_gap.
+The 106 by 142 layout uses a two-unit gap. Backpack cells retain their own gap.
+To check that the renderer reads these values, use a temporary preset rule
+`{"names":["equipment.column"],"style":{"row_gap":3}}` at 100% scale.
+The helmet should stay fixed and the boots should move down three pixels.
+Remove the rule after the check. For the battle panel, try battle_grid [20, 2, 7]
+and verify both filter rows move down seven pixels. Use the same sidebar path,
+adjacent styles, toolbar file, language and viewport for each pair of captures.
+Changing the sidebar directory without copying its siblings can change other panels.
+Compare the full RGB frames to detect unintended changes elsewhere.

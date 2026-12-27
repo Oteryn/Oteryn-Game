@@ -819,7 +819,7 @@ fn inventory_widget_has_silhouettes_soul_and_cap_and_minimises() -> TestResult {
     // Minimise and Blessings sit in the top left corner, the store inbox in the top right.
     for (wanted, left, right) in [
         (super::view::WidgetButton::Minimise, px(0.), Val::Auto),
-        (super::view::WidgetButton::Blessings, px(15.), Val::Auto),
+        (super::view::WidgetButton::Blessings, px(14.), Val::Auto),
         (super::view::WidgetButton::Purse, Val::Auto, px(0.)),
     ] {
         let entity = button(&mut app, wanted)?;
