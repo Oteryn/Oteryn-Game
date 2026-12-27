@@ -46,3 +46,33 @@ fn launcher_starts_real_submission_once_or_offers_connection_settings()
     }
     Ok(())
 }
+
+#[test]
+fn launcher_options_flag_opens_the_existing_settings_before_login()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let mut args = vec![
+        OsString::from("--smoke"),
+        "--ui-assets".into(),
+        dir.path().join("assets").into(),
+        "--preferences".into(),
+        dir.path().join("preferences.json").into(),
+        "--login-settings".into(),
+        dir.path().join("login.json").into(),
+    ];
+    for requested in [false, true] {
+        if requested {
+            args.push("--open-options".into());
+        }
+        let (options, open) = Options::parse_startup(args.clone())?;
+        let mut owner = startup_owner(&options, open)?;
+        assert_eq!(owner.preferences_draft().is_some(), requested);
+        assert_eq!(owner.settings.open, requested);
+        assert_eq!(owner.login.visible, !requested);
+        assert!(owner.play.is_none());
+        owner.cancel();
+        owner.request_login();
+        assert!(owner.login.visible);
+    }
+    Ok(())
+}
