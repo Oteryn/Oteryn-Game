@@ -19,7 +19,7 @@ pub(crate) fn own_spell(entries: &[SpellCatalogEntry], mana: u32) -> Option<&Spe
                 && !spell.mana_percent
                 && spell.soul == 0
                 && (1..=mana).contains(&spell.mana)
-                && (name.contains("light") || name.contains("heal"))
+                && (name.split(' ').next_back() == Some("light") || name.contains("heal"))
                 && !name.contains("friend")
         })
         .min_by_key(|spell| spell.mana)
@@ -89,12 +89,13 @@ mod tests {
         locked.available = false;
         let spells = [
             spell("Energy Strike", 10),
+            spell("Lightest Magic Missile", 6),
             spell("Heal Friend", 12),
             locked,
             spell("Light Healing", 20),
             spell("Great Light", 60),
         ];
-        assert_eq!(own_spell(&spells, 100), Some(&spells[3]));
+        assert_eq!(own_spell(&spells, 100), Some(&spells[4]));
         assert_eq!(own_spell(&spells, 19), None);
     }
 

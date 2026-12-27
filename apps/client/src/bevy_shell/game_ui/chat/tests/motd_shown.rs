@@ -27,6 +27,11 @@ fn guild_message_of_the_day_is_a_visible_console_line() -> TestResult {
                 Ok(())
             })?;
             assert!(client.link()?.open_guild_chat());
+            // With the guild window, opening the room asks the server, and its answer shows the line.
+            edit_chat_fixture(
+                client.link()?,
+                oteryn_client_ui::chat_guild_room::show_motd_notice,
+            );
             let shown = client.shown("the message of the day", |app| {
                 let world = app.world_mut();
                 world
