@@ -710,6 +710,35 @@ pub fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
             return false;
         }
     }
+    // A guildhall may hold a wagon that only carries its user away (Crystal ore_wagons.lua:34,
+    // the Lost Cavern). Every other quest object stays off house tiles.
+    if map.facts.house_tile(pos) {
+        return selector.position
+            == Some(Position {
+                x: pos.x,
+                y: pos.y,
+                floor: pos.floor,
+            })
+            && selector.ordinal == Some(u16::from(ordinal))
+            && selector.unique.is_none()
+            && selector.action.is_none()
+            && callback.only_carries_its_user()
+            && selector.appearance.is_some_and(|appearance| {
+                map.overlay
+                    .base()
+                    .tile(pos.x, pos.y, pos.floor)
+                    .and_then(|base| {
+                        base.ids()
+                            .iter()
+                            .zip(base.depths())
+                            .filter(|(_, depth)| **depth == 0)
+                            .nth(usize::from(ordinal))
+                    })
+                    .is_some_and(|(id, _)| {
+                        map.facts.quest_callback_bare_object(key, *id, appearance)
+                    })
+            });
+    }
     if selector.ordinal.is_some()
         && selector.unique.is_none()
         && selector.action.is_none()

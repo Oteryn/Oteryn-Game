@@ -85,6 +85,9 @@ pub struct EjectPlayers {
     pub minimum: Position,
     pub maximum: Position,
     pub destination: Position,
+    /// Monsters inside go to the destination too, or to a free tile beside it.
+    #[serde(default, skip_serializing_if = "super::is_false")]
+    pub creatures: bool,
 }
 
 impl EjectPlayers {
