@@ -1,13 +1,11 @@
 //! Server-owned scheduled announcement; the player can observe, never activate it.
 use super::ComposedFreshAdmission;
 use super::connection::{FreshAdmissionAuthority, UseCommand};
-use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::EVENT_SOURCES;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::stall_commit;
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::world_event::Reply;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::world_event::STALL_QUERY_COMMIT;
-use oteryn_gameplay_dispatch_quests::gameplay_transport::world_event::memorial_feedback;
 use oteryn_protocol_oteryn::world_event::decode_world_event_query;
 
 pub(super) async fn dispatch(
@@ -32,8 +30,6 @@ pub(super) async fn query(
     .await
 }
 
-/// A native World Board is a static OTBM object. Resolve the pinned placement
-/// before observing the current World changes and sending them through chat egress.
 pub(super) async fn use_board(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: crate::foundation::ExactActorRef,
@@ -41,135 +37,12 @@ pub(super) async fn use_board(
     map: &crate::map::boot::BundleMap,
     target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
 ) -> Option<super::connection::UseOutcome> {
-    use super::connection::UseOutcome;
-    use crate::map::view::MapFacts;
-    use oteryn_protocol_oteryn::world_map::MapDefinition;
-    use oteryn_protocol_oteryn::world_object::UseDisposition;
-
-    let mut runtime = owner.runtime.lock().await;
-    let source = super::world_map::MapViewSource {
-        overlay: &map.overlay,
-        facts: &map.facts,
-        content_generation: runtime.content_pin().client_artifact_digest(),
-        reset_epoch: owner.reset_epoch,
-    };
-    let resolved = super::world_map::resolve_map_target(&source, target, |_| None::<()>).ok()?;
-    let pos = resolved.pos;
-    let tile = map.overlay.base().tile(pos.x, pos.y, pos.floor)?;
-    let (&id, _) = tile
-        .ids()
-        .iter()
-        .zip(tile.depths())
-        .filter(|(_, depth)| **depth == 0)
-        .nth(usize::from(resolved.ordinal))?;
-    let entry = map.facts.base_entry(pos, resolved.ordinal, id)?;
-    let MapDefinition::Item(reference) = entry.definition else {
-        return None;
-    };
-    let active = owner.active_generation.filter(|active| {
-        active.identity().server_artifact_digest() == runtime.content_pin().server_artifact_digest()
-    })?;
-    let items = active.native_gameplay()?.item_index()?;
-    // Crystal's world_board.lua registers 19236. The Fandom World Board
-    // article identifies 19245 as the second orientation of the same object.
-    let matches_item = |key: &str| {
-        items
-            .revision(key)
-            .and_then(|revision| items.definition_ref("Item", key, revision))
-            == Some(reference)
-    };
-    let is_board = EVENT_SOURCES.boards.into_iter().any(matches_item);
-    let memorial = (EVENT_SOURCES.memorial.0..=EVENT_SOURCES.memorial.1)
-        .any(|id| matches_item(&format!("oteryn:item.tibia.i{id}")))
-        .then_some(EVENT_SOURCES.quest);
-    if (!is_board && memorial.is_none()) || entry.pickupable {
-        return None;
-    }
-    if owner.states.spell_states.lock().await.is_dead(actor)
-        || !runtime
-            .player_control_facts(actor, command.game_session_id)
-            .is_ok_and(|facts| facts.control_loss.is_none())
-    {
-        return Some(UseOutcome::rejected());
-    }
-    let position = runtime
-        .borrow_movement_position()
-        .read(actor)
-        .ok()?
-        .position();
-    let disposition = if !oteryn_gameplay_items::reach::within_reach(
-        (position.x, position.y, i32::from(position.floor)),
-        (
-            i32::from(pos.x),
-            i32::from(pos.y),
-            i32::from(owner.runtime_floor(i16::from(pos.floor))),
-        ),
-    ) {
-        UseDisposition::TooFar
-    } else if !owner
-        .states
-        .world_gate
-        .lock()
-        .is_ok_and(|mut gate| gate.admit(actor, owner.clock_origin.elapsed()))
-    {
-        UseDisposition::Exhausted
-    } else {
-        drop(runtime);
-        let Some(fence) = command.item_fence.filter(|fence| {
-            fence.game_session_id == command.game_session_id
-                && fence.runtime_scope
-                    == crate::foundation::RuntimeScopeRefV1::channel(
-                        owner.world_id,
-                        owner.channel_id,
-                    )
-                && fence.runtime_scope == actor.runtime_scope()
-                && fence.scope_ownership_generation == actor.scope_generation()
-        }) else {
-            return Some(UseOutcome::rejected());
-        };
-        let lines = if let Some(quest) = memorial {
-            let Ok(names) = owner
-                .root
-                .quest_memorial_names(owner.holder, fence, quest.into())
-                .await
-            else {
-                return Some(UseOutcome::rejected());
-            };
-            vec![std::borrow::Cow::Owned(memorial_feedback(&names))]
-        } else {
-            let Ok(lines) = owner
-                .root
-                .world_board_announcements(owner.character, owner.holder, fence, owner.reset_epoch)
-                .await
-            else {
-                return Some(UseOutcome::rejected());
-            };
-            lines
-        };
-        let runtime = owner.runtime.lock().await;
-        if owner.states.spell_states.lock().await.is_dead(actor)
-            || !runtime
-                .player_control_facts(actor, command.game_session_id)
-                .is_ok_and(|facts| facts.control_loss.is_none())
-            || runtime
-                .read_actor_position(actor)
-                .ok()
-                .map(|read| read.position())
-                != Some(position)
-            || runtime.content_pin().client_artifact_digest() != source.content_generation
-        {
-            return Some(UseOutcome::rejected());
-        }
-        for line in lines {
-            owner
-                .states
-                .chat
-                .push_quest_feedback(command.game_session_id, &line);
-        }
-        UseDisposition::Committed
-    };
-    Some(UseOutcome {
-        disposition,
-        ..UseOutcome::rejected()
-    })
+    oteryn_gameplay_dispatch_quests::gameplay_transport::world_event::use_board(
+        &owner.quests(),
+        actor,
+        command,
+        map,
+        target,
+    )
+    .await
 }

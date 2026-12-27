@@ -44,6 +44,7 @@ pub(in crate::gameplay_transport) fn tick_at(
 
 #[cfg(test)]
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
     pub(super) async fn drome_reward_request(
         &self,
         command: CommandRef,

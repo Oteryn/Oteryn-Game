@@ -1,9 +1,12 @@
 //! Admits, publishes and retires the shared puzzle effects of a callback.
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 use world_callbacks::EjectPlayers;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::puzzle::{close_orphaned};
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::puzzle::{publish, swap_refused};
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::puzzle::publish;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::puzzle::swap_refused;
 
 #[cfg(test)]
 mod tests {

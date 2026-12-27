@@ -1,9 +1,7 @@
 //! Freeze personal objective eligibility on the lethal turn; drain on the existing kill queue.
-use super::{
-    ComposedFreshAdmission,
-    kill_reward::{KillSettlementQueue, PendingKillSettlement},
-};
-use crate::foundation::{ChannelRuntimeV1, GameSessionId};
+use super::ComposedFreshAdmission;
+use super::kill_reward::PendingKillSettlement;
+use crate::foundation::GameSessionId;
 
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_kill_objectives::apply_in_transaction;
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_kill_objectives::{
@@ -15,16 +13,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.quests()
             .refresh_native_objective_snapshot(session)
             .await;
-    }
-
-    pub(super) fn refresh_native_objective_snapshot_in_runtime(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        session: GameSessionId,
-        queue: &KillSettlementQueue,
-    ) {
-        self.quests()
-            .refresh_native_objective_snapshot_in_runtime(runtime, session, queue);
     }
 
     pub(super) async fn refresh_native_objective_recipients(&self, entry: &PendingKillSettlement) {

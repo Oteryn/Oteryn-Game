@@ -1,4 +1,5 @@
 //! Life and mana effects of quest objects, through the existing player health owner.
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -22,9 +23,9 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_tr
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::vitals::draw;
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::vitals::{
-    choose_band, publish,
-};
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::vitals::publish;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::vitals::choose_band;
 
 #[cfg(test)]
 mod tests {

@@ -863,7 +863,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         let waits = self.boss_waits(turn, scripts).await;
         let turn = &self.with_carried(turn.clone(), scripts).await;
-        let (mut runtime, mut states) = self.host.lock_callback_guards().await;
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
         let known = self
             .states
             .quest_callbacks
@@ -910,7 +910,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         if run && let Some(map) = self.bundle_map() {
             let turn = self.with_carried(turn.clone(), scripts).await;
-            let (mut runtime, mut states) = self.host.lock_callback_guards().await;
+            let (mut runtime, mut states) = self.lock_callback_guards().await;
             for script in scripts {
                 self.start_script((&mut runtime, &mut states), map, script, turn.clone());
             }
@@ -959,7 +959,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let turn = Turn::of_player(actor, command, at);
         let waits = self.boss_waits(&turn, &chosen).await;
         let turn = self.with_carried(turn, &chosen).await;
-        let (mut runtime, mut states) = self.host.lock_callback_guards().await;
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
         for script in chosen {
             // A script that took the player away ends the others of this tile.
             if states.is_dead(actor) || runtime.read_actor_position(actor) != Ok(entered) {
@@ -1049,7 +1049,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let mut turn = Turn::of_player(actor, command, at);
         turn.carried = script.asks_carried().then(|| carried_keys(&inventory));
         let waits = self.boss_waits(&turn, &[script]).await;
-        let (mut runtime, mut states) = self.host.lock_callback_guards().await;
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
         let near = place_of(&runtime, actor).is_some_and(|player| {
             player.floor == at.floor && player.x.abs_diff(at.x) <= 1 && player.y.abs_diff(at.y) <= 1
         });
@@ -1082,7 +1082,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .lock()
             .is_ok_and(|scripts| scripts.has_due(now));
         if steps && let Some(map) = self.bundle_map() {
-            let (mut runtime, mut states) = self.host.lock_callback_guards().await;
+            let (mut runtime, mut states) = self.lock_callback_guards().await;
             let due = self
                 .states
                 .quest_callbacks
@@ -1175,5 +1175,12 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             }
             running.step += 1;
         }
+    }
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    pub fn world_seconds(&self) -> Option<i64> {
+        let clock = self.host.world_clock_utc_ms();
+        i64::try_from(clock? / 1_000).ok()
     }
 }

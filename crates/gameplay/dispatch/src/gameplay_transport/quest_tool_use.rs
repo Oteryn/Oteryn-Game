@@ -194,66 +194,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         survey: Option<&oteryn_gameplay_quests::quest::reward_callbacks::Survey>,
     ) -> Result<bool, ()> {
-        let Some(survey) = survey else {
-            return Ok(true);
-        };
-        let character = command.item_fence.ok_or(())?.character_id;
-        let position = self
-            .runtime
-            .lock()
+        self.quests()
+            .survey_allows_use(actor, command, survey)
             .await
-            .read_actor_position(actor)
-            .map_err(|_| ())?
-            .position();
-        if let Some(site) = survey.constellation_site() {
-            use crate::world_clock::{
-                DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS, SUNRISE_START, WorldClockSource, in_world_time,
-            };
-            let utc = super::connection::FreshAdmissionAuthority::world_clock_utc_ms(self);
-            #[cfg(test)]
-            let utc = CELESTIAL_CHART_UTC_MS.try_with(|clock| *clock).ok().or(utc);
-            let night = utc
-                .and_then(|now| {
-                    WorldClockSource::new(DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS).tibian_minute(now)
-                })
-                .is_some_and(|minute| in_world_time(minute, 18 * 60, SUNRISE_START));
-            if !night {
-                self.states
-                    .chat
-                    .push_quest_feedback(command.game_session_id, TOOL_BINDINGS.night_message);
-            }
-            return Ok(night && site.contains(position.x, position.y, position.floor));
-        }
-        let reported_at = self
-            .states
-            .quest_sessions
-            .lock()
-            .map_err(|_| ())?
-            .get(&command.game_session_id)
-            .and_then(|session| session.copy.as_ref())
-            .ok_or(())?
-            .tracks()
-            .get(TOOL_BINDINGS.tracking)
-            .copied()
-            .unwrap_or(0);
-        if let Some(clue) = survey.clue(
-            character.as_bytes(),
-            reported_at,
-            oteryn_gameplay_world_change::daily::draw_for_epoch(
-                self.world_id.as_bytes(),
-                self.reset_epoch,
-                "spike.hottest_pool",
-            ),
-            position.x,
-            position.y,
-            position.floor,
-        ) {
-            self.states
-                .chat
-                .push_quest_feedback(command.game_session_id, &clue);
-            return Ok(false);
-        }
-        Ok(true)
     }
 
     async fn show_corpse_cues(

@@ -3,62 +3,7 @@ use super::*;
 use crate::durability::item_use::ItemUseInventory;
 use oteryn_protocol_oteryn::world_object::UseIntent;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::definition_target::GroundUseProof;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::definition_target::{GroundUseGuard, GroundUseTurn, PendingGroundActors};
-
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) fn reserve_tomb_entry(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        actor: ExactActorRef,
-        command: CommandRef,
-        fence: CurrentCharacterGameplayFence,
-        callback: &Callback,
-    ) -> Option<GroundUseGuard<'_, '_>> {
-        let encounter = callback.effects.encounter.as_ref()?;
-        let census = runtime.positioned_melee_census().ok()?;
-        let mut affected = vec![encounter::koshei_defender(runtime, encounter, &census).ok()?];
-        for member in &encounter.players {
-            let who = census
-                .iter()
-                .find(|(_, at, session)| session.is_some() && at.position() == local(member.from))?
-                .0;
-            if who != actor {
-                affected.push(who);
-            }
-        }
-        self.reserve_ground_actors(runtime, actor, command, fence, callback, affected)
-    }
-
-    pub(super) fn reserve_ground_actors(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        actor: ExactActorRef,
-        command: CommandRef,
-        fence: CurrentCharacterGameplayFence,
-        callback: &Callback,
-        affected: Vec<ExactActorRef>,
-    ) -> Option<GroundUseGuard<'_, '_>> {
-        use sha2::{Digest, Sha256};
-        let proof = GroundUseProof {
-            actor,
-            command,
-            fence,
-            at: runtime.read_actor_position(actor).ok()?,
-            binding: Sha256::digest(callback.key.as_bytes()).into(),
-            affected,
-        };
-        let mut reservation = runtime.prepare_source_actor_reservation(&proof).ok()?;
-        runtime
-            .reserve_source_actors(&mut reservation, &proof)
-            .ok()?;
-        Some(GroundUseGuard {
-            owner: &self.runtime,
-            cancelled: &self.states.quest_callbacks.ground_use_cleanup,
-            turn: Some(GroundUseTurn(proof, reservation)),
-        })
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(in crate::gameplay_transport) async fn use_ground_definition_callback(
         &self,

@@ -502,7 +502,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let Some(map) = self.bundle_map() else {
             return;
         };
-        let (mut runtime, mut states) = self.host.lock_callback_guards().await;
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
         if states.worn_copies.0.is_none() {
             states.worn_copies.0 = Some(Arc::clone(&self.states.owner_copies));
         }
@@ -541,7 +541,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let Some(map) = self.bundle_map().filter(|_| !rows.is_empty()) else {
             return;
         };
-        let (mut runtime, mut states) = self.host.lock_callback_guards().await;
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
         let Ok(known) = self
             .states
             .quest_callbacks
@@ -643,7 +643,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         if !due {
             return;
         }
-        let (mut runtime, mut states) = self.host.lock_callback_guards().await;
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
         let mut worn = BTreeSet::new();
         let mut worn_due = BTreeMap::new();
         let mut started = Vec::new();
@@ -729,7 +729,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         if due.is_empty() {
             return;
         }
-        let (mut runtime, mut states) = self.host.lock_callback_guards().await;
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
         for (on, script) in due.into_iter().filter_map(|number| rows.get(number)) {
             let Some((actor, at)) = inside(&runtime, &on.near)
                 .into_iter()

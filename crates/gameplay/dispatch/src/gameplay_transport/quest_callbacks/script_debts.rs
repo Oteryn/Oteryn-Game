@@ -5,7 +5,6 @@
 use super::*;
 use std::collections::BTreeSet;
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_debts::Payment;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_debts::*;
 

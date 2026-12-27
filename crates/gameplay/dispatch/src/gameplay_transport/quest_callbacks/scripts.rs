@@ -58,11 +58,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn world_seconds(&self) -> Option<i64> {
-        let clock =
-            crate::gameplay_transport::connection::FreshAdmissionAuthority::world_clock_utc_ms(
-                self,
-            );
-        i64::try_from(clock? / 1_000).ok()
+        self.quests().world_seconds()
     }
 
     pub(in crate::gameplay_transport) fn first_failing<'a>(
@@ -109,15 +105,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.quests().scripts_admit(callback, turn).await
     }
 
-    pub(in crate::gameplay_transport) async fn settle_scripts(
-        &self,
-        callback: &str,
-        turn: &Turn,
-        result: UseDisposition,
-    ) {
-        self.quests().settle_scripts(callback, turn, result).await;
-    }
-
     pub(in crate::gameplay_transport) async fn use_tool_script(
         &self,
         actor: ExactActorRef,
@@ -160,10 +147,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         due_us: u64,
     ) {
         self.quests().act(arg1, map, turn, action, place, due_us);
-    }
-
-    pub(super) async fn run_due_scripts(&self) {
-        self.quests().run_due_scripts().await;
     }
 }
 

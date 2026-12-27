@@ -40,6 +40,5 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phas
     ActivePhase, Registry, placement,
 };
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::encounter_phases::{
-    apply_wave_curses, bind, dispatch_shard_explosions, room_action, tick, tick_due_fire,
-    tick_linked_waves,
+    apply_wave_curses, bind, dispatch_shard_explosions, tick, tick_due_fire, tick_linked_waves,
 };

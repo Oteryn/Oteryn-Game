@@ -198,3 +198,29 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         self.owe_blast(&fuse, at);
     }
 }
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    /// Called by the source owner cycle; bounded by the burning items and the waiting scripts.
+    pub async fn burn_fuses(&self) {
+        self.refresh_harm_wards().await;
+        self.run_due_scripts().await;
+        let now = self.owner_now().get();
+        let due = match self.states.quest_callbacks.fuses.lock() {
+            Ok(fuses) if !fuses.0.is_empty() => fuses.due(now),
+            _ => return,
+        };
+        let Some(map) = self.bundle_map() else { return };
+        for (key, fuse) in due {
+            let (stage, due_us) = match fuse.stage {
+                Stage::Burning => self.ignite(map, key, &fuse, now),
+                Stage::Lit => {
+                    self.blow_up(map, key, &fuse);
+                    (None, now)
+                }
+            };
+            if let Ok(mut fuses) = self.states.quest_callbacks.fuses.lock() {
+                fuses.next(key, stage, due_us);
+            }
+        }
+    }
+}

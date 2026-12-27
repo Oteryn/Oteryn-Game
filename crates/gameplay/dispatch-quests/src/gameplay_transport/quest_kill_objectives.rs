@@ -303,7 +303,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
 
 impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     pub async fn refresh_native_objective_snapshot(&self, session: GameSessionId) {
-        let (runtime, attack) = self.host.quest_turn_with(&self.states.attack).await;
+        let (runtime, attack) = self.quest_turn_with(&self.states.attack).await;
         self.refresh_native_objective_snapshot_in_runtime(&runtime, session, attack.kills());
     }
 

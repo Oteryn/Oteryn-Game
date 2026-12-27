@@ -303,7 +303,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let mut turn = Turn::of_player(actor, command, at);
         turn.carried = script.asks_carried().then(|| carried_keys(inventory));
         let waits = self.boss_waits(&turn, &[script]).await;
-        let (mut runtime, mut states) = self.host.lock_callback_guards().await;
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
         if states.is_dead(actor)
             || !states.spell_idle(&runtime, actor, session)
             || !self.admits(map, (&mut runtime, &mut states), &turn, script, &waits)
@@ -328,7 +328,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             return;
         };
         self.host.refresh_quest_session(session, false).await;
-        let (mut runtime, mut states) = self.host.lock_callback_guards().await;
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
         let own = CommandRef::new(session, command.command_id());
         for script in scripts {
             let Some(at) = place_of(&runtime, actor) else {

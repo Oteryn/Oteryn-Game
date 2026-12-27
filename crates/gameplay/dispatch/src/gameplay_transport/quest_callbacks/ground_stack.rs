@@ -18,17 +18,6 @@ use oteryn_gameplay_quests::quest::ground_stack::GroundStackSnapshot;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn retain_ground_candidates(
-        &self,
-        permit: &SpellLanePermit,
-        map: &BundleMap,
-        candidates: &mut Vec<&Callback>,
-    ) -> bool {
-        self.quests()
-            .retain_ground_candidates(permit, map, candidates)
-            .await
-    }
-
     pub(super) fn ground_requirements_match(
         &self,
         runtime: &ChannelRuntimeV1,

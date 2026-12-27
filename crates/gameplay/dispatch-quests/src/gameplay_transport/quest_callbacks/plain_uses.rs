@@ -71,7 +71,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             return UseOutcome::rejected();
         };
         let ready = {
-            let (runtime, states) = self.host.lock_callback_guards().await;
+            let (runtime, states) = self.lock_callback_guards().await;
             place_of(&runtime, actor).is_some_and(|player| {
                 player.floor == at.floor
                     && player.x.abs_diff(at.x) <= 1
@@ -121,7 +121,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             return entered;
         };
         let turn = Turn::of_player(actor, command, at);
-        let (mut runtime, mut states) = self.host.lock_callback_guards().await;
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
         if states.is_dead(actor) || runtime.read_actor_position(actor) != Ok(entered) {
             return runtime.read_actor_position(actor).unwrap_or(entered);
         }

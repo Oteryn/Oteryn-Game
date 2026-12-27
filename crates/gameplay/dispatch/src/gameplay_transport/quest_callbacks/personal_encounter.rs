@@ -1,4 +1,5 @@
 //! Native actor identities keep an encounter occupied even after its creatures leave the room.
+#[cfg(test)]
 use super::*;
 
 #[cfg(test)]
@@ -8,7 +9,9 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::personal
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::personal_encounter::MAX_PERSONAL_ENCOUNTERS;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::personal_encounter::{Cohorts, Origin, Reservation};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::personal_encounter::{Cohorts, Reservation};
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::personal_encounter::Origin;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {

@@ -91,6 +91,7 @@ pub mod timira;
 pub mod timira_bonus;
 pub mod vitals;
 
+use super::AdmissionOwners;
 use super::actor_spell::ChannelSpellStates;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::quest_state::QuestCause;
@@ -1120,4 +1121,35 @@ pub fn world_requirements_match(map: &BundleMap, callback: &Callback) -> bool {
                         })
                 })
     })
+}
+
+pub type CallbackGuards<'a> = (
+    tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
+    tokio::sync::MutexGuard<'a, ChannelSpellStates>,
+);
+
+impl AdmissionOwners<'_, '_, '_> {
+    pub async fn quest_turn_with<'a, T>(
+        &'a self,
+        other: &'a tokio::sync::Mutex<T>,
+    ) -> (
+        tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
+        tokio::sync::MutexGuard<'a, T>,
+    ) {
+        loop {
+            let runtime = self.runtime.lock().await;
+            if let Ok(state) = other.try_lock() {
+                return (runtime, state);
+            }
+            drop(runtime);
+            let state = other.lock().await;
+            if let Ok(runtime) = self.runtime.try_lock() {
+                return (runtime, state);
+            }
+        }
+    }
+
+    pub async fn lock_callback_guards(&self) -> CallbackGuards<'_> {
+        self.quest_turn_with(&self.states.spell_states).await
+    }
 }

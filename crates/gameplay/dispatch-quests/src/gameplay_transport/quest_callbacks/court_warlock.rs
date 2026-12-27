@@ -554,7 +554,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     }
 
     pub async fn publish_paid_source_boss(&self, map: &BundleMap, id: [u8; 16]) -> bool {
-        let (mut runtime, mut states) = self.host.quest_turn_with(&self.states.spell_states).await;
+        let (mut runtime, mut states) = self.quest_turn_with(&self.states.spell_states).await;
         let Ok(mut pending) = self.states.quest_callbacks.source_boss.lock() else {
             return false;
         };

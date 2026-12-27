@@ -3,7 +3,6 @@ use super::*;
 #[cfg(test)]
 use crate::content::{CollisionClass, LogicalCell};
 use crate::map::{facts::QuestCallbackProjection, view::EntryFacts};
-use oteryn_gameplay_quests::quest::world_callbacks::ActorRelativeSpawn;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::encounter::EncounterVisits;
 #[cfg(test)]
@@ -25,26 +24,10 @@ pub(super) mod thalassara_access;
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::encounter::{
     FollowUpStart, pending_encounter_matches, start_follow_up_wave,
 };
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::encounter::{
-    ReservedEncounter, STEP_ORIGIN, koshei_defender,
-};
 #[cfg(test)]
 use oteryn_gameplay_quests::quest::world_callbacks::cradle::KEY as CRADLE_BATTLE_LEVER;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) fn has_encounter_victory(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        callback: &Callback,
-        source: &str,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        position: MovementLocalPosition,
-    ) -> bool {
-        self.quests()
-            .has_encounter_victory(runtime, callback, source, actor, session, position)
-    }
-
     pub(in crate::gameplay_transport) async fn settle_quest_encounter_death(
         &self,
         target: ExactActorRef,
@@ -54,17 +37,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.quests()
             .settle_quest_encounter_death(target, creature, position)
             .await
-    }
-
-    pub(super) fn spawn_relative_quest_creature(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        map: &BundleMap,
-        actor: ExactActorRef,
-        spawn: &ActorRelativeSpawn,
-    ) {
-        self.quests()
-            .spawn_relative_quest_creature(runtime, map, actor, spawn);
     }
 
     pub(in crate::gameplay_transport) fn encounter_blocks_channel_switch(
@@ -108,127 +80,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             preflight,
             cause,
             reservation,
-            projection,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn reserve_encounter_deployment(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        map: &BundleMap,
-        callback: &Callback,
-        key: u64,
-        revision: u64,
-        after: EntryFacts,
-        cause: QuestCause,
-        reservation: &mut personal_encounter::Reservation<'_>,
-    ) -> Result<ReservedEncounter, UseDisposition> {
-        self.quests().reserve_encounter_deployment(
-            runtime,
-            states,
-            actor,
-            session,
-            map,
-            callback,
-            key,
-            revision,
-            after,
-            cause,
-            reservation,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn publish_reserved_encounter(
-        &self,
-        reserved: ReservedEncounter,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        map: &BundleMap,
-        callback: &Callback,
-        key: u64,
-        revision: u64,
-        after: EntryFacts,
-        cause: QuestCause,
-        lever: crate::map::facts::SourceBossLeverProjection,
-        personal: Option<&mut personal_encounter::Reservation<'_>>,
-    ) -> UseDisposition {
-        self.quests().publish_reserved_encounter(
-            reserved, runtime, states, actor, session, map, callback, key, revision, after, cause,
-            lever, personal,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) async fn deliver_coffin(
-        &self,
-        runtime_guard: tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
-        states_guard: tokio::sync::MutexGuard<'_, ChannelSpellStates>,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        map: &BundleMap,
-        callback: &Callback,
-        key: u64,
-        expected: u64,
-        after: EntryFacts,
-        cause: QuestCause,
-        permit: &SpellLanePermit,
-        fence: Option<CurrentCharacterGameplayFence>,
-        reservation: Option<&mut personal_encounter::Reservation<'_>>,
-        kind: VampireCoffinKind,
-    ) -> UseDisposition {
-        self.quests()
-            .deliver_coffin(
-                runtime_guard,
-                states_guard,
-                actor,
-                session,
-                map,
-                callback,
-                key,
-                expected,
-                after,
-                cause,
-                permit,
-                fence,
-                reservation,
-                kind,
-            )
-            .await
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn preflight_personal_quest_encounter(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        map: &BundleMap,
-        callback: &Callback,
-        key: u64,
-        expected_revision: u64,
-        after: EntryFacts,
-        cause: QuestCause,
-        projection: Option<&QuestCallbackProjection>,
-    ) -> UseDisposition {
-        self.quests().preflight_personal_quest_encounter(
-            runtime,
-            states,
-            actor,
-            session,
-            map,
-            callback,
-            key,
-            expected_revision,
-            after,
-            cause,
             projection,
         )
     }
