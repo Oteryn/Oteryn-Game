@@ -1465,7 +1465,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
     /// The weapon of the player pays for its own hit, not for one of its creature.
     pub fn spend_pvp_charge(&self, hit: &PvpSwing) {
         if hit.companion.is_none() && hit.weapon.ranged.is_none() {
-            self.host.spend_weapon_charge(hit.session);
+            self.spend_weapon_charge(hit.session);
         }
     }
 
@@ -1685,8 +1685,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         };
         pass.at("pass_spell_lane");
         let (permit, refused) =
-            crate::durability::observe_checkout_refusal(self.host.optional_spell_lane_permit())
-                .await;
+            crate::durability::observe_checkout_refusal(self.optional_spell_lane_permit()).await;
         let Some(mut pvp_permit) = permit else {
             // The lane can hold a parked shot whose receipt needs the write connection.
             *starved |= refused.is_some();
@@ -2424,7 +2423,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                     entry.state = state_after;
                     entry.next_ordinal = ordinal_after;
                 }
-                if self.host.charged_weapon_may_move(session) {
+                if self.charged_weapon_may_move(session) {
                     due.at("weapon_in_command");
                     if let Some(index) = attack.index(actor, session) {
                         let entry = &mut attack.entries[index];
@@ -2993,7 +2992,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 };
                 if selected.weapon.ranged.is_none() && !split_melee && physical_immune {
                     due.settled();
-                    self.host.spend_weapon_charge(entry.session);
+                    self.spend_weapon_charge(entry.session);
                     continue;
                 }
                 if let Some(ranged) = &selected.weapon.ranged
@@ -3058,7 +3057,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 });
                 if physical_immune && secondary_immune {
                     due.settled();
-                    self.host.spend_weapon_charge(entry.session);
+                    self.spend_weapon_charge(entry.session);
                     if train {
                         train_swing(
                             &mut states,
@@ -3232,7 +3231,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 if landed <= 0 {
                     due.settled();
                     if selected.weapon.ranged.is_none() {
-                        self.host.spend_weapon_charge(entry.session);
+                        self.spend_weapon_charge(entry.session);
                     }
                     if train {
                         train_swing(
@@ -3347,7 +3346,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 };
                 due.settled();
                 if selected.weapon.ranged.is_none() {
-                    self.host.spend_weapon_charge(entry.session);
+                    self.spend_weapon_charge(entry.session);
                 }
                 if result.committed_health_loss().is_some() {
                     states.apply_received_damage_reflection(

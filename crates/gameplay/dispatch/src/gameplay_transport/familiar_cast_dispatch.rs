@@ -46,19 +46,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
-    pub(in crate::gameplay_transport) async fn reconcile_pending_familiar_for_control_loss<
-        A: CurrentSpellAccessOwner + Sync,
-    >(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        access: &A,
-    ) -> Option<NativeCastDispatch> {
-        self.combat()
-            .reconcile_pending_familiar_for_control_loss(actor, session, access)
-            .await
-    }
-
     pub(in crate::gameplay_transport) async fn retry_waiting_familiar_return<
         A: CurrentSpellAccessOwner + Sync,
     >(

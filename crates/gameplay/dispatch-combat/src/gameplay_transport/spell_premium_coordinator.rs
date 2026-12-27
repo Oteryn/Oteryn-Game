@@ -93,10 +93,9 @@ pub async fn premium_binding_checkout<T, F: Future<Output = Result<T, Durability
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(test)]
 #[test]
-pub fn review_admission_premium_binding_retries_both_reads()
--> Result<(), Box<dyn std::error::Error>> {
+fn review_admission_premium_binding_retries_both_reads() -> Result<(), Box<dyn std::error::Error>> {
     tokio::runtime::Builder::new_current_thread()
         .enable_time()
         .start_paused(true)

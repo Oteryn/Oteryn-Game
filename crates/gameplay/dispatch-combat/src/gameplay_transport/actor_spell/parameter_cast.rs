@@ -996,7 +996,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         session: GameSessionId,
         access: &A,
     ) -> Option<ParameterCastDispatch> {
-        let Some(mut permit) = self.host.optional_spell_lane_permit().await else {
+        let Some(mut permit) = self.optional_spell_lane_permit().await else {
             return self
                 .states
                 .spell_states
@@ -1282,7 +1282,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         let permit = match lane {
             Some(permit) => permit,
             None => {
-                acquired = match self.host.cast_spell_lane_permit().await {
+                acquired = match self.cast_spell_lane_permit().await {
                     Ok(permit) => permit,
                     Err(error) => {
                         let error = error.into();

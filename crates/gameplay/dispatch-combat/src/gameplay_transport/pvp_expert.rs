@@ -50,7 +50,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         command_id: u64,
         modes: ExpertFightModes,
     ) -> Result<Result<AttackIntentDisposition, RefusalDetail>, DurabilityError> {
-        let permit = match self.host.try_spell_lane_permit().await.checkout_outcome() {
+        let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(permit) => permit,
             crate::durability::CheckoutOutcome::Busy(busy) => {
                 oteryn_gameplay_dispatch_core::gameplay_transport::flag_busy(busy);
@@ -68,7 +68,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Option<ExpertFightModes> {
-        let permit = self.host.optional_spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         self.publish_expert_modes(actor, session, 1, None, &permit)
             .await
             .ok()?

@@ -6,22 +6,22 @@ use super::{
     cast::CastNode,
     tcp_tls::{FrameReader, write_frame},
 };
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::cast_observer::ingress;
+use oteryn_gameplay_dispatch_combat::gameplay_transport::cast_observer::{
+    observer_input_result, write_immediate_frame,
+};
 use oteryn_gameplay_social::cast::{
     Content, Error,
     service::{Operation, Reply},
 };
 use oteryn_protocol_oteryn::cast::{Envelope, Message};
-use std::{
-    pin::Pin,
-    sync::{Arc, Mutex},
-    task::{Context, Poll, Waker},
-    time::Duration,
-};
+#[cfg(test)]
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+#[cfg(test)]
+use std::task::{Context, Poll};
+use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
-
-pub(super) fn ingress(frame: &[u8]) -> bool {
-    frame.starts_with(&[8, 16])
-}
 
 pub(super) async fn serve<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     stream: S,
@@ -200,31 +200,6 @@ async fn serve_joined<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
         sequence = *next.lock().map_err(|_| Error::Unavailable)?;
     }
     Ok(())
-}
-
-fn write_immediate_frame<S: AsyncWrite + Unpin>(writer: &mut S, bytes: &[u8]) -> bool {
-    // Tokio may yield for its task budget even when the socket is writable.
-    // Only this one synchronous attempt is unconstrained: real backpressure,
-    // a partial write or a pending flush still terminates the observer while
-    // the final writer remains inside the revocation barrier.
-    let mut attempt = std::pin::pin!(tokio::task::unconstrained(std::future::poll_fn(|cx| {
-        Poll::Ready(
-            matches!(Pin::new(&mut *writer).poll_write(cx, bytes), Poll::Ready(Ok(n)) if n == bytes.len())
-                && matches!(Pin::new(&mut *writer).poll_flush(cx), Poll::Ready(Ok(()))),
-        )
-    })));
-    let mut context = Context::from_waker(Waker::noop());
-    matches!(
-        std::future::Future::poll(attempt.as_mut(), &mut context),
-        Poll::Ready(true)
-    )
-}
-
-fn observer_input_result(result: Result<Reply, Error>, chat: bool) -> Result<(), Error> {
-    match result {
-        Err(Error::Muted | Error::Full) if chat => Ok(()),
-        result => result.map(|_| ()),
-    }
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

@@ -38,7 +38,6 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             None => None,
         };
         let permit = self
-            .host
             .optional_spell_lane_permit()
             .await
             .ok_or(CharacterProgressionError::AuthorityRejected)?;

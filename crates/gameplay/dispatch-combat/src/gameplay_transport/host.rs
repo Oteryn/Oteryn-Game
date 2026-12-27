@@ -4,21 +4,24 @@ use crate::combat::CapturedRewardPrincipal;
 use crate::content::creature_reward::CreatureRewardTable;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{NativeEntryMovementCells, QualifiedNativeEntryRoom};
+use crate::domain;
 use crate::domain::CharacterId;
+use crate::durability::cast_consent::CastConsent;
 use crate::durability::channel_batch::SaveSession;
 use crate::durability::character_death::CommittedCharacterDeath;
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence,
 };
 use crate::durability::character_revision_sequencer::RevisionSlot;
-use crate::durability::cyclopedia_character::combat::CombatSnapshotReceipt;
 use crate::durability::item_mint_audit::Type2Transaction;
+use crate::durability::item_queue::QueuedItem;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::item_transfer::InventoryItem;
 use crate::durability::item_use::ItemUseInventory;
 use crate::durability::spell_item_transaction::StandingTileWrite;
 use crate::durability::spell_owner_commit::{SpellCommitWindow, SpellLanePermit};
 use crate::durability::task_board::BountyTalismanSnapshot;
-use crate::durability::{CheckoutResult, DurabilityError, HolderBusy, character_equipment};
+use crate::durability::{DurabilityError, HolderBusy, character_equipment};
 use crate::foundation::runtime_actor_spell_types::CombatBatchReceipt;
 use crate::foundation::{
     ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementPositionSnapshot,
@@ -27,6 +30,8 @@ use crate::gameplay_transport::attack::drain::{AttackOwners, PvpEquipment};
 use crate::gameplay_transport::attack::ranged::{
     PendingShot, ShotImpact, ShotPayment, ShotPlayers, StagedShot,
 };
+use crate::gameplay_transport::cast::CastFactsRefusal;
+use crate::gameplay_transport::cast::viewer::Viewport;
 use crate::gameplay_transport::pvp_live::{PreparedPvpTarget, PvpSwingTarget, StagedPvpEquipment};
 use crate::map::boot::BundleMap;
 use crate::spell::SpellDefinition;
@@ -34,6 +39,7 @@ use crate::spell::chain::TilePosition;
 use crate::spell::owned_cast_facts::OwnedCastFacts;
 use crate::world_runtime::LocalObjectRuntime;
 use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
+use oteryn_gameplay_dispatch_core::gameplay_transport::LaneStepError;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::training_save::TrainingSave;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{
     ChannelSpellStates, SpellCastOutcome,
@@ -42,7 +48,9 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::analytics_spool::Cause;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::drain::SelectedSwing;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{ActorAttack, ChannelAttackStates};
 use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::ChannelJournal;
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
+use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_core::gameplay_transport::imbuement_clock::ImbuementAvailability;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::enchanting::PendingEnchanting;
@@ -59,6 +67,9 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::source_names::{
 use oteryn_gameplay_dispatch_core::gameplay_transport::wire_position::WirePositionFrame;
 use oteryn_gameplay_domain::domain::condition::DotElement;
 use oteryn_protocol_oteryn::actor_spell::SpellCastIntent;
+use oteryn_protocol_oteryn::cast::PublicMedia;
+use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::future::Future;
 use std::sync::Arc;
@@ -114,14 +125,6 @@ pub trait CombatHost: Sync {
         command_id: u64,
         intent: SpellCastIntent,
     ) -> impl Future<Output = SpellCastOutcome>;
-
-    fn cast_spell_lane_permit(
-        &self,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
-    >;
-
-    fn charged_weapon_may_move(&self, session: GameSessionId) -> bool;
 
     fn commit_agent_jam(
         &self,
@@ -237,10 +240,6 @@ pub trait CombatHost: Sync {
         cause: Cause,
     );
 
-    fn optional_spell_lane_permit(
-        &self,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>;
-
     fn owes_training(&self, session: GameSessionId) -> bool;
 
     fn owner_now(&self) -> SemanticTimeMicros;
@@ -343,13 +342,6 @@ pub trait CombatHost: Sync {
         receipts: impl Iterator<Item = &'r CombatBatchReceipt>,
     );
 
-    fn refresh_cyclopedia_combat(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        expected_fence: Option<CurrentCharacterItemFence>,
-    ) -> impl Future<Output = Result<CombatSnapshotReceipt, ()>>;
-
     fn resolve_condition_potion_attempt(
         &self,
         permit: &mut SpellLanePermit,
@@ -432,14 +424,6 @@ pub trait CombatHost: Sync {
 
     fn source_boss_publishing(&self, session: GameSessionId) -> bool;
 
-    fn spell_lane_permit(
-        &self,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
-    >;
-
-    fn spend_weapon_charge(&self, session: GameSessionId);
-
     #[allow(clippy::too_many_arguments)]
     fn stage_shot(
         &self,
@@ -461,13 +445,121 @@ pub trait CombatHost: Sync {
         stop: bool,
     ) -> impl Future<Output = bool>;
 
-    fn try_spell_lane_permit(
-        &self,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = CheckoutResult<SpellLanePermit>> + Send + '_>,
-    >;
-
     fn wire_position_frame(&self, runtime: &ChannelRuntimeV1) -> Option<WirePositionFrame>;
 
     fn worn_item_used_up(&self, session: GameSessionId);
+
+    fn activity_account(&self, admitted: AdmittedSession) -> Option<[u8; 16]>;
+
+    fn cast_facts(
+        &self,
+        admitted: AdmittedSession,
+    ) -> impl Future<Output = Result<oteryn_gameplay_social::spectate::TargetFacts, CastFactsRefusal>>;
+
+    fn cast_map(
+        &self,
+        admitted: AdmittedSession,
+    ) -> impl Future<Output = Option<(Viewport, Vec<PublicMedia>)>>;
+
+    fn cast_projection_value(
+        &self,
+        admitted: AdmittedSession,
+        viewport: Viewport,
+    ) -> impl Future<
+        Output = Option<(
+            Vec<domain::CharacterId>,
+            oteryn_gameplay_social::cast::Scene,
+            Vec<(domain::CharacterId, CastConsent)>,
+            Vec<EntityRef>,
+        )>,
+    >;
+
+    fn checkpoint_at_actor_end(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = bool>;
+
+    fn checkpoint_timed_equipment(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+    ) -> impl Future<Output = bool>;
+
+    fn current_quest_fence_within(
+        &self,
+        budget: &AdmissionRetryBudget<'_>,
+        session: GameSessionId,
+    ) -> impl Future<Output = Result<Option<CurrentCharacterGameplayFence>, ()>>;
+
+    fn end_door_calls(&self, session: GameSessionId) -> impl Future<Output = bool>;
+
+    fn has_pending_paid_quest_callback(&self, session: GameSessionId) -> bool;
+
+    fn lift_kept_logout(
+        &self,
+        session: GameSessionId,
+        actor: ExactActorRef,
+    ) -> impl Future<Output = ()>;
+
+    fn newhaven_travel_settled(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = bool>;
+
+    fn read_admission_effects(
+        &self,
+        session: GameSessionId,
+    ) -> impl Future<Output = Result<Option<AdmissionEffects>, ()>>;
+
+    fn reconcile_pending_item_effects(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = bool>;
+
+    fn reconcile_reserved_uses_before_control_loss(
+        &self,
+        session: GameSessionId,
+    ) -> impl Future<Output = bool>;
+
+    fn recover_pending_soul_war_source_use(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = bool>;
+
+    fn refresh_herald_rune_fields(&self) -> impl Future<Output = Option<()>> + Send;
+
+    fn resolve_cloak_blood_steps(
+        &self,
+        permit: &SpellLanePermit,
+    ) -> impl Future<Output = Result<bool, HolderBusy>> + Send;
+
+    fn resolve_player_trades(
+        &self,
+        permit: &SpellLanePermit,
+    ) -> impl Future<Output = Result<(), DurabilityError>> + Send;
+
+    fn resolve_primal_pod_steps(
+        &self,
+        permit: &SpellLanePermit,
+    ) -> impl Future<Output = Result<(), DurabilityError>> + Send;
+
+    fn resolve_spite_steps(
+        &self,
+        permit: &SpellLanePermit,
+    ) -> impl Future<Output = Result<bool, LaneStepError>> + Send;
+
+    fn rune_charge(
+        &self,
+        command: UseCommand,
+        fence: &CurrentCharacterItemFence,
+        carried: &ItemUseInventory,
+        item: &InventoryItem,
+    ) -> Result<(QueuedItem, ItemUseInventory), UseDisposition>;
+
+    fn settle_paid_quest_callbacks(&self, session: GameSessionId) -> impl Future<Output = bool>;
 }

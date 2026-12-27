@@ -460,10 +460,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         // The Cyclopedia's combat page follows the worn equipment; its own reads would otherwise
         // repeat for every swing.
         if inputs.is_none_or(|inputs| inputs.equipment_read) {
-            let _ = self
-                .host
-                .refresh_cyclopedia_combat(actor, session, None)
-                .await;
+            let _ = self.refresh_cyclopedia_combat(actor, session, None).await;
         }
     }
 }

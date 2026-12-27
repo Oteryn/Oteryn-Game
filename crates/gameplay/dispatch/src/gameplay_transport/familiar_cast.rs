@@ -203,6 +203,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    #[cfg(test)]
     pub(in crate::gameplay_transport) async fn reconcile_pending_familiar_logout(
         &self,
         actor: ExactActorRef,

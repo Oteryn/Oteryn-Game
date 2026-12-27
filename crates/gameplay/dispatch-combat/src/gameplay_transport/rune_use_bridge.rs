@@ -16,6 +16,7 @@ use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::num::NonZeroU32;
+pub mod from_memory;
 pub mod replay;
 pub mod revision;
 

@@ -20,7 +20,7 @@ use super::super::super::ComposedFreshAdmission;
 use super::super::SpellCastOutcome;
 use super::*;
 use crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner;
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::from_memory::{CarriedRune, CastGuards, MemoryCast, casts_from_the_bag, ground_in_memory};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::from_memory::{CarriedRune, casts_from_the_bag, ground_in_memory};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) fn casts_from_memory(&self) -> bool {
@@ -33,28 +33,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: &SpellCastIntent,
     ) -> bool {
         self.combat().may_cast_from_memory(session, intent)
-    }
-
-    pub(in crate::gameplay_transport) fn may_use_rune_from_memory(
-        &self,
-        session: GameSessionId,
-    ) -> bool {
-        self.combat().may_use_rune_from_memory(session)
-    }
-
-    pub(in crate::gameplay_transport) async fn cast_carried_rune<
-        A: CurrentSpellAccessOwner + Sync,
-    >(
-        &self,
-        arg1: (ExactActorRef, CommandRef, &SpellDefinition),
-        access: &A,
-        guards: CastGuards<'_>,
-        objects: &LocalObjectRuntime,
-        rune: CarriedRune<'_>,
-    ) -> MemoryCast {
-        self.combat()
-            .cast_carried_rune(arg1, access, guards, objects, rune)
-            .await
     }
 
     pub(in crate::gameplay_transport) async fn cast_from_memory<

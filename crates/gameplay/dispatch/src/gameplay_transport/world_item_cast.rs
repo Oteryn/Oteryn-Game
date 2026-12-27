@@ -13,18 +13,6 @@ pub use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::world_
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::world_item_cast::PreparedWorldItemCast;
 
 impl super::super::ComposedFreshAdmission<'_, '_, '_> {
-    pub(in crate::gameplay_transport) async fn reconcile_pending_world_items<
-        A: super::super::spell_access_facts::CurrentSpellAccessOwner + Sync,
-    >(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        access: &A,
-    ) -> NativeCastDispatch {
-        self.combat()
-            .reconcile_pending_world_items(actor, session, access)
-            .await
-    }
     pub(in crate::gameplay_transport) async fn cast_world_items<
         A: super::super::spell_access_facts::CurrentSpellAccessOwner + Sync,
     >(

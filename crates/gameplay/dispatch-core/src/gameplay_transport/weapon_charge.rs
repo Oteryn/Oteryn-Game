@@ -546,7 +546,7 @@ impl AdmissionOwners<'_, '_, '_> {
     }
 
     /// The worn weapon that pays for a swing, as the copy of the worn items knows it.
-    fn with_charged_weapon<T>(
+    pub fn with_charged_weapon<T>(
         &self,
         session: GameSessionId,
         with: impl FnOnce(&NativeGameplayState, &EquippedItem) -> T,

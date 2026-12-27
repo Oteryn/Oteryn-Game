@@ -444,7 +444,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             if oteryn_gameplay_dispatch_core::gameplay_transport::weapon_charge::spell_uses_a_charge(
                 spell.key.as_str(),
             ) {
-                self.host.spend_weapon_charge(session);
+                self.spend_weapon_charge(session);
             }
             if spell.aggressive {
                 attack.record_aggressive_spell(runtime, actor, session, at);
