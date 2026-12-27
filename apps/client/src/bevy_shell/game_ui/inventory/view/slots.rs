@@ -24,7 +24,11 @@ pub(super) fn equipment_grid(
                 width: px(size.x),
                 height: px(size.y),
                 // Sidebar and HUD padding already contribute 5 of changeSize's 8 px.
-                margin: UiRect { left: px(3.), top: px(TOP), ..default() },
+                margin: UiRect {
+                    left: px(3.),
+                    top: px(TOP),
+                    ..default()
+                },
                 flex_shrink: 0.,
                 ..default()
             },
@@ -54,7 +58,11 @@ pub(super) fn equipment_grid(
             .id();
         commands.entity(area).add_child(column);
         stat_box(
-            commands, skins, column, "soulAndCapacity", COMPACT_STATS,
+            commands,
+            skins,
+            column,
+            "soulAndCapacity",
+            COMPACT_STATS,
             &[("Cap", &cap), ("Soul", &soul)],
         );
         let blessings = corner(commands, px(0.), Val::Auto);
@@ -162,7 +170,14 @@ pub(super) fn equipment_grid(
                 .try_insert(super::super::expiry::EquipmentCell);
         }
         if let Some((caption, value)) = stat {
-            stat_box(commands, skins, column, caption, STAT_BOX, &[(caption, value)]);
+            stat_box(
+                commands,
+                skins,
+                column,
+                caption,
+                STAT_BOX,
+                &[(caption, value)],
+            );
         }
     }
     // Blessings beside the minimise button, the store inbox in the top right corner.

@@ -519,12 +519,31 @@ fn project(
             }
         }
     }
-    let pl = oteryn_client_ui::localization::current() == oteryn_client_ui::localization::Language::Pl;
+    let pl =
+        oteryn_client_ui::localization::current() == oteryn_client_ui::localization::Language::Pl;
     let composer_mode = match panel.console.mode {
-        oteryn_client_ui::chat::ComposerMode::On => if pl { "Czat wÅ‚." } else { "Chat On" },
-        oteryn_client_ui::chat::ComposerMode::Auto => if pl { "Czat auto" } else { "Chat Auto" },
+        oteryn_client_ui::chat::ComposerMode::On => {
+            if pl {
+                "Czat wÅ‚."
+            } else {
+                "Chat On"
+            }
+        }
+        oteryn_client_ui::chat::ComposerMode::Auto => {
+            if pl {
+                "Czat auto"
+            } else {
+                "Chat Auto"
+            }
+        }
         oteryn_client_ui::chat::ComposerMode::Off
-        | oteryn_client_ui::chat::ComposerMode::Temporary => if pl { "Czat wyÅ‚." } else { "Chat Off" },
+        | oteryn_client_ui::chat::ComposerMode::Temporary => {
+            if pl {
+                "Czat wyÅ‚."
+            } else {
+                "Chat Off"
+            }
+        }
     };
     for children in &chat_mode_buttons {
         for child in children {

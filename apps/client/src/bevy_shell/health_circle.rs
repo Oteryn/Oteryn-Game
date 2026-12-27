@@ -137,7 +137,9 @@ fn project(
         let center = Vec2::from(scene.health_circle_center()) + offset + viewport.origin.as_vec2();
         let scale = windows.single().map_or(1., Window::scale_factor);
         factor = scale * ui_scale.as_ref().map_or(1., |s| s.0);
-        let ui_scale = ui_scale.as_ref().map_or(preferences.interface_scale as f32 / 100., |s| s.0);
+        let ui_scale = ui_scale
+            .as_ref()
+            .map_or(preferences.interface_scale as f32 / 100., |s| s.0);
         let width = f32::from(preferences.arcs.width.unwrap_or(preferences.arcs.size)) * ui_scale;
         let height = f32::from(preferences.arcs.height.unwrap_or(preferences.arcs.size)) * ui_scale;
         let distance = preferences.arcs.distance as f32 * ui_scale;

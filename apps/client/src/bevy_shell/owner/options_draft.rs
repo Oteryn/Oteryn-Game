@@ -15,7 +15,9 @@ impl HostOwner {
     pub(in crate::bevy_shell) fn open_entry_options(&mut self) {
         if self.phase != Phase::Closed
             && !self.settings.open
-            && (self.login.visible || self.selection.pending().is_some() || self.selection.topology_pending().is_some())
+            && (self.login.visible
+                || self.selection.pending().is_some()
+                || self.selection.topology_pending().is_some())
         {
             self.begin_options_draft();
         }

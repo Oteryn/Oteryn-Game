@@ -190,7 +190,6 @@ fn each_side_shows_an_enabled_bar_on_its_own_dock() -> TestResult {
     Ok(())
 }
 
-
 #[test]
 fn docked_arrow_glyphs_turn_and_navigation_disables_at_the_visible_limits() -> TestResult {
     let (mut app, _) = fixture()?;
@@ -212,7 +211,8 @@ fn docked_arrow_glyphs_turn_and_navigation_disables_at_the_visible_limits() -> T
     for arrow in [last, next] {
         assert!(!disabled(&app, arrow));
     }
-    let glyph = app.world_mut()
+    let glyph = app
+        .world_mut()
         .query_filtered::<(Entity, &ChildOf), With<arrows::Glyph>>()
         .iter(app.world())
         .find_map(|(entity, parent)| (parent.parent() == next).then_some(entity))
@@ -227,7 +227,13 @@ fn docked_arrow_glyphs_turn_and_navigation_disables_at_the_visible_limits() -> T
     for arrow in [last, next] {
         assert!(disabled(&app, arrow));
     }
-    let link = &app.world().non_send::<HostOwner>().play.as_ref().ok_or("play")?.link;
+    let link = &app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link;
     assert!(link.bar_gesture(BarGesture::Configure {
         bar: 0,
         dock: crate::play::BarDock::Right,

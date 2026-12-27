@@ -201,9 +201,11 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
         &crate::bevy_shell::game_ui::cyclopedia::artwork::Portrait,
         &Node,
     )>();
-    assert!(portraits.iter(app.world()).any(|(look, node)| {
-        look.0 == 226 && node.width == px(66.) && node.height == px(66.)
-    }));
+    assert!(
+        portraits.iter(app.world()).any(|(look, node)| {
+            look.0 == 226 && node.width == px(66.) && node.height == px(66.)
+        })
+    );
 
     let mut editor = app
         .world_mut()

@@ -55,7 +55,9 @@ pub(super) fn render(
         commands,
         skins,
         parent,
-        oteryn_client_ui::tr!("Save named build replaces the same name. Loaded points are a proposal; Save applies them. Codes contain points only."),
+        oteryn_client_ui::tr!(
+            "Save named build replaces the same name. Loaded points are a proposal; Save applies them. Codes contain points only."
+        ),
     );
 }
 pub(super) fn text_field(

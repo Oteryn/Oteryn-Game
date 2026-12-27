@@ -242,7 +242,11 @@ impl Scene {
                     continue;
                 }
                 let shift = i64::from(floor) - center;
-                cover.cover(i64::from(x) + shift - left, i64::from(y) + shift - top, floor);
+                cover.cover(
+                    i64::from(x) + shift - left,
+                    i64::from(y) + shift - top,
+                    floor,
+                );
             }
         }
         self.sprites.lighting.sources = sources;
@@ -395,9 +399,9 @@ mod actor_motion;
 
 #[path = "features/0006-world-spatial-entities/scene.rs"]
 mod live_entities;
-mod name_layout;
 #[path = "features/local-minimap/scene.rs"]
 mod minimap;
+mod name_layout;
 #[path = "features/local-reference-preferences/scene_hud.rs"]
 mod reference_hud;
 

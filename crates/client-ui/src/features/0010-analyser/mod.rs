@@ -25,7 +25,7 @@ mod compact;
 #[path = "state/display.rs"]
 pub mod display;
 mod input;
-pub use compact::{compact_rows,compact_with_history};
+pub use compact::{compact_rows, compact_with_history};
 #[path = "state/kills.rs"]
 pub mod kills;
 #[path = "state/party.rs"]

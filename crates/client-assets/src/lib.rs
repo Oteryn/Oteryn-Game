@@ -5,8 +5,8 @@
 //! mismatch is an error for that file; nothing panics and the caller draws the placeholder cell.
 //! Decoding happens in memory, on demand; no derived cache is written to disk.
 
-pub mod metrics;
 mod appearance;
+pub mod metrics;
 pub use appearance::missile_direction;
 mod catalog;
 mod effects;

@@ -47,7 +47,10 @@ impl Scene {
         for actor in &self.actor_draws {
             if actor.residual != [0.; 2] {
                 for draw in &actor.draws {
-                    residuals.insert((actor.floor, actor.tile.x, actor.tile.y, draw.cell), actor.residual);
+                    residuals.insert(
+                        (actor.floor, actor.tile.x, actor.tile.y, draw.cell),
+                        actor.residual,
+                    );
                 }
             }
         }
@@ -70,7 +73,10 @@ impl Scene {
                     let side = self.view.tile_px() as f32;
                     let scale = side / oteryn_client_domain::world::CELL_PX as f32;
                     let [sx, sy] = self.view.tile_to_screen(TileCoord::new(x, y));
-                    let [rx, ry] = residuals.get(&(floor, x, y, draw.cell)).copied().unwrap_or_default();
+                    let [rx, ry] = residuals
+                        .get(&(floor, x, y, draw.cell))
+                        .copied()
+                        .unwrap_or_default();
                     let position = [
                         sx + (draw.offset[0] as f32 + rx) * scale,
                         sy + (draw.offset[1] as f32 + ry) * scale,

@@ -496,11 +496,7 @@ pub(super) fn matches_picker(item: &ItemEntry, mode: Picker) -> bool {
 fn item_label(item: &ItemEntry, selected: &str) -> String {
     if item.appearance_id == LABELS.blank_scroll_appearance {
         let label = localized(&LABELS.blank_scroll_label, "Pusty zwój nasycenia");
-        format!(
-            "{selected}{label} #{} × {}",
-            item.handle,
-            item.count
-        )
+        format!("{selected}{label} #{} × {}", item.handle, item.count)
     } else {
         shrine_format!(
             "{selected}Item #{} — {} × {}",

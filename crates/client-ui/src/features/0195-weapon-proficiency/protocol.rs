@@ -342,7 +342,9 @@ pub fn apply_result(p: &mut WeaponProficiencyPanel, result: &GatedCommandResult)
 
 /// Only prepare a transactional copy if a poll or page request can run.
 pub fn tick_due(p: &WeaponProficiencyPanel, now: std::time::Instant) -> bool {
-    p.selected && !p.pending && p.clear_confirmation.is_none()
+    p.selected
+        && !p.pending
+        && p.clear_confirmation.is_none()
         && (p.catalogue_next.is_some()
             || (p.state_refresh_needed && p.state_selected && p.weapon != 0)
             || p.progress_next.is_some()

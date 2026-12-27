@@ -462,7 +462,14 @@ fn art_button(
     commands.entity(parent).add_child(slot);
 }
 /// Expanded stats use separate boxes. offPanel has a single soulAndCapacity frame.
-fn stat_box(commands: &mut Commands, skins: &Skins, parent: Entity, name: &str, size: Vec2, lines: &[(&str, &str)]) {
+fn stat_box(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    name: &str,
+    size: Vec2,
+    lines: &[(&str, &str)],
+) {
     let entity = commands
         .spawn((
             Name::new(name.to_owned()),

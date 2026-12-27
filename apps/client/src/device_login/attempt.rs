@@ -24,7 +24,7 @@ fn saved_selection(
     folder: &std::path::Path,
     rows: &[crate::character_selection::CharacterRow],
 ) -> Option<crate::character_selection::SelectionAction> {
-    let saved=last_character(folder)?;
+    let saved = last_character(folder)?;
     let row = rows
         .iter()
         .find(|row| row.available && row.character.character_id == saved.character)?;

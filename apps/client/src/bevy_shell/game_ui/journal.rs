@@ -1,9 +1,9 @@
 //! Source-shaped quest journal and spell archive over the retained feature owners.
 mod actions;
+mod labels;
 mod model;
 mod submission;
 mod tracker;
-mod labels;
 mod widgets;
 use super::modal::ModalGuard;
 use super::{

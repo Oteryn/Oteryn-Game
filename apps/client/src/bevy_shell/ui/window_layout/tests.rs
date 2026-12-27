@@ -928,10 +928,7 @@ fn concurrent_first_forge_resizes_merge_each_axis() -> TestResult {
                 },
                 PrimaryWindow,
             ));
-            let panel = app
-                .world_mut()
-                .spawn(window("forge", default()))
-                .id();
+            let panel = app.world_mut().spawn(window("forge", default())).id();
             app.update();
             assert_eq!(
                 app.world().resource::<WindowLayouts>().0["forge"].size,

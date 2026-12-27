@@ -21,9 +21,15 @@ fn npc_look(name: &str) -> Option<oteryn_session::Look> {
             separator = true;
         }
     }
-    let i = NPC_LOOKS.binary_search_by(|(name, _)| name.cmp(&key.as_str())).ok()?;
+    let i = NPC_LOOKS
+        .binary_search_by(|(name, _)| name.cmp(&key.as_str()))
+        .ok()?;
     let (look_type, colours, addons) = NPC_LOOKS[i].1;
-    Some(oteryn_session::Look::Outfit { look_type, colours, addons })
+    Some(oteryn_session::Look::Outfit {
+        look_type,
+        colours,
+        addons,
+    })
 }
 
 impl Scene {
@@ -318,7 +324,9 @@ impl Scene {
                     EntityDetail::Actor { direction, .. }
                     | EntityDetail::ActorWithIcons { direction, .. } => match direction {
                         oteryn_session::StepDirection::North => 0,
-                        oteryn_session::StepDirection::East | oteryn_session::StepDirection::NorthEast | oteryn_session::StepDirection::SouthEast => 1,
+                        oteryn_session::StepDirection::East
+                        | oteryn_session::StepDirection::NorthEast
+                        | oteryn_session::StepDirection::SouthEast => 1,
                         oteryn_session::StepDirection::South => 2,
                         _ => 3,
                     },
@@ -327,19 +335,32 @@ impl Scene {
             };
             let (gait, offset) = self.actor_clocks.sample(entity, is_own);
             let direction = if entity.kind == oteryn_session::EntityKind::Npc {
-                self.actor_clocks.entries.get(&entity.entity).and_then(|clock| clock.heading).unwrap_or(direction)
-            } else { direction };
+                self.actor_clocks
+                    .entries
+                    .get(&entity.entity)
+                    .and_then(|clock| clock.heading)
+                    .unwrap_or(direction)
+            } else {
+                direction
+            };
             let mount = entity.motion.map_or(0, |motion| motion.mount_look_type);
             let fallback = match entry.look.as_ref() {
-                None if entity.kind == oteryn_session::EntityKind::Npc => entity.display_name.as_ref()
-                    .and_then(|n| n.as_str().ok()).and_then(npc_look),
-                Some(oteryn_session::Look::Outfit { look_type: id @ (128 | 136), colours, addons: 0 })
-                    if is_own && self.cache.starter_colours && *colours == [0; 4] =>
+                None if entity.kind == oteryn_session::EntityKind::Npc => entity
+                    .display_name
+                    .as_ref()
+                    .and_then(|n| n.as_str().ok())
+                    .and_then(npc_look),
+                Some(oteryn_session::Look::Outfit {
+                    look_type: id @ (128 | 136),
+                    colours,
+                    addons: 0,
+                }) if is_own && self.cache.starter_colours && *colours == [0; 4] => {
                     Some(oteryn_session::Look::Outfit {
                         look_type: *id,
                         colours: [95, 39, 49, 116],
                         addons: 0,
-                    }),
+                    })
+                }
                 _ => None,
             };
             let mut draws = self.cache.animated_outfit(
@@ -375,8 +396,13 @@ impl Scene {
             if entity.kind == oteryn_session::EntityKind::Creature
                 && matches!(
                     entity.detail,
-                    EntityDetail::Actor { health_percent: 0, .. }
-                        | EntityDetail::ActorWithIcons { health_percent: 0, .. }
+                    EntityDetail::Actor {
+                        health_percent: 0,
+                        ..
+                    } | EntityDetail::ActorWithIcons {
+                        health_percent: 0,
+                        ..
+                    }
                 )
             {
                 continue;
@@ -428,9 +454,7 @@ impl Scene {
                         self.actor_covered(tile),
                         match entity.detail {
                             EntityDetail::Actor { health_percent, .. }
-                            | EntityDetail::ActorWithIcons { health_percent, .. } => {
-                                health_percent
-                            }
+                            | EntityDetail::ActorWithIcons { health_percent, .. } => health_percent,
                             _ => 100,
                         },
                     );
@@ -442,7 +466,11 @@ impl Scene {
         }
         if !entries.is_empty() {
             let image = self.cache.image()?;
-            if self.presentation_atlas.as_ref().is_none_or(|old| !Arc::ptr_eq(old, &image)) {
+            if self
+                .presentation_atlas
+                .as_ref()
+                .is_none_or(|old| !Arc::ptr_eq(old, &image))
+            {
                 self.presentation_atlas = Some(image);
                 self.lit_atlas = None;
                 return Ok(true);

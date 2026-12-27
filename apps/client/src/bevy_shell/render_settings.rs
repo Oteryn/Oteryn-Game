@@ -181,19 +181,27 @@ pub(super) fn apply_window(
 // together and leave the user's saved zoom relative to this baseline.
 fn responsive_scale(size: Vec2, zoom: f32) -> f32 {
     let fit = (size.x / 1270.).min(size.y / 900.);
-    let fit = if (0.95..=1.05).contains(&fit) { 1. } else { fit };
+    let fit = if (0.95..=1.05).contains(&fit) {
+        1.
+    } else {
+        fit
+    };
     (fit.clamp(0.75, 2.5) * zoom * 100.).round() / 100.
 }
 
 #[test]
 fn responsive_scale_tracks_both_axes_and_zoom() {
     for (width, height, zoom, expected) in [
-        (1270.,1205.,1.22,1.22), (1280.,720.,1.,0.8),
-        (1920.,1080.,1.,1.2), (2560.,1440.,1.,1.6),
-        (3840.,2160.,1.,2.4), (3440.,1440.,1.,1.6),
-        (1920.,1080.,1.25,1.5), (0.,0.,1.,0.75)
+        (1270., 1205., 1.22, 1.22),
+        (1280., 720., 1., 0.8),
+        (1920., 1080., 1., 1.2),
+        (2560., 1440., 1., 1.6),
+        (3840., 2160., 1., 2.4),
+        (3440., 1440., 1., 1.6),
+        (1920., 1080., 1.25, 1.5),
+        (0., 0., 1., 0.75),
     ] {
-        assert_eq!(responsive_scale(Vec2::new(width,height),zoom),expected);
+        assert_eq!(responsive_scale(Vec2::new(width, height), zoom), expected);
     }
 }
 
@@ -231,9 +239,13 @@ pub(super) fn project_window(
         }
     }
     let zoom = owner.settings.preferences.interface_scale as f32 / 100.;
-    let next = window.single().ok()
+    let next = window
+        .single()
+        .ok()
         .filter(|w| w.width() > 0. && w.height() > 0.)
-        .map_or(scale.0, |w| responsive_scale(Vec2::new(w.width(),w.height()),zoom));
+        .map_or(scale.0, |w| {
+            responsive_scale(Vec2::new(w.width(), w.height()), zoom)
+        });
     if scale.0 != next {
         scale.0 = next;
     }

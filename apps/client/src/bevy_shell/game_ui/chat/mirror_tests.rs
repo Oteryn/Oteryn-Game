@@ -357,7 +357,11 @@ fn message_menu_ignore_hides_private_message_until_unignored() -> TestResult {
     })?;
     assert!(open_menu(&mut app, "toggle example").is_err());
     with_link(&mut app, |link| {
-        link.chat_communication(Some(oteryn_client_ui::chat::CommunicationList::Ignore), "Alice", false);
+        link.chat_communication(
+            Some(oteryn_client_ui::chat::CommunicationList::Ignore),
+            "Alice",
+            false,
+        );
     })?;
     with_link(&mut app, |link| {
         assert!(

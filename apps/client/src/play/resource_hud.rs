@@ -169,7 +169,10 @@ impl PlayLink {
     pub(crate) fn hud_stamina_minutes(&self) -> Option<u16> {
         let mailbox = lock(&self.mailbox);
         mailbox.hud_resource.stamina.or_else(|| {
-            mailbox.cyclopedia_character.general.map(|stats| stats.stamina_minutes)
+            mailbox
+                .cyclopedia_character
+                .general
+                .map(|stats| stats.stamina_minutes)
         })
     }
 
@@ -324,9 +327,13 @@ impl Outbox {
         }
         mailbox.hud_resource.vocation = vocation;
         mailbox.hud_resource.level = decoded.as_ref().map(|(stats, _)| stats.level);
-        mailbox.hud_resource.skills_speed = decoded.as_ref()
-            .filter(|_| movement_speed)
-            .and_then(|(stats,vocation)| skills_stats::confirmed_speed(&result.payload, *stats, vocation.is_some()));
+        mailbox.hud_resource.skills_speed =
+            decoded
+                .as_ref()
+                .filter(|_| movement_speed)
+                .and_then(|(stats, vocation)| {
+                    skills_stats::confirmed_speed(&result.payload, *stats, vocation.is_some())
+                });
         mailbox.hud_resource.stamina = decoded.map(|(stats, _)| stats.stamina_minutes);
     }
 }

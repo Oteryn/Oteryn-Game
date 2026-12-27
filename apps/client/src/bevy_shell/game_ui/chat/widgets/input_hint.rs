@@ -63,8 +63,8 @@ pub(in crate::bevy_shell::game_ui::chat) fn placeholder(
         .play
         .as_ref()
         .map_or(ComposerMode::On, |play| play.link.chat_panel().console.mode);
-    let polish = oteryn_client_ui::localization::current()
-        == oteryn_client_ui::localization::Language::Pl;
+    let polish =
+        oteryn_client_ui::localization::current() == oteryn_client_ui::localization::Language::Pl;
     let hint = match (mode == ComposerMode::Auto, polish) {
         (true, true) => "Kliknij, aby pisać",
         (false, true) => "Wpisz wiadomość",

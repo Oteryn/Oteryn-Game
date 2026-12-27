@@ -18,13 +18,13 @@ pub(crate) use game_ui::{lifecycle_app, lifecycle_open_journal, paging_sweep_app
 mod gameplay_dialogs;
 mod health_circle;
 mod hints;
+#[cfg(feature = "live-ui")]
+mod hud_preview;
 mod input;
 mod live_assets;
 mod login;
 pub(crate) mod maintenance;
 mod owner;
-#[cfg(feature = "live-ui")]
-mod hud_preview;
 mod preview_selection;
 #[cfg(test)]
 pub(crate) use owner::offline_training_logout_status;
@@ -377,8 +377,10 @@ fn build_app(options: Options, owner: HostOwner, plugins: bevy::app::PluginGroup
     account_services::install(&mut app);
     audio::install(&mut app);
     creature_bars::install(&mut app);
-    #[cfg(feature="live-ui")]
-    if !options.no_gui && !options.smoke { ui::toolbar::editor::install(&mut app); }
+    #[cfg(feature = "live-ui")]
+    if !options.no_gui && !options.smoke {
+        ui::toolbar::editor::install(&mut app);
+    }
     app.add_plugins(diagnostics::DiagnosticsPlugin);
     if !options.no_gui && !options.smoke {
         diagnostics::gpu::install(&mut app);

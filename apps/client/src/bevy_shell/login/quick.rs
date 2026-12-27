@@ -242,7 +242,11 @@ fn render(
     mut focus: ResMut<InputFocus>,
     owner: NonSend<HostOwner>,
 ) {
-    if pop.open.is_some() && !(owner.login.visible || owner.selection.pending().is_some() || owner.selection.topology_pending().is_some()) {
+    if pop.open.is_some()
+        && !(owner.login.visible
+            || owner.selection.pending().is_some()
+            || owner.selection.topology_pending().is_some())
+    {
         pop.open = None
     }
     if !pop.is_changed() {

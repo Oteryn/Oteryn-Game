@@ -47,7 +47,8 @@ impl EditorState {
             "Naci\u{15b}nij skr\u{f3}t i zatwierd\u{17a} go przyciskiem Bind key."
         } else {
             "Press a shortcut, then choose Bind key to save."
-        }.into();
+        }
+        .into();
     }
 
     pub(super) fn active(&self) -> bool {

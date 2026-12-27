@@ -29,7 +29,8 @@ pub struct ChannelChoice {
 impl From<&DirectoryChannel> for ChannelChoice {
     fn from(channel: &DirectoryChannel) -> Self {
         Self {
-            ping:Default::default(),id: channel.channel_ref.as_str().to_owned(),
+            ping: Default::default(),
+            id: channel.channel_ref.as_str().to_owned(),
             name: channel.display_name.as_str().to_owned(),
             pvp_type: channel.pvp_type,
             region: channel.region.as_str().to_owned(),

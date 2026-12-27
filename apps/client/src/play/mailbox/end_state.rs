@@ -100,17 +100,35 @@ impl PlayLink {
     }
 }
 
-#[cfg(all(test,bevy_shell))]
+#[cfg(all(test, bevy_shell))]
 #[test]
 fn reconnect_marks_transport_failures_but_not_protocol_or_local_errors() {
     for (error, expected) in [
-        (SessionError::Io(std::io::ErrorKind::ConnectionReset.into()), true),
-        (SessionError::Io(std::io::ErrorKind::UnexpectedEof.into()), true),
-        (SessionError::Io(std::io::ErrorKind::InvalidData.into()), false),
-        (SessionError::ServerProtocolError {code:1,connection_trace:None},false)
+        (
+            SessionError::Io(std::io::ErrorKind::ConnectionReset.into()),
+            true,
+        ),
+        (
+            SessionError::Io(std::io::ErrorKind::UnexpectedEof.into()),
+            true,
+        ),
+        (
+            SessionError::Io(std::io::ErrorKind::InvalidData.into()),
+            false,
+        ),
+        (
+            SessionError::ServerProtocolError {
+                code: 1,
+                connection_trace: None,
+            },
+            false,
+        ),
     ] {
-        let (link, _rx, outbox)=crate::play::play_channel();
+        let (link, _rx, outbox) = crate::play::play_channel();
         outbox.end_with_error(&error);
-        assert_eq!(link.terminal_report().map(|report|report.transport_lost), Some(expected));
+        assert_eq!(
+            link.terminal_report().map(|report| report.transport_lost),
+            Some(expected)
+        );
     }
 }

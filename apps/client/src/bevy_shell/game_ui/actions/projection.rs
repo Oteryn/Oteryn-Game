@@ -44,7 +44,12 @@ pub(super) struct Projection<'w, 's> {
         ),
         Without<BarRow>,
     >,
-    arrow_buttons: Query<'w, 's, (Entity, &'static ActionControl, Has<InteractionDisabled>), With<arrows::Arrow>>,
+    arrow_buttons: Query<
+        'w,
+        's,
+        (Entity, &'static ActionControl, Has<InteractionDisabled>),
+        With<arrows::Arrow>,
+    >,
     arrow_glyphs: Query<'w, 's, (&'static ChildOf, &'static mut UiTransform), With<arrows::Glyph>>,
     icons: Query<'w, 's, (Entity, &'static mut SlotIcon, &'static mut ImageNode)>,
     assets: Res<'w, AssetServer>,
@@ -128,7 +133,11 @@ pub(super) fn project(
         } else {
             FlexDirection::Row
         };
-        let alignment = if side { JustifyContent::FlexStart } else { JustifyContent::Center };
+        let alignment = if side {
+            JustifyContent::FlexStart
+        } else {
+            JustifyContent::Center
+        };
         if node.justify_content != alignment {
             node.justify_content = alignment;
         }
@@ -215,12 +224,19 @@ pub(super) fn project(
         }
     }
     for (entity, control, disabled) in &ui.arrow_buttons {
-        let (ActionControl::Scroll(bar, _) | ActionControl::Jump(bar, _)) = *control else { continue };
+        let (ActionControl::Scroll(bar, _) | ActionControl::Jump(bar, _)) = *control else {
+            continue;
+        };
         let row = &layout.rows[bar];
         let side = row.dock != crate::play::BarDock::Bottom;
         let enabled = arrows::delta(
-            *control, side, row.visible_slots(capacities[bar]), row.count, row.offset,
-        ).is_some();
+            *control,
+            side,
+            row.visible_slots(capacities[bar]),
+            row.count,
+            row.offset,
+        )
+        .is_some();
         if disabled && enabled {
             commands.entity(entity).remove::<InteractionDisabled>();
         } else if !disabled && !enabled {
@@ -229,7 +245,10 @@ pub(super) fn project(
     }
     for (parent, mut glyph) in &mut ui.arrow_glyphs {
         let Ok((ActionControl::Scroll(bar, _) | ActionControl::Jump(bar, _), _, _)) =
-            ui.controls.get(parent.parent()) else { continue };
+            ui.controls.get(parent.parent())
+        else {
+            continue;
+        };
         let rotation = if layout.rows[*bar].dock == crate::play::BarDock::Bottom {
             Rot2::IDENTITY
         } else {
@@ -411,8 +430,13 @@ pub(super) fn project(
                     let row = &layout.rows[bar];
                     let side = row.dock != crate::play::BarDock::Bottom;
                     let enabled = arrows::delta(
-                        control, side, row.visible_slots(capacities[bar]), row.count, row.offset,
-                    ).is_some();
+                        control,
+                        side,
+                        row.visible_slots(capacities[bar]),
+                        row.count,
+                        row.offset,
+                    )
+                    .is_some();
                     return arrows::hint(control, side, enabled, pl).into();
                 }
                 ActionControl::Slot(slot) => slot,
@@ -502,7 +526,10 @@ pub(super) fn hotkey_label(chord: &str) -> String {
 }
 
 mod hotkey_labels {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/build_support/otclient/hotkeys/labels.rs"));
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/build_support/otclient/hotkeys/labels.rs"
+    ));
 }
 
 // Physical bindings may list modifiers in any order. The generated table uses

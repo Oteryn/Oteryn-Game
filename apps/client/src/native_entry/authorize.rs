@@ -199,7 +199,9 @@ pub(super) async fn authorize(
             None
         } else {
             // A background reconnect must never launch OAuth or enroll a device.
-            if config.reconnect_only { return Err(rejected(PublicClass::AuthenticationRequired)); }
+            if config.reconnect_only {
+                return Err(rejected(PublicClass::AuthenticationRequired));
+            }
             let bearer = access_token(client, config, cancellation.clone(), false).await?;
             check_cancel(&cancellation)?;
             if let Some(attempt) = &mut device

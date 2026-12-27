@@ -42,10 +42,11 @@ impl HostOwner {
     }
 
     pub(in crate::bevy_shell) fn cancel_picker(&mut self, id: u64) {
-        if self.selection.preview_active() || self
-            .selection
-            .pending()
-            .is_some_and(|request| request.id == id && request.training_only())
+        if self.selection.preview_active()
+            || self
+                .selection
+                .pending()
+                .is_some_and(|request| request.id == id && request.training_only())
         {
             self.selection
                 .respond(id, crate::character_selection::SelectionAction::Cancel);

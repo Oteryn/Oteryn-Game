@@ -843,12 +843,27 @@ fn inventory_widget_has_silhouettes_soul_and_cap_and_minimises() -> TestResult {
     app.update();
     let equipment = *named(&mut app, "Equipment").first().ok_or("equipment")?;
     assert_eq!(size(&app, equipment), Some((px(46.), px(44.))));
-    let stats = *named(&mut app, "soulAndCapacity").first().ok_or("compact stats")?;
+    let stats = *named(&mut app, "soulAndCapacity")
+        .first()
+        .ok_or("compact stats")?;
     assert_eq!(size(&app, stats), Some((px(30.), px(44.))));
-    assert_eq!(app.world().get::<Children>(stats).ok_or("stat labels")?.len(), 4);
+    assert_eq!(
+        app.world()
+            .get::<Children>(stats)
+            .ok_or("stat labels")?
+            .len(),
+        4
+    );
     let blessings = button(&mut app, super::view::WidgetButton::Blessings)?;
-    let holder = app.world().get::<ChildOf>(blessings).ok_or("compact blessings")?.parent();
-    assert_eq!(app.world().get::<Node>(holder).ok_or("holder")?.top, px(45.));
+    let holder = app
+        .world()
+        .get::<ChildOf>(blessings)
+        .ok_or("compact blessings")?
+        .parent();
+    assert_eq!(
+        app.world().get::<Node>(holder).ok_or("holder")?.top,
+        px(45.)
+    );
     Ok(())
 }
 

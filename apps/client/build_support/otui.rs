@@ -2,7 +2,7 @@
 use std::collections::BTreeMap;
 #[path = "otui_tree.rs"]
 mod tree;
-use tree::{Props,Widget,parse};
+use tree::{Props, Widget, parse};
 impl Widget {
     fn inherit(&mut self, styles: &BTreeMap<String, (String, Props)>) -> Result<(), String> {
         let mut kind = &self.kind;
@@ -390,9 +390,21 @@ fn compile(source: &str) -> Result<String, String> {
         ("VIP_H", doc.child("vipWindow")?.px("height")?),
         ("FILTER_TOP", filter.px("margin-top")?),
         ("FILTER_SPACER", battle.child("filterSpacer")?.px("height")?),
-        ("FILTER_SEPARATOR", battle.child("HorizontalSeparator")?.px("height")?),
-        ("BATTLE_TOP", battle.child("contentsPanel")?.px("margin-top")?),
-        ("BATTLE_FIRST", battle.child("contentsPanel")?.child("battlePanel")?.px("margin-top")?),
+        (
+            "FILTER_SEPARATOR",
+            battle.child("HorizontalSeparator")?.px("height")?,
+        ),
+        (
+            "BATTLE_TOP",
+            battle.child("contentsPanel")?.px("margin-top")?,
+        ),
+        (
+            "BATTLE_FIRST",
+            battle
+                .child("contentsPanel")?
+                .child("battlePanel")?
+                .px("margin-top")?,
+        ),
         ("FILTER_W", filter.px("width")?),
         ("FILTER_H", filter.px("height")?),
         ("FILTER_CELL", button),
@@ -624,7 +636,10 @@ pub fn emit() -> Result<(), String> {
     let source = std::fs::read_to_string(source_path).map_err(|e| e.to_string())?;
     let mut generated = compile(&source)?;
     if std::env::var_os("OTERYN_OTUI_ROOT").is_some() {
-        generated.push_str(&std::fs::read_to_string(out.join("otui-import/layout.rs")).map_err(|e| e.to_string())?);
+        generated.push_str(
+            &std::fs::read_to_string(out.join("otui-import/layout.rs"))
+                .map_err(|e| e.to_string())?,
+        );
     } else {
         generated.push_str("pub const LOOT_COLUMNS:[f32;3]=[255.,140.,265.];pub const CHANNEL_SIZES:[f32;3]=[146.,16.,64.];");
     }

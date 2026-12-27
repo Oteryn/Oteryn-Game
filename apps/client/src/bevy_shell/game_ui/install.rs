@@ -17,7 +17,10 @@ use tools::project_tools;
 struct OtuiDialog;
 
 pub(in crate::bevy_shell) fn dialog_frame(fallback: Handle<Image>) -> impl Bundle {
-    (OtuiDialog, oteryn_client_ui_bevy::frame(fallback, [4., 17., 4., 4.]))
+    (
+        OtuiDialog,
+        oteryn_client_ui_bevy::frame(fallback, [4., 17., 4., 4.]),
+    )
 }
 
 // The HUD skin becomes available after some dialogs have already been spawned.

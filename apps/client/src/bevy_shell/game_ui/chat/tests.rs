@@ -828,8 +828,10 @@ fn speech_colors_survive_message_projection() -> Result<(), Box<dyn std::error::
     let room = color(&mut app, "room-color")?;
     assert_ne!(private, room);
     assert!(
-        app.world_mut().query_filtered::<&EditableText, With<Transcript>>()
-            .iter(app.world()).all(|text| !text.value().to_string().ends_with('\n')),
+        app.world_mut()
+            .query_filtered::<&EditableText, With<Transcript>>()
+            .iter(app.world())
+            .all(|text| !text.value().to_string().ends_with('\n')),
         "a trailing entry separator must not reserve an empty display line"
     );
     Ok(())

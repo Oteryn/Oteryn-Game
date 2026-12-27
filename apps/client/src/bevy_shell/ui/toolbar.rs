@@ -2,14 +2,14 @@
 use super::{Control, ShellToolbar};
 use crate::bevy_shell::owner::HostOwner;
 use bevy::prelude::*;
-pub(in crate::bevy_shell) mod grid;
 #[cfg(feature = "live-ui")]
 pub(in crate::bevy_shell) mod editor;
+pub(in crate::bevy_shell) mod grid;
 mod live;
-#[cfg(feature = "live-ui")]
-pub(in crate::bevy_shell) mod widget_styles;
 mod manager;
 mod shortcuts;
+#[cfg(feature = "live-ui")]
+pub(in crate::bevy_shell) mod widget_styles;
 pub(super) use manager::Manager;
 pub(in crate::bevy_shell) use manager::project_manager;
 

@@ -878,9 +878,19 @@ fn hotkey_labels_abbreviate_modifiers_like_the_tibia_bar() {
     assert_eq!(projection::hotkey_label("ALT+A"), "Alt+A");
     assert_eq!(projection::hotkey_label("CTRL+A"), "...l+A");
     assert_eq!(projection::hotkey_label("KEYPADENTER"), "NEnter");
-    assert_eq!(projection::hotkey_label("KEYPAD5"), projection::hotkey_label("NUMPAD5"));
+    assert_eq!(
+        projection::hotkey_label("KEYPAD5"),
+        projection::hotkey_label("NUMPAD5")
+    );
     assert_eq!(projection::hotkey_label("MOUSE5"), "MB5");
-    assert_eq!(projection::hotkey_label("SUPER+J"), if cfg!(target_os = "windows") { "Win+J" } else { "...r+J" });
+    assert_eq!(
+        projection::hotkey_label("SUPER+J"),
+        if cfg!(target_os = "windows") {
+            "Win+J"
+        } else {
+            "...r+J"
+        }
+    );
     assert_eq!(projection::hotkey_label(""), "");
 }
 

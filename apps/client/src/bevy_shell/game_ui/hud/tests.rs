@@ -237,17 +237,24 @@ fn absent_vitals_show_unknown_instead_of_claiming_full_health() -> TestResult {
 #[test]
 fn classic_vitals_have_separate_fill_gradients_and_an_outlined_empty_track() -> TestResult {
     let (mut app, _commands, _outbox) = app()?;
-    let mut fills = app.world_mut().query::<(&VitalFill, &ChildOf, &BackgroundGradient)>();
+    let mut fills = app
+        .world_mut()
+        .query::<(&VitalFill, &ChildOf, &BackgroundGradient)>();
     let world = app.world();
     let mut ramps = [None, None];
     for (fill, parent, ramp) in fills.iter(world) {
         let track = parent.parent();
         assert!(world.get::<BackgroundGradient>(track).is_some());
         assert!(world.get::<BorderColor>(track).is_some());
-        assert_eq!(world.get::<Node>(track).ok_or("vital track")?.border, UiRect::all(px(1.)));
+        assert_eq!(
+            world.get::<Node>(track).ok_or("vital track")?.border,
+            UiRect::all(px(1.))
+        );
         ramps[usize::from(fill.0)] = Some(ramp);
     }
-    let [Some(hp), Some(mp)] = ramps else { return Err("missing vital ramp".into()) };
+    let [Some(hp), Some(mp)] = ramps else {
+        return Err("missing vital ramp".into());
+    };
     assert_ne!(hp, mp);
     Ok(())
 }

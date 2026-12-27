@@ -57,7 +57,6 @@ pub(super) const ROW_SLOTS: usize = 50;
 // Tibia Global action bar QML: a 12 x 16 lock button on each bar, 17 x 17 scroll buttons.
 const LOCK_SIZE: Vec2 = Vec2::new(12., 16.);
 
-
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum ActionControl {
     Slot(usize),
@@ -285,8 +284,8 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<super::GameRegi
                         ..default()
                     },
                     BackgroundColor({
-                        let [r,g,b,a] = action_style::PROGRESS;
-                        Color::srgba_u8(r,g,b,a)
+                        let [r, g, b, a] = action_style::PROGRESS;
+                        Color::srgba_u8(r, g, b, a)
                     }),
                 ))
                 .id();
@@ -397,7 +396,10 @@ fn button(
     let button = control_button(commands, skins, control, width);
     commands.entity(button).insert(arrows::Arrow);
     let label = commands
-        .spawn((arrows::Glyph, source::button_caption(caption, skins.font.clone())))
+        .spawn((
+            arrows::Glyph,
+            source::button_caption(caption, skins.font.clone()),
+        ))
         .id();
     commands.entity(button).add_child(label);
     button
@@ -556,7 +558,11 @@ fn activate(
             }
             let side = row.dock != crate::play::BarDock::Bottom;
             if let Some(delta) = arrows::delta(
-                *control, side, row.visible_slots(capacities.0[bar]), row.count, row.offset,
+                *control,
+                side,
+                row.visible_slots(capacities.0[bar]),
+                row.count,
+                row.offset,
             ) {
                 play.link.bar_gesture(BarGesture::Scroll { bar, by: delta });
             }

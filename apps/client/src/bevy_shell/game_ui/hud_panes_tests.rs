@@ -372,7 +372,9 @@ fn module_zoom_scales_the_content_and_the_title_within_bounds() -> TestResult {
         .get::<Children>(bar)
         .and_then(|children| {
             children.iter().find(|&child| {
-                app.world().get::<Text>(child).is_some_and(|text| text.0 == Widget::Skills.title())
+                app.world()
+                    .get::<Text>(child)
+                    .is_some_and(|text| text.0 == Widget::Skills.title())
             })
         })
         .ok_or("title")?;
