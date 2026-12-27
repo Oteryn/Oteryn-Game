@@ -1,0 +1,138 @@
+//! Fandom A Pirate's Tail Quest/Spoiler, Pirat Raids. Crystal 201189f8
+//! eustacio.lua:53-91 has the greeting and shortcut, but no raid offer.
+use super::classic_quests_fixtures::{install_positions, talk};
+use super::fixture::debug;
+use super::qengine_rewards_fixtures::talk_outcome;
+use super::quest_world_callbacks_fixtures::scenario::quest_npc_scenario;
+use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
+use oteryn_gameplay_quests::quest::world_callbacks::Position;
+use std::time::Instant;
+
+const NAME: &str = "eustacio_raid_opening_slice";
+const QUEST: &str = "oteryn:quest.a_pirates_tail";
+const NPC: &str = "oteryn:npc.eustacio";
+
+fn harbour() -> TestResult<Position> {
+    let placement = super::npc_placement_fixtures::published(NPC)?.ok_or("Eustacio placement")?;
+    let cell = &placement["cell"];
+    Ok(Position {
+        x: u16::try_from(cell["x"].as_u64().ok_or("harbour x")?)?,
+        y: u16::try_from(cell["y"].as_u64().ok_or("harbour y")?)?,
+        floor: -i8::try_from(cell["floor"].as_u64().ok_or("harbour floor")?)?,
+    })
+}
+
+#[test]
+fn eustacio_raid_opening_slice() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    let start = Instant::now();
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, || {
+        // Premium, one tile west of Eustacio. No quest state or items prepared.
+        quest_npc_scenario(harbour()?, None, true, 16, |owner, admitted, _| {
+            Box::pin(opening(owner, admitted, true))
+        })?;
+        // Fandom Eustacio (2025-07-26) excludes free accounts.
+        quest_npc_scenario(harbour()?, None, false, 16, |owner, admitted, _| {
+            Box::pin(opening(owner, admitted, false))
+        })
+    })?;
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED {NAME} duration={:?}",
+        start.elapsed()
+    );
+    Ok(())
+}
+
+async fn opening(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    premium: bool,
+) -> TestResult {
+    owner.quest_catalogue = Some(super::quest_container_chests_fixtures::embedded_catalogue()?);
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    let [npc] = install_positions(owner, admitted, [NPC], [harbour()?]).await?;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "quest fence")?
+        .ok_or("quest fence")?;
+    let before = owner
+        .root
+        .read_character_quest_state(owner.character, fence.character_id)
+        .await
+        .map_err(debug)?;
+    assert!(!before.states().contains_key(QUEST));
+    let actor = admitted.runtime_actor.ok_or("player")?;
+    let start = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?
+        .position();
+    let greeting = talk(owner, admitted, npc, 1, "hi").await?;
+    if !premium {
+        assert!(greeting.is_empty(), "free account received {greeting:?}");
+        assert!(
+            owner
+                .states
+                .chat
+                .engaged(admitted.game_session_id)
+                .is_none()
+        );
+        return Ok(());
+    }
+    assert_eq!(
+        greeting,
+        [
+            "Hello my friend. What a delight to see you, even on a busy day. You can check your status or ask me about the location of ongoing raids."
+        ]
+    );
+    // No raid acceptance, equipment, or passage before helping the islanders.
+    for (id, text) in [
+        (2, "mission"),
+        (3, "yes"),
+        (4, "location"),
+        (5, "orb"),
+        (6, "flintstone"),
+        (7, "status"),
+        (8, "shortcut"),
+        (9, "yes"),
+    ] {
+        let result = talk_outcome(owner, admitted, npc, id, text).await?;
+        assert_eq!(
+            result.disposition,
+            oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Ok,
+            "{text}"
+        );
+        assert!(result.conversation.is_none(), "unexpected reply to {text}");
+        assert!(!result.inventory_changed, "{text}");
+        let after = owner
+            .root
+            .read_character_quest_state(owner.character, fence.character_id)
+            .await
+            .map_err(debug)?;
+        assert_eq!(after.tracks(), before.tracks(), "{text}");
+        assert!(!after.states().contains_key(QUEST), "{text}");
+        assert_eq!(
+            owner
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(actor)
+                .map_err(debug)?
+                .position(),
+            start
+        );
+    }
+    // Distinguish an unhandled topic from losing NPC focus during the probe.
+    assert_eq!(
+        talk(owner, admitted, npc, 10, "name").await?,
+        ["I am Eustacio. At your service."]
+    );
+    Ok(())
+}
