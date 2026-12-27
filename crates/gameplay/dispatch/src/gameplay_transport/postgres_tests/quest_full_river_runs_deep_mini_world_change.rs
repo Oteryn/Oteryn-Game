@@ -456,12 +456,13 @@ async fn river_reset(
     map_revision: &str,
 ) -> TestResult<u64> {
     use oteryn_gameplay_world_change::recipes::Selected;
+    let (change, _) = flowing.split_once('/').ok_or("river layer key")?;
     let epoch = (1..=1_000)
         .find(|epoch| {
             Selected::roll(world.as_bytes(), *epoch).is_ok_and(|selected| {
-                selected.active().any(|(definition, _)| {
-                    Some(definition.key) == flowing.split_once('/').map(|(key, _)| key)
-                })
+                selected
+                    .active()
+                    .any(|(definition, _)| definition.key == change)
             })
         })
         .ok_or("flowing Zao river epoch")?;
