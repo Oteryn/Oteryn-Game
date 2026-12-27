@@ -4,9 +4,7 @@ use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::arena_match::donor;
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
-use crate::gameplay_transport::connection::{
-    AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority,
-};
+use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome};
 use oteryn_gameplay_quests::quest::{arena_completion, loader, log};
 use oteryn_protocol_oteryn::arena::{self as wire, ArenaAction as A, ArenaDisposition as D};
 use std::time::Instant;
