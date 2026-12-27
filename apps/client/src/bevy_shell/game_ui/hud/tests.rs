@@ -613,6 +613,38 @@ fn combat_column_follows_the_reference_order() -> TestResult {
 
 #[cfg(feature = "live-ui")]
 #[test]
+fn offline_filters_reflow_without_losing_actions() -> TestResult {
+    use crate::bevy_shell::hud_preview::Preview;
+    let (mut app, _, _) = app()?;
+    let filters = |app: &mut App| {
+        app.world_mut()
+            .query::<(&Name, &HudAction, &ChildOf)>()
+            .iter(app.world())
+            .filter_map(|(name, action, parent)| match action.command {
+                Command::BattleFilter(_) => Some((name.as_str().to_owned(), parent.parent())),
+                _ => None,
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    assert_eq!(filters(&mut app).len(), 12);
+    app.insert_resource(Preview);
+    app.update();
+    let visible = filters(&mut app);
+    assert_eq!(visible.len(), 11);
+    assert!(!visible.contains_key("battle-filter-monk"));
+    let first = visible.get("battle-filter-players").ok_or("players")?;
+    let second = visible.get("battle-filter-npcs").ok_or("npcs")?;
+    assert_ne!(first, second);
+    assert_eq!(visible.get("battle-filter-summons"), Some(first));
+    assert_eq!(visible.get("battle-filter-guild"), Some(second));
+    app.world_mut().remove_resource::<Preview>();
+    app.update();
+    assert_eq!(filters(&mut app).len(), 12);
+    Ok(())
+}
+
+#[cfg(feature = "live-ui")]
+#[test]
 fn offline_combat_expander_shows_disabled_pvp_controls() -> TestResult {
     use crate::bevy_shell::hud_preview::Preview;
     let (mut app, mut commands, _) = app()?;

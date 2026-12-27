@@ -124,7 +124,11 @@ Use only one writer at a time. Stop watch_otui.py before starting this tool. In 
 
 With a live-ui binary containing the named filter nodes, add
 `"battle_grid": [20, 2, 0]` to hud-preset.json. Values are cell size, gap and
-extra top padding in logical pixels. The two rows keep six columns each.
+extra top padding in logical pixels. Each row fits six columns. The offline fixture models an OTClient session
+without GameVocationMonk. The filter for that vocation is skipped before
+packing the grid, so summons ends the first row and NPCs starts the second.
+Connected sessions retain all twelve filters. This is a preview assumption,
+not a protocol feature check. Use matching feature sets when comparing captures.
 With --otui-root, the importer also reads the square cell size, spacing and
 nonnegative top margin delta against the template from game_battle/battle.otui.
 The manual battle_grid preset wins over these imported values.
