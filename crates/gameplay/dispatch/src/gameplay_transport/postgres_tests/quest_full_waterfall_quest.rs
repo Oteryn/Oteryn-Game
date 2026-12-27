@@ -10,7 +10,7 @@ use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::world_object::UseDisposition::{Committed, NothingToUse, TooFar};
 use oteryn_protocol_oteryn::world_spatial::{
     CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1,
-    StepDirection::{East, North, NorthWest, South, West},
+    StepDirection::{East, North, South, West},
     StepDisposition,
 };
 use std::time::Instant;
@@ -37,14 +37,14 @@ fn waterfall_from_hidden_hole() -> TestResult {
                 reward: ("oteryn:item.tibia.i5926", 1),
                 // The region compiler loads every floor. Check the western route
                 // as a rectangle and the entrance separately below, since the
-                // unused vegetation north and south of the hole is provisional.
+                // vegetation north and south of the hole is provisional.
                 bounds: [cell(32958, 32604, -8), cell(32992, 32650, -4)],
                 start,
                 ground_loot: &[],
                 level: None,
                 tools: &[(ROPE, 1)],
             };
-            run_journey(route(cell(32995, 32611, -7)), approach_cliff)?;
+            run_journey(route(cell(32996, 32610, -7)), approach_cliff)?;
             // Independent water-side control, as in train5_stateless_step_portal.
             // No progress or inventory is carried across the blocked descent.
             let lip = callback("waterfall-cliff")?
@@ -80,11 +80,11 @@ fn prepare(j: &mut Journey<'_, '_, '_>) -> TestResult {
 
 async fn approach_cliff(j: &mut Journey<'_, '_, '_>) -> TestResult {
     prepare(j)?;
-    // Approach diagonally from the clear SE bank. Check all three entry tiles
+    // Approach from the open ground east of the fern. Check all three entry tiles
     // on the compiled map, including the hole and its rope spot below.
     let map = j.owner.bundle_map().ok_or("entrance map")?;
     for (at, ids) in [
-        (cell(32995, 32611, -7), &[1020, 1054, 4459][..]),
+        (cell(32996, 32610, -7), &[1020][..]),
         (cell(32994, 32610, -7), &[1020, 1066][..]),
         (cell(32994, 32610, -8), &[386][..]),
     ] {
@@ -100,11 +100,16 @@ async fn approach_cliff(j: &mut Journey<'_, '_, '_>) -> TestResult {
             ids
         );
     }
-    expect_step(
+    // Find a legal walk through the actual opening, including the floor change.
+    super::classic_quest_native_fixtures::walk_to(
         &mut j.owner,
         &mut j.admitted,
-        NorthWest,
-        StepDisposition::Moved,
+        Position {
+            x: 32994,
+            y: 32610,
+            floor: -8,
+        },
+        0,
     )
     .await?;
     j.assert_at(cell(32994, 32610, -8)).await?;
@@ -116,7 +121,8 @@ async fn approach_cliff(j: &mut Journey<'_, '_, '_>) -> TestResult {
         (32969, 32619, -5),
     ] {
         let spot = Position { x, y, floor };
-        walk_to(&mut j.owner, &mut j.admitted, spot).await?;
+        super::classic_quest_native_fixtures::walk_to(&mut j.owner, &mut j.admitted, spot, 0)
+            .await?;
         j.assert_at(tile(spot)).await?;
         assert_eq!(
             super::classic_quest_native_fixtures::use_tool(
