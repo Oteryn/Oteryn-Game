@@ -13402,6 +13402,7 @@
       "offerings": [],
       "return_on_failure": false,
       "requires_world_admission": true,
+      "requires_premium": true,
       "sources": [
         "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Nightmare_Isles_Mini_World_Change/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/world_changes/nightmare_isles.lua:58-73",
@@ -13447,6 +13448,7 @@
       "offerings": [],
       "return_on_failure": false,
       "requires_world_admission": true,
+      "requires_premium": true,
       "sources": [
         "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Nightmare_Isles_Mini_World_Change/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/world_changes/nightmare_isles.lua:58-73",
@@ -13492,6 +13494,7 @@
       "offerings": [],
       "return_on_failure": false,
       "requires_world_admission": true,
+      "requires_premium": true,
       "sources": [
         "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Nightmare_Isles_Mini_World_Change/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/world_changes/nightmare_isles.lua:58-73",
