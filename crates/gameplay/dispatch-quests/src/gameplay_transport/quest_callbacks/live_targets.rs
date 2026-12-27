@@ -111,7 +111,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         });
         let encoded = encode_item_use_intent(intent).map_err(|_| ())?;
         Ok(self
-            .host
             .use_quest_callback_with_tool(
                 actor,
                 command,

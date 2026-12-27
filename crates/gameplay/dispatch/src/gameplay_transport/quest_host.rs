@@ -11,7 +11,6 @@ use crate::durability::activity_handoff::boss_room::BossRoomDefinition;
 use crate::durability::activity_handoff::{
     ActivityEnterRequest, ActivityRefusal, ActivityReturnReason,
 };
-use crate::durability::boss_encounter::SourceBossLever;
 use crate::durability::character_build::BuildFormula;
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::character_last_position::FinalLastPosition;
@@ -24,7 +23,6 @@ use crate::durability::creature_source_items::RottenPortalCallback;
 use crate::durability::item_loop_move::HouseMoveBinding;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::monster_turn_facts::{FactArea, MonsterTurnFacts};
-use crate::durability::quest_state::QuestCause;
 use crate::durability::quest_world_callback::QuestWorldContext;
 use crate::durability::reward_claim_mint::{RewardClaimMintError, RewardClaimMintOutcome};
 use crate::durability::spell_owner_commit::SpellLanePermit;
@@ -36,7 +34,6 @@ use crate::foundation::{
 use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
 use crate::map::floor::PreparedSceneRelocations;
-use crate::map::view::EntryFacts;
 use crate::spell::mana_training::CompiledTrainingFormula;
 use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
 use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::{
@@ -44,7 +41,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::{
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::training_save::TrainingSave;
-use oteryn_gameplay_dispatch_core::gameplay_transport::adventurers_stone::StoneMove;
 use oteryn_gameplay_dispatch_core::gameplay_transport::combat_lock_fact::CombatLockFact;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
     AdmittedSession, UseCommand, UseOutcome,
@@ -63,29 +59,22 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::a
 use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator::RegisteredSpellAccessOwner;
 use oteryn_gameplay_dispatch_core::gameplay_transport::vocation_choice::RetainedNpcVocation;
 use oteryn_gameplay_dispatch_quests::gameplay_transport::host::{QuestHost, QuestOwner};
-use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::annihilator::StationAdmission;
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::court_warlock::{
     SourceBossRoster, SourceBossUse,
 };
-use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scene_items::ScenePublication;
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scene_items::{
     PreparedSceneItems, SceneItem,
 };
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::BossWaits;
-use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{
-    CallbackGuards, QuestToolUse,
-};
-use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{
-    ObservedWorldCallback, ReadOnlyGate,
-};
 use oteryn_gameplay_dispatch_quests::gameplay_transport::raid_live::RaidEffectProgress;
 use oteryn_gameplay_dispatch_quests::gameplay_transport::rotten_blood_callbacks::SourcePrefix;
 use oteryn_gameplay_encounter_rules::raid::source_claustrophobic::Raid;
 use oteryn_gameplay_quests::quest::quest_scripts::Condition;
-use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Trigger};
-use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
+use oteryn_gameplay_quests::quest::world_callbacks::Callback;
+use oteryn_protocol_oteryn::world_object::UseDisposition;
 use oteryn_protocol_oteryn::world_spatial::WorldSpatialObservation;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     pub(super) fn quests(&self) -> QuestOwner<'_, 'a, 'f, 's, Self> {
@@ -131,14 +120,6 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
-    async fn commit_stone_move(
-        &self,
-        map: &BundleMap,
-        movement: StoneMove,
-    ) -> Option<MovementPositionSnapshot> {
-        ComposedFreshAdmission::commit_stone_move(self, map, movement).await
-    }
-
     fn complete_consumable(&self, command: UseCommand, disposition: UseDisposition) {
         ComposedFreshAdmission::complete_consumable(self, command, disposition);
     }
@@ -178,10 +159,6 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
     ) -> Option<FinalLastPosition> {
         ComposedFreshAdmission::final_last_position(self, session, actor).await
-    }
-
-    async fn lock_callback_guards(&self) -> CallbackGuards<'_> {
-        ComposedFreshAdmission::lock_callback_guards(self).await
     }
 
     async fn loop_ground(
@@ -271,16 +248,6 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
-    async fn quest_turn_with<'a, T>(
-        &'a self,
-        other: &'a tokio::sync::Mutex<T>,
-    ) -> (
-        tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
-        tokio::sync::MutexGuard<'a, T>,
-    ) {
-        ComposedFreshAdmission::quest_turn_with(self, other).await
-    }
-
     async fn refresh_and_apply_spell_access(
         &self,
         actor: ExactActorRef,
@@ -354,31 +321,6 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::spell_lane_permit(self)
     }
 
-    async fn step_quest_trigger(
-        &self,
-        permit: &SpellLanePermit,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        origin: MovementPositionSnapshot,
-        entered: MovementPositionSnapshot,
-        trigger: Trigger,
-        binding: Option<(&Callback, u64)>,
-        daily_passage_arrival: bool,
-    ) -> MovementPositionSnapshot {
-        ComposedFreshAdmission::step_quest_trigger(
-            self,
-            permit,
-            actor,
-            session,
-            origin,
-            entered,
-            trigger,
-            binding,
-            daily_passage_arrival,
-        )
-        .await
-    }
-
     fn tick_primal_pods(&self, runtime: &mut ChannelRuntimeV1, now_ms: u64) {
         super::primal_pods::tick(self, runtime, now_ms);
     }
@@ -401,20 +343,6 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         Box<dyn std::future::Future<Output = CheckoutResult<SpellLanePermit>> + Send + '_>,
     > {
         ComposedFreshAdmission::try_spell_lane_permit(self)
-    }
-
-    async fn use_quest_callback_with_tool(
-        &self,
-        actor: ExactActorRef,
-        command: UseCommand,
-        map: &BundleMap,
-        target: &WorldObjectTarget,
-        tool_use: QuestToolUse<'_>,
-    ) -> Option<UseOutcome> {
-        ComposedFreshAdmission::use_quest_callback_with_tool(
-            self, actor, command, map, target, tool_use,
-        )
-        .await
     }
 
     fn walkable(&self, runtime: &ChannelRuntimeV1, at: MovementLocalPosition) -> bool {
@@ -490,61 +418,6 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
-    async fn execute_quest_callback<'a>(
-        &'a self,
-        permit: &SpellLanePermit,
-        guards: &mut Option<CallbackGuards<'a>>,
-        required_position: Option<MovementPositionSnapshot>,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        map: &BundleMap,
-        callback: &Callback,
-        key: u64,
-        expected_revision: u64,
-        cause: QuestCause,
-        fence: Option<CurrentCharacterGameplayFence>,
-        slot: Option<&mut RevisionSlot>,
-        observed_world: Option<&ObservedWorldCallback>,
-        optional_pvp: Option<bool>,
-        read_only_gate: Option<&ReadOnlyGate>,
-        selected_tool: Option<&([u8; 16], Vec<u8>)>,
-        scene_publication: Option<&mut Option<ScenePublication>>,
-        publication: Option<&std::sync::atomic::AtomicBool>,
-        ingress_settled: bool,
-        final_position: Option<&mut Option<MovementPositionSnapshot>>,
-        source_boss_use: Option<&mut Option<(EntryFacts, SourceBossLever)>>,
-        stations: Option<&StationAdmission>,
-        stage_refused: Option<&mut bool>,
-    ) -> UseDisposition {
-        ComposedFreshAdmission::execute_quest_callback(
-            self,
-            permit,
-            guards,
-            required_position,
-            actor,
-            session,
-            map,
-            callback,
-            key,
-            expected_revision,
-            cause,
-            fence,
-            slot,
-            observed_world,
-            optional_pvp,
-            read_only_gate,
-            selected_tool,
-            scene_publication,
-            publication,
-            ingress_settled,
-            final_position,
-            source_boss_use,
-            stations,
-            stage_refused,
-        )
-        .await
-    }
-
     fn first_failing<'a>(
         &self,
         map: &BundleMap,
@@ -609,14 +482,6 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
     ) -> Result<Option<AdmissionEffects>, ()> {
         ComposedFreshAdmission::read_admission_effects(self, session).await
-    }
-
-    async fn resume_dawnport_departure(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-    ) -> bool {
-        ComposedFreshAdmission::resume_dawnport_departure(self, actor, session).await
     }
 
     fn reward_occurrence(&self, mint: RewardClaimMintOutcome) -> [u8; 16] {
@@ -756,5 +621,66 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         reason: ActivityReturnReason,
     ) -> Result<NativeActivityOutcome, ()> {
         ComposedFreshAdmission::return_native_activity(self, admitted, command_id, reason).await
+    }
+
+    fn execute_reward_door(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        map: &BundleMap,
+        key: u64,
+        expected_revision: u64,
+        optional_pvp: Option<bool>,
+    ) -> UseDisposition {
+        ComposedFreshAdmission::execute_reward_door(
+            self,
+            runtime,
+            states,
+            actor,
+            session,
+            map,
+            key,
+            expected_revision,
+            optional_pvp,
+        )
+    }
+
+    async fn execute_source_boss_lever(
+        &self,
+        actor: ExactActorRef,
+        expected: MovementPositionSnapshot,
+        permit: SpellLanePermit,
+        publication: &AtomicBool,
+        source_use: SourceBossUse<'_>,
+    ) -> UseDisposition {
+        ComposedFreshAdmission::execute_source_boss_lever(
+            self,
+            actor,
+            expected,
+            permit,
+            publication,
+            source_use,
+        )
+        .await
+    }
+
+    async fn home_temple(&self, session: GameSessionId) -> Option<MovementLocalPosition> {
+        ComposedFreshAdmission::home_temple(self, session).await
+    }
+
+    fn weapon_roll(
+        &self,
+        root: Option<[u8; 32]>,
+        command: CommandRef,
+        target: u64,
+        attack: i32,
+    ) -> bool {
+        crate::gameplay_transport::quest_callbacks::weapon_roll(root, command, target, attack)
+    }
+
+    fn world_clock_utc_ms(&self) -> Option<u64> {
+        super::connection::FreshAdmissionAuthority::world_clock_utc_ms(self)
     }
 }

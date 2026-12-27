@@ -150,3 +150,75 @@ pub static TOOL_BINDINGS: std::sync::LazyLock<ToolBindings<'static>> =
 pub fn loads_tool_bindings() {
     assert!(TOOL_BINDINGS.corpse_tool != TOOL_BINDINGS.thermometer);
 }
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    #[allow(clippy::result_unit_err)]
+    pub async fn survey_allows_use(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        survey: Option<&oteryn_gameplay_quests::quest::reward_callbacks::Survey>,
+    ) -> Result<bool, ()> {
+        let Some(survey) = survey else {
+            return Ok(true);
+        };
+        let character = command.item_fence.ok_or(())?.character_id;
+        let position = self
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(|_| ())?
+            .position();
+        if let Some(site) = survey.constellation_site() {
+            use crate::world_clock::DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS;
+            use crate::world_clock::SUNRISE_START;
+            use crate::world_clock::WorldClockSource;
+            use crate::world_clock::in_world_time;
+            let utc = self.host.world_clock_utc_ms();
+            #[cfg(any(test, feature = "test-support"))]
+            let utc = CELESTIAL_CHART_UTC_MS.try_with(|clock| *clock).ok().or(utc);
+            let night = utc
+                .and_then(|now| {
+                    WorldClockSource::new(DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS).tibian_minute(now)
+                })
+                .is_some_and(|minute| in_world_time(minute, 18 * 60, SUNRISE_START));
+            if !night {
+                self.states
+                    .chat
+                    .push_quest_feedback(command.game_session_id, TOOL_BINDINGS.night_message);
+            }
+            return Ok(night && site.contains(position.x, position.y, position.floor));
+        }
+        let reported_at = self
+            .states
+            .quest_sessions
+            .lock()
+            .map_err(|_| ())?
+            .get(&command.game_session_id)
+            .and_then(|session| session.copy.as_ref())
+            .ok_or(())?
+            .tracks()
+            .get(TOOL_BINDINGS.tracking)
+            .copied()
+            .unwrap_or(0);
+        if let Some(clue) = survey.clue(
+            character.as_bytes(),
+            reported_at,
+            oteryn_gameplay_world_change::daily::draw_for_epoch(
+                self.world_id.as_bytes(),
+                self.reset_epoch,
+                "spike.hottest_pool",
+            ),
+            position.x,
+            position.y,
+            position.floor,
+        ) {
+            self.states
+                .chat
+                .push_quest_feedback(command.game_session_id, &clue);
+            return Ok(false);
+        }
+        Ok(true)
+    }
+}

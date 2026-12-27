@@ -573,7 +573,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     /// database await holds these guards; a task must be visible before a later death can
     /// capture it. The durable owner also rejects a task run restarted after this revision.
     pub async fn refresh_grizzly_kill_snapshot(&self, session: GameSessionId) {
-        let (runtime, attack) = self.host.quest_turn_with(&self.states.attack).await;
+        let (runtime, attack) = self.quest_turn_with(&self.states.attack).await;
         self.refresh_grizzly_kill_snapshot_in_runtime(&runtime, session, attack.kills());
     }
 

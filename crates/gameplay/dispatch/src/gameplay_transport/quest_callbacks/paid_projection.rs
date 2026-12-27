@@ -1,21 +1,9 @@
 //! Checkpoint a paid movement and restore the paid source scene on a rebuilt map.
 use super::*;
-use crate::durability::quest_world_callback::paid_projection::PaidArrival;
-use crate::foundation::SourceStepCommitProof;
 use crate::gameplay_transport::{AdmissionRetryBudget, serving::read_startup_owner};
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::paid_projection::{DREAD_LORD_SCROLL};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) fn paid_arrival(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        states: &ChannelSpellStates,
-        session: GameSessionId,
-        proof: &impl SourceStepCommitProof,
-    ) -> Option<PaidArrival> {
-        self.quests().paid_arrival(runtime, states, session, proof)
-    }
-
     pub(in crate::gameplay_transport) async fn restore_paid_quest_scene(
         &self,
         map: &BundleMap,

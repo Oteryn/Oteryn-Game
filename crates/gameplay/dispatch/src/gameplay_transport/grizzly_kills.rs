@@ -14,11 +14,15 @@ pub(super) mod native_goals;
 use oteryn_gameplay_quests::quest::grizzly_adams::GrizzlyAction;
 
 use super::ComposedFreshAdmission;
-use super::kill_reward::{KillSettlementQueue, PendingKillSettlement, SettleReport};
+#[cfg(test)]
+use super::kill_reward::KillSettlementQueue;
+use super::kill_reward::{PendingKillSettlement, SettleReport};
 use crate::durability::DurabilityError;
 #[cfg(test)]
+use crate::foundation::ChannelRuntimeV1;
+#[cfg(test)]
 use crate::foundation::PartySnapshot;
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use crate::foundation::{ExactActorRef, GameSessionId};
 
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::grizzly_kills::TaskSnapshot;
@@ -43,25 +47,6 @@ use oteryn_gameplay_dispatch_quests::gameplay_transport::grizzly_kills::{
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn refresh_grizzly_kill_snapshot(&self, session: GameSessionId) {
         self.quests().refresh_grizzly_kill_snapshot(session).await;
-    }
-
-    pub(super) fn refresh_grizzly_kill_snapshot_in_runtime(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        session: GameSessionId,
-        queue: &KillSettlementQueue,
-    ) {
-        self.quests()
-            .refresh_grizzly_kill_snapshot_in_runtime(runtime, session, queue);
-    }
-
-    pub(super) fn refresh_grizzly_kill_snapshot_in_turn(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        session: GameSessionId,
-    ) -> bool {
-        self.quests()
-            .refresh_grizzly_kill_snapshot_in_turn(runtime, session)
     }
 }
 

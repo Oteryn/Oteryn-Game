@@ -10,7 +10,6 @@ use oteryn_protocol_oteryn::world_object::UseIntent;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::live_targets::matches;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::live_targets::place;
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::live_targets::show_effect;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn use_unmatched_tool(

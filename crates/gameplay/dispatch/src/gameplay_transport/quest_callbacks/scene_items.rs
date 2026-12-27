@@ -1,6 +1,5 @@
 //! Source scene custody changes reuse the map MINT and durable item-loop owners.
 use super::*;
-mod movement;
 use crate::durability::item_loop_move::{
     LoopDestination, LoopGround, LoopMoveRequest, SourceSceneItemMove,
 };
@@ -10,27 +9,10 @@ use crate::gameplay_transport::loop_move;
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 use sha2::{Digest, Sha256};
 
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scene_items::PreparedSceneItems;
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scene_items::SceneItem;
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scene_items::{PreparedSceneItems, ScenePublication};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    #[allow(clippy::too_many_arguments)]
-    pub(super) async fn prepare_scene_items(
-        &self,
-        permit: &SpellLanePermit,
-        actor: ExactActorRef,
-        command: UseCommand,
-        map: &BundleMap,
-        callback: &Callback,
-        key: u64,
-        revision: u64,
-        fence: Option<CurrentCharacterGameplayFence>,
-    ) -> Result<Option<PreparedSceneItems>, UseDisposition> {
-        self.quests()
-            .prepare_scene_items(permit, actor, command, map, callback, key, revision, fence)
-            .await
-    }
-
     #[allow(
         clippy::too_many_arguments,
         reason = "binds the selected roots to the exact map, content and command"
@@ -150,41 +132,5 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             destinations,
             close,
         })
-    }
-
-    pub(super) fn scene_receipt_pending(&self, map: &BundleMap, key: u64) -> bool {
-        self.quests().scene_receipt_pending(map, key)
-    }
-
-    pub(super) async fn reconcile_pending_scene_items(&self, map: &BundleMap, key: u64) -> bool {
-        self.quests().reconcile_pending_scene_items(map, key).await
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) async fn commit_scene_items(
-        &self,
-        permit: SpellLanePermit,
-        map: &BundleMap,
-        callback: &Callback,
-        key: u64,
-        actor: ExactActorRef,
-        original_use: CommandRef,
-        optional_pvp: Option<bool>,
-        prepared: PreparedSceneItems,
-        publication: ScenePublication,
-    ) -> UseDisposition {
-        self.quests()
-            .commit_scene_items(
-                permit,
-                map,
-                callback,
-                key,
-                actor,
-                original_use,
-                optional_pvp,
-                prepared,
-                publication,
-            )
-            .await
     }
 }

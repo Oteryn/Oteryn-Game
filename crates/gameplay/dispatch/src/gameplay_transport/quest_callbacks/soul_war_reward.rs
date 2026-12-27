@@ -1,4 +1,5 @@
 //! Crystal's fixed Soul War chest delivers the retained reward through the existing MINT owner.
+#[cfg(test)]
 use super::*;
 
 #[cfg(test)]
@@ -6,20 +7,6 @@ use super::*;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::soul_war_reward::Pending;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::soul_war_reward::is_source_chest;
-
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn use_soul_war_reward(
-        &self,
-        actor: ExactActorRef,
-        command: UseCommand,
-        map: &BundleMap,
-        target: &WorldObjectTarget,
-    ) -> Option<UseOutcome> {
-        self.quests()
-            .use_soul_war_reward(actor, command, map, target)
-            .await
-    }
-}
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {

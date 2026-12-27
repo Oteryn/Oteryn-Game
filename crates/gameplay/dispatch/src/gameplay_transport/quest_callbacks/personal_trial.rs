@@ -1,18 +1,8 @@
 //! Preflight a personal STEP encounter before its durable progress receipt.
+#[cfg(test)]
 use super::*;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::personal_trial::cleanup;
-
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) fn personal_trial_ready(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        callback: &Callback,
-        key: u64,
-    ) -> bool {
-        self.quests().personal_trial_ready(runtime, callback, key)
-    }
-}
 
 #[cfg(test)]
 mod tests {

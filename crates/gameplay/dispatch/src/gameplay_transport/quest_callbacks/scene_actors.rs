@@ -1,23 +1,9 @@
 use super::*;
 use crate::map::floor::PreparedSceneRelocations;
 
-use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scene_actors::{
-    SceneActorObservation, prepare_scene_move_proof,
-};
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scene_actors::prepare_scene_move_proof;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) fn publish_scene_positions(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        map: &BundleMap,
-        optional_pvp: Option<bool>,
-        positions: impl IntoIterator<Item = (SceneActorObservation, MovementPositionSnapshot)>,
-    ) {
-        self.quests()
-            .publish_scene_positions(runtime, states, map, optional_pvp, positions);
-    }
-
     pub(in crate::gameplay_transport) fn prepare_quest_scene_moves<'a>(
         &'a self,
         runtime: &ChannelRuntimeV1,
