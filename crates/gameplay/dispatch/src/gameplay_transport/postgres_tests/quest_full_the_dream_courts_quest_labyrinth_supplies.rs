@@ -197,7 +197,7 @@ fn journey(first: &Callback, second: &Callback, last: &Callback) -> TestResult {
             let last_target = target(last)?;
             let stages = [first, last];
             for (command, object, expected, claimed) in [
-                (1, &last_target, UseDisposition::Rejected, 0), // too far away
+                (1, &last_target, UseDisposition::TooFar, 0), // too far away
                 (2, &first_target, UseDisposition::Committed, 1),
                 (3, &first_target, UseDisposition::Rejected, 1),
                 (4, &last_target, UseDisposition::Committed, 2),
@@ -224,7 +224,9 @@ fn journey(first: &Callback, second: &Callback, last: &Callback) -> TestResult {
                     let value: Option<i64> = sqlx::query_scalar(
                         "SELECT value FROM game_character_quest_tracks WHERE track_key=$1"
                     ).bind(&track.track).fetch_optional(&harness.pool).await?;
-                    assert_eq!(value, (index < claimed).then_some(track.set), "{}", row.key);
+                    let initial = catalogue.catalogue().track(&track.track).ok_or("supply track")?.initial;
+                    let expected_value = if index < claimed { track.set } else { initial };
+                    assert_eq!(value, (claimed > 0).then_some(expected_value), "{}", row.key);
                     let receipt: i64 = sqlx::query_scalar(
                         "SELECT count(*) FROM game_reward_claims WHERE claim_production_key=$1"
                     ).bind(&row.key).fetch_one(&harness.pool).await?;
@@ -233,7 +235,7 @@ fn journey(first: &Callback, second: &Callback, last: &Callback) -> TestResult {
                         let reward = row.effects.item_reward.as_ref().ok_or("supply reward")?;
                         let item = bag.entries.iter().find(|entry| entry.item.definition.production_key == reward.item)
                             .ok_or("missing supply")?;
-                        assert_eq!(u64::try_from(item.item.quantity)?, u64::from(reward.count));
+                        assert_eq!(item.item.quantity, u32::from(reward.count));
                     }
                 }
             }
