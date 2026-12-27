@@ -94,7 +94,7 @@ impl NpcHost for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn background_start(&self, lane: &'static str, len: usize) -> usize {
-        ComposedFreshAdmission::background_start(self, lane, len)
+        crate::gameplay_transport::AdmissionOwners::background_start(&self.owners, lane, len)
     }
 
     async fn enter_input(&self) -> Option<impl Send> {

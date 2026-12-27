@@ -23,7 +23,6 @@ pub mod analytics_spool;
 pub mod atelier;
 mod attack;
 mod automatic_spell_progression;
-mod background_sweep;
 #[cfg(test)]
 mod bank_npc;
 mod bed_regen;

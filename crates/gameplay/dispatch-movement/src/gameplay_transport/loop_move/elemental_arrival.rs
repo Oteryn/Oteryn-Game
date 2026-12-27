@@ -9,7 +9,7 @@ use realization::RealizationGuard;
 impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
     #[cfg(any(test, feature = "test-support"))]
     pub async fn drain_elemental_altar_bosses(&self) {
-        let Some(permit) = self.host.optional_spell_lane_permit().await else {
+        let Some(permit) = self.host.queued_spell_lane_permit().await else {
             return;
         };
         self.realize_elemental_altar_bosses(&permit).await;
@@ -26,7 +26,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             .background_start("source-altar-realizations", rules.len());
         self.host
             .background_unit("source-altar-realizations", index + 1, async {
-                let Some(permit) = self.host.optional_spell_lane_permit().await else {
+                let Some(permit) = self.host.queued_spell_lane_permit().await else {
                     return;
                 };
                 self.realize_elemental_altar_bosses_selected(&permit, Some(rules[index].key))

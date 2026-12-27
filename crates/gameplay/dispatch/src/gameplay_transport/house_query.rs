@@ -116,7 +116,7 @@ impl HouseHost for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn background_start(&self, lane: &'static str, len: usize) -> usize {
-        ComposedFreshAdmission::background_start(self, lane, len)
+        crate::gameplay_transport::AdmissionOwners::background_start(&self.owners, lane, len)
     }
 
     fn background_unit<F: Future>(
@@ -125,7 +125,12 @@ impl HouseHost for ComposedFreshAdmission<'_, '_, '_> {
         next: usize,
         future: F,
     ) -> impl Future<Output = F::Output> {
-        ComposedFreshAdmission::background_unit(self, lane, next, future)
+        crate::gameplay_transport::AdmissionOwners::background_unit(
+            &self.owners,
+            lane,
+            next,
+            future,
+        )
     }
 
     async fn recall_lost_houses(&self, budget: &AdmissionRetryBudget<'_>) -> Option<()> {

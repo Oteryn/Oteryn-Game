@@ -82,7 +82,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         {
             return Rejected;
         }
-        let Some(permit) = self.host.optional_spell_lane_permit().await else {
+        let Some(permit) = self.host.queued_spell_lane_permit().await else {
             return Rejected;
         };
         let mut runtime = self.runtime.lock().await;
