@@ -16,9 +16,10 @@ use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position};
 use oteryn_protocol_oteryn::{
     actor_spell::SpellTargetPosition,
     item_view::WorldTilePosition,
-    npc_service::NpcIntentDisposition,
+    npc_service::{NpcIntentDisposition, NpcTalkIntent},
     world_object::{UseDisposition, UseIntent, UseTarget},
     world_spatial::StepDirection::{North, West},
+    world_spatial_entities::EntityRef,
 };
 
 fn placement(npc: &str) -> TestResult<Position> {
@@ -102,36 +103,33 @@ fn nomads_land_referral_to_cellar_postgres() -> TestResult {
             assert_eq!(filled.rows_affected(), 1);
             tx.commit().await?;
 
-            j.seat(beside(a)).await?;
-            assert_eq!(
-                j.talk(arito, &["hi", "nomads", "yes"]).await?,
-                NpcIntentDisposition::Ok
+            assert_eq!(carried(j.h, 7533).await?, 1);
+            assert!(
+                j.owner
+                    .session_premium_gate(j.admitted.game_session_id)
+                    .await
+                    .premium_current()
             );
+            j.seat(beside(a)).await?;
+            converse(j, arito, 10, &["hi", "nomads", "yes"]).await?;
             assert_eq!(stage(j.h, task).await?, Some(1));
             enter(j, &entrance, &passage).await?;
             j.seat(beside(m)).await?;
-            assert_eq!(
-                j.talk(muhad, &["hi", "mission"]).await?,
-                NpcIntentDisposition::Ok
-            );
-            assert_eq!(
-                j.talk(muhad, &["arito", "yes"]).await?,
-                NpcIntentDisposition::Ok
-            );
+            converse(j, muhad, 110, &["hi", "mission", "arito", "yes"]).await?;
             assert_eq!(stage(j.h, task).await?, Some(1));
-            assert_eq!(j.talk(muhad, &["yes"]).await?, NpcIntentDisposition::Ok);
+            converse(j, muhad, 114, &["yes"]).await?;
             assert_eq!(stage(j.h, task).await?, Some(2));
             assert_eq!(stage(j.h, &format!("{task}_door")).await?, Some(1));
             j.seat(beside(a)).await?;
             let before = carried(j.h, 3035).await?;
-            assert_eq!(
-                j.talk(arito, &["hi", "yes", "acquitted"]).await?,
-                NpcIntentDisposition::Ok
-            );
+            converse(j, arito, 120, &["hi", "yes", "acquitted"]).await?;
             assert_eq!(stage(j.h, task).await?, Some(3));
             // The active Arito callback pays Crystal's 100 platinum, separate from Muhad.
             assert_eq!(carried(j.h, 3035).await?, before + 100);
-            j.talk(arito, &["yes", "acquitted"]).await?;
+            assert_eq!(
+                j.talk(arito, &["hi", "yes", "acquitted"]).await?,
+                NpcIntentDisposition::Rejected
+            );
             assert_eq!(carried(j.h, 3035).await?, before + 100);
             j.seat(beside(p)).await?;
             j.use_at(p, ordinal, UseDisposition::Committed).await?;
@@ -141,6 +139,51 @@ fn nomads_land_referral_to_cellar_postgres() -> TestResult {
             Ok(())
         },
     )
+}
+
+// Keep the same conversation across the two confirmations. Opening another
+// wire session would clear the engaged NPC before the second answer.
+async fn converse(
+    j: &mut Journey<'_, '_, '_>,
+    npc: EntityRef,
+    first: u64,
+    words: &[&str],
+) -> TestResult {
+    let session = j.admitted.game_session_id;
+    let actor = j.admitted.runtime_actor.ok_or("player")?;
+    for (command_id, &text) in (first..).zip(words) {
+        j.advance_clock(2)?;
+        let fence = super::rotten_blood_progression_fixtures::current(&j.owner, session).await?;
+        let result = j
+            .owner
+            .npc_talk(
+                actor,
+                UseCommand {
+                    game_session_id: session,
+                    command_id,
+                    item_fence: Some(fence.item_fence()),
+                },
+                NpcTalkIntent {
+                    npc_actor: npc,
+                    text: text.into(),
+                },
+            )
+            .await;
+        assert!(!result.unknown, "unresolved {text}");
+        assert_eq!(
+            result.disposition,
+            NpcIntentDisposition::Ok,
+            "{command_id} {text}: {:?}",
+            result.conversation
+        );
+        if text == "mission" {
+            assert_eq!(
+                result.conversation.ok_or("Muhad's prompt")?.lines,
+                ["So who sent you to me?"]
+            );
+        }
+    }
+    Ok(())
 }
 
 async fn enter(j: &mut Journey<'_, '_, '_>, entrance: &Callback, passage: &Callback) -> TestResult {
