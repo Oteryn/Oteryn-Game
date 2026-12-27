@@ -827,6 +827,8 @@ async fn exercise_orchid(
         UseDisposition::Rejected
     );
     super::questpc8_secret_library_fixtures::raise_level(owner, admitted, 250, 202).await?;
+    // The door's script reads the live level, which the award above wrote only to PostgreSQL.
+    super::quest_journey_runner_fixtures::durable_cast_state(owner, admitted).await?;
     let command = admitted.continuity.next_command_id;
     assert_eq!(
         use_target(owner, admitted, command, &target).await?,
