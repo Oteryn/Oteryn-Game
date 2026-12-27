@@ -2,7 +2,6 @@ use super::*;
 use crate::gameplay_transport::connection::UseCommand;
 use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::world_map::{MapViewSource, resolve_map_target};
-use crate::map::overlay::TilePos;
 
 mod dropdown;
 

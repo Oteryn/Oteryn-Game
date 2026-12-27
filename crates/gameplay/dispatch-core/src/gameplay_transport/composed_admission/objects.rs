@@ -1,7 +1,10 @@
 //! Core part of `gameplay_transport::composed_admission::objects`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod dropdown;
+
 use super::*;
 use crate::gameplay_transport::connection::UseCommand;
+use crate::gameplay_transport::item_view::ItemKey;
 use crate::map::overlay::TilePos;
 
 impl AdmissionOwners<'_, '_, '_> {

@@ -4,7 +4,12 @@
 
 use crate::durability::cake_event::CakeMapSource;
 use crate::durability::raid_runner::cake::CAKE_ACTIONS;
+use crate::map::WorldBase;
 use crate::map::facts::cake_bridge;
+use crate::map::overlay::TilePos;
+use crate::map::view::{ComposedEntry, EntrySource, MapFacts};
+use oteryn_protocol_oteryn::world_map::MapDefinition;
+use oteryn_world_bundle::bundle::TerrainKind;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -207,4 +212,51 @@ impl BonusCache {
             });
         }
     }
+}
+
+pub fn bridge_item(pos: TilePos) -> Option<u16> {
+    let c = &*CAKE;
+    if pos.floor != cake_bridge::FLOOR || !(cake_bridge::Y[0]..=cake_bridge::Y[1]).contains(&pos.y)
+    {
+        return None;
+    }
+    if (c.bridge_x[0]..=c.bridge_x[1]).contains(&pos.x) {
+        Some(cake_bridge::GROUND)
+    } else {
+        cake_bridge::EDGES
+            .contains(&pos.x)
+            .then_some(cake_bridge::EDGE_ITEM)
+    }
+}
+
+pub fn has_projected_bridge_floor(
+    base: &WorldBase,
+    facts: &impl MapFacts,
+    pos: TilePos,
+    entries: &[ComposedEntry],
+) -> bool {
+    if bridge_item(pos) != Some(cake_bridge::GROUND) {
+        return false;
+    }
+    let Some(original) = base.tile(pos.x, pos.y, pos.floor) else {
+        return false;
+    };
+    // The durable projection replaces a base placement in this Channel's facts.
+    // A restored or authored floor, and added items with this appearance, are
+    // not evidence of an active bridge.
+    entries.iter().any(|entry| {
+        let EntrySource::Base {
+            ordinal,
+            placement_key,
+            ..
+        } = entry.source
+        else {
+            return false;
+        };
+        entry.facts.appearance_id == cake_bridge::GROUND
+            && entry.facts.terrain_kind == Some(TerrainKind::Ground)
+            && matches!(entry.facts.definition, MapDefinition::Item(_))
+            && original.appearance(ordinal) != Some(cake_bridge::GROUND)
+            && facts.object_revision(placement_key) != 0
+    })
 }
