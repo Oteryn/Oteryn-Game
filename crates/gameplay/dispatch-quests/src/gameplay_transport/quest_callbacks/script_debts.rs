@@ -82,7 +82,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     }
 
     /// The player's own fenced transaction. A repeat for the same trigger writes nothing.
-    pub async fn pay_script_credit(
+    async fn pay_script_credit(
         &self,
         key: DebtKey,
         owed: &Owed,

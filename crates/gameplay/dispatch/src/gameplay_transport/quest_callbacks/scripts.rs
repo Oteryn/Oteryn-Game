@@ -26,7 +26,6 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Turn;
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_debts::Owed;
 
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_debts::Debt;
@@ -229,10 +228,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     pub(super) async fn run_due_scripts(&self) {
         self.quests().run_due_scripts().await;
-    }
-
-    async fn pay_script_credit(&self, owed: &Owed, key: &str, wearing: &[String]) -> bool {
-        self.quests().pay_script_credit(owed, key, wearing).await
     }
 }
 
