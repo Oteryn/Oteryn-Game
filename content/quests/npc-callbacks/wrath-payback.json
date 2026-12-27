@@ -20,7 +20,7 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
-          "minimum": 28,
+          "minimum": 32,
           "maximum": 32,
           "set": 33
         }
@@ -34,6 +34,82 @@
       ],
       "sources": [
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/awareness_of_the_emperor.lua#L77-L86"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/wrath-city/izsh-offer",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "npc": "oteryn:npc.izsh",
+      "keywords": [
+        "mission"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 33,
+          "maximum": 33,
+          "set": 33,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Oh yez, let me zee ze documentz. Here we go: zree cheztz filled wiz platinum, one houze, a zet of elite armor, and an unending mana cazket. Iz ziz correct?"
+      ],
+      "sources": [
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/izsh.lua#L56-L76",
+        "https://tibia.fandom.com/wiki/Wrath_of_the_Emperor_Quest/Spoiler#Mission_12:_Just_Rewards"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/wrath-city/izsh-confirm",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "npc": "oteryn:npc.izsh",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 33,
+          "maximum": 33,
+          "set": 34
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission12",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Fine, zo let'z prozeed. You uzed forged documentz to enter our zity, killed zeveral guardz who enjoyed a quite excluzive and expenzive training, deztroyed rare magical devizez in ze pozzezzion of ze emperor. ...",
+        "Ze good newz iz, your zree cheztz of platinum should be nearly enough to pay ze finez. Lucky you, ziz could have left you broke. ...",
+        "Zere are alzo zertain noble familiez complaining about ze murder of zeveral of zeir beloved onez. ...",
+        "I zink I can make a deal wiz ze noblez by zelling zem your property in ze zity. Your prezenze would ruin ze houze prizez zere anyway. ...",
+        "Of courze zat will not zuffize to compenzate zeir grief, zo I guezz you'll have to part wiz zat elite armor, too. Zadly, prizez for armor are on an all time low right now. ...",
+        "But luckily you ztill have zat mana cazket. Well, you had it. Now we have to zell it. ...",
+        "But not all iz lozt my blank-zkinned vizitor. According to my calculationz, zere iz ztill a bit left. ...",
+        "I zink we can zave you zome gold and zome treazurez, and you can keep one pieze of your elite armor at leazt. ...",
+        "You will find your rewardz in one of ze old zupply zellarz. Beware of ze ratz zough. ...",
+        "Ze rednezz of your faze and ze zound you make wiz your teez iz obviouzly a zign of gratitude of your zpeziez! I am flattered, but pleaze leave now az I have to attend to zome important buzinezz."
+      ],
+      "sources": [
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/izsh.lua#L56-L76",
+        "https://tibia.fandom.com/wiki/Wrath_of_the_Emperor_Quest/Spoiler#Mission_12:_Just_Rewards"
       ]
     }
   ]
