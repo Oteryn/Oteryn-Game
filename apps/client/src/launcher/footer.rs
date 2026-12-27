@@ -934,17 +934,24 @@ mod tests {
 
 #[derive(Component, Default)]
 struct HoverPhase(f32);
+/// Footer buttons with their hover state and tinted parts.
+type HoverButtons<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static bevy::picking::hover::Hovered,
+        Has<bevy::ui::Pressed>,
+        &'static mut HoverPhase,
+        &'static mut BackgroundColor,
+        &'static mut BorderColor,
+        &'static mut UiTransform,
+        &'static Children,
+    ),
+>;
+
 fn hover_tint(
     time: Res<Time<Real>>,
-    mut buttons: Query<(
-        &bevy::picking::hover::Hovered,
-        Has<bevy::ui::Pressed>,
-        &mut HoverPhase,
-        &mut BackgroundColor,
-        &mut BorderColor,
-        &mut UiTransform,
-        &Children,
-    )>,
+    mut buttons: HoverButtons,
     mut texts: Query<&mut TextColor>,
     mut icons: Query<&mut ImageNode>,
 ) {
