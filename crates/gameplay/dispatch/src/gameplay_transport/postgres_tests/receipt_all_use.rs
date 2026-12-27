@@ -61,10 +61,11 @@ fn receipt_all_use_targeted_fixture_capabilities_admit_complete_intent() -> Test
 
 #[test]
 fn receipt_all_use_writer_class_guard() -> TestResult {
-    let transform = include_str!("../consume_transform_use.rs")
-        .split("pub(super) async fn use_lottery_ticket")
-        .next()
-        .ok_or("transform USE body")?;
+    let transform =
+        include_str!("../../../../dispatch-items/src/gameplay_transport/consume_transform_use.rs")
+            .split("pub async fn use_lottery_ticket")
+            .next()
+            .ok_or("transform USE body")?;
     assert!(
         !transform.contains(".ok()??"),
         "writer errors cannot fall through to a stale source"

@@ -5,24 +5,8 @@ use crate::durability::quest_state::{QuestTransitionOutcome, rotten_essence::Rot
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::rotten_essence::{
     PendingEssenceUse, current,
 };
+use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::rotten_essence::binding;
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::item_use::rotten_essence::gate;
-
-fn binding(source: &UseSource) -> Option<[u8; 32]> {
-    let mut hash = Sha256::new();
-    hash.update(b"oteryn:rotten-essence-use:v1\0");
-    match source {
-        UseSource::Handle(ItemKey::Instance(item)) => {
-            hash.update([1]);
-            hash.update(item);
-        }
-        UseSource::Definition(definition) => {
-            hash.update([2]);
-            hash.update(definition.get().to_be_bytes());
-        }
-        _ => return None,
-    }
-    Some(hash.finalize().into())
-}
 
 /// Resolve retained PREPARE before selecting another stack. A cancellation or
 /// unknown COMMIT retains its exact IDs and keeps that unit unspendable.

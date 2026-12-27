@@ -1,36 +1,15 @@
 use super::*;
 use crate::content::CollisionClass;
-use crate::foundation::{GameSessionId, SourceStepCommitProof};
+use crate::foundation::SourceStepCommitProof;
 use crate::gameplay_transport::paced_movement::special_movement::ghost_swimming_blocked;
 use crate::gameplay_transport::world_map::MapViewSource;
 use crate::map::boot::BundleMap;
 use crate::map::floor::{self, BundleDoors, CellBlocker};
 use crate::map::overlay::TilePos;
 use crate::map::view::{EntrySource, MapFacts};
+pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::rope::pull::Pull;
+use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::rope::pull::position;
 use oteryn_gameplay_entities::SceneActorKind;
-
-pub(super) enum Pull {
-    Item {
-        item: ItemKey,
-        from: TilePos,
-        landings: Vec<TilePos>,
-    },
-    Player {
-        actor: ExactActorRef,
-        session: GameSessionId,
-        origin: MovementLocalPosition,
-        revision: u64,
-    },
-    Creature,
-}
-
-fn position(tile: TilePos) -> MovementLocalPosition {
-    MovementLocalPosition {
-        x: i32::from(tile.x),
-        y: i32::from(tile.y),
-        floor: -i16::from(tile.floor),
-    }
-}
 
 #[allow(
     clippy::too_many_arguments,

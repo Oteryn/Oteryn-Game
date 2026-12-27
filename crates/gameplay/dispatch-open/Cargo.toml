@@ -20,7 +20,7 @@ scenarios = []
 # Names that dispatch sources test; production builds of dispatch declare the same ones.
 qualification-cast-evidence = ["oteryn-gameplay-dispatch-combat/qualification-cast-evidence", "oteryn-gameplay-dispatch-core/qualification-cast-evidence", "oteryn-gameplay-spell/qualification-cast-evidence"]
 qualification-clock = ["oteryn-gameplay-dispatch-core/qualification-clock", "oteryn-gameplay-dispatch-quests/qualification-clock", "oteryn-gameplay-world/qualification-clock"]
-qualification-taming = []
+qualification-taming = ["oteryn-gameplay-dispatch-items/qualification-taming"]
 test-support = ["oteryn-gameplay-dispatch-core/test-support", "oteryn-gameplay-encounters/test-support", "oteryn-gameplay-entities/test-support"]
 
 # The dependencies and development dependencies of oteryn-gameplay-dispatch: its cfg(test) code
@@ -57,6 +57,8 @@ oteryn-gameplay-dispatch-monsters = { version = "=0.1.0", path = "../dispatch-mo
 oteryn-gameplay-dispatch-social = { version = "=0.1.0", path = "../dispatch-social", features = ["test-support"] }
 oteryn-gameplay-dispatch-movement = { version = "=0.1.0", path = "../dispatch-movement", features = ["test-support"] }
 oteryn-gameplay-dispatch-house = { version = "=0.1.0", path = "../dispatch-house", features = ["test-support"] }
+oteryn-gameplay-dispatch-items = { version = "=0.1.0", path = "../dispatch-items", features = ["test-support"] }
+oteryn-gameplay-dispatch-activities = { version = "=0.1.0", path = "../dispatch-activities", features = ["test-support"] }
 oteryn-gameplay-dispatch-combat = { version = "=0.1.0", path = "../dispatch-combat", features = ["test-support"] }
 oteryn-gameplay-domain = { version = "=0.1.0", path = "../domain" }
 oteryn-gameplay-durability = { version = "=0.1.0", path = "../durability", features = ["test-support"] }

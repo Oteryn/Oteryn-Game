@@ -1,35 +1,8 @@
 //! The existing USE path consumes charges through the same durable command owner.
 //! Outer None delegates an ordinary item; inner None preserves an unknown timed commit.
-use super::timed_item_content::facts;
 use super::{ComposedFreshAdmission, connection::UseCommand, item_view::ItemKey};
 use crate::foundation::ExactActorRef;
 use oteryn_protocol_oteryn::timed_item::*;
-use sha2::{Digest, Sha256};
-/// The transaction under which a timed-item USE of `command` is stored.
-pub(super) fn standard_use_transaction(command: UseCommand) -> [u8; 16] {
-    super::npc_trade_command::derived(
-        b"oteryn:timed-command:v1",
-        command.game_session_id,
-        command.command_id,
-    )
-}
-
-/// An ordinary USE of `definition` spends a charge of its timed state.
-fn timed_by_use(
-    native: &crate::content::native_gameplay::NativeGameplayState,
-    definition: &crate::durability::item_mint::TypedDefinitionRef,
-) -> bool {
-    let Some(tibia_id) = definition
-        .production_key
-        .strip_prefix("oteryn:item.tibia.i")
-        .and_then(|id| id.parse().ok())
-    else {
-        return false;
-    };
-    definition.production_key != crate::durability::item_craft::CRUSHER_KEY
-        && !oteryn_gameplay_items::remaining_consumables::is_dispenser(tibia_id)
-        && facts(native, definition).is_some_and(|(facts, _)| facts.full.charges().is_some())
-}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn use_timed_item(
@@ -38,79 +11,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         item: ItemKey,
     ) -> Option<Option<super::connection::UseOutcome>> {
-        let ItemKey::Instance(id) = item else {
-            return None;
-        };
-        let native = self.active_generation?.native_gameplay()?;
-        let fence = command.item_fence?;
-        let takes = |definition: &crate::durability::item_mint::TypedDefinitionRef| {
-            timed_by_use(native, definition)
-        };
-        if super::use_admission::rules_out(command, Some(item), takes) {
-            return None;
-        }
-        let transaction = standard_use_transaction(command);
-        let binding = Sha256::new()
-            .chain_update(b"oteryn:timed-standard-use:v1")
-            .chain_update(id)
-            .finalize()
-            .into();
-        let replay = self
-            .root
-            .read_timed_command(
-                self.character,
-                command.game_session_id,
-                transaction,
-                binding,
-            )
-            .await;
-        if matches!(
-            replay,
-            Err(crate::durability::item_timed_state::TimedWriteError::Unavailable(_))
-        ) {
-            return Some(Some(super::connection::UseOutcome::rejected()));
-        }
-        if !matches!(replay, Ok(Some(_))) {
-            let inventory = self.use_inventory(fence).await.ok()?;
-            let definition = &inventory
-                .backpack
-                .iter()
-                .flat_map(|bag| &bag.entries)
-                .chain(inventory.nested.iter().map(|(_, entry)| entry))
-                .find(|entry| entry.item.item_instance_id == id)?
-                .item
-                .definition;
-            if !timed_by_use(native, definition) {
-                return None;
-            }
-        }
-        let intent = TimedItemIntent {
-            action: TimedAction::Use,
-            target: oteryn_protocol_oteryn::item_view::ItemHandle::new(1)?,
-            expected_revision: 0,
-            npc: None,
-        };
-        let payload = encode_timed_item_intent(intent).ok()?;
-        let Some(bytes) = self
-            .timed_command(actor, command, &payload, Some(item), true)
-            .await
-        else {
-            return Some(None);
-        };
-        let result = decode_timed_item_result(&bytes).ok();
-        Some(Some(super::connection::UseOutcome {
-            disposition: if result.is_some_and(|result| result.disposition == TimedDisposition::Ok)
-            {
-                oteryn_protocol_oteryn::world_object::UseDisposition::Committed
-            } else {
-                oteryn_protocol_oteryn::world_object::UseDisposition::Rejected
-            },
-            committed: None,
-            earned: super::connection::EarnedNotice::NoneEarned,
-            reward_granted: None,
-            gate_message_id: None,
-            potion_utterance: None,
-            refusal_detail: None,
-        }))
+        self.items().use_timed_item(actor, command, item).await
     }
 }

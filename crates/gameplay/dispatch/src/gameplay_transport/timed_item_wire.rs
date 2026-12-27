@@ -2,22 +2,11 @@
 use super::connection::FreshAdmissionAuthority;
 use super::item_view::{ItemViewDelta, SessionItemView};
 use crate::foundation::{ExactActorRef, GameSessionId};
-use oteryn_protocol_oteryn::timed_item::{TimedDisposition, decode_timed_item_result};
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_wire::reply;
-
-// Keep negotiation scoped to this dispatch across the shared authority interface.
-tokio::task_local! {
-    static ALLOW_REFUSAL_REVISION: bool;
-}
-
-pub(super) fn refusal_revision_selected() -> bool {
-    ALLOW_REFUSAL_REVISION.try_get().unwrap_or_default()
-}
-
-fn accepted(payload: &[u8]) -> bool {
-    decode_timed_item_result(payload).is_ok_and(|result| result.disposition == TimedDisposition::Ok)
-}
+use oteryn_gameplay_dispatch_items::gameplay_transport::timed_item_wire::{
+    ALLOW_REFUSAL_REVISION, accepted,
+};
 
 pub(super) async fn refresh<A: FreshAdmissionAuthority>(
     authority: &A,

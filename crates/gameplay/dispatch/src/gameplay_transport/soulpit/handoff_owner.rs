@@ -1,6 +1,5 @@
 //! The production adapter uses the same native reservation and durable group owner
 //! as other activities. It cannot allocate an Instance or clone Channel authority.
-use super::super::connection::AdmissionRefusal;
 use super::super::connection::{ConnectionIdentifiers, UseOutcome};
 use super::super::native_activity::NativeActivityOutcome;
 use super::super::{AdmissionRetryBudget, ComposedFreshAdmission, SecureIdentifiers};
@@ -21,66 +20,12 @@ use crate::foundation::{
 use oteryn_gameplay_domain::domain::soulpit::{self, EXIT_POSITION};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
+pub use oteryn_gameplay_dispatch_activities::gameplay_transport::soulpit::handoff_owner::SoulpitWake;
+use oteryn_gameplay_dispatch_activities::gameplay_transport::soulpit::handoff_owner::read_retry_deadline;
+pub(super) use oteryn_gameplay_dispatch_activities::gameplay_transport::soulpit::handoff_owner::{
+    READ_RETRY_MICROS, lock_owner_cycle, read_with_budget,
+};
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::soulpit::handoff_owner::NativeSoulpitHandoff;
-
-// Holder unavailability means the pass failed at checkout. Other failures,
-// including lost current authority and unknown commits, retain their fail-closed path.
-fn classify_read(error: DurabilityError) -> AdmissionRefusal {
-    match error {
-        error if error.is_holder_unavailable() => AdmissionRefusal::Unavailable,
-        _ => AdmissionRefusal::Rejected,
-    }
-}
-
-pub(super) async fn read_with_budget<T>(
-    retry: &AdmissionRetryBudget<'_>,
-    mut read: impl AsyncFnMut() -> Result<T, DurabilityError>,
-) -> Result<T, ActivityRefusal> {
-    retry
-        .retry_unavailable(async || read().await.map_err(classify_read))
-        .await
-        .map_err(|refusal| match refusal {
-            AdmissionRefusal::Unavailable => ActivityRefusal::Busy,
-            _ => ActivityRefusal::AuthorityRejected,
-        })
-}
-
-pub(super) const READ_RETRY_MICROS: u64 = 10_000;
-
-fn read_retry_deadline(now: u64, prior: Option<u64>) -> Option<u64> {
-    let retry = now.saturating_add(READ_RETRY_MICROS);
-    Some(prior.map_or(retry, |prior| prior.min(retry)))
-}
-
-pub(super) async fn lock_owner_cycle<'a>(
-    transitions: &'a tokio::sync::Mutex<()>,
-    lower_bound: u64,
-    clock: impl FnOnce() -> u64,
-) -> (tokio::sync::MutexGuard<'a, ()>, u64) {
-    let cycle = transitions.lock().await;
-    let now = lower_bound.max(clock());
-    (cycle, now)
-}
-
-pub enum SoulpitWake {
-    Scheduled(Option<u64>),
-    DiscoveryBusy {
-        room_due: Option<u64>,
-        refused_at: u64,
-    },
-}
-
-impl SoulpitWake {
-    pub(super) fn scheduled_due(&self) -> Option<u64> {
-        match *self {
-            Self::Scheduled(due) => due,
-            Self::DiscoveryBusy {
-                room_due,
-                refused_at,
-            } => read_retry_deadline(refused_at, room_due),
-        }
-    }
-}
 
 #[derive(Debug)]
 pub struct SoulpitOwnerPassFailure {
@@ -599,13 +544,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         result: NativeActivityOutcome,
     ) -> Result<Option<UseOutcome>, ()> {
-        match result {
-            NativeActivityOutcome::Committed(commit) => {
-                self.publish_activity_commit(&commit)?;
-                Ok(Some(outcome(UseDisposition::Committed)))
-            }
-            NativeActivityOutcome::Refused(_) => Ok(Some(outcome(UseDisposition::Rejected))),
-        }
+        self.activities().soulpit_result(result)
     }
 
     pub(in crate::gameplay_transport) async fn enter_shared_soulpit(

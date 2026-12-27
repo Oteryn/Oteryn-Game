@@ -9,6 +9,9 @@ use crate::durability::{
     item_transfer::CurrentCharacterItemFence,
     npc_trade::NpcTradeError,
 };
+use oteryn_gameplay_dispatch_items::gameplay_transport::use_receipt_recovery::house_command::{
+    failed, npc_purchase_reply,
+};
 use oteryn_protocol_oteryn::{
     hireling::{self, management},
     mail::MailOutcome,
@@ -312,18 +315,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
         }
     }
-}
-
-fn npc_purchase_reply(committed: bool) -> (bool, Vec<u8>) {
-    let disposition = if committed {
-        NpcIntentDisposition::Ok
-    } else {
-        NpcIntentDisposition::Rejected
-    };
-    (!committed, encode_npc_intent_result(disposition))
-}
-
-fn failed<T>(error: &crate::durability::DurabilityError) -> Option<T> {
-    super::super::report_checkout_failure(error);
-    None
 }

@@ -1,5 +1,5 @@
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
-    async fn prepare_native_activity_return(
+    pub(super) async fn prepare_native_activity_return(
         &self,
         admitted: AdmittedSession,
         command: Option<u64>,

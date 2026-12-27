@@ -1,5 +1,5 @@
 impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
-    async fn finish_native_activity_return(
+    pub(super) async fn finish_native_activity_return(
         &self,
         pending: Arc<tokio::sync::Mutex<NativeActivityReturnAttempt<'a>>>,
     ) -> Result<NativeActivityOutcome, ()> {

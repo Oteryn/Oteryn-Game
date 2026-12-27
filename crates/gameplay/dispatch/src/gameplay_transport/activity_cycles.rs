@@ -2,14 +2,16 @@
 //! handoff/deadline pass. SQL in one pass never stops another room's native AI.
 use super::{ComposedFreshAdmission, activity_runtime::ScopeKey};
 use oteryn_foundation::CancellationToken;
-use std::future::{Future, poll_fn};
-use std::pin::{Pin, pin};
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_activities::gameplay_transport::activity_cycles::ACTIVITY_DURABLE_SCAN_CADENCE;
+pub(super) use oteryn_gameplay_dispatch_activities::gameplay_transport::activity_cycles::ActivityDurableScan;
+use oteryn_gameplay_dispatch_activities::gameplay_transport::activity_cycles::{
+    ActivityCycleJob, ActivityRecoveryJob,
+};
+use std::future::poll_fn;
+use std::pin::pin;
 use std::sync::Arc;
 use std::task::Poll;
-
-type ActivityCycleFuture<'a> = Pin<Box<dyn Future<Output = ()> + 'a>>;
-type ActivityCycleJob<'a> = (ScopeKey, Arc<CancellationToken>, ActivityCycleFuture<'a>);
-type ActivityRecoveryJob<'a> = (Vec<u8>, ActivityCycleFuture<'a>);
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// The source cycles of one scope and, for as long as they run, the swings its combat
@@ -140,31 +142,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return;
             }
         }
-    }
-}
-
-/// Interval between the lifecycle's ownerless database traversals (NBHOG-1).
-pub(super) const ACTIVITY_DURABLE_SCAN_CADENCE: std::time::Duration =
-    std::time::Duration::from_secs(1);
-
-/// The heartbeat polls rooms every 50 ms; the departed-recovery and due-room traversals lock every
-/// admission relation, so they run at most once per [`ACTIVITY_DURABLE_SCAN_CADENCE`], the first
-/// heartbeat included.
-pub(super) struct ActivityDurableScan {
-    next: tokio::time::Instant,
-}
-
-impl ActivityDurableScan {
-    pub(super) const fn new(now: tokio::time::Instant) -> Self {
-        Self { next: now }
-    }
-
-    pub(super) fn due(&mut self, now: tokio::time::Instant) -> bool {
-        if now < self.next {
-            return false;
-        }
-        self.next = now + ACTIVITY_DURABLE_SCAN_CADENCE;
-        true
     }
 }
 

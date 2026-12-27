@@ -3,11 +3,11 @@ use super::*;
 use crate::durability::character_last_position::{LastPositionKey, LastVitals};
 use crate::durability::item_craft::EnchantingCraft;
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::foundation::ChannelRuntimeV1;
 use oteryn_gameplay_items::item_craft::enchanting as rules;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::enchanting::{PendingEnchanting};
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::enchanting::base_map_target;
+use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::enchanting::finish;
 
 fn park(pending: PendingEnchanting) -> Box<dyn std::any::Any + Send> {
     Box::new(
@@ -15,30 +15,6 @@ fn park(pending: PendingEnchanting) -> Box<dyn std::any::Any + Send> {
             pending,
         )),
     )
-}
-
-fn finish(
-    pending: &PendingEnchanting,
-    runtime: &ChannelRuntimeV1,
-    states: &mut super::super::actor_spell::ChannelSpellStates,
-    committed: bool,
-) -> bool {
-    if committed
-        && states.get(runtime, pending.actor, pending.session) != Some(&pending.after)
-        && (states.get(runtime, pending.actor, pending.session) != Some(&pending.before)
-            || !states.commit(
-                runtime,
-                pending.actor,
-                pending.session,
-                pending.after.clone(),
-            ))
-    {
-        return false;
-    }
-    states
-        .enchanting_pending
-        .retain(|pair| *pair != (pending.actor, pending.session));
-    true
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
