@@ -59,14 +59,14 @@ use std::time::Duration;
 
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {
-    static FAIL_NEXT_CONSUMABLE_LOOKUP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static STALL_NEXT_CONSUMABLE_ACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub static FAIL_NEXT_CONSUMABLE_LOOKUP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub static STALL_NEXT_CONSUMABLE_ACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {
-    static LOSE_PROMOTION_SCROLL_ACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static INTERRUPT_PROMOTION_SCROLL_COMMIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub static LOSE_PROMOTION_SCROLL_ACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub static INTERRUPT_PROMOTION_SCROLL_COMMIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(any(test, feature = "test-support"))]

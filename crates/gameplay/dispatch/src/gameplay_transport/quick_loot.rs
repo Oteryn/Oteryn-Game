@@ -11,7 +11,9 @@ use crate::durability::item_loop_move::QuickLootInput;
 use crate::foundation::CommandStatus;
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_gameplay_dispatch_items::gameplay_transport::quick_loot::clicked_corpse;
-pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::quick_loot::resolve_targets;
+pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::quick_loot::{
+    offer_filter_snapshot, resolve_targets,
+};
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::quick_loot::{
     QUICK_LOOT_LOST_ACK, STALL_QUICK_LOOT_COMMIT,

@@ -37,7 +37,6 @@ pub(super) fn admitted_items(
 #[allow(clippy::expect_used, reason = "closed native NPC fixtures")]
 mod tests {
     use super::super::*;
-    use super::*;
     use crate::content::{
         ProjectV2DefinitionRef, ProjectV2Family, ProjectV2ServiceOffer,
         ProjectV2ServiceOfferDirection,

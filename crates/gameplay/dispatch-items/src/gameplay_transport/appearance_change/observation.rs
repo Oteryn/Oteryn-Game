@@ -5,13 +5,9 @@ pub mod house;
 use crate::content::native_gameplay::NativeCosmeticsView;
 use crate::domain::appearance::AppearanceContent;
 use crate::domain::carrier_values::CarrierError;
-use crate::durability::HolderBusy;
-use crate::durability::character_authority::CharacterAuthorityError;
 use crate::foundation::{ExactActorRef, GameSessionId, RuntimeScopeRefV1};
 use crate::gameplay_transport::host::{ItemsHost, ItemsOwner};
-use oteryn_gameplay_dispatch_core::gameplay_transport::appearance_change::{
-    Observation, selection,
-};
+use oteryn_gameplay_dispatch_core::gameplay_transport::appearance_change::Observation;
 use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::{
     swimming_look_type, swimming_selection,
 };

@@ -20,11 +20,6 @@ use oteryn_gameplay_dispatch_items::gameplay_transport::coin_use::{
 };
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
-/// Canary items.xml gives every coin converter form the same charges. The content definitions
-/// and the admitted native profiles record the same count. The converters carry no temporal
-/// or transform semantics, so their charge-only facts are formed here and the durable owner
-/// pins them in the timed definitions on first write.
-
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn use_converter_item(
         &self,

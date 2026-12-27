@@ -5,10 +5,8 @@ use super::item_view::SessionItemView;
 #[cfg(test)]
 use oteryn_protocol_oteryn::item_forge::CAPABILITY_ITEM_FORGE_V1;
 use oteryn_protocol_oteryn::item_forge::Request;
-#[cfg(test)]
-pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_forge::offered;
 pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_forge::{
-    is_refused, refusal_detail, result_bytes,
+    is_refused, offered, refusal_detail, result_bytes,
 };
 
 macro_rules! authority_methods {

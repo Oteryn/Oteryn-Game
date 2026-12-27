@@ -3,6 +3,7 @@
 //! The module tree mirrors `oteryn-gameplay-dispatch`, which re-exports every item at its old
 //! path. This crate depends on no other feature and never on `oteryn-gameplay-dispatch`.
 #![allow(
+    async_fn_in_trait,
     clippy::len_without_is_empty,
     clippy::new_without_default,
     clippy::result_unit_err,

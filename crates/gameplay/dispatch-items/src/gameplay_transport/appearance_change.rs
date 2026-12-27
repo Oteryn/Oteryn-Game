@@ -8,7 +8,7 @@ use crate::domain::appearance::AppearanceContent;
 use crate::durability::character_appearance::{
     AppearanceChangeOutcome, AppearanceValidationContext, AppearanceWriteError,
 };
-use crate::foundation::{ExactActorRef, RuntimeScopeRefV1};
+use crate::foundation::ExactActorRef;
 use crate::gameplay_transport::host::{ItemsHost, ItemsOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
 use oteryn_gameplay_dispatch_core::gameplay_transport::appearance_change::{

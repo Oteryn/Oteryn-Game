@@ -1,16 +1,15 @@
 //! Server owner clock; independent of client packets and selected capabilities.
 
-use crate::durability::character_equipment::EquipmentError;
-use crate::durability::{CheckoutOutcome, DurabilityError};
 use crate::foundation::{ExactActorRef, GameSessionId};
 use crate::gameplay_transport::host::{ItemsHost, ItemsOwner};
-use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::{
-    ClockCheckpointError, clock_ms,
-};
+use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::clock_ms;
 use std::collections::HashSet;
 
 #[test]
 pub fn holder_fifo_equipment_checkpoint_distinguishes_busy_and_failure() {
+    use crate::durability::character_equipment::EquipmentError;
+    use crate::durability::{CheckoutOutcome, DurabilityError};
+    use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::ClockCheckpointError;
     let classify = |error| ClockCheckpointError::classify::<()>(Err(error));
     assert!(matches!(
         classify(DurabilityError::RootNotReady.into()),
