@@ -15,9 +15,9 @@
     [39695, 39694]
   ],
   "dolls": [
-    {"id": 6387, "active": null, "cue": ["canary.appearance:effect/sound-yellow", 22], "phrases": ["Merry Christmas |PLAYERNAME|."]},
+    {"id": 6387, "active": null, "cue": ["canary.appearance:effect/sound_yellow", 22], "phrases": ["Merry Christmas |PLAYERNAME|."]},
     {"id": 5080, "active": null, "cue": null, "phrases": ["Hug me!"]},
-    {"id": 5668, "active": 5669, "cue": ["canary.appearance:effect/magic-red", 14], "phrases": ["It's not winning that matters, but winning in style.", "Today's your lucky day. Probably.", "Do not meddle in the affairs of dragons, for you are crunchy and taste good with ketchup.", "That is one stupid question.", "You'll need more rum for that.", "Do or do not. There is no try.", "You should do something you always wanted to.", "If you walk under a ladder and it falls down on you it probably means bad luck.", "Never say 'oops'. Always say 'Ah, interesting!'", "Five steps east, fourteen steps south, two steps north and seventeen steps west!"]},
+    {"id": 5668, "active": 5669, "cue": ["canary.appearance:effect/magic_red", 14], "phrases": ["It's not winning that matters, but winning in style.", "Today's your lucky day. Probably.", "Do not meddle in the affairs of dragons, for you are crunchy and taste good with ketchup.", "That is one stupid question.", "You'll need more rum for that.", "Do or do not. There is no try.", "You should do something you always wanted to.", "If you walk under a ladder and it falls down on you it probably means bad luck.", "Never say 'oops'. Always say 'Ah, interesting!'", "Five steps east, fourteen steps south, two steps north and seventeen steps west!"]},
     {"id": 6511, "active": null, "cue": null, "phrases": ["Ho ho ho", "Jingle bells, jingle bells...", "Have you been naughty?", "Have you been nice?", "Merry Christmas!", "Can you stop squeezing me now... I'm starting to feel a little sick."]},
     {"id": 8146, "active": null, "cue": null, "phrases": ["ARE YOU PREPARED TO FACE YOUR DESTINY?"]},
     {"id": 8149, "active": null, "cue": null, "phrases": ["Weirdo, you're a weirdo! Actually all of you are!", "Pie for breakfast, pie for lunch and pie for dinner!", "All hail the control panel!", "I own, god owns, perfect match!", "Hug me! Feed me! Hail me!"]},
