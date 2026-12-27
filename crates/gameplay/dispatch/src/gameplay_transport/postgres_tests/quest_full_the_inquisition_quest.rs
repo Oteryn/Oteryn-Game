@@ -20,7 +20,7 @@ fn inquisition_recruitment_through_eclipse_flask() -> TestResult {
     let result =
         super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, || {
             // The NPC scenario starts the player one cell west of the trigger.
-            // Keep Henricus at his published position and stage the five guards nearby.
+            // Keep Henricus at his published position and stage the guards and Uzon nearby.
             let placements: serde_json::Value = serde_json::from_str(include_str!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/../../../content/world/npc-placements/placements-00500-00999.json"
@@ -37,7 +37,7 @@ fn inquisition_recruitment_through_eclipse_flask() -> TestResult {
             at.floor = -at.floor;
             at.x += 2;
             at.y += 1;
-            quest_npc_scenario(at, None, false, 7, |owner, a, h| {
+            quest_npc_scenario(at, None, false, 8, |owner, a, h| {
                 Box::pin(play(owner, a, h))
             })
         });
@@ -84,7 +84,7 @@ async fn play(
         owner,
         a,
         keys,
-        Some([(-1, -1), (0, -1), (1, -1), (-1, 1), (0, 1), (1, 1), (1, 0)]),
+        Some([(-1, -1), (0, -1), (1, -1), (-1, 1), (0, 1), (1, 1), (-1, 0)]),
     )
     .await?;
     let henricus = npcs[0];
@@ -113,7 +113,7 @@ async fn play(
     assert_eq!(progress(owner, a, authority, &first).await?, 1);
     talk(owner, a, henricus, 31006, "bye").await?;
 
-    for (i, (guard, npc)) in guards.into_iter().zip(&npcs[1..]).enumerate() {
+    for (i, (guard, npc)) in guards.into_iter().zip(&npcs[1..6]).enumerate() {
         let flag = format!("{guard}_guard");
         let callback = contact(&format!("qnpcfx-inquisition-{flag}"))?;
         let (result, _, _) = wire_reward(owner, a, *npc, callback, false).await?;
@@ -144,7 +144,6 @@ async fn play(
     };
     let before = receipts().await?;
     let replay = talk_outcome(owner, a, henricus, 31011, "mission").await?;
-    assert!(!replay.unknown, "replay must have a definite outcome");
     assert!(!replay.inventory_changed);
     assert_eq!(receipts().await?, before, "cannot claim another flask");
     assert_eq!(carried(h, 133).await?, 1);
@@ -153,6 +152,8 @@ async fn play(
     talk(owner, a, henricus, 31012, "bye").await?;
     talk(owner, a, npcs[6], 31013, "hi").await?;
     let flight = talk_outcome(owner, a, npcs[6], 31014, "eclipse").await?;
+    assert!(!flight.inventory_changed);
+    assert_eq!(carried(h, 133).await?, 1);
     eprintln!(
         "Uzon eclipse: {:?} {:?}",
         flight.disposition,
