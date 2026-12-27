@@ -328,14 +328,13 @@ type ButtonState = (
     Option<&'static FramePalette>,
 );
 
+type StyledCaption = (With<ButtonCaption>, Without<CustomCaption>);
+
 fn button_captions(
     theme: Option<Res<Typography>>,
     style: Option<Res<OtuiCaptions>>,
     buttons: Query<ButtonState, With<ButtonImages>>,
-    mut captions: Query<
-        (&ChildOf, &mut Node, &mut TextColor),
-        (With<ButtonCaption>, Without<CustomCaption>),
-    >,
+    mut captions: Query<(&ChildOf, &mut Node, &mut TextColor), StyledCaption>,
 ) {
     for (parent, mut node, mut color) in &mut captions {
         if let Ok((interaction, pressed, checked, disabled, palette)) = buttons.get(parent.parent())

@@ -429,7 +429,7 @@ struct Controls<'w, 's> {
     dialog: Widgets<'w, 's, Reply>,
     directory: Option<Res<'w, PickerState>>,
     guard: ModalGuard<'w, 's>,
-    nodes: Query<'w, 's, &'static InheritedVisibility, With<Node>>,
+    screen: survey::Screen<'w, 's>,
     windows: Query<'w, 's, Entity, With<PrimaryWindow>>,
     keys: MessageWriter<'w, KeyboardInput>,
 }

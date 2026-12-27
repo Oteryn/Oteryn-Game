@@ -293,6 +293,12 @@ fn project(
         );
     }
 }
+/// How many arc segments the overlay holds.
+#[cfg(test)]
+pub(super) fn drawn_segments(world: &World) -> usize {
+    world.resource::<ArcLayer>().drawn.len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -301,7 +307,7 @@ mod tests {
     use oteryn_session::ActorVitals;
 
     fn segment_count(app: &mut App) -> usize {
-        app.world().resource::<ArcLayer>().drawn.len()
+        drawn_segments(app.world())
     }
 
     #[test]

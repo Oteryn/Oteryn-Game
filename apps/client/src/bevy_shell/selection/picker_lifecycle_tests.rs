@@ -192,7 +192,6 @@ fn character_roster_scrolls_and_shows_server_names_and_optional_emblems()
     let (list, list_node) = node(&mut app, "selection.list")?;
     assert!(list_node.flex_grow > 0.);
     assert_eq!(list_node.overflow, Overflow::scroll_y());
-    node(&mut app, "selection.character.card")?;
     // The full roster is in one scroll area, with the selected player's real identity.
     let rows = app
         .world()

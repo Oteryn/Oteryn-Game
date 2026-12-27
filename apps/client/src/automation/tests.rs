@@ -1,4 +1,5 @@
 use super::*;
+use std::time::{Duration, Instant};
 
 fn scenario(seconds: u32) -> Scenario {
     Scenario {

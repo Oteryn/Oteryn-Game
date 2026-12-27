@@ -26,7 +26,7 @@ pub struct FramePalette {
 impl FramePalette {
     fn piece(self, index: usize) -> ImageNode {
         let color = match index {
-            0 | 1 | 2 | 3 => self.highlight,
+            0..=3 => self.highlight,
             4 => self.fill,
             _ => self.shadow,
         };
@@ -76,22 +76,29 @@ pub(super) struct Pieces {
     stamp: Option<Stamp>,
 }
 
+type FrameParts = (
+    Entity,
+    &'static Frame,
+    &'static ComputedNode,
+    &'static mut ImageNode,
+    Option<&'static mut Pieces>,
+    Option<&'static FramePalette>,
+    Option<super::ButtonState>,
+    Option<&'static FrameFill>,
+);
+type PieceParts = (
+    &'static mut Node,
+    &'static mut ImageNode,
+    &'static mut Visibility,
+);
+
 // Nine entities per live frame, reused on source/size changes and recursively
 // despawned with their owner. No generated textures or size-keyed cache.
 pub(super) fn project(
     mut commands: Commands,
     assets: Res<Assets<Image>>,
-    mut frames: Query<(
-        Entity,
-        &Frame,
-        &ComputedNode,
-        &mut ImageNode,
-        Option<&mut Pieces>,
-        Option<&FramePalette>,
-        Option<super::ButtonState>,
-        Option<&FrameFill>,
-    )>,
-    mut pieces: Query<(&mut Node, &mut ImageNode, &mut Visibility), Without<Frame>>,
+    mut frames: Query<FrameParts>,
+    mut pieces: Query<PieceParts, Without<Frame>>,
 ) {
     for (entity, frame, computed, mut image, mut state, palette, button, fill) in &mut frames {
         if image.color != Color::NONE {

@@ -510,10 +510,9 @@ pub(super) fn render(
         (Choice::Cancel, "Anuluj", 64., false),
         (Choice::Play, "Wejdź do gry", 105., unavailable),
     ] {
-        let secondary = matches!(
-            choice,
-            Choice::Create | Choice::Account | Choice::Refresh | Choice::Cancel
-        );
+        // The options row of a short window shows one line, so its way out sits in the footer.
+        let secondary = matches!(choice, Choice::Create | Choice::Account | Choice::Refresh)
+            || matches!(choice, Choice::Cancel) && !short;
         let parent = if secondary { options } else { footer };
         let play = matches!(choice, Choice::Play);
         let take_focus = (play && !disabled) || (matches!(choice, Choice::Back) && unavailable);

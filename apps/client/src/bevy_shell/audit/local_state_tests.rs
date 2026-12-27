@@ -180,9 +180,8 @@ fn audit_local_state_survives_reopening_the_client_config() -> TestResult {
             "mana": { "shown": true, "fill": 0.5 },
         })
     );
-    let world = reopened.world_mut();
-    let segment_count = world.query::<&Sprite>().iter(world).count();
-    assert_eq!(segment_count, 16 + 32);
+    let segments = crate::bevy_shell::health_circle::drawn_segments(reopened.world());
+    assert_eq!(segments, 16 + 32);
     assert_eq!(
         after["minimap"],
         json!({"center": [100, 200, 7], "zoom": 1, "following": true,

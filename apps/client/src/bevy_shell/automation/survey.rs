@@ -4,7 +4,7 @@
 use super::{Controls, HostOwner};
 use crate::{
     automation::survey::{Finding, Motion, Verdict, distance, health, nearest_monster},
-    bevy_shell::ui::toolbar::grid::{ControlButton, Extra},
+    bevy_shell::ui::toolbar::grid::ControlButton,
 };
 use bevy::{
     input::{
@@ -17,26 +17,28 @@ use bevy::{
 use oteryn_session::EntityRef;
 use std::time::{Duration, Instant};
 
+mod screen;
+pub(super) use screen::Screen;
+use screen::{Shown, id};
+
 /// How long a window gets to appear or to go away.
 const SETTLE: Duration = Duration::from_millis(1_500);
 /// How long the server gets to confirm an attack.
 const TARGET: Duration = Duration::from_secs(5);
 /// How long an attacked monster next to the character may stay unhurt.
 const HURT: Duration = Duration::from_secs(15);
-/// Fewer added or removed interface nodes than this are ordinary changes of the open panels.
-const WINDOW_NODES: usize = 8;
 
 enum Stage {
     Press,
+    /// Something covers the next button: Escape gets one chance to close it.
+    Covered {
+        since: Instant,
+    },
     Opening {
         since: Instant,
-        base: usize,
     },
     Closing {
         since: Instant,
-        base: usize,
-        changed: bool,
-        opened: usize,
         escaped: bool,
     },
     Choose,
@@ -55,22 +57,12 @@ enum Stage {
 pub(super) struct Survey {
     windows: Vec<&'static str>,
     next: usize,
+    /// What was open before the current button was pressed, and what the press changed.
+    base: Shown,
+    opened: Option<String>,
     stage: Stage,
     motion: Motion,
     findings: Vec<Finding>,
-}
-
-fn id(button: ControlButton) -> Option<&'static str> {
-    match button {
-        ControlButton::Grid(control) => Some(control.id()),
-        // The lens mode changes the pointer and opens no window.
-        ControlButton::Extra(Extra::LensHelp) => None,
-        ControlButton::Extra(extra) => Some(extra.id()),
-        ControlButton::Options => Some("shell.options"),
-        ControlButton::Manage => Some("shell.manage_buttons"),
-        ControlButton::Store => Some("store"),
-        ControlButton::Logout => None,
-    }
 }
 
 fn press_escape(controls: &mut Controls<'_, '_>) {
@@ -101,6 +93,8 @@ impl Survey {
         Self {
             windows,
             next: 0,
+            base: Shown::default(),
+            opened: None,
             stage: Stage::Press,
             motion: Motion::default(),
             findings: Vec::new(),
@@ -109,12 +103,17 @@ impl Survey {
 
     fn button(&self, controls: &Controls<'_, '_>) -> Option<Entity> {
         let wanted = self.windows.get(self.next)?;
-        controls.available(
+        let named = |name| {
             controls
                 .toolbar
                 .iter()
-                .filter_map(|(entity, button)| (id(*button) == Some(wanted)).then_some(entity)),
-        )
+                .filter_map(move |(entity, button)| (id(*button) == Some(name)).then_some(entity))
+        };
+        controls.available(named(*wanted)).or_else(|| {
+            // The player may leave a button out of the toolbar; its window must work anyway.
+            controls.available(named(id(ControlButton::Options)?))?;
+            named(*wanted).find(|&entity| !controls.screen.drawn(entity))
+        })
     }
 
     fn window(&mut self, result: Verdict, detail: impl Into<String>) {
@@ -138,24 +137,32 @@ impl Survey {
         };
         let entities = play.view.visible_entities();
         self.motion.observe(entities);
-        let nodes = controls.nodes.iter().filter(|shown| shown.get()).count();
         match self.stage {
             Stage::Press if self.next >= self.windows.len() => self.stage = Stage::Choose,
             Stage::Press => {
                 if let Some(entity) = self.button(controls) {
+                    self.base = controls.screen.shown();
                     commands.trigger(Activate { entity });
-                    self.stage = Stage::Opening {
-                        since: now,
-                        base: nodes,
-                    };
+                    self.stage = Stage::Opening { since: now };
+                } else {
+                    press_escape(controls);
+                    self.stage = Stage::Covered { since: now };
+                }
+            }
+            Stage::Covered { since } => {
+                if now.duration_since(since) < SETTLE {
+                    return;
+                }
+                if self.button(controls).is_some() {
+                    self.stage = Stage::Press;
                 } else {
                     self.window(Verdict::NotTested, "its button is covered or missing");
                 }
             }
-            Stage::Opening { since, base } => {
-                let opened = nodes.abs_diff(base);
+            Stage::Opening { since } => {
                 // A panel that was already open closes on the first press.
                 if now.duration_since(since) >= SETTLE {
+                    self.opened = controls.screen.shown().change(&self.base);
                     if let Some(entity) = self.button(controls) {
                         commands.trigger(Activate { entity });
                     } else {
@@ -163,40 +170,29 @@ impl Survey {
                     }
                     self.stage = Stage::Closing {
                         since: now,
-                        base,
-                        changed: opened >= WINDOW_NODES,
-                        opened,
                         escaped: false,
                     };
                 }
             }
-            Stage::Closing {
-                since,
-                base,
-                changed,
-                opened,
-                escaped,
-            } => {
+            Stage::Closing { since, escaped } => {
                 if now.duration_since(since) < SETTLE {
                     return;
                 }
-                let left = nodes.abs_diff(base);
-                let closed = left < WINDOW_NODES && self.button(controls).is_some();
-                if !closed && !escaped {
+                let left = controls.screen.shown().change(&self.base);
+                if left.is_some() && !escaped {
                     press_escape(controls);
                     self.stage = Stage::Closing {
                         since: now,
-                        base,
-                        changed,
-                        opened,
                         escaped: true,
                     };
-                } else if !changed {
-                    self.window(Verdict::Broken, format!("nothing opened ({opened} nodes)"));
-                } else if !closed {
-                    self.window(Verdict::Broken, format!("stays open ({left} nodes left)"));
                 } else {
-                    self.window(Verdict::Works, format!("{opened} nodes"));
+                    match (self.opened.take(), left) {
+                        (None, _) => self.window(Verdict::Broken, "nothing opened"),
+                        (_, Some(left)) => {
+                            self.window(Verdict::Broken, format!("stays open: {left}"));
+                        }
+                        (Some(opened), None) => self.window(Verdict::Works, opened),
+                    }
                 }
             }
             Stage::Choose => {
