@@ -155,8 +155,8 @@ fn local_action_locks_replace_letters_without_asset_server() {
             Some(&Visibility::Hidden)
         );
         assert_eq!(
-            app.world().get::<ImageNode>(image).unwrap().color,
-            Color::WHITE
+            app.world().get::<ImageNode>(image).map(|image| image.color),
+            Some(Color::WHITE)
         );
     }
     app.world_mut().remove_resource::<LocalIcons>();
@@ -165,5 +165,8 @@ fn local_action_locks_replace_letters_without_asset_server() {
         app.world().get::<Visibility>(caption),
         Some(&Visibility::Inherited)
     );
-    assert_eq!(app.world().get::<Text>(caption).unwrap().0, "U");
+    assert_eq!(
+        app.world().get::<Text>(caption).map(|text| text.0.as_str()),
+        Some("U")
+    );
 }

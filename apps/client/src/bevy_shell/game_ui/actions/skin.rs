@@ -118,17 +118,16 @@ fn scrolling_uses_local_sheet_for_each_orientation_and_state() {
     let mut query = app.world_mut().query_filtered::<&ImageNode, With<Sheet>>();
     app.update();
     assert_eq!(
-        query.single(app.world()).unwrap().rect,
+        query.single(app.world()).ok().and_then(|image| image.rect),
         Some(Rect::new(0., 0., 17., 17.))
     );
     app.world_mut()
-        .get_mut::<UiTransform>(glyph)
-        .unwrap()
-        .rotation = Rot2::degrees(90.);
+        .entity_mut(glyph)
+        .insert(UiTransform::from_rotation(Rot2::degrees(90.)));
     app.world_mut().entity_mut(button).insert(Pressed);
     app.update();
     assert_eq!(
-        query.single(app.world()).unwrap().rect,
+        query.single(app.world()).ok().and_then(|image| image.rect),
         Some(Rect::new(0., 17., 17., 34.))
     );
     app.world_mut()
@@ -136,7 +135,7 @@ fn scrolling_uses_local_sheet_for_each_orientation_and_state() {
         .insert(InteractionDisabled);
     app.update();
     assert_eq!(
-        query.single(app.world()).unwrap().rect,
+        query.single(app.world()).ok().and_then(|image| image.rect),
         Some(Rect::new(0., 34., 17., 51.))
     );
     assert_eq!(

@@ -469,7 +469,7 @@ fn offline_skills_use_the_regular_projection_and_resource_units() {
             }
         );
     }
-    assert_eq!(panel.complete.unwrap().level, 1);
+    assert_eq!(panel.complete.map(|complete| complete.level), Some(1));
     let values = preview_resources();
     for (index, caption) in [
         (0, "200.00%"),
@@ -478,7 +478,12 @@ fn offline_skills_use_the_regular_projection_and_resource_units() {
         (3, "60"),
         (8, "42:00"),
     ] {
-        assert_eq!(resource_text(index, values[index].unwrap()), caption);
+        assert_eq!(
+            values[index]
+                .map(|value| resource_text(index, value))
+                .as_deref(),
+            Some(caption)
+        );
     }
 }
 
@@ -488,10 +493,7 @@ fn narrow_skill_columns_fit_without_growing_or_losing_their_left_edge() {
         let fit = super::fit_width(80. * zoom, 100. * zoom);
         assert!((fit.scale.x - 0.8).abs() < 0.0001);
         assert_eq!(fit.scale.y, 1.);
-        let Val::Percent(offset) = fit.translation.x else {
-            panic!("relative origin")
-        };
-        assert!((offset + 10.).abs() < 0.001);
+        assert!(matches!(fit.translation.x, Val::Percent(offset) if (offset + 10.).abs() < 0.001));
         assert_eq!(
             super::fit_width(100. * zoom, 80. * zoom),
             UiTransform::IDENTITY

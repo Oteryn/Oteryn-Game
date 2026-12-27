@@ -13,6 +13,7 @@ impl Tracker {
 #[derive(Component)]
 pub(super) struct Contents;
 
+#[allow(clippy::too_many_arguments)] // The offline preview flag comes on top of the panel's own state.
 pub(super) fn project(
     mut commands: Commands,
     #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,

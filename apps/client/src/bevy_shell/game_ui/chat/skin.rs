@@ -177,7 +177,7 @@ fn startup_preserves_missing_art_and_follows_parent_press() {
         .world_mut()
         .query_filtered::<&ImageNode, With<ConsoleImage>>();
     assert_eq!(
-        images.single(app.world()).unwrap().rect,
+        images.single(app.world()).ok().and_then(|image| image.rect),
         Some(Rect::new(16., 48., 32., 64.))
     );
 }
