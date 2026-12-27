@@ -72,7 +72,8 @@
     ["W19c", "Novelty items (fireworks, toys)"],
     ["W19d", "Outfit/mount usable items"],
     ["W19e", "Rust remover, lottery ticket, anniversary items"],
-    ["W21", "Boss difficulty selection"]
+    ["W21", "Boss difficulty selection"],
+    ["W25", "NPCs and idle monsters step by themselves and face their step"]
   ],
   "client": [
     ["N01", "House guest list capture"],

@@ -199,6 +199,7 @@ include!("full_row_w15a_mount.rs");
 include!("full_row_w10_mount.rs");
 include!("full_row_w08_mount.rs");
 include!("full_row_w24_mount.rs");
+include!("full_row_w25_mount.rs");
 include!("full_row_w22a_mount.rs");
 include!("full_row_w15b_mount.rs");
 include!("full_row_w11_mount.rs");
@@ -3696,6 +3697,13 @@ pub(super) async fn journeys(
                 // Requires current Premium.
                 verdict::indexed("E04.client", async {
                     client_row_e04::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(307) {
+                verdict::indexed("W25.full", async {
+                    full_row_w25::run_packet(clients).await;
                     release_row_characters(clients).await
                 })
                 .await;
