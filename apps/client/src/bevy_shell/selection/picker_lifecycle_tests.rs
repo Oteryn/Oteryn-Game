@@ -280,8 +280,8 @@ fn character_roster_scrolls_and_shows_server_names_and_optional_emblems()
         .filter(|name| name.as_str() == "selection.crest")
         .count();
     assert_eq!(
-        emblems, 13,
-        "one emblem per visible roster row plus the card"
+        emblems, 12,
+        "one emblem per roster row"
     );
     let (list, _) = node(&mut app, "selection.list")?;
     let first = app

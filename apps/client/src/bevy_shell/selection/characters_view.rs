@@ -28,8 +28,9 @@ pub(super) fn portraits(images: &mut Assets<Image>) -> [Handle<Image>; 3] {
     .map(|bytes| realm_view::embedded_bitmap(images, bytes))
 }
 fn portrait(skin: &Skin, preview: bool, id: &str) -> Option<(Handle<Image>, &'static str)> {
+    // The paintings belong to the preview's sample characters, never to a player's own.
     if !preview {
-        return Some((skin.portraits[0].clone(), ""));
+        return None;
     }
     let (index, role) = match id {
         "Maerith" => (0, "Rycerz"),

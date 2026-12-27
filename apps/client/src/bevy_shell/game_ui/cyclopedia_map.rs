@@ -106,7 +106,8 @@ fn fit_canvas(
 
 pub(super) fn install(app: &mut App) {
     app.add_systems(Update, fit_canvas);
-    app.init_resource::<State>()
+    app.add_message::<bevy::input::keyboard::KeyboardInput>()
+        .init_resource::<State>()
         .init_resource::<terrain::Cache>()
         .add_systems(Update, (escape, project, terrain::project).chain())
         .add_systems(PostUpdate, donate.after(bevy::text::EditableTextSystems));

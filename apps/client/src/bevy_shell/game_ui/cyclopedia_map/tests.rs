@@ -16,7 +16,6 @@ fn fixture(link: crate::play::PlayLink) -> Result<App, Box<dyn std::error::Error
         .init_asset::<Image>()
         .add_plugins(bevy::text::TextPlugin)
         .init_resource::<bevy::input_focus::InputFocus>()
-        .add_message::<bevy::input::keyboard::KeyboardInput>()
         .insert_non_send(owner)
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
