@@ -1,6 +1,10 @@
 //! Source guards for the cross-crate holder contract. PostgreSQL and wire
 //! behavior is exercised by the separately mounted integration regressions.
 
+#[allow(
+    clippy::duplicate_mod,
+    reason = "three source scans share one package list"
+)]
 #[path = "../../../../../tools/architecture-check/src/dispatch_packages.rs"]
 mod dispatch_packages;
 

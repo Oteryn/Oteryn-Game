@@ -242,6 +242,7 @@ fn shown_container(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::durability::item_mint::TypedDefinitionRef;
 
     #[test]
     fn sewer_ground_projection_retains_callback_identity_and_pinned_removal()

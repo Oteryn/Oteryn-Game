@@ -1,4 +1,5 @@
 use super::*;
+use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_mint::{GroundItemInstance, GroundPlacement};
 use crate::foundation::{RuntimeScopeRefV1, WorldId};
 

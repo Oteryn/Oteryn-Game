@@ -11,6 +11,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+#[allow(
+    clippy::duplicate_mod,
+    reason = "three source scans share one package list"
+)]
 #[path = "../../../../../tools/architecture-check/src/dispatch_packages.rs"]
 mod dispatch_packages;
 

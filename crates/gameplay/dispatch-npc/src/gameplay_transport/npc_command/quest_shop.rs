@@ -150,6 +150,7 @@ pub(super) fn eligible_items<H: NpcHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::quest_shop::visible;
 
     #[test]
     fn quest_shop_projection_requires_exact_protected_offer_identity() -> Result<(), &'static str> {

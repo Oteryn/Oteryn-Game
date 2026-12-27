@@ -819,6 +819,7 @@ pub async fn drain_due_through(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gameplay_transport::host::area_sight_origin;
 
     fn at(x: i32, y: i32) -> MovementLocalPosition {
         MovementLocalPosition { x, y, floor: 7 }

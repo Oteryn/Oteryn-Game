@@ -508,6 +508,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
 mod arrival_frame_tests {
     use super::*;
     use crate::durability::item_loop_move::LoopGroundItem;
+    use crate::durability::item_mint::TypedDefinitionRef;
     use crate::durability::item_mint::{GroundItemInstance, GroundPlacement};
     use crate::foundation::{ChannelId, RuntimeScopeRefV1, WorldId};
 

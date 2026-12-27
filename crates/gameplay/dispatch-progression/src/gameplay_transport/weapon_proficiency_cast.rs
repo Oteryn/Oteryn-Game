@@ -41,6 +41,7 @@ impl<H: crate::gameplay_transport::host::ProgressionHost>
     reason = "committed catalogue and authored spell fixtures"
 )]
 mod tests {
+    use super::super::ProductionProficiencyCatalogue;
     use super::*;
 
     #[test]
