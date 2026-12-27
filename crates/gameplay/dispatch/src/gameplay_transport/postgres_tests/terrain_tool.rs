@@ -588,7 +588,7 @@ fn scenario_with_voice(
             .await?;
             assert_eq!(
                 result,
-                UseDisposition::Rejected,
+                UseDisposition::Exhausted,
                 "five-second per-character exhaustion"
             );
             assert_eq!(
