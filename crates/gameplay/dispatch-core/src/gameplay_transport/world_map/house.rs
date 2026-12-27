@@ -1,8 +1,10 @@
 //! The House map retains base/content facts while excluding Channel-created movement items.
+
+use super::MapFacts;
 use super::*;
 use crate::map::overlay::AddedItem;
 
-pub(super) struct Facts<'a, F>(pub &'a F);
+pub struct Facts<'a, F>(pub &'a F);
 
 impl<F: MapFacts> MapFacts for Facts<'_, F> {
     fn phase_tile(&self, pos: TilePos) -> Result<Option<view::ComposedTile>, view::ViewError> {

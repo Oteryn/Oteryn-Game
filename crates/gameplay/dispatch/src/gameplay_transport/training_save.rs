@@ -22,38 +22,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ),
         DurabilityError,
     > {
-        let deadline = crate::gameplay_transport::operation_deadline(
-            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-        );
-        crate::gameplay_transport::within_operation(deadline, async {
-            loop {
-                let slot = self
-                    .root
-                    .without_holder_reservation(self.revision_sequencer.acquire(character))
-                    .await;
-                let Ok(runtime) = self.runtime.try_lock() else {
-                    drop(slot);
-                    drop(
-                        self.root
-                            .without_holder_reservation(self.runtime.lock())
-                            .await,
-                    );
-                    continue;
-                };
-                let Ok(states) = self.states.spell_states.try_lock() else {
-                    drop((runtime, slot));
-                    drop(
-                        self.root
-                            .without_holder_reservation(self.states.spell_states.lock())
-                            .await,
-                    );
-                    continue;
-                };
-                return (slot, runtime, states);
-            }
-        })
-        .await
-        .map_err(|_| DurabilityError::RootPassDeadlineExceeded)
+        self.owners.lock_training_turn(character).await
     }
 
     pub(in crate::gameplay_transport) async fn save_spell_training(
