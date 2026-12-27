@@ -170,6 +170,10 @@ static PORTAL_CONTENT: std::sync::LazyLock<PortalContent<'static>> =
         ))
         .expect("invalid carried-portal content")
     });
+#[test]
+fn embedded_portal_content_loads() {
+    std::sync::LazyLock::force(&PORTAL_CONTENT);
+}
 
 #[test]
 fn loads_portal_content() {

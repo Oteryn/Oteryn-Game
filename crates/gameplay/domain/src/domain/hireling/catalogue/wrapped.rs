@@ -19,6 +19,10 @@ static CATALOGUE: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock:
     ))
     .expect("invalid hireling furniture catalogue")
 });
+#[test]
+fn embedded_catalogue_loads() {
+    std::sync::LazyLock::force(&CATALOGUE);
+}
 
 /// Keep slice lookups and by-value iteration available to existing callers.
 pub struct WrappedTradeItemIds;

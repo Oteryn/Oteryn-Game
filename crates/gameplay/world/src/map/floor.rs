@@ -112,6 +112,10 @@ static OPEN_COFFIN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| {
     .expect("missing Koshei coffin appearance")
     .opened
 });
+#[test]
+fn embedded_open_coffin_loads() {
+    std::sync::LazyLock::force(&OPEN_COFFIN);
+}
 
 /// Known immovable ladders selected from the authoritative object catalogue.
 pub fn is_ladder_appearance(appearance: u16) -> bool {

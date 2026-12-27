@@ -223,6 +223,10 @@ static DROWNING: std::sync::LazyLock<Drowning> = std::sync::LazyLock::new(|| {
     ))
     .expect("invalid drowning content")
 });
+#[test]
+fn embedded_drowning_loads() {
+    std::sync::LazyLock::force(&DROWNING);
+}
 
 #[test]
 fn loads_drowning() {

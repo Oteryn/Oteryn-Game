@@ -135,3 +135,7 @@ pub static HERALD_AREA: std::sync::LazyLock<HeraldAreaContent> = std::sync::Lazy
     assert!(content.z > 0 && content.x[0] <= content.x[1] && content.y[0] <= content.y[1]);
     content
 });
+#[test]
+fn embedded_herald_area_loads() {
+    std::sync::LazyLock::force(&HERALD_AREA);
+}

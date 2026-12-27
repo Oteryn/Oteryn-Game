@@ -12,6 +12,10 @@ static ROLES: std::sync::LazyLock<[Role; 5]> = std::sync::LazyLock::new(|| {
         .roles
         .map(|(creature, after)| Role { creature, after })
 });
+#[test]
+fn embedded_roles_loads() {
+    std::sync::LazyLock::force(&ROLES);
+}
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CradleContent {
