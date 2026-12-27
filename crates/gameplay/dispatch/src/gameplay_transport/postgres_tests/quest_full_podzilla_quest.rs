@@ -1,0 +1,231 @@
+//! The voyage lever and sailing challenge are missing after the passage briefing.
+use super::fixture::{Harness, debug, id, run};
+use super::{Dependencies, TestResult, prepare_current_session};
+use crate::foundation::WorldId;
+use crate::gameplay_transport::spell_premium_coordinator::{
+    SpellPremiumCoordinator, purchase_fixture,
+};
+use oteryn_gameplay_quests::quest::{
+    loader::load_embedded_quest_state, podzilla, reward_callbacks,
+};
+use std::sync::Arc;
+
+#[test]
+fn expedition_to_voyage_gate() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    let start = std::time::Instant::now();
+    let result = super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "podzilla-voyage",
+        256 << 20,
+        || {
+            run(async |admin| {
+                let h = Harness::create_with_admission_seed(admin, "podzilla_voyage", true, false)
+                    .await?;
+                let result = expedition(&h).await;
+                h.cleanup().await?;
+                result
+            })
+        },
+    );
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED podzilla-voyage duration={:?} success={}",
+        start.elapsed(),
+        result.is_ok()
+    );
+    result
+}
+
+async fn expedition(h: &Harness) -> TestResult {
+    prepare_current_session(h).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let world = WorldId::decode(&id(42)).map_err(debug)?;
+    let (controller, pin) =
+        super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
+    let deps = Dependencies::with_content_and_capacity(
+        pin.into_channel_pin(),
+        crate::content::qualify_native_entry_room(world).map_err(debug)?,
+        crate::spell::cast::v1_spell_book().map_err(debug)?,
+        7,
+    )?;
+    let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+    h.root
+        .latch_premium_activation(
+            &activation.activation_id,
+            activation.switch_over_us,
+            activation.switch_over_us + 60_000_000,
+        )
+        .await?;
+    let premium = SpellPremiumCoordinator::new(
+        consumer,
+        Some(clock),
+        Some(activation),
+        Some(h.root.clone()),
+    );
+    let mut owner = deps.owner(h, &authority);
+    owner.active_generation = Some(controller.active().ok_or("active generation")?);
+    owner.premium_coordinator = Some(&premium);
+    let catalogue = load_embedded_quest_state("content-1")
+        .map_err(debug)?
+        .catalogue()
+        .clone();
+    let minimum_level = catalogue
+        .authored_bindings()
+        .and_then(|bindings| {
+            bindings
+                .quests
+                .iter()
+                .find(|quest| quest.quest == podzilla::QUEST)
+        })
+        .and_then(|quest| quest.admission.as_ref())
+        .ok_or("Podzilla admission")?
+        .minimum_level;
+    let callbacks = reward_callbacks::offered_for(&catalogue)?;
+    let stage = |suffix: &str| {
+        callbacks
+            .iter()
+            .find(|row| row.quest == podzilla::QUEST && row.key.ends_with(suffix))
+            .ok_or("Podzilla callback")
+    };
+    let accept = stage("/accept")?;
+    let passage = stage("/passage")?;
+    let blossom = stage("/blossom")?;
+    assert!(blossom.keywords.iter().any(|word| word == "help"));
+    let leader = stage("/leader")?;
+    let crusher = &leader.give.as_ref().ok_or("Amber Crusher")?.item;
+    owner.quest_catalogue = Some(Arc::new(catalogue));
+    let mut admitted = deps.admitted;
+    admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
+    admitted.runtime_actor = Some(deps.actor);
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "initial quest fence")?
+        .ok_or("initial quest fence")?;
+    admitted.item_fence = Some(fence.item_fence());
+    {
+        let mut runtime = deps.runtime.lock().await;
+        runtime
+            .initialize_first_entry_position(deps.actor)
+            .map_err(debug)?;
+        runtime
+            .bind_attacker_lease(
+                deps.actor,
+                admitted.game_session_id,
+                crate::foundation::CharacterLease::new(
+                    crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
+                        .map_err(debug)?,
+                    fence.character_lease_generation,
+                )
+                .map_err(debug)?,
+            )
+            .map_err(debug)?;
+    }
+    owner.admit_premium(id(40), admitted.game_session_id);
+    // An offer reads Premium from memory, so settle its activation as admission does.
+    assert!(owner.premium_gate(id(40)).await.premium_current());
+    super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    let pin = owner.runtime.lock().await.content_pin().clone();
+    super::e2e_mkt_rows::record_activation(h, &pin).await?;
+    // The harness row carries fixture revisions, which a progression binding refuses.
+    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+        h,
+        &owner,
+        admitted.game_session_id,
+    )
+    .await?;
+    owner.admit_progression_session(&mut admitted).await;
+    deps.initialize(&owner).await;
+    super::qengine_outfit_stories_fixtures::earn_level(
+        &owner,
+        &admitted,
+        &authority,
+        minimum_level,
+    )
+    .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, true)
+        .await;
+
+    let [gunther, captain, two_lips] = super::classic_quests_fixtures::install(
+        &owner,
+        &admitted,
+        [&accept.npc, &passage.npc, &leader.npc],
+    )
+    .await?;
+    super::qd_world_fixtures::select_talk_capabilities(&owner, &mut admitted, &[3, 6, 25])?;
+    let talk = super::classic_quests_fixtures::talk;
+    talk(&mut owner, &admitted, captain, 601, "hi").await?;
+    let early = talk(&mut owner, &admitted, captain, 602, "gunther").await?;
+    assert_ne!(early, passage.reply);
+    assert_eq!(progress(h).await?, None);
+    talk(&mut owner, &admitted, captain, 603, "bye").await?;
+
+    talk(&mut owner, &admitted, gunther, 604, "hi").await?;
+    let offer = talk(&mut owner, &admitted, gunther, 605, "mission").await?;
+    assert!(offer.iter().any(|line| line.contains("giant plant")));
+    assert_eq!(
+        talk(&mut owner, &admitted, gunther, 606, "no").await?,
+        ["Very well."]
+    );
+    talk(&mut owner, &admitted, gunther, 607, "yes").await?;
+    assert_eq!(progress(h).await?, None);
+    assert_eq!(
+        talk(&mut owner, &admitted, gunther, 608, "adventurer").await?,
+        offer
+    );
+    assert_eq!(
+        talk(&mut owner, &admitted, gunther, 609, "yes").await?,
+        accept.reply
+    );
+    assert_eq!(progress(h).await?, Some(accept.storage[0].set));
+    talk(&mut owner, &admitted, gunther, 610, "bye").await?;
+
+    talk(&mut owner, &admitted, captain, 611, "hi").await?;
+    assert_eq!(
+        talk(&mut owner, &admitted, captain, 612, "gunther").await?,
+        passage.reply
+    );
+    assert_eq!(progress(h).await?, Some(passage.storage[0].set));
+    assert_ne!(
+        talk(&mut owner, &admitted, captain, 613, "gunther").await?,
+        passage.reply
+    );
+    talk(&mut owner, &admitted, captain, 614, "bye").await?;
+
+    // Neither a premature claim nor a second attempt should deliver either reward.
+    talk(&mut owner, &admitted, two_lips, 615, "hi").await?;
+    for command in [616, 617] {
+        super::qengine_rewards_fixtures::talk(
+            &mut owner,
+            &mut admitted,
+            two_lips,
+            command,
+            "leader",
+        )
+        .await?;
+        assert_eq!(progress(h).await?, Some(passage.storage[0].set));
+    }
+    let receipts: Vec<String> = sqlx::query_scalar("SELECT transition_key FROM game_character_quest_receipts WHERE quest_key=$1 ORDER BY transition_key")
+        .bind(podzilla::QUEST).fetch_all(&h.pool).await?;
+    assert_eq!(receipts, [accept.key.as_str(), passage.key.as_str()]);
+    let rewards: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1) OR EXISTS(SELECT 1 FROM game_account_appearance_unlocks WHERE unlock_key LIKE 'oteryn:outfit.rootwalker/quest-grant/%')")
+        .bind(crusher).fetch_one(&h.pool).await?;
+    assert!(!rewards);
+    Ok(())
+}
+
+async fn progress(h: &Harness) -> TestResult<Option<i64>> {
+    Ok(
+        sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key=$1")
+            .bind(podzilla::TRACK)
+            .fetch_optional(&h.pool)
+            .await?,
+    )
+}
