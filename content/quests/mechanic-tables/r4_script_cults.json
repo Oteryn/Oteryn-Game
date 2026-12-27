@@ -630,7 +630,7 @@
             },
             {
               "say": {
-                "text": "You absorb the energetic remains of this whitering soul. Its power is very fragile and fleeting."
+                "text": "You absorb the energetic remains of this withering soul. Its power is very fragile and fleeting."
               }
             },
             {
@@ -3171,7 +3171,7 @@
               ]
             }
           },
-          "message": "You need the might of an orc warlod to pass this rift."
+          "message": "You need the might of an orc warlord to pass this rift."
         }
       ],
       "then": [],
@@ -3195,7 +3195,7 @@
               ]
             }
           },
-          "message": "You need the might of an orc warlod to pass this rift."
+          "message": "You need the might of an orc warlord to pass this rift."
         }
       ],
       "then": [],
@@ -3337,7 +3337,7 @@
               "boss": "oteryn:boss.the_sandking"
             }
           },
-          "message": "You need to wait for 10 hours to face this boss again."
+          "message": "You need to wait {time} before facing The Sandking again."
         }
       ],
       "then": [],
@@ -3360,7 +3360,7 @@
               "boss": "oteryn:boss.the_sandking"
             }
           },
-          "message": "You need to wait for 10 hours to face this boss again."
+          "message": "You need to wait {time} before facing The Sandking again."
         }
       ],
       "then": [],
