@@ -783,12 +783,10 @@ struct SpeechTransitions {
     yell: Mode,
 }
 
-fn transitions(mode: Mode) -> Option<SpeechTransitions> {
-    Some(include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/build_support/otclient/console/speech.rs"
-    )))
-}
+include!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/build_support/otclient/console/speech.rs"
+));
 
 pub(super) fn next_mode(mode: Mode) -> Mode {
     transitions(mode).map_or(Mode::Say, |row| row.clicked)
