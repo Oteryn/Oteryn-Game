@@ -364,6 +364,6 @@ impl ProgressionHost for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         fence: CurrentCharacterGameplayFence,
     ) -> Result<Option<StoredTutorialProgress>, ()> {
-        ComposedFreshAdmission::tutorial_progress(self, fence).await
+        self.owners.tutorial_progress(fence).await
     }
 }
