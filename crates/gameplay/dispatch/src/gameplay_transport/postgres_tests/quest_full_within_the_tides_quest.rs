@@ -93,7 +93,7 @@ async fn play(
         }
     }
     sites.extend(SITES.map(|(p, _)| p));
-    sites.extend([at(33762, 32776, -9), at(33708, 32804, -5)]);
+    sites.extend([at(33762, 32776, -9), at(33708, 32804, -5), SHELL_APPROACH]);
     sites.extend(super::timira_fixtures::SECTORS);
     let native = owner
         .active_generation
@@ -391,6 +391,7 @@ async fn play(
     assert_eq!(grants, 1);
     Ok(())
 }
+const SHELL_APPROACH: Position = at(33888, 32736, -8);
 const DHIRA_APPROACH: Position = at(33726, 32860, -7);
 const REFINER: Position = at(33775, 32853, -7);
 const REFINER_APPROACH: Position = at(33775, 32854, -7);
@@ -943,7 +944,6 @@ async fn omens(
     const VORTEX_APPROACH: Position = at(33884, 32742, -7);
     const VORTEX_LANDING: Position = at(33884, 32740, -8);
     const SHELL: Position = at(33889, 32735, -8);
-    const SHELL_APPROACH: Position = at(33888, 32736, -8);
     const GEYSER: Position = at(33883, 32739, -8);
     const GEYSER_APPROACH: Position = at(33883, 32740, -8);
     const WOOD: Position = at(33810, 32760, -6);
