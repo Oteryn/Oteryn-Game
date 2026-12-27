@@ -37,7 +37,7 @@ use crate::durability::item_loop_move::{
 };
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{CurrentCharacterItemFence, ItemDefinitionFacts};
-use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef};
+use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::map::WorldBase;
 use crate::map::overlay::{TilePos, map_revision};
 use crate::map::view;
@@ -159,26 +159,6 @@ pub(super) async fn reconcile_drag_equipment(
     command: UseCommand,
 ) -> Result<bool, super::HolderBusy> {
     package::reconcile_drag_equipment(&owner.movement(), actor, command).await
-}
-
-fn item_move_current(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    runtime: &ChannelRuntimeV1,
-    states: &super::actor_spell::ChannelSpellStates,
-    actor: ExactActorRef,
-    fence: CurrentCharacterItemFence,
-    native: &crate::content::native_gameplay::NativeGameplayState,
-    encounter_pending: bool,
-) -> bool {
-    package::item_move_current(
-        &owner.movement(),
-        runtime,
-        states,
-        actor,
-        fence,
-        native,
-        encounter_pending,
-    )
 }
 
 pub(super) async fn relocate_source_item(

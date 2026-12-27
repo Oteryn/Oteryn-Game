@@ -10,14 +10,8 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::monster_plan::Monster
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_plan::MonsterPlans;
-use oteryn_gameplay_dispatch_core::gameplay_transport::monster_plan::PLANNING;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_plan::planning_in_force;
-
-/// Fixes the setting before the first Channel runs. Returns what is in force, the first setting
-/// when one was there before; zero counts as one.
-pub fn set_monster_planning(planning: MonsterPlanning) -> MonsterPlanning {
-    *PLANNING.get_or_init(|| planning.bounded())
-}
+pub use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_plan::set_monster_planning;
 
 #[cfg(test)]
 mod tests {

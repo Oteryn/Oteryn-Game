@@ -393,8 +393,8 @@ const INVENTORY: &[Worker] = &[
     Worker {
         name: "monster turn facts",
         owner: "run_monster_turn_facts",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/monster_profile_cycle/memory_turn.rs",
-        line: 108,
+        source: "crates/gameplay/dispatch-monsters/src/gameplay_transport/monster_profile_cycle/memory_turn.rs",
+        line: 64,
         case: None,
         finding: "",
     },

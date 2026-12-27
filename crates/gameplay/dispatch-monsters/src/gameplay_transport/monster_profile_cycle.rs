@@ -5,11 +5,19 @@ use crate::content::QualifiedNativeEntryRoom;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
 use oteryn_simulation_determinism::GameplayDecisionRoot;
+#[cfg(any(test, feature = "test-support"))]
+use std::sync::Arc;
 
 pub mod bloodjaw_targeting;
+pub mod memory_turn;
+pub mod native_callbacks;
 pub mod physical_spell;
+pub mod retained;
+pub mod rotten_area;
 pub mod rotten_waves;
 pub mod source_heals;
+pub mod source_items;
+pub mod turn;
 
 pub fn publish_native_facing(
     runtime: &mut ChannelRuntimeV1,
@@ -138,4 +146,70 @@ pub fn native_think_root(native: &NativeGameplayState) -> GameplayDecisionRoot {
     #[cfg(any(test, feature = "test-support"))]
     let seed = native_ai_seed_for_test(seed);
     GameplayDecisionRoot::from_bytes(seed)
+}
+
+pub type ProfileSqlResult = (
+    Option<u64>,
+    Vec<crate::ai_think::profile_schedule::ProfileAbilityProposal>,
+    Vec<crate::foundation::ExactActorRef>,
+    ProfileProgress,
+);
+
+pub enum ProfileProgress {
+    Deferred,
+    MonsterPushCommitted,
+    /// A memory turn asks for this push to be written after its guards are released.
+    MonsterPushPlanned(Box<crate::movement::monster_map::PlannedMonsterPush>),
+    Complete,
+}
+
+pub const PROFILES_PER_PASS: usize = 32;
+
+// Holds a profile pass right after its real holder checkout so a test can queue
+// a foreground admission behind it.
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    pub static PROFILE_CHECKOUT_BARRIER:
+        Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
+pub enum ProfileTurnStop {
+    MonsterPushCommitted,
+    MonsterPushPlanned(Box<crate::movement::monster_map::PlannedMonsterPush>),
+    Unavailable,
+    Retry(crate::durability::HolderBusy),
+    FreshCheckoutBusy(crate::durability::HolderBusy),
+    GhuloshBeam(Option<Box<crate::durability::SemanticPassReturn<Option<ProfileSqlResult>>>>),
+}
+
+impl std::fmt::Debug for ProfileTurnStop {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::MonsterPushCommitted => "MonsterPushCommitted",
+            Self::MonsterPushPlanned(_) => "MonsterPushPlanned",
+            Self::Unavailable => "Unavailable",
+            Self::Retry(_) => "Retry",
+            Self::FreshCheckoutBusy(_) => "FreshCheckoutBusy",
+            Self::GhuloshBeam(_) => "GhuloshBeam",
+        })
+    }
+}
+
+impl From<()> for ProfileTurnStop {
+    fn from((): ()) -> Self {
+        Self::Unavailable
+    }
+}
+
+// The movement timer remains reserved until a fresh profile-cycle transaction
+// observes the committed Ground receipt. A failed commit cannot publish a step.
+pub async fn commit_prepared_monster_push(
+    tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    ground: &oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::LoopGroundCache,
+) -> Result<(), crate::durability::DurabilityError> {
+    let _ground_change =
+        oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::GroundChange(Some(ground));
+    tx.commit()
+        .await
+        .map_err(crate::durability::DurabilityError::from)
 }

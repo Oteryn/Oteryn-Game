@@ -1051,7 +1051,7 @@ async fn apply_noxious_claw_equip(
     if !runtime
         .player_control_facts(actor, session)
         .is_ok_and(|facts| facts.control_loss.is_none())
-        || super::actor_spell::qualified_protection_zone(
+        || oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::qualified_protection_zone(
             &mut runtime,
             &admission.movement_cells,
             actor,

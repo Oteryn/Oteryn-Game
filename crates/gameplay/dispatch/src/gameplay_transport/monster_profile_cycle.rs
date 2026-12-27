@@ -7,6 +7,7 @@ use crate::ai_think::summon_plan::summon_path::NativeMonsterThinkRead;
 use crate::content::{QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState};
 use crate::foundation::ChannelRuntimeV1;
 use crate::movement::monster_map::CurrentMonsterMap;
+#[cfg(test)]
 use oteryn_simulation_determinism::GameplayDecisionRoot;
 use std::sync::Arc;
 
@@ -17,71 +18,23 @@ pub(in crate::gameplay_transport) mod retained;
 pub(in crate::gameplay_transport) mod rotten_area;
 pub(super) mod source_items;
 mod turn;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::turn_catalogue;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_profile_cycle::PROFILE_CHECKOUT_BARRIER;
+use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_profile_cycle::ProfileSqlResult;
+pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_profile_cycle::{
+    PROFILES_PER_PASS, ProfileProgress, ProfileTurnStop,
+};
 use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_profile_cycle::{
     accepts_source_overlay, bloodjaw_targeting,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_profile_cycle::{
-    native_ai_seed_for_test, native_owner_turn, with_main_native_ai_seed, with_native_ai_seed,
+    native_owner_turn, with_main_native_ai_seed, with_native_ai_seed,
 };
 pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_profile_cycle::{
     native_think_root, publish_native_facing, rotten_waves, source_heals,
 };
-
-type ProfileSqlResult = (
-    Option<u64>,
-    Vec<crate::ai_think::profile_schedule::ProfileAbilityProposal>,
-    Vec<crate::foundation::ExactActorRef>,
-    ProfileProgress,
-);
-
-pub(super) enum ProfileProgress {
-    Deferred,
-    MonsterPushCommitted,
-    /// A memory turn asks for this push to be written after its guards are released.
-    MonsterPushPlanned(Box<crate::movement::monster_map::PlannedMonsterPush>),
-    Complete,
-}
-
-pub(super) const PROFILES_PER_PASS: usize = 32;
-
-// Holds a profile pass right after its real holder checkout so a test can queue
-// a foreground admission behind it.
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static PROFILE_CHECKOUT_BARRIER:
-        Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-}
-
-pub(super) enum ProfileTurnStop {
-    MonsterPushCommitted,
-    MonsterPushPlanned(Box<crate::movement::monster_map::PlannedMonsterPush>),
-    Unavailable,
-    Retry(super::HolderBusy),
-    FreshCheckoutBusy(super::HolderBusy),
-    GhuloshBeam(Option<Box<crate::durability::SemanticPassReturn<Option<ProfileSqlResult>>>>),
-}
-
-impl std::fmt::Debug for ProfileTurnStop {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Self::MonsterPushCommitted => "MonsterPushCommitted",
-            Self::MonsterPushPlanned(_) => "MonsterPushPlanned",
-            Self::Unavailable => "Unavailable",
-            Self::Retry(_) => "Retry",
-            Self::FreshCheckoutBusy(_) => "FreshCheckoutBusy",
-            Self::GhuloshBeam(_) => "GhuloshBeam",
-        })
-    }
-}
-
-impl From<()> for ProfileTurnStop {
-    fn from((): ()) -> Self {
-        Self::Unavailable
-    }
-}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(clippy::too_many_arguments)]
@@ -382,16 +335,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         states.native_profile_pass.complete(&pending)?;
         Ok((next_due, native_actors, true))
     }
-}
-
-// The movement timer remains reserved until a fresh profile-cycle transaction
-// observes the committed Ground receipt. A failed commit cannot publish a step.
-async fn commit_prepared_monster_push(
-    tx: sqlx::Transaction<'_, sqlx::Postgres>,
-    ground: &super::loop_move::LoopGroundCache,
-) -> Result<(), crate::durability::DurabilityError> {
-    let _ground_change = super::loop_move::GroundChange(Some(ground));
-    tx.commit()
-        .await
-        .map_err(crate::durability::DurabilityError::from)
 }

@@ -3,13 +3,23 @@
 use crate::content::NativeEntryMovementCells;
 use crate::durability::DurabilityError;
 use crate::durability::character_last_position::FinalLastPosition;
+use crate::durability::character_progression::{
+    CharacterProgressionError, CurrentCharacterGameplayFence,
+};
 use crate::durability::command_replay::CommandReceipt;
+use crate::durability::house_scope_handoff::HouseId;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::prey::PreyCatalogue;
 use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1;
 use crate::foundation::{ChannelRuntimeV1, CommandRef, GameSessionId, RuntimeScopeRefV1};
+use crate::gameplay_transport::house_transfer::admission::unpublished::SavedHousePlacement;
 use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::join_recovery::UnpublishedJoin;
+use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::AdmissionPosition;
 use oteryn_gameplay_domain::domain::premium::PremiumGate;
+use oteryn_protocol_oteryn::prey;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::future::Future;
@@ -211,4 +221,48 @@ pub trait HouseHost: Sync {
         command: UseCommand,
         item: ItemKey,
     ) -> impl Future<Output = Option<UseOutcome>>;
+
+    fn finish_channel_entry(
+        &self,
+        source: AdmittedSession,
+        request: &FreshAdmissionCommitRequestV1,
+    ) -> impl Future<Output = Result<AdmittedSession, AdmissionRefusal>>;
+
+    fn place_saved_house(
+        &self,
+        fence: CurrentCharacterItemFence,
+        house: &HouseId,
+        placement: &SavedHousePlacement,
+    ) -> impl Future<Output = Result<bool, DurabilityError>>;
+
+    fn prey_catalogue(&self) -> Option<PreyCatalogue>;
+
+    fn read_house_admission_prey(
+        &self,
+        admitted: &AdmittedSession,
+    ) -> impl Future<Output = Result<Option<(prey::Reply, [bool; 3])>, CharacterProgressionError>>;
+
+    fn read_tutorial_admission_position(
+        &self,
+        fence: CurrentCharacterGameplayFence,
+    ) -> impl Future<Output = Result<AdmissionPosition, ()>>;
+
+    fn reconcile_interrupted_resume(
+        &self,
+        pending: &UnpublishedJoin,
+    ) -> impl Future<Output = Result<AdmittedSession, ()>>;
+
+    fn release_refused_house_placement(
+        &self,
+        source: AdmittedSession,
+        inactive: AdmittedSession,
+        actor: ExactActorRef,
+        fence: CurrentCharacterItemFence,
+    ) -> impl Future<Output = Result<AdmittedSession, ()>>;
+
+    fn resume_pending_player_death_items(
+        &self,
+        permit: &SpellLanePermit,
+        fence: CurrentCharacterGameplayFence,
+    ) -> impl Future<Output = Result<(), CharacterProgressionError>>;
 }
