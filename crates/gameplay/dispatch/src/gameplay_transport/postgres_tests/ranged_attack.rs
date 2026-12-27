@@ -1070,7 +1070,8 @@ fn ranged_scenario_with_due_shot(
                             runtime.try_lock().is_ok(),
                             "the projectile read holds the Channel"
                         );
-                        // A hit of a monster trains during the read, without a new revision.
+                        // A hit of a monster trains during the read, without a new revision and at a
+                        // newer time than the shot took.
                         {
                             let runtime = runtime.lock().await;
                             let mut states = owner.states.spell_states.lock().await;
@@ -1079,7 +1080,7 @@ fn ranged_scenario_with_due_shot(
                                 .ok_or("shooter")?
                                 .train_skill(
                                     oteryn_gameplay_progression::hit_training::SkillFamily::Shielding,
-                                    now.get(),
+                                    now.get() + 1,
                                     native.training_formula().ok_or("training formula")?,
                                     |_| 1,
                                 )
@@ -1099,7 +1100,7 @@ fn ranged_scenario_with_due_shot(
                         .get(&runtime, actor, session)
                         .ok_or("shooter")?
                         .prepare_training_checkpoint(
-                            now.get(),
+                            now.get() + 1,
                             native.training_formula().ok_or("training formula")?,
                             crate::durability::character_build::BuildOccurrence::from_bytes(id(94))
                                 .map_err(debug)?,

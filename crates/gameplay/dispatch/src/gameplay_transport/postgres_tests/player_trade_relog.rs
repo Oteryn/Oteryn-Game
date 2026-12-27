@@ -7,6 +7,7 @@ use crate::bestiary_postgres_harness::{
     CHANNEL, WORLD, configured_admin, context, debug, id, runtime,
 };
 use crate::domain::progression::{FiniteProgressionPolicy, LevelThreshold};
+use crate::durability::DurabilityRoot;
 use crate::durability::character_progression::{
     CurrentCharacterGameplayFence, ProgressionInitializationRequest,
 };
@@ -405,7 +406,9 @@ fn connection<'a>(
     impl Future<Output = TestResult<Client>>,
 ) {
     let (mut server, stream) = tokio::io::duplex(1 << 20);
-    let serve = async move {
+    // As at the listener: both connections are polled by one task, and the spell lane held by one
+    // must not forbid the other to wait for the durability holder.
+    let serve = DurabilityRoot::with_holder_owner(async move {
         let bytes = read_frame(&mut server).await?;
         assert_eq!(
             decode_wire_envelope(&bytes).map_err(debug)?.message_type(),
@@ -423,8 +426,10 @@ fn connection<'a>(
         })
         .map_err(debug)?;
         write_frame(&mut server, &accepted).await?;
-        Ok(serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await)
-    };
+        Ok::<_, Box<dyn std::error::Error>>(
+            serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await,
+        )
+    });
     let join = async move {
         Ok(Client::admit(
             Recording::new(stream, transcript),
