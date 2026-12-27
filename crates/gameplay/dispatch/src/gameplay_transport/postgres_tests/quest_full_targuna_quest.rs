@@ -7,11 +7,29 @@ use super::qengine_rewards_fixtures::talk_outcome;
 use super::quest_world_callbacks_fixtures::scenario::quest_npc_scenario;
 use crate::gameplay_transport::connection::regression_routed_step_with_wait;
 use oteryn_gameplay_quests::quest::{
+    loader, reward_callbacks,
     targuna_ram::QUEST,
     world_callbacks::{self, Callback},
 };
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 use std::time::Instant;
+
+// The map hand-in is unreachable from a fresh character. Check only its
+// published reward terms here, without manufacturing Morla's completion.
+fn check_sterling_reward() -> TestResult {
+    let state = loader::load_embedded_quest_state("content-1").map_err(|e| format!("{e:?}"))?;
+    let marker = reward_callbacks::resolved_callbacks(state.catalogue())?
+        .iter()
+        .find(|c| c.quest == QUEST && c.npc == "oteryn:npc.sterling" && c.map_mark.is_some())
+        .ok_or("Sterling treasure mark")?;
+    let transition = state
+        .catalogue()
+        .transition(&marker.key)
+        .ok_or("Sterling transition")?;
+    // Tibia Fandom, Targuna Quest/Spoiler, A long lost treasure.
+    assert_eq!(transition.experience, Some(3_000));
+    Ok(())
+}
 
 fn arrival() -> TestResult<Callback> {
     world_callbacks::load()?
@@ -27,9 +45,10 @@ async fn assert_arrival(h: &Harness, callback: &Callback) -> TestResult {
         .map(|s| (s.track.clone(), s.set))
         .collect::<Vec<_>>();
     expected.sort();
-    let tracks: Vec<(String,i64)> = sqlx::query_as(
+    let tracks: Vec<(String, i64)> = sqlx::query_as(
         "SELECT track_key,value FROM game_character_quest_tracks
-         WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 ORDER BY track_key COLLATE \"C\"")
+         WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 ORDER BY track_key COLLATE \"C\"",
+    )
         .bind(id(41).as_slice()).bind(QUEST).fetch_all(&h.pool).await?;
     assert_eq!(tracks, expected);
     let receipts: Vec<String> = sqlx::query_scalar(
@@ -52,6 +71,7 @@ fn arrival_once_then_lizzie() -> TestResult {
     let start = Instant::now();
     let result =
         super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(QUEST, 256 << 20, || {
+            check_sterling_reward()?;
             let at = arrival()?.selector.position.ok_or("arrival position")?;
             // Start one step west of the ferry landing at level 12, free account.
             quest_npc_scenario(at, Some(12), false, 16, |owner, a, h| {
