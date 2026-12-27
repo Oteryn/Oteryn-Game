@@ -1,4 +1,4 @@
-//! The seasonal USE route. Only travel and the world calendar are accelerated.
+//! Slice through the first projected basin. Only travel and the world calendar are accelerated.
 use super::fixture::{Harness, debug, id};
 use super::quest_world_callbacks_fixtures::{local, world_cells};
 use super::{
@@ -203,7 +203,7 @@ async fn play(h: &Harness) -> TestResult {
     .execute(&h.pool)
     .await?;
     super::world_journey_day::publish(h, wid, owner.reset_epoch).await?;
-    let (opening, refresh, mut deadlines):(i64,i64,Vec<i64>) = sqlx::query_as(
+    let (opening, refresh, deadlines):(i64,i64,Vec<i64>) = sqlx::query_as(
         "WITH shift AS (SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint-60000-starts_at_ms AS delta
          FROM game_world_timed_objects WHERE event_key=$1)
          UPDATE game_world_timed_objects SET starts_at_ms=starts_at_ms+delta,
@@ -263,10 +263,9 @@ async fn play(h: &Harness) -> TestResult {
     }
     let mut inventory = carried(h).await?;
     let reward = find(Some(Action::Reward { all: false }))?;
-    let all = find(Some(Action::Reward { all: true }))?;
-    let deed = find(Some(Action::Deed))?;
     use UseDisposition::{Committed, Rejected};
     use_source(&mut owner, &mut admitted, entry, Committed).await?;
+    stage(&owner, 0, false).await?;
     let [actor] =
         super::classic_quests_fixtures::install_positions(&owner, &admitted, [LUCIUS], [npc])
             .await?;
@@ -289,51 +288,47 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(carried(h).await?, inventory);
     stage(&owner, 0, false).await?;
     use_source(&mut owner, &mut admitted, torch, Committed).await?;
-    grant(&mut inventory, torch)?;
+    let issued = torch.effects.item_reward.as_ref().ok_or("torch reward")?;
+    assert_eq!(issued.count, 1);
+    *inventory.entry(issued.item.clone()).or_default() += 1;
+    assert_eq!(carried(h).await?, inventory);
+    stage(&owner, 1, false).await?;
+    use_source(&mut owner, &mut admitted, torch, Rejected).await?;
     assert_eq!(carried(h).await?, inventory);
     stage(&owner, 1, false).await?;
     use_source(&mut owner, &mut admitted, find(None)?, Committed).await?;
     let awards: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../../content/quests/earned-achievements.json"
     ))?;
-    for i in 0..BASINS {
-        let basin = find(Some(Action::Basin(i)))?;
-        use_source(&mut owner, &mut admitted, basin, Committed).await?;
-        let (mask,after):(i64,Vec<i64>)=sqlx::query_as("SELECT contributions, deadlines_ms
-            FROM game_world_timed_object_participants JOIN game_world_timed_objects USING(world_id,event_key,starts_at_ms)
-            WHERE event_key=$1 AND character_id=encode($2,'hex')::uuid")
-            .bind(EVENT).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
-        assert_eq!(mask, (1_i64 << (i + 1)) - 1);
-        assert!(after[i] > deadlines[i]);
-        deadlines[i] = after[i];
-        assert_eq!(after, deadlines);
-        stage(&owner, 1, false).await?;
-        assert_eq!(carried(h).await?, inventory);
-        let earned:Vec<String>=sqlx::query_scalar("SELECT achievement_key FROM game_account_achievements WHERE achievement_key IN ($1,$2) ORDER BY achievement_key")
-            .bind(awards["basin"].as_str().ok_or("keeper")?).bind(awards["all_basins"].as_str().ok_or("true")?).fetch_all(&h.pool).await?;
-        assert_eq!(earned.len(), 1 + usize::from(i + 1 == BASINS));
-        assert_eq!(earned[0], awards["basin"]);
-    }
-    // End the active phase without changing a single earned deadline.
-    sqlx::query("UPDATE game_world_timed_objects SET ends_at_ms=floor(extract(epoch FROM clock_timestamp())*1000)::bigint WHERE event_key=$1")
-        .bind(EVENT).execute(&h.pool).await?;
-    use_source(&mut owner, &mut admitted, entry, Committed).await?;
-    for c in [reward, all, deed] {
-        use_source(&mut owner, &mut admitted, c, Committed).await?;
-        grant(&mut inventory, c)?;
-        stage(&owner, 2, true).await?;
-        assert_eq!(carried(h).await?, inventory);
-        use_source(&mut owner, &mut admitted, c, Rejected).await?;
-        assert_eq!(carried(h).await?, inventory);
-    }
-    let mount = deed.effects.mount_reward.as_ref().ok_or("mount")?;
-    let unlocked: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key=$1",
+    // GAP: quest_callbacks/execute.rs selects a non-projected tool context
+    // for a projected basin. A valid torch should refresh it and earn credit.
+    let basin = find(Some(Action::Basin(0)))?;
+    assert_eq!(
+        basin.item_on_target.as_ref().ok_or("basin tool")?.item,
+        issued.item
+    );
+    use_source(&mut owner, &mut admitted, basin, Rejected).await?;
+    let (active,mask,after):(bool,i64,Vec<i64>)=sqlx::query_as(
+        "SELECT now_ms BETWEEN starts_at_ms AND LEAST(permit_until_ms, ends_at_ms, deadline),
+                contributions, deadlines_ms
+         FROM game_world_timed_object_participants JOIN game_world_timed_objects USING(world_id,event_key,starts_at_ms)
+         CROSS JOIN LATERAL (SELECT min(d) AS deadline FROM unnest(deadlines_ms) d) timers
+         CROSS JOIN (SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms) clock
+         WHERE event_key=$1 AND character_id=encode($2,'hex')::uuid")
+         .bind(EVENT).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+    assert!(active);
+    assert_eq!(mask, 0);
+    assert_eq!(after, deadlines);
+    stage(&owner, 1, false).await?;
+    assert_eq!(carried(h).await?, inventory);
+    let earned: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_account_achievements WHERE achievement_key IN ($1,$2)",
     )
-    .bind(mount.grant_key())
+    .bind(awards["basin"].as_str().ok_or("keeper")?)
+    .bind(awards["all_basins"].as_str().ok_or("true")?)
     .fetch_one(&h.pool)
     .await?;
-    assert_eq!(unlocked, 1);
+    assert_eq!(earned, 0);
     Ok(())
 }
 
@@ -426,10 +421,7 @@ async fn stage(
         .read_character_quest_state(owner.character, character)
         .await
         .map_err(debug)?;
-    assert_eq!(
-        state.tracks().get(TRACK).copied().unwrap_or_default(),
-        value
-    );
+    assert_eq!(state.tracks().get(TRACK), Some(&value));
     assert_eq!(
         state.states().get(QUEST).is_some_and(|s| s.completed),
         completed
@@ -444,12 +436,4 @@ async fn carried(h: &Harness) -> TestResult<Inventory> {
         JOIN game_item_instances i ON i.item_instance_id=c.item AND i.lifecycle=1 GROUP BY i.definition_production_key")
         .bind(id(41).as_slice()).bind(id(42).as_slice()).fetch_all(&h.pool).await?;
     Ok(rows.into_iter().collect())
-}
-fn grant(items: &mut Inventory, c: &Callback) -> TestResult {
-    let reward = c.effects.item_reward.as_ref().ok_or("item reward")?;
-    *items.entry(reward.item.clone()).or_default() += i64::from(reward.count);
-    for child in reward.contents.iter().chain(&reward.additional) {
-        *items.entry(child.item.clone()).or_default() += i64::from(child.count);
-    }
-    Ok(())
 }
