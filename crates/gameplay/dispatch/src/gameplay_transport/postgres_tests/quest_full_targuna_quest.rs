@@ -94,10 +94,11 @@ fn arrival_once_then_lizzie() -> TestResult {
                             regression_routed_step_with_wait(owner, *a, actor, direction).await?;
                         assert_eq!(step.disposition, StepDisposition::Moved);
                         assert_arrival(h, &callback).await?;
-                        owner.states.test_owner_time.fetch_add(
-                            u64::from(wait_ms) * 1000 + 1,
-                            std::sync::atomic::Ordering::Relaxed,
-                        );
+                        a.continuity.next_command_id += 1;
+                        owner.clock_origin = owner
+                            .clock_origin
+                            .checked_sub(std::time::Duration::from_millis(u64::from(wait_ms)))
+                            .ok_or("step clock")?;
                     }
                     // Place Lizzie within speaking distance of the player.
                     let [npc] = install(owner, a, ["oteryn:npc.lizzie"]).await?;
