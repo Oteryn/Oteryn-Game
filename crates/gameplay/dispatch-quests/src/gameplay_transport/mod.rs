@@ -55,5 +55,6 @@ pub mod soul_war_entry;
 pub mod soul_war_world;
 pub mod soul_war_world_raid;
 pub mod source_boss_exit;
+pub mod tibiadrome;
 pub mod world_event;
 pub mod world_respawns;

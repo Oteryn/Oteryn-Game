@@ -3,7 +3,7 @@ use crate::content::QualifiedNativeEntryRoom;
 use crate::content::bosses::activity_template::{PinnedActivitySourceRoom, QualifiedActivityRoomTemplate};
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
-use crate::durability::{CheckoutResult, DurabilityError, HolderBusy};
+use crate::durability::{CheckoutResult, DurabilityError, HolderBusy, arena_match};
 use crate::durability::activity_handoff::ActivityRefusal;
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::character_last_position::FinalLastPosition;
@@ -22,10 +22,12 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::adventurers_stone::StoneM
 use oteryn_gameplay_dispatch_core::gameplay_transport::combat_lock_fact::CombatLockFact;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{AdmittedSession, UseCommand, UseOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{LoopMove, LoopMoveResult};
+use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::DrainOutcome;
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::LoopGroundOverlay;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::{Running, Turn};
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::timed_encounter::shared_trial::Run;
 use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator::RegisteredSpellAccessOwner;
+use oteryn_gameplay_dispatch_quests::gameplay_transport::arena_match::ArenaCaller;
 use oteryn_gameplay_dispatch_quests::gameplay_transport::boss_activity::BossActivityResult;
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{CallbackGuards, QuestToolUse};
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scene_items::{PreparedSceneItems, SceneItem};
@@ -34,7 +36,9 @@ use oteryn_gameplay_dispatch_quests::gameplay_transport::raid_live::RaidEffectPr
 use oteryn_gameplay_encounter_rules::raid::source_claustrophobic::Raid;
 use oteryn_gameplay_quests::quest::quest_scripts::Script;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position, Trigger};
+use oteryn_protocol_oteryn::arena::ArenaAction;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
+use oteryn_protocol_oteryn::world_spatial::WorldSpatialObservation;
 use std::sync::Arc;
 use super::ComposedFreshAdmission;
 use oteryn_gameplay_dispatch_quests::gameplay_transport::host::{QuestHost, QuestOwner};
@@ -69,6 +73,27 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         areas: &[FactArea],
     ) -> Option<Arc<MonsterTurnFacts>> {
         ComposedFreshAdmission::area_facts(self, room, native, areas).await
+    }
+
+    async fn arena_match_native(
+        &self,
+        caller: ArenaCaller,
+        cause: arena_match::MatchCause,
+        action: ArenaAction,
+        payload: &[u8],
+        expected: Option<MovementPositionSnapshot>,
+        native_permit: Option<&SpellLanePermit>,
+    ) -> Option<Vec<u8>> {
+        ComposedFreshAdmission::arena_match_native(
+            self,
+            caller,
+            cause,
+            action,
+            payload,
+            expected,
+            native_permit,
+        )
+        .await
     }
 
     async fn boss_activity_start(
@@ -108,6 +133,14 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         movement: StoneMove,
     ) -> Option<MovementPositionSnapshot> {
         ComposedFreshAdmission::commit_stone_move(self, map, movement).await
+    }
+
+    fn complete_consumable(&self, command: UseCommand, disposition: UseDisposition) {
+        ComposedFreshAdmission::complete_consumable(self, command, disposition);
+    }
+
+    async fn drain_kill_rewards(&self, session: GameSessionId) -> DrainOutcome {
+        ComposedFreshAdmission::drain_kill_rewards(self, session).await
     }
 
     async fn drain_released_boss_clocks(&self) {
@@ -332,28 +365,6 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::spell_lane_permit(self)
     }
 
-    async fn step_arena_exit(
-        &self,
-        permit: &SpellLanePermit,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        entered: MovementPositionSnapshot,
-    ) -> MovementPositionSnapshot {
-        ComposedFreshAdmission::step_arena_exit(self, permit, actor, session, entered).await
-    }
-
-    async fn step_arena_portal(
-        &self,
-        permit: &SpellLanePermit,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        origin: MovementPositionSnapshot,
-        entered: MovementPositionSnapshot,
-    ) -> MovementPositionSnapshot {
-        ComposedFreshAdmission::step_arena_portal(self, permit, actor, session, origin, entered)
-            .await
-    }
-
     async fn step_dynamic_quest_portal(
         &self,
         permit: &SpellLanePermit,
@@ -393,8 +404,8 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         .await
     }
 
-    fn tick(&self, runtime: &mut ChannelRuntimeV1, now_ms: u64) {
-        super::primal_pods::tick(self, runtime, now_ms);
+    fn tick(&self, runtime: &mut ChannelRuntimeV1) {
+        super::tibiadrome::tick(self, runtime);
     }
 
     fn try_spell_lane_permit(
@@ -421,6 +432,14 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
 
     fn walkable(&self, runtime: &ChannelRuntimeV1, at: MovementLocalPosition) -> bool {
         super::arena_match::walkable(self, runtime, at)
+    }
+
+    fn wire_observation(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        position: MovementLocalPosition,
+    ) -> Option<WorldSpatialObservation> {
+        ComposedFreshAdmission::wire_observation(self, runtime, position)
     }
 
     async fn worn_equipment(

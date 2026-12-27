@@ -4,7 +4,7 @@ use crate::content::QualifiedNativeEntryRoom;
 use crate::content::bosses::activity_template::{PinnedActivitySourceRoom, QualifiedActivityRoomTemplate};
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
-use crate::durability::{CheckoutResult, DurabilityError, HolderBusy};
+use crate::durability::{CheckoutResult, DurabilityError, HolderBusy, arena_match};
 use crate::durability::activity_handoff::ActivityRefusal;
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::character_last_position::FinalLastPosition;
@@ -15,6 +15,7 @@ use crate::durability::monster_turn_facts::{FactArea, MonsterTurnFacts};
 use crate::durability::quest_world_callback::QuestWorldContext;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot};
+use crate::gameplay_transport::arena_match::ArenaCaller;
 use crate::gameplay_transport::boss_activity::BossActivityResult;
 use crate::gameplay_transport::quest_callbacks::{CallbackGuards, QuestToolUse};
 use crate::gameplay_transport::quest_callbacks::scene_items::{PreparedSceneItems, SceneItem};
@@ -28,6 +29,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::adventurers_stone::StoneM
 use oteryn_gameplay_dispatch_core::gameplay_transport::combat_lock_fact::CombatLockFact;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{AdmittedSession, UseCommand, UseOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{LoopMove, LoopMoveResult};
+use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::DrainOutcome;
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::LoopGroundOverlay;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::{Running, Turn};
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::timed_encounter::shared_trial::Run;
@@ -35,7 +37,9 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator
 use oteryn_gameplay_encounter_rules::raid::source_claustrophobic::Raid;
 use oteryn_gameplay_quests::quest::quest_scripts::Script;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position, Trigger};
+use oteryn_protocol_oteryn::arena::ArenaAction;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
+use oteryn_protocol_oteryn::world_spatial::WorldSpatialObservation;
 use std::sync::Arc;
 use std::future::Future;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
@@ -69,6 +73,16 @@ pub trait QuestHost: Sync {
         areas: &[FactArea],
     ) -> impl Future<Output = Option<Arc<MonsterTurnFacts>>>;
 
+    fn arena_match_native(
+        &self,
+        caller: ArenaCaller,
+        cause: arena_match::MatchCause,
+        action: ArenaAction,
+        payload: &[u8],
+        expected: Option<MovementPositionSnapshot>,
+        native_permit: Option<&SpellLanePermit>,
+    ) -> impl Future<Output = Option<Vec<u8>>>;
+
     fn boss_activity_start(
         &self,
         admitted: AdmittedSession,
@@ -96,6 +110,10 @@ pub trait QuestHost: Sync {
         map: &BundleMap,
         movement: StoneMove,
     ) -> impl Future<Output = Option<MovementPositionSnapshot>>;
+
+    fn complete_consumable(&self, command: UseCommand, disposition: UseDisposition);
+
+    fn drain_kill_rewards(&self, session: GameSessionId) -> impl Future<Output = DrainOutcome>;
 
     fn drain_released_boss_clocks(&self) -> impl Future<Output = ()>;
 
@@ -250,23 +268,6 @@ pub trait QuestHost: Sync {
         Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
     >;
 
-    fn step_arena_exit(
-        &self,
-        permit: &SpellLanePermit,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        entered: MovementPositionSnapshot,
-    ) -> impl Future<Output = MovementPositionSnapshot>;
-
-    fn step_arena_portal(
-        &self,
-        permit: &SpellLanePermit,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        origin: MovementPositionSnapshot,
-        entered: MovementPositionSnapshot,
-    ) -> impl Future<Output = MovementPositionSnapshot>;
-
     fn step_dynamic_quest_portal(
         &self,
         permit: &SpellLanePermit,
@@ -289,7 +290,7 @@ pub trait QuestHost: Sync {
         daily_passage_arrival: bool,
     ) -> impl Future<Output = MovementPositionSnapshot>;
 
-    fn tick(&self, runtime: &mut ChannelRuntimeV1, now_ms: u64);
+    fn tick(&self, runtime: &mut ChannelRuntimeV1);
 
     fn try_spell_lane_permit(
         &self,
@@ -307,6 +308,12 @@ pub trait QuestHost: Sync {
     ) -> impl Future<Output = Option<UseOutcome>>;
 
     fn walkable(&self, runtime: &ChannelRuntimeV1, at: MovementLocalPosition) -> bool;
+
+    fn wire_observation(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        position: MovementLocalPosition,
+    ) -> Option<WorldSpatialObservation>;
 
     fn worn_equipment(
         &self,

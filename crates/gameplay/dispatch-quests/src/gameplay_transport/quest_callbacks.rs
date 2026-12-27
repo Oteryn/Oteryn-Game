@@ -1003,13 +1003,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .await;
         }
         let entered = self
-            .host
             .step_arena_portal(permit, actor, session, origin, entered)
             .await;
-        let entered = self
-            .host
-            .step_arena_exit(permit, actor, session, entered)
-            .await;
+        let entered = self.step_arena_exit(permit, actor, session, entered).await;
         let entered = self
             .host
             .step_dynamic_quest_portal(permit, actor, session, origin, entered)

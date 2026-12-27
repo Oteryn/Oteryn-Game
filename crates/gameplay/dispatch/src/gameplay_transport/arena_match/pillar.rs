@@ -9,18 +9,9 @@ pub(super) fn project(
     state: &MatchState,
     projection: ArenaPillarProjection,
 ) -> bool {
-    let Some(map) = owner.bundle_map() else {
-        return true;
-    };
-    let Some(pit) = oteryn_gameplay_quests::quest::barbarian_arena::Pit::new(state.pit) else {
-        return false;
-    };
-    let [x, y, floor] = pit.layout().pillar;
-    let (Ok(x), Ok(y), Ok(floor)) = (u16::try_from(x), u16::try_from(y), i8::try_from(floor))
-    else {
-        return false;
-    };
-    let pos = crate::map::overlay::TilePos { x, y, floor };
-    map.facts
-        .project_svargrond_pillar(map.overlay.base(), pos, state.run, projection)
+    oteryn_gameplay_dispatch_quests::gameplay_transport::arena_match::pillar::project(
+        &owner.quests(),
+        state,
+        projection,
+    )
 }
