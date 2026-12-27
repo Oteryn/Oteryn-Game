@@ -114,24 +114,31 @@ fn row(w: Val, h: f32) -> Node {
         ..default()
     }
 }
+/// `Paint` supplies the colour.
+fn no_shadow() -> ShadowStyle {
+    ShadowStyle {
+        x_offset: px(0.),
+        y_offset: px(0.),
+        spread_radius: px(0.),
+        blur_radius: px(0.),
+        ..default()
+    }
+}
 fn surface() -> impl Bundle {
     (
-        BackgroundColor(Color::srgb_u8(54, 56, 63)),
-        BorderColor::all(Color::srgb_u8(20, 21, 23)),
-        BoxShadow::new(
-            Color::srgba_u8(0, 0, 0, 165),
-            px(0.),
-            px(3.),
-            px(0.),
-            px(13.),
-        ),
+        Paint(Role::LoginCard),
+        BoxShadow(vec![ShadowStyle {
+            y_offset: px(3.),
+            blur_radius: px(13.),
+            ..no_shadow()
+        }]),
     )
 }
 fn title(c: &mut Commands, parent: Entity, name: &str, font: &Handle<Font>) {
     let bar = c
         .spawn((
             row(percent(100.), 24.),
-            BackgroundColor(Color::srgb_u8(34, 36, 43)),
+            Paint(Role::LoginCardTitle),
             ChildOf(parent),
         ))
         .id();
@@ -140,7 +147,7 @@ fn title(c: &mut Commands, parent: Entity, name: &str, font: &Handle<Font>) {
             name,
             font,
             if name == "Logowanie" { 13. } else { 12. },
-            Color::srgb_u8(235, 233, 226),
+            Role::LoginCardTitle,
             650,
         ),
         ChildOf(bar),
@@ -157,20 +164,12 @@ fn control(c: &mut Commands, parent: Entity, width: Val, h: f32, tab: i32) -> En
             column_gap: px(8.),
             ..row(width, h)
         },
-        BackgroundColor(Color::srgb_u8(54, 56, 63)),
-        BackgroundGradient::from(LinearGradient::to_top(vec![
-            ColorStop::new(Color::srgba_u8(0, 0, 0, 60), percent(0.)),
-            ColorStop::new(Color::NONE, percent(55.)),
-            ColorStop::new(Color::srgba_u8(255, 255, 255, 9), percent(100.)),
-        ])),
-        BoxShadow::new(
-            Color::srgba_u8(0, 0, 0, 150),
-            px(0.),
-            px(1.),
-            px(0.),
-            px(1.),
-        ),
-        BorderColor::all(Color::srgb_u8(19, 21, 24)),
+        Paint(Role::LoginButton),
+        BoxShadow(vec![ShadowStyle {
+            y_offset: px(1.),
+            blur_radius: px(1.),
+            ..no_shadow()
+        }]),
         ChildOf(parent),
     ))
     .id()
@@ -225,11 +224,7 @@ pub(super) fn spawn(
     commands.spawn((Scene(0), scene, full(), Pickable::IGNORE, ChildOf(board)));
     commands.spawn((
         full(),
-        BackgroundGradient::from(LinearGradient::to_top(vec![
-            ColorStop::new(Color::srgba_u8(5, 4, 17, 66), percent(0.)),
-            ColorStop::new(Color::NONE, percent(45.)),
-            ColorStop::new(Color::srgba_u8(18, 19, 31, 21), percent(100.)),
-        ])),
+        Paint(Role::LoginSceneShade),
         Pickable::IGNORE,
         ChildOf(board),
     ));
@@ -266,12 +261,8 @@ pub(super) fn spawn(
         (0., 4., 70),
         (0., 0., 0),
     ] {
-        let mut layer = logo.clone();
-        if alpha > 0 {
-            layer.color = Color::srgba_u8(12, 9, 18, alpha);
-        }
-        commands.spawn((
-            layer,
+        let mut layer = commands.spawn((
+            logo.clone(),
             Node {
                 left: px(x),
                 top: px(y),
@@ -280,6 +271,9 @@ pub(super) fn spawn(
             Pickable::IGNORE,
             ChildOf(word),
         ));
+        if alpha > 0 {
+            layer.insert(Drawn::faded(Role::LoginLogoShadow, alpha));
+        }
     }
     let panel = commands
         .spawn((
@@ -303,7 +297,7 @@ pub(super) fn spawn(
             "Potwierdź logowanie w przeglądarce, a następnie wybierz świat i postać.",
             sans,
             13.,
-            Color::srgb_u8(233, 233, 230),
+            Role::LoginBody,
         ),
         TextLayout::justify(Justify::Center),
         LineHeight::Px(20.),
@@ -332,7 +326,7 @@ pub(super) fn spawn(
                 border: UiRect::all(px(1.)),
                 ..row(px(175.), 30.)
             },
-            BackgroundColor(Color::srgba_u8(17, 23, 32, 185)),
+            Paint(Role::LoginSceneButton),
         ))
         .observe(next_scene);
     commands.spawn((
@@ -343,7 +337,7 @@ pub(super) fn spawn(
     ));
     commands.spawn((
         SceneTitle,
-        weighted(TITLES[0], sans, 12., Color::WHITE, 650),
+        weighted(TITLES[0], sans, 12., Role::LoginSceneButton, 650),
         ChildOf(nav),
     ));
     commands.spawn((
@@ -402,7 +396,7 @@ pub(super) fn spawn(
                         "Niższy ping oznacza krótszy czas odpowiedzi serwera.",
                         sans,
                         12.,
-                        Color::WHITE,
+                        Role::LoginNote,
                     ),
                     Node {
                         width: px(294.),
@@ -435,11 +429,12 @@ pub(super) fn spawn(
         } else {
             for (j, world) in ["Veyra", "Nerath"].iter().enumerate() {
                 let b = control(commands, body, px(112.), 43., 7 + j as i32);
-                let mut shield = png(images, include_bytes!("../selection/world-shield.png"))?;
+                let shield = png(images, include_bytes!("../selection/world-shield.png"))?;
+                let mut shield =
+                    commands.spawn((shield, row(px(22.), 25.), Pickable::IGNORE, ChildOf(b)));
                 if j == 1 {
-                    shield.color = Color::srgb_u8(100, 185, 255);
+                    shield.insert(Drawn::new(Role::LoginShieldSecond));
                 }
-                commands.spawn((shield, row(px(22.), 25.), Pickable::IGNORE, ChildOf(b)));
                 let info = commands
                     .spawn((
                         Node {
@@ -451,9 +446,12 @@ pub(super) fn spawn(
                         ChildOf(b),
                     ))
                     .id();
-                commands.spawn((weighted(world, sans, 12., Color::WHITE, 650), ChildOf(info)));
                 commands.spawn((
-                    label("5 kanałów", sans, 11., Color::srgb_u8(201, 202, 208)),
+                    weighted(world, sans, 12., Role::LoginNote, 650),
+                    ChildOf(info),
+                ));
+                commands.spawn((
+                    label("5 kanałów", sans, 11., Role::LoginNoteMuted),
                     ChildOf(info),
                 ));
                 commands.entity(b).observe(move|e:On<Activate>,guard:ModalGuard,mut owner:NonSendMut<crate::bevy_shell::owner::HostOwner>|{
@@ -503,24 +501,18 @@ pub(super) fn actions(
                 border: UiRect::all(px(1.)),
                 ..row(px(260.), 34.)
             },
-            BackgroundGradient::from(LinearGradient::to_top(vec![
-                ColorStop::new(Color::srgb_u8(104, 67, 48), percent(0.)),
-                ColorStop::new(Color::srgb_u8(135, 88, 60), percent(100.)),
-            ])),
-            BorderColor::all(Color::srgb_u8(20, 21, 23)),
+            Paint(Role::LoginPrimary),
         ))
         .observe(activate);
-    let mut key = png(images, include_bytes!("art/lightkey.png"))?;
-    key.color = Color::srgb_u8(255, 215, 132);
-    commands.spawn((key, row(px(17.), 17.), Pickable::IGNORE, ChildOf(button)));
     commands.spawn((
-        weighted(
-            "Zaloguj się",
-            &page.sans,
-            14.,
-            Color::srgb_u8(255, 239, 205),
-            700,
-        ),
+        png(images, include_bytes!("art/lightkey.png"))?,
+        Drawn::new(Role::LoginPrimaryIcon),
+        row(px(17.), 17.),
+        Pickable::IGNORE,
+        ChildOf(button),
+    ));
+    commands.spawn((
+        weighted("Zaloguj się", &page.sans, 14., Role::LoginPrimary, 700),
         ChildOf(button),
     ));
     let bar = commands
@@ -532,7 +524,7 @@ pub(super) fn actions(
                 justify_content: JustifyContent::SpaceBetween,
                 ..row(px(260.), 40.)
             },
-            BorderColor::all(Color::srgb_u8(31, 32, 36)),
+            Paint(Role::LoginRule),
             ChildOf(footer),
         ))
         .id();
@@ -554,7 +546,7 @@ pub(super) fn actions(
         if i == 0 {
             commands
                 .entity(b)
-                .remove::<BackgroundGradient>()
+                .insert(Paint(Role::LoginLink))
                 .remove::<BoxShadow>();
             commands.spawn((
                 Node {
@@ -564,22 +556,21 @@ pub(super) fn actions(
                     height: px(1.),
                     ..default()
                 },
-                BackgroundColor(Color::srgb_u8(215, 209, 196)),
+                Paint(Role::LoginLinkRule),
                 Pickable::IGNORE,
                 ChildOf(b),
             ));
-        }
-        if i == 0 {
-            commands
-                .entity(b)
-                .insert((BackgroundColor(Color::NONE), BorderColor::all(Color::NONE)));
         }
         commands.spawn((
             weighted(
                 caption,
                 &page.sans,
                 12.,
-                Color::srgb_u8(232, 230, 222),
+                if i == 0 {
+                    Role::LoginLink
+                } else {
+                    Role::LoginButton
+                },
                 if i == 0 { 500 } else { 650 },
             ),
             ChildOf(b),
@@ -592,6 +583,7 @@ struct Motion(f32);
 
 fn animate_actions(
     time: Res<Time<Real>>,
+    theme: Theme,
     mut actions: Query<(
         &Hovered,
         Has<Pressed>,
@@ -619,7 +611,8 @@ fn animate_actions(
             Some(Part::Primary) => {
                 transform.translation = Val2::px(0., -1.5 * t);
                 if let Some(mut shadow) = shadow {
-                    shadow.0[0].color = Color::srgba(1., 0.74, 0.32, 0.14 * t.max(0.));
+                    let glow = theme.shadow(Role::LoginPrimaryGlow);
+                    shadow.0[0].color = glow.with_alpha(glow.alpha() * t.max(0.));
                 }
             }
             Some(Part::Nav) => transform.scale = Vec2::splat(1. + 0.08 * t),

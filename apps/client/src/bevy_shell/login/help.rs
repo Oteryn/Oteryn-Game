@@ -4,9 +4,6 @@ pub(in crate::bevy_shell) struct HelpMenu;
 #[derive(Component)]
 pub(super) struct HelpRow;
 pub(super) const FORGET: &str = "Wylogować urządzenie?";
-const GOLD: Color = Color::srgb_u8(231, 197, 138);
-const LIGHT: Color = Color::srgb_u8(230, 233, 220);
-const EDGE: Color = Color::srgba_u8(194, 164, 105, 150);
 pub(super) fn button(
     commands: &mut Commands,
     parent: Entity,
@@ -15,6 +12,11 @@ pub(super) fn button(
     caption: &str,
     menu: bool,
 ) -> Entity {
+    let role = if menu {
+        Role::HelpRow
+    } else {
+        Role::HelpButton
+    };
     let b = commands
         .spawn((
             HelpRow,
@@ -41,20 +43,12 @@ pub(super) fn button(
                 column_gap: px(12.),
                 ..default()
             },
-            BorderColor::all(if menu {
-                Color::srgba_u8(166, 164, 125, 38)
-            } else {
-                EDGE
-            }),
-            BackgroundColor(Color::NONE),
+            Paint(role),
             ChildOf(parent),
         ))
         .observe(activate)
         .id();
-    commands.spawn((
-        label(caption, face, 13., if menu { LIGHT } else { GOLD }),
-        ChildOf(b),
-    ));
+    commands.spawn((label(caption, face, 13., role), ChildOf(b)));
     if menu {
         commands.spawn((
             Node {
@@ -68,7 +62,7 @@ pub(super) fn button(
                 ..default()
             },
             UiTransform::from_rotation(Rot2::degrees(45.)),
-            BorderColor::all(EDGE),
+            Paint(Role::HelpChevron),
             Pickable::IGNORE,
             ChildOf(b),
         ));
@@ -79,7 +73,7 @@ pub(super) fn menu(commands: &mut Commands, page: &front_page::Page) {
     let top = page.menu;
     let face = &page.sans;
     commands.spawn((
-        label("Pomoc i konto", face, 15., GOLD),
+        label("Pomoc i konto", face, 15., Role::HelpTitle),
         Node {
             margin: UiRect::axes(px(12.), px(7.)),
             ..default()
@@ -110,16 +104,17 @@ pub(super) fn menu(commands: &mut Commands, page: &front_page::Page) {
     );
 }
 pub(super) fn hover(
-    mut rows: Query<(&Hovered, Has<Pressed>, &mut BackgroundColor), With<HelpRow>>,
+    theme: Theme,
+    mut rows: Query<(&Hovered, Has<Pressed>, &Paint, &mut BackgroundColor), With<HelpRow>>,
 ) {
-    for (hover, pressed, mut fill) in &mut rows {
-        let c = if pressed {
-            Color::srgba_u8(224, 195, 130, 60)
+    for (hover, pressed, rest, mut fill) in &mut rows {
+        let c = theme.fill(if pressed {
+            Role::HelpPressed
         } else if hover.0 {
-            Color::srgba_u8(224, 195, 130, 29)
+            Role::HelpHover
         } else {
-            Color::NONE
-        };
+            rest.0
+        });
         if fill.0 != c {
             fill.0 = c;
         }
@@ -173,8 +168,7 @@ fn card() -> impl Bundle {
             row_gap: px(9.),
             ..default()
         },
-        BackgroundColor(Color::srgb_u8(54, 56, 63)),
-        BorderColor::all(EDGE),
+        Paint(Role::HelpCard),
     )
 }
 pub(super) fn connection(
@@ -191,20 +185,18 @@ pub(super) fn connection(
             ..layer()
         },
         ZIndex(5),
-        BackgroundColor(Color::srgba_u8(0, 8, 7, 160)),
+        Paint(Role::HelpScrim),
         ChildOf(modal),
     ));
     let body = commands.spawn((card(), ChildOf(advanced))).id();
     commands.spawn((
-        label("Ustawienia połączenia", face, 19., GOLD),
+        label("Ustawienia połączenia", face, 19., Role::HelpTitle),
         ChildOf(body),
     ));
     body
 }
 pub(super) fn alert(commands: &mut Commands, root: Entity, face: &Handle<Font>) {
-    commands
-        .entity(root)
-        .insert(BackgroundColor(Color::srgba_u8(0, 8, 7, 160)));
+    commands.entity(root).insert(Paint(Role::HelpScrim));
     let panel = commands
         .spawn((
             card(),
@@ -219,10 +211,10 @@ pub(super) fn alert(commands: &mut Commands, root: Entity, face: &Handle<Font>) 
     let title = commands
         .spawn((AlertTitle, Node::default(), ChildOf(panel)))
         .id();
-    commands.spawn((label("", face, 20., GOLD), ChildOf(title)));
+    commands.spawn((label("", face, 20., Role::HelpTitle), ChildOf(title)));
     commands.spawn((
         AlertText,
-        label("", face, 14., LIGHT),
+        label("", face, 14., Role::HelpCard),
         TextLayout::default(),
         ChildOf(panel),
     ));

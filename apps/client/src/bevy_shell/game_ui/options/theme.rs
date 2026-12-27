@@ -10,6 +10,14 @@ use bevy::{
 };
 use oteryn_client_ui_bevy as source;
 
+mod live;
+mod paint;
+mod sheet;
+pub(in crate::bevy_shell) use paint::{Drawn, Paint, Theme};
+pub(in crate::bevy_shell) use sheet::Role;
+use sheet::Sheet;
+
+/// Shared roles that cover the `Paint` of an entry screen element in the other themes.
 #[derive(Component, Clone, Copy)]
 pub(in crate::bevy_shell) enum Surface {
     Header,
@@ -34,13 +42,31 @@ struct OriginalSurface {
     edge: Option<BorderColor>,
 }
 #[derive(Component)]
-struct OriginalInk(Color);
+struct OriginalInk {
+    base: Color,
+    painted: Color,
+}
 
 pub(super) fn install(app: &mut App) {
-    app.add_systems(
+    app.init_resource::<paint::Palette>().add_systems(
         Update,
-        (frames, surfaces, inks).after(super::projection::project),
+        (
+            live::receive,
+            select,
+            paint::repaint,
+            (frames, surfaces, inks),
+        )
+            .chain()
+            .after(super::projection::project),
     );
+    live::install(app);
+}
+
+fn select(owner: NonSend<HostOwner>, mut palette: ResMut<paint::Palette>) {
+    let theme = active(&owner);
+    if palette.theme != theme {
+        palette.theme = theme;
+    }
 }
 
 pub(super) fn choices(
@@ -93,8 +119,7 @@ pub(super) fn choices(
                     flex_direction: FlexDirection::Column,
                     ..default()
                 },
-                BackgroundColor(Surface::Panel.color(theme)),
-                BorderColor::all(edge(theme)),
+                paint::Swatch(theme, Role::Panel),
                 Pickable::IGNORE,
                 ChildOf(button),
             ))
@@ -105,7 +130,7 @@ pub(super) fn choices(
                 width: percent(100.),
                 ..default()
             },
-            BackgroundColor(Ink::Accent.color(theme)),
+            paint::Swatch(theme, Role::Accent),
             Pickable::IGNORE,
             ChildOf(sample),
         ));
@@ -130,43 +155,35 @@ fn in_scope(entity: Entity, parents: &Query<&ChildOf>, roots: &Query<(), Roots>)
         .chain(parents.iter_ancestors(entity))
         .any(|e| roots.contains(e))
 }
-fn rgb(v: u32) -> Color {
-    Color::srgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8)
-}
 
 impl Surface {
-    fn color(self, theme: InterfaceTheme) -> Color {
-        use InterfaceTheme::*;
-        let values = match theme {
-            Oteryn => [0x1b2b23, 0x202e27, 0x14221c, 0x38483a, 0x3e4938, 0xd7ab64],
-            Soft => [0xc8d6ca, 0xe6ebe4, 0xf4f6f0, 0xe0e8df, 0xbbd4c3, 0x355f51],
-            Classic => [0x494945, 0x3e3e3b, 0x30302e, 0x50504d, 0x595955, 0x50504d],
-        };
-        rgb(values[self as usize])
+    fn role(self) -> Role {
+        match self {
+            Self::Header => Role::Header,
+            Self::Panel => Role::Panel,
+            Self::Inset => Role::Inset,
+            Self::Button => Role::Button,
+            Self::Selected => Role::Selected,
+            Self::Primary => Role::Primary,
+        }
     }
 }
 impl Ink {
-    fn color(self, theme: InterfaceTheme) -> Color {
-        use InterfaceTheme::*;
-        let values = match theme {
-            Oteryn => [0xeee9d9, 0xb9c0ad, 0xe6cf97, 0x2c2313],
-            Soft => [0x24352f, 0x45594f, 0x28584d, 0xffffff],
-            Classic => [0xecebe6, 0xc1c0b9, 0xf0d98c, 0xfff2b5],
+    fn color(self, sheet: &Sheet, theme: InterfaceTheme) -> Color {
+        let role = match self {
+            Self::Text => Role::Text,
+            Self::Muted => Role::Muted,
+            Self::Accent => Role::Accent,
+            Self::OnPrimary => Role::OnPrimary,
         };
-        rgb(values[self as usize])
+        sheet.style(theme, role).text()
     }
-}
-fn edge(theme: InterfaceTheme) -> Color {
-    rgb(match theme {
-        InterfaceTheme::Oteryn => 0x695f44,
-        InterfaceTheme::Soft => 0x899c90,
-        InterfaceTheme::Classic => 0x252523,
-    })
 }
 
 fn frames(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
+    palette: Theme,
     skins: Option<Res<crate::bevy_shell::ui::Skins>>,
     parents: Query<&ChildOf>,
     roots: Query<(), Roots>,
@@ -188,6 +205,7 @@ fn frames(
 ) {
     let Some(skins) = skins else { return };
     let theme = active(&owner);
+    let sheet = palette.sheet();
     for (entity, image, widget, button, pressed, checked, former) in &frames {
         if theme == InterfaceTheme::Classic {
             // Only undo palettes owned by this theme. HUD controls such as the
@@ -207,22 +225,19 @@ fn frames(
             continue;
         };
         let selected = button && (pressed || checked);
-        let fill = if selected {
-            Surface::Selected.color(theme)
-        } else {
-            role.color(theme)
-        };
+        let style = |surface: Surface| sheet.style(theme, surface.role());
+        let shown = style(if selected { Surface::Selected } else { role });
         let highlight = if selected {
-            edge(theme)
+            shown.edge()
         } else {
-            Surface::Header.color(theme)
+            style(Surface::Header).fill()
         };
         let palette = source::FramePalette {
-            fill,
+            fill: shown.fill(),
             highlight,
-            shadow: edge(theme),
-            ink: Ink::Text.color(theme),
-            muted_ink: Ink::Muted.color(theme),
+            shadow: shown.edge(),
+            ink: Ink::Text.color(sheet, theme),
+            muted_ink: Ink::Muted.color(sheet, theme),
         };
         if former != Some(&palette) && in_scope(entity, &parents, &roots) {
             commands.entity(entity).try_insert(palette);
@@ -249,6 +264,7 @@ fn surfaces(
     parents: Query<&ChildOf>,
     pickers: Query<(), With<Picker>>,
     owner: NonSend<HostOwner>,
+    palette: Theme,
     mut last: Local<Option<InterfaceTheme>>,
     query: Query<(
         Entity,
@@ -260,7 +276,7 @@ fn surfaces(
     )>,
 ) {
     let theme = active(&owner);
-    let changed = last.replace(theme) != Some(theme);
+    let changed = last.replace(theme) != Some(theme) || palette.changed();
     for (entity, role, fill, gradient, border, original) in &query {
         if !changed && !role.is_changed() {
             continue;
@@ -292,11 +308,12 @@ fn surfaces(
                 edge: border.copied(),
             });
         }
+        let style = palette.sheet().style(theme, role.role());
         entity
-            .insert(BackgroundColor(role.color(theme)))
+            .insert(BackgroundColor(style.fill()))
             .remove::<BackgroundGradient>();
         if border.is_some() {
-            entity.insert(BorderColor::all(edge(theme)));
+            entity.insert(style.border());
         }
     }
 }
@@ -305,6 +322,7 @@ fn inks(
     mut commands: Commands,
     pickers: Query<(), With<Picker>>,
     owner: NonSend<HostOwner>,
+    palette: Theme,
     parents: Query<&ChildOf>,
     roots: Query<(), Roots>,
     frame_parents: Query<(), With<source::Frame>>,
@@ -320,7 +338,8 @@ fn inks(
     >,
 ) {
     let theme = active(&owner);
-    let changed = last.replace(theme) != Some(theme);
+    let changed = last.replace(theme) != Some(theme) || palette.changed();
+    let ink = Ink::Text.color(palette.sheet(), theme);
     for (entity, role, mut text, original) in &mut texts {
         if !changed && !text.is_changed() && !role.as_ref().is_some_and(|role| role.is_changed()) {
             continue;
@@ -328,30 +347,36 @@ fn inks(
         if let Some(role) = role {
             if theme == InterfaceTheme::Oteryn || picker_default(theme, entity, &parents, &pickers)
             {
-                if let Some(base) = original {
-                    text.set_if_neq(TextColor(base.0));
+                if let Some(original) = original {
+                    text.set_if_neq(TextColor(original.base));
                     commands.entity(entity).remove::<OriginalInk>();
                 }
             } else {
+                let painted = role.color(palette.sheet(), theme);
                 if original.is_none() {
-                    commands.entity(entity).insert(OriginalInk(text.0));
+                    let base = text.0;
+                    commands
+                        .entity(entity)
+                        .insert(OriginalInk { base, painted });
                 }
-                text.set_if_neq(TextColor(role.color(theme)));
+                text.set_if_neq(TextColor(painted));
             }
-        } else if let Some(base) = original {
-            if text.0 != base.0
-                && ![InterfaceTheme::Oteryn, InterfaceTheme::Soft]
-                    .iter()
-                    .any(|t| text.0 == Ink::Text.color(*t))
-            {
+        } else if let Some(original) = original {
+            if text.0 != original.base && text.0 != original.painted {
                 commands.entity(entity).remove::<OriginalInk>();
                 continue;
             }
             if theme == InterfaceTheme::Classic {
-                text.set_if_neq(TextColor(base.0));
+                text.set_if_neq(TextColor(original.base));
                 commands.entity(entity).remove::<OriginalInk>();
             } else {
-                text.set_if_neq(TextColor(Ink::Text.color(theme)));
+                if original.painted != ink {
+                    commands.entity(entity).insert(OriginalInk {
+                        base: original.base,
+                        painted: ink,
+                    });
+                }
+                text.set_if_neq(TextColor(ink));
             }
         } else if theme != InterfaceTheme::Classic
             && text.0 == source::TEXT_COLOR
@@ -360,10 +385,18 @@ fn inks(
                 .iter_ancestors(entity)
                 .any(|p| frame_parents.contains(p))
         {
-            commands.entity(entity).insert(OriginalInk(text.0));
-            text.set_if_neq(TextColor(Ink::Text.color(theme)));
+            commands.entity(entity).insert(OriginalInk {
+                base: text.0,
+                painted: ink,
+            });
+            text.set_if_neq(TextColor(ink));
         }
     }
+}
+
+#[cfg(test)]
+pub(in crate::bevy_shell) fn embedded_fill(role: Role) -> Color {
+    sheet::embedded().style(InterfaceTheme::Oteryn, role).fill()
 }
 
 #[cfg(test)]
@@ -371,6 +404,15 @@ mod tests {
     use super::*;
     use crate::bevy_shell::game_ui::options::{Control, Page, activate, tests::app};
     use bevy::ui_widgets::Activate;
+    fn rgb(v: u32) -> Color {
+        Color::srgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8)
+    }
+    impl Surface {
+        fn color(self, theme: InterfaceTheme) -> Color {
+            sheet::embedded().style(theme, self.role()).fill()
+        }
+    }
+
     #[test]
     fn classic_restores_private_frames_and_leaves_unrelated_frames_alone()
     -> Result<(), Box<dyn std::error::Error>> {
@@ -481,6 +523,68 @@ mod tests {
             app.world().get::<BackgroundColor>(panel),
             Some(&BackgroundColor(rgb(0x3e3e3b)))
         );
+        Ok(())
+    }
+
+    fn sources(path: &std::path::Path, found: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(path)? {
+            let path = entry?.path();
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            if name.contains("tests") {
+                continue;
+            }
+            if path.is_dir() {
+                sources(&path, found)?;
+            } else if name.ends_with(".rs") {
+                found.push(path);
+            }
+        }
+        Ok(())
+    }
+
+    /// The transparent `BackgroundColor::default()` and the toolkit's `source::TEXT_COLOR` stay.
+    #[test]
+    fn entry_screens_hold_no_literal_colours() -> Result<(), Box<dyn std::error::Error>> {
+        let shell = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bevy_shell");
+        let mut files = vec![shell.join("login.rs"), shell.join("selection.rs")];
+        sources(&shell.join("login"), &mut files)?;
+        sources(&shell.join("selection"), &mut files)?;
+        assert!(files.len() > 15, "the source folders moved");
+        let mut literals = Vec::new();
+        for file in files {
+            for (number, line) in std::fs::read_to_string(&file)?.lines().enumerate() {
+                // `Color::` names a colour, `BackgroundColor::` and `BorderColor::` do not.
+                let named = line.match_indices("Color::").any(|(at, _)| {
+                    !line[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_')
+                });
+                let built = [
+                    "srgb",
+                    "Srgb",
+                    "LinearRgba",
+                    "linear_rgb",
+                    "Hsla",
+                    "Hsva",
+                    "Hwba",
+                    "Laba",
+                    "Lcha",
+                    "Oklab",
+                    "Oklch",
+                    "Xyza",
+                    "hsl",
+                    "palettes::",
+                    "ColorStop",
+                    "LinearGradient",
+                    "RadialGradient",
+                    "ConicGradient",
+                ]
+                .iter()
+                .any(|word| line.contains(word));
+                if named || built {
+                    literals.push(format!("{}:{}", file.display(), number + 1));
+                }
+            }
+        }
+        assert!(literals.is_empty(), "literal colours: {literals:#?}");
         Ok(())
     }
 }

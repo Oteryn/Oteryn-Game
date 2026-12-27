@@ -198,31 +198,17 @@ fn btn(
 ) -> Entity {
     let b = control(c, p, px(w), h, 1);
     c.entity(b).insert(a).observe(click);
-    let primary = matches!(a, Action::Apply);
-    if selected || primary {
-        c.entity(b).insert((
-            BackgroundColor(if primary {
-                Color::srgb_u8(115, 76, 53)
-            } else {
-                Color::srgb_u8(80, 71, 55)
-            }),
-            BorderColor::all(Color::srgb_u8(177, 154, 101)),
-        ));
+    let role = if matches!(a, Action::Apply) {
+        Role::QuickApply
+    } else if selected {
+        Role::QuickSelected
+    } else {
+        Role::QuickButton
+    };
+    if role != Role::QuickButton {
+        c.entity(b).insert(Paint(role));
     }
-    c.spawn((
-        weighted(
-            name,
-            font,
-            12.,
-            if selected || primary {
-                Color::srgb_u8(255, 223, 154)
-            } else {
-                Color::srgb_u8(232, 233, 238)
-            },
-            650,
-        ),
-        ChildOf(b),
-    ));
+    c.spawn((weighted(name, font, 12., role, 650), ChildOf(b)));
     b
 }
 fn line(c: &mut Commands, p: Entity, h: f32) -> Entity {
@@ -275,7 +261,7 @@ fn render(
                 justify_content: JustifyContent::Center,
                 ..full()
             },
-            BackgroundColor(Color::srgba_u8(6, 7, 17, 159)),
+            Paint(Role::QuickScrim),
         ))
         .id();
     pop.root = Some(root);
@@ -339,7 +325,7 @@ fn render(
                 border: UiRect::all(px(1.)),
                 ..row(percent(100.), 33.)
             });
-            c.spawn((label(">", f, 13., Color::WHITE), ChildOf(b)));
+            c.spawn((label(">", f, 13., Role::LoginNote), ChildOf(b)));
         }
     } else if view == View::Illustrations {
         for (i, t) in TITLES.iter().enumerate() {
@@ -369,7 +355,7 @@ fn render(
         );
         if view == View::Interface {
             let r = line(&mut c, body, 37.);
-            c.spawn((label("Ilustracja", f, 12., Color::WHITE), ChildOf(r)));
+            c.spawn((label("Ilustracja", f, 12., Role::LoginNote), ChildOf(r)));
             btn(
                 &mut c,
                 r,
@@ -385,7 +371,7 @@ fn render(
                 ("Pokaż portrety", Action::Portraits, d.portraits),
             ] {
                 let r = line(&mut c, body, 32.);
-                c.spawn((label(t, f, 12., Color::WHITE), ChildOf(r)));
+                c.spawn((label(t, f, 12., Role::LoginNote), ChildOf(r)));
                 btn(
                     &mut c,
                     r,
@@ -399,15 +385,15 @@ fn render(
             }
         } else {
             let r = line(&mut c, body, 36.);
-            c.spawn((label("Głośność", f, 12., Color::WHITE), ChildOf(r)));
+            c.spawn((label("Głośność", f, 12., Role::LoginNote), ChildOf(r)));
             btn(&mut c, r, f, "-", Action::Volume(-5), 30., 27., false);
             c.spawn((
-                label(&format!("{}%", d.volume), f, 12., Color::WHITE),
+                label(&format!("{}%", d.volume), f, 12., Role::LoginNote),
                 ChildOf(r),
             ));
             btn(&mut c, r, f, "+", Action::Volume(5), 30., 27., false);
             let r = line(&mut c, body, 36.);
-            c.spawn((label("Most na szlaku", f, 12., Color::WHITE), ChildOf(r)));
+            c.spawn((label("Most na szlaku", f, 12., Role::LoginNote), ChildOf(r)));
             btn(
                 &mut c,
                 r,
@@ -439,7 +425,7 @@ fn render(
             _ => "Oteryn • Klient gry\nKonto, światy i postacie w jednym oknie.",
         };
         c.spawn((
-            label(msg, f, 13., Color::WHITE),
+            label(msg, f, 13., Role::LoginNote),
             Node {
                 width: px(323.),
                 margin: UiRect::vertical(px(10.)),

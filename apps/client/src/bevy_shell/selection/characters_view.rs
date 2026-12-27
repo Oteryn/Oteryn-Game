@@ -2,14 +2,8 @@
 //! supplies no vocation or portrait. The same Oteryn crest identifies the game.
 use super::bridge::SelectionRequest;
 use super::*;
-use crate::bevy_shell::game_ui::options::theme::{Ink, Surface};
 use crate::bevy_shell::login::EntryArt;
 use oteryn_client_ui_bevy as source;
-
-const GOLD: Color = Color::srgb_u8(217, 189, 131);
-const IVORY: Color = Color::srgb_u8(237, 236, 232);
-const MUTED: Color = Color::srgb_u8(191, 191, 191);
-const RULE: Color = Color::srgba_u8(35, 35, 35, 255);
 
 pub(super) fn crest(images: &mut Assets<Image>) -> Handle<Image> {
     use bevy::image::{CompressedImageFormats, ImageFormat, ImageSampler, ImageType};
@@ -77,19 +71,13 @@ fn label(
     font: &Handle<Font>,
     value: &str,
     size: f32,
-    color: Color,
+    role: Role,
 ) -> Entity {
     commands
         .spawn((
             Text::new(value),
-            TextColor(color),
-            if color == MUTED {
-                Ink::Muted
-            } else if color == GOLD {
-                Ink::Accent
-            } else {
-                Ink::Text
-            },
+            Drawn::new(role),
+            realm_view::ink(role),
             TextFont {
                 font: font.clone().into(),
                 font_size: FontSize::Px(size),
@@ -168,7 +156,7 @@ pub(super) fn render(
             channel.map_or("Automatyczny", |c| c.name.as_str())
         ),
         12.,
-        GOLD,
+        Role::CharacterAccent,
     );
     let change = realm_view::button(
         commands,
@@ -293,7 +281,7 @@ pub(super) fn render(
                     flex_shrink: 0.,
                     ..default()
                 },
-                BorderColor::all(RULE),
+                Paint(Role::CharacterPortrait),
                 Pickable::IGNORE,
                 ChildOf(entry),
             ));
@@ -342,7 +330,11 @@ pub(super) fn render(
             .filter(|n| *n > 0)
             .map_or_else(|| "Poz. —".to_string(), |n| format!("Poz. {n}"));
         let narrow = state.viewport.x < 470;
-        let ink = if row.available { IVORY } else { MUTED };
+        let ink = if row.available {
+            Role::SelectionText
+        } else {
+            Role::SelectionMuted
+        };
         let name = label(commands, copy, sans, &row.character.name, 12., ink);
         let profession = label(commands, copy, sans, role, 12., ink);
         let rank = label(
@@ -352,9 +344,9 @@ pub(super) fn render(
             &level,
             11.,
             if row.available && row.character.level.is_some() {
-                GOLD
+                Role::CharacterAccent
             } else {
-                MUTED
+                Role::SelectionMuted
             },
         );
         let world = label(commands, copy, sans, &row.world_name, 12., ink);
@@ -384,7 +376,7 @@ pub(super) fn render(
             sans,
             "Brak postaci w tym świecie.",
             13.,
-            MUTED,
+            Role::SelectionMuted,
         );
     }
 
@@ -440,7 +432,14 @@ pub(super) fn render(
         ))
         .id();
     commands.entity(indicator).insert(Pickable::IGNORE);
-    label(commands, toggle, sans, "Pokaż emblematy", 11., MUTED);
+    label(
+        commands,
+        toggle,
+        sans,
+        "Pokaż emblematy",
+        11.,
+        Role::SelectionMuted,
+    );
     if preview {
         commands.entity(toggle).insert(Node {
             display: Display::None,
@@ -489,8 +488,7 @@ pub(super) fn render(
                 padding: UiRect::axes(px(padding), px(if short { 3. } else { 13. })),
                 ..default()
             },
-            BorderColor::all(RULE),
-            BackgroundColor(Color::srgb_u8(55, 55, 55)),
+            Paint(Role::CharacterFooter),
             Surface::Panel,
             ChildOf(panel),
         ))
@@ -548,7 +546,7 @@ pub(super) fn render(
                     if compact { "Więcej" } else { "Więcej opcji" }
                 },
                 13.,
-                MUTED,
+                Role::SelectionMuted,
             );
 
             commands.spawn((

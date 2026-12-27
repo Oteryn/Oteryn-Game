@@ -1,24 +1,20 @@
 //! Two-pane directory based on the Oteryn entry screen. Only directory measurements and owned characters enter the table.
 use super::route::{Entry, PingCell};
 use super::*;
-use crate::bevy_shell::game_ui::options::theme::{Ink, Surface};
 use crate::bevy_shell::login::EntryArt;
 use crate::bevy_shell::preview_selection::{Availability, capacity};
 use bevy::text::LetterSpacing;
 
-const GOLD: Color = Color::srgb_u8(231, 203, 148);
-const CREAM: Color = Color::srgb_u8(237, 236, 232);
-const MUTED: Color = Color::srgb_u8(191, 191, 191);
-const LINE: Color = Color::srgb_u8(36, 36, 36);
-const ROW: Color = Color::srgb_u8(57, 57, 57);
-const DIM: Color = Color::srgb_u8(39, 39, 39);
 const COLS: [f32; 5] = [22., 24., 14., 20., 20.];
 
-fn gradient(a: Color, b: Color) -> BackgroundGradient {
-    BackgroundGradient::from(LinearGradient::to_right(vec![
-        ColorStop::new(a, percent(0)),
-        ColorStop::new(b, percent(100)),
-    ]))
+/// The shared text role that covers this one in the other themes.
+pub(super) fn ink(role: Role) -> Ink {
+    match role {
+        Role::SelectionMuted | Role::SelectionButtonDisabled => Ink::Muted,
+        Role::RealmAccent | Role::CharacterAccent => Ink::Accent,
+        Role::SelectionButtonPrimary => Ink::OnPrimary,
+        _ => Ink::Text,
+    }
 }
 pub(super) fn label(
     commands: &mut Commands,
@@ -26,7 +22,7 @@ pub(super) fn label(
     face: &Handle<Font>,
     text: &str,
     size: f32,
-    color: Color,
+    role: Role,
 ) -> Entity {
     let id = commands
         .spawn((
@@ -43,18 +39,12 @@ pub(super) fn label(
                     .build(),
                 ..default()
             },
-            TextColor(color),
+            Drawn::new(role),
+            ink(role),
             TextLayout::no_wrap(),
             Pickable::IGNORE,
         ))
         .id();
-    commands.entity(id).insert(if color == MUTED {
-        Ink::Muted
-    } else if color == GOLD {
-        Ink::Accent
-    } else {
-        Ink::Text
-    });
     commands.entity(parent).add_child(id);
     id
 }
@@ -65,39 +55,12 @@ fn child(commands: &mut Commands, parent: Entity, node: Node) -> Entity {
     id
 }
 
-fn surface(commands: &mut Commands, entity: Entity, color: Color, role: Surface) {
-    commands
-        .entity(entity)
-        .insert((BackgroundColor(color), BorderColor::all(LINE), role));
-}
-
-fn grey(value: u8) -> Color {
-    Color::srgb_u8(value, value, value)
-}
-
-fn vertical(top: u8, bottom: u8) -> BackgroundGradient {
-    BackgroundGradient::from(LinearGradient::to_bottom(vec![
-        ColorStop::new(grey(top), percent(0)),
-        ColorStop::new(grey(bottom), percent(100)),
-    ]))
-}
-
-fn edge(top: u8, bottom: u8) -> BorderColor {
-    BorderColor {
-        top: grey(top),
-        left: grey(top),
-        bottom: grey(bottom),
-        right: grey(bottom),
-    }
-}
-
 // Keep feedback independent of the selected interface theme and its restored gradient.
 fn feedback(commands: &mut Commands, parent: Entity) {
     use bevy::picking::events::{PointerEnter, PointerLeave};
     let tint = commands
         .spawn((
             Pickable::IGNORE,
-            BackgroundColor(Color::NONE),
             ChildOf(parent),
             Node {
                 position_type: PositionType::Absolute,
@@ -109,21 +72,25 @@ fn feedback(commands: &mut Commands, parent: Entity) {
             },
         ))
         .id();
-    let hover = BackgroundColor(Color::srgba_u8(255, 255, 255, 18));
+    fn clear(commands: &mut Commands, tint: Entity) {
+        commands
+            .entity(tint)
+            .try_remove::<Paint>()
+            .try_insert(BackgroundColor::default());
+    }
     commands
         .entity(parent)
         .observe(move |_: On<PointerEnter>, mut c: Commands| {
-            c.entity(tint).try_insert(hover);
+            c.entity(tint).try_insert(Paint(Role::SelectionHover));
         })
         .observe(move |_: On<PointerLeave>, mut c: Commands| {
-            c.entity(tint).try_insert(BackgroundColor(Color::NONE));
+            clear(&mut c, tint);
         })
         .observe(move |_: On<PointerPress>, mut c: Commands| {
-            c.entity(tint)
-                .try_insert(BackgroundColor(Color::srgba_u8(0, 0, 0, 56)));
+            c.entity(tint).try_insert(Paint(Role::SelectionPressed));
         })
         .observe(move |_: On<PointerRelease>, mut c: Commands| {
-            c.entity(tint).try_insert(BackgroundColor(Color::NONE));
+            clear(&mut c, tint);
         });
 }
 
@@ -131,26 +98,20 @@ pub(super) fn style_row(commands: &mut Commands, row: Entity, selected: bool, di
     if disabled {
         commands.entity(row).insert((
             InteractionDisabled,
-            BackgroundColor(DIM),
-            edge(52, 29),
+            Paint(Role::SelectionRowDisabled),
             Surface::Inset,
         ));
     } else {
         if selected {
             commands.entity(row).insert((
                 Checked,
-                vertical(96, 75),
-                BorderColor::all(GOLD),
+                Paint(Role::SelectionRowSelected),
                 Surface::Selected,
-                BackgroundColor(grey(75)),
             ));
         } else {
-            commands.entity(row).insert((
-                vertical(70, 54),
-                edge(90, 31),
-                Surface::Inset,
-                BackgroundColor(ROW),
-            ));
+            commands
+                .entity(row)
+                .insert((Paint(Role::SelectionRow), Surface::Inset));
         }
         feedback(commands, row);
     }
@@ -185,48 +146,35 @@ pub(super) fn button(
     if disabled {
         commands
             .entity(id)
-            .insert((BackgroundColor(grey(48)), edge(61, 33), Surface::Inset));
+            .insert((Paint(Role::SelectionButtonDisabled), Surface::Inset));
     } else {
         if primary {
-            commands.entity(id).insert((
-                vertical(112, 81),
-                BorderColor::all(Color::srgb_u8(190, 178, 150)),
-                Surface::Primary,
-                BackgroundColor(grey(81)),
-            ));
-        } else if matches!(choice, Choice::Channel) {
             commands
                 .entity(id)
-                .insert((BackgroundColor(Color::NONE), BorderColor::all(Color::NONE)));
+                .insert((Paint(Role::SelectionButtonPrimary), Surface::Primary));
+        } else if matches!(choice, Choice::Channel) {
+            commands.entity(id).insert(Paint(Role::SelectionLink));
         } else {
-            commands.entity(id).insert((
-                vertical(81, 58),
-                edge(117, 24),
-                BackgroundColor(grey(58)),
-                Surface::Button,
-            ));
+            commands
+                .entity(id)
+                .insert((Paint(Role::SelectionButton), Surface::Button));
         }
         feedback(commands, id);
     }
-    let text = label(
+    label(
         commands,
         id,
         face,
         caption,
         13.,
         if disabled {
-            grey(149)
+            Role::SelectionButtonDisabled
         } else if primary {
-            Color::srgb_u8(255, 244, 215)
+            Role::SelectionButtonPrimary
         } else {
-            CREAM
+            Role::SelectionButton
         },
     );
-    if disabled {
-        commands.entity(text).insert(Ink::Muted);
-    } else if primary {
-        commands.entity(text).insert(Ink::OnPrimary);
-    }
     tag_button(commands, id, request, choice);
     if disabled {
         commands.entity(id).insert(InteractionDisabled);
@@ -252,7 +200,7 @@ fn pane(
             ..default()
         },
     );
-    let caption = label(commands, p, face, title, 11., CREAM);
+    let caption = label(commands, p, face, title, 11., Role::SelectionText);
     commands.entity(caption).insert((
         LetterSpacing::Px(1.45),
         Node {
@@ -296,7 +244,9 @@ fn list(
         bevy::ui_widgets::ScrollArea,
         scroll,
     ));
-    surface(commands, e, DIM, Surface::Inset);
+    commands
+        .entity(e)
+        .insert((Paint(Role::SelectionList), Surface::Inset));
     e
 }
 
@@ -377,7 +327,11 @@ fn matrix_cell(
         face,
         value,
         size,
-        if size == 10. || col > 2 { MUTED } else { CREAM },
+        if size == 10. || col > 2 {
+            Role::SelectionMuted
+        } else {
+            Role::SelectionText
+        },
     )
 }
 
@@ -403,10 +357,12 @@ pub(super) fn heading(
             ..default()
         },
     );
-    surface(commands, bar, Color::srgb_u8(36, 36, 36), Surface::Header);
-    label(commands, bar, sans, title, 13., CREAM);
+    commands
+        .entity(bar)
+        .insert((Paint(Role::SelectionHeading), Surface::Header));
+    label(commands, bar, sans, title, 13., Role::SelectionText);
     if !subtitle.is_empty() {
-        let note = label(commands, panel, sans, subtitle, 11., MUTED);
+        let note = label(commands, panel, sans, subtitle, 11., Role::SelectionMuted);
         commands.entity(note).insert(Node {
             margin: UiRect {
                 left: px(16.),
@@ -534,14 +490,12 @@ pub(super) fn render(
                 },
             );
             commands.entity(mark).insert((
-                ImageNode {
-                    color: if index == 1 {
-                        Color::srgb_u8(140, 209, 255)
-                    } else {
-                        Color::WHITE
-                    },
-                    ..ImageNode::new(skin.world_shield.clone())
-                },
+                ImageNode::new(skin.world_shield.clone()),
+                Drawn::new(if index == 1 {
+                    Role::RealmShieldSecond
+                } else {
+                    Role::RealmShield
+                }),
                 Pickable::IGNORE,
             ));
         }
@@ -561,7 +515,7 @@ pub(super) fn render(
             serif,
             row.world_name,
             if compact { 13. } else { 14. },
-            CREAM,
+            Role::SelectionText,
         );
     }
     let world = state.route.world_row.map(|i| &request.rows[i]);
@@ -585,12 +539,9 @@ pub(super) fn render(
             ..default()
         },
     );
-    surface(
-        commands,
-        titles,
-        Color::srgb_u8(48, 48, 48),
-        Surface::Header,
-    );
+    commands
+        .entity(titles)
+        .insert((Paint(Role::RealmColumns), Surface::Header));
     if phone {
         commands
             .entity(titles)
@@ -645,7 +596,14 @@ pub(super) fn render(
         match entry {
             Entry::DefaultChannel => {
                 matrix_cell(commands, b, serif, "Automatyczny", 0, 16., phone);
-                label(commands, b, sans, "Dobór przez serwer", 12., GOLD);
+                label(
+                    commands,
+                    b,
+                    sans,
+                    "Dobór przez serwer",
+                    12.,
+                    Role::RealmAccent,
+                );
             }
             Entry::Channel(i, j) => {
                 let ch = &request.rows[i].channels[j];
@@ -689,9 +647,9 @@ pub(super) fn render(
                     &ch.name,
                     17.,
                     if unavailable {
-                        Color::srgb_u8(138, 138, 138)
+                        Role::SelectionRowDisabled
                     } else {
-                        CREAM
+                        Role::SelectionText
                     },
                 );
                 let mode = match ch.pvp_type {
@@ -718,13 +676,13 @@ pub(super) fn render(
                             ..default()
                         },
                     );
-                    label(commands, lower, sans, "Ping", 10., MUTED);
-                    let ping = label(commands, lower, sans, &value, 10., MUTED);
+                    label(commands, lower, sans, "Ping", 10., Role::SelectionMuted);
+                    let ping = label(commands, lower, sans, &value, 10., Role::SelectionMuted);
                     let load = sample.and_then(|(_, v)| v).map_or_else(
                         || "Obłożenie: brak danych".to_owned(),
                         |(players, limit)| format!("Obłożenie: {players} / {limit}"),
                     );
-                    label(commands, lower, sans, &load, 10., MUTED);
+                    label(commands, lower, sans, &load, 10., Role::SelectionMuted);
                     ping
                 } else {
                     let ping = matrix_cell(commands, b, sans, &value, 2, 12., false);
@@ -757,7 +715,7 @@ pub(super) fn render(
                     height: percent(100.),
                     ..default()
                 },
-                BackgroundColor(Color::srgba_u8(35, 35, 35, 96)),
+                Paint(Role::SelectionRowVeil),
                 Pickable::IGNORE,
             ));
         }
@@ -776,7 +734,9 @@ pub(super) fn render(
             ..default()
         },
     );
-    surface(commands, footer, Color::srgb_u8(55, 55, 55), Surface::Panel);
+    commands
+        .entity(footer)
+        .insert((Paint(Role::SelectionFooter), Surface::Panel));
     let back = button(
         commands,
         skin,
@@ -797,7 +757,7 @@ pub(super) fn render(
             sans,
             "Brak dostępnych światów dla postaci na tym koncie.",
             12.,
-            MUTED,
+            Role::SelectionMuted,
         );
         for (c, t, w) in [
             (Choice::Create, "Utwórz postać", 105.),
@@ -864,10 +824,9 @@ pub(super) fn backdrop(
         ..default()
     };
     let wall = child(commands, root, full());
-    commands.entity(wall).insert((
-        BackgroundColor(Color::srgb_u8(25, 25, 25)),
-        Pickable::IGNORE,
-    ));
+    commands
+        .entity(wall)
+        .insert((Paint(Role::SelectionWall), Pickable::IGNORE));
     let narrow = width <= 600.;
     let (side, top, bottom) = if height <= 260. {
         (2., 1., 1.)
@@ -890,9 +849,7 @@ pub(super) fn backdrop(
             ..default()
         },
     );
-    commands
-        .entity(board)
-        .insert(BorderColor::all(Color::srgba_u8(93, 93, 93, 166)));
+    commands.entity(board).insert(Paint(Role::SelectionBoard));
     let inside = Vec2::new(
         (width - 2. * side - 2.).max(1.),
         (height - top - bottom - 2.).max(1.),
@@ -915,14 +872,13 @@ pub(super) fn backdrop(
         Pickable::IGNORE,
     ));
     let wash = child(commands, board, full());
-    commands.entity(wash).insert((
-        BackgroundColor(Color::srgba_u8(12, 12, 12, 20)),
-        Pickable::IGNORE,
-    ));
+    commands
+        .entity(wash)
+        .insert((Paint(Role::SelectionWash), Pickable::IGNORE));
     board
 }
 pub(super) fn panel(commands: &mut Commands, directory: bool, height: f32) -> Entity {
-    let area = commands
+    commands
         .spawn((
             Name::new("selection.window"),
             TabGroup {
@@ -945,29 +901,27 @@ pub(super) fn panel(commands: &mut Commands, directory: bool, height: f32) -> En
                 overflow: Overflow::clip(),
                 ..default()
             },
-            BorderColor::all(Color::srgb_u8(23, 23, 23)),
-            BackgroundColor(Color::srgb_u8(53, 53, 53)),
+            Paint(Role::SelectionPanel),
             Surface::Panel,
-            vertical(67, 54),
+            // `Paint` supplies the colours.
+            BoxShadow(vec![
+                ShadowStyle {
+                    x_offset: px(0.),
+                    y_offset: px(24.),
+                    spread_radius: px(0.),
+                    blur_radius: px(45.),
+                    ..default()
+                },
+                ShadowStyle {
+                    x_offset: px(0.),
+                    y_offset: px(0.),
+                    spread_radius: px(3.),
+                    blur_radius: px(0.),
+                    ..default()
+                },
+            ]),
         ))
-        .id();
-    commands.entity(area).insert(BoxShadow(vec![
-        ShadowStyle {
-            color: Color::srgba_u8(5, 5, 5, 168),
-            x_offset: px(0.),
-            y_offset: px(24.),
-            spread_radius: px(0.),
-            blur_radius: px(45.),
-        },
-        ShadowStyle {
-            color: Color::srgba_u8(18, 18, 18, 218),
-            x_offset: px(0.),
-            y_offset: px(0.),
-            spread_radius: px(3.),
-            blur_radius: px(0.),
-        },
-    ]));
-    area
+        .id()
 }
 
 fn channel_click(
@@ -1046,7 +1000,7 @@ fn load_cell(
             face,
             &format!("{players} / {limit}"),
             10.,
-            MUTED,
+            Role::SelectionMuted,
         );
         let meter = child(
             commands,
@@ -1059,7 +1013,9 @@ fn load_cell(
                 ..default()
             },
         );
-        surface(commands, meter, Color::srgb_u8(25, 25, 25), Surface::Inset);
+        commands
+            .entity(meter)
+            .insert((Paint(Role::RealmLoad), Surface::Inset));
         let ratio = f32::from(players) / f32::from(limit);
         let fill = child(
             commands,
@@ -1070,16 +1026,16 @@ fn load_cell(
                 ..default()
             },
         );
-        let (start, end) = if status == Availability::Full {
-            (Color::srgb_u8(167, 138, 109), Color::srgb_u8(167, 138, 109))
+        let load = if status == Availability::Full {
+            Role::RealmLoadFull
         } else if ratio >= 0.8 {
-            (Color::srgb_u8(158, 131, 79), Color::srgb_u8(218, 187, 125))
+            Role::RealmLoadHigh
         } else {
-            (Color::srgb_u8(101, 137, 112), Color::srgb_u8(162, 185, 154))
+            Role::RealmLoadNormal
         };
         commands
             .entity(fill)
-            .insert((gradient(start, end), Pickable::IGNORE));
+            .insert((Paint(load), Pickable::IGNORE));
     } else {
         matrix_cell(commands, row, face, "—", 3, 11., false);
     }
@@ -1095,10 +1051,10 @@ fn load_cell(
             ..default()
         },
     );
-    let (caption, _color) = match status {
-        Availability::Open => ("Wolny", Color::srgb_u8(161, 196, 151)),
-        Availability::Full => ("Pełny", Color::srgb_u8(191, 152, 106)),
-        Availability::Offline => ("Niedostępny", Color::srgb_u8(174, 185, 175)),
+    let caption = match status {
+        Availability::Open => "Wolny",
+        Availability::Full => "Pełny",
+        Availability::Offline => "Niedostępny",
     };
     label(
         commands,
@@ -1107,9 +1063,9 @@ fn load_cell(
         caption,
         11.,
         if status == Availability::Open {
-            CREAM
+            Role::SelectionText
         } else {
-            MUTED
+            Role::SelectionMuted
         },
     );
 }
@@ -1124,8 +1080,10 @@ fn unavailable_selection_never_uses_the_active_row_style() {
     assert!(world.get::<InteractionDisabled>(row).is_some());
     assert!(world.get::<Checked>(row).is_none());
     assert!(world.get::<BackgroundGradient>(row).is_none());
+    let expected =
+        crate::bevy_shell::game_ui::options::theme::embedded_fill(Role::SelectionRowDisabled);
     assert_eq!(
         world.get::<BackgroundColor>(row).map(|fill| fill.0),
-        Some(DIM)
+        Some(expected)
     );
 }

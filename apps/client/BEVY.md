@@ -263,6 +263,28 @@ action. Click an exposed
 world area to leave a text field before using a gameplay shortcut. Map/item drag
 currently supports the desktop primary mouse pointer; touch qualification is later.
 
+## Entry screen style file
+
+`resources/ui-theme.json` holds the colours of the login and character selection screens
+and of the shared interface roles, once for each interface theme (`oteryn`, `soft`,
+`classic`). It is embedded in the client. Every theme needs every role listed in
+`src/bevy_shell/game_ui/options/theme/sheet.rs`; the client tests reject a missing one.
+
+A role has the parts that its element draws: `fill`, `gradient` (`to` is `top`, `right` or
+`bottom`; each stop has `at` in percent and `color`), `border`, `border_low` (the bottom and
+right edges of a bevel), `text` (also an icon tint) and `shadow` (a list). A colour is
+`[red, green, blue]` or `[red, green, blue, alpha]`, each from 0 to 255.
+
+The roles `header`, `panel`, `inset`, `button`, `selected`, `primary`, `text`, `muted`,
+`accent` and `on_primary` are shared. In the `soft` theme they cover the matching elements
+of the selection screen and the login masthead text; in `classic` only the login masthead
+text. Edit the shared role there.
+
+To try colours without a build, set `OTERYN_UI_THEME` to the absolute path of a complete
+copy of the file (at most 64 KiB). The running client reads it again when it changes,
+usually within half a second. An invalid file logs one warning and the last valid theme
+stays.
+
 ## Qualification boundary
 
 The shared host has been exercised through native Linux rendering and OS input,

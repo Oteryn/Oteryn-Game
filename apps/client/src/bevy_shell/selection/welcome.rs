@@ -66,11 +66,7 @@ pub(super) fn render(
     ));
     commands.spawn((
         full(),
-        BackgroundGradient::from(LinearGradient::to_right(vec![
-            ColorStop::new(Color::srgba_u8(5, 20, 16, 252), percent(0)),
-            ColorStop::new(Color::srgba_u8(6, 24, 17, 232), percent(31)),
-            ColorStop::new(Color::NONE, percent(69)),
-        ])),
+        Paint(Role::WelcomeShade),
         Pickable::IGNORE,
         ChildOf(root),
     ));
@@ -93,8 +89,8 @@ pub(super) fn render(
             ChildOf(root),
         ))
         .id();
-    let gold = Color::srgb_u8(236, 202, 139);
-    let light = Color::srgb_u8(255, 244, 216);
+    let gold = Role::WelcomeAccent;
+    let light = Role::WelcomeText;
     realm_view::label(commands, panel, &art.sans, "OSTATNIA POSTAĆ", 13., gold);
     realm_view::label(commands, panel, &art.serif, "Witaj ponownie", 48., light);
     realm_view::label(commands, panel, &art.serif, &row.character.name, 30., light);
