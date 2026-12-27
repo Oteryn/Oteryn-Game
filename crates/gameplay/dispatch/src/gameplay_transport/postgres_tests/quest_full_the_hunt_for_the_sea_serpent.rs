@@ -1,11 +1,12 @@
 //! Follow Captain Haba on the retained map, without seeding quest progress.
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult,
+    explorer_brooch_journey_fixtures::assert_at,
     fixture::{Harness, debug, id},
     kill_reward_e2e_fixtures::scenario_thread,
     m39_bone_journey_fixtures::{carried, stage},
     prepare_current_session,
-    quest_world_callbacks_fixtures::{callback, local, wire},
+    quest_world_callbacks_fixtures::{callback, local},
     questpc8_authored_programmes_fixtures::{object_target, step, use_target},
     questpc8_trader::{prepare_item, say, teleport, trade_intent},
 };
@@ -27,10 +28,7 @@ use oteryn_gameplay_quests::quest::{
 use oteryn_protocol_oteryn::{
     npc_service::{NpcIntentDisposition, NpcTradeSide},
     world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent},
-    world_spatial::{
-        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
-        encode_step_intent,
-    },
+    world_spatial::StepDirection,
     world_spatial_entities::EntityRef,
 };
 use serde_json::Value;
@@ -41,7 +39,7 @@ use std::{
 };
 
 #[test]
-fn haba_hunt_to_lookout() -> TestResult {
+fn haba_hunt_unlocks_both_dives_once() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -348,43 +346,126 @@ async fn journey(h: &Harness) -> TestResult {
     assert_eq!(stage(h, aboard).await?, Some(1));
     let landing: Position =
         serde_json::from_value(rule(&rules, "depart-0")?["effects"][3]["position"].clone())?;
-    let actor = admitted.runtime_actor.ok_or("actor")?;
-    assert_eq!(
-        owner
-            .runtime
-            .lock()
-            .await
-            .read_actor_position(actor)
-            .map_err(debug)?
-            .position(),
-        local(landing)
-    );
-    teleport(
-        owner,
-        admitted,
-        local(Position {
-            x: ship.x - 1,
-            y: ship.y,
-            floor: ship.floor,
-        }),
-    )
-    .await?;
+    assert_at(owner, admitted, tile(landing)).await?;
+    let captain = Position {
+        x: ship.x - 1,
+        y: ship.y,
+        floor: ship.floor,
+    };
+    teleport(owner, admitted, local(captain)).await?;
     say(owner, admitted, deck, &mut next, &["instructions"]).await?;
-    eprintln!("Haba trade");
     let crane = callback("sea-serpent-bait")?;
     let bait = &crane.item_on_target.as_ref().ok_or("bait")?.item;
-    let mut intent = trade_intent(owner, deck, npc, bait, NpcTradeSide::Buy).await?;
-    assert_eq!(intent.expected_unit_price, 50);
-    intent.quantity = 10;
-    prepare_item(owner, admitted, 3035, 5, 610).await?;
+    let mast = up.teleport.ok_or("mast")?;
+    let down = callback("sea-serpent-lookout-down")?;
     assert_eq!(
-        super::grizzly_npc_fixtures::wire::trade(owner, admitted, h, next, &intent, None, false)
-            .await?,
-        [NpcIntentDisposition::Ok]
+        down.selector.position,
+        Some(Position {
+            y: mast.y + 1,
+            ..mast
+        })
     );
-    assert_eq!(carried(h, 3035).await?, 0);
-    assert_eq!(carried(h, number(bait)?).await?, 10);
-    eprintln!("Haba crane");
+    let deadline = Instant::now() + Duration::from_secs(300);
+    let mut reports = 0;
+    let mut purchases = 0;
+    loop {
+        assert!(
+            Instant::now() < deadline,
+            "hunt timeout after {reports} reports"
+        );
+        assert_eq!(stage(h, TRACKS[0]).await?, Some(1));
+        assert_eq!(stage(h, TRACKS[4]).await?.unwrap_or_default(), 0);
+        if stage(h, TRACKS[1]).await?.unwrap_or_default() == 0 {
+            if carried(h, number(bait)?).await? == 0 {
+                // Prepare only the coins for this purchase. Haba sells the actual bait.
+                purchases += 1;
+                let next = admitted.continuity.next_command_id;
+                let mut intent = trade_intent(owner, deck, npc, bait, NpcTradeSide::Buy).await?;
+                assert_eq!(intent.expected_unit_price, 50);
+                intent.quantity = 10;
+                prepare_item(owner, admitted, 3035, 5, 610 + purchases).await?;
+                assert_eq!(
+                    super::grizzly_npc_fixtures::wire::trade(
+                        owner, admitted, h, next, &intent, None, false
+                    )
+                    .await?,
+                    [NpcIntentDisposition::Ok]
+                );
+                assert_eq!(carried(h, 3035).await?, 0);
+                assert_eq!(carried(h, number(bait)?).await?, 10);
+            }
+            set_bait(owner, admitted, h).await?;
+        }
+
+        let from = up.selector.position.ok_or("ladder")?;
+        teleport(
+            owner,
+            admitted,
+            local(Position {
+                x: from.x - 1,
+                ..from
+            }),
+        )
+        .await?;
+        step(
+            owner,
+            admitted,
+            admitted.continuity.next_command_id,
+            StepDirection::East,
+        )
+        .await?;
+
+        assert_at(owner, admitted, tile(mast)).await?;
+        let direction = lookout(owner, admitted, h, deadline).await?;
+        if direction == 0 {
+            assert!(reports > 0);
+            assert_eq!(stage(h, TRACKS[0]).await?, Some(2));
+            assert_eq!(stage(h, TRACKS[4]).await?, Some(1));
+            refuse_replay(owner, admitted, h).await?;
+        }
+        step(
+            owner,
+            admitted,
+            admitted.continuity.next_command_id,
+            StepDirection::South,
+        )
+        .await?;
+        assert_at(owner, admitted, tile(down.teleport.ok_or("deck")?)).await?;
+        teleport(owner, admitted, local(captain)).await?;
+        let mut next = admitted.continuity.next_command_id;
+        if direction == 0 {
+            say(owner, admitted, deck, &mut next, &["caves"]).await?;
+            break;
+        }
+        let word = match direction {
+            1 => "straight",
+            2 => "starboard",
+            3 => "larboard",
+            4 => "speed",
+            _ => return Err("invalid direction".into()),
+        };
+        say(owner, admitted, deck, &mut next, &[word]).await?;
+        assert_eq!(stage(h, TRACKS[2]).await?.unwrap_or_default(), 0);
+        assert_eq!(stage(h, TRACKS[3]).await?, Some(1));
+        reports += 1;
+    }
+    eprintln!("Haba access earned after {reports} reports, {purchases} purchases");
+    dives(owner, admitted, h).await
+}
+
+async fn set_bait(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    let crane = callback("sea-serpent-bait")?;
+    let bait = &crane.item_on_target.as_ref().ok_or("bait")?.item;
+    let before = carried(h, number(bait)?).await?;
+    let native = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .ok_or("native")?;
+
     let target = crane.selector.native.as_ref().ok_or("crane")?;
     teleport(
         owner,
@@ -432,103 +513,116 @@ async fn journey(h: &Harness) -> TestResult {
     .await?;
     *admitted = after;
     assert_eq!(result, UseDisposition::Committed);
-    assert_eq!(carried(h, number(bait)?).await?, 9);
+    assert_eq!(carried(h, number(bait)?).await?, before - 1);
     assert_eq!(stage(h, TRACKS[1]).await?, Some(1));
-    eprintln!("Haba climb");
-    let from = up.selector.position.ok_or("ladder")?;
-    teleport(
-        owner,
-        admitted,
-        local(Position {
-            x: from.x - 1,
-            ..from
-        }),
-    )
-    .await?;
-    step(
+
+    Ok(())
+}
+
+async fn observe(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult<UseDisposition> {
+    let telescope = object_target(owner, tile(TELESCOPE.position), TELESCOPE.ordinal)?;
+    use_target(
         owner,
         admitted,
         admitted.continuity.next_command_id,
-        StepDirection::East,
+        &telescope,
     )
-    .await?;
-    let mast = up.teleport.ok_or("mast")?;
-    assert_eq!(
-        owner
-            .runtime
-            .lock()
-            .await
-            .read_actor_position(actor)
-            .map_err(debug)?
-            .position(),
-        local(mast)
-    );
-    eprintln!("Haba lookout");
-    // Water preserves bait. Keep looking until Haba needs a report.
-    let deadline = Instant::now() + Duration::from_secs(60);
+    .await
+}
+
+async fn lookout(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    deadline: Instant,
+) -> TestResult<i64> {
     loop {
-        // A fresh USE must reference the current map object revision.
-        let telescope = object_target(owner, tile(TELESCOPE.position), TELESCOPE.ordinal)?;
-        assert_eq!(
-            use_target(
-                owner,
-                admitted,
-                admitted.continuity.next_command_id,
-                &telescope
-            )
-            .await?,
-            UseDisposition::Committed
-        );
-        let observation = stage(h, TRACKS[5]).await?.ok_or("no sighting receipt")?;
+        assert!(Instant::now() < deadline, "no sighting before deadline");
+        assert_eq!(observe(owner, admitted).await?, UseDisposition::Committed);
+        let observation = stage(h, TRACKS[5]).await?.ok_or("no observation")?;
         let direction = stage(h, TRACKS[2]).await?.unwrap_or_default();
         match observation {
             3 => {
                 assert_eq!(direction, 0);
                 assert_eq!(stage(h, TRACKS[1]).await?, Some(1));
-                assert!(Instant::now() < deadline, "no sighting before the deadline");
                 continue;
             }
             4 => assert_eq!(direction, 4),
+            5 => assert_eq!(direction, 0),
             6..=17 => assert_eq!(direction, 1 + (observation - 6) % 3),
-            _ => return Err(format!("unexpected first observation {observation}").into()),
+            _ => return Err(format!("unexpected observation {observation}").into()),
         }
-        break;
+        return Ok(direction);
     }
-    // Crystal movements_teleports.lua:4 returns the player to deck. The retained
-    // source is only blocking item 470 (OTV2-20261102-quests-4, A155).
-    let down = callback("sea-serpent-lookout-down")?;
-    assert_eq!(
-        down.selector.position,
-        Some(Position {
-            y: mast.y + 1,
-            ..mast
-        })
-    );
-    owner.clock_origin -= Duration::from_secs(2);
-    let reply = wire(
-        owner,
-        admitted,
-        admitted.continuity.next_command_id,
-        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-        encode_step_intent(StepDirection::South),
-    )
-    .await?;
-    assert_eq!(
-        decode_step_result(&reply).map_err(debug)?,
-        StepDisposition::Blocked
-    );
-    assert_eq!(
-        owner
-            .runtime
-            .lock()
-            .await
-            .read_actor_position(actor)
-            .map_err(debug)?
-            .position(),
-        local(mast)
-    );
-    assert_eq!(stage(h, TRACKS[0]).await?, Some(1));
-    assert_eq!(stage(h, TRACKS[4]).await?.unwrap_or_default(), 0);
+}
+
+async fn refuse_replay(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    let key = callback("sea-serpent-telescope")?.key;
+    let receipts = || {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM game_character_quest_receipts WHERE transition_key=$1",
+        )
+        .bind(&key)
+        .fetch_one(&h.pool)
+    };
+    let before = receipts().await?;
+    assert!(before > 0);
+    assert_eq!(observe(owner, admitted).await?, UseDisposition::Rejected);
+    assert_eq!(receipts().await?, before);
+    assert_eq!(stage(h, TRACKS[0]).await?, Some(2));
+    assert_eq!(stage(h, TRACKS[4]).await?, Some(1));
+    assert_eq!(stage(h, TRACKS[5]).await?, Some(5));
+    Ok(())
+}
+
+async fn dives(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::shards_research_fixtures::{equip_diving_helmet, grant_diving_helmet};
+    for (name, direction) in [
+        ("sea-serpent-dive-north", StepDirection::North),
+        ("sea-serpent-dive-south", StepDirection::South),
+    ] {
+        let dive = callback(name)?;
+        let trigger = dive.selector.native.ok_or("vortex")?.position;
+        let north = direction == StepDirection::North;
+        let approach = Position {
+            y: if north { trigger.y + 1 } else { trigger.y - 1 },
+            ..trigger
+        };
+        teleport(owner, admitted, local(approach)).await?;
+        if north {
+            // A carried Helmet of the Deep bought elsewhere is insufficient.
+            grant_diving_helmet(owner, admitted, approach, 900).await?;
+            step(
+                owner,
+                admitted,
+                admitted.continuity.next_command_id,
+                direction,
+            )
+            .await?;
+            assert_at(owner, admitted, tile(approach)).await?;
+            equip_diving_helmet(owner, admitted, h, 3659).await?;
+        }
+        step(
+            owner,
+            admitted,
+            admitted.continuity.next_command_id,
+            direction,
+        )
+        .await?;
+        assert_at(owner, admitted, tile(dive.teleport.ok_or("caves")?)).await?;
+        assert_eq!(stage(h, TRACKS[4]).await?, Some(1));
+    }
     Ok(())
 }
 
