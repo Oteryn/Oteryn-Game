@@ -1,5 +1,8 @@
 //! Actual native source proposal must transform and restore independently owned ground.
 use super::fixture::{Harness, debug, id, run};
+use super::srx3_native_source_cast_fixtures::{
+    next_native_melee_deadline, settle_monster_melee_at,
+};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, MovementLocalPosition};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
@@ -97,8 +100,12 @@ fn source_map_case() -> TestResult {
             assert!(read()?.iter().all(|ground|ground.appearance_id == 22893),
                 "all eleven actual captured source vortex grounds retain donor map22893");
             let mut changed = Vec::new();
-            for _ in 0..128 {
-                owner.drain_monster_melee().await;
+            let mut now = owner.owner_now().get();
+            // 128 steps of two seconds, as a time budget. Each instant settles before the clock
+            // moves: a pass that finds the database holder busy does no work and is repeated.
+            let time_limit = now.saturating_add(256_000_000);
+            while now < time_limit {
+                settle_monster_melee_at(&owner, now).await?;
                 let runtime = owner.runtime.lock().await;
                 let states = owner.states.spell_states.lock().await;
                 if let Some(report) = states.monster_melee.creature_ai.last_report_for_test(caster) {
@@ -108,15 +115,16 @@ fn source_map_case() -> TestResult {
                 drop(states);
                 drop(runtime);
                 if selected && !changed.is_empty() {break;}
-                owner.clock_origin -= std::time::Duration::from_secs(2);
+                let next = next_native_melee_deadline(&owner).await?;
+                assert!(next > now, "a settled instant must have a later deadline");
+                now = next;
             }
             assert!(selected,"actual native scheduler must select {ability}");
             assert!(!changed.is_empty(),"selected native charge vortex must transform actual captured current ground to22894");
             // Lua's addEvent closure retains the position, not the caster. Its real
             // canonical administrative removal cannot cancel the ten-second restoration.
             owner.runtime.lock().await.remove_encounter_actor(caster).map_err(debug)?;
-            owner.clock_origin -= std::time::Duration::from_secs(11);
-            owner.drain_monster_melee().await;
+            settle_monster_melee_at(&owner, now + 11_000_000).await?;
             assert!(read()?.iter().all(|ground|ground.appearance_id ==
                 if changed.iter().any(|old|old.key == ground.key) {23049} else {22893}),
                 "Lua restores touched current ground to23049 after10s, leaving untouched donor map22893 unchanged");
