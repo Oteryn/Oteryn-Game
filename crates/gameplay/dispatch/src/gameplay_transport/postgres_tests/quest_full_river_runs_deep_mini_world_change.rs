@@ -356,6 +356,7 @@ fn scenario(with_bait: bool) -> TestResult {
                 .tracks()
                 .contains_key(RIVER.track)
         );
+        assert_rewards(&harness, 0, if with_bait { 2 } else { 0 }).await?;
         if with_bait {
             // As in standard_fishing, choose a prior handle history for a winning cast.
             // The snapshot issues the rod third. Dispatch independently resolves it and rolls both draws.
@@ -384,7 +385,7 @@ fn scenario(with_bait: bool) -> TestResult {
         if with_bait {
             assert_eq!(actual, payload);
             assert_eq!(result, UseDisposition::Committed);
-            assert_rewards(&harness, 1).await?;
+            assert_rewards(&harness, 1, 1).await?;
             assert_eq!(
                 state().await.map_err(debug)?.tracks().get(RIVER.track),
                 Some(&1)
@@ -396,14 +397,14 @@ fn scenario(with_bait: bool) -> TestResult {
             assert!(fresh > command);
             let (_, refusal, _) = exchange(&owner, next, fresh, &payload, reference(rod)).await?;
             assert_eq!(refusal, UseDisposition::StaleState);
-            assert_rewards(&harness, 1).await?;
+            assert_rewards(&harness, 1, 1).await?;
             assert_eq!(
                 state().await.map_err(debug)?.tracks().get(RIVER.track),
                 Some(&1)
             );
         } else {
             assert_eq!(result, UseDisposition::NothingToUse);
-            assert_rewards(&harness, 0).await?;
+            assert_rewards(&harness, 0, 0).await?;
             assert!(
                 !state()
                     .await
@@ -419,18 +420,35 @@ fn scenario(with_bait: bool) -> TestResult {
     })
 }
 
-async fn assert_rewards(h: &Harness, expected: i64) -> TestResult {
+async fn assert_rewards(h: &Harness, expected: i64, worms: i64) -> TestResult {
     let fish = format!("oteryn:item.tibia.i{}", RIVER.fish);
-    for (key, count) in [
-        (fish.as_str(), expected),
-        (WORM, expected),
-        (FISHING_ROD, 1),
-    ] {
-        let quantity:i64=sqlx::query_scalar("SELECT COALESCE(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key=$1").bind(key).fetch_one(&h.pool).await?;
+    for (key, count) in [(fish.as_str(), expected), (WORM, worms), (FISHING_ROD, 1)] {
+        let quantity: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(sum(quantity),0)::bigint FROM game_item_instances
+             WHERE definition_production_key=$1",
+        )
+        .bind(key)
+        .fetch_one(&h.pool)
+        .await?;
         assert_eq!(quantity, count, "{key}");
     }
-    let grants:i64=sqlx::query_scalar("SELECT count(*) FROM game_account_achievement_grant_requests WHERE achievement_key=$1 AND source_kind='world_change_fishing'").bind(RIVER.achievement).fetch_one(&h.pool).await?;
+    let grants: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_account_achievement_grant_requests
+         WHERE achievement_key=$1 AND source_kind='world_change_fishing'",
+    )
+    .bind(RIVER.achievement)
+    .fetch_one(&h.pool)
+    .await?;
     assert_eq!(grants, expected);
+    let earned: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_account_achievements
+         WHERE account_id=encode($1,'hex')::uuid AND achievement_key=$2",
+    )
+    .bind(id(40).as_slice())
+    .bind(RIVER.achievement)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(earned, expected);
     let completions: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_quest_receipts WHERE completes AND quest_key=$1",
     )
