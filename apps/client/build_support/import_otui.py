@@ -56,6 +56,7 @@ BINDINGS = {
     "mainhealthmanapanel":"game_healthinfo/healthinfo",
     "maininventorypanel":"game_inventory/inventory",
     "mainoptionspanel":"game_mainpanel/mainoptionspanel",
+    "ContainerWindow":"game_containers/container",
     "battleWindow":"game_battle/battle",
     "skillsWindow":"game_skills/skills",
     "vipWindow":"game_viplist/viplist",
@@ -349,6 +350,13 @@ def native_layout(anchors):
         hits=[row["rect"][axis] for row in anchors.get(BINDINGS[group]+".otui", [])
               if row["path"]==([root, child] if child else [root])]
         return hits[0] if len(hits)==1 and isinstance(hits[0],int) and 1<=hits[0]<=4096 else default
+    # Import the outer height only. The sidebar owns width and handles zoom.
+    for group, target in (("skillsWindow","Skills"), ("vipWindow","VIP"),
+                          ("battleWindow","Battle List"), ("ContainerWindow","Containers"),
+                          ("analyserSelector","Analytics Selector")):
+        height = metric(group,None,3)
+        if height is not None:
+            sheet[target]={"height":height}
     widths=[metric("quickLoot", k, 2, d) for k,d in zip(("list","filters","search"),(255,140,265))]
     for key,width in zip(("left","middle","right"),widths):
         sheet["quick_loot."+key]={"width":width}

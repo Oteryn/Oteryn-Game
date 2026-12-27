@@ -60,6 +60,16 @@ if (!(Test-Path $preset)) { Copy-Item "$tools/hud-preset.json" $preset }
 python -B "$tools/live_preset.py" $preset $env:OTERYN_LIVE_SIDEBAR --watch
 ```
 
+To import window sizes while editing a preset, run this single watcher instead of the command above. Stop any previous watcher writing to the same directory first.
+
+```powershell
+python -B "$tools/live_preset.py" $preset $env:OTERYN_LIVE_SIDEBAR --otui-root $env:OTERYN_OTUI_ROOT --watch
+```
+
+The optional root points to a local OTUI tree containing modules and data/styles. The watcher imports geometry in a temporary directory after changes. It never writes to the source tree. Use an empty JSON object for the initial widget-styles.json to follow all imported geometry. Existing manual properties override imported values and preset rules have highest priority. Removing a preset property reveals the underlying value. The watcher only publishes styles and the sidebar grid. For the F10 catalog use the separate import procedure in build_support/OTUI.md. Avoid concurrent writers.
+
+The imported dock heights are template defaults. A resized reference screenshot can differ from these defaults. Use a preset rule to reproduce a particular saved layout. The dock owns the column width even when the input template includes a width.
+
 Edit hud-preset.json and save. This updates the five-column options grid and named Bevy widgets through the existing file watchers. Grid values are cell size and gap in logical pixels. Style names are exact Bevy Name strings. Padding order is top, right, bottom, left. Each rule can target several widgets. Width, height, padding, row_gap, column_gap, background RGBA and text_rgb are supported where the corresponding components exist. For docked Skills, VIP, Battle List, Containers and Analytics Selector, the dock reads height directly on each update. This requires a live-ui binary with dock height support. Add the following object to the rules array to match the shorter Skills view at 122% scale.
 
 ```json

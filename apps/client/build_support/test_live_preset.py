@@ -9,6 +9,36 @@ BAR = (b"id: options\r\nlayout:\r\n  type: grid\r\n  cell-size: 20 20\r\n"
 
 
 class LivePreset(unittest.TestCase):
+    def test_dock_import_ignores_nested_or_ambiguous_names(self):
+        from import_otui import native_layout
+        rows = {"game_skills/skills.otui": [
+            {"path":["skillWindow"],"rect":[0,0,192,348]},
+            {"path":["skillWindow","child"],"rect":[0,0,100,26]}]}
+        self.assertEqual(native_layout(rows)[1]["Skills"], {"height":348})
+        rows["game_skills/skills.otui"].append(rows["game_skills/skills.otui"][0])
+        self.assertNotIn("Skills", native_layout(rows)[1])
+
+    def test_import_below_preset_and_manual_and_remove_without_stale_rules(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            sheet, bar, preset = (root/n for n in ("widget-styles.json","ui.otui","preset.json"))
+            sheet.write_bytes(b'{"VIP":{"height":100}}')
+            bar.write_bytes(BAR)
+            preset.write_text('{"rules":[{"names":["Skills"],"style":{"height":348}}]}')
+            def fake(command, check):
+                (Path(command[-1])/"widget-styles.json").write_text(
+                    '{"VIP":{"height":150},"Skills":{"height":150},"Containers":{"height":150}}')
+            with patch("live_preset.subprocess.run", side_effect=fake):
+                run(preset,bar,False,root)
+                self.assertEqual(json.loads(sheet.read_bytes()), {
+                    "Skills":{"height":348},"Containers":{"height":150},"VIP":{"height":100}})
+                preset.write_text("{}")
+                run(preset,bar,False,root)
+                self.assertEqual(json.loads(sheet.read_bytes())["Skills"]["height"],150)
+                run(preset,bar,False)
+                self.assertEqual(json.loads(sheet.read_bytes()),{"VIP":{"height":100}})
+
     def test_multiple_widgets_and_grid(self):
         before = b'{"Skills":{"width":176}}'
         rules = [{"names": ["Skills", "VIP"], "style": {"padding": [0,2,0,2]}}]
