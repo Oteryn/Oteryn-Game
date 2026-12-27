@@ -226,7 +226,7 @@ impl TradeHost for ComposedFreshAdmission<'_, '_, '_> {
                 display_name: None,
                 health_percent: 100,
                 direction: oteryn_gameplay_dispatch_core::gameplay_transport::world_spatial::shown_direction(
-                    &runtime, e.actor,
+                    runtime, e.actor,
                 ),
                 kind,
                 identity: e.actor.placement_identity(),
