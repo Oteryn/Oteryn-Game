@@ -2,17 +2,62 @@
 
 pub mod actions;
 pub mod hazards;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_context;
 
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use crate::gameplay_transport::tibiadrome::modifiers::actions::apply;
 use crate::gameplay_transport::tibiadrome::modifiers::hazards::publish_hazard;
-use crate::gameplay_transport::tibiadrome::walkable;
+use crate::gameplay_transport::tibiadrome::{entry_room, walkable};
 use oteryn_gameplay_dispatch_core::gameplay_transport::tibiadrome::Battle;
-use oteryn_gameplay_dispatch_core::gameplay_transport::tibiadrome::modifiers::PendingEffect;
-use oteryn_gameplay_entities::runtime_actor_carrier::tibiadrome_modifiers::{
-    DromeModifierEffect as Effect, DromeParticipant,
+use oteryn_gameplay_dispatch_core::gameplay_transport::tibiadrome::modifiers::{
+    ModifierOwner, PendingEffect,
 };
+use oteryn_gameplay_entities::runtime_actor_carrier::tibiadrome_modifiers::{
+    DromeCreatureRole, DromeModifierEffect as Effect, DromeModifierState, DromeParticipant,
+    drome_rotation_modifiers,
+};
+
+/// Build a run from the durable rotation and the current Channel's admitted map and pool.
+pub fn qualified_context(
+    owner: &QuestOwner<'_, '_, '_, '_, impl QuestHost>,
+    runtime: &ChannelRuntimeV1,
+    run: [u8; 16],
+    rotation: u32,
+    center: MovementLocalPosition,
+) -> Option<ModifierOwner> {
+    let room = entry_room(owner, runtime, center)?;
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(context) = test_context::context(owner, runtime, run, 1, center) {
+        return Some(context);
+    }
+
+    for role in DromeCreatureRole::ALL {
+        let policy = runtime.companion_policy(role.key()).ok()?;
+        // The generic lookup also accepts display names. Drome requires exact native keys.
+        if policy.definition_key != role.key() {
+            return None;
+        }
+    }
+
+    let state = DromeModifierState::new(
+        drome_rotation_modifiers(rotation),
+        run,
+        1,
+        room,
+        owner.owner_now().get(),
+    )
+    .ok()?;
+    Some(ModifierOwner {
+        state,
+        pending: Vec::new(),
+        ordinal: 0,
+        melee_ordinal: 0,
+        admission_size: None,
+        hazards: Vec::new(),
+    })
+}
 
 pub fn tick(
     owner: &QuestOwner<'_, '_, '_, '_, impl QuestHost>,

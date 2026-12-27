@@ -14,6 +14,8 @@ pub mod cyclopedia;
 pub mod dawnport_trial;
 pub mod echo_warden;
 pub mod encounter_phases;
+pub mod endgame_entry;
+pub mod endgame_room_policy;
 pub mod grizzly_boss;
 pub mod grizzly_kills;
 pub mod herald_fire_fields;

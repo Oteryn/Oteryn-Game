@@ -3,8 +3,9 @@ use crate::content::QualifiedNativeEntryRoom;
 use crate::content::bosses::activity_template::{PinnedActivitySourceRoom, QualifiedActivityRoomTemplate};
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
-use crate::durability::{CheckoutResult, DurabilityError, HolderBusy, arena_match};
-use crate::durability::activity_handoff::ActivityRefusal;
+use crate::durability::{CheckoutResult, DurabilityError, HolderBusy};
+use crate::durability::activity_handoff::{ActivityEnterRequest, ActivityRefusal, ActivityReturnReason};
+use crate::durability::activity_handoff::boss_room::BossRoomDefinition;
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::character_last_position::FinalLastPosition;
 use crate::durability::command_replay::CommandReceipt;
@@ -13,10 +14,12 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::monster_turn_facts::{FactArea, MonsterTurnFacts};
 use crate::durability::quest_world_callback::QuestWorldContext;
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot};
+use crate::domain::premium::PremiumGate;
+use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot, RuntimeScopeRefV1};
 use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
-use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::RegisteredRuntime;
+use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::{ActivityRefusalPrune, RegisteredRuntime};
+use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity::{NativeActivityCommit, NativeActivityOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::adventurers_stone::StoneMove;
 use oteryn_gameplay_dispatch_core::gameplay_transport::combat_lock_fact::CombatLockFact;
@@ -27,8 +30,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::LoopGroundOver
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::{Running, Turn};
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::timed_encounter::shared_trial::Run;
 use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator::RegisteredSpellAccessOwner;
-use oteryn_gameplay_dispatch_quests::gameplay_transport::arena_match::ArenaCaller;
-use oteryn_gameplay_dispatch_quests::gameplay_transport::boss_activity::BossActivityResult;
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{CallbackGuards, QuestToolUse};
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scene_items::{PreparedSceneItems, SceneItem};
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{BossWaits, Guards};
@@ -36,7 +37,6 @@ use oteryn_gameplay_dispatch_quests::gameplay_transport::raid_live::RaidEffectPr
 use oteryn_gameplay_encounter_rules::raid::source_claustrophobic::Raid;
 use oteryn_gameplay_quests::quest::quest_scripts::Script;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position, Trigger};
-use oteryn_protocol_oteryn::arena::ArenaAction;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use oteryn_protocol_oteryn::world_spatial::WorldSpatialObservation;
 use std::sync::Arc;
@@ -55,6 +55,8 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
 
 // A method that calls one of the same name calls the inherent one.
 impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
+    type ActivityError = super::native_activity::NativeActivityError;
+
     fn admits(
         &self,
         map: &BundleMap,
@@ -73,36 +75,6 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         areas: &[FactArea],
     ) -> Option<Arc<MonsterTurnFacts>> {
         ComposedFreshAdmission::area_facts(self, room, native, areas).await
-    }
-
-    async fn arena_match_native(
-        &self,
-        caller: ArenaCaller,
-        cause: arena_match::MatchCause,
-        action: ArenaAction,
-        payload: &[u8],
-        expected: Option<MovementPositionSnapshot>,
-        native_permit: Option<&SpellLanePermit>,
-    ) -> Option<Vec<u8>> {
-        ComposedFreshAdmission::arena_match_native(
-            self,
-            caller,
-            cause,
-            action,
-            payload,
-            expected,
-            native_permit,
-        )
-        .await
-    }
-
-    async fn boss_activity_start(
-        &self,
-        admitted: AdmittedSession,
-        id: u64,
-        payload: &[u8],
-    ) -> BossActivityResult {
-        ComposedFreshAdmission::boss_activity_start(self, admitted, id, payload).await
     }
 
     fn callback_content(&self) -> &[Callback] {
@@ -404,10 +376,6 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         .await
     }
 
-    fn tick(&self, runtime: &mut ChannelRuntimeV1) {
-        super::tibiadrome::tick(self, runtime);
-    }
-
     fn tick_primal_pods(&self, runtime: &mut ChannelRuntimeV1, now_ms: u64) {
         super::primal_pods::tick(self, runtime, now_ms);
     }
@@ -464,5 +432,77 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
     ) -> Option<EquipmentSnapshot> {
         ComposedFreshAdmission::worn_equipment(self, actor, session).await
+    }
+
+    async fn session_premium_gate(&self, session: GameSessionId) -> PremiumGate {
+        ComposedFreshAdmission::session_premium_gate(self, session).await
+    }
+
+    fn activity_connection(&self, session: GameSessionId) -> Option<AdmittedSession> {
+        self.activity_runtimes.connection(session)
+    }
+
+    fn activity_owners(&self) -> Result<Vec<RegisteredRuntime<'_>>, ()> {
+        self.activity_runtimes.activity_owners()
+    }
+
+    fn activity_runtime(
+        &self,
+        scope: RuntimeScopeRefV1,
+        generation: u64,
+    ) -> Option<RegisteredRuntime<'_>> {
+        self.activity_runtimes.get(scope, generation)
+    }
+
+    fn boss_room_native_ready(runtime: &ChannelRuntimeV1, definition: &BossRoomDefinition) -> bool {
+        super::native_activity::boss_room_native_ready(runtime, definition)
+    }
+
+    async fn ensure_activity_template_runtime(
+        &self,
+        definition: &BossRoomDefinition,
+    ) -> Result<(), ActivityRefusal> {
+        ComposedFreshAdmission::ensure_activity_template_runtime(self, definition).await
+    }
+
+    async fn enter_native_boss_activity(
+        &self,
+        request: ActivityEnterRequest,
+        wire: [u8; 32],
+    ) -> Result<NativeActivityOutcome, Self::ActivityError> {
+        ComposedFreshAdmission::enter_native_boss_activity(self, request, wire).await
+    }
+
+    fn log_native_activity_error(command_id: u64, error: Self::ActivityError) {
+        oteryn_gameplay_dispatch_activities::gameplay_transport::boss_activity::log_native_activity_error(command_id, error);
+    }
+
+    async fn prune_refused_activity_attempts(
+        &self,
+        policy: ActivityRefusalPrune,
+    ) -> Result<(), ()> {
+        ComposedFreshAdmission::prune_refused_activity_attempts(self, policy).await
+    }
+
+    fn publish_activity_commit(&self, commit: &NativeActivityCommit) -> Result<(), ()> {
+        ComposedFreshAdmission::publish_activity_commit(self, commit)
+    }
+
+    async fn retry_native_activity(
+        &self,
+        admitted: AdmittedSession,
+        command: u64,
+        activity_key: &str,
+    ) -> Result<Option<NativeActivityOutcome>, Self::ActivityError> {
+        ComposedFreshAdmission::retry_native_activity(self, admitted, command, activity_key).await
+    }
+
+    async fn return_native_activity(
+        &self,
+        admitted: AdmittedSession,
+        command_id: u64,
+        reason: ActivityReturnReason,
+    ) -> Result<NativeActivityOutcome, ()> {
+        ComposedFreshAdmission::return_native_activity(self, admitted, command_id, reason).await
     }
 }
