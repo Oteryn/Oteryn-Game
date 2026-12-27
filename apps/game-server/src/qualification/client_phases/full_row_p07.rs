@@ -427,6 +427,8 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
         observed => seen.fail("5-unlock", (&response.status, observed)),
     }
 
+    // Switch Domain is retired: the server answers with a refusal and changes nothing.
+    let (before_switch, _) = query(&mut client).await?;
     let switch = atelier::MutateRequest {
         occurrence: occurrence(session, 7),
         expected_revision: revision,
@@ -441,8 +443,9 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
     match atelier_reply(&response) {
         Ok(reply)
             if response.status == CommandStatus::Accepted
-                && !reply.refused
-                && reply.revision > revision =>
+                && reply.refused
+                && reply.revision == before_switch.revision
+                && reply.gems == before_switch.gems =>
         {
             seen.pass("5-switch-domain");
         }
