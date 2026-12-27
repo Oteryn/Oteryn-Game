@@ -52,13 +52,14 @@ pub(super) async fn eligible(
            USING (character_id, cause_id, cause_ordinal, transition_key)
          WHERE source.character_id = $1 AND source.cause_id = $2
            AND source.cause_ordinal = $3::text::numeric AND source.transition_key = $4
-           AND source.plan->>'mount' = $5 AND source.plan->>'npc' = 'oteryn:npc.frosty'",
+           AND source.plan->>'mount' = $5 AND source.plan->>'npc' = $6",
     )
     .bind(Uuid::from_bytes(character))
     .bind(Uuid::from_bytes(cause))
     .bind(ordinal.to_string())
     .bind(transition)
     .bind(predecessor)
+    .bind(crate::durability::quest_world_callback::frosty_npc())
     .fetch_optional(&mut **tx)
     .await?;
     Ok(acquired.is_some_and(|year| year < season))

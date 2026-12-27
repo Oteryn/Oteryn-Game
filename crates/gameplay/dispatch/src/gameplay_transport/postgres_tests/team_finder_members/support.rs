@@ -1,5 +1,6 @@
 use super::Case;
 use crate::bestiary_postgres_harness::{CHANNEL, Harness, TestResult, WORLD, debug, id};
+use crate::durability::DurabilityRoot;
 use crate::foundation::{ChannelId, ChannelRuntimeV1, MessageType, WorldId, decode_wire_envelope};
 use crate::gameplay_transport::{
     capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
@@ -570,9 +571,14 @@ pub(super) async fn scenario(h: &Harness, case: Case, client: Option<super::Team
         Peer::new(client1, admitted[1]),
         Peer::new(client2, admitted[2]),
     ];
+    // The listener gives each connection its own holder owner. On one shared owner, the spell lane
+    // of one peer refuses every holder retry of the others (`holder_wait_forbidden`).
+    let serve0 = DurabilityRoot::with_holder_owner(serve0);
+    let serve1 = DurabilityRoot::with_holder_owner(serve1);
+    let serve2 = DurabilityRoot::with_holder_owner(serve2);
     let serving =
         super::super::fixture::join_two(super::super::fixture::join_two(serve0, serve1), serve2);
-    let driving = async {
+    let driving = DurabilityRoot::with_holder_owner(async {
         let mut peers = peers;
         peers[0].snapshot().await?;
         start1.send(()).map_err(|_| "member connection closed before startup")?;
@@ -586,7 +592,7 @@ pub(super) async fn scenario(h: &Harness, case: Case, client: Option<super::Team
         } else {
             super::cases::drive(h, &owner, &characters, case, peers, || expire(applicant)).await
         }
-    };
+    });
     let (ends, result) = tokio::time::timeout(
         std::time::Duration::from_secs(60),
         super::super::fixture::join_two(serving, driving),

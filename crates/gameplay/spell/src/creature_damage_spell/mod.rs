@@ -1,5 +1,39 @@
 //! Existing CREATURE-AI-0 proposal → current Channel HP/condition owner. No new schedule/RNG owner.
 use std::collections::BTreeMap;
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreatureSpells {
+    fear_ability: String,
+    dispel_ability: String,
+    composed_matrix: String,
+    untyped_creature: String,
+    untyped_indices: Vec<usize>,
+    variant_counts: std::collections::HashMap<String, usize>,
+    hermit_defenders: Vec<String>,
+    fear_casters: Vec<String>,
+    dispel_casters: Vec<String>,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static CREATURE_SPELLS: std::sync::LazyLock<CreatureSpells> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/combat/creature-spells.json"
+    ))
+    .expect("invalid embedded CreatureSpells")
+});
+
+#[test]
+fn loads_creature_spells() {
+    assert!(
+        !CREATURE_SPELLS.variant_counts.is_empty()
+            && CREATURE_SPELLS
+                .variant_counts
+                .values()
+                .all(|&count| count > 0)
+    );
+}
+
 mod activity_time;
 pub mod composed;
 pub mod native_event;
@@ -525,12 +559,7 @@ impl SpellSource {
         profiles: &[ProjectV2AuthoringProfile],
         content_digest: [u8; 32],
     ) -> Result<Self, AttackError> {
-        if index != 1
-            || !matches!(
-                creature.key.as_str(),
-                "oteryn:creature.the_sinister_hermit" | "oteryn:creature.the_sinister_hermit_dirty"
-            )
-        {
+        if index != 1 || !CREATURE_SPELLS.hermit_defenders.contains(&creature.key) {
             return Err(AttackError::UnsupportedShape);
         }
         let expected: Vec<ProjectV2AuthoringProfile> =
@@ -639,33 +668,11 @@ impl SpellSource {
             .details
             .as_deref()
             .ok_or(AttackError::InvalidSource)?;
-        let expected = match e.ability.key.as_str() {
-            "oteryn:ability.spell.barbarian_brutetamer_skill_reducer" => 10,
-            "oteryn:ability.spell.betrayed_wraith_skill_reducer" => 20,
-            "oteryn:ability.spell.cliff_strider_skill_reducer" => 31,
-            "oteryn:ability.spell.deepling_spellsinger_skill_reducer" => 31,
-            "oteryn:ability.spell.demon_outcast_skill_reducer" => 6,
-            "oteryn:ability.spell.diabolic_imp_skill_reducer" => 16,
-            "oteryn:ability.spell.dreadbeast_skill_reducer" => 11,
-            "oteryn:ability.spell.enslaved_dwarf_skill_reducer_2" => 41,
-            "oteryn:ability.spell.feversleep_skill_reducer" => 26,
-            "oteryn:ability.spell.glooth_fairy_skill_reducer" => 21,
-            "oteryn:ability.spell.hirintror_skill_reducer" => 21,
-            "oteryn:ability.spell.ice_golem_skill_reducer" => 21,
-            "oteryn:ability.spell.lord_azaram_wave" => 2,
-            "oteryn:ability.spell.pirate_corsair_skill_reducer" => 31,
-            "oteryn:ability.spell.shock_head_skill_reducer_2" => 31,
-            "oteryn:ability.spell.silencer_skill_reducer" => 31,
-            "oteryn:ability.spell.stampor_skill_reducer" => 26,
-            "oteryn:ability.spell.timira_explosion" => 2,
-            "oteryn:ability.spell.timira_fire_ring" => 3,
-            "oteryn:ability.spell.tyrn_skill_reducer" => 16,
-            "oteryn:ability.spell.undead_dragon_curse" => 2,
-            "oteryn:ability.spell.warlock_skill_reducer" => 11,
-            "oteryn:ability.spell.werewolf_skill_reducer" => 21,
-            "oteryn:ability.spell.white_weretiger_ice_ring" => 3,
-            _ => 0,
-        };
+        let expected = CREATURE_SPELLS
+            .variant_counts
+            .get(e.ability.key.as_str())
+            .copied()
+            .unwrap_or(0);
         if !parent_details.variants.is_empty() {
             if expected == 0
                 || parent_details.variants.len() != expected
@@ -751,16 +758,8 @@ impl SpellSource {
             return Err(AttackError::UnsupportedShape);
         }
         let windup = if let Some(w) = &d.windup {
-            if e.ability.key != "oteryn:ability.spell.soulwars_fear"
-                || !matches!(
-                    creature.key.as_str(),
-                    "oteryn:creature.bony_sea_devil"
-                        | "oteryn:creature.goshnar_s_megalomania_green"
-                        | "oteryn:creature.goshnar_s_megalomania_purple"
-                        | "oteryn:creature.goshnar_s_spite"
-                        | "oteryn:creature.hazardous_phantom"
-                        | "oteryn:creature.turbulent_elemental"
-                )
+            if e.ability.key != CREATURE_SPELLS.fear_ability
+                || !CREATURE_SPELLS.fear_casters.contains(&creature.key)
                 || w.delay_ms != 2000
                 || w.caster_asset_binding.as_str() != "canary.appearance:effect/ghost_smoke"
                 || !d.needs_target
@@ -785,11 +784,8 @@ impl SpellSource {
         let mut conditions = Vec::new();
         let mut appearances = Vec::new();
         let mut presentation_only = false;
-        let dispel_invisible = e.ability.key == "oteryn:ability.spell.djinn_cancel_invisibility"
-            && matches!(
-                creature.key.as_str(),
-                "oteryn:creature.blue_djinn" | "oteryn:creature.green_djinn"
-            )
+        let dispel_invisible = e.ability.key == CREATURE_SPELLS.dispel_ability
+            && CREATURE_SPELLS.dispel_casters.contains(&creature.key)
             && d.variants.is_empty()
             && d.windup.is_none()
             && d.encounter.is_none()
@@ -940,7 +936,7 @@ impl SpellSource {
         // ComposedSource seals the Crystal matrix and schedule. Older content
         // generations still use the ordinary beam.
         if executable_index.is_none()
-            && e.ability.key == "oteryn:ability.creature.nibblemaw.attack-3"
+            && e.ability.key == CREATURE_SPELLS.composed_matrix
             && matches!(d.area, Some(ProjectV2AbilityArea::Matrix { .. }))
         {
             return Err(AttackError::UnsupportedShape);
@@ -1003,8 +999,8 @@ impl SpellSource {
         let Some(Data::Effect(ep)) = map.get(effect).copied() else {
             return Err(AttackError::InvalidSource);
         };
-        let known_none_source = creature.key == "oteryn:creature.angry_sugar_fairy"
-            && matches!(index, 1 | 2)
+        let known_none_source = creature.key == CREATURE_SPELLS.untyped_creature
+            && CREATURE_SPELLS.untyped_indices.contains(&index)
             && ep.damage_type == "untyped";
         if !known_none_source
             && !matches!(

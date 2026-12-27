@@ -342,6 +342,14 @@ fn cults_tenth_symbol_and_repeat_use_the_catalogue_rule() -> Result<(), String> 
         {"track":cults::TEMP,"minimum":0,"maximum":2147483647,"set":0,"preserve":true},
         {"track":cults::OBJECTS,"minimum":0,"maximum":2147483647,"set":0,"preserve":true}
     ]);
+    // The row may name the object of the map as well, but only on its own tile.
+    let mut object = value.clone();
+    object["selector"]["native"] = serde_json::json!({
+        "position":{"x":32683,"y":31537,"floor":-9},"ordinal":2,"appearance":25682
+    });
+    assert!(callbacks(object.clone()).is_ok());
+    object["selector"]["native"]["position"]["x"] = 32684.into();
+    assert!(callbacks(object).is_err());
     let callbacks = callbacks(value)?;
     let catalogue = catalogue(&callbacks)?;
     let transition = catalogue

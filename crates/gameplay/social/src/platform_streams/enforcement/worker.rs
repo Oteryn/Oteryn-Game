@@ -31,7 +31,7 @@ pub enum Step {
     Idle,
     Stopped,
 }
-fn alarm(reason: &'static str) {
+pub(in crate::platform_streams) fn alarm(reason: &'static str) {
     if reason == "drift" {
         oteryn_error_codes::metrics::Registry::global()
             .counter("enforcement_reconcile_drift_total", &[])

@@ -219,8 +219,8 @@ pub(in crate::durability::quest_state) async fn read_taint_rows(
          coalesce(s.final_taint,false) AS final_taint,coalesce(s.completed,false) AS completed,s.last_cleanse_at \
          FROM requested LEFT JOIN game_character_rotten_blood s ON s.character_id=requested.character::uuid \
          LEFT JOIN game_character_quest_tracks q ON q.character_id=requested.character::uuid \
-            AND q.track_key='oteryn:quest-progress/rotten-blood/access' ORDER BY requested.ordinal"
-    ).bind(keys).bind(observed_at_seconds).fetch_all(&mut **tx).await?;
+            AND q.track_key=$3 ORDER BY requested.ordinal"
+    ).bind(keys).bind(observed_at_seconds).bind(oteryn_gameplay_quests::quest::rotten_blood::ACCESS_TRACK).fetch_all(&mut **tx).await?;
     if rows.len() != actors.len() {
         return Err(DurabilityError::InvalidStoredState);
     }

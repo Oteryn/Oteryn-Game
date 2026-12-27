@@ -3,16 +3,12 @@ use super::*;
 use crate::map::floor::{SceneEvacuation, prepare_source_scene};
 use crate::map::view::EntryFacts;
 
-const PLATES: [Position; 2] = [position(33190, 31629), position(33191, 31629)];
-const WALLS: [Position; 3] = [
-    position(33210, 31630),
-    position(33211, 31630),
-    position(33212, 31630),
-];
-const DISPLACEMENT: Position = position(33211, 31631);
-
-const fn position(x: u16, y: u16) -> Position {
-    Position { x, y, floor: -13 }
+fn position((x, y): (u16, u16)) -> Position {
+    Position {
+        x,
+        y,
+        floor: HELMET_WALLS.floor,
+    }
 }
 
 fn source_entry(
@@ -46,7 +42,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         entered: MovementPositionSnapshot,
     ) {
         if origin.position() == entered.position()
-            || !PLATES.iter().any(|plate| {
+            || !HELMET_WALLS.plates.map(position).iter().any(|plate| {
                 let at = local(*plate);
                 at == origin.position() || at == entered.position()
             })
@@ -73,17 +69,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         map: &BundleMap,
         closing_only: bool,
     ) {
-        let [Some((left, wall)), Some((center, _)), Some((right, _))] =
-            WALLS.map(|at| source_entry(map, at, 1, 1295))
+        let [Some((left, wall)), Some((center, _)), Some((right, _))] = HELMET_WALLS
+            .walls
+            .map(position)
+            .map(|at| source_entry(map, at, 1, HELMET_WALLS.wall))
         else {
             return;
         };
         let keys = [left, center, right];
         let hidden = keys.map(|key| map.facts.base_hidden(key));
         if (closing_only && hidden != [true; 3])
-            || !PLATES.iter().all(|at| {
+            || !HELMET_WALLS.plates.map(position).iter().all(|at| {
                 // A player's step shows the pressed plate until the player leaves it.
-                [10145, 10146].into_iter().any(|appearance| {
+                HELMET_WALLS.states.into_iter().any(|appearance| {
                     source_entry(map, *at, 0, appearance)
                         .is_some_and(|(key, _)| !map.facts.base_hidden(key))
                 })
@@ -95,7 +93,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(census) = runtime.positioned_melee_census() else {
             return;
         };
-        let occupied = PLATES.iter().all(|at| {
+        let occupied = HELMET_WALLS.plates.map(position).iter().all(|at| {
             census.iter().any(|(actor, snapshot, session)| {
                 snapshot.position() == local(*at) && session.is_some() && !states.is_dead(*actor)
             })
@@ -120,8 +118,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if hidden != [true; 3] {
             return;
         }
-        let landing = local(DISPLACEMENT);
-        let moves = WALLS
+        let landing = local(position(HELMET_WALLS.landing));
+        let moves = HELMET_WALLS
+            .walls
+            .map(position)
             .iter()
             .map(|at| SceneEvacuation {
                 from: local(*at),
@@ -162,4 +162,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HelmetWalls {
+    plates: [(u16, u16); 2],
+    walls: [(u16, u16); 3],
+    landing: (u16, u16),
+    floor: i8,
+    wall: u16,
+    states: [u16; 2],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static HELMET_WALLS: std::sync::LazyLock<HelmetWalls> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/demon-helmet-walls.json"
+    ))
+    .expect("invalid demon-helmet-walls content")
+});
+
+#[test]
+fn loads_helmet_walls() {
+    assert!(HELMET_WALLS.states[0] != HELMET_WALLS.states[1]);
 }

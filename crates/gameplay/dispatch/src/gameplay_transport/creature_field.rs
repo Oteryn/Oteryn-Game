@@ -8,6 +8,23 @@ use oteryn_gameplay_foundation::foundation::condition::{
 };
 use sha2::{Digest, Sha256};
 
+/// Removes a summon that a tick killed: Crystal gives it no body and nobody a reward. The death of
+/// a familiar waits for its own owner.
+fn remove_dead_summon(runtime: &mut ChannelRuntimeV1, actor: crate::foundation::ExactActorRef) {
+    let Ok(dead) = runtime.companion_snapshot_including_dead(actor) else {
+        return;
+    };
+    let Some(master) = dead
+        .state
+        .master
+        .filter(|_| !dead.state.policy.is_familiar && dead.health <= 0)
+    else {
+        return;
+    };
+    // Refused while its master has left: the end of the master removes it.
+    let _ = runtime.despawn_companion(master.actor, master.session, &dead);
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(
         clippy::too_many_arguments,
@@ -254,6 +271,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &receipt,
                 oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now),
             );
+            if receipt.health_after == 0 {
+                remove_dead_summon(runtime, actor);
+            }
         }
         runtime
             .pass_empty_creature_periodic_turns(empty_turns)

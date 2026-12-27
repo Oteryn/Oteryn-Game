@@ -7,20 +7,44 @@ use oteryn_session::WorldObjectOverlayEntry;
 const KEY_BYTES: usize = 8;
 const DIGEST_AND_KEY_BYTES: usize = 32 + KEY_BYTES;
 
-/// Semantic placements the server emits today, with the cell each names. The native entry
-/// room's door cell (`native_entry.rs` `DOOR_CELL`); a placeholder until map loading carries
-/// cell coordinates to the client.
-const SEMANTIC_PLACEMENTS: [(&[u8], i32, i32, i16); 1] = [(b"oteryn:cell/entry-door", 1, -1, 0)];
+/// Client projection of the native entry room's semantic door cells.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SemanticPlacement {
+    key: String,
+    x: i32,
+    y: i32,
+    floor: i16,
+}
+static SEMANTIC_PLACEMENTS: std::sync::LazyLock<Vec<SemanticPlacement>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../content/presentations/bindings/semantic-placements.json"
+        )))
+        .unwrap_or_else(|error| unreachable!("Invalid semantic placements: {error}"))
+    });
+
+#[test]
+fn semantic_placements_load() {
+    assert!(!SEMANTIC_PLACEMENTS.is_empty());
+    for cell in SEMANTIC_PLACEMENTS.iter() {
+        assert_eq!(
+            placement_tile(cell.key.as_bytes()),
+            Some((TileCoord::new(cell.x, cell.y), cell.floor))
+        );
+    }
+}
 
 /// The tile and Global z a placement names: a known semantic cell key, or the last eight bytes as
 /// the big-endian key `x << 32 | y << 16 | z << 8 | ordinal`. The key's floor byte is the negated
 /// map-index floor, which is already Global z. Other shapes name no tile and draw no marker.
 fn placement_tile(placement: &[u8]) -> Option<(TileCoord, i16)> {
-    if let Some(&(_, x, y, floor)) = SEMANTIC_PLACEMENTS
+    if let Some(cell) = SEMANTIC_PLACEMENTS
         .iter()
-        .find(|(name, ..)| *name == placement)
+        .find(|cell| cell.key.as_bytes() == placement)
     {
-        return Some((TileCoord::new(x, y), floor));
+        return Some((TileCoord::new(cell.x, cell.y), cell.floor));
     }
     if placement.len() != KEY_BYTES && placement.len() != DIGEST_AND_KEY_BYTES {
         return None;

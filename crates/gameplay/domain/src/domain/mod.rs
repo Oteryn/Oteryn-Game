@@ -10,6 +10,7 @@ pub mod character_name_policy;
 pub mod charm;
 pub mod charm_data;
 pub mod condition;
+pub mod const_json;
 pub mod currency;
 pub mod cyclopedia;
 pub mod death;

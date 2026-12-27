@@ -1,0 +1,5 @@
+{
+  "drown_damage_per_tick": 20,
+  "drown_interval_ms": 4000,
+  "drown_ticks": 5
+}

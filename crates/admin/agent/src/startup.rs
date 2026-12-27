@@ -82,7 +82,7 @@ fn read_private_key(path: &Path) -> Result<Vec<u8>, WireError> {
     Ok(bytes)
 }
 
-fn open_private_key(path: &Path) -> Result<fs::File, WireError> {
+pub(crate) fn open_private_key(path: &Path) -> Result<fs::File, WireError> {
     const UNSAFE_PERMISSIONS: &str =
         "ADM_FORBIDDEN: private key must be a regular file with restricted permissions";
     if !fs::symlink_metadata(path)?.is_file() {

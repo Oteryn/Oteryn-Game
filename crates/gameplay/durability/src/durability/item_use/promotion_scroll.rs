@@ -8,18 +8,40 @@ use oteryn_gameplay_progression::wheel::WHEEL_LEVEL_OFFSET;
 
 pub(in crate::durability) const PROMOTION_SCROLL_CAUSE: u32 = 3358;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "'de: 'static"))]
+struct PromotionScrolls {
+    points: [(&'static str, std::num::NonZeroU32); 5],
+}
+
+// Invalid embedded data must never produce partial rules.
+#[allow(clippy::expect_used)]
+static PROMOTION_SCROLLS: std::sync::LazyLock<PromotionScrolls> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/items/promotion-scrolls.json"
+    ))
+    .expect("invalid items/promotion-scrolls")
+});
+
+#[test]
+fn promotion_scrolls_loads() {
+    assert!(
+        PROMOTION_SCROLLS
+            .points
+            .windows(2)
+            .all(|pair| pair[0].0 < pair[1].0)
+    );
+}
+
 pub fn points(family: &str, key: &str) -> Option<u32> {
     if family != "Item" {
         return None;
     }
-    match key {
-        "oteryn:item.tibia.i43946" => Some(3),
-        "oteryn:item.tibia.i43947" => Some(5),
-        "oteryn:item.tibia.i43948" => Some(9),
-        "oteryn:item.tibia.i43949" => Some(13),
-        "oteryn:item.tibia.i43950" => Some(20),
-        _ => None,
-    }
+    PROMOTION_SCROLLS
+        .points
+        .iter()
+        .find(|(item, _)| *item == key)
+        .map(|(_, points)| points.get())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +62,7 @@ pub struct PromotionScrollReceiptKey {
 impl DurabilityRoot {
     /// Resolve an old connection's exact receipt after control loss. A missing
     /// receipt is rechecked under the writer's Character lock to prove absence.
+    /// The same reservation keeps a Premium scroll's receipt (cause 5300).
     pub async fn read_promotion_scroll_receipt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -65,7 +88,7 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx, &recovery).await?;
             let session = command.game_session_id();
             let read_receipt = || sqlx::query_scalar(
-                "SELECT cause_kind=3358 AND shape=1 AND character_id=encode($3,'hex')::uuid \
+                "SELECT cause_kind IN (3358,5300) AND shape=1 AND character_id=encode($3,'hex')::uuid \
                     AND world_id=encode($4,'hex')::uuid AND channel_id=encode($5,'hex')::uuid \
                     AND expected_session_generation=$6::text::numeric \
                     AND runtime_scope_ownership_generation=$7::text::numeric \

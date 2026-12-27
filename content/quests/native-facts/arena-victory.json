@@ -1,0 +1,5 @@
+{
+  "KICK_AFTER_SECONDS": 600,
+  "RADIUS": 5,
+  "VICTORY": "Victory! Head through the new teleporter into the next room."
+}

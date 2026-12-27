@@ -123,7 +123,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let source_key = &source.definition.production_key;
         let can = source_key == WATERING_CAN;
-        if !can && source_key != "oteryn:item.tibia.i13844" {
+        static ICE_FLOWER_SEEDS: std::sync::LazyLock<String> =
+            std::sync::LazyLock::new(|| format!("oteryn:item.tibia.i{}", rules::ICE_FLOWER_SEEDS));
+        if !can && source_key != &*ICE_FLOWER_SEEDS {
             return Ok(None);
         }
         let Some(ItemKey::Instance(pot)) = target else {

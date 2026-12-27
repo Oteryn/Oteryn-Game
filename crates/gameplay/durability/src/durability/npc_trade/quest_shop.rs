@@ -36,13 +36,7 @@ pub(super) async fn permitted(
         NpcTradeSide::Buy => ProjectV2ServiceOfferDirection::SellToPlayer,
         // These exchanges have their own pinned source and custody guards.
         NpcTradeSide::Exchange => {
-            return Ok(matches!(
-                request.cause.npc_key.as_str(),
-                "oteryn:npc.al_dee"
-                    | "oteryn:npc.seymour"
-                    | sinatuki_exchange::NPC
-                    | "oteryn:npc.uzgod"
-            ));
+            return Ok(is_fixed_exchange(&request.cause.npc_key));
         }
         NpcTradeSide::Sell => ProjectV2ServiceOfferDirection::BuyFromPlayer,
     };

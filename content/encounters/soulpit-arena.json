@@ -1,0 +1,22 @@
+{
+  "required_level": 8,
+  "max_participants": 5,
+  "wave_count": 4,
+  "monsters_per_wave": 7,
+  "time_limit_micros": 600000000,
+  "spawn_delay_micros": 4000000,
+  "wave_check_delay_micros": 4500000,
+  "obelisk_inactive_source_id": 47367,
+  "obelisk_active_source_id": 47379,
+  "oppressor_interval_micros": 2000000,
+  "oppressor_condition_micros": 3000000,
+  "intense_hex_damage_dealt_percent": 50,
+  "intense_hex_healing_received_percent": 50,
+  "soulseal_auth_micros": 10000000,
+  "arena_x": [32362, 32390],
+  "arena_y": [31132, 31153],
+  "obelisk_position": [32375, 31157, -8],
+  "boss_position": [32376, 31144, -8],
+  "exit_position": [32373, 31158, -8],
+  "arena_exit_position": [32375, 31153, -8]
+}

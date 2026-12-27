@@ -1,0 +1,27 @@
+{
+  "source": "Crystal 201189f8 data-global/scripts/world_changes/spawns_npc_by_time.lua:3-130,134-174",
+  "spawns": [
+    ["oteryn:npc.ghostly_wolf", {"Fixed": [33332, 32052, 7]}, "Night"],
+    ["oteryn:npc.talila", {"Fixed": [33504, 32222, 7]}, "Night"],
+    ["oteryn:npc.valindara", {"Fixed": [33504, 32222, 7]}, "Day"],
+    ["oteryn:npc.evrard_the_miller", {"Fixed": [32422, 32464, 7]}, "Day"],
+    ["oteryn:npc.evrard", {"Fixed": [32404, 32493, 6]}, "Night"],
+    ["oteryn:npc.innkeeper_alphonse", {"Placement": 7}, "Night"],
+    ["oteryn:npc.wes_the_blacksmith_day", {"Fixed": [32423, 32481, 5]}, "Day"],
+    ["oteryn:npc.wes_the_blacksmith_night", {"Fixed": [32374, 32467, 6]}, "Night"],
+    ["oteryn:npc.onfroi_day", {"Fixed": [32428, 32489, 5]}, "Day"],
+    ["oteryn:npc.onfroi_night", {"Fixed": [32429, 32487, 2]}, "Night"],
+    ["oteryn:npc.dal_the_huntress_day", {"Fixed": [32436, 32492, 5]}, "Day"],
+    ["oteryn:npc.dal_the_huntress_night", {"Fixed": [32436, 32494, 4]}, "Night"],
+    ["oteryn:npc.jehan_the_baker_day", {"Fixed": [32421, 32481, 4]}, "Day"],
+    ["oteryn:npc.jehan_the_baker_night", {"Fixed": [32391, 32458, 6]}, "Night"],
+    ["oteryn:npc.fral_the_butcher_day", {"Fixed": [32445, 32480, 4]}, "Day"],
+    ["oteryn:npc.fral_the_butcher_night", {"Fixed": [32399, 32496, 6]}, "Night"],
+    ["oteryn:npc.fitzmaurice", {"Placement": 7}, "Night"],
+    ["oteryn:npc.kesar_the_younger_day", {"Placement": 2}, "Day"],
+    ["oteryn:npc.kesar_the_younger_night", {"Placement": 3}, "Night"],
+    ["oteryn:npc.kesar_s_valet_day", {"Fixed": [32367, 32476, 2]}, "Day"],
+    ["oteryn:npc.kesar_s_valet_night", {"Fixed": [32372, 32473, 3]}, "Night"]
+  ],
+  "viola": "oteryn:npc.viola"
+}

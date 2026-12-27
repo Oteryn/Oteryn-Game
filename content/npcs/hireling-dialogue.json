@@ -1,0 +1,19 @@
+{
+  "missing_skill": "Sorry, but I do not have mastery in this skill yet.",
+  "food_choices": "Choose chilli con carniphila, svargrond salmon filet, carrion casserole, consecrated beef, roasted wyvern wings, carrot pie, tropical marinated tiger, or delicatessen salad.",
+  "skill_choices": "Would you like to boost your magic, melee, shielding, or distance skill?",
+  "choose_package": "Choose an imbuement package by name.",
+  "confirm_package": "Confirm this imbuement package with yes, or cancel with no.",
+  "unavailable_package": "Please choose an available imbuement package.",
+  "cancelled_package": "The imbuement package has not been purchased.",
+  "banking": "What can I do for you and your bank business?",
+  "meals": "A surprise costs 15000 gold; a specific meal costs 90000 gold. Which would you like?",
+  "goods": "Choose various, exercise weapons, equipment, distance, wands, rods, potions, runes, supplies, tools, postal, buy loot, or imbuement packages.",
+  "limited_goods": "While I'm not a trader, I still have a collection of various items to sell.",
+  "lamp": "Are you sure you want me to go back to my lamp?",
+  "not_owner": "You are not the master of this hireling.",
+  "stay": "Alright then, I will be here.",
+  "surprise": "Shall I prepare a surprise meal? Say yes or no.",
+  "invalid_meal": "Please choose a valid meal or skill for this order.",
+  "category": "Choose a category and page, or use next and previous."
+}

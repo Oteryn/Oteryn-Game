@@ -212,6 +212,29 @@ recovery. The shared eligibility check also covers forced admin World
 placement. Game returns `ADM_PRECONDITION_FAILED` if a pending reservation
 exists at preview or commit, preserving the reservation and source World.
 
+### Its own route
+
+The general v2 decision entry keeps refusing `TransferCharacterWorld`. Fresh
+execution has a separate entry behind `platform.world_transfer_enabled`, which
+is false by default and requires `platform.world_transfer_receipts_enabled`.
+When it is on, the consumer first reconciles the listed operation. Only an
+operation without a retained decision is executed, after a fresh account
+security read. The decision and its receipt commit in one transaction, and the
+existing v2 receipt route publishes them. A lost answer is recovered by the
+reconciliation, which returns the original bytes and never moves twice.
+
+A Character that has not chosen a vocation is refused with
+`CHAR_CMD_CHARACTER_NOT_TRANSFERABLE`. Items, equipment, depot, inbox, stash,
+guild membership, market offers and the other source obligations give the same
+code. Housing gives `CHAR_CMD_HOUSING_NOT_PREPARED`.
+
+After a Game restore, from recovery generation 2, this route decides nothing:
+a fresh operation stays pending, as for the other v2 commands. An expired one
+is closed by the recovery reconciliation when that is enabled.
+
+The switch may be turned on only with the accepted activation tracked by
+Oteryn/Oteryn-Platform#320.
+
 ## Commands outside this activation slice
 
 `ChangeCharacterSex` remains unsupported and flag-off. Its presence in the
@@ -220,8 +243,9 @@ or enabling sex changes.
 
 The shared v2 consumer switch (`OTERYN_CHARACTER_COMMANDS_V2_ENABLED` /
 `platform.services_v2_enabled`) dispatches the closed v2 vocabulary, but fresh
-execution is always limited by the durability allowlist to
-`ScheduleCharacterDeletion` and `CancelCharacterDeletion`.
+execution through it is always limited by the durability allowlist to
+`ScheduleCharacterDeletion` and `CancelCharacterDeletion`. World transfer has
+[its own route](#its-own-route), which is off.
 In generation 1, `RenameCharacter`, `ChangeCharacterSex` and
 `TransferCharacterWorld` receive
 `CHAR_CMD_UNSUPPORTED`. Before that gate, Game first returns conflict for a

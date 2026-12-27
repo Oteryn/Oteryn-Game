@@ -911,6 +911,18 @@ pub(super) fn extend(
     let mut transitions = catalogue.transitions.clone();
     for program in source.programs() {
         let writes = bounds::literal_write_bounds(program);
+        // A donor flag can become an expiry timestamp. Only a clock write
+        // authorizes the declared upper bound, never a read or an increment.
+        let timers: std::collections::BTreeSet<_> = program
+            .document
+            .rules
+            .iter()
+            .flat_map(|rule| &rule.effects)
+            .filter_map(|effect| match effect {
+                NpcRuleEffect::SetNowPlus { track, .. } => Some(track.as_str()),
+                _ => None,
+            })
+            .collect();
         for track in &program.document.tracks {
             if let Some(native) = tracks.get_mut(&track.key) {
                 let original = track
@@ -923,6 +935,9 @@ pub(super) fn extend(
                             && source_tracks.get(&track.key) == original.as_ref()))
                 {
                     return Err(format!("NPC source track conflict: {}", track.key));
+                }
+                if timers.contains(track.key.as_str()) {
+                    native.max = native.max.max(track.max);
                 }
                 // The Cave Spider entry is lowered before the NPC programme.
                 // Keep the programme's previously published rescue track range.

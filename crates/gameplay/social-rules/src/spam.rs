@@ -5,6 +5,10 @@
 //! ([`ChatLimiter::is_muted`] is read by the cast path). Room and private lines (CHAT-2B) share the
 //! bucket and the mute with local speech.
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/services/yell-cooldown.json"),
+    yell_seconds: u64,
+);
+
 use std::collections::VecDeque;
 
 use oteryn_simulation_determinism::SemanticTimeMicros;
@@ -20,7 +24,7 @@ const REFILL_MICROS: u64 = 2_500_000;
 /// seen at the next full-path yell.
 const LEVEL_RECHECK_MICROS: u64 = REFILL_MICROS;
 /// `CHAT0-RL-03`: 30 s between two yells.
-const YELL_COOLDOWN_MICROS: u64 = 30 * MICROS_PER_SECOND;
+const YELL_COOLDOWN_MICROS: u64 = PROFILE.yell_seconds * MICROS_PER_SECOND;
 /// `CHAT0-RL-04`: offences of the last 30 minutes count, at most the last 16.
 const OFFENCE_WINDOW_MICROS: u64 = 30 * 60 * MICROS_PER_SECOND;
 const OFFENCES_KEPT: usize = 16;

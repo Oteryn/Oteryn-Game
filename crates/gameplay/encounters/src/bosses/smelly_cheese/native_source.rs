@@ -26,7 +26,7 @@ pub(super) fn plan(
     };
     if entry.ability.key != PARENT
         || entry.ability.revision != "definition-r1"
-        || entry.encounter.key != "oteryn:encounter.crystal_smelly_cheese"
+        || entry.encounter.key != FACTS.encounter
     {
         return Err(AttackError::InvalidSource);
     }
@@ -42,10 +42,7 @@ pub(super) fn plan(
                 "../../../../../../apps/game-server/src/smelly_encounter_source.json"
             ))
             .ok()?;
-            let Data::Ability(profile) = witness
-                .profiles
-                .get("oteryn:ability.creature.smelly_cheese.berserk_pulse_2")?
-            else {
+            let Data::Ability(profile) = witness.profiles.get(FACTS.pulse)? else {
                 return None;
             };
             profile.details.clone()

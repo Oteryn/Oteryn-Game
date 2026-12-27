@@ -48,6 +48,10 @@ static CATALOGUE: LazyLock<Catalogue> = LazyLock::new(|| {
         .expect("invalid embedded furniture catalogue")
 });
 
+pub(super) fn preload_content() {
+    LazyLock::force(&CATALOGUE);
+}
+
 pub(super) static WRAP_TRANSFORMS: LazyLock<&[(u32, u32, u32)]> =
     LazyLock::new(|| &CATALOGUE.wrap_transforms);
 

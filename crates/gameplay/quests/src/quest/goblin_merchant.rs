@@ -30,6 +30,18 @@ pub const LOWER: Position = Position {
     floor: FACTS.lower_floor,
     ..UPPER
 };
+pub const UPPER_WINCH: u16 = FACTS.upper_handle;
+pub const LOWER_WINCH: u16 = FACTS.lower_handle;
+pub const PLATFORM: u16 = FACTS.platform;
+pub const RAIL: u16 = FACTS.switch;
+pub const UPPER_RAIL: u16 = FACTS.upper_winching;
+pub const LOWER_RAIL: u16 = FACTS.lower_winching;
+pub const WINCH_X: u16 = FACTS.sound_x;
+pub const UPPER_EXIT_Y: u16 = FACTS.upper_exit_y;
+pub const LOWER_EXIT_Y: u16 = FACTS.lower_exit_y;
+pub const DOWN_SOUND: &str = FACTS.down;
+pub const UP_SOUND: &str = FACTS.up;
+pub const REFUSAL: &str = FACTS.step_inside;
 const SOURCE: &str = FACTS.source;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

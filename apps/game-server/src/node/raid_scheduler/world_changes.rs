@@ -54,12 +54,7 @@ pub(in crate::node) fn project(
     };
     let servants = terrain_tools::voice_servants(draw);
     let mage = terrain_tools::voice_mage(draw(255));
-    for key in [
-        "oteryn:creature.diamond_servant",
-        "oteryn:creature.golden_servant",
-        "oteryn:creature.iron_servant",
-        "oteryn:creature.mad_mage",
-    ] {
+    for key in RAID_PROJECTION.voice {
         if oteryn_gameplay_world_change::owner::counter_admitted(CounterKind::TheirMastersVoice) {
             let policy = runtime.companion_policy(key)?;
             profiles.insert(
@@ -100,12 +95,14 @@ pub(in crate::node) fn project(
         if let Some((key, _)) = cohort.filter(|(key, _)| key.starts_with("their_masters_voice.")) {
             let home = (at.x, at.y, at.floor);
             let target = if key == "their_masters_voice.mage" {
-                (day.their_masters_voice && day.counter_stages[voice] == 3 && home == mage.1)
+                (day.their_masters_voice
+                    && day.counter_stages[voice] == RAID_PROJECTION.mage_stage
+                    && home == mage.1)
                     .then_some(mage.0)
             } else {
                 terrain_tools::voice_servant_ordinal(home).and_then(|ordinal| {
                     (day.their_masters_voice
-                        && day.counter_stages[voice] == 2
+                        && day.counter_stages[voice] == RAID_PROJECTION.servant_stage
                         && day.counter_progress[voice][2] & (1 << ordinal) == 0)
                         .then_some(servants[usize::from(ordinal)].0)
                 })
@@ -519,9 +516,13 @@ pub(in crate::node) fn project_map_parts(
     // World decisions cover every Channel, including regional bundles. Only
     // project physical sources on tiles this Channel actually loaded; a loaded
     // source still has to satisfy its exact appearance/revision checks.
+    let (x, y, floor) = RAID_PROJECTION.tower;
     if counter_admitted(K::MagesTower)
-        && base.tile(33143, 31527, -2).is_some()
-        && !facts.project_mage_tower_entry(base, day.counter_stages[K::MagesTower.index()] == 4)
+        && base.tile(x, y, floor).is_some()
+        && !facts.project_mage_tower_entry(
+            base,
+            day.counter_stages[K::MagesTower.index()] == RAID_PROJECTION.tower_stage,
+        )
     {
         return Err(refused());
     }
@@ -530,8 +531,8 @@ pub(in crate::node) fn project_map_parts(
         let stage = day.counter_stages[K::Nimmersatt.index()];
         for callback in nimmersatt::callbacks().map_err(|_| refused())? {
             let active = match callback.key.as_str() {
-                nimmersatt::SNOW | nimmersatt::WALL => stage == 1,
-                nimmersatt::CLAIM => stage == 2,
+                nimmersatt::SNOW | nimmersatt::WALL => stage == RAID_PROJECTION.snow_stage,
+                nimmersatt::CLAIM => stage == RAID_PROJECTION.claim_stage,
                 _ => continue,
             };
             install(
@@ -561,10 +562,10 @@ pub(in crate::node) fn project_map_parts(
             let stage = day.counter_stages[kind.index()];
             let eligible = match binding.action {
                 shared::SharedAction::HeartDestroyed | shared::SharedAction::SoulNetDestroyed => {
-                    stage == 1
+                    stage == RAID_PROJECTION.destruction_stage
                 }
                 shared::SharedAction::CoralPathCompleted
-                | shared::SharedAction::StairPathCompleted => stage == 2,
+                | shared::SharedAction::StairPathCompleted => stage == RAID_PROJECTION.path_stage,
                 _ => false,
             };
             eligible && day.shared_used_sources_mask & (1 << bit) == 0
@@ -576,7 +577,7 @@ pub(in crate::node) fn project_map_parts(
             install(
                 binding.position,
                 binding.appearance,
-                day.counter_stages[K::Deeplings.index()] == 3,
+                day.counter_stages[K::Deeplings.index()] == RAID_PROJECTION.deepling_boss_stage,
             )?;
         }
     }
@@ -585,7 +586,7 @@ pub(in crate::node) fn project_map_parts(
             install(
                 callback.selector.position.ok_or_else(refused)?,
                 callback.selector.appearance.ok_or_else(refused)?,
-                day.counter_stages[K::FireFeathered.index()] == 3,
+                day.counter_stages[K::FireFeathered.index()] == RAID_PROJECTION.serpent_stage,
             )?;
         }
     }

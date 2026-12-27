@@ -11,60 +11,46 @@
 /// The grant request's source kind; the event id is the kill's Bestiary occurrence.
 pub const SOURCE_KIND: &str = "oteryn:bestiary-kill";
 
-/// (difficulty, fully unlocked entries, key); `None` counts every difficulty.
-const COMPLETIONS: [(Option<&str>, usize, &str); 7] = [
-    (None, 1, "oteryn:achievement/hunting_permit"),
-    (Some("easy"), 10, "oteryn:achievement/little_adventure"),
-    (Some("easy"), 100, "oteryn:achievement/little_big_adventure"),
-    (Some("medium"), 10, "oteryn:achievement/contender"),
-    (Some("medium"), 100, "oteryn:achievement/serious_contender"),
-    (Some("hard"), 10, "oteryn:achievement/skilled_hunter"),
-    (Some("hard"), 100, "oteryn:achievement/master_hunter"),
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: &'a str,
+    completions: [(Option<&'a str>, usize, &'a str); 7],
+    kills: Vec<(&'a str, u32, &'a str)>,
+    deepling_defeats: Vec<(&'a str, &'a str)>,
+}
 
-/// (race, kills, key).
-const KILLS: [(&str, u32, &str); 1] = [(
-    "oteryn:creature.terrified_elephant",
-    5,
-    "oteryn:achievement/trail_of_the_ape_god",
-)];
-
-// TibiaWiki 62850/845107, 62456/845032 and 62459/845061 specify 300 defeats
-// of each species. Crystal 201189f8 has the definitions but no award producer.
-const DEEPLING_DEFEATS: [(&str, &str); 3] = [
-    (
-        "oteryn:creature.deepling_guard",
-        "oteryn:achievement/guardian_downfall",
-    ),
-    (
-        "oteryn:creature.deepling_spellsinger",
-        "oteryn:achievement/death_song",
-    ),
-    (
-        "oteryn:creature.deepling_warrior",
-        "oteryn:achievement/depth_dwellers",
-    ),
-];
+// A malformed embedded catalogue is a build defect.
+#[allow(clippy::expect_used)]
+static CATALOGUE: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../content/achievements/bestiary.json"
+    ))
+    .expect("invalid embedded bestiary catalogue")
+});
 
 /// These achievements count committed defeats, including when Bestiary grants bonus credit.
 pub fn deepling_defeats(race_key: &str) -> Option<crate::item_use_achievement::Counted> {
-    DEEPLING_DEFEATS.iter().find_map(|&(race, key)| {
+    CATALOGUE.deepling_defeats.iter().find_map(|&(race, key)| {
         (race == race_key).then_some(crate::item_use_achievement::Counted { key, total: 300 })
     })
 }
 
 /// Every key a kill can earn, for the catalogue check.
 pub fn all_keys() -> impl Iterator<Item = &'static str> {
-    COMPLETIONS
+    CATALOGUE
+        .completions
         .iter()
         .map(|(_, _, key)| *key)
-        .chain(KILLS.iter().map(|(_, _, key)| *key))
-        .chain(DEEPLING_DEFEATS.iter().map(|(_, key)| *key))
+        .chain(CATALOGUE.kills.iter().map(|(_, _, key)| *key))
+        .chain(CATALOGUE.deepling_defeats.iter().map(|(_, key)| *key))
 }
 
 /// The keys earned by holding `kill_count` kills of `race_key`.
 pub fn kill_count_keys(race_key: &str, kill_count: u32) -> impl Iterator<Item = &'static str> {
-    KILLS
+    CATALOGUE
+        .kills
         .iter()
         .filter(move |(race, kills, _)| *race == race_key && kill_count >= *kills)
         .map(|(_, _, key)| *key)
@@ -72,9 +58,9 @@ pub fn kill_count_keys(race_key: &str, kill_count: u32) -> impl Iterator<Item = 
 
 /// The keys earned by the difficulties of every fully unlocked entry.
 pub fn completion_keys<'a>(completed: impl IntoIterator<Item = &'a str>) -> Vec<&'static str> {
-    let mut counts = [0_usize; COMPLETIONS.len()];
+    let mut counts = CATALOGUE.completions.map(|_| 0_usize);
     for difficulty in completed {
-        for (count, (wanted, _, _)) in counts.iter_mut().zip(COMPLETIONS) {
+        for (count, (wanted, _, _)) in counts.iter_mut().zip(CATALOGUE.completions) {
             if wanted.is_none_or(|wanted| wanted == difficulty) {
                 *count += 1;
             }
@@ -82,10 +68,22 @@ pub fn completion_keys<'a>(completed: impl IntoIterator<Item = &'a str>) -> Vec<
     }
     counts
         .iter()
-        .zip(COMPLETIONS)
+        .zip(CATALOGUE.completions)
         .filter(|(count, (_, needed, _))| **count >= *needed)
         .map(|(_, (_, _, key))| key)
         .collect()
+}
+
+#[cfg(test)]
+#[test]
+fn bestiary_catalogue_invariants() {
+    assert_eq!(CATALOGUE.completions.len(), 7);
+    assert_eq!(CATALOGUE.kills.len(), 1);
+    assert_eq!(CATALOGUE.deepling_defeats.len(), 3);
+    assert_eq!(
+        all_keys().collect::<std::collections::BTreeSet<_>>().len(),
+        11
+    );
 }
 
 #[cfg(test)]

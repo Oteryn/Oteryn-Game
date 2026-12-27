@@ -4,25 +4,67 @@
 //! rewards are supplemented by TibiaWiki Echo Raid revision 1211164 and Echo Warden
 //! revision 1196691. The owner supplies random draws, live creature facts and time.
 
+crate::content_profile!(include_str!("../../../../../content/encounters/echo-warden.json"),
+    portal_item_id: u16,
+    portal_delay_ms: u64,
+    portal_ttl_ms: u64,
+    child_ttl_ms: u64,
+    spawn_chance_num: u32,
+    spawn_chance_den: u32,
+    warden_adds: u8,
+    warden_dust: u32,
+    aura_range: u16,
+    aura_interval_ms: u64,
+    spawn_step_ms: u64,
+    basic_scroll_min: u16,
+    basic_scroll_max: u16,
+);
+
+#[test]
+fn loads_echo_warden() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/encounters/echo-warden.json"
+    ))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "portal_item_id": PROFILE.portal_item_id,
+            "portal_delay_ms": PROFILE.portal_delay_ms,
+            "portal_ttl_ms": PROFILE.portal_ttl_ms,
+            "child_ttl_ms": PROFILE.child_ttl_ms,
+            "spawn_chance_num": PROFILE.spawn_chance_num,
+            "spawn_chance_den": PROFILE.spawn_chance_den,
+            "warden_adds": PROFILE.warden_adds,
+            "warden_dust": PROFILE.warden_dust,
+            "aura_range": PROFILE.aura_range,
+            "aura_interval_ms": PROFILE.aura_interval_ms,
+            "spawn_step_ms": PROFILE.spawn_step_ms,
+            "basic_scroll_min": PROFILE.basic_scroll_min,
+            "basic_scroll_max": PROFILE.basic_scroll_max,
+        })
+    );
+    Ok(())
+}
+
 /// `data-global/lib/core/echo_warden.lua:22-41`.
-pub const PORTAL_ITEM_ID: u16 = 54_133;
-pub const PORTAL_DELAY_MS: u64 = 30_000;
-pub const PORTAL_TTL_MS: u64 = 120_000;
+pub const PORTAL_ITEM_ID: u16 = PROFILE.portal_item_id;
+pub const PORTAL_DELAY_MS: u64 = PROFILE.portal_delay_ms;
+pub const PORTAL_TTL_MS: u64 = PROFILE.portal_ttl_ms;
 /// TibiaWiki Echo Raid revision 1211164: children remain for ten minutes.
-pub const CHILD_TTL_MS: u64 = 600_000;
-pub const SPAWN_CHANCE_NUM: u32 = 100;
-pub const SPAWN_CHANCE_DEN: u32 = 200_000;
+pub const CHILD_TTL_MS: u64 = PROFILE.child_ttl_ms;
+pub const SPAWN_CHANCE_NUM: u32 = PROFILE.spawn_chance_num;
+pub const SPAWN_CHANCE_DEN: u32 = PROFILE.spawn_chance_den;
 /// Tibia Global news 8996 (2026-10-06): four normal escorts per Warden raid.
 /// <https://www.tibia.com/news/?subtopic=newsarchive&id=8996>
-pub const WARDEN_ADDS: u8 = 4;
+pub const WARDEN_ADDS: u8 = PROFILE.warden_adds;
 /// Tibia Global news 8996: forge dust per eligible participant.
-pub const WARDEN_DUST: u32 = 50;
-pub const AURA_RANGE: u16 = 5;
-pub const AURA_INTERVAL_MS: u64 = 2_000;
-pub const SPAWN_STEP_MS: u64 = 400;
+pub const WARDEN_DUST: u32 = PROFILE.warden_dust;
+pub const AURA_RANGE: u16 = PROFILE.aura_range;
+pub const AURA_INTERVAL_MS: u64 = PROFILE.aura_interval_ms;
+pub const SPAWN_STEP_MS: u64 = PROFILE.spawn_step_ms;
 /// `data-global/scripts/custom/echo_warden/ondroploot_echo_warden.lua:10,22-24`.
-pub const BASIC_SCROLL_MIN: u16 = 53_751;
-pub const BASIC_SCROLL_MAX: u16 = 53_774;
+pub const BASIC_SCROLL_MIN: u16 = PROFILE.basic_scroll_min;
+pub const BASIC_SCROLL_MAX: u16 = PROFILE.basic_scroll_max;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EchoWardenError {

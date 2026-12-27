@@ -1,0 +1,13 @@
+{
+  "gnomally": "oteryn:npc.gnomally",
+  "rapanaio": "oteryn:npc.rapanaio",
+  "scutty": "oteryn:npc.scutty",
+  "in_service_of_yalahar_quest": "oteryn:quest.in_service_of_yalahar_quest",
+  "the_ape_city_quest": "oteryn:quest.the_ape_city_quest",
+  "the_hunt_for_the_sea_serpent": "oteryn:quest.the_hunt_for_the_sea_serpent",
+  "the_paradox_tower_quest": "oteryn:quest.the_paradox_tower_quest",
+  "wrath_of_the_emperor_quest": "oteryn:quest.wrath_of_the_emperor_quest",
+  "pemaret": "oteryn:npc.pemaret",
+  "tereban": "oteryn:npc.tereban",
+  "renown_topic": 122
+}

@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/dream-courts/broken-compass",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "npc": "oteryn:npc.andrew_lyze",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 51,
+      "next_topic": 10,
+      "storage": [],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i25746",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/andrew_lyze.lua:1-262"
+      ],
+      "fee": {
+        "gold": 10000,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "reply": [
+        "Here's your broken compass!"
+      ],
+      "failure_reply": [
+        "You don't have enough money."
+      ],
+      "failure_topic": 0
+    }
+  ]
+}

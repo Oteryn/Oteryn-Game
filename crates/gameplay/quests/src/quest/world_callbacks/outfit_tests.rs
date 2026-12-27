@@ -194,6 +194,32 @@ fn carried_source_requirements_reject_unbounded_and_ambiguous_inputs() -> Result
     Ok(())
 }
 
+/// Crystal's movements_teleportTo.lua gives "Spectulation" on the step into the liquid temple.
+#[test]
+fn a_passage_that_raises_its_stage_may_grant_an_achievement() -> Result<(), String> {
+    let document: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/world-callbacks/r4_secret_library.json"
+    ))
+    .map_err(|e| e.to_string())?;
+    let mut row = document["callbacks"]
+        .as_array()
+        .ok_or("callbacks")?
+        .iter()
+        .find(|c| c["key"] == "oteryn:quest-callback/secret-library/liquid-temple-entry")
+        .ok_or("liquid temple entry")?
+        .clone();
+    row["achievements"] = serde_json::json!(["oteryn:achievement/spectulation"]);
+    let encode =
+        |row: serde_json::Value| serde_json::json!({"schema":1,"callbacks":[row]}).to_string();
+    assert_eq!(parse(&encode(row.clone()))?.len(), 1);
+    row["storage"][0]["at_least"] = false.into();
+    assert!(
+        parse(&encode(row)).is_err(),
+        "a step that may be refused or repeated without a stage grants nothing"
+    );
+    Ok(())
+}
+
 #[test]
 fn world_reward_bundle_is_explicit_atomic_and_once_only() -> Result<(), String> {
     let document: serde_json::Value = serde_json::from_str(include_str!(

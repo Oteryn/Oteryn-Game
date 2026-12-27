@@ -1,0 +1,353 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/secret-library/ancient-map-32881",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32881,
+          "y": 32820,
+          "floor": -11
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/asuras/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_lament_asuras/movements_elemental_portals.lua:138-144"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i28908",
+          "count": 1
+        }
+      },
+      "success_message": "You have discovered an old writing desk that contains an ancient map."
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/ancient-map-32882",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32882,
+          "y": 32820,
+          "floor": -11
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/asuras/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_lament_asuras/movements_elemental_portals.lua:138-144"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i28908",
+          "count": 1
+        }
+      },
+      "success_message": "You have discovered an old writing desk that contains an ancient map."
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/bone-fiddle-2",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32808,
+          "y": 32765,
+          "floor": -10
+        },
+        "ordinal": 0,
+        "native": {
+          "position": {
+            "x": 32808,
+            "y": 32765,
+            "floor": -10
+          },
+          "appearance": 9856,
+          "ordinal": 0
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/asuras/questline",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_lament_asuras/actions_bonefiddle.lua:22-39"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i28493",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "storage_branch": true,
+        "direct_use_area": [
+          {
+            "x": 32807,
+            "y": 32762,
+            "floor": -10
+          },
+          {
+            "x": 32809,
+            "y": 32768,
+            "floor": -10
+          }
+        ],
+        "magic": {
+          "effect": 23
+        }
+      },
+      "success_message": "*There was once a maiden fair, with dark eyes and silken hair. Far away from home she died. No grave, no wake, no mourning.*"
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/bone-fiddle-4",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32808,
+          "y": 32765,
+          "floor": -10
+        },
+        "ordinal": 0,
+        "native": {
+          "position": {
+            "x": 32808,
+            "y": 32765,
+            "floor": -10
+          },
+          "appearance": 9856,
+          "ordinal": 0
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/asuras/questline",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_lament_asuras/actions_bonefiddle.lua:22-39"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i28493",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "storage_branch": true,
+        "direct_use_area": [
+          {
+            "x": 32807,
+            "y": 32762,
+            "floor": -10
+          },
+          {
+            "x": 32809,
+            "y": 32768,
+            "floor": -10
+          }
+        ],
+        "magic": {
+          "effect": 25
+        }
+      },
+      "success_message": "You are playing the Peacock Ballad and the portal opens."
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/bone-fiddle-5",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32808,
+          "y": 32765,
+          "floor": -10
+        },
+        "ordinal": 0,
+        "native": {
+          "position": {
+            "x": 32808,
+            "y": 32765,
+            "floor": -10
+          },
+          "appearance": 9856,
+          "ordinal": 0
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/asuras/questline",
+          "minimum": 5,
+          "maximum": 7,
+          "set": 5,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_lament_asuras/actions_bonefiddle.lua:22-39"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i28493",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "storage_branch": true,
+        "direct_use_area": [
+          {
+            "x": 32807,
+            "y": 32762,
+            "floor": -10
+          },
+          {
+            "x": 32809,
+            "y": 32768,
+            "floor": -10
+          }
+        ],
+        "magic": {
+          "effect": 25
+        }
+      },
+      "success_message": "You are playing the bone fiddle."
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/chalk",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33201,
+            "y": 31763,
+            "floor": -1
+          },
+          "appearance": 27836,
+          "ordinal": 0
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u11_80/the_secret_library/falcon_bastion/access",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/actions_entrance.lua:3-28"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i28468",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i2873"
+      },
+      "teleport": {
+        "x": 33356,
+        "y": 31309,
+        "floor": -4
+      },
+      "effects": {
+        "teleport_effect": 11
+      },
+      "success_message": "Once more you mix the chalk with a drop of your blood and a bit of water and renew the symbol on the floor..."
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/desk",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32743,
+            "y": 32689,
+            "floor": -10
+          },
+          "appearance": 27881,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/library_permission",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/library_area/actions_parchment.lua:1-54"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i28488",
+        "count": 1,
+        "selected_instance": true
+      }
+    }
+  ]
+}

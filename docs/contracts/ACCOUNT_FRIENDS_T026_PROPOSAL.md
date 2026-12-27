@@ -6,7 +6,7 @@ Friends uses capability 43 and the existing bounded VIP envelope.
 
 | Command | Operation | Input |
 |---|---|---|
-| 48 | 13 select main | No fields. Select the authenticated acting character. |
+| 48 | 13 select main | No fields. Select the authenticated acting character. Free for the first choice only: while the account has a main character, another one is refused with code 10. A later change is the Store service `store:main-character-change`. |
 | 48 | 14 invite account | `text` is an active character name in the global namespace. The sender needs Premium. |
 | 49 | 15 accept account invitation | `number` is a session-bound friend handle. |
 | 48 | 16 withdraw / revoke | `number` is a session-bound friend handle. |

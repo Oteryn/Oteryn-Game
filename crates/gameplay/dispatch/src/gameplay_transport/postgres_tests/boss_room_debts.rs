@@ -9,7 +9,7 @@ use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::connection::{
     ControlLossResult, FreshAdmissionAuthority, GraceExpiryResult,
 };
-use crate::gameplay_transport::encounter_phases::{DoorCall, KillCharge};
+use crate::gameplay_transport::encounter_phases::{ChargeSource, DoorCall, KillCharge};
 use crate::gameplay_transport::kill_reward::DrainOutcome;
 
 const PAID: &str = "oteryn:boss.debt_paid";
@@ -153,7 +153,21 @@ async fn kill_debt(
     assert!(owner.reconcile_source_boss(None).await);
     assert_eq!(rows(h, PAID).await?, 1);
     let states = owner.states.spell_states.lock().await;
-    assert!(states.encounter_phases.kill_debtors(1).is_empty());
+    let phases = &states.encounter_phases;
+    assert!(phases.kill_debtors(1).is_empty());
+
+    // A script whose command has the number of a boss is no debt of that death.
+    let script = ChargeSource::Script(crate::foundation::CommandId::new(7).map_err(debug)?);
+    phases.keep_kill_charge(KillCharge {
+        session: deps.admitted.game_session_id,
+        boss: OTHER,
+        creature: "oteryn:creature.debt",
+        cooldown_s: COOLDOWN_S,
+        replaces: true,
+        source: script,
+    });
+    assert!(phases.kill_charges_of_death(7).is_empty());
+    assert_eq!(phases.open_debts(), 1, "it is still owed");
     Ok(())
 }
 
@@ -245,7 +259,7 @@ async fn owe(
         creature: "oteryn:creature.debt",
         cooldown_s: COOLDOWN_S,
         replaces: false,
-        death,
+        source: ChargeSource::Kill(death),
     });
 }
 

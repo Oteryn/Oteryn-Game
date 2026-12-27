@@ -1,0 +1,18 @@
+{
+  "contract_version": 1,
+  "operation": "PublishStoreDeliveryReceiptV1",
+  "source_authority": "oteryn-game/store-consumer",
+  "issuer_authority": "OTERYN_PLATFORM_STORE_AUTHORITY",
+  "operation_kind": "DELIVER",
+  "operation_id": "0192b6a0-4c00-7000-8000-000000000734",
+  "binding_digest": "c4f5e6ad20e59adf280f9f9fce843ee4396a17e35ca4c434e1fbe328282d6d42",
+  "outcome": "COMMITTED",
+  "result_code": "STORE_OK",
+  "account_id": "0192b6a0-4c00-7000-8000-000000000101",
+  "entitlement_id": "0192b6a0-4c00-7000-8000-000000000634",
+  "product_id": "oteryn.store.character_service",
+  "product_version": "1",
+  "delivered_quantity": 1,
+  "recovery_generation": "7",
+  "decided_at": "1792756812"
+}

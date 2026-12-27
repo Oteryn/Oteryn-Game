@@ -947,6 +947,58 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/dream-courts/door-01",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32761,
+          "y": 32630,
+          "floor": -7
+        },
+        "action": 46315,
+        "appearance": 20450,
+        "native": {
+          "position": {
+            "x": 32761,
+            "y": 32630,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 20450
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32761,
+        "y": 32630,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/questline",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_quest_doors.lua:1-151"
+      ],
+      "failure_message": "The door seems to be sealed against unwanted intruders.",
+      "effects": {
+        "scripted_teleport": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/questline": 0
+      }
+    },
+    {
       "key": "oteryn:quest-callback/dream-courts/door-02",
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "use",
@@ -1091,6 +1143,58 @@
       "failure_message": "The door seems to be sealed against unwanted intruders.",
       "effects": {
         "scripted_teleport": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/door-05",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32719,
+          "y": 32264,
+          "floor": -8
+        },
+        "action": 46320,
+        "appearance": 5122,
+        "native": {
+          "position": {
+            "x": 32719,
+            "y": 32264,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 5122
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32719,
+        "y": 32264,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/cellar",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_quest_doors.lua:1-151"
+      ],
+      "failure_message": "The door seems to be sealed against unwanted intruders.",
+      "effects": {
+        "scripted_teleport": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/cellar": 0
       }
     },
     {
@@ -2745,6 +2849,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33553,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -2794,7 +2903,8 @@
       },
       "track_initials": {
         "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33553-32559",
@@ -2809,6 +2919,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33553,
+          "y": 32559,
+          "floor": -15
         }
       },
       "lever": null,
@@ -2855,7 +2970,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33553-32560",
@@ -2870,6 +2986,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33553,
+          "y": 32560,
+          "floor": -15
         }
       },
       "lever": null,
@@ -2916,7 +3037,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33553-32561",
@@ -2931,6 +3053,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33553,
+          "y": 32561,
+          "floor": -15
         }
       },
       "lever": null,
@@ -2977,7 +3104,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33553-32562",
@@ -2992,6 +3120,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33553,
+          "y": 32562,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3038,7 +3171,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33554-32558",
@@ -3053,6 +3187,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33554,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3099,7 +3238,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33554-32562",
@@ -3114,6 +3254,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33554,
+          "y": 32562,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3160,7 +3305,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33555-32558",
@@ -3175,6 +3321,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33555,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3221,7 +3372,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33555-32562",
@@ -3236,6 +3388,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33555,
+          "y": 32562,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3282,7 +3439,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33556-32558",
@@ -3297,6 +3455,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33556,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3343,7 +3506,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33557-32558",
@@ -3358,6 +3522,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33557,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3404,7 +3573,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33558-32558",
@@ -3419,6 +3589,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33558,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3465,7 +3640,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33559-32558",
@@ -3480,6 +3656,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33559,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3526,7 +3707,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33560-32558",
@@ -3541,6 +3723,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33560,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3587,7 +3774,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33561-32558",
@@ -3602,6 +3790,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33561,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3648,7 +3841,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33562-32558",
@@ -3663,6 +3857,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33562,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3709,7 +3908,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33563-32558",
@@ -3724,6 +3924,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33563,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3770,7 +3975,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33565-32558",
@@ -3785,6 +3991,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33565,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3831,7 +4042,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33565-32562",
@@ -3846,6 +4058,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33565,
+          "y": 32562,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3892,7 +4109,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33566-32558",
@@ -3907,6 +4125,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33566,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3953,7 +4176,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33566-32562",
@@ -3968,6 +4192,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33566,
+          "y": 32562,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4014,7 +4243,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33567-32558",
@@ -4029,6 +4259,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33567,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4075,7 +4310,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33567-32559",
@@ -4090,6 +4326,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33567,
+          "y": 32559,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4136,7 +4377,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33567-32562",
@@ -4151,6 +4393,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33567,
+          "y": 32562,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4197,7 +4444,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33568-32558",
@@ -4212,6 +4460,11 @@
           },
           "ordinal": 1,
           "appearance": 10600
+        },
+        "position": {
+          "x": 33568,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4258,7 +4511,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33568-32559",
@@ -4273,6 +4527,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33568,
+          "y": 32559,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4319,7 +4578,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33568-32562",
@@ -4334,6 +4594,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33568,
+          "y": 32562,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4380,7 +4645,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33569-32558",
@@ -4395,6 +4661,11 @@
           },
           "ordinal": 1,
           "appearance": 10593
+        },
+        "position": {
+          "x": 33569,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4441,7 +4712,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33569-32559",
@@ -4456,6 +4728,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33569,
+          "y": 32559,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4502,7 +4779,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33569-32561",
@@ -4517,6 +4795,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33569,
+          "y": 32561,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4563,7 +4846,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33569-32562",
@@ -4578,6 +4862,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33569,
+          "y": 32562,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4624,7 +4913,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lantern-32061-31937",
@@ -4946,6 +5236,774 @@
       },
       "requires_world_admission": true,
       "success_message": "The door opens."
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/mine-01",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32749,
+            "y": 32628,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 8865
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/got_axe",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:1-91"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_1",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 30
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29286",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You got a blue crystal!",
+      "effects": {
+        "success_percent": 10,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29287",
+          "count": 1
+        },
+        "item_reward_cycle": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_1"
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/mine-02",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32745,
+            "y": 32613,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 8865
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/got_axe",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:1-91"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_2",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 30
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29286",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You got a blue crystal!",
+      "effects": {
+        "success_percent": 10,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29287",
+          "count": 1
+        },
+        "item_reward_cycle": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_2"
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/mine-03",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32811,
+            "y": 32645,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 8865
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/got_axe",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:1-91"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_3",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 30
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29286",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You got a blue crystal!",
+      "effects": {
+        "success_percent": 10,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29287",
+          "count": 1
+        },
+        "item_reward_cycle": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_3"
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/mine-04",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32781,
+            "y": 32641,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 8865
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/got_axe",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:1-91"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_4",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 30
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29286",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You got a blue crystal!",
+      "effects": {
+        "success_percent": 10,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29287",
+          "count": 1
+        },
+        "item_reward_cycle": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_4"
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/mine-05",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32808,
+            "y": 32612,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 14940
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/got_axe",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:1-91"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_5",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 30
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29286",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You got a green crystal!",
+      "effects": {
+        "success_percent": 10,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29288",
+          "count": 1
+        },
+        "item_reward_cycle": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_5"
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/mine-06",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32775,
+            "y": 32600,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 14940
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/got_axe",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:1-91"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_6",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 30
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29286",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You got a green crystal!",
+      "effects": {
+        "success_percent": 10,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29288",
+          "count": 1
+        },
+        "item_reward_cycle": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_6"
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/mine-07",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32743,
+            "y": 32612,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 14940
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/got_axe",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:1-91"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_7",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 30
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29286",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You got a green crystal!",
+      "effects": {
+        "success_percent": 10,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29288",
+          "count": 1
+        },
+        "item_reward_cycle": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_7"
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/mine-08",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32761,
+            "y": 32630,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 14940
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/got_axe",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:1-91"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_8",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 30
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29286",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You got a green crystal!",
+      "effects": {
+        "success_percent": 10,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29288",
+          "count": 1
+        },
+        "item_reward_cycle": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_8"
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/mine-09",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32742,
+            "y": 32636,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 14974
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/got_axe",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:1-91"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_9",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 30
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29286",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You got a purple crystal!",
+      "effects": {
+        "success_percent": 10,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29289",
+          "count": 1
+        },
+        "item_reward_cycle": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_9"
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/mine-10",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32757,
+            "y": 32606,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 14974
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/got_axe",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:1-91"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_10",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 30
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29286",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You got a purple crystal!",
+      "effects": {
+        "success_percent": 10,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29289",
+          "count": 1
+        },
+        "item_reward_cycle": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_10"
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/mine-11",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32767,
+            "y": 32638,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 14974
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/got_axe",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:1-91"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_11",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 30
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29286",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You got a purple crystal!",
+      "effects": {
+        "success_percent": 10,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29289",
+          "count": 1
+        },
+        "item_reward_cycle": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_11"
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/mine-12",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32789,
+            "y": 32613,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 14974
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/got_axe",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:1-91"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_12",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 30
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29286",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "success_message": "You got a purple crystal!",
+      "effects": {
+        "success_percent": 10,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29289",
+          "count": 1
+        },
+        "item_reward_cycle": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/crystal_12"
+      }
     },
     {
       "key": "oteryn:quest-callback/dream-courts/minotaur-skull",
@@ -7608,6 +8666,66 @@
       "success_message": "You charge the winter ward stone and the engraved ice crystal glows in a blue light.",
       "track_initials": {
         "oteryn:quest-progress/quest/u12_00/the_dream_courts/ward_stones/okolnir_stone": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/ward-port-hope",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32769,
+            "y": 32621,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 29334
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/questline",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/ward_stones/port_hope_stone",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/ward_stones/count",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_charged_compass.lua:1-39"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i29294",
+        "count": 1,
+        "replacement": "oteryn:item.tibia.i29291",
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "success_message": "The energy is transferred to the rune stone. It glows now!",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/ward_stones/port_hope_stone": 0
       }
     }
   ]

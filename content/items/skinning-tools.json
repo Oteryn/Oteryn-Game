@@ -1,0 +1,8 @@
+{
+  "source": "Crystal fishing.lua:3-7, mechanical_fishing.lua:62-71 and skinning.lua:3-16,153-195 and register_actions.lua:1070-1078",
+  "rods": [3483, 9306],
+  "rabbit_knives": [3469, 5908, 9594, 9598],
+  "sculpture_tools": [5908, 5942],
+  "sculpture_targets": [7441, 7442, 7444, 7445, 10426],
+  "ice_successors": [7442, 7444, 7445, 7446]
+}

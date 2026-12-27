@@ -1,0 +1,32 @@
+{
+  "hole": [
+    32131,
+    31147,
+    3
+  ],
+  "landing": [
+    32131,
+    31146,
+    2
+  ],
+  "boss_x": [
+    32124,
+    32142
+  ],
+  "boss_y": [
+    31141,
+    31153
+  ],
+  "snow": [
+    799,
+    6594
+  ],
+  "boss": "oteryn:creature.man_in_the_cave",
+  "speech": "You have been roped up!",
+  "effect_tile": [
+    32131,
+    31146,
+    -2
+  ],
+  "effect": 11
+}

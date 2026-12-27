@@ -1,21 +1,37 @@
 //! Crystal murcion.lua onThink (:191-215) for Murcion.
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/rotten-blood-murcion/mechanics.json",
+    murcion_key: Key,
+    mushroom_key: Key,
+    elder_bloodjaw_key: Key,
+    mushroom_floor: u8,
+    mushroom_count_range_tiles: u16,
+    bloodjaw_count_range_tiles: u16,
+    summon_1_tiles: u8,
+    bloodjaw_1_tiles: u8,
+    wave_mushrooms: u8,
+    wave_interval_min_ms: u64,
+    wave_interval_max_ms: u64,
+}
+
 use super::RoomPosition;
 
 #[allow(
     non_upper_case_globals,
     reason = "the follow-up hook API requires this exported name"
 )]
-pub const MURCION_KEY: &str = "oteryn:creature.murcion";
-pub const MUSHROOM_KEY: &str = "oteryn:creature.mushroom";
-pub const ELDER_BLOODJAW_KEY: &str = "oteryn:creature.elder_bloodjaw";
-pub const MUSHROOM_FLOOR: u8 = 4;
-pub const MUSHROOM_COUNT_RANGE_TILES: u16 = 16;
-pub const BLOODJAW_COUNT_RANGE_TILES: u16 = 15;
-pub const SUMMON_1_TILES: u8 = 1;
-pub const BLOODJAW_1_TILES: u8 = 2;
-pub const WAVE_MUSHROOMS: u8 = 3;
-pub const WAVE_INTERVAL_MIN_MS: u64 = 8_000;
-pub const WAVE_INTERVAL_MAX_MS: u64 = 9_000;
+pub const MURCION_KEY: &str = FACTS.murcion_key;
+pub const MUSHROOM_KEY: &str = FACTS.mushroom_key;
+pub const ELDER_BLOODJAW_KEY: &str = FACTS.elder_bloodjaw_key;
+pub const MUSHROOM_FLOOR: u8 = FACTS.mushroom_floor;
+pub const MUSHROOM_COUNT_RANGE_TILES: u16 = FACTS.mushroom_count_range_tiles;
+pub const BLOODJAW_COUNT_RANGE_TILES: u16 = FACTS.bloodjaw_count_range_tiles;
+pub const SUMMON_1_TILES: u8 = FACTS.summon_1_tiles;
+pub const BLOODJAW_1_TILES: u8 = FACTS.bloodjaw_1_tiles;
+pub const WAVE_MUSHROOMS: u8 = FACTS.wave_mushrooms;
+pub const WAVE_INTERVAL_MIN_MS: u64 = FACTS.wave_interval_min_ms;
+pub const WAVE_INTERVAL_MAX_MS: u64 = FACTS.wave_interval_max_ms;
 
 /// How the caller places a creature: `Close` tries ten walkable tiles, then the centre;
 /// `Random` uses any tile within the offset.

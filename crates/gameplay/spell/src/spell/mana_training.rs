@@ -106,23 +106,25 @@ impl LiveManaTraining {
         tries: u64,
         now: u64,
     ) -> Result<(), TrainingError> {
-        if self.last_cast_micros.is_some_and(|previous| now < previous) {
-            return Err(TrainingError::StaleTime);
-        }
         if tries == 0 {
             return Ok(());
         }
+        let now = self.not_before_the_last_change(now);
         let pending = &mut self.pending_skills[family.index()];
         *pending = pending.saturating_add(tries).min(MAX_BUILD_PROGRESS);
         self.checkpoint_started_micros.get_or_insert(now);
         self.last_cast_micros = Some(now);
         Ok(())
     }
+    /// A swing or shot takes its time before it waits for its payment. A save of the training may
+    /// come in between; the tries and the mana are earned all the same and count from that save.
+    fn not_before_the_last_change(&self, now: u64) -> u64 {
+        self.last_cast_micros
+            .map_or(now, |previous| previous.max(now))
+    }
     /// Bank the mana of one paid action live. Whoever saves the training takes it along.
-    fn bank_mana(&mut self, paid_mana: u32, now: u64) -> Result<(), TrainingError> {
-        if self.last_cast_micros.is_some_and(|previous| now < previous) {
-            return Err(TrainingError::StaleTime);
-        }
+    fn bank_mana(&mut self, paid_mana: u32, now: u64) {
+        let now = self.not_before_the_last_change(now);
         self.pending_mana = self
             .pending_mana
             .saturating_add(mana_training_gain(paid_mana))
@@ -131,7 +133,6 @@ impl LiveManaTraining {
             self.checkpoint_started_micros.get_or_insert(now);
         }
         self.last_cast_micros = Some(now);
-        Ok(())
     }
     pub fn durable(&self) -> &DurableBuildState {
         &self.durable
@@ -390,7 +391,7 @@ impl super::cast::PlayerSpellState {
         let current = self.training.as_ref().ok_or(TrainingError::InvalidBuild)?;
         let stage = if self.training_listed {
             let mut live = current.clone();
-            live.bank_mana(source_training_mana, now)?;
+            live.bank_mana(source_training_mana, now);
             TrainingStage::Live(live)
         } else {
             current.prepare_paid_cast(source_training_mana, now, formula, occurrence)?
@@ -708,7 +709,7 @@ impl super::cast::PlayerSpellState {
             && !self.drome_practice
             && let Some(training) = next.training.as_mut()
         {
-            training.bank_mana(mana, now).ok()?;
+            training.bank_mana(mana, now);
         }
         Some(next)
     }

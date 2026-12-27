@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EventDefinitionPage",
+  "type": "object",
+  "properties": {
+    "definitions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EventDefinition"
+      },
+      "maxItems": 100
+    },
+    "next_cursor": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "observed_at_ms": {
+      "type": "string"
+    },
+    "world_id": {
+      "$ref": "#/$defs/EnforcementId"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "world_id",
+    "observed_at_ms",
+    "definitions"
+  ],
+  "$defs": {
+    "EnforcementId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "EventDefinition": {
+      "description": "One raid that has a schedule in the active reset of the World.",
+      "type": "object",
+      "properties": {
+        "active_instance_id": {
+          "description": "The reserved or running instance of this definition.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "definition_revision": {
+          "type": "string"
+        },
+        "event_definition_id": {
+          "type": "string"
+        },
+        "last_started_at_ms": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reset_epoch": {
+          "type": "string"
+        },
+        "startable": {
+          "description": "Whether the scheduler would have taken a START at `observed_at_ms`. The node also checks its\nown allowlist, the catalogue and the pause between raids.",
+          "type": "boolean"
+        },
+        "state_revision": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "event_definition_id",
+        "definition_revision",
+        "state_revision",
+        "reset_epoch",
+        "startable"
+      ]
+    }
+  }
+}

@@ -110,6 +110,7 @@ impl RoomFixture {
             phase: None,
             skirmish: None,
             sequence: None,
+            busy: None,
         };
         Ok(Self {
             runtime,

@@ -121,11 +121,22 @@ pub(super) async fn write_schedules(
     Ok(())
 }
 
+/// The class of the raid definition a firing came from (migration 5240). Only
+/// a fixed-calendar raid may reach the public World daily snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PublicRaidClass {
+    /// Not known here: the World daily snapshot is withheld for the epoch.
+    Unclassified = 0,
+    Private = 1,
+    FixedCalendar = 2,
+}
+
 pub(super) async fn write_transition(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
     key: &ProductionKey,
     transition: &RaidTransition,
+    class: PublicRaidClass,
 ) -> Result<(), RaidStoreError> {
     let after = transition.after();
     if let Some(firing) = &after.latest_firing {
@@ -145,9 +156,20 @@ pub(super) async fn write_transition(
                 .bind(world.as_bytes().as_slice()).bind(key.as_str()).bind(firing.ordinal.to_string()).bind(state)
                 .execute(&mut **tx).await?;
         } else {
-            sqlx::query("INSERT INTO public.game_world_raid_firings(world_id,raid_key,ordinal,firing_id,reset_epoch,fired_at_ms,deadline_ms,bundle_digest,state) VALUES(encode($1,'hex')::uuid,$2,$3::text::numeric,encode($4,'hex')::uuid,$5::text::numeric,$6,$7,$8,$9)")
+            // Only the fixed-slot planner consumes a slot on a new firing, so an
+            // advanced slot is both the exact one served and proof of the class.
+            let slot = after
+                .last_fixed_slot_ms
+                .filter(|slot| transition.before().last_fixed_slot_ms != Some(*slot));
+            let class = if slot.is_some() {
+                PublicRaidClass::FixedCalendar
+            } else {
+                class
+            };
+            sqlx::query("INSERT INTO public.game_world_raid_firings(world_id,raid_key,ordinal,firing_id,reset_epoch,fired_at_ms,deadline_ms,bundle_digest,state,public_daily_policy,public_fixed_slot_ms) VALUES(encode($1,'hex')::uuid,$2,$3::text::numeric,encode($4,'hex')::uuid,$5::text::numeric,$6,$7,$8,$9,$10,$11)")
                 .bind(world.as_bytes().as_slice()).bind(key.as_str()).bind(firing.ordinal.to_string()).bind(firing.firing_id.as_slice())
                 .bind(firing.reset_epoch.to_string()).bind(firing.fired_at_ms).bind(firing.deadline_ms).bind(firing.bundle_digest.as_slice()).bind(state)
+                .bind(class as i16).bind(slot)
                 .execute(&mut **tx).await?;
         }
     }

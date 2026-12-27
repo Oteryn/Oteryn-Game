@@ -12,7 +12,29 @@ pub const SOULPIT_TEMPLATE_KEY: &str = "oteryn:room.soulpit";
 pub const SOULPIT_TEMPLATE_REVISION: &str = "crystal-201189f-soulpit-r1";
 // MovementLocalPosition and Bundle collision retain source-z=8; map TilePos
 // projects this once to -8 (bundle_spell_tiles::tile_pos / bundle_map_position).
-pub const SOULPIT_BOUNDS: [i32; 6] = [32362, 31132, 32390, 31162, 8, 8];
+pub mod layout {
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../content/encounters/soulpit/layout.json"),
+        soulpit_bounds: [i32; 6],
+        staging: [i32; 2],
+        entry: [i32; 2],
+        exit: [i32; 2],
+        boss: [i32; 2],
+    );
+    pub const SOULPIT_BOUNDS: [i32; 6] = PROFILE.soulpit_bounds;
+    pub const STAGING: [i32; 2] = PROFILE.staging;
+    pub const ENTRY: [i32; 2] = PROFILE.entry;
+    pub const EXIT: [i32; 2] = PROFILE.exit;
+    pub const BOSS: [i32; 2] = PROFILE.boss;
+}
+pub use layout::SOULPIT_BOUNDS;
+#[test]
+fn soulpit_layout_loads() {
+    for [x, y] in [layout::STAGING, layout::ENTRY, layout::EXIT, layout::BOSS] {
+        assert!((SOULPIT_BOUNDS[0]..=SOULPIT_BOUNDS[2]).contains(&x));
+        assert!((SOULPIT_BOUNDS[1]..=SOULPIT_BOUNDS[3]).contains(&y));
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SoulpitTemplateRefusal {
@@ -20,6 +42,38 @@ pub enum SoulpitTemplateRefusal {
     ContentChanged,
     SourceMapUnavailable,
     UnknownPlacement,
+}
+
+pub mod oppressor {
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../content/encounters/soulpit/oppressor.json"),
+        root: [[u8; 15]; 15],
+        fear: [[u8; 5]; 5],
+        rooted_key: Key,
+        feared_key: Key,
+        powerless_key: Key,
+        intense_hex_key: Key,
+        duration_ms: u32,
+        hex_percent: u8,
+    );
+    pub const ROOT: [[u8; 15]; 15] = PROFILE.root;
+    pub const FEAR: [[u8; 5]; 5] = PROFILE.fear;
+    pub const ROOTED_KEY: &str = PROFILE.rooted_key;
+    pub const FEARED_KEY: &str = PROFILE.feared_key;
+    pub const POWERLESS_KEY: &str = PROFILE.powerless_key;
+    pub const INTENSE_HEX_KEY: &str = PROFILE.intense_hex_key;
+    pub const DURATION_MS: u32 = PROFILE.duration_ms;
+    pub const HEX_PERCENT: u8 = PROFILE.hex_percent;
+}
+#[test]
+fn oppressor_loads() {
+    assert!(
+        oppressor::ROOT
+            .iter()
+            .flatten()
+            .chain(oppressor::FEAR.iter().flatten())
+            .all(|v| *v <= 1)
+    );
 }
 
 #[cfg(test)]
@@ -214,23 +268,23 @@ impl QualifiedSoulpitActivityTemplate {
     }
     pub fn staging_positions(&self) -> [LogicalCell; 5] {
         std::array::from_fn(|slot| LogicalCell {
-            x: 32375,
-            y: 31158 + slot as i32,
-            z: 8,
+            x: layout::STAGING[0],
+            y: layout::STAGING[1] + slot as i32,
+            z: SOULPIT_BOUNDS[4],
         })
     }
     pub fn entry_positions(&self) -> [LogicalCell; 5] {
         std::array::from_fn(|slot| LogicalCell {
-            x: 32373 + slot as i32,
-            y: 31151,
-            z: 8,
+            x: layout::ENTRY[0] + slot as i32,
+            y: layout::ENTRY[1],
+            z: SOULPIT_BOUNDS[4],
         })
     }
     pub const fn exit_position(&self) -> LogicalCell {
         LogicalCell {
-            x: 32373,
-            y: 31158,
-            z: 8,
+            x: layout::EXIT[0],
+            y: layout::EXIT[1],
+            z: SOULPIT_BOUNDS[4],
         }
     }
     pub fn issue_runtime_pin(
@@ -279,9 +333,9 @@ impl ContentActivationController {
             .bounded_bundle_activity_view(
                 SOULPIT_BOUNDS,
                 crate::content::NativeEntryStart {
-                    x: 32373,
-                    y: 31151,
-                    floor: 8,
+                    x: layout::ENTRY[0],
+                    y: layout::ENTRY[1],
+                    floor: SOULPIT_BOUNDS[4] as i16,
                 },
             )
             .ok_or(SoulpitTemplateRefusal::SourceMapUnavailable)?;
@@ -299,9 +353,9 @@ impl ContentActivationController {
             .chain([
                 template.exit_position(),
                 LogicalCell {
-                    x: 32376,
-                    y: 31144,
-                    z: 8,
+                    x: layout::BOSS[0],
+                    y: layout::BOSS[1],
+                    z: SOULPIT_BOUNDS[4],
                 },
             ])
         {

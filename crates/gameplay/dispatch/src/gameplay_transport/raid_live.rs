@@ -449,7 +449,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if selected.definition.waves.iter().any(|wave| {
                 wave.entries
                     .iter()
-                    .any(|entry| entry.creature.as_str() == "oteryn:creature.feroxa")
+                    .any(|entry| entry.creature.as_str() == FEROXA_FORMS.feroxa)
             }) {
                 for status in runtime.raid_creatures(identity.firing_id).map_err(|_| ())? {
                     let RaidSpawnOutcome::Placed(actor) = status.outcome else {
@@ -461,18 +461,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let Ok(snapshot) = runtime.companion_snapshot(actor) else {
                         continue;
                     };
-                    if snapshot.state.policy.definition_key != "oteryn:creature.feroxa"
-                        || snapshot.maximum_health != 100_000
-                        || snapshot.health > 50_000
+                    if snapshot.state.policy.definition_key != FEROXA_FORMS.feroxa
+                        || snapshot.maximum_health != FEROXA_FORMS.first_health
+                        || snapshot.health > FEROXA_FORMS.second_health
                     {
                         continue;
                     }
-                    let Ok(policy) = runtime.companion_policy("oteryn:creature.feroxa2") else {
+                    let Ok(policy) = runtime.companion_policy(FEROXA_FORMS.feroxa2) else {
                         continue;
                     };
                     let Ok(next) =
                         oteryn_gameplay_entities::carrier::NativeRaidSpawnSpec::qualified(
-                            "oteryn:creature.feroxa2",
+                            FEROXA_FORMS.feroxa2,
                             &policy.definition_revision,
                             runtime.content_pin().server_artifact_digest(),
                             true,
@@ -1158,18 +1158,31 @@ pub(super) fn advance_feroxa_forms(
         };
         let key = body.state.policy.definition_key.as_str();
         let next = match (key, body.maximum_health, body.health) {
-            ("oteryn:creature.feroxa", 100_000, 1..=50_000) => "oteryn:creature.feroxa2",
-            ("oteryn:creature.feroxa2", 50_000, 1..=25_000) => {
+            (form, maximum, health)
+                if form == FEROXA_FORMS.feroxa
+                    && maximum == FEROXA_FORMS.first_health
+                    && (1..=FEROXA_FORMS.second_health).contains(&health) =>
+            {
+                FEROXA_FORMS.feroxa2
+            }
+            (form, maximum, health)
+                if form == FEROXA_FORMS.feroxa2
+                    && maximum == FEROXA_FORMS.second_health
+                    && (1..=FEROXA_FORMS.second_threshold).contains(&health) =>
+            {
                 match oteryn_gameplay_encounter_rules::raid::RaidRandom::new(seed, firing)
                     .feroxa_form()
                 {
-                    Ok(3) => "oteryn:creature.feroxa3",
-                    Ok(4) => "oteryn:creature.feroxa4",
+                    Ok(3) => FEROXA_FORMS.feroxa3,
+                    Ok(4) => FEROXA_FORMS.feroxa4,
                     _ => continue,
                 }
             }
-            ("oteryn:creature.feroxa3" | "oteryn:creature.feroxa4", 130_000, 0) => {
-                "oteryn:creature.feroxa5"
+            (form, maximum, 0)
+                if maximum == FEROXA_FORMS.intermediate_health
+                    && [FEROXA_FORMS.feroxa3, FEROXA_FORMS.feroxa4].contains(&form) =>
+            {
+                FEROXA_FORMS.feroxa5
             }
             _ => continue,
         };
@@ -1188,8 +1201,10 @@ pub(super) fn advance_feroxa_forms(
                     .ok()
                     .and_then(i8::checked_neg),
             ) {
-                map.facts
-                    .emit_movement_effect(crate::map::overlay::TilePos { x, y, floor }, 3);
+                map.facts.emit_movement_effect(
+                    crate::map::overlay::TilePos { x, y, floor },
+                    FEROXA_FORMS.poff,
+                );
             }
         }
     }
@@ -1205,18 +1220,16 @@ pub(super) fn continue_feroxa_death(
         return false;
     };
     if body.health != 0
-        || body.maximum_health != 130_000
-        || !matches!(
-            body.state.policy.definition_key.as_str(),
-            "oteryn:creature.feroxa3" | "oteryn:creature.feroxa4"
-        )
+        || body.maximum_health != FEROXA_FORMS.intermediate_health
+        || ![FEROXA_FORMS.feroxa3, FEROXA_FORMS.feroxa4]
+            .contains(&body.state.policy.definition_key.as_str())
     {
         return false;
     }
     let Ok(Some(identity)) = runtime.raid_identity_for_actor_including_dead(actor) else {
         return false;
     };
-    continue_feroxa_body(runtime, identity, &body, "oteryn:creature.feroxa5")
+    continue_feroxa_body(runtime, identity, &body, FEROXA_FORMS.feroxa5)
 }
 
 fn continue_feroxa_body(
@@ -1253,4 +1266,33 @@ fn continue_feroxa_body(
                     .iter()
                     .any(|status| status.identity == identity && status.replacement_pending)
             })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FeroxaForms<'a> {
+    feroxa: &'a str,
+    feroxa2: &'a str,
+    feroxa3: &'a str,
+    feroxa4: &'a str,
+    feroxa5: &'a str,
+    first_health: i64,
+    second_health: i64,
+    second_threshold: i64,
+    intermediate_health: i64,
+    poff: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static FEROXA_FORMS: std::sync::LazyLock<FeroxaForms<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/raids/feroxa-forms.json"
+    ))
+    .expect("invalid feroxa-forms content")
+});
+
+#[test]
+fn loads_feroxa_forms() {
+    assert!(FEROXA_FORMS.second_threshold < FEROXA_FORMS.second_health);
 }

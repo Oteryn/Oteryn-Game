@@ -96,6 +96,7 @@ pub(super) const fn response_bytes(operation: Operation) -> Option<usize> {
         Operation::PublishWorldTransferRecoveryEvidenceV1 => {
             Some(crate::transfer_placement::RECOVERY_ACK_BYTES)
         }
+        Operation::PublishWorldCreationPolicyV1 => Some(crate::creation_policy::RESPONSE_BYTES),
         Operation::PublishCharacterCommandReceiptV1
         | Operation::PublishAccountClosureCommandReceiptV2
         | Operation::PublishAccountClosureV1
@@ -432,22 +433,30 @@ impl MtlsSource {
             capacity: TransientCapacity::new(),
         }
     }
-}
 
-impl CommandSource for MtlsSource {
-    async fn exchange(&mut self, operation: Operation, body: &str) -> Result<Vec<u8>, Failure> {
+    /// Any answered status with its body.
+    pub(crate) async fn exchange_status(
+        &mut self,
+        operation: Operation,
+        body: &str,
+    ) -> Result<(u16, Vec<u8>), Failure> {
         let mut permit = self
             .capacity
             .try_queue()
             .map_err(|_| Failure::Unavailable)?;
         permit.try_activate().map_err(|_| Failure::Unavailable)?;
-        let (status, raw) =
-            http1_mtls::exchange_with_status(&self.descriptor.0, operation, body, &mut permit)
-                .await
-                .map_err(|error| match error {
-                    SourceError::OversizedOk => Failure::Oversized,
-                    _ => Failure::Unavailable,
-                })?;
+        http1_mtls::exchange_with_status(&self.descriptor.0, operation, body, &mut permit)
+            .await
+            .map_err(|error| match error {
+                SourceError::OversizedOk => Failure::Oversized,
+                _ => Failure::Unavailable,
+            })
+    }
+}
+
+impl CommandSource for MtlsSource {
+    async fn exchange(&mut self, operation: Operation, body: &str) -> Result<Vec<u8>, Failure> {
+        let (status, raw) = self.exchange_status(operation, body).await?;
         if status == 200 {
             Ok(raw)
         } else {
@@ -553,6 +562,15 @@ pub trait Decider: Send {
         _receipt: &[u8],
     ) -> impl Future<Output = Result<(), SourceError>> + Send {
         async { Err(SourceError::Unavailable) }
+    }
+
+    /// Execute a World transfer for which the reconciliation found no retained decision.
+    fn decide_world_transfer(
+        &mut self,
+        _key: &Key,
+        _input: Input<'_>,
+    ) -> impl Future<Output = Decision> + Send {
+        async { Decision::Transient }
     }
 
     /// V2 has a separate decision entry: no downgrade through a v1 writer.
@@ -804,6 +822,7 @@ mod services;
 pub struct Consumer<C, S, D> {
     services_enabled: bool,
     services_wire: bool,
+    world_transfer_enabled: bool,
     world_transfer_receipts_enabled: bool,
     world_transfer_recovery_enabled: bool,
     other_cursor: Cursor,
@@ -829,6 +848,7 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
         Self {
             services_enabled: false,
             services_wire: false,
+            world_transfer_enabled: false,
             world_transfer_receipts_enabled: false,
             world_transfer_recovery_enabled: false,
             other_cursor: cursor.clone(),
@@ -1061,6 +1081,9 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
                 WorldTransferReceiptEvidence::Conflict => Ok(Decision::Conflict),
                 WorldTransferReceiptEvidence::NotIssued => Err("not_issued"),
                 WorldTransferReceiptEvidence::ReadFailed => Err("read_failed"),
+                WorldTransferReceiptEvidence::IssuedUnknown if self.world_transfer_enabled => {
+                    Ok(self.decider.decide_world_transfer(&entry.key, input).await)
+                }
                 WorldTransferReceiptEvidence::IssuedUnknown => Err("issued_unknown"),
                 WorldTransferReceiptEvidence::Recovered(evidence)
                     if self.world_transfer_recovery_enabled =>

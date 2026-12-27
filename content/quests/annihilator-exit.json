@@ -1,0 +1,11 @@
+{
+  "reward_room": [
+    33227,
+    31659,
+    -13
+  ],
+  "entry": "oteryn:quest-callback/annihilator-entry",
+  "claim": "oteryn:reward-claim.quest.u7_24.the_annihilator.reward",
+  "transfer_after_us": 600000000,
+  "effect": 11
+}

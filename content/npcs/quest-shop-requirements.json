@@ -1,0 +1,11 @@
+{
+  "albinius": "oteryn:npc.albinius",
+  "blank_imbuement_scroll": "oteryn:item.tibia.i51442",
+  "heavy_old_tome": "oteryn:item.tibia.i23986",
+  "forgotten_knowledge": "oteryn:quest.forgotten_knowledge_quest",
+  "ordinary_unlock_value": 1,
+  "tomes": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/tomes",
+  "telas": "oteryn:npc.telas",
+  "shadows": "oteryn:quest.shadows_of_yalahar_quest",
+  "door": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_final"
+}

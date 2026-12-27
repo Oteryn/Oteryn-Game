@@ -1066,13 +1066,20 @@ impl Callback {
         }
     }
 
-    /// Uses the same-floor Chebyshev rule; legacy callbacks retain one-cell reach.
+    /// Uses the same-floor Chebyshev rule; legacy callbacks retain one-cell reach. A far use
+    /// ends at the edge of the screen: never more than 5 rows (Crystal Actions::canUseFar).
     #[must_use]
     pub fn reaches(&self, actor: Position, target: Position) -> bool {
         (self.fixed_horn_target() && self.selector.position == Some(target))
             || actor.floor == target.floor
                 && actor.x.abs_diff(target.x) <= u16::from(self.use_range)
-                && actor.y.abs_diff(target.y) <= u16::from(self.use_range)
+                && actor.y.abs_diff(target.y) <= u16::from(self.use_range.min(5))
+    }
+
+    /// Whether the use also needs a free line to its target.
+    #[must_use]
+    pub fn far_use(&self) -> bool {
+        self.use_range > 2
     }
 
     pub fn fixed_horn_target(&self) -> bool {
@@ -1775,6 +1782,7 @@ fn answer_apart(peer: &Callback, callback: &Callback) -> bool {
         || phase::exclusive(peer, callback)
         || puzzle::distinct_forms(peer, callback)
         || civic_alternatives(peer, callback)
+        || super::first_pull::step(peer, callback).is_some()
         || phase::disjoint(peer, callback)
         || phase::hoard_reentry_pair(peer, callback)
         || guarded_routes::disjoint(callback, peer)
@@ -1818,7 +1826,10 @@ pub(super) fn shares_ownership(left: &Callback, right: &Callback) -> bool {
 
 /// Both rows can answer one World event.
 pub(super) fn shares_event(left: &Callback, right: &Callback) -> bool {
-    left.trigger == right.trigger && selectors_share_event(&left.selector, &right.selector)
+    left.trigger == right.trigger
+        && selectors_share_event(&left.selector, &right.selector)
+        && !super::quest_scripts::credits(&left.key)
+        && !super::quest_scripts::credits(&right.key)
 }
 
 fn selectors_share_event(left: &Selector, right: &Selector) -> bool {
@@ -1879,6 +1890,9 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
     }
     let mut keys = BTreeSet::new();
     validate_definition_targets(callbacks)?;
+    super::callback_gates::check_registry(callbacks)?;
+    super::entry_cooldowns::check_registry(callbacks)?;
+    super::live_targets::check_registry(callbacks)?;
     endurance::check_registry(callbacks)?;
     target_range::check_registry(callbacks)?;
     let mut selectors = BTreeMap::<Vec<u8>, Vec<&Callback>>::new();
@@ -1957,7 +1971,12 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                 callback.key
             ));
         }
-        if callback.selector.target_definition.is_some() {
+        // Dispatch excludes script credits from both use and step selection. Their
+        // keys are still unique, even when several dice outcomes name the same tile.
+        if callback.selector.target_definition.is_some()
+            || super::live_targets::of(&callback.key).is_some()
+            || super::quest_scripts::credits(&callback.key)
+        {
             continue;
         }
         let bewitched_item = callback
@@ -2122,7 +2141,8 @@ fn validate_document(
                 let dangerous_depths = gnome_chart
                     || cartography
                     || super::threatened_dreams::retains_panpipes(callback)
-                    || super::threatened_dreams::fills_light_vessel(callback);
+                    || super::threatened_dreams::fills_light_vessel(callback)
+                    || super::callback_permits::area_tool(callback);
                 callback.trigger != Trigger::Use
                     || callback.actor_kind != ActorKind::Player
                     || !callback.requires_world_admission
@@ -2253,7 +2273,8 @@ fn validate_document(
             || !super::valid_quest_key(&callback.key)
             || !super::valid_quest_key(&callback.quest)
             || !keys.insert(&callback.key)
-            || callback.use_range > 2
+            || callback.use_range > 7
+            || (callback.far_use() && callback.item_on_target.is_none())
             || (callback.use_range == 0
                 && (callback.direct_native_tool_anchor().is_none()
                     || callback.effects.direct_use_area.is_some()))
@@ -2274,6 +2295,7 @@ fn validate_document(
                 && selector.action.is_none()
                 && selector.native.is_none()
                 && selector.target_definition.is_none()
+                && super::live_targets::of(&callback.key).is_none()
                 && callback.effects.place_item.is_none()
                 && callback.effects.carried_target_transform.is_none()
                 && !callback.effects.loot_merchant
@@ -3251,6 +3273,12 @@ pub fn gated_binding(callback: &Callback) -> Result<Option<[u8; 32]>, String> {
         .and_then(serde_json::Value::as_object_mut)
     {
         effects.remove("tool_refusal");
+        if let Some(encounter) = effects
+            .get_mut("encounter")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            encounter.remove("busy");
+        }
     }
     let bytes = serde_json::to_vec(&value).map_err(|error| error.to_string())?;
     Ok(Some(Sha256::digest(bytes).into()))

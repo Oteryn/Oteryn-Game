@@ -15,9 +15,24 @@ This is an ADM v1 command for a scoped senior GM holding `game.world.broadcast`.
 | `message` | Exactly `{"kind":"TEXT","text":"…"}` or `{"kind":"TEMPLATE","template_id":"…","template_revision":"…","substitutions":{}}`. The template ID and substitution keys start with a lowercase ASCII letter, use lowercase letters, digits or underscores, and are at most 32 bytes. The current enabled template revision must match. |
 | `starts_at`, `broadcast_expires_at` | UTC RFC3339 strings at whole-second precision, with a literal `Z`. Expiry follows the start by at most 15 minutes. Preview and admission require an unexpired schedule and a start at most 24 hours ahead. |
 | `expected_topology_revision` | Positive signed-64-bit integer encoded as a canonical decimal string. |
+| `plan_expires_at`, `stage_ids`, `plan_digest` | The [signed job plan](#signed-job-plan). Required on execution. A dry run carries all three or none. |
 | `preview_digest` | Required on execution. Omit on dry run. |
 
 Rendered text must contain a non-whitespace character and fit in 255 UTF-8 bytes, the native server-notification limit. Game rejects Unicode control characters, U+061C, U+200E–U+200F, U+2028–U+202E and U+2066–U+2069. Templates use named `{key}` tokens. Requests supply the exact token set with at most eight substitutions of at most 64 UTF-8 bytes each under the same text restrictions. Replacement is literal and single-pass. Template revisions use the topology revision's integer encoding.
+
+### Signed job plan
+
+The command signs one deferred stage for each Channel, with the same three flat members as `guild.disband`. A dry run without them returns the Channels Game resolved. The signer builds the plan from that scope and sends a second dry run with the members, whose `preview_digest` is the one to approve and execute.
+
+- `plan_expires_at` equals `broadcast_expires_at`.
+- `stage_ids` has one canonical UUIDv7 for each Channel of `scope.channel_ids`, all different, in the scope's order. A broadcast to more than 32 Channels cannot be planned and returns `ADM_LIMIT_EXCEEDED`.
+- `plan_digest` is SHA-256 over the RFC 8785 form of the GPO-0 job plan (`contract`, `job_id`, `expires_at`, `stages`), encoded as unpadded base64url. `job_id` is derived from `stage_ids` as in [ADM-G12](adm-g12.md#deferred-job-identity). The execution uses it as `admin_operation_id`; a dry run must use another ID.
+
+Every stage has the operation `world.broadcast.publish.channel`, the `deadline` `plan_expires_at`, the single target `{"world_id":"…","channel_id":"…"}` and the params `{"expected_topology_revision":"…"}`. Its `expected_revision_digest` is the digest of the JSON array `[world_id, channel_id, expected_topology_revision, operation]`.
+
+Game rebuilds the plan on every dry run that carries the members and on every execution. A different digest or number of stages is `ADM_PREVIEW_STALE`. A missing member, a repeated stage ID, another expiry or a wrong `admin_operation_id` is `ADM_INVALID_PARAMS`.
+
+[Signed job plan vector](fixtures/gpo-2/publish-job-plan.json) holds the dry run, its preview, the plan and the execution. It pins the signature and the plan only: its execution has empty `approvals`, so it is not an admissible R4 command, which also needs the [second independent approver](#game-owned-planning-and-rollout). The older `publish-request.json` has no job plan. It stays a valid signature vector, but Game no longer accepts that shape for an execution.
 
 ### Game-owned planning and rollout
 
@@ -29,7 +44,7 @@ The production planning seam is `resolve_broadcast_plan`. It uses the Game clock
 
 ### Result schema v1
 
-The closed `preview` result contains a Game-resolved scope, schedule, locale, optional template ID and revision, rendered message and message digest. Its `preview_digest` is SHA-256 over the RFC 8785 canonical array of operation name, operation version, actor ID, actor permission, reason, requested risk, preview object, typed audience selector and typed source message, encoded as unpadded base64url. The message digest is the same hash and encoding over the canonical JSON string of rendered text. The ADM `dry_run_preview.digest` carries the same preview digest. The preview creates no admission or dispatch effect.
+The closed `preview` result contains a Game-resolved scope, schedule, locale, optional template ID and revision, rendered message and message digest. When the request signs a job plan, the preview object also carries its `plan_digest`, so the approval covers the job; otherwise the member is absent. Its `preview_digest` is SHA-256 over the RFC 8785 canonical array of operation name, operation version, actor ID, actor permission, reason, requested risk, preview object, typed audience selector and typed source message, encoded as unpadded base64url. The message digest is the same hash and encoding over the canonical JSON string of rendered text. The ADM `dry_run_preview.digest` carries the same preview digest. The preview creates no admission or dispatch effect.
 
 The closed `scheduled` result carries the broadcast ID, admitted scope, message digest and approved schedule. ADM admission succeeds when the plan and receipt are durable. The panel reports scheduled until Game's separately authorized channel stages supply publication evidence or a terminal refusal. Each planned stage has an immutable identity for its broadcast and channel, a deadline and a durable publication outcome and time. Counts, when available, describe dispatch. Any content already delivered to players cannot be retracted.
 
@@ -61,6 +76,7 @@ owner. Durable outcome evidence and reconciliation belong to the stage owner.
 | `ADM_RISK_CLASS_MISMATCH` | No | Claimed risk below the Game-derived minimum. |
 | `ADM_PREVIEW_STALE` | No | Topology revision differs or the commit comparison fails. |
 | `ADM_INVALID_PARAMS` | No | Invalid target, parameter shape or schedule. |
+| `ADM_LIMIT_EXCEEDED` | No | The signed job would need more than 32 Channel stages. |
 | `ADM_CONTROL_MISSING` | No | Required reason, case, step-up or approval evidence is missing. |
 | `ADM_FORBIDDEN` | No | Actor or approver permission or scope fails. |
 | `ADM_EXPIRED` | No | ADM request window ended. |

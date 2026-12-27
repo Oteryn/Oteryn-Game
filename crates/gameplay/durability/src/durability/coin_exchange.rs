@@ -1,4 +1,5 @@
 //! Command-retained banker and native item-use conversion of carried coins only.
+use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_equipment::assert_current_equipment_in_transaction;
 use super::character_progression::CurrentCharacterGameplayFence;
@@ -697,8 +698,13 @@ impl DurabilityRoot {
     }
 }
 
-pub const MAGIC_CONVERTER_INACTIVE: &str = "oteryn:item.tibia.i28525";
-pub const MAGIC_CONVERTER_ACTIVE: &str = "oteryn:item.tibia.i28526";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/converter-keys.json"),
+    magic_converter_inactive: Key,
+    magic_converter_active: Key,
+);
+
+pub const MAGIC_CONVERTER_INACTIVE: &str = PROFILE.magic_converter_inactive;
+pub const MAGIC_CONVERTER_ACTIVE: &str = PROFILE.magic_converter_active;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod magic_toggle_fault {
@@ -755,7 +761,7 @@ struct ConverterCharge {
 
 fn converter_keys(tool: CoinConverter) -> &'static [&'static str] {
     match tool {
-        CoinConverter::Gold(_) => &["oteryn:item.tibia.i23722", "oteryn:item.tibia.i25719"],
+        CoinConverter::Gold(_) => &CUSTODY_ITEMS.converters,
         CoinConverter::Magic(_) => &[MAGIC_CONVERTER_ACTIVE],
     }
 }

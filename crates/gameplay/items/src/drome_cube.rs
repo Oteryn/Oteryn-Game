@@ -5,8 +5,13 @@
 use crate::concoctions::{ALL, Concoction};
 use sha2::{Digest, Sha256};
 
-pub const DROME_CUBE_KEY: &str = "oteryn:item.tibia.i36827";
-pub const REWARD_COUNT: u8 = 20;
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/items/drome-cube-use.json"),
+    drome_cube_key: Key,
+    reward_count: u8,
+);
+
+pub const DROME_CUBE_KEY: &str = PROFILE.drome_cube_key;
+pub const REWARD_COUNT: u8 = PROFILE.reward_count;
 
 /// This occurrence belongs to the source unit, not the client-chosen command. Refusing a use
 /// because the backpack is full cannot let changing the command reroll the same unit.

@@ -28,13 +28,10 @@ pub enum Target {
 // webs). The map timer restores the exact original placement even when several
 // bar appearances share debris.
 fn debris(appearance: u16) -> Option<u16> {
-    match appearance {
-        182 => Some(188),
-        183 => Some(189),
-        2291 | 2292 => Some(3146),
-        2293..=2296 => Some(3145),
-        _ => None,
-    }
+    DEBRIS
+        .transforms
+        .iter()
+        .find_map(|&(lo, hi, target)| (lo..=hi).contains(&appearance).then_some(target))
 }
 
 struct Bar {
@@ -275,4 +272,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         Some(outcome(UseDisposition::Committed))
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DebrisContent {
+    transforms: Vec<(u16, u16, u16)>,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static DEBRIS: std::sync::LazyLock<DebrisContent> = std::sync::LazyLock::new(|| {
+    let content: DebrisContent = serde_json::from_str(include_str!(
+        "../../../../../../content/houses/bar-debris.json"
+    ))
+    .expect("invalid houses/bar-debris content");
+    assert!(
+        content.transforms.iter().all(|&(lo, hi, _)| lo <= hi)
+            && content.transforms.windows(2).all(|p| p[0].1 < p[1].0)
+    );
+    content
+});
+
+#[test]
+fn load_debris_content() {
+    assert!(!DEBRIS.transforms.is_empty());
 }

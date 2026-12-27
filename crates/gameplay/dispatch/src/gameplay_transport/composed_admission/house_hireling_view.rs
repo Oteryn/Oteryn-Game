@@ -82,6 +82,42 @@ pub(super) fn entities(
     }))
 }
 
+/// What the shown residents give off, from the same sources as in the Channel: the LIGHT
+/// conditions of the runtime and of the spell state, and the ridden mount.
+pub(super) fn lights(
+    runtime: &ChannelRuntimeV1,
+    states: &actor_spell::ChannelSpellStates,
+    observer: ExactActorRef,
+    shown: &[world_spatial::ChannelEntity],
+    now_us: u64,
+) -> Result<world_spatial::EntityLights, CarrierError> {
+    let mut lights = world_spatial::EntityLights::new();
+    let Some((observer_session, _)) = runtime.house_observer(observer)? else {
+        return Ok(lights);
+    };
+    for entry in runtime.house_visible_players(observer, observer_session)? {
+        let identity = entry.actor.placement_identity();
+        if !shown.iter().any(|entity| entity.identity == identity) {
+            continue;
+        }
+        let Some((session, _)) = runtime.house_observer(entry.actor)? else {
+            continue;
+        };
+        let mount = runtime
+            .house_actor_motion(entry.actor, session)
+            .and_then(|(_, _, look_type, _)| crate::world_clock::mount_light(look_type))
+            .map(|(level, color)| (level, Some(color)));
+        if let Some((level, color)) = crate::world_clock::brightest_light([
+            states.house_light_at(runtime, entry.actor, session, now_us),
+            runtime.house_actor_light_at(entry.actor, session, now_us),
+            mount,
+        ]) {
+            lights.insert(identity, world_spatial::EntityLight { level, color });
+        }
+    }
+    Ok(lights)
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Call under the current runtime lock after the durable House read was reconciled.
     pub(in crate::gameplay_transport) fn hireling_actor_bindings(

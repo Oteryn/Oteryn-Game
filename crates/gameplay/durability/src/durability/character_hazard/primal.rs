@@ -10,18 +10,19 @@ use super::super::character_progression::{
 };
 use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use crate::domain::CharacterRevision;
+use crate::durability::activity_handoff::boss_room::ROOM_RULES;
 use crate::foundation::RuntimeScopeRefV1;
 use oteryn_gameplay_encounter_rules::hazard::unlocked_after_primal_menace;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row, Transaction};
 
-const PRIMAL_MENACE: &str = "oteryn:creature.the_primal_menace";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/encounters/bosses/primal-completion.json"),
+    primal_menace_killed_track: Key,
+);
+
 /// Crystal 201189f, data-global/scripts/quests/the_primal_ordeal/
 /// creaturescripts_the_primal_menace_killed.lua:10-12: completion is independent of Hazard gain.
-pub const PRIMAL_MENACE_KILLED_TRACK: &str =
-    "oteryn:quest-progress/quest/u12_90/primal_ordeal/bosses/the_primal_menace_killed";
-// Crystal the_primal_manace.lua:8-14 has exactly five participant slots.
-const MAX_CONTRIBUTORS: usize = 5;
+pub const PRIMAL_MENACE_KILLED_TRACK: &str = PROFILE.primal_menace_killed_track;
 type Result<T> = std::result::Result<T, CharacterProgressionError>;
 
 struct Contributor {
@@ -43,7 +44,7 @@ pub async fn apply_hazard_kill_in_transaction(
     creature: &str,
     participants: &[(CurrentCharacterGameplayFence, bool)],
 ) -> Result<()> {
-    if creature != PRIMAL_MENACE {
+    if creature != ROOM_RULES.primal_creature {
         return Ok(());
     }
     let mut fences: Vec<_> = participants
@@ -53,7 +54,8 @@ pub async fn apply_hazard_kill_in_transaction(
         .collect();
     fences.sort_by_key(|fence| fence.character_id);
     if fences.is_empty()
-        || fences.len() > MAX_CONTRIBUTORS
+        // Crystal the_primal_manace.lua:8-14 limits participant slots.
+        || fences.len() > ROOM_RULES.primal_slots
         || fences
             .windows(2)
             .any(|pair| pair[0].character_id == pair[1].character_id)
@@ -123,7 +125,7 @@ async fn load_contributor(
 ) -> Result<Contributor> {
     let proven: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_party_kill_xp_receipts d JOIN game_party_kill_xp_members m USING(death_key) WHERE d.death_key=$1 AND d.creature_key=$2 AND m.character_id=encode($3,'hex')::uuid)",
-    ).bind(death_key).bind(PRIMAL_MENACE).bind(fence.character_id.as_bytes().as_slice())
+    ).bind(death_key).bind(ROOM_RULES.primal_creature).bind(fence.character_id.as_bytes().as_slice())
         .fetch_one(&mut **tx).await.map_err(DurabilityError::from)?;
     if !proven {
         return Err(CharacterProgressionError::AuthorityRejected);
@@ -217,7 +219,7 @@ async fn commit_contributor(
         { return Err(DurabilityError::InvalidStoredState.into()); }
     }
     // TibiaWiki's Royalty of Hazard requires the effective encounter level 11.
-    if minimum == 11 {
+    if minimum == ROOM_RULES.hazard_level {
         let occurrence = Sha256::new()
             .chain_update(fence.character_id.as_bytes())
             .chain_update(death_key)
@@ -225,7 +227,7 @@ async fn commit_contributor(
         super::super::account_achievement::grant_missing(
             tx,
             fence.character_id,
-            &["oteryn:achievement/royalty_of_hazard"],
+            &[ROOM_RULES.hazard_award],
             "oteryn:primal-menace-hazard",
             &occurrence,
         )

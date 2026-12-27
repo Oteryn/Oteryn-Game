@@ -83,14 +83,32 @@ impl From<bool> for FreshAdmissionDecision {
 type FreshAdmissionPredicate = dyn Fn(RuntimeScopeRefV1, u64, &str) -> FreshAdmissionDecision + Send + Sync;
 
 /// The fresh-entry predicate can preserve a specific refusal made under the locks.
+/// It also carries the address evidence, which only the deciding transaction can evaluate.
 #[derive(Clone)]
-pub struct FreshAdmissionCheck(std::sync::Arc<FreshAdmissionPredicate>);
+pub struct FreshAdmissionCheck(
+    std::sync::Arc<FreshAdmissionPredicate>,
+    super::platform_streams::ip_ban_wire::ConnectionSource,
+);
 
 impl FreshAdmissionCheck {
     pub fn new(
         check: impl Fn(RuntimeScopeRefV1, u64, &str) -> FreshAdmissionDecision + Send + Sync + 'static,
     ) -> Self {
-        Self(std::sync::Arc::new(check))
+        Self(std::sync::Arc::new(check), Default::default())
+    }
+
+    pub fn with_connection_source(
+        mut self,
+        source: super::platform_streams::ip_ban_wire::ConnectionSource,
+    ) -> Self {
+        self.1 = source;
+        self
+    }
+
+    pub(super) fn connection_source(
+        &self,
+    ) -> super::platform_streams::ip_ban_wire::ConnectionSource {
+        self.1
     }
 
     pub fn decide(&self, scope: RuntimeScopeRefV1, generation: u64, policy: &str) -> FreshAdmissionDecision {
@@ -174,6 +192,7 @@ impl ControlLossCompletionSourceV1 for DurableLossCompletionSource {
 #[derive(Clone)]
 pub struct FreshAdmissionStore {
     security_revocation_freshness_required: bool,
+    connection_source: super::platform_streams::ip_ban_wire::ConnectionSource,
     recovered_command: Option<std::sync::Arc<super::command_replay::CommittedCommandProof>>,
     retired_holder: Option<retired_holder_release::RetiredHolderProof>,
     // Rare Activity release proofs must not enlarge every ordinary admission

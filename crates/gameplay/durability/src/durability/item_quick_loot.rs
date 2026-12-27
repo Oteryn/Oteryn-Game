@@ -1,4 +1,5 @@
 //! Manual loot is a batch of the existing item loop's conserved moves, in one transaction.
+use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use super::*;
 use crate::durability::character_quick_loot as settings_owner;
 use oteryn_gameplay_items::quick_loot::{
@@ -28,10 +29,9 @@ pub(super) enum MoveSource {
 
 pub fn is_loot_coin(definition: &TypedDefinitionRef) -> bool {
     definition.family == "Item"
-        && matches!(
-            definition.production_key.as_str(),
-            "oteryn:item.tibia.i3031" | "oteryn:item.tibia.i3035" | "oteryn:item.tibia.i3043"
-        )
+        && CUSTODY_ITEMS
+            .coins
+            .contains(&definition.production_key.as_str())
 }
 
 const _: () = {
@@ -125,7 +125,7 @@ pub(super) async fn recipient<C: ItemLoopContent>(
     let Some((definition, _, _)) = lock_live_item(tx, id, world).await? else {
         return refuse(LoopMoveRefusal::Stale);
     };
-    let is_pouch = definition.production_key == "oteryn:item.tibia.i23721";
+    let is_pouch = definition.production_key == CUSTODY_ITEMS.pouch;
     if pouch {
         let inbox: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_item_character_inbox_locations WHERE item_instance_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid)")
             .bind(id.as_slice()).bind(character.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
@@ -803,12 +803,12 @@ async fn owned_inbox_pouch(
         "SELECT l.item_instance_id
          FROM game_item_character_inbox_locations l JOIN game_item_instances i USING(item_instance_id,world_id)
          WHERE l.character_id=$1 AND l.world_id=$2 AND i.lifecycle=1
-           AND i.definition_family='Item' AND i.definition_production_key='oteryn:item.tibia.i23721'
+           AND i.definition_family='Item' AND i.definition_production_key=$3
          LIMIT 2",
     )
     .bind(sqlx::types::Uuid::from_bytes(*character.as_bytes()))
     .bind(sqlx::types::Uuid::from_bytes(world))
-    .fetch_all(&mut **tx)
+    .bind(crate::durability::item_loop_move::CUSTODY_ITEMS.pouch).fetch_all(&mut **tx)
     .await?;
     let [pouch] = pouches.as_slice() else {
         return refuse(LoopMoveRefusal::Stale);
@@ -1057,8 +1057,8 @@ pub(in super::super) async fn pouch_weight(
     world: [u8; 16],
     weights: &dyn ItemWeightLookup,
 ) -> std::result::Result<std::result::Result<u64, ItemWeightRefused>, DurabilityError> {
-    let rows=sqlx::query("SELECT i.definition_family,i.definition_production_key,i.definition_revision_ref,sum(i.quantity)::text AS quantity FROM game_item_character_inbox_locations p JOIN game_item_instances pouch ON pouch.item_instance_id=p.item_instance_id JOIN game_item_nested_entries n ON n.parent_item_instance_id=p.item_instance_id JOIN game_item_instances i ON i.item_instance_id=n.item_instance_id WHERE p.character_id=encode($1,'hex')::uuid AND p.world_id=encode($2,'hex')::uuid AND pouch.definition_production_key='oteryn:item.tibia.i23721' GROUP BY i.definition_family,i.definition_production_key,i.definition_revision_ref LIMIT 4")
-        .bind(character.as_bytes().as_slice()).bind(world.as_slice()).fetch_all(&mut **tx).await?;
+    let rows=sqlx::query("SELECT i.definition_family,i.definition_production_key,i.definition_revision_ref,sum(i.quantity)::text AS quantity FROM game_item_character_inbox_locations p JOIN game_item_instances pouch ON pouch.item_instance_id=p.item_instance_id JOIN game_item_nested_entries n ON n.parent_item_instance_id=p.item_instance_id JOIN game_item_instances i ON i.item_instance_id=n.item_instance_id WHERE p.character_id=encode($1,'hex')::uuid AND p.world_id=encode($2,'hex')::uuid AND pouch.definition_production_key=$3 GROUP BY i.definition_family,i.definition_production_key,i.definition_revision_ref LIMIT 4")
+        .bind(character.as_bytes().as_slice()).bind(world.as_slice()).bind(crate::durability::item_loop_move::CUSTODY_ITEMS.pouch).fetch_all(&mut **tx).await?;
     if rows.len() > 3 {
         return Err(DurabilityError::InvalidStoredState);
     }

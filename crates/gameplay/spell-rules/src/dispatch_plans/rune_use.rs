@@ -5,12 +5,55 @@ use oteryn_gameplay_content::content::spell_data::{
     Carrier, Execution, SpellDefinition, SpellEffect,
 };
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RuneItems<'a> {
+    intense: u32,
+    ultimate: u32,
+    antidote: u32,
+    paralyze: u32,
+    damage: [u32; 9],
+    #[serde(borrow)]
+    summon: [(u32, &'a str); 2],
+    fields: [u32; 9],
+    barriers: [u32; 2],
+    #[serde(borrow)]
+    utility: [(u32, &'a str); 3],
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static RUNE_ITEMS: std::sync::LazyLock<RuneItems<'static>> = std::sync::LazyLock::new(|| {
+    let data: RuneItems = serde_json::from_str(include_str!(
+        "../../../../../content/combat/rune-items.json"
+    ))
+    .expect("invalid rune-items content");
+    assert!(
+        [data.intense, data.ultimate, data.antidote, data.paralyze]
+            .iter()
+            .chain(&data.damage)
+            .chain(data.summon.iter().map(|row| &row.0))
+            .chain(&data.fields)
+            .chain(&data.barriers)
+            .chain(data.utility.iter().map(|row| &row.0))
+            .all(|&item| item > 0)
+    );
+    data
+});
+
+#[test]
+fn loads_rune_items() {
+    std::sync::LazyLock::force(&RUNE_ITEMS);
+}
+
 /// Narrow the ordinary healing rune target rule to the caster. The cast owner widens Ultimate
 /// Healing to `Any` once it has resolved a player target; that widening stays in force.
 pub fn target_rule(spell: &SpellDefinition) -> AllowedTargets {
     match spell.carrier {
-        Carrier::Rune { item: 3152, .. } => AllowedTargets::SelfOnly,
-        Carrier::Rune { item: 3160, .. } if spell.allowed_targets != AllowedTargets::Any => {
+        Carrier::Rune { item, .. } if item == RUNE_ITEMS.intense => AllowedTargets::SelfOnly,
+        Carrier::Rune { item, .. }
+            if item == RUNE_ITEMS.ultimate && spell.allowed_targets != AllowedTargets::Any =>
+        {
             AllowedTargets::SelfOnly
         }
         _ => spell.allowed_targets,
@@ -19,14 +62,15 @@ pub fn target_rule(spell: &SpellDefinition) -> AllowedTargets {
 
 /// Ultimate Healing uses the same direct heal and dispel shape as Intense Healing.
 pub fn ultimate_healing(spell: &SpellDefinition) -> bool {
-    matches!(spell.carrier, Carrier::Rune { item: 3160, .. }) && direct_healing(spell)
+    matches!(spell.carrier, Carrier::Rune { item, .. } if item==RUNE_ITEMS.ultimate)
+        && direct_healing(spell)
 }
 
 /// Friendly entity-target runes. Antidote's Canary and Crystal scripts target a creature
 /// and only dispel poison; Intense Healing keeps its separate self-only rule.
 pub fn player_support_rune(spell: &SpellDefinition) -> bool {
     ultimate_healing(spell)
-        || (matches!(spell.carrier, Carrier::Rune { item: 3153, .. })
+        || (matches!(spell.carrier, Carrier::Rune { item, .. } if item==RUNE_ITEMS.antidote)
             && !spell.aggressive
             && spell.needs_target
             && !has_world_geometry(spell)
@@ -57,13 +101,7 @@ fn direct_healing(spell: &SpellDefinition) -> bool {
 pub fn selects_player_for_damage(spell: &SpellDefinition) -> bool {
     spell.aggressive
         && spell.needs_target
-        && matches!(
-            spell.carrier,
-            Carrier::Rune {
-                item: 3155 | 3158 | 3174 | 3179 | 3182 | 3189 | 3198 | 17512 | 21352,
-                ..
-            }
-        )
+        && matches!(spell.carrier, Carrier::Rune { item, .. } if RUNE_ITEMS.damage.contains(&item))
         && !has_world_geometry(spell)
         && matches!(&spell.execution, Execution::Effects(effects)
             if !effects.is_empty()
@@ -77,22 +115,10 @@ pub fn direct_rune(spell: &SpellDefinition) -> bool {
         return true;
     }
     match (&spell.carrier, &spell.execution) {
-        (
-            Carrier::Rune {
-                item: 3177 | 3203, ..
-            },
-            Execution::NativeProfile(profile),
-        ) => {
-            let behavior = &profile.spell()["execution"]["native_behavior"];
-            behavior["key"] == "acquire_summon"
-                && matches!(
-                    (&spell.carrier, behavior["parameters"]["source"].as_str()),
-                    (Carrier::Rune { item: 3177, .. }, Some("target_creature"))
-                        | (Carrier::Rune { item: 3203, .. }, Some("corpse_tile"))
-                )
-        }
-        (Carrier::Rune { item: 3152, .. }, _) => direct_healing(spell),
-        (Carrier::Rune { item: 3165, .. }, Execution::Effects(effects)) => {
+        (Carrier::Rune { item, .. }, _) if *item == RUNE_ITEMS.intense => direct_healing(spell),
+        (Carrier::Rune { item, .. }, Execution::Effects(effects))
+            if *item == RUNE_ITEMS.paralyze =>
+        {
             !has_world_geometry(spell)
                 && effects.len() == 1
                 && effects.iter().all(|effect| {
@@ -101,13 +127,9 @@ pub fn direct_rune(spell: &SpellDefinition) -> bool {
                             && profile.condition.as_ref().is_some_and(|c| c.kind == "paralyze"))
                 })
         }
-        (
-            Carrier::Rune {
-                item: 3149 | 3164 | 3166 | 3172 | 3173 | 3176 | 3188 | 3190 | 3192,
-                ..
-            },
-            Execution::Effects(effects),
-        ) => {
+        (Carrier::Rune { item, .. }, Execution::Effects(effects))
+            if RUNE_ITEMS.fields.contains(item) =>
+        {
             effects.iter().any(|effect| {
                 matches!(effect,
                 SpellEffect::ResolvedOther { profile, .. }
@@ -119,37 +141,31 @@ pub fn direct_rune(spell: &SpellDefinition) -> bool {
                             || profile.operation == "presentation_only")
             })
         }
-        (
-            Carrier::Rune {
-                item: 3156 | 3180, ..
-            },
-            Execution::NativeProfile(profile),
-        ) => profile.dependencies()["effects"]
-            .as_array()
-            .is_some_and(|effects| {
-                effects.len() == 1
-                    && effects[0]["operation"] == "create_item"
-                    && effects[0]["duration_selection"] == "uniform_integer_seconds"
-                    && effects[0].get("pvp_safe_item").is_some()
-            }),
-        (
-            Carrier::Rune {
-                item: item @ (3148 | 3178 | 3197),
-                ..
-            },
-            Execution::NativeProfile(profile),
-        ) => {
-            // docs/reference/spells/utility-runes-2026-10-29.md:9,12:
-            // the support runes use the existing qualified tile-item owner.
+        (Carrier::Rune { item, .. }, Execution::NativeProfile(profile))
+            if RUNE_ITEMS.barriers.contains(item) =>
+        {
+            profile.dependencies()["effects"]
+                .as_array()
+                .is_some_and(|effects| {
+                    effects.len() == 1
+                        && effects[0]["operation"] == "create_item"
+                        && effects[0]["duration_selection"] == "uniform_integer_seconds"
+                        && effects[0].get("pvp_safe_item").is_some()
+                })
+        }
+        (Carrier::Rune { item, .. }, Execution::NativeProfile(profile)) => {
             let native = &profile.spell()["execution"]["native_behavior"];
-            native["key"] == "tile_item_operation"
-                && native["parameters"]["operation"]
-                    == match *item {
-                        // Crystal 201189f8 data/scripts/runes/destroy_field_rune.lua:6-24.
-                        3148 => "remove_field",
-                        3178 => "mimic_item",
-                        _ => "disintegrate",
-                    }
+            match native["key"].as_str() {
+                Some("acquire_summon") => RUNE_ITEMS
+                    .summon
+                    .iter()
+                    .any(|(id, source)| id == item && native["parameters"]["source"] == *source),
+                // docs/reference/spells/utility-runes-2026-10-29.md:9,12
+                Some("tile_item_operation") => RUNE_ITEMS.utility.iter().any(|(id, operation)| {
+                    id == item && native["parameters"]["operation"] == *operation
+                }),
+                _ => false,
+            }
         }
         _ => false,
     }

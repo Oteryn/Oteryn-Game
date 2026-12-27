@@ -96,6 +96,17 @@ fn store_temple_teleport_waits_for_the_next_login_and_is_sold_once_until_then() 
 }
 
 #[test]
+fn store_main_character_change_is_the_only_way_to_change_a_chosen_main() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-main-character", || {
+        scenario(Scenario::MainCharacter)
+    })
+}
+
+#[test]
 fn store_premium_time_registers_exact_platform_days_and_replays_without_regranting() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -138,6 +149,7 @@ enum Scenario {
     RewardAccess { dead: bool },
     Premium,
     Teleport,
+    MainCharacter,
 }
 
 fn scenario(scenario: Scenario) -> TestResult {
@@ -283,6 +295,10 @@ fn scenario(scenario: Scenario) -> TestResult {
                 teleport(&h, &owner, admitted).await?;
                 vec![15]
             }
+            Scenario::MainCharacter => {
+                main_character(&h, &authority, &owner, admitted).await?;
+                vec![250]
+            }
             Scenario::Premium => {
                 premium(&h, &owner, admitted).await?;
                 vec![250]
@@ -302,6 +318,7 @@ const PREMIUM: &str = "store:premium-30d";
 const ACCESS: &str = "store:instant-reward-access";
 const ACCESS_PACK: &str = "store:instant-reward-access-30";
 const TELEPORT: &str = "store:temple-teleport";
+const MAIN_CHARACTER: &str = "store:main-character-change";
 const WEEKLY: &str = "store:permanent-weekly-task-expansion";
 const ALL_BLESSINGS: &str = "store:all-blessings-5";
 
@@ -329,6 +346,10 @@ fn catalogue() -> TestResult<RuntimeCatalogue> {
             "key":TELEPORT, "category":"extras.useful-things", "title":"Temple Teleport",
             "price":15, "currency":"TIBIA_COIN", "source_line":6614,
             "service":{"kind":"temple_teleport"}
+        }, {
+            "key":MAIN_CHARACTER, "category":"extras.useful-things", "title":"Main Character Change",
+            "price":250, "currency":"TIBIA_COIN", "source_line":6614,
+            "service":{"kind":"main_character_change"}
         }, {
             "key":PREMIUM, "category":"premium-time", "title":"30 Days of Premium Time",
             "price":250, "currency":"TIBIA_COIN", "source_line":65,
@@ -861,6 +882,111 @@ async fn teleport(
     .await?;
     assert_eq!(waiting, (1, 0), "the buyer stays put until the next login");
     Ok(())
+}
+
+/// Another Character of the account is the main one. The free command is refused, the
+/// service changes it once, and the buyer cannot pay for what it already is.
+async fn main_character(
+    h: &Harness,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use crate::durability::guild_chat_fixture as characters;
+    let account = admitted.controller.ok_or("controller")?.account_id;
+    let other = characters::sid(91, 1);
+    characters::historical_character(
+        &h.pool,
+        91,
+        crate::domain::CharacterId::from_bytes(other).map_err(debug)?,
+        account,
+        *admitted.world_id.as_bytes(),
+        "Alice",
+    )
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_account_social_profiles(account_id,main_character)
+         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid)",
+    )
+    .bind(account.as_slice())
+    .bind(other.as_slice())
+    .execute(&h.pool)
+    .await?;
+    assert_eq!(free_main_character(h, authority, admitted, 901).await?, 10);
+    assert_eq!(shown_main(h).await?, uuid(&other));
+
+    let catalogue = catalogue()?;
+    let purchase = buy(owner, admitted, &catalogue, 1, 60, (MAIN_CHARACTER, 250)).await?;
+    assert_eq!(purchase.code, wire::StorePurchaseCode::Accepted);
+    assert_eq!(
+        buy(owner, admitted, &catalogue, 2, 60, (MAIN_CHARACTER, 250)).await?,
+        purchase
+    );
+    let buyer = admitted.item_fence.ok_or("item fence")?.character_id;
+    assert_eq!(shown_main(h).await?, uuid(buyer.as_bytes()));
+    assert_eq!(
+        buy(owner, admitted, &catalogue, 3, 61, (MAIN_CHARACTER, 250))
+            .await?
+            .code,
+        wire::StorePurchaseCode::OfferUnavailable
+    );
+    assert_eq!(
+        free_main_character(h, authority, admitted, 902).await?,
+        1,
+        "the main Character may confirm itself"
+    );
+
+    // A deleted main no longer counts, so the first choice is free again.
+    sqlx::query("UPDATE game_account_social_profiles SET main_character=NULL")
+        .execute(&h.pool)
+        .await?;
+    assert_eq!(free_main_character(h, authority, admitted, 903).await?, 1);
+    assert_eq!(shown_main(h).await?, uuid(buyer.as_bytes()));
+    Ok(())
+}
+
+async fn shown_main(h: &Harness) -> TestResult<String> {
+    Ok(
+        sqlx::query_scalar("SELECT main_character::text FROM game_account_social_profiles")
+            .fetch_one(&h.pool)
+            .await?,
+    )
+}
+
+async fn free_main_character(
+    h: &Harness,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    admitted: AdmittedSession,
+    command: u64,
+) -> TestResult<u64> {
+    use crate::durability::vip::VipPrepared;
+    use oteryn_protocol_oteryn::vip;
+    let prepared = h
+        .root
+        .prepare_vip(
+            authority,
+            &h.node,
+            admitted.item_fence.ok_or("item fence")?,
+            command,
+            vip::Request {
+                operation: vip::Operation::MainCharacter,
+                number: 0,
+                text: String::new(),
+                icon: 0,
+                notify: false,
+                groups: vec![],
+            },
+        )
+        .await?;
+    let result = match prepared {
+        VipPrepared::Replayed(result) => result,
+        VipPrepared::Fresh(write) => {
+            write
+                .commit(crate::domain::premium::PremiumStatus::NotCurrent, None)
+                .await?
+        }
+    };
+    result["code"].as_u64().ok_or_else(|| "result code".into())
 }
 
 async fn premium(

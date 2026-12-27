@@ -1,6 +1,7 @@
 //! Source-qualified Primal Menace callbacks under the actual native creature turn.
 //! Crystal 201189f the_primal_menace.lua:156-347 and hazard_primal.lua:60-80.
 use super::actor_spell::ChannelSpellStates;
+use crate::content::bosses::activity_template::primal::{FUNGUS_FLOOR, FUNGUS_X, FUNGUS_Y};
 use crate::content::{QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState};
 use crate::durability::DurabilityError;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition};
@@ -80,7 +81,9 @@ struct PrimalCallbackState {
 }
 
 fn in_room(p: MovementLocalPosition) -> bool {
-    p.floor == 15 && (33547..=33570).contains(&p.x) && (32749..=32769).contains(&p.y)
+    p.floor == FUNGUS_FLOOR
+        && (FUNGUS_X[0]..=FUNGUS_X[1]).contains(&p.x)
+        && (FUNGUS_Y[0]..=FUNGUS_Y[1]).contains(&p.y)
 }
 fn draw(root: &GameplayDecisionRoot, now: u64, ordinal: &mut u64) -> u32 {
     let mut occurrence = [0; 16];
@@ -201,10 +204,10 @@ fn emit_sparkle(room: &QualifiedNativeEntryRoom, position: MovementLocalPosition
             i8::try_from(position.floor).ok().and_then(i8::checked_neg),
         )
     {
-        collision
-            .map()
-            .facts
-            .emit_movement_effect(crate::map::overlay::TilePos { x, y, floor }, 11);
+        collision.map().facts.emit_movement_effect(
+            crate::map::overlay::TilePos { x, y, floor },
+            super::primal_pods::POD_RULES.teleport,
+        );
     }
 }
 
@@ -542,7 +545,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                             source,
                             started_us: now,
                             expiry_us: now
-                                .checked_add(4_000_000)
+                                .checked_add(
+                                    super::primal_pods::POD_RULES
+                                        .spawn_time_ms
+                                        .checked_mul(1000)
+                                        .ok_or(DurabilityError::Unavailable)?,
+                                )
                                 .ok_or(DurabilityError::Unavailable)?,
                             created: false,
                         });
@@ -592,7 +600,7 @@ fn emit_pod_speech(
             runtime,
             actor,
             36,
-            "The primal pod explode and wild emerges from it.",
+            PRIMAL_ROOM.emerge,
         )
     {
         collision.map().facts.emit_movement_speech(speech);
@@ -921,7 +929,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 self.states.server_messages.send_current(
                     pending.session,
                     oteryn_protocol_oteryn::zones_nologout::ServerMessage::StatusText(
-                        "You stepped too late on the primal pod and it explodes.".into(),
+                        PRIMAL_ROOM.explode.into(),
                     ),
                 );
             }
@@ -943,7 +951,10 @@ fn emit_pod_damage_effects(room: &QualifiedNativeEntryRoom, position: MovementLo
         )
     {
         let at = crate::map::overlay::TilePos { x, y, floor };
-        collision.map().facts.emit_movement_effect(at, 12);
+        collision
+            .map()
+            .facts
+            .emit_movement_effect(at, super::primal_pods::POD_RULES.energy_hit);
         collision.map().facts.emit_movement_effect(at, 1);
     }
 }
@@ -1548,4 +1559,26 @@ fn primal_parent_registered(runtime: &ChannelRuntimeV1, boss: ExactActorRef) -> 
         ) => Ok(false),
         Err(_) => Err(()),
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PrimalRoom<'a> {
+    emerge: &'a str,
+    explode: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PRIMAL_ROOM: std::sync::LazyLock<PrimalRoom<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/primal-room.json"
+    ))
+    .expect("invalid primal-room content")
+});
+
+#[test]
+fn loads_primal_room() {
+    std::sync::LazyLock::force(&PRIMAL_ROOM);
+    assert!(FUNGUS_X[0] <= FUNGUS_X[1]);
 }

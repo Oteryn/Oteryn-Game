@@ -9,12 +9,7 @@ use crate::spell::Vocation;
 use oteryn_gameplay_encounters::bosses::phase_controller::gates;
 use oteryn_gameplay_quests::quest::make_believe::{MAIOR, MAIOR_GUARDIAN};
 
-const SHIELD_TARGET: u8 = 20;
-const FIRE_TARGET: u8 = 30;
-const TURNS_PER_FLOOR: u8 = 8;
-const TURN_US: u64 = 2_000_000;
 // Crystal 201189f8 castle_33986_32637_6_1530.otbm, centres of the i53823–53831 grids.
-const PAD_CENTRES: [(i32, i32); 3] = [(33735, 32690), (33751, 32690), (33743, 32696)];
 
 #[derive(Debug)]
 pub(in crate::gameplay_transport) struct Attempt {
@@ -71,7 +66,7 @@ impl Attempt {
         if self.next_heal > now {
             return;
         }
-        self.next_heal = now.saturating_add(TURN_US);
+        self.next_heal = now.saturating_add(GUARDIAN_RULES.turn_us);
         let Ok(position) = runtime.companion_snapshot(self.boss) else {
             return;
         };
@@ -193,7 +188,7 @@ impl Charges {
         let before = (self.shield, self.fire);
         match vocation {
             Vocation::Knight | Vocation::EliteKnight | Vocation::Monk | Vocation::ExaltedMonk => {
-                self.shield = (self.shield + 1).min(SHIELD_TARGET);
+                self.shield = (self.shield + 1).min(GUARDIAN_RULES.shield_target);
             }
             Vocation::Sorcerer
             | Vocation::MasterSorcerer
@@ -201,7 +196,7 @@ impl Charges {
             | Vocation::ElderDruid
             | Vocation::Paladin
             | Vocation::RoyalPaladin => {
-                self.fire = (self.fire + 1).min(FIRE_TARGET);
+                self.fire = (self.fire + 1).min(GUARDIAN_RULES.fire_target);
             }
             Vocation::None => {}
         }
@@ -209,7 +204,7 @@ impl Charges {
     }
 
     fn tick(&mut self, party: &[MovementLocalPosition], now: u64) -> bool {
-        if self.shield != SHIELD_TARGET || self.fire != FIRE_TARGET {
+        if self.shield != GUARDIAN_RULES.shield_target || self.fire != GUARDIAN_RULES.fire_target {
             return false;
         }
         if let Some(window) = &mut self.window {
@@ -220,19 +215,19 @@ impl Charges {
             if now < window.next {
                 return true;
             }
-            window.next = now.saturating_add(TURN_US);
+            window.next = now.saturating_add(GUARDIAN_RULES.turn_us);
             window.turns += 1;
-            if window.turns < TURNS_PER_FLOOR {
+            if window.turns < GUARDIAN_RULES.turns_per_floor {
                 return true;
             }
             self.visited |= 1 << window.floor;
             self.window = None;
-            if self.visited.count_ones() as usize == PAD_CENTRES.len() {
+            if self.visited.count_ones() as usize == GUARDIAN_RULES.pad_centres.len() {
                 *self = Self::default();
             }
             return false;
         }
-        let Some(floor) = (0..PAD_CENTRES.len())
+        let Some(floor) = (0..GUARDIAN_RULES.pad_centres.len())
             .find(|&floor| self.visited & (1 << floor) == 0 && gathered_on(party, floor))
         else {
             return false;
@@ -240,16 +235,41 @@ impl Charges {
         self.window = Some(Window {
             floor,
             turns: 0,
-            next: now.saturating_add(TURN_US),
+            next: now.saturating_add(GUARDIAN_RULES.turn_us),
         });
         true
     }
 }
 
 fn gathered_on(party: &[MovementLocalPosition], floor: usize) -> bool {
-    let (x, y) = PAD_CENTRES[floor];
+    let (x, y) = GUARDIAN_RULES.pad_centres[floor];
     !party.is_empty()
-        && party
-            .iter()
-            .all(|at| at.floor == 15 && at.x.abs_diff(x) <= 1 && at.y.abs_diff(y) <= 1)
+        && party.iter().all(|at| {
+            at.floor == GUARDIAN_RULES.floor && at.x.abs_diff(x) <= 1 && at.y.abs_diff(y) <= 1
+        })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GuardianRules {
+    shield_target: u8,
+    fire_target: u8,
+    turns_per_floor: u8,
+    turn_us: u64,
+    pad_centres: [(i32, i32); 3],
+    floor: i16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static GUARDIAN_RULES: std::sync::LazyLock<GuardianRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/maior-guardians.json"
+    ))
+    .expect("invalid maior-guardians content")
+});
+
+#[test]
+fn loads_guardian_rules() {
+    assert!(GUARDIAN_RULES.turns_per_floor > 0);
 }

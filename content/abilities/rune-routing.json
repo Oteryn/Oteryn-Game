@@ -1,0 +1,22 @@
+{
+  "additional_carriers": [
+    3155,
+    3165,
+    3177,
+    3178
+  ],
+  "without_field_capability": [
+    3152,
+    3155,
+    3165,
+    3174,
+    3177,
+    3178,
+    3188,
+    3197,
+    17512
+  ],
+  "chameleon": 3178,
+  "intense_healing": 3152,
+  "paralyze": 3165
+}

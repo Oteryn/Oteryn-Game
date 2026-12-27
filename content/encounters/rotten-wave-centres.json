@@ -1,0 +1,34 @@
+{
+  "ichgahal": [
+    33008,
+    32334,
+    15
+  ],
+  "murcion": [
+    33008,
+    32367,
+    15
+  ],
+  "vemiath": [
+    33043,
+    32335,
+    15
+  ],
+  "chagorz": [
+    33043,
+    32366,
+    15
+  ],
+  "bakragore": [
+    33043,
+    32397,
+    15
+  ],
+  "radius": 15,
+  "compact_creatures": [
+    "oteryn:creature.vemiath",
+    "oteryn:creature.bakragore"
+  ],
+  "compact_offset": 1,
+  "default_offset": 2
+}

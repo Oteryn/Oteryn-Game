@@ -7,30 +7,39 @@ use oteryn_gameplay_entities::ConditionalNpcActor;
 /// Oteryn binding for the event named in Rascalio's retained source metadata.
 pub(super) const EVENT: &str = "nimmersatts_lair";
 
-const CONTACTS: [(&str, &str, TilePos); 2] = [
-    // NPC BR snapshot Chip revision 416548. W15 binds the corresponding reset draw.
-    (
-        "lumberjack",
-        "oteryn:npc.chip",
-        TilePos {
-            x: 32418,
-            y: 31702,
-            floor: -7,
-        },
-    ),
-    (
-        EVENT,
-        "oteryn:npc.rascalio",
-        TilePos {
-            x: 32259,
-            y: 31643,
-            floor: -7,
-        },
-    ),
-];
+// Reset event, NPC, tile, faces north. Chip uses BR snapshot 416548.
+type EventPlacement<'a> = (&'a str, &'a str, u16, u16, i8, bool);
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EventPlacements<'a> {
+    #[serde(borrow)]
+    contacts: [EventPlacement<'a>; 2],
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static EVENT_PLACEMENTS: std::sync::LazyLock<EventPlacements<'static>> =
+    std::sync::LazyLock::new(|| {
+        let data: EventPlacements = serde_json::from_str(include_str!(
+            "../../../../../../content/npcs/event-presence.json"
+        ))
+        .expect("invalid event-presence content");
+        assert!(
+            data.contacts[1].0 == EVENT
+                && data.contacts.iter().all(|c| !c.0.is_empty()
+                    && c.1.starts_with("oteryn:npc.")
+                    && (-15..=0).contains(&c.4))
+        );
+        data
+    });
+
+#[test]
+fn loads_event_placements() {
+    std::sync::LazyLock::force(&EVENT_PLACEMENTS);
+}
 
 pub(super) fn owns_presence(npc: &str) -> bool {
-    CONTACTS.iter().any(|(_, key, _)| *key == npc)
+    EVENT_PLACEMENTS.contacts.iter().any(|row| row.1 == npc)
 }
 
 #[derive(Debug)]
@@ -47,9 +56,11 @@ pub(super) struct EventContacts {
 
 impl EventContacts {
     pub(super) fn admit(boot: Option<&NpcBoot>, enterable: impl Fn(TilePos) -> bool) -> Self {
-        let contacts = CONTACTS
+        let contacts = EVENT_PLACEMENTS
+            .contacts
             .into_iter()
-            .filter_map(|(event, npc, tile)| {
+            .filter_map(|(event, npc, x, y, floor, north)| {
+                let tile = TilePos { x, y, floor };
                 if !boot.is_some_and(|boot| boot.admits(npc)) || !enterable(tile) {
                     return None;
                 }
@@ -59,7 +70,7 @@ impl EventContacts {
                         x: tile.x,
                         y: tile.y,
                         floor: tile.floor,
-                        direction: if npc == "oteryn:npc.chip" {
+                        direction: if north {
                             MovementFacing::North
                         } else {
                             MovementFacing::South

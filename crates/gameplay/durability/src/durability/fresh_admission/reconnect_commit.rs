@@ -287,8 +287,9 @@ impl FreshAdmissionStore {
             (None, None) if cfg!(any(test, feature = "test-support")) => {}
             _ => return Ok(StagedCompleteReconnect::Rejected),
         }
-        if store.security_revocation_freshness_required
-            && !super::platform_streams::revocation_fresh_in_transaction(&mut tx).await? {
+        if !super::platform_streams::admits_in_transaction(
+            &mut tx, store.security_revocation_freshness_required, store.connection_source,
+        ).await? {
             return Ok(StagedCompleteReconnect::Rejected);
         }
         if commit {

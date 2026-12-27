@@ -32,5 +32,7 @@
   "unique": 9234,
   "effect": 11,
   "appearance": 3636,
-  "entrance_stage": 1
+  "entrance_stage": 1,
+  "offering_uid": 2244,
+  "ring": "oteryn:item.tibia.i6299"
 }

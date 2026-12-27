@@ -368,7 +368,24 @@ fn the_fights_of_each_group_load() -> Result<(), Box<dyn std::error::Error>> {
     // four rooms, two brothers, a boss whose death charges the cooldown, two fights that
     // items on a creature drive, the six warzones, Ferumbras, the crystals of the emperor,
     // the plants of the Keeper, a fight that wounds begin and an open room without a door.
-    let file: File = serde_json::from_str(include_str!("boss_room_fights.json"))?;
+    let mut file: File = serde_json::from_str(include_str!("boss_room_fights.json"))?;
+    let ugly = super::ugly_monster_callback()?;
+    let drops = super::ugly_monster_drops("oteryn:creature.ugly_monster")?;
+    assert_eq!(
+        drops
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        11
+    );
+    assert_eq!(drops.len(), 11);
+    assert!(super::ugly_monster_drops("oteryn:creature.azerus").is_err());
+    let before_azerus = file
+        .callbacks
+        .iter()
+        .position(|row| row.key.ends_with("-azerus"))
+        .ok_or("missing Azerus")?;
+    file.callbacks.insert(before_azerus, ugly);
     super::super::validate_callbacks(&file.callbacks)?;
     let rooms: Vec<_> = file
         .callbacks
@@ -506,4 +523,51 @@ fn the_fights_of_each_group_load() -> Result<(), Box<dyn std::error::Error>> {
         assert!(super::super::validate_callbacks(&[row]).is_err(), "{field}");
     }
     Ok(())
+}
+
+#[test]
+fn hits_casts_and_shared_lives_name_what_they_need() {
+    let boss = "oteryn:creature.the_shatterer";
+    let with = |when: Value, action: Value| {
+        let mut row = shatterer();
+        if let Some(rules) = row.pointer_mut("/phase/boss_room/fight/rules") {
+            *rules = json!([{"when": when, "actions": [action]}]);
+        }
+        accepted(row)
+    };
+    let hit = |chance: u8| json!({"hit": {"creature": boss, "chance": chance}});
+    let cast = |spell: &str| json!({"cast": {"creature": boss, "spell": spell}});
+    let fire = "oteryn:ability.spell.mazoran_fire";
+    let bring = json!({"bring": {"creature": boss}});
+    let around = |tiles: u8| json!({"effect": {"at": {"around": {"tiles": tiles}}, "effect": 3}});
+    assert!(with(hit(1), bring.clone()) && with(hit(100), around(1)));
+    assert!(with(cast(fire), bring.clone()));
+    assert!(with(
+        json!("start"),
+        json!({"share": {"creature": boss, "on": true}})
+    ));
+    for (when, action) in [
+        (hit(0), bring.clone()),
+        (hit(101), bring.clone()),
+        (cast("oteryn:creature.mazoran"), bring.clone()),
+        (cast(fire), around(0)),
+        (cast(fire), around(9)),
+        (
+            json!({"hit": {"creature": "oteryn:creature.nobody", "chance": 5}}),
+            bring.clone(),
+        ),
+        // A start has no tile that anything could be brought to.
+        (json!("start"), bring),
+        (json!("start"), around(1)),
+        (
+            cast(fire),
+            json!({"share": {"creature": "oteryn:creature.nobody", "on": true}}),
+        ),
+        (
+            cast(fire),
+            json!({"bring": {"creature": boss, "within": [at(1, 1), at(2, 2)]}}),
+        ),
+    ] {
+        assert!(!with(when.clone(), action.clone()), "{when} {action}");
+    }
 }

@@ -206,7 +206,13 @@ pub fn shown_later() -> BTreeSet<u16> {
         .iter()
         .filter_map(|row| row.offering.as_ref())
         .flat_map(|offering| [offering.taken, offering.placed]);
-    steps.chain(toggles).chain(left).chain(offered).collect()
+    let scripted = table.quest_scripts.iter().flat_map(|row| row.shows());
+    steps
+        .chain(toggles)
+        .chain(left)
+        .chain(offered)
+        .chain(scripted)
+        .collect()
 }
 
 #[cfg(test)]

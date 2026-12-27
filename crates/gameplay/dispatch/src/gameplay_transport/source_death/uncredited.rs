@@ -371,7 +371,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             | SourceCorpseMint::Reconcile { .. }
             | SourceCorpseMint::Conflict => return Err(KillDrainError::local(())),
         }
-        if pending.completed.begin().definition_key() == "oteryn:creature.outburst"
+        if pending.completed.begin().definition_key() == DEATH_SOURCES.outburst
             && states
                 .native_callbacks
                 .acknowledge_outburst_null_death(&runtime, &pending.completed)

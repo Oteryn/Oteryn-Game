@@ -68,15 +68,8 @@ pub fn panel_text(panel: &BossEncounterPanel) -> String {
                 }
             );
             text.push_str(tr!("Rotten Blood bosses defeated:"));
-            for (index, name) in [
-                tr!("Ichgahal"),
-                tr!("Murcion"),
-                tr!("Vemiath"),
-                tr!("Chagorz"),
-            ]
-            .iter()
-            .enumerate()
-            {
+            for (index, name) in super::chains::defeated_labels().iter().enumerate() {
+                let name = crate::localization::tr(name);
                 if taints.rotten_blood_flags & (1 << index) != 0 {
                     let _ = write!(text, " {name}");
                 }

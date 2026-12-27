@@ -1,4 +1,11 @@
 //! Qualification of empty, flat, unbound native map props for a Ground push.
+type Key = &'static str;
+oteryn_gameplay_world_change::content_constants! {
+    "../../../../../../content/movement/flat-ground-push.json",
+    first: (u16,Key),
+    second: (u16,Key),
+}
+
 use super::{Attrs, BundleFacts, Family, MapDefinition, MapFacts, TilePos, pickup, placement_key};
 use oteryn_gameplay_items::map_pickup::{PickupFacts, flat_ground_push_quantity};
 use std::num::NonZeroU32;
@@ -17,8 +24,8 @@ impl BundleFacts {
             .base_entry(pos, ordinal, id)
             .map(|entry| entry.appearance_id)
         {
-            Some(2904) => "oteryn:item.tibia.i2904",
-            Some(2523) => "oteryn:item.tibia.i2523",
+            Some(id) if id == FACTS.first.0 => FACTS.first.1,
+            Some(id) if id == FACTS.second.0 => FACTS.second.1,
             _ => return false,
         };
         self.flat_ground_push_entry(pos, ordinal, id, depths, key)
@@ -63,8 +70,8 @@ impl BundleFacts {
         };
         let palette = self.palette.get(index as usize).ok_or(missing)?;
         let appearance = match key {
-            "oteryn:item.tibia.i2904" => 2904,
-            "oteryn:item.tibia.i2523" => 2523,
+            key if key == FACTS.first.1 => FACTS.first.0,
+            key if key == FACTS.second.1 => FACTS.second.0,
             _ => return Err(pickup::Ineligible::NotPickupable),
         };
         if palette.family != Family::Item

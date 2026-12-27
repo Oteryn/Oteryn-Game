@@ -14,25 +14,29 @@ mod native_fields;
 const SOURCE: &str = include_str!("../../../../../../content/quests/shared-quest-shops.json");
 const FARMINE: &str = include_str!("../../../../../../content/npcs/farmine-quest-shops.json");
 
-pub const ALBINIUS: &str = "oteryn:npc.albinius";
-pub const BLANK_IMBUEMENT_SCROLL: &str = "oteryn:item.tibia.i51442";
-pub const HEAVY_OLD_TOME: &str = "oteryn:item.tibia.i23986";
-pub const FORGOTTEN_KNOWLEDGE: &str = "oteryn:quest.forgotten_knowledge_quest";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/npcs/quest-shop-requirements.json"),
+    albinius: Key,
+    blank_imbuement_scroll: Key,
+    heavy_old_tome: Key,
+    forgotten_knowledge: Key,
+    ordinary_unlock_value: i64,
+    tomes: Key,
+    telas: Key,
+    shadows: Key,
+    door: Key,
+);
 
-pub const ORDINARY_UNLOCK_VALUE: i64 = 1;
+pub const ALBINIUS: &str = PROFILE.albinius;
+pub const BLANK_IMBUEMENT_SCROLL: &str = PROFILE.blank_imbuement_scroll;
+pub const HEAVY_OLD_TOME: &str = PROFILE.heavy_old_tome;
+pub const FORGOTTEN_KNOWLEDGE: &str = PROFILE.forgotten_knowledge;
+
+pub const ORDINARY_UNLOCK_VALUE: i64 = PROFILE.ordinary_unlock_value;
 
 /// Crystal 201189f8: albinius.lua:73-95 and telas.lua:633-679.
 pub const ORDINARY_REQUIREMENTS: [(&str, &str, &str); 2] = [
-    (
-        ALBINIUS,
-        FORGOTTEN_KNOWLEDGE,
-        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/tomes",
-    ),
-    (
-        "oteryn:npc.telas",
-        "oteryn:quest.shadows_of_yalahar_quest",
-        "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_final",
-    ),
+    (ALBINIUS, FORGOTTEN_KNOWLEDGE, PROFILE.tomes),
+    (PROFILE.telas, PROFILE.shadows, PROFILE.door),
 ];
 
 pub fn ordinary_requirement(npc: &str) -> Option<(&'static str, &'static str)> {
@@ -42,11 +46,12 @@ pub fn ordinary_requirement(npc: &str) -> Option<(&'static str, &'static str)> {
 }
 
 fn ordinary_service(npc: &str) -> Option<&'static str> {
-    match npc {
-        "oteryn:npc.esrik" => Some("oteryn:service.trade.esrik"),
-        "oteryn:npc.pompan" => Some("oteryn:service.trade.pompan"),
-        _ => None,
-    }
+    SHOP_EXCEPTIONS
+        .as_ref()
+        .ok()?
+        .ordinary
+        .get(npc)
+        .map(String::as_str)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -122,7 +127,7 @@ fn parse(source: &str) -> Result<Vec<Shop>, &'static str> {
                 || !items.insert((&offer.item, offer.direction))
                 // Gnomux's Lua shop names unbound storage globals. Its replacement tools
                 // use the ordinary shop prices at every stage of a mission.
-                || (offer.requirements.is_empty() && shop.npc != "oteryn:npc.gnomux")
+                || (offer.requirements.is_empty() && shop.npc != SHOP_EXCEPTIONS.as_ref().map_err(|_|"quest shop data")?.unconditional)
                 || offer.requirements.len() > 8
             {
                 return Err("quest shop offer");
@@ -590,4 +595,26 @@ mod tests {
         assert!(parse(&source.replace("\"sub_type\":200", "\"sub_type\":65536")).is_err());
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShopExceptions {
+    ordinary: std::collections::BTreeMap<String, String>,
+    unconditional: String,
+}
+
+static SHOP_EXCEPTIONS: std::sync::LazyLock<Result<ShopExceptions, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/npcs/quest-shop-exceptions.json"
+        ))
+    });
+
+#[test]
+fn shop_exceptions_loads() -> Result<(), &'static serde_json::Error> {
+    let data = SHOP_EXCEPTIONS.as_ref()?;
+    assert!(!data.ordinary.is_empty());
+    assert!(data.unconditional.starts_with("oteryn:npc."));
+    Ok(())
 }

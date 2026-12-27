@@ -75,3 +75,72 @@ fn nonconsuming_bar_use_preserves_editable_trade_and_refuses_reserved_weapon()
     assert!(record.request.is_none());
     Ok(())
 }
+
+/// A request whose command is cancelled is finished later. Until then no play of either trader is
+/// recorded, because it would be planned from the items of before the exchange.
+#[tokio::test(start_paused = true)]
+async fn a_cancelled_accept_keeps_both_traders_frozen_until_its_result()
+-> Result<(), Box<dyn std::error::Error>> {
+    use super::super::channel_journal::{ChannelJournal, Timing};
+    use crate::durability::channel_batch::SaveSession;
+    use crate::foundation::ConnectionGeneration;
+    use crate::gameplay_transport::actor_spell::tests::runtime_with_player;
+
+    let uuid_v7 = |tag| [1, 0x90, 0, 0, 0, tag, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, tag];
+    let (runtime, _, session) = runtime_with_player(0x76);
+    let binding = runtime.binding();
+    let fence = CurrentCharacterItemFence {
+        character_id: crate::domain::CharacterId::from_bytes(uuid_v7(0x78))?,
+        game_session_id: session,
+        connection_generation: ConnectionGeneration::new(1)?,
+        character_lease_generation: 1,
+        runtime_scope: binding.runtime_scope(),
+        scope_ownership_generation: binding.scope_generation(),
+    };
+    let journal = std::sync::Arc::new(ChannelJournal::new(
+        true,
+        binding.runtime_scope(),
+        binding.scope_generation(),
+        None,
+        Timing::default(),
+    ));
+    let trades = TradeBook::default();
+    let soon = || tokio::time::Instant::now() + std::time::Duration::from_secs(1);
+    let settled = async |parties: &[SaveSession]| SettledTraders {
+        trades: &trades,
+        journal: &journal,
+        session,
+        ready: journal.commit_first(parties, soon()).await.ok(),
+    };
+
+    // Without a request in the book the freeze ends with the command.
+    drop(settled(&[SaveSession::of(&fence)]).await);
+    trades.retain_test_request(binding, fence)?;
+    let record = {
+        let mut book = trades.0.lock().map_err(|_| "trade lock")?;
+        book.index.insert(session, session);
+        book.record(session).ok_or("retained request")?
+    };
+    let request = record.request.as_ref().ok_or("request")?;
+    let parties = request
+        .participants
+        .each_ref()
+        .map(|trader| SaveSession::of(&trader.accepted));
+    let command = settled(&parties).await;
+    assert!(command.ready.is_some(), "both traders were free");
+    drop(command);
+    for trader in parties {
+        assert!(
+            journal.commit_first(&[trader], soon()).await.is_err(),
+            "the request has no result yet"
+        );
+    }
+    trades
+        .0
+        .lock()
+        .map_err(|_| "trade lock")?
+        .close(&record, ResultCode::Completed)
+        .ok_or("close")?;
+    assert!(journal.commit_first(&parties, soon()).await.is_ok());
+    Ok(())
+}

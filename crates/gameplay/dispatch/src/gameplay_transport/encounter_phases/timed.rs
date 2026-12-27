@@ -1,5 +1,6 @@
 //! Physical adapter for authored timed phases on the native encounter registry.
 use super::*;
+use crate::gameplay_transport::npc_command::dialogue::encounters::TEXT as LINES;
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
     connection::{UseCommand, UseOutcome},
@@ -11,21 +12,25 @@ use oteryn_gameplay_encounters::bosses::phase_controller::{
 use oteryn_gameplay_quests::quest::world_callbacks::{Position, TimedInteraction, TimedMechanic};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/encounters/bosses/timed-phases.json"),
+    dream_catcher: u16,
+    empty_pole: u16,
+    faceless: Key,
+    spectres: [Key; 3],
+    nightmare: Key,
+);
+
 const FACELESS: [Role; 1] = [Role {
-    creature: "oteryn:creature.faceless_bane",
+    creature: PROFILE.faceless,
     after: 0,
 }];
-const FACELESS_SPECTRES: [&str; 3] = [
-    "oteryn:creature.burster_spectre",
-    "oteryn:creature.gazer_spectre",
-    "oteryn:creature.ripper_spectre",
-];
-const DREAM_CATCHER: u16 = 29276;
-const EMPTY_POLE: u16 = 29275;
+const FACELESS_SPECTRES: [&str; 3] = PROFILE.spectres;
+const DREAM_CATCHER: u16 = PROFILE.dream_catcher;
+const EMPTY_POLE: u16 = PROFILE.empty_pole;
 const SLEEP_EFFECT: u16 = 33;
 
 const NIGHTMARE: [Role; 1] = [Role {
-    creature: "oteryn:creature.the_nightmare_beast",
+    creature: PROFILE.nightmare,
     after: 0,
 }];
 
@@ -335,10 +340,8 @@ impl ActivePhase {
                     if *announced != Some((holder, stage)) {
                         *announced = Some((holder, stage));
                         let message = match stage {
-                            CurseStage::First => "The beast's curse makes you a Spectre.",
-                            CurseStage::Second => {
-                                "You are a Phantasm. Pass the curse before it ejects you!"
-                            }
+                            CurseStage::First => LINES.timed_spectre,
+                            CurseStage::Second => LINES.timed_phantasm,
                             CurseStage::Eject => return Err(CarrierError::PlanConflict),
                         };
                         feedback.push((session, message));
@@ -362,7 +365,7 @@ impl ActivePhase {
                 {
                     *next_sleep_ms = now_ms.saturating_add(1_000);
                     *announced = Some((actor, CurseStage::First));
-                    feedback.push((session, "The beast laid a terrible curse on you!"));
+                    feedback.push((session, LINES.timed_curse));
                 }
             }
         }
@@ -668,7 +671,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             map.facts.emit_movement_effect(spawn, 3);
             self.states
                 .chat
-                .push_quest_feedback(session, "You can rip off a dream catcher!");
+                .push_quest_feedback(session, LINES.timed_dream_catcher);
             states.owner_wake.notify_one();
             outcome.disposition = UseDisposition::Committed;
             return Some(outcome);
@@ -775,10 +778,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 *next_sleep_ms = now.saturating_add(1_000);
                 self.states
                     .chat
-                    .push_quest_feedback(target_session, "You have a feeling of dread.");
+                    .push_quest_feedback(target_session, LINES.timed_dread);
                 self.states
                     .chat
-                    .push_quest_feedback(session, "You take the dreamcurse on yourself!");
+                    .push_quest_feedback(session, LINES.timed_dreamcurse);
                 outcome.disposition = UseDisposition::Committed;
             }
             return Some(outcome);

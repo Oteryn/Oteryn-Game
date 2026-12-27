@@ -12,6 +12,7 @@ use crate::foundation::{
     ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
     MovementPositionSnapshot,
 };
+use crate::gameplay_transport::npc_command::dialogue::encounters::TEXT as LINES;
 use crate::map::boot::BundleMap;
 use oteryn_gameplay_quests::quest::grizzly_adams::{self as quest, GrizzlyPosition};
 use std::collections::{HashMap, HashSet};
@@ -299,10 +300,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 optional_pvp,
             );
             clear(self, pending.session);
-            self.states.chat.push_quest_feedback(
-                pending.session,
-                "This boss room is not available. Your assignment has not been consumed.",
-            );
+            self.states
+                .chat
+                .push_quest_feedback(pending.session, LINES.grizzly_boss_unavailable);
             return true;
         }
         let outcome = slot
@@ -335,7 +335,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 clear(self, pending.session);
                 self.states
                     .chat
-                    .push_quest_feedback(pending.session, "You cannot enter this boss room yet.");
+                    .push_quest_feedback(pending.session, LINES.grizzly_boss_refused);
                 return true;
             }
         }
@@ -425,9 +425,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         drop(runtime);
         drop(slot);
         self.refresh_quest_session(pending.session, false).await;
-        self.states.chat.push_quest_feedback(pending.session, if installed {
-            "You have ten minutes to kill and loot this boss. After that you will be returned to the entrance."
-        } else { "The boss could not appear. Report to Grizzly Adams before trying again." });
+        self.states.chat.push_quest_feedback(
+            pending.session,
+            if installed {
+                LINES.grizzly_boss_timer
+            } else {
+                LINES.grizzly_boss_failed
+            },
+        );
         true
     }
 

@@ -4,6 +4,10 @@ use super::*;
 use oteryn_gameplay_quests::tutorial::{FORCEFIELD_ARRIVAL, HOLE_TEXT, ISLET_HOLE, TutorialEvent};
 use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/npcs/tutorial-hunting.json"),
+    hunting: [(i32,i32,i16); 2],
+);
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn tutorial_paced_step(
         &self,
@@ -113,7 +117,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let cell = moved.actor_position;
             let event = match (cell.x, cell.y, cell.floor) {
                 FORCEFIELD_ARRIVAL => Some(TutorialEvent::Forcefield),
-                (32561 | 32562, 32485, 7) => Some(TutorialEvent::Hunting),
+                at if PROFILE.hunting.contains(&at) => Some(TutorialEvent::Hunting),
                 _ => None,
             };
             if let Some(event) = event

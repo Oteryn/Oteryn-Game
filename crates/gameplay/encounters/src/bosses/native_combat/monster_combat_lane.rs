@@ -254,6 +254,17 @@ impl<R: MonsterCombatReader> AreaHealPolicy for AreaHealMapReader<'_, R> {
         self.inner.area_heal_top_creature(r, t, s)
     }
 }
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TIME_PHASES: std::sync::LazyLock<&[String; 3]> = std::sync::LazyLock::new(|| {
+    oteryn_gameplay_entities::carrier::time_guardian_forms().expect("invalid Time Guardian forms")
+});
+
+#[test]
+fn time_phases_content_loads() {
+    assert!(TIME_PHASES.iter().all(|key| !key.is_empty()));
+}
+
 include!("../time_guardian/source_time_profile_bundle.rs");
 pub struct NativeActor {
     pub seven_sources: Vec<oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven::SevenSource>,
@@ -855,11 +866,7 @@ impl MonsterCombatLane {
             )
         }) {
             let mut phases = BTreeMap::new();
-            for key in [
-                "oteryn:creature.the_time_guardian",
-                "oteryn:creature.the_blazing_time_guardian",
-                "oteryn:creature.the_freezing_time_guardian",
-            ] {
+            for key in TIME_PHASES.iter().map(String::as_str) {
                 phases.insert(
                     key.to_owned(),
                     TimeProfileBundle::prepare(runtime, source, key, draft)
@@ -902,7 +909,9 @@ impl MonsterCombatLane {
                 callback_casts.push(source)
             }
         }
-        let smelly_source = if creature.key == "oteryn:creature.smelly_cheese" {
+        let smelly_source = if creature.key
+            == crate::bosses::smelly_cheese::smelly_encounter_dispatch::CREATURE
+        {
             Some(
                 oteryn_gameplay_encounters::bosses::smelly_cheese::smelly_encounter_dispatch::SourceSmelly::qualify(
                     draft,

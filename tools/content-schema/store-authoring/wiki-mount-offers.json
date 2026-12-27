@@ -1,0 +1,38 @@
+[
+  {
+    "offer_key": "store:mount:djinntaur",
+    "title": "Djinntaur",
+    "cosmetic_key": "oteryn:content.mount.djinntaur",
+    "looks": [
+      1978
+    ],
+    "price": 870,
+    "addons": 0,
+    "archive_url": "https://tibia.fandom.com/wiki/Djinntaur",
+    "archive_revision": "2026-07-22T21:29:15Z"
+  },
+  {
+    "offer_key": "store:mount:flame-bear",
+    "title": "Flame Bear",
+    "cosmetic_key": "oteryn:content.mount.flame_bear",
+    "looks": [
+      1919
+    ],
+    "price": 870,
+    "addons": 0,
+    "archive_url": "https://tibia.fandom.com/wiki/Flame_Bear",
+    "archive_revision": "2026-07-22T21:26:08Z"
+  },
+  {
+    "offer_key": "store:mount:guardian-lion",
+    "title": "Guardian Lion",
+    "cosmetic_key": "oteryn:content.mount.guardian_lion",
+    "looks": [
+      1935
+    ],
+    "price": 870,
+    "addons": 0,
+    "archive_url": "https://tibia.fandom.com/wiki/Guardian_Lion",
+    "archive_revision": "2026-02-21T20:31:44Z"
+  }
+]

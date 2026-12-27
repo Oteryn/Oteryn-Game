@@ -21,6 +21,7 @@ pub mod library;
 mod outburst;
 #[path = "activity_template/rotten_blood.rs"]
 mod rotten_blood;
+pub use rotten_blood::rotten_movement_room;
 #[path = "activity_template/soul_war.rs"]
 mod soul_war;
 pub use soul_war::SOUL_WAR_FINAL_RETRY_SECONDS;
@@ -30,8 +31,7 @@ mod soul_war_spawns;
 pub use soul_war_spawns::QualifiedAmbientXmlSpawns;
 
 const HERALD_PATH: &str = "data-global/scripts/quests/targuna/actions_herald_lever.lua";
-const HERALD_CREATURE: &str = "oteryn:creature.herald_of_fire";
-const HERALD_PORTAL: u16 = 25051;
+use herald::source::{HERALD_CREATURE, HERALD_PORTAL};
 
 pub const CRYSTAL_REVISION: &str = "201189f871d23597b82caf88fd611454a2ddefb8";
 pub use crate::content::project::native_spell_world::PinnedActivitySourceRoom;
@@ -74,7 +74,7 @@ impl BossLeverCandidate {
             && self.sha256 == "8fef4f405b5b497c9c1dbc50326e5169f876545107108beee324005f370412db"
             && self.callbacks_known
             && self.required_callbacks == ["TargunaHeraldDeath", "TargunaHeraldImmunity"]
-            && self.source_exit_teleporter == Some([32496, 32661, 15])
+            && self.source_exit_teleporter == Some(herald::source::SOURCE_EXIT)
     }
 
     /// Crystal 201189f actions/bosses_levers/the_primal_manace.lua:2-4:
@@ -280,12 +280,7 @@ impl QualifiedActivityRoomTemplate {
     /// Only the pinned Herald destination is authored on a solid ground tile.
     pub fn permits_forced_entry(&self, cell: LogicalCell) -> bool {
         self.has_herald_callbacks()
-            && cell
-                == (LogicalCell {
-                    x: 32493,
-                    y: 32663,
-                    z: 15,
-                })
+            && [cell.x, cell.y, cell.z] == herald::source::FORCED_ENTRY
             && self.entries.contains(&cell)
     }
 
@@ -299,11 +294,7 @@ impl QualifiedActivityRoomTemplate {
         self.minimum_players
     }
     pub fn maximum_players(&self) -> usize {
-        if self.boss_key == "oteryn:boss.bakragore" {
-            5
-        } else {
-            self.entries.len()
-        }
+        rotten_blood::player_limit(&self.boss_key).unwrap_or(self.entries.len())
     }
     pub fn minimum_level(&self) -> u32 {
         self.minimum_level
@@ -462,7 +453,7 @@ impl ActiveGeneration {
         content_revision: &str,
     ) -> Result<QualifiedActivityRoomTemplate, ActivityTemplateRefusal> {
         use ActivityTemplateRefusal as R;
-        const CREATURE: &str = "oteryn:creature.the_primal_menace";
+        const CREATURE: &str = super::primal_closure::PRIMAL_MENACE_KEY;
         const PATH: &str = "data-global/scripts/actions/bosses_levers/the_primal_manace.lua";
         const SOURCE: &str = "59768c964e9e6319810e3c0619a1e322b8a8a2c3f03232b021667ae595927703";
         if room.pinned_activity_source_room() != Some(PinnedActivitySourceRoom::Primal)
@@ -491,7 +482,7 @@ impl ActiveGeneration {
             return Err(R::SourceHookUnavailable);
         }
         let pod = native
-            .item_policy("oteryn:item.tibia.i39176", "definition-r1")
+            .item_policy(primal::PRIMAL_POD, "definition-r1")
             .ok_or(R::SourceHookUnavailable)?;
         if !pod.record().admission.materializable
             || pod.record().admission.legal_destinations
@@ -525,7 +516,7 @@ impl ActiveGeneration {
             .collect::<Vec<_>>();
         let boss = cell(candidate.boss_position.ok_or(R::IncompleteLayout)?);
         let exit = cell(candidate.exit_position.ok_or(R::IncompleteLayout)?);
-        if levers.len() != 5 || entries.len() != 5 {
+        if levers.len() != primal::PRIMAL_SLOTS || entries.len() != primal::PRIMAL_SLOTS {
             return Err(R::IncompleteLayout);
         }
         for position in levers
@@ -547,8 +538,8 @@ impl ActiveGeneration {
         Ok(QualifiedActivityRoomTemplate {
             spite_source_setup: None,
             boss_forms: None,
-            boss_key: "oteryn:boss.the_primal_menace".into(),
-            template_key: "oteryn:room.primal-source".into(),
+            boss_key: primal::BOSS_KEY.into(),
+            template_key: primal::TEMPLATE_KEY.into(),
             template_revision: "crystal-201189f".into(),
             content_revision: content_revision.into(),
             creature_key: CREATURE.into(),
@@ -562,11 +553,11 @@ impl ActiveGeneration {
             source_exit_position: exit,
             exit_position: exit,
             exit_teleporter: None,
-            minimum_players: 1,
-            minimum_level: 500,
-            cooldown_seconds: 72_000,
-            time_limit_seconds: 1_200,
-            after_kill_seconds: 60,
+            minimum_players: primal::MINIMUM_PLAYERS,
+            minimum_level: primal::MINIMUM_LEVEL,
+            cooldown_seconds: primal::COOLDOWN_SECONDS,
+            time_limit_seconds: primal::TIME_LIMIT_SECONDS,
+            after_kill_seconds: primal::AFTER_KILL_SECONDS,
             activation_sequence: self.activation_sequence(),
             server_digest: self.identity().server_artifact_digest(),
             client_digest: self.identity().client_artifact_digest(),
@@ -812,12 +803,7 @@ impl ContentActivationController {
             if collision != Ok(crate::content::CollisionClass::Walkable)
                 && !(herald
                     && collision == Ok(crate::content::CollisionClass::Blocked)
-                    && position
-                        == (LogicalCell {
-                            x: 32493,
-                            y: 32663,
-                            z: 15,
-                        })
+                    && [position.x, position.y, position.z] == herald::source::FORCED_ENTRY
                     && entries.contains(&position))
             {
                 return Err(R::UnknownPlacement);
@@ -834,7 +820,10 @@ impl ContentActivationController {
         if herald {
             use crate::content::native_gameplay::{NativeItemDestination, NativeItemStackClass};
             let portal = native
-                .item_policy("oteryn:item.tibia.i25051", "definition-r1")
+                .item_policy(
+                    &format!("oteryn:item.tibia.i{HERALD_PORTAL}"),
+                    "definition-r1",
+                )
                 .ok_or(R::SourceHookUnavailable)?;
             let admission = &portal.record().admission;
             if !admission.materializable
@@ -860,10 +849,7 @@ impl ContentActivationController {
                     .native_death_events(creature, "definition-r1")
             })
             .flatten();
-        if (matches!(
-            creature,
-            "oteryn:creature.ahau" | "oteryn:creature.mitmah_vanguard"
-        ) && !galthen)
+        if (matches!(creature, galthen_activity::AHAU | galthen_activity::MITMAH) && !galthen)
             || candidate.blockers.iter().any(|hook| {
                 !library::implements_ghulosh(candidate, hook)
                     && spite
@@ -1039,14 +1025,14 @@ struct SourceFrame {
 fn qualify_primal_source_layout(
     candidate: &BossLeverCandidate,
 ) -> Result<(), ActivityTemplateRefusal> {
-    if candidate.creature_key.as_deref() != Some("oteryn:creature.the_primal_menace")
+    if candidate.creature_key.as_deref() != Some(super::primal_closure::PRIMAL_MENACE_KEY)
         || !candidate.blockers.is_empty()
         || !candidate.callbacks_known
-        || candidate.minimum_players != Some(1)
-        || candidate.minimum_level != Some(500)
-        || candidate.cooldown_seconds != Some(72_000)
-        || candidate.time_limit_seconds != Some(1_200)
-        || candidate.after_kill_seconds != Some(60)
+        || candidate.minimum_players != Some(primal::MINIMUM_PLAYERS)
+        || candidate.minimum_level != Some(primal::MINIMUM_LEVEL)
+        || candidate.cooldown_seconds != Some(primal::COOLDOWN_SECONDS)
+        || candidate.time_limit_seconds != Some(primal::TIME_LIMIT_SECONDS)
+        || candidate.after_kill_seconds != Some(primal::AFTER_KILL_SECONDS)
         || !candidate.complete_literal_layout
     {
         return Err(ActivityTemplateRefusal::InvalidSourceCapture);
@@ -1106,6 +1092,220 @@ fn hex_digest(text: &str) -> bool {
         && text
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+pub mod mimar {
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../../content/encounters/bosses/mimar.json"),
+        boss: Key,
+        fight_limit_ms: u64,
+        crystal: Key,
+        charge_per_crystal: u8,
+        full_charge: u8,
+        vulnerability_ms: u64,
+        cannons: [(i32, Key); 2],
+        cannon_y: i32,
+        floor: i16,
+        soul: Key,
+        max_souls: u8,
+        attack_per_soul: u16,
+    );
+    pub const BOSS: &str = PROFILE.boss;
+    pub const FIGHT_LIMIT_MS: u64 = PROFILE.fight_limit_ms;
+    pub const CRYSTAL: &str = PROFILE.crystal;
+    pub const CHARGE_PER_CRYSTAL: u8 = PROFILE.charge_per_crystal;
+    pub const FULL_CHARGE: u8 = PROFILE.full_charge;
+    pub const VULNERABILITY_MS: u64 = PROFILE.vulnerability_ms;
+    pub const CANNONS: [(i32, &str); 2] = PROFILE.cannons;
+    pub const CANNON_Y: i32 = PROFILE.cannon_y;
+    pub const FLOOR: i16 = PROFILE.floor;
+    pub const SOUL: &str = PROFILE.soul;
+    pub const MAX_SOULS: u8 = PROFILE.max_souls;
+    pub const ATTACK_PER_SOUL: u16 = PROFILE.attack_per_soul;
+}
+#[test]
+fn mimar_loads() {
+    assert!(
+        mimar::CHARGE_PER_CRYSTAL > 0
+            && mimar::FULL_CHARGE.is_multiple_of(mimar::CHARGE_PER_CRYSTAL)
+    );
+    const { assert!(mimar::VULNERABILITY_MS < mimar::FIGHT_LIMIT_MS) };
+}
+
+pub mod arbaziloth {
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../../content/encounters/bosses/arbaziloth.json"),
+        thresholds: [i64; 4],
+        fire_delay_ms: u64,
+        leave_delay_ms: u64,
+        boss: Key,
+        forgemaster: Key,
+        enraged: Key,
+        rod_min: u8,
+    );
+    pub const THRESHOLDS: [i64; 4] = PROFILE.thresholds;
+    pub const FIRE_DELAY_MS: u64 = PROFILE.fire_delay_ms;
+    pub const LEAVE_DELAY_MS: u64 = PROFILE.leave_delay_ms;
+    pub const BOSS: &str = PROFILE.boss;
+    pub const FORGEMASTER: &str = PROFILE.forgemaster;
+    pub const ENRAGED: &str = PROFILE.enraged;
+    pub const ROD_MIN: u8 = PROFILE.rod_min;
+}
+#[test]
+fn arbaziloth_loads() {
+    assert!(
+        arbaziloth::THRESHOLDS
+            .windows(2)
+            .all(|pair| pair[0] > pair[1])
+    );
+}
+
+pub mod thalassara_fanatic {
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../../content/encounters/bosses/thalassara-fanatic.json"),
+        elite_fanatic: Key,
+        petrified_fanatic: Key,
+        elite_health: i64,
+        statue_health: i64,
+    );
+    pub const ELITE_FANATIC: &str = PROFILE.elite_fanatic;
+    pub const PETRIFIED_FANATIC: &str = PROFILE.petrified_fanatic;
+    pub const ELITE_HEALTH: i64 = PROFILE.elite_health;
+    pub const STATUE_HEALTH: i64 = PROFILE.statue_health;
+}
+#[test]
+fn thalassara_fanatic_loads() {
+    const { assert!(thalassara_fanatic::ELITE_HEALTH > thalassara_fanatic::STATUE_HEALTH) };
+}
+
+pub mod drome_roles {
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../../content/encounters/arenas/drome-roles.json"),
+        domestikion: (Key, u64, u32),
+        hoodinion: (Key, u64, u32),
+        mearidion: (Key, u64, u32),
+        murmillion: (Key, u64, u32),
+        scissorion: (Key, u64, u32),
+        paralyze_ms: u32,
+        paralyze_interval_us: u64,
+        invisible_start_us: u64,
+        invisible_ms: u32,
+        invisible_interval_us: u64,
+    );
+    pub const DOMESTIKION: (&str, u64, u32) = PROFILE.domestikion;
+    pub const HOODINION: (&str, u64, u32) = PROFILE.hoodinion;
+    pub const MEARIDION: (&str, u64, u32) = PROFILE.mearidion;
+    pub const MURMILLION: (&str, u64, u32) = PROFILE.murmillion;
+    pub const SCISSORION: (&str, u64, u32) = PROFILE.scissorion;
+    pub const PARALYZE_MS: u32 = PROFILE.paralyze_ms;
+    pub const PARALYZE_INTERVAL_US: u64 = PROFILE.paralyze_interval_us;
+    pub const INVISIBLE_START_US: u64 = PROFILE.invisible_start_us;
+    pub const INVISIBLE_MS: u32 = PROFILE.invisible_ms;
+    pub const INVISIBLE_INTERVAL_US: u64 = PROFILE.invisible_interval_us;
+}
+#[test]
+fn drome_roles_loads() {
+    assert!(drome_roles::PARALYZE_INTERVAL_US > u64::from(drome_roles::PARALYZE_MS) * 1000);
+}
+
+pub mod endgame_policy {
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../../content/encounters/endgame-policy.json"),
+        minimum_level: u32,
+        retry_seconds: u32,
+        final_retry_seconds: u32,
+        minimum_players: u32,
+        time_limit_seconds: u32,
+        after_kill_seconds: u32,
+        slots: usize,
+    );
+    pub const MINIMUM_LEVEL: u32 = PROFILE.minimum_level;
+    pub const RETRY_SECONDS: u32 = PROFILE.retry_seconds;
+    pub const FINAL_RETRY_SECONDS: u32 = PROFILE.final_retry_seconds;
+    pub const MINIMUM_PLAYERS: u32 = PROFILE.minimum_players;
+    pub const TIME_LIMIT_SECONDS: u32 = PROFILE.time_limit_seconds;
+    pub const AFTER_KILL_SECONDS: u32 = PROFILE.after_kill_seconds;
+    pub const SLOTS: usize = PROFILE.slots;
+}
+
+pub mod primal {
+    pub use super::endgame_policy::{
+        AFTER_KILL_SECONDS, MINIMUM_PLAYERS, RETRY_SECONDS as COOLDOWN_SECONDS,
+        SLOTS as PRIMAL_SLOTS, TIME_LIMIT_SECONDS,
+    };
+
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../../content/encounters/bosses/primal.json"),
+        primal_creature: Key,
+        primal_pod: Key,
+        primal_corpse: Key,
+        primal_loot: Key,
+        boss_key: Key,
+        template_key: Key,
+        minimum_level: u32,
+        fungus_floor: i16,
+        fungus_x: [i32; 2],
+        fungus_y: [i32; 2],
+    );
+    pub const PRIMAL_CREATURE: &str = PROFILE.primal_creature;
+    pub const PRIMAL_POD: &str = PROFILE.primal_pod;
+    pub const PRIMAL_CORPSE: &str = PROFILE.primal_corpse;
+    pub const PRIMAL_LOOT: &str = PROFILE.primal_loot;
+    pub const FUNGUS_FLOOR: i16 = PROFILE.fungus_floor;
+    pub const FUNGUS_X: [i32; 2] = PROFILE.fungus_x;
+    pub const FUNGUS_Y: [i32; 2] = PROFILE.fungus_y;
+    pub const BOSS_KEY: &str = PROFILE.boss_key;
+    pub const TEMPLATE_KEY: &str = PROFILE.template_key;
+    pub const MINIMUM_LEVEL: u32 = PROFILE.minimum_level;
+}
+#[test]
+fn primal_loads() {
+    assert_ne!(primal::PRIMAL_CORPSE, primal::PRIMAL_POD);
+    assert!(primal::FUNGUS_X[0] < primal::FUNGUS_X[1]);
+    assert!(primal::FUNGUS_Y[0] < primal::FUNGUS_Y[1]);
+}
+
+pub mod galthen_activity {
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../../content/encounters/bosses/galthen-activity.json"),
+        sapling: Key,
+        incantation: Key,
+        sapling_health: i64,
+        pressure: i64,
+        turn_us: u64,
+        ahau: Key,
+        mitmah: Key,
+        ahau_exit: [i32; 3],
+    );
+    pub const SAPLING: &str = PROFILE.sapling;
+    pub const INCANTATION: &str = PROFILE.incantation;
+    pub const SAPLING_HEALTH: i64 = PROFILE.sapling_health;
+    pub const PRESSURE: i64 = PROFILE.pressure;
+    pub const TURN_US: u64 = PROFILE.turn_us;
+    pub const AHAU: &str = PROFILE.ahau;
+    pub const MITMAH: &str = PROFILE.mitmah;
+    pub const AHAU_EXIT: [i32; 3] = PROFILE.ahau_exit;
+}
+#[test]
+fn galthen_activity_loads() {
+    const { assert!(galthen_activity::SAPLING_HEALTH > 0) };
+    assert_ne!(galthen_activity::AHAU, galthen_activity::MITMAH);
+}
+
+pub mod dragon_binding {
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../../content/encounters/bosses/first-dragon-binding.json"),
+        quest: Key,
+        creature: Key,
+        stage: Key,
+    );
+    pub const QUEST: &str = PROFILE.quest;
+    pub const CREATURE: &str = PROFILE.creature;
+    pub const STAGE: &str = PROFILE.stage;
+}
+#[test]
+fn dragon_binding_loads() {
+    assert!(!dragon_binding::STAGE.is_empty());
 }
 
 #[cfg(test)]

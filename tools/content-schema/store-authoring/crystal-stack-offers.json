@@ -402,6 +402,54 @@
       "item_key": "oteryn:item.tibia.i3165",
       "count": 250,
       "source_line": 0
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Superior Mana Potion",
+      "price": 17,
+      "item_key": "oteryn:item.tibia.i53162",
+      "count": 100,
+      "source_line": 0
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Superior Mana Potion",
+      "price": 40,
+      "item_key": "oteryn:item.tibia.i53162",
+      "count": 250,
+      "source_line": 0
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Distilled Superior Mana Potion",
+      "price": 26,
+      "item_key": "oteryn:item.tibia.i53163",
+      "count": 100,
+      "source_line": 0
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Distilled Superior Mana Potion",
+      "price": 61,
+      "item_key": "oteryn:item.tibia.i53163",
+      "count": 250,
+      "source_line": 0
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Distilled Ultimate Mana Potion",
+      "price": 49,
+      "item_key": "oteryn:item.tibia.i53164",
+      "count": 100,
+      "source_line": 0
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Distilled Ultimate Mana Potion",
+      "price": 116,
+      "item_key": "oteryn:item.tibia.i53164",
+      "count": 250,
+      "source_line": 0
     }
   ]
 }

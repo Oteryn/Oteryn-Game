@@ -1,5 +1,15 @@
 //! Dedicated donor defenses[4] sourcecase; never aliases ordinary native defense-2.
 //! Called in an owning AI think work item. Production timer/transport composition is root-owned.
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/welter.json",
+    interval_micros: u64,
+    chance_ppm: u64,
+    participants: [(Key,Key,Key); 3],
+    health: u64,
+    range: u64,
+}
+
 use crate::bosses::the_welter::native_owner::WelterCarrierExt;
 use crate::content::{
     ProjectReferenceRecord, ProjectV2AuthoringProfile, ProjectV2AuthoringProfileData as Data,
@@ -20,8 +30,8 @@ use {
     oteryn_gameplay_foundation::foundation::ExactActorRef,
 };
 const SOURCE_REVISION: &str = "47dfd51f45280a59a1d3e50ba7edd573d7234446";
-const INTERVAL_MICROS: u64 = 2_000_000;
-const CHANCE_PPM: u64 = 80_000;
+const INTERVAL_MICROS: u64 = FACTS.interval_micros;
+const CHANCE_PPM: u64 = FACTS.chance_ppm;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WelterSourceError {
     InvalidSource,
@@ -67,18 +77,10 @@ impl WelterSource {
         }
         let mut chosen = Vec::new();
         let mut source_bindings = Vec::new();
-        for (slug, name, file) in [
-            ("the_welter", "The Welter", "raids/the_welter"),
-            ("egg", "Egg", "raids/egg_the_welter"),
-            (
-                "spawn_of_the_welter",
-                "Spawn of the Welter",
-                "raids/spawn_of_the_welter",
-            ),
-        ] {
+        for (key, name, file) in FACTS.participants {
             let target = Ref {
                 family: ProjectV2Family::Creature,
-                key: format!("oteryn:creature.{slug}"),
+                key: key.to_owned(),
                 revision: "definition-r1".to_owned(),
             };
             let record=records.iter().filter(|r|matches!(r,ProjectReferenceRecord::Creature{identity,..} if identity.family=="Creature" && identity.key==target.key && identity.revision==target.revision)).collect::<Vec<_>>();
@@ -93,7 +95,7 @@ impl WelterSource {
             {
                 return Err(WelterSourceError::InvalidSource);
             }
-            if slug == "the_welter" && c.health != Some(25000) {
+            if key == FACTS.participants[0].0 && c.health != Some(FACTS.health) {
                 return Err(WelterSourceError::InvalidSource);
             }
             let bound = bindings
@@ -117,12 +119,12 @@ impl WelterSource {
         let boss_health = chosen[0].1.health.ok_or(WelterSourceError::InvalidSource)?;
         let registration = runtime.bind_welter_pinned_definition(
             &chosen[0].0.key,
-            "The Welter",
+            FACTS.participants[0].1,
             boss_health,
             &chosen[1].0.key,
-            "Egg",
+            FACTS.participants[1].1,
             &chosen[2].0.key,
-            "Spawn of the Welter",
+            FACTS.participants[2].1,
         )?;
         let fingerprint = Sha256::digest(
             serde_json::to_vec(&(
@@ -270,7 +272,7 @@ fn validate(
     if runtime.content_pin().server_artifact_digest() != source.content_digest {
         return Err(WelterSourceError::ContentChanged);
     }
-    if !runtime.matches_live_creature_identity(caster, b"oteryn:creature.the_welter") {
+    if !runtime.matches_live_creature_identity(caster, FACTS.participants[0].0.as_bytes()) {
         return Err(WelterSourceError::StaleCaster);
     }
     Ok(())

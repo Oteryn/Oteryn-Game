@@ -24,22 +24,48 @@ use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 use sha2::{Digest, Sha256};
 
 /// The ground ids Crystal `drowning.lua` registers (5404-5409, 5743, 5764, 8755-8757, 9291).
-pub(in crate::gameplay_transport) const UNDERWATER_GROUND_IDS: [u16; 12] = [
-    5404, 5405, 5406, 5407, 5408, 5409, 5743, 5764, 8755, 8756, 8757, 9291,
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UnderwaterDrownContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    underwater_ground_ids: [u16; 12],
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static UNDERWATER_GROUND_IDS_CONTENT: std::sync::LazyLock<UnderwaterDrownContent> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/movement/underwater-ground.json"
+        ))
+        .expect("invalid underwater drown content")
+    });
+
+#[test]
+fn underwater_drown_content_invariants() {
+    assert_eq!(
+        UNDERWATER_GROUND_IDS_CONTENT.underwater_ground_ids.len(),
+        12
+    );
+    assert!(
+        UNDERWATER_GROUND_IDS_CONTENT
+            .underwater_ground_ids
+            .windows(2)
+            .all(|w| w[0] < w[1])
+    );
+}
+
+pub(in crate::gameplay_transport) static UNDERWATER_GROUND_IDS: std::sync::LazyLock<&[u16]> =
+    std::sync::LazyLock::new(|| &UNDERWATER_GROUND_IDS_CONTENT.underwater_ground_ids);
 /// The frozen source of the environment drown condition. No actor owns it.
 pub(in crate::gameplay_transport) const DROWN_SOURCE: &str = "environment:drowning";
 pub(in crate::gameplay_transport) const DROWN_DEFINITION_KEY: &str = "environment.drowning";
-/// Global: 20 drowning damage per tick.
-pub(in crate::gameplay_transport) const DROWN_DAMAGE_PER_TICK: u32 = 20;
-/// Global: one tick every four seconds, the first four seconds after entry.
-pub(in crate::gameplay_transport) const DROWN_INTERVAL_MS: u32 = 4_000;
-/// Global: five ticks per entry.
-pub(in crate::gameplay_transport) const DROWN_TICKS: u32 = 5;
 
 /// The Global drown definition: five delayed ticks of 20 drowning damage, four seconds apart.
 pub(in crate::gameplay_transport) fn drown_definition() -> Option<ConditionDefinition> {
-    let total = DROWN_DAMAGE_PER_TICK.checked_mul(DROWN_TICKS)?;
+    let total = DROWNING
+        .drown_damage_per_tick
+        .checked_mul(DROWNING.drown_ticks)?;
     ConditionDefinition::new(
         DROWN_DEFINITION_KEY,
         1,
@@ -47,8 +73,8 @@ pub(in crate::gameplay_transport) fn drown_definition() -> Option<ConditionDefin
             element: DotElement::Drown,
             total_min: total,
             total_max: total,
-            per_tick: DROWN_DAMAGE_PER_TICK,
-            interval_ms: DROWN_INTERVAL_MS,
+            per_tick: DROWNING.drown_damage_per_tick,
+            interval_ms: DROWNING.drown_interval_ms,
             delayed: true,
         },
     )
@@ -84,7 +110,11 @@ pub(in crate::gameplay_transport) fn underwater(
         .tile(pos.x, pos.y, pos.floor)
         .and_then(|tile| tile.ground())
         .and_then(|(ordinal, id)| map.facts.base_entry(pos, ordinal, id))
-        .is_some_and(|entry| UNDERWATER_GROUND_IDS.contains(&entry.appearance_id))
+        .is_some_and(|entry| {
+            UNDERWATER_GROUND_IDS
+                .binary_search(&entry.appearance_id)
+                .is_ok()
+        })
 }
 
 impl ChannelSpellStates {
@@ -176,3 +206,29 @@ impl ChannelSpellStates {
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "underwater_drown_tests.rs"]
 mod tests;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Drowning {
+    drown_damage_per_tick: u32,
+    drown_interval_ms: u32,
+    drown_ticks: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static DROWNING: std::sync::LazyLock<Drowning> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/movement/drowning.json"
+    ))
+    .expect("invalid drowning content")
+});
+#[test]
+fn embedded_drowning_loads() {
+    std::sync::LazyLock::force(&DROWNING);
+}
+
+#[test]
+fn loads_drowning() {
+    assert!(drown_definition().is_some());
+}

@@ -1,0 +1,7 @@
+{
+  "book": "oteryn:item.tibia.i51977",
+  "output": "oteryn:item.tibia.i3572",
+  "placement": "oteryn:placement.tutorial.viola-book.32614-32419-7",
+  "experience": 800,
+  "cooldown_ms": 300000
+}

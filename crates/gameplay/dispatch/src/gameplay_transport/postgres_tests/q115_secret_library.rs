@@ -17,7 +17,7 @@ fn secret_library_ghulosh_bookstand_holds_the_first_threshold_postgres() -> Test
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    scenario("ghulosh", 75)
+    scenario("ghulosh", Check::Threshold(75))
 }
 
 #[test]
@@ -25,10 +25,35 @@ fn secret_library_gorzindel_bookstand_requires_the_knowledge_postgres() -> TestR
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    scenario("gorzindel", 100)
+    scenario("gorzindel", Check::Threshold(100))
 }
 
-fn scenario(name: &'static str, health_percent: i64) -> TestResult {
+/// Crystal boss_lever.lua:266-272: the lever that lets the party in writes twenty hours.
+#[test]
+fn secret_library_lever_writes_the_boss_cooldown_once_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario("lokathmor", Check::Charged)
+}
+
+#[test]
+fn secret_library_lever_refuses_a_waiting_player_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario("mazzinor", Check::Waiting)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Check {
+    /// The least health, in percent, that one blow may leave the boss.
+    Threshold(i64),
+    Charged,
+    Waiting,
+}
+
+fn scenario(name: &'static str, check: Check) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("secret_library_phases", move || {
         run(async move |admin| {
             reset();
@@ -217,10 +242,65 @@ fn scenario(name: &'static str, health_percent: i64) -> TestResult {
                     .ok_or("bookstand key")?;
             let mut placement = world.base().digest().to_vec();
             placement.extend_from_slice(&key.to_be_bytes());
-            assert_eq!(
-                use_lever(&owner, &admitted, &placement, 0, 1).await,
-                UseDisposition::Committed
-            );
+            let boss_key = format!("oteryn:boss.{name}");
+            if check == Check::Waiting {
+                sqlx::query(
+                    "INSERT INTO game_character_boss_cooldowns
+                         (character_id,boss_key,available_at,admission,reset_epoch)
+                     VALUES(encode($1,'hex')::uuid,$2,
+                         floor(extract(epoch FROM clock_timestamp())*1000)::bigint+7500000,
+                         encode($3,'hex')::uuid,0)",
+                )
+                .bind(fence.character_id.as_bytes().as_slice())
+                .bind(&boss_key)
+                .bind(id(0x5d).as_slice())
+                .execute(&h.pool)
+                .await?;
+            }
+            let used = use_lever(&owner, &admitted, &placement, 0, 1).await;
+            let cooldowns: Vec<(String, i64)> = sqlx::query_as(
+                "SELECT boss_key,
+                        ceil(available_at-extract(epoch FROM clock_timestamp())*1000)::bigint
+                   FROM game_character_boss_cooldowns
+                  WHERE character_id=encode($1,'hex')::uuid",
+            )
+            .bind(fence.character_id.as_bytes().as_slice())
+            .fetch_all(&h.pool)
+            .await?;
+            let [(stored, left_ms)] = cooldowns.as_slice() else {
+                return Err(format!("{} cooldown rows", cooldowns.len()).into());
+            };
+            assert_eq!(*stored, boss_key);
+            if check == Check::Waiting {
+                assert_eq!(used, UseDisposition::Rejected);
+                assert!((7_300_000..=7_500_000).contains(left_ms), "{left_ms}");
+                let words = owner.states.chat.drain(admitted.game_session_id);
+                assert!(
+                    words.iter().any(|line| matches!(
+                        line,
+                        oteryn_protocol_oteryn::chat::ChatLine::Private { text, .. }
+                            if text.starts_with("You have to wait 2 hours, ")
+                                && text.ends_with(" to face Mazzinor again!")
+                    )),
+                    "the refused player reads how long to wait"
+                );
+                let runtime = owner.runtime.lock().await;
+                assert_eq!(
+                    runtime
+                        .read_actor_position(deps.actor)
+                        .map_err(debug)?
+                        .position()
+                        .x,
+                    i32::from(origin.x)
+                );
+                drop(runtime);
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
+            assert_eq!(used, UseDisposition::Committed);
+            assert!((71_000_000..=72_000_000).contains(left_ms), "{left_ms}");
             let boss = &encounter.monsters.first().ok_or("room boss")?.creature;
             let mut runtime = owner.runtime.lock().await;
             let target: ExactActorRef = runtime
@@ -232,6 +312,14 @@ fn scenario(name: &'static str, health_percent: i64) -> TestResult {
                 })
                 .ok_or("native room boss")?
                 .0;
+            let Check::Threshold(health_percent) = check else {
+                // The charged party is in the room with the boss.
+                drop(runtime);
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            };
             let health = runtime.companion_snapshot(target).map_err(debug)?.health;
             let damage = runtime
                 .borrow_exact_actor_commit()

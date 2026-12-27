@@ -1,0 +1,8 @@
+{
+  "postman": "oteryn:quest.the_postman_missions_quest",
+  "stone_quest": "oteryn:quest.adventurers_guild.stone",
+  "stone_track": "oteryn:quest-progress/storage/52130",
+  "stone_enter": "oteryn:quest-transition/adventurers-guild-stone/enter",
+  "stone_return": "oteryn:quest-transition/adventurers-guild-stone/return",
+  "passage": "oteryn:quest-transition/postman/complete-tour-passage"
+}

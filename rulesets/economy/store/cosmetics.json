@@ -87,6 +87,7 @@
       "oteryn:content.mount.death_crawler": 624,
       "oteryn:content.mount.death_phoenix": 1843,
       "oteryn:content.mount.desert_king": 572,
+      "oteryn:content.mount.djinntaur": 1978,
       "oteryn:content.mount.doom_skull": 1685,
       "oteryn:content.mount.doombringer": 644,
       "oteryn:content.mount.dreadhare": 907,
@@ -102,6 +103,7 @@
       "oteryn:content.mount.feral_tiger": 1092,
       "oteryn:content.mount.festive_mammoth": 1381,
       "oteryn:content.mount.festive_snowman": 1167,
+      "oteryn:content.mount.flame_bear": 1919,
       "oteryn:content.mount.flamesteed": 626,
       "oteryn:content.mount.flitterkatzen": 726,
       "oteryn:content.mount.floating_augur": 1266,
@@ -119,6 +121,7 @@
       "oteryn:content.mount.golden_dragonfly": 669,
       "oteryn:content.mount.gorgon_hydra": 1724,
       "oteryn:content.mount.gorongra": 738,
+      "oteryn:content.mount.guardian_lion": 1935,
       "oteryn:content.mount.hailstorm_fury": 648,
       "oteryn:content.mount.highland_yak": 673,
       "oteryn:content.mount.holiday_mammoth": 1380,
@@ -1074,6 +1077,19 @@
       "source_line": 1372
     },
     {
+      "key": "store:mount:djinntaur",
+      "category": "cosmetics.mounts",
+      "title": "Djinntaur",
+      "price": 870,
+      "currency": "TIBIA_COIN",
+      "unlock_key": "oteryn:content.mount.djinntaur",
+      "preview": {
+        "kind": 3,
+        "key": "oteryn:content.mount.djinntaur"
+      },
+      "source_line": 0
+    },
+    {
       "key": "store:mount:doom-skull",
       "category": "cosmetics.mounts",
       "title": "Doom Skull",
@@ -1265,6 +1281,19 @@
       "preview": {
         "kind": 3,
         "key": "oteryn:content.mount.festive_snowman"
+      },
+      "source_line": 0
+    },
+    {
+      "key": "store:mount:flame-bear",
+      "category": "cosmetics.mounts",
+      "title": "Flame Bear",
+      "price": 870,
+      "currency": "TIBIA_COIN",
+      "unlock_key": "oteryn:content.mount.flame_bear",
+      "preview": {
+        "kind": 3,
+        "key": "oteryn:content.mount.flame_bear"
       },
       "source_line": 0
     },
@@ -1486,6 +1515,19 @@
       "preview": {
         "kind": 3,
         "key": "oteryn:content.mount.gorongra"
+      },
+      "source_line": 0
+    },
+    {
+      "key": "store:mount:guardian-lion",
+      "category": "cosmetics.mounts",
+      "title": "Guardian Lion",
+      "price": 870,
+      "currency": "TIBIA_COIN",
+      "unlock_key": "oteryn:content.mount.guardian_lion",
+      "preview": {
+        "kind": 3,
+        "key": "oteryn:content.mount.guardian_lion"
       },
       "source_line": 0
     },

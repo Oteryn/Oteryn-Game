@@ -84,12 +84,7 @@ pub(super) async fn refresh_herald_rune_fields(
                         &item.definition.revision_ref,
                     )
                     .is_none()
-                || !matches!(
-                    item.definition.production_key.as_str(),
-                    "oteryn:item.tibia.i2118"
-                        | "oteryn:item.tibia.i2119"
-                        | "oteryn:item.tibia.i2120"
-                )
+                || !crate::content::bosses::activity_template::herald::HeraldFireFieldAttack::FIRE_ITEMS.contains(&item.definition.production_key.as_str())
             {
                 return None;
             }

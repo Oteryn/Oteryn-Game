@@ -755,7 +755,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 prepared.fence,
                 &NativeItemWeights(native).for_admission(self),
                 prepared.moves,
-                false,
             )
             .await;
         drop(cache);

@@ -170,7 +170,7 @@ async fn compensate_boss_cooldowns_data(
     keys: &[BossRewardKey],
     admission: [u8; 16],
 ) -> RewardResult<u64> {
-    if keys.is_empty() || keys.len() > 15 || !reward_uuid(&admission) {
+    if keys.is_empty() || keys.len() > 16 || !reward_uuid(&admission) {
         return Err(BossRewardStateError::InvalidInput);
     }
     let sorted: std::collections::BTreeSet<_> = keys.iter().cloned().collect();

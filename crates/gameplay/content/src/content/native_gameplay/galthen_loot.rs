@@ -3,10 +3,26 @@ use super::*;
 #[path = "galthen_loot_pin.rs"]
 mod pin;
 
-const IDS: [&str; 19] = [
-    "40527", "40528", "40529", "40535", "40578", "44438", "44439", "44619", "44620", "44636",
-    "44637", "44642", "44643", "44648", "44649", "44727", "44728", "50255", "50291",
-];
+// Keep validation independent of the candidate bytes by reading the pinned capture.
+// An invalid embedded capture is a build defect.
+#[allow(clippy::expect_used)]
+static SOURCE: std::sync::LazyLock<serde_json::Value> =
+    std::sync::LazyLock::new(|| serde_json::from_slice(CAPTURE).expect("item capture"));
+#[allow(clippy::expect_used)] // Missing identity in the embedded capture is a build defect.
+static IDS: std::sync::LazyLock<[&str; 19]> = std::sync::LazyLock::new(|| {
+    let records = SOURCE["records"].as_array().expect("item records");
+    assert_eq!(records.len(), 19);
+    std::array::from_fn(|i| {
+        records[i]["production_binding"]["external_id"]
+            .as_str()
+            .expect("external item id")
+    })
+});
+#[test]
+fn source_ids_are_sorted_and_unique() {
+    assert!(IDS.windows(2).all(|w| w[0] < w[1]));
+}
+
 const CAPTURE: &[u8] =
     include_bytes!("../../../../../../tools/content-schema/native-gameplay/galthen-boss-loot.json");
 
@@ -76,7 +92,7 @@ fn qualify(raw: &[u8]) -> Result<Vec<ItemProfileRecord>, ContentError> {
         || records
             .iter()
             .map(|row| row.production_binding.external_id.as_str())
-            .ne(IDS)
+            .ne(*IDS)
         || records.iter().any(|row| {
             !row.admission.materializable
                 || row.admission.legal_destinations

@@ -110,7 +110,7 @@ RELOCATIONS = {
         "86d294671104ff928bc6070e4fab19b68c2f1598fbddbf9e0496ee37eee33197",
     ): (
         "content/world/placements/index.json",
-        "7e08cd15341ad4d5bd51662a4a3742f44f0f06ad019dff8fea0dceb0e785c307",
+        "7d6a39d90a859530a62dc96f86d51d5c5cbb484ae916a5e02a617d0501e8041f",
     ),
     # Train 5 admits the exact appearance-only Cradle arena ground witness.
     (
@@ -228,14 +228,14 @@ RELOCATIONS = {
         "82cd7cc71421911cfb85f0fac5375bf9a225706793dd5debca91b147b91215ba",
     ): (
         "docs/agents/evidence/OTV2-20260930-item-stats-promotion-v2.json",
-        "1ac9e905907e5a9a60f9de7d7bbf25486435473568e310bad465b20a9e21cef9",
+        "f1acb4a7e5cca952cbe8c3ec8c453da8f3f310c2d6b7cedb3b89df54607a6b62",
     ),
     (
         "docs/agents/evidence/OTV2-20260930-item-stats-promotion-v2.json",
         "f7e73f663dcafae8d757300cd324d7b1f3f1691b0dbc2b11b068f7f861b92684",
     ): (
         "docs/agents/evidence/OTV2-20260930-item-stats-promotion-v2.json",
-        "1ac9e905907e5a9a60f9de7d7bbf25486435473568e310bad465b20a9e21cef9",
+        "f1acb4a7e5cca952cbe8c3ec8c453da8f3f310c2d6b7cedb3b89df54607a6b62",
     ),
     # Numeric17 reuses the Mantra/Bond compiler's source readers. Their behavior
     # is unchanged by the exact Global overlay check on live Mantra/Bond rows.
@@ -412,7 +412,7 @@ RELOCATIONS = {
         "24e3e57fddc6c14f00aa5c4976e91117d31bc2102bd3835b3d7891d9e41fbeae",
     ): (
         "imports/tibiawiki/facts/items-stats.json",
-        "4dd7557ba437421396835dafe7dde3eabfa64ae4d3d797fa3f0f05155f797705",
+        "04588211ffe26bff874479cdc51463d45afbdbe02f42b6068a3c6d8b038ea134",
     ),
     # q115 train 2 (Crystal 201189f8): the WorldObject index gains the COOK, Marapur
     # quest and Kusuma owner notes; the helper gains the exact quest-ground Terrain
@@ -447,13 +447,14 @@ RELOCATIONS = {
     # code and the cohort are byte-identical. #3250 then made the key rule apply to a
     # candidate draft and added the promotion-time unique Item key check; both are
     # additions only, and the cohort is unchanged. The promotion tests now live
-    # in item_identity_promotion_tests.rs.
+    # in item_identity_promotion_tests.rs. The unchanged cohort is now the
+    # `appearance_only` list of the Item identity catalogue, which the module embeds.
     (
         "apps/game-server/src/content/item_identity.rs",
         "0df52c391a1d56e5d82be269ddcd480233f923007cfdf35b9a79226bf2868dde",
     ): (
-        "crates/gameplay/content-promotion/src/content/item_identity.rs",
-        "21ad89460c333ee7f61bc16f70e7a81cd33f65bb8d18be513db937e11007d41e",
+        "content/items/identity-cohorts.json",
+        "7dcba74228d483fe66caa2f752fd88af9b4ed5a72d393a79c24a7b64c76b732e",
     ),
     # The same carve: the A12 helper reads the native admission through this ledger.
     (
@@ -461,7 +462,7 @@ RELOCATIONS = {
         "e39d051c146e2ef0e9eca03f624438d87af303abe383f8f9c08879e0083c9dd1",
     ): (
         "tools/content-migration/item_official_navigation.py",
-        "ab3cb5adc65b9afabeb15cef77f26a68febef3a31da40c57a98d734ada48aae3",
+        "c5a55b76f7cff3e7c6e4237dbd88d6ea470bfbacba2241fc9117cc3aa78cebcc",
     ),
 }
 # pinned path -> current path, for sources a structural change moved byte-identically,

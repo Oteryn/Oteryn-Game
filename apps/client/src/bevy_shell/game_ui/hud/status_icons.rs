@@ -5,6 +5,16 @@ use bevy::prelude::*;
 use oteryn_client_ui::{actor_live_state::view, condition_status::icon_key};
 use std::time::Duration;
 
+// Timer key, localized panel source and compact HUD label.
+type TimerLabel = (&'static str, &'static str, &'static str);
+static TIMER_LABELS: std::sync::LazyLock<[TimerLabel; 6]> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../content/presentations/bindings/effect-timers.json"
+    )))
+    .unwrap_or_else(|error| unreachable!("Invalid effect timer labels: {error}"))
+});
+
 #[derive(Clone, PartialEq, Eq)]
 struct Icon {
     key: String,
@@ -307,15 +317,10 @@ pub(super) fn project(
                 .collect();
             timers.sort_by_key(|timer| &timer.key);
             for timer in timers {
-                let label = match timer.key.as_str() {
-                    "oteryn:item.tibia.i7439" => "Berserk",
-                    "oteryn:item.tibia.i7440" => "Mastermind",
-                    "oteryn:item.tibia.i7443" => "Bullseye",
-                    "oteryn:item.tibia.i49271" => "Transcendence",
-                    "oteryn:item.tibia.i35563" => "Shield potion",
-                    "wealth_duplex" => "Wealth Duplex",
-                    key => key,
-                };
+                let label = TIMER_LABELS
+                    .iter()
+                    .find(|(key, ..)| *key == timer.key)
+                    .map_or(timer.key.as_str(), |(_, _, short)| *short);
                 next.push(Icon::new(&timer.key, label, 1));
             }
         }

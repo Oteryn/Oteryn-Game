@@ -5,6 +5,22 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// The most tiles one timed swap replaces.
+use crate::quest::native_facts::facts;
+facts! {
+    "../../../../../../content/quests/native-facts/puzzle-fuses.json",
+    BURNING: u16,
+    LIT: u16,
+}
+
+#[test]
+fn loads_puzzle_fuses() -> Result<(), serde_json::Error> {
+    let parsed: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/native-facts/puzzle-fuses.json"
+    ))?;
+    assert_eq!(parsed, serde_json::json!({"BURNING":BURNING,"LIT":LIT}));
+    Ok(())
+}
+
 pub const MAX_SWAP_TILES: usize = 256;
 /// The most items one swapped tile lists.
 pub const MAX_SWAP_ITEMS: usize = 8;
@@ -14,7 +30,7 @@ const MAX_EJECT_SPAN: u16 = 64;
 const MAX_CREDIT_RADIUS: u8 = 8;
 const MAX_GATHERING: usize = 8;
 /// The items of the `fuse` rows, burning and lit. The map facts know them without a base tile.
-pub const FUSE_ITEMS: [u16; 2] = [27491, 27492];
+pub const FUSE_ITEMS: [u16; 2] = [BURNING, LIT];
 const MAX_BLAST_RADIUS: u8 = 6;
 const MAX_FUSE_TEXT: usize = 64;
 const MAX_DEATH_LINES: usize = 8;

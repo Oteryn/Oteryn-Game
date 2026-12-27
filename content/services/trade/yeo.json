@@ -1,0 +1,9 @@
+{
+  "npc": "oteryn:npc.yeo",
+  "shrimp": "oteryn:item.tibia.i3581",
+  "gloo": "oteryn:item.tibia.i21803",
+  "position": [33554, 31624, 14],
+  "shrimp_count": 10,
+  "gloo_count": 1,
+  "unit_price": 0
+}

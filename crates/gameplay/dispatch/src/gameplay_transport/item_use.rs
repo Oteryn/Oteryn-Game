@@ -6,9 +6,11 @@
 mod arbaziloth_rod;
 #[path = "drome_cube_use.rs"]
 pub(super) mod drome_cube;
+mod facts;
 pub(super) mod from_memory;
 #[path = "item_use_gourmet.rs"]
 pub(super) mod gourmet;
+pub(super) mod premium_scroll;
 mod rotten_essence;
 mod soul_war_source;
 #[path = "item_use_temple_scroll.rs"]
@@ -45,6 +47,7 @@ use crate::durability::item_use::concoction::stamina_extension_after;
 use crate::durability::item_use::fluid::{
     ItemFluidChange, ItemFluidOutcome, ItemFluidRequest, ItemFluidSplash,
 };
+use crate::durability::item_use::premium_scroll::is_premium_scroll;
 use crate::durability::item_use::promotion_scroll::{
     self, PromotionScrollOutcome, PromotionScrollReceiptKey,
 };
@@ -68,17 +71,20 @@ use oteryn_protocol_oteryn::world_object::UseDisposition;
 pub(super) mod condition_potions;
 pub(super) use condition_potions::utterance as condition_potion_utterance;
 
+// The values of the uses below are content: `facts` reads the cooldowns, foods, fluids, ground
+// splashes and scroll texts from `content/items/` and checks their shape. The rules stay here.
+use facts::{FLUIDS, FOODS, GROUND_FIELDS, PROMOTION_SCROLL};
+
+pub(super) use facts::{WHEEL_ACTION_MS, WORLD_ACTION_MS, WORLD_USE_WITH_SECONDS};
+
 /// `ITEMUSE0-RL-01`: item uses per actor per second.
 pub(super) const ITEMUSE0_RL_01_USES_PER_SECOND: usize = 5;
 /// `ITEMUSE0-RL-04`: the ambiguous-commit bound before the in-flight slot is freed.
 pub(super) const ITEMUSE0_RL_04_AMBIGUOUS_MS: u64 = 2_000;
 /// Crystal 201189f config.lua.dist:455 / src/lua/creature/actions.cpp:624-627: shared potion delay.
-const POTION_COOLDOWN_MS: u64 = 1_000;
+const POTION_COOLDOWN_MS: u64 = facts::POTION_COOLDOWN_MS;
 /// The `food` cooldown. `PARITY_PENDING`: no official value.
-const FOOD_COOLDOWN_MS: u64 = 200;
-
-/// Crystal 201189f8 `data-global/lib/tables/town.lua:3`.
-const DAWNPORT_TOWN: u32 = 2;
+const FOOD_COOLDOWN_MS: u64 = facts::FOOD_COOLDOWN_MS;
 
 #[cfg(test)]
 thread_local! {
@@ -177,6 +183,7 @@ impl ItemUseGate {
             ItemUseKind::Concoction
             | ItemUseKind::StaminaExtension { .. }
             | ItemUseKind::PromotionScroll
+            | ItemUseKind::PremiumScroll
             | ItemUseKind::TempleScroll => {
                 self.in_flight_since_ms = Some(now_ms);
                 return Ok(());
@@ -479,18 +486,14 @@ fn crystal_food(definition: &TypedDefinitionRef) -> Option<Effect> {
     if definition.family != "Item" || definition.revision_ref != "definition-r1" {
         return None;
     }
-    let units = match definition.production_key.as_str() {
-        "oteryn:item.tibia.i15795" => 0,
-        "oteryn:item.tibia.i48255" | "oteryn:item.tibia.i48508" => 125,
-        "oteryn:item.tibia.i48256" => 605,
-        "oteryn:item.tibia.i48273" => 185,
-        "oteryn:item.tibia.i48509" | "oteryn:item.tibia.i48511" => 120,
-        "oteryn:item.tibia.i48544" => 124,
-        _ => return None,
-    };
+    let units = *FOODS.units.get(&definition.production_key)?;
     Some(Effect::Food {
         seconds: units * 12,
-        speech: Some(if units == 0 { "Phew!" } else { "Yum." }),
+        speech: Some(if units == 0 {
+            &FOODS.empty_speech
+        } else {
+            &FOODS.speech
+        }),
     })
 }
 
@@ -1623,6 +1626,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 (ItemUseKind::PromotionScroll, None, ItemUseFlaskPlan::None)
             }
+            _ if is_premium_scroll(&item.definition.family, &item.definition.production_key) => {
+                if !self.states.premium_scroll_grants_enabled {
+                    return Err(UseDisposition::NotPossible);
+                }
+                (ItemUseKind::PremiumScroll, None, ItemUseFlaskPlan::None)
+            }
             _ if item.definition.production_key
                 == crate::durability::item_use::concoction::WEALTH_DUPLEX_KEY =>
             {
@@ -1726,7 +1735,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let analyser_supply =
             matches!(kind, ItemUseKind::Potion).then(|| request.source_definition.clone());
-        let scroll = kind == ItemUseKind::PromotionScroll;
+        // The two kinds that keep the receipt reservation of `UseReceipt::PromotionScroll`.
+        let scroll = matches!(
+            kind,
+            ItemUseKind::PromotionScroll | ItemUseKind::PremiumScroll
+        );
         let wealth = kind == ItemUseKind::Concoction;
         let wire = if wealth {
             self.retain_consumable(
@@ -1759,6 +1772,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
         }
         let commit = async {
+            if kind == ItemUseKind::PremiumScroll {
+                let outcome = self
+                    .root
+                    .use_premium_scroll(self.character, self.holder, fence, request)
+                    .await?;
+                let (disposition, written, refusal) = premium_scroll::answer(outcome);
+                if let Some(text) = refusal {
+                    self.states.chat.push_quest_feedback(session, text);
+                }
+                return Ok((disposition, written));
+            }
             if scroll {
                 let redeem =
                     self.root
@@ -1797,10 +1821,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         (UseDisposition::RequirementNotMet, false)
                     }
                     PromotionScrollOutcome::AlreadyUsed => {
-                        self.states.chat.push_quest_feedback(
-                            session,
-                            "You have already used an item of this type",
-                        );
+                        self.states
+                            .chat
+                            .push_quest_feedback(session, &PROMOTION_SCROLL.used);
                         (UseDisposition::NotPossible, false)
                     }
                 });
@@ -1939,10 +1962,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .publish_quest_speech(&runtime, actor, session, speech);
             }
             if kind == ItemUseKind::PromotionScroll {
-                self.states.chat.push_quest_feedback(
-                    session,
-                    "You have successfully used the item and received bonus promotion points.",
-                );
+                self.states
+                    .chat
+                    .push_quest_feedback(session, &PROMOTION_SCROLL.success);
+            }
+            if kind == ItemUseKind::PremiumScroll {
+                self.states
+                    .chat
+                    .push_quest_feedback(session, premium_scroll::ACTIVATED);
+                if let Ok(at) = runtime.read_actor_position(actor) {
+                    states.sounds.record_item_effect(
+                        &runtime,
+                        actor,
+                        at.position(),
+                        super::character_home_town::TELEPORT_EFFECT,
+                        false,
+                    );
+                }
             }
         }
         if disposition == UseDisposition::Committed && matches!(kind, ItemUseKind::Potion) {
@@ -2086,14 +2122,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             change,
             other: None,
         };
-        let dawnport = if fluid == 6 {
+        let dawnport = if fluid == FLUIDS.poison {
             let town = self
                 .root
                 .read_poison_drink_home_town(self.character, self.holder, fence)
                 .await
                 .map_err(|_| UseDisposition::Rejected)?;
             town.or_else(|| self.bundle_map()?.overlay.base().subareas.default_town)
-                == Some(DAWNPORT_TOWN)
+                == Some(FLUIDS.dawnport_town)
         } else {
             false
         };
@@ -2251,8 +2287,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(ItemFluidSplash {
                     placement,
                     fluid_subtype: before,
-                    splash_item_id: 2886,
-                    lifetime_millis: 45_000,
+                    splash_item_id: GROUND_FIELDS.splash_id,
+                    lifetime_millis: GROUND_FIELDS.splash_ms,
                 }),
             )
         };
@@ -2715,49 +2751,27 @@ mod fluid_map_tests {
 /// the target's `items.xml` `fluidsource`, in the modern Item subtype namespace.
 /// These are the source objects present in the pinned donor XML used by Oteryn.
 fn fluid_source_subtype(id: u32) -> Option<u8> {
-    match id {
-        137
-        | 629..=634
-        | 880..=891
-        | 1399..=1402
-        | 1439..=1440
-        | 1922..=1931
-        | 4597..=4602
-        | 4609..=4614
-        | 4621..=4652
-        | 4809..=4820
-        | 5076..=5079
-        | 5739..=5740
-        | 6389
-        | 9582
-        | 21302..=21322
-        | 31171..=31182 => Some(1),
-        2520 => Some(3),
-        2098..=2101 => Some(6),
-        2522 => Some(12),
-        2521 | 2527..=2534 => Some(2),
-        391 => Some(4),
-        4848 | 5512..=5513 => Some(13),
-        _ => None,
-    }
+    FLUIDS
+        .sources
+        .iter()
+        .find_map(|&(lo, hi, fluid)| (lo..=hi).contains(&id).then_some(fluid))
 }
 
 /// Crystal `data-global/scripts/actions/other/fluids.lua:130-135` drink effects.
 fn drink_restore(fluid: u8) -> Option<ReferencePotionRestore> {
-    let (resource, min, max) = match fluid {
-        10 => (ReferenceRestoreResource::Mana, 50, 150),
-        11 => (ReferenceRestoreResource::Health, 60, 60),
-        _ => return None,
-    };
-    Some(ReferencePotionRestore { resource, min, max })
+    FLUIDS
+        .restores
+        .iter()
+        .find(|(id, _)| *id == fluid)
+        .map(|(_, restore)| restore.clone())
 }
 
 fn drink_effect(fluid: u8, dawnport: bool) -> DrinkEffect {
     DrinkEffect {
         restore: drink_restore(fluid),
         condition: match fluid {
-            2 | 3 | 13 | 16 => Some(DrinkCondition::Drunk),
-            6 => Some(DrinkCondition::Poison { dawnport }),
+            id if FLUIDS.drunk.contains(&id) => Some(DrinkCondition::Drunk),
+            id if id == FLUIDS.poison => Some(DrinkCondition::Poison { dawnport }),
             _ => None,
         },
     }
@@ -2771,29 +2785,35 @@ impl DrinkCondition {
                 1,
                 crate::domain::condition::ConditionValues::TimedStatus {
                     kind: crate::domain::condition::StatusKind::Drunk,
-                    duration_ms: 60_000,
+                    duration_ms: FLUIDS.drunk_ms,
                 },
             ),
             // Crystal 201189f8 data-global/scripts/actions/other/fluids.lua:48-87.
             Self::Poison { dawnport } => {
                 let maximum = if *dawnport {
-                    health.checked_sub(10)?.min(120)
+                    health
+                        .checked_sub(FLUIDS.dawnport_reserve)?
+                        .min(FLUIDS.poison_max)
                 } else {
-                    120
+                    FLUIDS.poison_max
                 };
                 if maximum == 0 {
                     return None;
                 }
-                let initial = if maximum < 15 { maximum.isqrt() } else { 5 };
+                let initial = if maximum < FLUIDS.poison_threshold {
+                    maximum.isqrt()
+                } else {
+                    FLUIDS.poison_initial
+                };
                 ConditionDefinition::new_damage_schedule(
                     "crystal:fluid.poison",
                     1,
                     crate::domain::condition::DotElement::Poison,
                     DamageSchedule::Decreasing {
-                        minimum: 50.min(maximum),
+                        minimum: FLUIDS.poison_min.min(maximum),
                         maximum,
                         initial: Some(initial),
-                        interval_ms: 4_000,
+                        interval_ms: FLUIDS.poison_interval_ms,
                         delayed: true,
                     },
                 )
@@ -3033,6 +3053,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             !crate::durability::item_use::gourmet::is_gourmet_key(key)
                 && Concoction::from_production_key(key).is_none()
                 && promotion_scroll::points("Item", key).is_none()
+                && !is_premium_scroll("Item", key)
                 && native.item_policy(key, revision).is_some_and(|policy| {
                     match &policy.record().semantics.consumption {
                         ReferenceItemField::Known(ReferenceItemConsumption::Food(food)) => {

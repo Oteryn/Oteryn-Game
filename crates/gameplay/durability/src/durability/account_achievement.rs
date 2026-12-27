@@ -372,22 +372,18 @@ pub enum BossDeathAchievements {
 
 impl BossDeathAchievements {
     pub fn for_creature(creature: &str) -> Option<Self> {
-        match creature {
-            "oteryn:creature.grand_master_oberon" => Some(Self::Oberon),
-            "oteryn:creature.scarlett_etzel" => Some(Self::Scarlett),
-            "oteryn:creature.mitmah_vanguard" => Some(Self::MitmahVanguard),
-            _ => None,
-        }
+        DEATH_AWARDS
+            .creatures
+            .iter()
+            .position(|&key| key == creature)
+            .map(|index| [Self::Oberon, Self::Scarlett, Self::MitmahVanguard][index])
     }
 
     fn awards(self) -> (&'static str, &'static [&'static str]) {
         match self {
-            Self::Oberon => ("oteryn:oberon-death", &[
-                "oteryn:achievement/master_debater",
-                "oteryn:achievement/millennial_falcon",
-            ]),
-            Self::Scarlett => ("oteryn:boss-death", &["oteryn:achievement/a_study_in_scarlett"]),
-            Self::MitmahVanguard => ("oteryn:boss-death", &["oteryn:achievement/museum_goer"]),
+            Self::Oberon => ("oteryn:oberon-death", &DEATH_AWARDS.oberon),
+            Self::Scarlett => ("oteryn:boss-death", &DEATH_AWARDS.scarlett),
+            Self::MitmahVanguard => ("oteryn:boss-death", &DEATH_AWARDS.mitmah),
         }
     }
 }
@@ -1129,4 +1125,71 @@ mod tests {
     fn the_display_read_is_linked() {
         let _ = crate::durability::DurabilityRoot::read_account_achievements;
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+#[serde(bound(deserialize = "'de: 'static"))]
+struct DeathAwards {
+    creatures: [&'static str; 3],
+    oberon: [&'static str; 2],
+    scarlett: [&'static str; 1],
+    mitmah: [&'static str; 1],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static DEATH_AWARDS: std::sync::LazyLock<DeathAwards> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/bosses/death-achievements.json"
+    ))
+    .expect("invalid encounters/bosses/death-achievements.json")
+});
+
+#[test]
+fn loads_death_awards() {
+    assert!(
+        DEATH_AWARDS
+            .creatures
+            .iter()
+            .all(|key| key.starts_with("oteryn:creature."))
+    );
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct EarnedAwards {
+    pub(in crate::durability) dance_before: i64,
+    pub(in crate::durability) dance_after: i64,
+    pub(in crate::durability) dance_mission: i64,
+    pub(in crate::durability) dance_questline: i64,
+    pub(in crate::durability) wrath_before: i64,
+    pub(in crate::durability) wrath_after: i64,
+    pub(in crate::durability) wrath_mission: i64,
+    pub(in crate::durability) wrath_potion: i64,
+    pub(in crate::durability) monk: &'static str,
+    pub(in crate::durability) lost_palace: &'static str,
+    pub(in crate::durability) wrath: &'static str,
+    pub(in crate::durability) dance: &'static str,
+    pub(in crate::durability) thornfire: &'static str,
+    pub(in crate::durability) taming: &'static str,
+    pub(in crate::durability) basin: &'static str,
+    pub(in crate::durability) all_basins: &'static str,
+    pub(in crate::durability) fire_earth: &'static str,
+    pub(in crate::durability) phant: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static EARNED_AWARDS: std::sync::LazyLock<EarnedAwards> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/quests/earned-achievements.json"
+        ))
+        .expect("invalid quests/earned-achievements.json")
+    });
+
+#[test]
+fn loads_earned_awards() {
+    assert!(EARNED_AWARDS.basin != EARNED_AWARDS.all_basins);
 }

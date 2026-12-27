@@ -1,0 +1,7 @@
+{
+  "splinter": "oteryn:creature.ferumbras_soul_splinter",
+  "essence": "oteryn:creature.ferumbras_essence",
+  "destabilized": "oteryn:creature.destabilized_ferumbras",
+  "shell": "oteryn:creature.ferumbras_mortal_shell",
+  "splinter_count": 8
+}

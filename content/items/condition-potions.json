@@ -1,0 +1,36 @@
+{
+  "potions": {
+    "oteryn:item.tibia.i7439": {
+      "condition": {
+        "Skill": "Berserk"
+      },
+      "vocations": ["knight"]
+    },
+    "oteryn:item.tibia.i7440": {
+      "condition": {
+        "Skill": "Mastermind"
+      },
+      "vocations": ["sorcerer", "druid"]
+    },
+    "oteryn:item.tibia.i7443": {
+      "condition": {
+        "Skill": "Bullseye"
+      },
+      "vocations": ["paladin"]
+    },
+    "oteryn:item.tibia.i49271": {
+      "condition": {
+        "Skill": "Transcendence"
+      },
+      "vocations": ["none", "sorcerer", "druid", "knight", "paladin", "monk"]
+    },
+    "oteryn:item.tibia.i7644": {
+      "condition": "Antidote",
+      "vocations": null
+    },
+    "oteryn:item.tibia.i35563": {
+      "condition": "MagicShield",
+      "vocations": ["sorcerer", "druid"]
+    }
+  }
+}

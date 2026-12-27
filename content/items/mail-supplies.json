@@ -1,0 +1,10 @@
+{
+  "letter": "oteryn:item.tibia.i3505",
+  "stamped_letter": "oteryn:item.tibia.i3506",
+  "parcel": "oteryn:item.tibia.i3503",
+  "stamped_parcel": "oteryn:item.tibia.i3504",
+  "postman": "oteryn:quest.the_postman_missions_quest",
+  "label": "oteryn:item.tibia.i3507",
+  "letter_limit": 1999,
+  "label_limit": 79
+}

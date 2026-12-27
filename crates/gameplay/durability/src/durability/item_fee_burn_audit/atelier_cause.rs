@@ -1,4 +1,5 @@
 //! P07-specific audit bounds and carried/stash source proofs. Other fee causes keep their rows.
+use super::purchase_cause::PRICES;
 use super::*;
 use serde_json::Value;
 
@@ -58,9 +59,9 @@ pub(super) fn check(
     }
     let (needed, key) = if action == "Reveal" {
         let fee = match proof["mutation"]["Reveal"]["quality"].as_str() {
-            Some("Lesser") => 125_000,
-            Some("Regular") => 1_000_000,
-            Some("Greater") => 6_000_000,
+            Some("Lesser") => PRICES.reveal[0],
+            Some("Regular") => PRICES.reveal[1],
+            Some("Greater") => PRICES.reveal[2],
             _ => return Err(AuditError::InvalidInput),
         };
         if fee != value.fee_gold_units || inputs.len() != 1 || !proof["stash"].is_null() {
@@ -69,29 +70,18 @@ pub(super) fn check(
         (1, None)
     } else if action == "Reshape" {
         // Winter Update 2026 Mod Reshaping: the position fixes gold, fragment kind and count.
-        let (needed, key) = match (
-            proof["mutation"]["Reshape"]["position"].as_u64(),
-            value.fee_gold_units,
-        ) {
-            (Some(1), 125_000) => (1, "oteryn:item.tibia.i46625"),
-            (Some(2), 1_000_000) => (2, "oteryn:item.tibia.i46625"),
-            (Some(3), 5_000_000) => (3, "oteryn:item.tibia.i46626"),
-            _ => return Err(AuditError::InvalidInput),
-        };
+        let selector = proof["mutation"]["Reshape"]["position"].as_u64();
+        let &(_, _, needed, key) = PRICES.reshape_materials.iter()
+            .find(|&&(value_key, index, _, _)| Some(value_key) == selector
+                && PRICES.reshape.get(index) == Some(&value.fee_gold_units))
+            .ok_or(AuditError::InvalidInput)?;
         (needed, Some(key))
     } else {
-        let (needed, key) = match (
-            proof["mutation"]["GradeUp"]["kind"].as_str(),
-            value.fee_gold_units,
-        ) {
-            (Some("Basic"), 2_000_000) => (5, "oteryn:item.tibia.i46625"),
-            (Some("Basic"), 5_000_000) => (15, "oteryn:item.tibia.i46625"),
-            (Some("Basic"), 30_000_000) => (30, "oteryn:item.tibia.i46625"),
-            (Some("Supreme"), 5_000_000) => (5, "oteryn:item.tibia.i46626"),
-            (Some("Supreme"), 12_000_000) => (15, "oteryn:item.tibia.i46626"),
-            (Some("Supreme"), 75_000_000) => (30, "oteryn:item.tibia.i46626"),
-            _ => return Err(AuditError::InvalidInput),
-        };
+        let selector = proof["mutation"]["GradeUp"]["kind"].as_str();
+        let &(_, _, needed, key) = PRICES.grade_up_materials.iter()
+            .find(|&&(value_key, index, _, _)| Some(value_key) == selector
+                && PRICES.grade_up.get(index) == Some(&value.fee_gold_units))
+            .ok_or(AuditError::InvalidInput)?;
         (needed, Some(key))
     };
     let mut total = 0_u64;

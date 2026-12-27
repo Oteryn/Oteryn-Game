@@ -18,11 +18,14 @@ pub(in crate::gameplay_transport::npc_command) fn needs_facts(
         return false;
     };
     let text = callback_keyword(admission, command, &context.2, &intent.text);
-    if context.2 == storkus::NPC
-        && text == "mission"
-        && storkus::track(admission, command, storkus::QUESTLINE) == Some(6)
-        && storkus::track(admission, command, storkus::DUST)
-            .is_some_and(|saved| (1..=20).contains(&saved))
+    let collection = &*storkus::DUST_COLLECTION;
+    if context.2 == collection.npc
+        && text == collection.mission
+        && storkus::track(admission, command, collection.questline)
+            == Some(collection.collection_stage)
+        && storkus::track(admission, command, collection.dust).is_some_and(|saved| {
+            (collection.minimum_saved..=collection.maximum_saved).contains(&saved)
+        })
     {
         return true;
     }

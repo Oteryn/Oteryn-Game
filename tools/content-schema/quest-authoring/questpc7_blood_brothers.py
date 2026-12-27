@@ -267,6 +267,8 @@ def supplies(pin):
         "quest": QUEST, "npc": "oteryn:npc.a_wandering_soul", "keywords": ["blood crystal"],
         "topic": 0, "next_topic": 0,
         "storage": [{"track": mission(5), "minimum": 2, "maximum": 4, "set": 2, "preserve": True}],
+        # Every blood crystal, also one bought from Black Bert, can be charged again.
+        "repeatable": True,
         "take": [{"item": item(8453), "count": 1}],
         "give": {"item": item(8225), "count": 1, "contents": []},
         "outfit": None, "achievement": None, "reply": ["The crystal absorbs a trace of my grief."],

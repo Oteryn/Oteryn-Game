@@ -497,6 +497,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(());
         };
         let cache = loop_move::GroundChange(Some(&self.states.loop_ground));
+        // A board move can land on the cell of another map item, so every map item
+        // becomes a Ground item before the first move. Those passes are resumable;
+        // the moves stay one pass, because half a shuffle is another board.
+        let minted = self
+            .root
+            .materialize_source_scene_items(
+                permit,
+                self.character,
+                self.holder,
+                prepared.fence,
+                prepared.moves,
+            )
+            .await;
+        let Ok(Ok(moves)) = minted else {
+            // No move was sent, so the receipt has nothing to resolve.
+            attempt.settled = true;
+            return Err(());
+        };
         let result = self
             .root
             .commit_source_scene_item_moves(
@@ -505,8 +523,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.holder,
                 prepared.fence,
                 &NativeItemWeights(native).with_wheel(self.premium_coordinator),
-                prepared.moves,
-                true,
+                moves,
             )
             .await;
         drop(cache);

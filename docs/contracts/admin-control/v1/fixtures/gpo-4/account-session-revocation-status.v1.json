@@ -1,0 +1,160 @@
+{
+  "public_key": "ypOsFwUYcHHWe4PH_w7-gQjo7EUwV113JoeTM9vavnw",
+  "request": {
+    "actor": {
+      "admin_id": "gpo-kick-requester",
+      "ip_hash": "fixture-operator",
+      "mfa_at": "2099-01-01T00:00:05Z",
+      "permission": "game.account.session.revocation.read",
+      "roles": [
+        "senior_gm"
+      ],
+      "session_ref": "fixture-session",
+      "step_up_at": null
+    },
+    "admin_operation_id": "0197b300-8000-7000-8000-000000001811",
+    "approvals": [],
+    "contract": "oteryn.admin-control.v1",
+    "dry_run": false,
+    "expires_at": "2099-01-01T00:05:05Z",
+    "issued_at": "2099-01-01T00:00:05Z",
+    "kind": "query",
+    "nonce": "BAQEBAQEBAQEBAQEBAQEBA",
+    "operation": "account.session.revocation.status.get",
+    "operation_version": 1,
+    "params": {
+      "account_id": "35020304-0506-7008-800a-0b0c0d0e0f35",
+      "revocation_id": "0197b300-8000-7000-8000-000000001801"
+    },
+    "reason": {
+      "code": "STAFF_KICK",
+      "text": "Check the account kick",
+      "ticket_ref": "GPO-4"
+    },
+    "request_id": "0197b300-8000-7000-8000-000000001811",
+    "risk_class": "R1",
+    "signature": "pl5pqYi3irqqpKRL-L8lLMi7K3Epa__mYT8G3P1a2IL23-Z-oHHCySQpTWBDV1J9MfGBWcxaMntBZHVywCV3DA",
+    "signer_key_id": "gpo-4-fixture-key",
+    "target": {
+      "account_ref": null,
+      "character_id": null,
+      "node_id": null,
+      "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+    }
+  },
+  "responses": {
+    "applied_no_revoked_session": {
+      "admin_operation_id": "0197b300-8000-7000-8000-000000001811",
+      "agent_build": "fixture-build",
+      "agent_id": "gpo-4-fixture-agent",
+      "audit_event_ids": [],
+      "completed_at": "2099-01-01T00:00:06Z",
+      "dry_run_preview": null,
+      "effective_revision": null,
+      "error": null,
+      "game_ledger_id": null,
+      "progress": null,
+      "request_id": "0197b300-8000-7000-8000-000000001811",
+      "result": {
+        "account_floor_generation": "12",
+        "cause": 4,
+        "effective_at_ms": "4070908800000",
+        "native_security_generation": "12",
+        "observed_at_ms": "4070908806000",
+        "open_session": null,
+        "open_session_outside_scope": false,
+        "state": "applied_no_revoked_session",
+        "stream_fresh": true,
+        "stream_last_read_at_ms": "4070908804000"
+      },
+      "signature": "DN1rr6hAhPSeEOirv09Hqi9wjhS4pvlb6d-g7WV64QVON42UbyuuGJ0Wrwq2rBqTUscdsfE_UovHY2NGFx_TBg",
+      "status": "succeeded"
+    },
+    "applied_release_pending": {
+      "admin_operation_id": "0197b300-8000-7000-8000-000000001811",
+      "agent_build": "fixture-build",
+      "agent_id": "gpo-4-fixture-agent",
+      "audit_event_ids": [],
+      "completed_at": "2099-01-01T00:00:06Z",
+      "dry_run_preview": null,
+      "effective_revision": null,
+      "error": null,
+      "game_ledger_id": null,
+      "progress": null,
+      "request_id": "0197b300-8000-7000-8000-000000001811",
+      "result": {
+        "account_floor_generation": "12",
+        "cause": 4,
+        "effective_at_ms": "4070908800000",
+        "native_security_generation": "12",
+        "observed_at_ms": "4070908806000",
+        "open_session": {
+          "character_id": "2b020304-0506-7008-800a-0b0c0d0e0f2b",
+          "control": "connected",
+          "session_generation": "7",
+          "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+        },
+        "open_session_outside_scope": false,
+        "state": "applied_release_pending",
+        "stream_fresh": true,
+        "stream_last_read_at_ms": "4070908804000"
+      },
+      "signature": "ZK7mNO5WdM2M80U6tKjSsn3WAEcfrBOOMbSlZYTokxyjxr2gNmuzhZ61QUOWDx6mUVkabnKcGJUctI8ibfIGBw",
+      "status": "succeeded"
+    },
+    "applied_release_pending_outside_scope": {
+      "admin_operation_id": "0197b300-8000-7000-8000-000000001811",
+      "agent_build": "fixture-build",
+      "agent_id": "gpo-4-fixture-agent",
+      "audit_event_ids": [],
+      "completed_at": "2099-01-01T00:00:06Z",
+      "dry_run_preview": null,
+      "effective_revision": null,
+      "error": null,
+      "game_ledger_id": null,
+      "progress": null,
+      "request_id": "0197b300-8000-7000-8000-000000001811",
+      "result": {
+        "account_floor_generation": "12",
+        "cause": 4,
+        "effective_at_ms": "4070908800000",
+        "native_security_generation": "12",
+        "observed_at_ms": "4070908806000",
+        "open_session": null,
+        "open_session_outside_scope": true,
+        "state": "applied_release_pending",
+        "stream_fresh": true,
+        "stream_last_read_at_ms": "4070908804000"
+      },
+      "signature": "MgBh0UmkDURcFf6F9BrFxdyND1r-ngN3TTneZtc3kqjKhnFFKh10DeB2UcBjDfQh0pu-HnJQuJucTrf0tmxDCw",
+      "status": "succeeded"
+    },
+    "not_received": {
+      "admin_operation_id": "0197b300-8000-7000-8000-000000001811",
+      "agent_build": "fixture-build",
+      "agent_id": "gpo-4-fixture-agent",
+      "audit_event_ids": [],
+      "completed_at": "2099-01-01T00:00:06Z",
+      "dry_run_preview": null,
+      "effective_revision": null,
+      "error": null,
+      "game_ledger_id": null,
+      "progress": null,
+      "request_id": "0197b300-8000-7000-8000-000000001811",
+      "result": {
+        "account_floor_generation": null,
+        "cause": null,
+        "effective_at_ms": null,
+        "native_security_generation": null,
+        "observed_at_ms": "4070908866000",
+        "open_session": null,
+        "open_session_outside_scope": false,
+        "state": "not_received",
+        "stream_fresh": false,
+        "stream_last_read_at_ms": "4070908804000"
+      },
+      "signature": "3wzyLK0pXw5EX-pzcrHHKnoPgCrRU7cFRx0hX8rUrUDg5mouu4Y4LqbUkjvNnrZ39q4V4N9be2luNNKrVw1IBg",
+      "status": "succeeded"
+    }
+  }
+}

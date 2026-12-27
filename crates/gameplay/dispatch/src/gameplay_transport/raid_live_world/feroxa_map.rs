@@ -66,7 +66,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 if !crate::durability::world_event::changes::callbacks::require(
                     &mut tx, owner.world_id, owner.reset_epoch,
-                    "oteryn:quest-callback/grimvale-full-moon-entry",
+                    GRIMVALE.entry,
                 ).await? { return Err(DurabilityError::Unavailable); }
                 let item_index = native.item_index().ok_or(DurabilityError::Unavailable)?;
                 let map = index.map();
@@ -80,7 +80,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }))
                 }).ok_or(DurabilityError::Unavailable)?;
                 let frame = crate::durability::native_world_items::SpellGroundTarget::for_native_tile_read(
-                    room, runtime, MovementLocalPosition { x: 33415, y: 31522, floor: 11 },
+                    room, runtime, MovementLocalPosition { x: GRIMVALE.origin.0,y: GRIMVALE.origin.1,floor: GRIMVALE.origin.2 },
                 ).map_err(|_| DurabilityError::Unavailable)?;
                 // The batch takes corpses with what is in them. While loot from any is unsaved, the
                 // next poll tries again.
@@ -107,7 +107,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ).await?;
                 if !crate::durability::world_event::changes::callbacks::require(
                     &mut tx, owner.world_id, owner.reset_epoch,
-                    "oteryn:quest-callback/grimvale-full-moon-entry",
+                    GRIMVALE.entry,
                 ).await? { return Err(DurabilityError::Unavailable); }
                 // An ACKed final wave already ejected its original spectators.
                 // Recover its open entry without repeating those actor effects.

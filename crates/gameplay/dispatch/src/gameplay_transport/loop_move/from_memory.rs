@@ -32,8 +32,6 @@ mod quick_loot;
 /// How far from a player a command may use an item on the Ground.
 const DROP_REACH: u32 = 8;
 
-const GOLD_POUCH: &str = "oteryn:item.tibia.i23721";
-
 /// The rules of one admitted generation, owned, because the save runs after the command.
 struct CarriedItems(Arc<NativeGameplayState>);
 
@@ -56,7 +54,9 @@ impl CarriedItems {
     /// at a time that only the stored rows know.
     fn is_plain_container(&self, definition: &TypedDefinitionRef) -> bool {
         use crate::content::{ReferenceEquipmentSlot, ReferenceItemField::Known};
-        if definition.production_key == GOLD_POUCH || self.rules().is_quiver(definition) {
+        if definition.production_key == super::MOVEMENT_ITEMS.gold_pouch
+            || self.rules().is_quiver(definition)
+        {
             return true;
         }
         let Some(policy) = self

@@ -15,10 +15,18 @@ use sha2::{Digest, Sha256};
 const HOUR_MS: i64 = 3_600_000;
 const MAX_HOURS_PER_POLL: i64 = 24;
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/npcs/bank-robbery.json"),
+    bag: Key,
+    board_line: Key,
+    towncryer: Key,
+    towncryer_line: Key,
+    payout_platinum: u32,
+);
+
 /// Reserved carrier wave number for the robbery's one normal-map cohort.
 pub const RAID_WAVE: u16 = u16::MAX;
 /// Native Item key used by the qualified robber loot tables.
-pub const BAG: &str = "oteryn:item.tibia.i13429";
+pub const BAG: &str = PROFILE.bag;
 
 #[derive(Deserialize)]
 struct Index {
@@ -46,6 +54,7 @@ struct Roll {
 #[serde(deny_unknown_fields)]
 pub struct City {
     pub key: String,
+    bankers: Vec<String>,
     weight: u32,
     pub robber: String,
     pub cell: [u16; 3],
@@ -437,18 +446,28 @@ pub(crate) async fn bind_bags(
     Ok(())
 }
 
-pub const BOARD_LINE: &str = "Several banks in major coastal towns are being robbed! The thieves are still on the loose!";
-pub const TOWNCRYER: &str = "oteryn:npc.towncryer";
-pub const TOWNCRYER_LINE: &str = "Hear ye! Hear ye! Stand and deliver!";
+pub const BOARD_LINE: &str = PROFILE.board_line;
+pub const TOWNCRYER: &str = PROFILE.towncryer;
+pub const TOWNCRYER_LINE: &str = PROFILE.towncryer_line;
+
+#[test]
+fn loads_bankers() -> Result<(), DurabilityError> {
+    for city in cities()? {
+        assert!(!city.bankers.is_empty());
+        for npc in &city.bankers {
+            assert_eq!(banker_city(npc), Some(city.key.as_str()));
+        }
+    }
+    Ok(())
+}
 
 pub fn banker_city(npc: &str) -> Option<&'static str> {
-    match npc {
-        "oteryn:npc.naji" | "oteryn:npc.suzy" => Some("thais"),
-        "oteryn:npc.eva" => Some("carlin"),
-        "oteryn:npc.rokyn" => Some("venore"),
-        "oteryn:npc.finarfin" => Some("ab_dendriel"),
-        _ => None,
-    }
+    let city = config()
+        .ok()?
+        .cities
+        .iter()
+        .find(|city| city.bankers.iter().any(|key| key == npc))?;
+    Some(&city.key)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -880,7 +899,13 @@ fn payout_plan(bag: [u8; 16]) -> oteryn_gameplay_quests::quest::npc_rules::NpcRu
         next_topic: 0,
         observed_tracks: Default::default(),
         track_changes: Vec::new(),
-        effects: vec![NpcRuleEffect::GiveItem { item: "oteryn:item.tibia.i3035".into(), count: 10, subtype: None }],
+        effects: vec![NpcRuleEffect::GiveItem {
+            item: crate::domain::currency::Coin::Platinum
+                .production_key()
+                .into(),
+            count: PROFILE.payout_platinum,
+            subtype: None,
+        }],
         inventory_before: Default::default(),
         inventory_after: Default::default(),
         inventory_failure_reply: Vec::new(),

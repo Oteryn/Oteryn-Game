@@ -216,14 +216,14 @@ fn draw(
     bytes[..8].copy_from_slice(&sequence.to_be_bytes());
     bytes[8..].copy_from_slice(&index.to_be_bytes());
     let occurrence = DecisionOccurrenceId::from_bytes(bytes);
-    let bound = 201;
+    let bound = CROSS.outcomes;
     let limit = u64::MAX - u64::MAX % bound;
     for ordinal in 0..64 {
         let value =
             deterministic_decision_u64(&root, occurrence, "rotten_area_white_cross", ordinal)
                 .ok()?;
         if value < limit {
-            return Some(1300 + (value % bound) as u32);
+            return Some(CROSS.minimum + (value % bound) as u32);
         }
     }
     None
@@ -806,4 +806,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .complete(occurrence.actor, occurrence.sequence);
         Ok(true)
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CrossContent {
+    outcomes: u64,
+    minimum: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static CROSS: std::sync::LazyLock<CrossContent> = std::sync::LazyLock::new(|| {
+    let content: CrossContent = serde_json::from_str(include_str!(
+        "../../../../../../content/combat/rotten-cross.json"
+    ))
+    .expect("invalid combat/rotten-cross content");
+    assert!(content.outcomes > 0 && content.outcomes <= u64::from(u32::MAX - content.minimum) + 1);
+    content
+});
+
+#[test]
+fn load_cross_content() {
+    assert!(CROSS.minimum > 0);
 }

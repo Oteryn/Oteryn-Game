@@ -1,0 +1,16 @@
+{
+  "deposit": "Do you want to deposit {amount} gold?",
+  "withdraw": "Do you want to withdraw {amount} gold?",
+  "transfer": "Do you want to transfer {amount} gold to {}?",
+  "deposited": "You have deposited {amount} gold.",
+  "withdrawn": "You have withdrawn {amount} gold.",
+  "transferred": "Very well. You have transferred {amount} gold to {}.",
+  "unknown_recipient": "This player does not exist.",
+  "cannot_transfer": "You cannot transfer money to this account.",
+  "same_account": "This character already shares your bank balance.",
+  "insufficient_balance": "There is not enough gold on your account.",
+  "junior_account": "You can use the bank once you have left the island.",
+  "balance_limit": "Your bank balance cannot receive that amount.",
+  "insufficient_coins": "You do not have enough gold in your backpack.",
+  "no_room": "There is not enough room in your backpack."
+}

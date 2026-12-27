@@ -1,0 +1,13 @@
+{
+  "duration_ms": 600000,
+  "shield_ms": 60000,
+  "achievement_total": 100,
+  "berserk": [0, 0, 5, 0, -10],
+  "berserk_achievement": "oteryn:achievement/berserker",
+  "mastermind": [3, 0, 0, 0, 0],
+  "mastermind_achievement": "oteryn:achievement/mastermind",
+  "bullseye": [0, 0, 0, 5, -10],
+  "bullseye_achievement": "oteryn:achievement/sharpshooter",
+  "transcendence": [0, 4, 0, 0, 0],
+  "transcendence_achievement": "oteryn:achievement/inner_peace"
+}

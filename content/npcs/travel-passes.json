@@ -1,0 +1,38 @@
+{
+  "sail": [
+    [
+      "oteryn:service.travel.captain_bluebear",
+      "targuna"
+    ],
+    [
+      "oteryn:service.travel.captain_indigo",
+      "thais"
+    ]
+  ],
+  "tour": [
+    [
+      "oteryn:service.travel.captain_bluebear",
+      "carlin",
+      1,
+      2
+    ],
+    [
+      "oteryn:service.travel.uzon",
+      "edron",
+      2,
+      3
+    ],
+    [
+      "oteryn:service.travel.captain_seahorse",
+      "venore",
+      3,
+      4
+    ],
+    [
+      "oteryn:service.travel.brodrosch",
+      "cormaya",
+      4,
+      5
+    ]
+  ]
+}

@@ -1,16 +1,31 @@
 //! Uses the shared one-item retirement, with reservation and terminal write in
 //! the same transaction as the arena visit. A lost acknowledgement replays the visit.
+//! A large tree goes in several batches, the deepest items first and its root last.
 use super::*;
 use crate::durability::arena_match::pit_reset::{ArenaPitResetItem, ArenaResetVisit};
 use crate::durability::item_mint_audit::Type2Transaction;
 
+/// How much of the room of its batch one cell used, and whether nothing of its top is left.
+pub(in crate::durability) struct RetiredTop {
+    pub(in crate::durability) items: usize,
+    pub(in crate::durability) whole: bool,
+}
+
+/// The cell is not to be reset, or not any more.
+const NOTHING_TO_RETIRE: RetiredTop = RetiredTop {
+    items: 0,
+    whole: true,
+};
+
+/// Retire at most `room` items of the top of one cell. The root counts and goes last.
 pub(in crate::durability) async fn retire_top(
     tx: &mut Type2Transaction<'_>,
     permit: &SpellLanePermit,
     node: &NodeIncarnationProof,
     visit: &ArenaResetVisit,
-    item: ArenaPitResetItem,
-) -> std::result::Result<(), DurabilityError> {
+    item: &ArenaPitResetItem,
+    room: usize,
+) -> std::result::Result<RetiredTop, DurabilityError> {
     let scope = visit.fence.runtime_scope;
     let generation = visit.fence.scope_ownership_generation;
     let other_floor = item.other_floor();
@@ -32,7 +47,7 @@ pub(in crate::durability) async fn retire_top(
     .fetch_optional(&mut ***tx)
     .await?;
     let Some(row) = row else {
-        return Ok(());
+        return Ok(NOTHING_TO_RETIRE);
     };
     let stored_position: Vec<u8> = row.try_get("spatial_position")?;
     if row.try_get::<Vec<u8>, _>("item")? != item.identity
@@ -46,7 +61,21 @@ pub(in crate::durability) async fn retire_top(
             .await?
             .is_some()
     {
-        return Ok(());
+        return Ok(NOTHING_TO_RETIRE);
+    }
+    // An earlier batch of this visit took the top that lay on this one.
+    if sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM game_arena_pit_item_resets p
+           JOIN game_arena_pit_item_removals m USING(binding)
+           WHERE p.run_id=encode($1,'hex')::uuid AND p.pit=$2 AND m.cell=$3)",
+    )
+    .bind(visit.state.run.as_slice())
+    .bind(i16::from(visit.state.pit))
+    .bind(&item.position[..8])
+    .fetch_one(&mut ***tx)
+    .await?
+    {
+        return Ok(NOTHING_TO_RETIRE);
     }
 
     let fence = CorpseDecayFence {
@@ -88,6 +117,18 @@ pub(in crate::durability) async fn retire_top(
             .map_err(|_| DurabilityError::InvalidStoredState)?,
     };
     message.arena_reset = Some(cause.clone());
+    let contents = world_reset_cause::retire_death_contents(
+        tx, permit, &fence, node, step, &admitted,
+        Some(world_reset_cause::ArenaBatch { cause: &cause, room }),
+        #[cfg(any(test, feature = "test-support"))]
+        None,
+    ).await?;
+    if !contents.whole {
+        return Ok(RetiredTop {
+            items: contents.entries,
+            whole: false,
+        });
+    }
     let envelope = audit::encode_decay_retire_event(
         DecayRetireEventIdentity {
             event_id,
@@ -116,11 +157,9 @@ pub(in crate::durability) async fn retire_top(
         work_units_used: 0,
     };
     retirement_workflow::insert_reservation(tx, step, &admitted, &reservation, tuple).await?;
-    world_reset_cause::retire_death_contents(
-        tx, permit, &fence, node, step, &admitted, Some(&cause),
-        #[cfg(any(test, feature = "test-support"))]
-        None,
-    ).await?;
     apply_retire(tx, permit, step, &admitted, &reservation, tuple).await?;
-    Ok(())
+    Ok(RetiredTop {
+        items: contents.entries + 1,
+        whole: true,
+    })
 }

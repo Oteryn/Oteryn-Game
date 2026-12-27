@@ -97,3 +97,35 @@ fn the_ugly_monster_stays_a_minute_where_a_wound_called_it() -> Result<(), Carri
     assert!(fight.actors("ugly_monster").is_empty());
     Ok(())
 }
+
+#[test]
+fn a_hurt_ugly_monster_loses_an_item_now_and_then() -> Result<(), CarrierError> {
+    // creaturescripts_ugly_monster.lua, onHealthChange: 1 of 100 hits.
+    let mut fight = enter("ugly-monster", &[("ugly_monster", 10_000)])?;
+    let at = local(tile(33395, 32672, 4));
+    fight.fight.begin_at(at);
+    assert!(fight.tick(0)?);
+    assert!(fight.fight.take_lost_items().is_empty(), "nobody hurt it");
+    let mut lost = Vec::new();
+    for second in 1..=59 {
+        for _ in 0..50 {
+            fight.hurt("ugly_monster", 1)?;
+        }
+        assert!(fight.tick(second)?);
+        lost.extend(fight.fight.take_lost_items());
+    }
+    // 2950 hits: about 30 items.
+    assert!((5..=90).contains(&lost.len()), "{} items", lost.len());
+    let actor = *fight
+        .actors("ugly_monster")
+        .first()
+        .ok_or(CarrierError::PlanConflict)?;
+    assert!(
+        lost.iter().all(|item| item.actor == actor
+            && item.at == at
+            && item.creature == key("ugly_monster"))
+    );
+    let hits: BTreeSet<_> = lost.iter().map(|item| item.hit).collect();
+    assert_eq!(hits.len(), lost.len(), "each item has its own name");
+    Ok(())
+}

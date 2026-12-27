@@ -1,0 +1,11 @@
+{
+  "position": [
+    32614,
+    32419,
+    -7
+  ],
+  "claim": "oteryn:reward-claim.tutorial.viola-book",
+  "source": "oteryn:placement.tutorial.viola-book.32614-32419-7",
+  "appearance": 2472,
+  "reward": "oteryn:item.tibia.i51977"
+}

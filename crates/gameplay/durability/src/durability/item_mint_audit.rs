@@ -2388,6 +2388,8 @@ pub(super) mod tests {
                 "crates/gameplay/durability/src/durability/reward_claim_mint/contents.rs",
                 "crates/gameplay/durability/src/durability/reward_claim_mint.rs",
                 "crates/gameplay/durability/src/durability/tutorial_viola.rs",
+                // A worn exchange binds the tuple of its own Type2Transaction.
+                "crates/gameplay/durability/src/durability/worn_item_exchange.rs",
             ]
         );
         // Every type-2 encoder writes the tuple it is given, never this module's compile-time

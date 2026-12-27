@@ -6,7 +6,11 @@ use super::activity_template::BossLeverCandidate;
 use crate::content::native_gameplay::NativeGameplayState;
 use serde::Deserialize;
 
-const SPITE_KEY: &str = "oteryn:creature.goshnar_s_spite";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/creatures/spite-form.json"),
+    spite: Key,
+);
+
+pub const SPITE_KEY: &str = PROFILE.spite;
 
 /// Source setup capability consumed only by the fresh Instance spawn owner.
 #[derive(Debug)]
@@ -58,6 +62,7 @@ pub(super) fn qualify(
     {
         return None;
     }
+    let items = SPITE_ITEMS.as_ref().ok()?;
     let record = native
         .creature_profiles()
         .records
@@ -71,11 +76,11 @@ pub(super) fn qualify(
             .corpse_item
             .as_ref()?
             .production_key
-            != "oteryn:item.tibia.i33867"
+            != items.corpse
     {
         return None;
     }
-    for id in [33864, 33865, 33866, 33867, 33876] {
+    for id in items.ids {
         native.item_policy(&format!("oteryn:item.tibia.i{id}"), "definition-r1")?;
     }
     let low = candidate.zone_from?;
@@ -84,13 +89,16 @@ pub(super) fn qualify(
         "../../../../../../tools/content-schema/native-gameplay/crystal-endgame-regions.json"
     ))
     .ok()?;
-    if source.tiles.len() != 3683
+    if source.tiles.len() != crate::content::project::native_spell_world::endgame_tile_count()?
         || source.tiles.iter().any(|tile| {
             low.iter()
                 .zip(tile.source_position)
                 .zip(high)
                 .all(|((a, p), b)| *a <= p && p <= b)
-                && tile.items.iter().any(|item| item.server_item_id == 33876)
+                && tile
+                    .items
+                    .iter()
+                    .any(|item| item.server_item_id == items.absent)
         })
     {
         return None;
@@ -98,4 +106,26 @@ pub(super) fn qualify(
     Some(QualifiedSpiteClosure {
         digest: native.source_digest(),
     })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpiteItems {
+    ids: [u32; 5],
+    corpse: String,
+    absent: u32,
+}
+
+static SPITE_ITEMS: std::sync::LazyLock<Result<SpiteItems, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/encounters/soul-war-spite/items.json"
+        ))
+    });
+
+#[test]
+fn spite_items_loads() -> Result<(), &'static serde_json::Error> {
+    let data = SPITE_ITEMS.as_ref()?;
+    assert!(data.ids.contains(&data.absent));
+    Ok(())
 }

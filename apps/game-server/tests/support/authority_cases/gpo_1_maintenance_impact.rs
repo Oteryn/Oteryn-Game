@@ -5,7 +5,9 @@ use crate::durability::runtime_scope_assignment::{
     AssignmentCommand, AssignmentOutcome, AssignmentPredecessor, AssignmentRequest, ControlActor,
     OperationKey,
 };
+use oteryn_admin_contracts::MaintenanceAction;
 use serde_json::{Value, json};
+use sqlx::Connection;
 
 const FIXTURES: &str = include_str!(
     "../../../../../docs/contracts/admin-control/v1/fixtures/gpo-1/maintenance-impact.v1.json"
@@ -539,11 +541,61 @@ fn run_case(
 #[test]
 fn gpo_1_job_admission_binds_the_approved_plan_and_commits_with_the_attempt_receipt() -> TestResult
 {
-    run_case("gpo_1_job_admission", |h| {
+    job_admission("gpo_1_job_admission", MaintenanceAction::EnterMaintenance)
+}
+
+/// RESTART drains under one grant and restarts under another. The command names the second.
+#[test]
+fn gpo_1_restart_admission_needs_both_stage_grants_of_both_actors() -> TestResult {
+    job_admission("gpo_1_restart_admission", MaintenanceAction::Restart)
+}
+
+#[test]
+fn gpo_1_stage_permissions_are_those_of_the_contract() -> TestResult {
+    run_case("gpo_1_stage_permissions", |h| {
+        Box::pin(async move {
+            for action in [
+                MaintenanceAction::EnterMaintenance,
+                MaintenanceAction::ExitMaintenance,
+                MaintenanceAction::Drain,
+                MaintenanceAction::Restart,
+            ] {
+                let name = serde_json::to_value(action)?;
+                let own: Option<String> =
+                    sqlx::query_scalar("SELECT game_maintenance_stage_permission($1,NULL)")
+                        .bind(name.as_str())
+                        .fetch_one(&h.pool)
+                        .await?;
+                assert_eq!(own.as_deref(), Some(action.permission()));
+                for (stage, permission) in action.stages() {
+                    // The grant a deferred stage is checked with, signed right and signed wrong.
+                    let found: (Option<String>, Option<String>) = sqlx::query_as(
+                        "SELECT game_admin_stage_permission(e,jsonb_build_object('operation', \
+                           'world.maintenance.'||$2,'params',jsonb_build_object('permission',$3::text))), \
+                         game_admin_stage_permission(e,jsonb_build_object('operation', \
+                           'world.maintenance.'||$2,'params',jsonb_build_object('permission','game.ops.read'))) \
+                         FROM jsonb_build_object('operation','world.maintenance.control', \
+                           'params',jsonb_build_object('action',$1::text)) e",
+                    )
+                    .bind(name.as_str())
+                    .bind(stage.name())
+                    .bind(*permission)
+                    .fetch_one(&h.pool)
+                    .await?;
+                    assert_eq!(found, (Some((*permission).to_owned()), None));
+                }
+            }
+            Ok(())
+        })
+    })
+}
+
+fn job_admission(name: &'static str, action: MaintenanceAction) -> TestResult {
+    run_case(name, move |h| {
         Box::pin(async move {
             use oteryn_gameplay_durability::admin_effects::{
-                Attempt, AttemptError, authorize_effect, lock_effect_attempt, record_effect_attempt,
-                register_effect_attempt, store_effect_preview,
+                Attempt, AttemptError, authorize_effect, lock_effect_attempt,
+                record_effect_attempt, register_effect_attempt, store_effect_preview,
             };
             let impact: Value = serde_json::from_str(FIXTURES)?;
             let channel = &impact["snapshot"];
@@ -552,12 +604,22 @@ fn gpo_1_job_admission_binds_the_approved_plan_and_commits_with_the_attempt_rece
             channel_target["node_id"] = channel["scope"]["node_id"].clone();
             channel_target["channel_id"] = channel["scope"]["channel_id"].clone();
             let targets = [target.clone(), channel_target];
-            let grants: Vec<_> = ["requester", "approver"].into_iter().flat_map(|admin_id| {
-                targets.iter().map(move |target| json!({
-                    "admin_id":admin_id,"operation":"world.maintenance.control","version":1,
-                    "permission":"game.world.maintenance.set","target":target
-                }))
-            }).collect();
+            let permissions: std::collections::BTreeSet<_> = action
+                .stages()
+                .iter()
+                .map(|(_, permission)| *permission)
+                .collect();
+            let mut grants = Vec::new();
+            for admin_id in ["requester", "approver"] {
+                for permission in &permissions {
+                    for target in &targets {
+                        grants.push(json!({
+                            "admin_id":admin_id,"operation":"world.maintenance.control","version":1,
+                            "permission":permission,"target":target
+                        }));
+                    }
+                }
+            }
             let active: bool =
                 sqlx::query_scalar("SELECT game_admin_replace_effect_authority('test',1,$1)")
                     .bind(sqlx::types::Json(grants))
@@ -591,7 +653,7 @@ fn gpo_1_job_admission_binds_the_approved_plan_and_commits_with_the_attempt_rece
             .fetch_one(&h.pool)
             .await?;
             let plan: oteryn_admin_contracts::MaintenancePlan = serde_json::from_value(json!({
-                "action":"ENTER_MAINTENANCE","world_id":WORLD,"node_id":channel["scope"]["node_id"],
+                "action":action,"world_id":WORLD,"node_id":channel["scope"]["node_id"],
                 "build_revision":oteryn_error_codes::build_id(env!("CARGO_PKG_VERSION")),
                 "window":{"window_id":WINDOW,"starts_at_unix_us":starts_at,"ends_at_unix_us":ends_at},
                 "channels":[{
@@ -605,7 +667,9 @@ fn gpo_1_job_admission_binds_the_approved_plan_and_commits_with_the_attempt_rece
                     "active_sessions":channel["resident_sessions"]["active"],
                     "reconnecting_sessions":channel["resident_sessions"]["reconnecting"]
                 }],
-                "stages":[{"stage":"close_admission","permission":"game.world.maintenance.set","deadline_unix_us":ends_at}]
+                "stages":action.stages().iter().map(|(stage, permission)| json!({
+                    "stage":stage,"permission":permission,"deadline_unix_us":ends_at
+                })).collect::<Vec<_>>()
             }))?;
             let mut typed: oteryn_admin_contracts::Request = serde_json::from_value(json!({
                 "contract":oteryn_admin_contracts::CONTRACT,
@@ -613,11 +677,11 @@ fn gpo_1_job_admission_binds_the_approved_plan_and_commits_with_the_attempt_rece
                 "request_id":"0197b300-8000-7000-8000-000000000051",
                 "admin_operation_id":"0197b300-8000-7000-8000-000000000052",
                 "risk_class":"R4","dry_run":true,"target":target,
-                "actor":{"admin_id":"requester","permission":"game.world.maintenance.set","step_up_at":issued,
+                "actor":{"admin_id":"requester","permission":action.permission(),"step_up_at":issued,
                          "roles":["game_operator"],"mfa_at":issued,"ip_hash":"fixture-operator","session_ref":"fixture-session"},
                 "reason":{"code":"TEST","text":"maintenance","ticket_ref":"case-1"},
                 "approvals":[],"issued_at":issued,"expires_at":expires,
-                "params":{"maintenance_window_id":WINDOW,"action":"ENTER_MAINTENANCE",
+                "params":{"maintenance_window_id":WINDOW,"action":action,
                     "expected_runtime_revision":channel["runtime"]["publication_revision"],
                     "expected_owner_epoch":channel["scope"]["scope_ownership_generation"],
                     "expected_build_revision":plan.build_revision,"readiness_ref":null},
@@ -687,9 +751,15 @@ fn gpo_1_job_admission_binds_the_approved_plan_and_commits_with_the_attempt_rece
             let admission =
                 "SELECT status,job_id::text FROM public.game_admit_maintenance_job_v1($1,$2,$3,$4)";
             let mut missing_receipt = h.pool.begin().await?;
-            register_effect_attempt(&mut missing_receipt, &request, &execution_intent, "agent", 1)
-                .await
-                .map_err(debug)?;
+            register_effect_attempt(
+                &mut missing_receipt,
+                &request,
+                &execution_intent,
+                "agent",
+                1,
+            )
+            .await
+            .map_err(debug)?;
             let unsealed: String = sqlx::query_scalar(
                 "SELECT status FROM public.game_admit_maintenance_job_v1($1,$2,$3,$4)",
             )
@@ -700,8 +770,17 @@ fn gpo_1_job_admission_binds_the_approved_plan_and_commits_with_the_attempt_rece
             .fetch_one(&mut *missing_receipt)
             .await?;
             assert_eq!(unsealed, "admitted");
-            let rejected = missing_receipt.commit().await.expect_err("job without its receipt must roll back");
-            assert_eq!(rejected.as_database_error().and_then(|error| error.code()).as_deref(), Some("23514"));
+            let rejected = missing_receipt
+                .commit()
+                .await
+                .expect_err("job without its receipt must roll back");
+            assert_eq!(
+                rejected
+                    .as_database_error()
+                    .and_then(|error| error.code())
+                    .as_deref(),
+                Some("23514")
+            );
 
             let mut tx = h.pool.begin().await?;
             register_effect_attempt(&mut tx, &request, &execution_intent, "agent", 1)
@@ -731,6 +810,37 @@ fn gpo_1_job_admission_binds_the_approved_plan_and_commits_with_the_attempt_rece
                 .fetch_one(&mut *tx)
                 .await?;
             assert_eq!(narrowed, ("ADM_FORBIDDEN".to_owned(), None));
+            // Without any one grant of either actor the job is refused; nothing else changes.
+            for admin in ["requester", "approver"] {
+                for permission in &permissions {
+                    for target in &targets {
+                        let mut revoked = tx.begin().await?;
+                        let changed = sqlx::query(
+                            "UPDATE admin_effect_authority SET grants=(SELECT jsonb_agg(g) \
+                               FROM jsonb_array_elements(grants) g WHERE NOT g @> $1) WHERE singleton",
+                        )
+                        .bind(sqlx::types::Json(json!({
+                            "admin_id":admin,"permission":permission,"target":target
+                        })))
+                        .execute(&mut *revoked)
+                        .await?;
+                        assert_eq!(changed.rows_affected(), 1);
+                        let refused: (String, Option<String>) = sqlx::query_as(admission)
+                            .bind(sqlx::types::Json(&request))
+                            .bind(sqlx::types::Json(&targets))
+                            .bind(sqlx::types::Json(&plan))
+                            .bind(&plan_digest)
+                            .fetch_one(&mut *revoked)
+                            .await?;
+                        assert_eq!(
+                            refused,
+                            ("ADM_FORBIDDEN".to_owned(), None),
+                            "{admin} {permission}"
+                        );
+                        revoked.rollback().await?;
+                    }
+                }
+            }
             let (status, job): (String, Option<String>) = sqlx::query_as(admission)
                 .bind(sqlx::types::Json(&request))
                 .bind(sqlx::types::Json(&targets))
@@ -754,7 +864,9 @@ fn gpo_1_job_admission_binds_the_approved_plan_and_commits_with_the_attempt_rece
                 .bind(sqlx::types::Json(&receipt))
                 .execute(&mut *tx)
                 .await?;
-            record_effect_attempt(&mut tx, &request, "agent", &receipt).await.map_err(debug)?;
+            record_effect_attempt(&mut tx, &request, "agent", &receipt)
+                .await
+                .map_err(debug)?;
             tx.commit().await?;
 
             let mut replay = h.pool.begin().await?;
@@ -777,10 +889,19 @@ fn gpo_1_job_admission_binds_the_approved_plan_and_commits_with_the_attempt_rece
             conflict.signature = oteryn_admin_contracts::sign(
                 &conflict,
                 &ed25519_dalek::SigningKey::from_bytes(&[41; 32]),
-            ).map_err(debug)?;
-            let conflicting_intent = oteryn_admin_contracts::effect_command_digest(&conflict).map_err(debug)?;
+            )
+            .map_err(debug)?;
+            let conflicting_intent =
+                oteryn_admin_contracts::effect_command_digest(&conflict).map_err(debug)?;
             assert!(matches!(
-                register_effect_attempt(&mut replay, &serde_json::to_value(conflict)?, &conflicting_intent, "agent", 1).await,
+                register_effect_attempt(
+                    &mut replay,
+                    &serde_json::to_value(conflict)?,
+                    &conflicting_intent,
+                    "agent",
+                    1
+                )
+                .await,
                 Err(AttemptError::Conflict)
             ));
             replay.rollback().await?;
@@ -911,7 +1032,10 @@ fn gpo_1_drain_population_requires_a_current_closed_revision_and_excludes_only_t
                 .await
                 .expect_err("reopening cannot replace the checked revision before commit");
             assert_eq!(
-                blocked.as_database_error().and_then(|error| error.code()).as_deref(),
+                blocked
+                    .as_database_error()
+                    .and_then(|error| error.code())
+                    .as_deref(),
                 Some("55P03")
             );
             competing.rollback().await?;

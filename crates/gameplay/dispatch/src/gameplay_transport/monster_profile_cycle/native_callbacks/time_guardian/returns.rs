@@ -1,6 +1,13 @@
 //! Literal retained-position return. Current occupants and current HP replace
 //! historical actor references exactly as the donor's Tile/getSpectators reads do.
 use super::*;
+
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../../../content/encounters/bosses/time-guardian-returns.json"),
+    alternate: [i32; 3],
+    ordinary: [i32; 3],
+    radius: i32,
+);
+
 impl NativeTimeGuardian {
     pub(super) async fn drain(
         &mut self,
@@ -62,9 +69,9 @@ async fn return_current(
         return Ok(());
     }
     let center = if pending.alternate {
-        [32813, 32664, 14]
+        PROFILE.alternate
     } else {
-        [32977, 31662, 14]
+        PROFILE.ordinary
     };
     let mut phases = Vec::new();
     let mut old = pending.old;
@@ -84,8 +91,8 @@ async fn return_current(
             return Err(());
         };
         if source[2] == center[2]
-            && (source[0] - center[0]).abs() <= 15
-            && (source[1] - center[1]).abs() <= 15
+            && (source[0] - center[0]).abs() <= PROFILE.radius
+            && (source[1] - center[1]).abs() <= PROFILE.radius
         {
             old = position;
             phases.push(actor);

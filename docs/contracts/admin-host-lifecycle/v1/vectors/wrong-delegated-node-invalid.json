@@ -24,13 +24,7 @@
     "command_id": "test-restart",
     "contract": "oteryn.admin-host-lifecycle.v1",
     "controls": {
-      "approvals": [
-        {
-          "admin_id": "admin-b",
-          "approval_id": "approval-test",
-          "approved_at": 1699999999
-        }
-      ],
+      "approvals": [],
       "preview_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "reason": "test-only fixture",
       "requester": "admin-a",
@@ -54,7 +48,7 @@
     "node_id": "node-test",
     "not_before": 1700000000,
     "seq": 8,
-    "signature": "gk9RPmRXAwi89qeEehfJLRLkWonmYrpwHNc0GQJAa200VCzxcBQvJ7XrdIKV9wkt10tyEMpbfb5lqZfmGMkmBA",
+    "signature": "HCm_o1xk-Zk4sBImbDdVGWGE4hMBSn0niQcnWl2P0mR9jYsl_3N__ojxSywDxc4R_WIebeje8dBIdiQCF7woBA",
     "signer_key_id": "test-ops"
   },
   "expected": "delegation-target-mismatch",

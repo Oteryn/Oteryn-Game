@@ -3224,7 +3224,17 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 .await
             {
                 Ok(revision) => revision,
-                Err(outcome) => return outcome,
+                Err(outcome) => {
+                    if matches!(&outcome, NativeCastDispatch::Outcome(cast)
+                        if cast.disposition == SpellCastDisposition::Rejected)
+                    {
+                        crate::gameplay_transport::command_refused(
+                            command_id,
+                            "rune_revision_unread",
+                        );
+                    }
+                    return outcome;
+                }
             };
         }
         self.cast_native_combat_inner(
@@ -3982,10 +3992,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     if !skull_allows {
                         *guards=None;
                         Box::pin(refusal_on_live_transaction(&mut tx)).await?;
+                        let refused=rejected("cast_black_skull");
+                        // `Spell::playerSpellCheck` answers RETURNVALUE_NOTPOSSIBLE.
                         return Ok(if legacy.is_some() {
-                            NativeCastDispatch::RuneRefused(oteryn_protocol_oteryn::world_object::UseDisposition::Rejected)
+                            NativeCastDispatch::RuneRefused(oteryn_protocol_oteryn::world_object::UseDisposition::NotPossible)
                         } else {
-                            rejected("cast_black_skull")
+                            refused
                         });
                     }
                     let promoted=animate_read.as_ref().map(|read|read.promoted).or(detached_promotion)
@@ -4022,6 +4034,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         } {
                             Ok(reserved)=>Some(reserved),
                             Err(_)=>{
+                                crate::gameplay_transport::command_refused(command_id,"cast_rune_reservation");
                                 let vitals=super::observe_vitals(runtime,states,actor,session);
                                 *guards=None;
                                 Box::pin(refusal_on_live_transaction(&mut tx)).await?;
@@ -4118,6 +4131,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                                 animate_read.as_ref().and_then(|read| read.tiles.as_ref())).await;
                             if native_companion_item_cast::direct_applicable(spell) {
                                 native_companion_item_cast::note_refused("answer",&(disposition,refused));
+                            } else if refused==oteryn_protocol_oteryn::world_object::UseDisposition::Rejected {
+                                crate::gameplay_transport::operator_event(&format!(
+                                    "event=rune_cast_refused command_id={command_id} spell={} stage={disposition:?}",spell.key.as_str()));
                             }
                             *guards=None;
                             if animate_read.as_ref().is_none_or(|read| read.tiles.is_none()){
@@ -4286,6 +4302,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                             .release_definitely_uncommitted(presentation);
                     }
                     *pending=None;
+                    crate::gameplay_transport::command_refused(command_id,
+                        if legacy.is_some() {"cast_rune_write_refused"} else {"cast_write_refused"});
                     return Ok(NativeCastDispatch::Outcome(super::SpellCastOutcome{
                         refusal_detail: None,
                         disposition:SpellCastDisposition::Rejected,

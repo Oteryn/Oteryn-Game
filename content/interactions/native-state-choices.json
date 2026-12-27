@@ -1,0 +1,124 @@
+{
+  "choices": [
+    {
+      "key": "oteryn:reward-claim.kv.goblintemple2",
+      "difference": "WIKI_MILK_OVERRIDES_DONOR_WATER",
+      "uids": [
+        6119
+      ],
+      "fluids": [
+        [
+          2,
+          2874,
+          9
+        ]
+      ],
+      "charges": [],
+      "root_charge": null
+    },
+    {
+      "key": "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chests_wine",
+      "difference": "WIKI_WINE_OVERRIDES_DONOR_WATER",
+      "uids": [
+        6197,
+        6198,
+        6199,
+        6200
+      ],
+      "fluids": [
+        [
+          1,
+          2874,
+          2
+        ]
+      ],
+      "charges": [],
+      "root_charge": null
+    },
+    {
+      "key": "oteryn:reward-claim.kv.present_box",
+      "difference": "CRYSTAL_PRESENT_WATER_SUBTYPES",
+      "uids": [
+        6113
+      ],
+      "fluids": [
+        [
+          0,
+          2882,
+          1
+        ],
+        [
+          2,
+          2881,
+          1
+        ]
+      ],
+      "charges": [],
+      "root_charge": null
+    },
+    {
+      "key": "oteryn:reward-claim.kv.deeperfibula4",
+      "difference": "EXACT_SOURCE_CHARGES_NOT_DEFINITION_DEFAULTS",
+      "uids": [
+        6011
+      ],
+      "fluids": [],
+      "charges": [],
+      "root_charge": 3082
+    },
+    {
+      "key": "oteryn:reward-claim.quest.u7_2.the_queen_of_the_banshees.reward.stone_skin_amulet",
+      "difference": "EXACT_SOURCE_CHARGES_NOT_DEFINITION_DEFAULTS",
+      "uids": [
+        6056
+      ],
+      "fluids": [],
+      "charges": [],
+      "root_charge": 3081
+    },
+    {
+      "key": "oteryn:reward-claim.quest.u15_24.targuna.silver_amulet_chest",
+      "difference": "EXACT_SOURCE_CHARGES_NOT_DEFINITION_DEFAULTS",
+      "uids": [
+        14093
+      ],
+      "fluids": [],
+      "charges": [],
+      "root_charge": 3054
+    },
+    {
+      "key": "oteryn:reward-claim.quest.pre_u6_0.ornamented_shield.rewards.ornamented_shield",
+      "difference": "EXACT_SOURCE_CHARGES_NOT_DEFINITION_DEFAULTS",
+      "uids": [
+        6062
+      ],
+      "fluids": [],
+      "charges": [
+        [
+          6,
+          3085
+        ],
+        [
+          7,
+          3048
+        ]
+      ],
+      "root_charge": null
+    },
+    {
+      "key": "oteryn:reward-claim.kv.ornamentedshield",
+      "difference": "EXACT_SOURCE_CHARGES_NOT_DEFINITION_DEFAULTS",
+      "uids": [
+        6063
+      ],
+      "fluids": [],
+      "charges": [
+        [
+          2,
+          3083
+        ]
+      ],
+      "root_charge": null
+    }
+  ]
+}

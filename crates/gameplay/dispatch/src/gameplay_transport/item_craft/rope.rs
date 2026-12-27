@@ -510,7 +510,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 }
 
 fn rope_definition(key: &str) -> bool {
-    matches!(key, "oteryn:item.tibia.i3003" | "oteryn:item.tibia.i646") || secret_agent_rope(key)
+    pull::ordinary_rope(key) || secret_agent_rope(key)
 }
 
 /// Crystal 201189f8 Secret Agent tools try rope before shovel, pick and machete.

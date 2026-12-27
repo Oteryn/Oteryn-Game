@@ -431,13 +431,13 @@ pub(super) fn paralyse_creature(
         return false;
     };
     let Some(definition) = ConditionDefinition::new(
-        "oteryn:charm.paralysis",
+        PARALYSIS.condition,
         1,
         ConditionValues::Speed {
             paralysis: true,
             range: SpeedRange {
-                a_min: -1000,
-                a_max: -1000,
+                a_min: PARALYSIS.speed,
+                a_max: PARALYSIS.speed,
                 b_min: 0,
                 b_max: 0,
             },
@@ -900,4 +900,32 @@ pub(super) mod tests {
         assert_eq!(states.charm_states.len(), 1);
         assert!(states.charm_state(&runtime, replacement, session).is_none());
     }
+}
+
+pub(in crate::gameplay_transport) fn paralysis_duration_ms() -> u32 {
+    PARALYSIS.duration_ms
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ParalysisContent {
+    condition: &'static str,
+    speed: i32,
+    duration_ms: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PARALYSIS: std::sync::LazyLock<ParalysisContent> = std::sync::LazyLock::new(|| {
+    let content: ParalysisContent = serde_json::from_str(include_str!(
+        "../../../../../../content/charms/paralysis.json"
+    ))
+    .expect("invalid charms/paralysis content");
+    assert!(content.duration_ms > 0 && content.speed < 0);
+    content
+});
+
+#[test]
+fn load_paralysis_content() {
+    assert!(!PARALYSIS.condition.is_empty());
 }

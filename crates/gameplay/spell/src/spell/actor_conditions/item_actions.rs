@@ -55,6 +55,20 @@ pub fn stage_quest_disguise_for(
     Ok(Some(next))
 }
 
+/// Ends the temporary look, whatever gave it. `None` when the player wears none.
+pub fn stage_outfit_end(
+    state: &PlayerSpellState,
+) -> Result<Option<PlayerSpellState>, SpellCastDisposition> {
+    use oteryn_gameplay_domain::domain::condition::ConflictKey;
+    if state.health == 0 || state.conditions.get(ConflictKey::Outfit).is_none() {
+        return Ok(None);
+    }
+    let mut next = state.clone();
+    next.conditions.remove_type(ConditionType::Outfit);
+    next.advance_batch_revision()?;
+    Ok(Some(next))
+}
+
 /// Crystal costume_bags.lua:16 uses a monster appearance for the sourced duration.
 pub fn stage_item_costume(
     state: &PlayerSpellState,
@@ -245,6 +259,16 @@ mod tests {
                 .is_none()
         );
         assert_eq!(current.conditions.outfit_at(2000), Some(924));
+    }
+
+    #[test]
+    fn a_costume_ends_before_its_deadline_when_it_is_taken_off() {
+        let state = player();
+        assert!(stage_outfit_end(&state).expect("no look").is_none());
+        let costume = stage_item_costume(&state, 19, 120_000, 1).expect("costume");
+        let own = stage_outfit_end(&costume).expect("look").expect("changed");
+        assert_eq!(own.conditions.outfit_at(2000), None);
+        assert_eq!(own.revision(), costume.revision() + 1);
     }
 
     #[test]

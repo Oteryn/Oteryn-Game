@@ -89,7 +89,7 @@ pub(super) async fn refusal(
     .await?;
     // The item owner has no cross-World custody transition. Keep items
     // reachable in their source World until that transition exists.
-    if blocked {
+    if blocked || super::super::character_build::vocation_unchosen(tx, character).await? {
         return Ok(Some("CHAR_CMD_CHARACTER_NOT_TRANSFERABLE"));
     }
 

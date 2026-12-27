@@ -1,0 +1,69 @@
+{
+  "awards": {
+    "7445": {
+      "tools": ["oteryn:item.tibia.i5908", "oteryn:item.tibia.i5942"],
+      "after": 7446,
+      "yield_item": null,
+      "progress": "ColdAsIce",
+      "award": "oteryn:achievement/ice_sculptor"
+    },
+    "10426": {
+      "tools": ["oteryn:item.tibia.i5908", "oteryn:item.tibia.i5942"],
+      "after": null,
+      "yield_item": 10429,
+      "progress": "MarbleMadness",
+      "award": "oteryn:achievement/marblelous"
+    },
+    "13989": {
+      "tools": ["oteryn:item.tibia.i9306"],
+      "after": 13988,
+      "yield_item": 13992,
+      "progress": "DesertFisher",
+      "award": null
+    },
+    "12560": {
+      "tools": ["oteryn:item.tibia.i3483"],
+      "after": 12560,
+      "yield_item": null,
+      "progress": "NoProgress",
+      "award": null
+    },
+    "231": {
+      "tools": [],
+      "after": 231,
+      "yield_item": 3042,
+      "progress": "GoldDigger",
+      "award": null
+    },
+    "3653": {
+      "tools": [],
+      "after": 3651,
+      "yield_item": 3605,
+      "progress": "HappyFarmer",
+      "award": null
+    },
+    "5463": {
+      "tools": [],
+      "after": 5462,
+      "yield_item": 5466,
+      "progress": "NaturalSweetener",
+      "award": null
+    },
+    "5464": {
+      "tools": [],
+      "after": 5463,
+      "yield_item": 5466,
+      "progress": "NaturalSweetener",
+      "award": null
+    }
+  },
+  "nail_tool": "oteryn:item.tibia.i9306",
+  "nail_yield": 9307,
+  "energy_soil": "oteryn:item.tibia.i945",
+  "empty_container": "oteryn:item.tibia.i39150",
+  "charm_tracks": [
+    "oteryn:quest-progress/crystalserver/quest/u8_7/rottin_wood_and_the_married_men/mission01",
+    "oteryn:quest-progress/crystalserver/quest/u8_7/rottin_wood_and_the_married_men/task01"
+  ],
+  "desert_achievement": "oteryn:achievement/desert_fisher"
+}

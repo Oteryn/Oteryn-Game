@@ -1,0 +1,8 @@
+{
+  "wave_interval_us": 1000000,
+  "rogue": "oteryn:creature.rogue_naga",
+  "corrupt": "oteryn:creature.corrupt_naga",
+  "per_species": 3,
+  "water_room": "oteryn:quest-callback/authored-within-the-tides/timira-lever",
+  "corruption_room": "oteryn:quest-callback/authored-within-the-tides/timira-corruption-room"
+}

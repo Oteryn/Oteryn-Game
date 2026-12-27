@@ -127,12 +127,14 @@ pub(crate) fn publication_supported(
         Operation::PublishCharacterAchievementsV2 => Some(Family::CharacterAchievements),
         Operation::PublishCharacterEquipmentV2 => Some(Family::CharacterEquipment),
         Operation::PublishCharacterOutfitV2 => Some(Family::CharacterOutfit),
+        Operation::PublishWorldDailyV2 => Some(Family::WorldDaily),
         Operation::PublishPublicProjectionWatermarkV2 => {
             return match decode_watermark(body.as_bytes()) {
                 Ok(WatermarkFamily::CharacterSkills) => activation.character_skills,
                 Ok(WatermarkFamily::CharacterAchievements) => activation.character_achievements,
                 Ok(WatermarkFamily::CharacterEquipment) => activation.character_equipment,
                 Ok(WatermarkFamily::CharacterOutfit) => activation.character_outfit,
+                Ok(WatermarkFamily::WorldDaily) => activation.world_daily,
                 Ok(
                     WatermarkFamily::CharacterDeaths
                     | WatermarkFamily::Guild
@@ -140,7 +142,7 @@ pub(crate) fn publication_supported(
                     | WatermarkFamily::CharacterOnlineSessions
                     | WatermarkFamily::WorldDailyKills,
                 ) => true,
-                _ => false,
+                Err(_) => false,
             };
         }
         _ => None,

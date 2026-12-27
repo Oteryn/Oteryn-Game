@@ -8,8 +8,8 @@ use serde_json::Value;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
-const CASE: &str = "019a5620-0000-7000-8000-000000000081";
-const SCOPE: &str = "019a5620-0000-7000-8000-000000000082";
+pub(super) const CASE: &str = "019a5620-0000-7000-8000-000000000081";
+pub(super) const SCOPE: &str = "019a5620-0000-7000-8000-000000000082";
 const OP: Operation = Operation::IncidentEvidenceTimelineList;
 
 #[test]
@@ -17,7 +17,7 @@ fn gpo10_postgres_masks_pages_replays_and_rechecks_current_authority() -> Result
     run_optional(pages)
 }
 
-fn refresh(r: &mut Request, new_operation: bool) -> Result<(), WireError> {
+pub(super) fn refresh(r: &mut Request, new_operation: bool) -> Result<(), WireError> {
     let id = Uuid::now_v7();
     if new_operation {
         r.request_id = id.to_string();
@@ -27,7 +27,7 @@ fn refresh(r: &mut Request, new_operation: bool) -> Result<(), WireError> {
     sign_current(r)
 }
 
-fn sign_current(r: &mut Request) -> Result<(), WireError> {
+pub(super) fn sign_current(r: &mut Request) -> Result<(), WireError> {
     let now = OffsetDateTime::now_utc().unix_timestamp();
     r.issued_at = utc(now)?;
     r.expires_at = utc(now + 60)?;
@@ -45,7 +45,7 @@ fn timeline() -> Result<Request, WireError> {
     Ok(r)
 }
 
-fn utc(seconds: i64) -> Result<String, WireError> {
+pub(super) fn utc(seconds: i64) -> Result<String, WireError> {
     Ok(OffsetDateTime::from_unix_timestamp(seconds)?.format(&Rfc3339)?)
 }
 
@@ -324,7 +324,7 @@ async fn pages(pool: &sqlx::PgPool) -> Result<(), WireError> {
     assert_elapsed_retention_purges_private_rows(pool, &original_operation).await
 }
 
-async fn wait_db_after(pool: &sqlx::PgPool, second: i64) -> Result<(), WireError> {
+pub(super) async fn wait_db_after(pool: &sqlx::PgPool, second: i64) -> Result<(), WireError> {
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             let ready: bool = sqlx::query_scalar(

@@ -1,0 +1,16 @@
+{
+  "waves": [
+    ["Normal", "Normal", "Normal", "Normal", "Normal", "Normal", "Normal"],
+    ["Normal", "Normal", "Normal", "Normal", "Strong", "Strong", "Strong"],
+    ["Normal", "Normal", "Normal", "Normal", "Normal", "Powerful", "Powerful"],
+    ["Normal", "Normal", "Normal", "Strong", "Strong", "Strong", "Boss"]
+  ],
+  "queue": [32375, 31158, -8],
+  "destination": [32373, 31151, -8],
+  "critical_chance": 50,
+  "critical_percent": 125,
+  "root_and_fear": 25,
+  "powerless": 30,
+  "intense_hex": 15,
+  "boss_xp": 28
+}

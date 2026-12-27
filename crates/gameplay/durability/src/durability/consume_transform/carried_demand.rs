@@ -11,6 +11,32 @@ use oteryn_gameplay_quests::quest::carried_demand::{Event, SeasonalItem, State};
 use oteryn_gameplay_quests::quest::reward_callbacks::ItemReward;
 use sqlx::{Postgres, Transaction};
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lines<'a> {
+    closed: &'a str,
+    sleeping: &'a str,
+    attention: &'a str,
+    wrong_target: &'a str,
+    satisfied: &'a str,
+    ready: &'a str,
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
+    let source = include_str!("../../../../../../content/quests/demons-lullaby-speech.json");
+    assert!(source.trim_start().starts_with('{'));
+    serde_json::from_str(source).expect("invalid demons-lullaby-speech text")
+});
+
+#[test]
+fn embedded_demons_lullaby_speech_loads() {
+    std::sync::LazyLock::force(&LINES);
+}
+
 pub use oteryn_gameplay_quests::quest::carried_demand::DEMONS_LULLABY;
 pub(super) const RECIPE: &str = "oteryn:carried-quest-demand.v1";
 
@@ -228,7 +254,7 @@ pub(super) async fn prepare(
     if matches!(action, DemandAction::Inspect) && row.try_get::<bool, _>("expired")? {
         plan.consume_source = true;
         plan.source_count = 1;
-        plan.effects["speech"] = "The season has closed. The infant returns to its mother.".into();
+        plan.effects["speech"] = LINES.closed.into();
         return Ok(Some(plan));
     }
     let Some((year, now)) = active else {
@@ -292,12 +318,12 @@ pub(super) async fn prepare(
             .bind(state.ready_at_ms).bind(state.attentive_until_ms).execute(&mut **tx).await?;
     }
     plan.effects["speech"] = match event {
-        Event::Sleeping => "The infant is still sleeping.",
+        Event::Sleeping => LINES.sleeping,
         Event::Demand => demand.prompt,
-        Event::RequiresAttention => "Use the infant to get its attention first.",
-        Event::WrongTarget => "The infant refuses. Listen to its request.",
-        Event::Satisfied => "The infant is satisfied and falls asleep.",
-        Event::ReadyToReturn => "The infant is pleased. Bring it back to its mother.",
+        Event::RequiresAttention => LINES.attention,
+        Event::WrongTarget => LINES.wrong_target,
+        Event::Satisfied => LINES.satisfied,
+        Event::ReadyToReturn => LINES.ready,
     }
     .into();
     Ok(Some(plan))

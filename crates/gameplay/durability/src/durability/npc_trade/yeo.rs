@@ -3,11 +3,28 @@
 //! for one Bottle of Gloo. NPC placement/dialogue are explicit native authoring.
 use super::*;
 use std::sync::OnceLock;
-pub const NPC: &str = "oteryn:npc.yeo";
-pub const SHRIMP: &str = "oteryn:item.tibia.i3581";
-pub const GLOO: &str = "oteryn:item.tibia.i21803";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/services/trade/yeo.json"),
+    npc: Key,
+    shrimp: Key,
+    gloo: Key,
+    position: (u16,u16,i8),
+    shrimp_count: u32,
+    gloo_count: u32,
+    unit_price: u64,
+);
+
+pub const NPC: &str = PROFILE.npc;
+pub const SHRIMP: &str = PROFILE.shrimp;
+pub const GLOO: &str = PROFILE.gloo;
 /// Explicit native placement, not a claimed donor coordinate.
-pub const POSITION: (u16, u16, i8) = (33554, 31624, 14);
+pub const POSITION: (u16, u16, i8) = PROFILE.position;
+pub const GLOO_COUNT: u32 = PROFILE.gloo_count;
+pub const UNIT_PRICE: u64 = PROFILE.unit_price;
+pub(in crate::durability) const SHRIMP_COUNT: u32 = PROFILE.shrimp_count;
+
+// The closed barter burns items and mints one output without a coin leg.
+const _: () = assert!(SHRIMP_COUNT > 0 && GLOO_COUNT == 1 && UNIT_PRICE == 0);
+
 pub fn shrimp_definition() -> &'static TypedDefinitionRef {
     static DEFINITION: OnceLock<TypedDefinitionRef> = OnceLock::new();
     DEFINITION.get_or_init(|| TypedDefinitionRef {
@@ -23,8 +40,8 @@ pub(super) fn matches(request: &NpcTradeRequest) -> bool {
         && request.item.definition.family == "Item"
         && request.item.definition.revision_ref == "definition-r1"
         && request.quantity == 1
-        && request.offer_count == 1
-        && request.unit_price == 0
+        && request.offer_count == GLOO_COUNT
+        && request.unit_price == UNIT_PRICE
 }
 pub(super) fn definition<'a>(
     request: &'a NpcTradeRequest,
@@ -61,7 +78,7 @@ pub(super) fn plan(
         return Err(NpcTradeError::InvalidInput);
     }
     let mut after = entries.to_vec();
-    let mut remaining = 10u32;
+    let mut remaining = SHRIMP_COUNT;
     let mut burns = Vec::new();
     for entry in &mut after {
         if remaining == 0 {
@@ -89,7 +106,9 @@ pub(super) fn plan(
         return Err(NpcTradeError::ItemNotFound);
     }
     after.retain(|entry| entry.quantity > 0);
-    let mut result = super::plan_buy(request, 0, 1, capacity, &after, tuple, false)?;
+    let mut result = super::plan_buy(
+        request, UNIT_PRICE, GLOO_COUNT, capacity, &after, tuple, false,
+    )?;
     // Keep the existing monotonic placement lineage even when the highest input retires.
     let next = entries
         .iter()

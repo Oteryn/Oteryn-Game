@@ -1,0 +1,345 @@
+{
+  "schema": "OTERYN_CATALOG_WORLD_TOWNS/v1",
+  "definition_revision": "definition-r1",
+  "notes": "Links each town of the World map to its catalogue slug and Area. The town id and name repeat tools/content-schema/area-authoring/samples/crystal-world-towns-00ce02a5.json and must equal it. Maintained by hand: no slug or link is derived from a name when the export is built.",
+  "towns": [
+    {
+      "town_id": 1,
+      "name": "Dawnport Tutorial",
+      "slug": "dawnport_tutorial",
+      "area": null,
+      "evidence": "No Area is linked. The temple tile is the one of Targuna, which holds that Area."
+    },
+    {
+      "town_id": 2,
+      "name": "Dawnport",
+      "slug": "dawnport",
+      "area": {
+        "key": "oteryn:content.area.city.dawnport",
+        "source_id": 315
+      },
+      "evidence": "The Area record names this engine town and its temple (provenance.hometown.engine_town)."
+    },
+    {
+      "town_id": 3,
+      "name": "Rookgaard",
+      "slug": "rookgaard",
+      "area": {
+        "key": "oteryn:content.area.city.rookgaard",
+        "source_id": 317
+      },
+      "evidence": "The Area record names this engine town and its temple (provenance.hometown.engine_town)."
+    },
+    {
+      "town_id": 4,
+      "name": "Island of Destiny",
+      "slug": "island_of_destiny",
+      "area": null,
+      "evidence": "No Area is linked. The client subregion 120, Isle of Destiny, is nearby but has another name and no committed source calls it this town."
+    },
+    {
+      "town_id": 5,
+      "name": "Ab'Dendriel",
+      "slug": "ab_dendriel",
+      "area": {
+        "key": "oteryn:content.area.city.ab_dendriel",
+        "source_id": 451
+      },
+      "evidence": "The Area record names this engine town and its temple (provenance.hometown.engine_town)."
+    },
+    {
+      "town_id": 6,
+      "name": "Carlin",
+      "slug": "carlin",
+      "area": {
+        "key": "oteryn:content.area.city.carlin",
+        "source_id": 456
+      },
+      "evidence": "The Area record names this engine town and its temple (provenance.hometown.engine_town)."
+    },
+    {
+      "town_id": 7,
+      "name": "Kazordoon",
+      "slug": "kazordoon",
+      "area": {
+        "key": "oteryn:content.area.city.kazordoon",
+        "source_id": 448
+      },
+      "evidence": "The Area record names this engine town and its temple (provenance.hometown.engine_town)."
+    },
+    {
+      "town_id": 8,
+      "name": "Thais",
+      "slug": "thais",
+      "area": {
+        "key": "oteryn:content.area.city.thais",
+        "source_id": 454
+      },
+      "evidence": "The Area record names this engine town and its temple (provenance.hometown.engine_town)."
+    },
+    {
+      "town_id": 9,
+      "name": "Venore",
+      "slug": "venore",
+      "area": {
+        "key": "oteryn:content.area.city.venore",
+        "source_id": 460
+      },
+      "evidence": "The Area record names this engine town and its temple (provenance.hometown.engine_town)."
+    },
+    {
+      "town_id": 10,
+      "name": "Ankrahmun",
+      "slug": "ankrahmun",
+      "area": {
+        "key": "oteryn:content.area.city.ankrahmun",
+        "source_id": 297
+      },
+      "evidence": "The Area record names this engine town and its temple (provenance.hometown.engine_town)."
+    },
+    {
+      "town_id": 11,
+      "name": "Edron",
+      "slug": "edron",
+      "area": {
+        "key": "oteryn:content.area.city.edron",
+        "source_id": 455
+      },
+      "evidence": "The Area record names this engine town and its temple (provenance.hometown.engine_town)."
+    },
+    {
+      "town_id": 12,
+      "name": "Farmine",
+      "slug": "farmine",
+      "area": {
+        "key": "oteryn:content.area.city.farmine",
+        "source_id": 300
+      },
+      "evidence": "The Area record names this engine town and its temple (provenance.hometown.engine_town)."
+    },
+    {
+      "town_id": 13,
+      "name": "Darashia",
+      "slug": "darashia",
+      "area": {
+        "key": "oteryn:content.area.city.darashia",
+        "source_id": 296
+      },
+      "evidence": "The Area record names this engine town and its temple (provenance.hometown.engine_town)."
+    },
+    {
+      "town_id": 14,
+      "name": "Liberty Bay",
+      "slug": "liberty_bay",
+      "area": {
+        "key": "oteryn:content.area.city.liberty_bay",
+        "source_id": 312
+      },
+      "evidence": "The Area record names this engine town and its temple (provenance.hometown.engine_town)."
+    },
+    {
+      "town_id": 15,
+      "name": "Port Hope",
+      "slug": "port_hope",
+      "area": {
+        "key": "oteryn:content.area.city.port_hope",
+        "source_id": 309
+      },
+      "evidence": "The Area record names this engine town and its temple (provenance.hometown.engine_town)."
+    },
+    {
+      "town_id": 16,
+      "name": "Svargrond",
+      "slug": "svargrond",
+      "area": {
+        "key": "oteryn:content.area.city.svargrond",
+        "source_id": 298
+      },
+      "evidence": "The Area record names this engine town and its temple (provenance.hometown.engine_town)."
+    },
+    {
+      "town_id": 17,
+      "name": "Yalahar",
+      "slug": "yalahar",
+      "area": {
+        "key": "oteryn:content.area.city.yalahar",
+        "source_id": 461
+      },
+      "evidence": "The Area record names this engine town and its temple (provenance.hometown.engine_town)."
+    },
+    {
+      "town_id": 18,
+      "name": "Gray Beach",
+      "slug": "gray_beach",
+      "area": {
+        "key": "oteryn:content.area.city.gray_beach",
+        "source_id": 302
+      },
+      "evidence": "The Area record names this engine town and its temple (provenance.hometown.engine_town)."
+    },
+    {
+      "town_id": 19,
+      "name": "Krailos",
+      "slug": "krailos",
+      "area": {
+        "key": "oteryn:content.area.region.krailos",
+        "source_id": 16
+      },
+      "evidence": "The client map area with this source id has the same name; matched by hand. The region is the whole island; subregion 463 is only a part of it."
+    },
+    {
+      "town_id": 20,
+      "name": "Rathleton",
+      "slug": "rathleton",
+      "area": {
+        "key": "oteryn:content.area.city.rathleton",
+        "source_id": 301
+      },
+      "evidence": "The Area record names this engine town and its temple (provenance.hometown.engine_town)."
+    },
+    {
+      "town_id": 21,
+      "name": "Roshamuul",
+      "slug": "roshamuul",
+      "area": {
+        "key": "oteryn:content.area.city.roshamuul",
+        "source_id": 450
+      },
+      "evidence": "The Area record names this engine town and its temple (provenance.hometown.engine_town)."
+    },
+    {
+      "town_id": 22,
+      "name": "Issavi",
+      "slug": "issavi",
+      "area": {
+        "key": "oteryn:content.area.city.issavi",
+        "source_id": 357
+      },
+      "evidence": "The Area record names this engine town and its temple (provenance.hometown.engine_town)."
+    },
+    {
+      "town_id": 24,
+      "name": "Cobra Bastion",
+      "slug": "cobra_bastion",
+      "area": {
+        "key": "oteryn:content.area.subregion.cobra_bastion",
+        "source_id": 354
+      },
+      "evidence": "The client map area with this source id has the same name; matched by hand."
+    },
+    {
+      "town_id": 25,
+      "name": "Bounac",
+      "slug": "bounac",
+      "area": {
+        "key": "oteryn:content.area.subregion.bounac",
+        "source_id": 391
+      },
+      "evidence": "The client map area with this source id has the same name; matched by hand."
+    },
+    {
+      "town_id": 26,
+      "name": "Feyrist",
+      "slug": "feyrist",
+      "area": {
+        "key": "oteryn:content.area.region.feyrist",
+        "source_id": 9
+      },
+      "evidence": "The client map area with this source id has the same name; matched by hand."
+    },
+    {
+      "town_id": 27,
+      "name": "Gnomprona",
+      "slug": "gnomprona",
+      "area": null,
+      "evidence": "No Area of the client map areas has this name."
+    },
+    {
+      "town_id": 28,
+      "name": "Marapur",
+      "slug": "marapur",
+      "area": {
+        "key": "oteryn:content.area.region.marapur",
+        "source_id": 434
+      },
+      "evidence": "The client map area with this source id has the same name; matched by hand."
+    },
+    {
+      "town_id": 29,
+      "name": "Candia",
+      "slug": "candia",
+      "area": {
+        "key": "oteryn:content.area.city.candia",
+        "source_id": 498
+      },
+      "evidence": "The client map area with this source id has the same name; matched by hand."
+    },
+    {
+      "town_id": 30,
+      "name": "Silvertides",
+      "slug": "silvertides",
+      "area": {
+        "key": "oteryn:content.area.city.silvertides",
+        "source_id": 444
+      },
+      "evidence": "The client map area with this source id has the same name; matched by hand."
+    },
+    {
+      "town_id": 31,
+      "name": "Moonfall",
+      "slug": "moonfall",
+      "area": {
+        "key": "oteryn:content.area.city.moonfall",
+        "source_id": 443
+      },
+      "evidence": "The client map area with this source id has the same name; matched by hand."
+    },
+    {
+      "town_id": 32,
+      "name": "Blue Valley",
+      "slug": "blue_valley",
+      "area": {
+        "key": "oteryn:content.area.subregion.blue_valley",
+        "source_id": 507
+      },
+      "evidence": "The client map area with this source id has the same name; matched by hand."
+    },
+    {
+      "town_id": 33,
+      "name": "Newhaven",
+      "slug": "newhaven",
+      "area": {
+        "key": "oteryn:content.area.subregion.newhaven",
+        "source_id": 514
+      },
+      "evidence": "The client map area with this source id has the same name; matched by hand. The World compiler admits the same pair (compile/subareas/source_towns.rs)."
+    },
+    {
+      "town_id": 34,
+      "name": "Targuna",
+      "slug": "targuna",
+      "area": {
+        "key": "oteryn:content.area.subregion.targuna",
+        "source_id": 526
+      },
+      "evidence": "The client map area with this source id has the same name; matched by hand. The World compiler admits the same pair (compile/subareas/source_towns.rs)."
+    },
+    {
+      "town_id": 35,
+      "name": "Salgadora",
+      "slug": "salgadora",
+      "area": {
+        "key": "oteryn:content.area.subregion.salgadora",
+        "source_id": 537
+      },
+      "evidence": "The client map area with this source id has the same name; matched by hand."
+    },
+    {
+      "town_id": 36,
+      "name": "Home",
+      "slug": "home",
+      "area": null,
+      "evidence": "No Area of the client map areas has this name."
+    }
+  ]
+}

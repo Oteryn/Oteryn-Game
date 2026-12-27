@@ -3,6 +3,7 @@
 use super::TestResult;
 use super::fixture::{Harness, debug, id, run};
 use super::store_fixtures::{platform_bytes, sha256, uuid};
+use crate::gameplay_transport::store::{active_catalogue_revision, platform_document};
 use crate::gameplay_transport::{run_retained_store_reconciliation, run_store_receipt_outbox};
 use crate::native_admission_source::descriptor::Operation;
 use crate::native_admission_source::store::{StoreClient, StoreTransport, TransportFailure};
@@ -93,7 +94,35 @@ impl StoreTransport for PremiumPlatform {
     }
 }
 
-fn registration(backlog: u64, restored: bool) -> TestResult {
+/// The delivery Platform issues for every Premium Time offer of the active catalogue.
+fn listed_intents() -> TestResult<Vec<Value>> {
+    let revision = active_catalogue_revision();
+    let document = platform_document(revision).ok_or("active catalogue")?;
+    let mut intents = Vec::new();
+    for offer in document["offers"].as_array().ok_or("offers")? {
+        let unit = &offer["units"][0];
+        if unit["unit_kind"] != "PREMIUM_TIME" {
+            continue;
+        }
+        let mut intent: Value = serde_json::from_slice(PREMIUM)?;
+        intent["operation_id"] = uuid(&id(182 + u8::try_from(intents.len())?)).into();
+        intent["catalog_revision"] = revision.into();
+        intent["offer_key"] = offer["offer_key"].clone();
+        for field in [
+            "product_id",
+            "product_version",
+            "grant_key",
+            "grant_revision",
+            "quantity",
+        ] {
+            intent[field] = unit[field].clone();
+        }
+        intents.push(intent);
+    }
+    Ok(intents)
+}
+
+fn registration(mut intents: Vec<Value>, backlog: u64, restored: bool) -> TestResult {
     run(async move |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "store_premium_registration", true, false)
@@ -124,9 +153,10 @@ fn registration(backlog: u64, restored: bool) -> TestResult {
                 .record()
                 .recovery_generation
         };
-        let mut intent: Value = serde_json::from_slice(PREMIUM)?;
-        intent["source_revision"] = (backlog + 1).to_string().into();
-        let client = || {
+        for intent in &mut intents {
+            intent["source_revision"] = (backlog + 1).to_string().into();
+        }
+        let client = |intent: &Value| {
             StoreClient::new(
                 Box::new(PremiumPlatform {
                     intent: intent.clone(),
@@ -145,7 +175,11 @@ fn registration(backlog: u64, restored: bool) -> TestResult {
             .await
             .map_err(debug)?;
         if backlog > 0 {
-            let work = run_retained_store_reconciliation(&harness.root, client(), generation);
+            let work = run_retained_store_reconciliation(
+                &harness.root,
+                client(intents.first().ok_or("intent")?),
+                generation,
+            );
             tokio::select! {
                 () = work => return Err("Store worker exited".into()),
                 result = tokio::time::timeout(Duration::from_secs(4), reads.recv()) => {
@@ -157,24 +191,31 @@ fn registration(backlog: u64, restored: bool) -> TestResult {
             drop(seal);
             return harness.cleanup().await;
         }
-        let mut first = None;
-        for _ in 0..2 {
-            let work = async {
-                if restored {
-                    run_retained_store_reconciliation(&harness.root, client(), generation).await;
+        for intent in &intents {
+            let mut first = None;
+            for _ in 0..2 {
+                let work = async {
+                    if restored {
+                        run_retained_store_reconciliation(
+                            &harness.root,
+                            client(intent),
+                            generation,
+                        )
+                        .await;
+                    } else {
+                        run_store_receipt_outbox(&harness.root, &authority, client(intent)).await;
+                    }
+                };
+                let receipt = tokio::select! {
+                    () = work => return Err("Store worker exited".into()),
+                    receipt = tokio::time::timeout(Duration::from_secs(4), receipts.recv()) =>
+                        receipt.map_err(|_| "Store worker did not register Premium Time")?.ok_or("receipt channel closed")?,
+                };
+                if let Some(first) = &first {
+                    assert_eq!(first, &receipt, "registration retry changed its receipt");
                 } else {
-                    run_store_receipt_outbox(&harness.root, &authority, client()).await;
+                    first = Some(receipt);
                 }
-            };
-            let receipt = tokio::select! {
-                () = work => return Err("Store worker exited".into()),
-                receipt = tokio::time::timeout(Duration::from_secs(4), receipts.recv()) =>
-                    receipt.map_err(|_| "Store worker did not register Premium Time")?.ok_or("receipt channel closed")?,
-            };
-            if let Some(first) = &first {
-                assert_eq!(first, &receipt, "registration retry changed its receipt");
-            } else {
-                first = Some(receipt);
             }
         }
         drop(authority);
@@ -189,7 +230,24 @@ fn store_worker_registers_web_premium_time() -> TestResult {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("store-web-premium", || {
-        registration(0, false)
+        registration(vec![serde_json::from_slice(PREMIUM)?], 0, false)
+    })
+}
+
+#[test]
+fn store_worker_registers_every_listed_premium_length() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-listed-premium", || {
+        let intents = listed_intents()?;
+        let days: Vec<_> = intents
+            .iter()
+            .map(|intent| intent["quantity"].as_u64())
+            .collect();
+        // In the order of the offer keys.
+        assert_eq!(days, [Some(180), Some(30), Some(360), Some(90)]);
+        registration(intents, 0, false)
     })
 }
 
@@ -199,7 +257,7 @@ fn store_restore_drains_older_pending_pages_before_notice_retry() -> TestResult 
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("store-restore-backlog", || {
-        registration(BACKLOG, true)
+        registration(vec![serde_json::from_slice(PREMIUM)?], BACKLOG, true)
     })
 }
 
@@ -209,6 +267,6 @@ fn store_restore_registers_reopened_web_premium_time() -> TestResult {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("store-restore-premium", || {
-        registration(0, true)
+        registration(vec![serde_json::from_slice(PREMIUM)?], 0, true)
     })
 }

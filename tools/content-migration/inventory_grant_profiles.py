@@ -123,10 +123,11 @@ def fixture_grants(root, profiles):
                                 and any(tier["family"] == "STRIKE" for tier in tiers)):
                             yield key, path
                 else:
-                    recipe = root / "crates/gameplay/items/src/imbuement_catalogue.rs"
-                    basic = recipe.read_text().split("family: 1,\n        tier: 1,", 1)[1].split("},", 1)[0]
-                    for material in re.findall(r"\bMATERIAL_([0-9]+)\b", basic):
-                        yield int(material), recipe
+                    recipe = root / "rulesets/items/imbuements/recipes.json"
+                    basic = next(row for row in json.loads(recipe.read_bytes())["recipes"]
+                                 if (row["family"], row["tier"]) == (1, 1))
+                    for material, _ in basic["materials"]:
+                        yield int(material.removeprefix(PREFIX)), recipe
             else:
                 raise ValueError(f"Unresolved qualification inventory grant in {path}: {operand}")
         for value in re.findall(r'"item-([0-9]+)-[0-9]+"', source):
@@ -171,7 +172,8 @@ def authored_grants(root):
             continue
         document = read_json(root, path)
         for callback in document.get("callbacks", []) if isinstance(document, dict) else []:
-            if callback.get("quest") == "oteryn:quest.dawnport_quest":
+            # carried-tool-routes.json lists callback keys, which grant nothing here.
+            if isinstance(callback, str) or callback.get("quest") == "oteryn:quest.dawnport_quest":
                 continue
             effects = callback.get("effects")
             world_reward = effects.get("item_reward") if isinstance(effects, dict) else None

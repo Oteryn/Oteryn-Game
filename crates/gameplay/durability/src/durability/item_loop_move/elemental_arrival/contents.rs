@@ -61,7 +61,7 @@ pub(super) async fn retire_contents(
             fence,
             command,
             json!({
-                "quest":"oteryn:quest.elemental_spheres_quest", "arrival_transaction":arrival,
+                "quest":crate::durability::quest_world_callback::QUEST_ITEMS.elemental_spheres, "arrival_transaction":arrival,
                 "corpse":parent, "item_before":row.try_get::<serde_json::Value,_>("item_before")?,
                 "entry_before":row.try_get::<serde_json::Value,_>("entry_before")?,
                 "entry_kind":row.try_get::<i32,_>("entry_kind")?,

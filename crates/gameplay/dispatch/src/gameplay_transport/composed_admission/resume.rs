@@ -138,6 +138,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             });
         }
 
+        if !budget
+            .retry_unavailable(async || {
+                self.root
+                    .connection_source_admitted(self.states.connection_source())
+                    .await
+                    .map_err(|_| AdmissionRefusal::Unavailable)
+            })
+            .await?
+        {
+            return Err(if fast_proof.is_some() {
+                AdmissionRefusal::Classified(FoundationProtocolError::ReconnectNotEligible)
+            } else {
+                AdmissionRefusal::Rejected
+            });
+        }
+
         if budget
             .retry_unavailable(async || {
                 #[cfg(test)]

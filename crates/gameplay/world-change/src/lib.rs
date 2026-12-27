@@ -77,3 +77,41 @@ fn daily_recipes_bind_epoch_and_preserve_exit_passages() -> Result<(), &'static 
     }
     Ok(())
 }
+
+// As in quest::const_facts, patterns and public const functions need values during
+// const evaluation. Accept only the named fields in order, decimal integers,
+// nonempty unescaped keys and fixed arrays/tuples. Cross-check with serde in tests.
+#[doc(hidden)]
+pub use oteryn_gameplay_domain::domain::const_json::ConstJson as ContentReader;
+
+#[doc(hidden)]
+pub use oteryn_gameplay_domain::content_profile;
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! content_constants {
+    ($path:literal, $first:ident: $first_ty:tt $(, $name:ident: $ty:tt)* $(,)?) => {
+        #[cfg_attr(test, derive(serde::Deserialize, Debug, PartialEq))]
+        #[cfg_attr(test, serde(deny_unknown_fields, bound(deserialize = "'de: 'static")))]
+        struct ContentFacts { $first: $first_ty, $($name: $ty),* }
+        const FACTS: ContentFacts = {
+            let mut reader = $crate::ContentReader::new(include_str!($path));
+            reader.token(b'{');
+            reader.field(stringify!($first));
+            let $first = $crate::content_profile!(@read reader, $first_ty);
+            $(
+                reader.token(b',');
+                reader.field(stringify!($name));
+                let $name = $crate::content_profile!(@read reader, $ty);
+            )*
+            reader.finish_object();
+            ContentFacts { $first, $($name),* }
+        };
+        #[test]
+        fn embedded_content_loads() -> Result<(), serde_json::Error> {
+            let parsed: ContentFacts = serde_json::from_str(include_str!($path))?;
+            assert_eq!(parsed, FACTS);
+            Ok(())
+        }
+    };
+}

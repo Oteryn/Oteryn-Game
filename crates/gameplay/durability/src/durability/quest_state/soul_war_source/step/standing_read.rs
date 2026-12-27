@@ -110,13 +110,7 @@ impl PreparedSpiteStep {
             .collect();
         if (remorse_items.is_empty()
             && ground_items.is_empty()
-            && ![
-                (33743, 31628, 14),
-                (33736, 31632, 14),
-                (33750, 31632, 14),
-                (33742, 31637, 14),
-            ]
-            .contains(&(at.x, at.y, at.floor)))
+            && !super::SPITE_FIRE.tiles.contains(&(at.x, at.y, at.floor)))
             || runtime.read_actor_position(actor).ok()? != movement
             || movement.last_translation_revision() == 0
             || movement.revision() != movement.last_translation_revision()

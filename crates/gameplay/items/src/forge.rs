@@ -13,17 +13,17 @@ use oteryn_gameplay_domain::domain::item_definition::{
 
 mod prices;
 pub use prices::{
-    CONVERGENCE_FUSION_DUST, CONVERGENCE_TRANSFER_DUST, EXALTED_CORE_KEY, FORGE_CLASS_CAPS,
-    FORGE_REFERENCE_PRICES, FORGE_SLIVER_KEY, ForgeReferencePrice, NORMAL_FUSION_DUST,
-    NORMAL_FUSION_SUCCESS_PERCENT, NORMAL_TRANSFER_DUST,
+    ACTION_DELAY_MS, CONVERGENCE_FUSION_DUST, CONVERGENCE_TRANSFER_DUST, EXALTED_CORE_KEY,
+    FORGE_CLASS_CAPS, FORGE_REFERENCE_PRICES, FORGE_SLIVER_KEY, ForgeReferencePrice,
+    NORMAL_FUSION_DUST, NORMAL_FUSION_SUCCESS_PERCENT, NORMAL_TRANSFER_DUST,
 };
 
 /// Crystal 201189f config.lua.dist:198-204: fusion/transfer cost 100 dust;
 /// base success 50%, one core adds 15 points, a protection core halves tier loss.
-pub const FORGE_DUST_COST: u32 = 100;
-pub const FORGE_BASE_SUCCESS_PERCENT: u8 = 50;
-pub const FORGE_BOOSTED_SUCCESS_PERCENT: u8 = 65;
-pub const FORGE_PROTECTION_PERCENT: u8 = 50;
+pub const FORGE_DUST_COST: u32 = NORMAL_FUSION_DUST;
+pub const FORGE_BASE_SUCCESS_PERCENT: u8 = NORMAL_FUSION_SUCCESS_PERCENT;
+pub const FORGE_BOOSTED_SUCCESS_PERCENT: u8 = prices::BOOSTED_SUCCESS_PERCENT;
+pub const FORGE_PROTECTION_PERCENT: u8 = prices::PROTECTION_PERCENT;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ForgeOperation {

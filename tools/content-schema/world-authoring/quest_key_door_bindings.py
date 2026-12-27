@@ -3,7 +3,6 @@
 import argparse
 import hashlib
 import json
-import re
 import sys
 import tarfile
 from collections import Counter
@@ -36,6 +35,21 @@ TABLE = "data-global/startup/tables/door_key.lua"
 STORAGES = "data-global/lib/core/storages.lua"
 sys.path.insert(0, str(ROOT / "tools/content-schema/quest-authoring"))
 import lua_tables
+
+
+def locked_appearances(registry):
+    triples = registry["key_doors"]
+    if not triples or any(
+        not isinstance(row, list)
+        or len(row) != 3
+        or any(type(item) is not int or not 0 < item <= 0xFFFFFFFF for item in row)
+        for row in triples
+    ):
+        raise ValueError("invalid key door triple")
+    locked = [row[0] for row in triples]
+    if locked != sorted(set(locked)):
+        raise ValueError("key door locked ids must be unique and ascending")
+    return set(locked)
 
 
 def document():
@@ -163,9 +177,8 @@ def document():
         storage = next(f["value"] for f in storage["fields"] if f["key"] == key)
     numbers = {f["key"]: (f["value"], f["line"]) for f in storage["fields"]}
     index = json.loads((ROOT / "content/world/placements/index.json").read_bytes())
-    registry = (ROOT / "crates/gameplay/world/src/map/door_registry.rs").read_text()
-    triples = registry.split("const KEY_DOORS:", 1)[1].split("];", 1)[0]
-    locked_ids = {int(a) for a, _, _ in re.findall(r"\((\d+), (\d+), (\d+)\)", triples)}
+    registry = json.loads((ROOT / "content/movement/doors.json").read_bytes())
+    locked_ids = locked_appearances(registry)
     bindings = []
     for field in table["fields"]:
         expression = (

@@ -6,9 +6,13 @@ use crate::gameplay_transport::{
 use crate::map::view::MapFacts;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/items/multi-skill-statue.json"),
+    multi_skill_statue: Key,
+);
+
 /// Crystal's multi_skill_trainer.lua registers this statue. The older skill-specific
 /// statues continue to use the skill authored for each item.
-const MULTI_SKILL_STATUE: &str = "oteryn:item.tibia.i52963";
+const MULTI_SKILL_STATUE: &str = PROFILE.multi_skill_statue;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn offer_multi_training(

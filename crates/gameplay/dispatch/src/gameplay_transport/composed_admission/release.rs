@@ -396,12 +396,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let kills = *kills;
         let mut kill_acknowledgement = ReleaseKillAcknowledgement { queue, mark: kills };
-        // A boss that died since the callbacks settled charges its cooldown, too.
-        if !self.settle_kill_charges(session).await {
+        // What the session owes since the callbacks settled, such as the cooldown of a boss that
+        // died meanwhile.
+        if let Err(open) = self.settle_session_debts(session, true).await {
             kill_acknowledgement
                 .settle(self, ReleaseEnd::Retryable)
                 .await;
-            return ReleaseAttempt::Retry("release_boss_cooldowns");
+            return ReleaseAttempt::Retry(open);
         }
         // Once a clean end is committed or its write is in doubt, this
         // token belongs to terminal completion. Its actor must not resume.

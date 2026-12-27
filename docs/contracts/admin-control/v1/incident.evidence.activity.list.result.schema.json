@@ -1,0 +1,237 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "IncidentActivityPage",
+  "type": "object",
+  "properties": {
+    "covered_from": {
+      "type": "string"
+    },
+    "cut_state": {
+      "$ref": "#/$defs/IncidentCutState"
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/IncidentActivityEvent"
+      }
+    },
+    "next_cursor": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "watermark": {
+      "$ref": "#/$defs/IncidentWatermark"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "events",
+    "watermark",
+    "cut_state",
+    "covered_from"
+  ],
+  "$defs": {
+    "IncidentActivityEvent": {
+      "type": "object",
+      "properties": {
+        "event_id": {
+          "type": "string"
+        },
+        "event_type": {
+          "$ref": "#/$defs/IncidentActivityFamily"
+        },
+        "evidence_epoch": {
+          "type": "string"
+        },
+        "occurred_at": {
+          "type": "string"
+        },
+        "redaction": {
+          "$ref": "#/$defs/IncidentRedaction"
+        },
+        "restricted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IncidentRestrictedRefs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_revision": {
+          "type": "string"
+        },
+        "transition": {
+          "$ref": "#/$defs/IncidentActivityTransition"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "event_type",
+        "transition",
+        "occurred_at",
+        "redaction",
+        "evidence_epoch",
+        "source_revision"
+      ]
+    },
+    "IncidentActivityFamily": {
+      "type": "string",
+      "enum": [
+        "sanction_transition",
+        "session_transition"
+      ]
+    },
+    "IncidentActivityTransition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "STARTED"
+            },
+            "session_generation": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "session_generation"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "ENDED"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "APPLIED"
+            },
+            "sanction_kind": {
+              "$ref": "#/$defs/IncidentSanctionKind"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "sanction_kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "REVOKED"
+            },
+            "sanction_kind": {
+              "$ref": "#/$defs/IncidentSanctionKind"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "sanction_kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "EXPIRED"
+            },
+            "sanction_kind": {
+              "$ref": "#/$defs/IncidentSanctionKind"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "sanction_kind"
+          ]
+        }
+      ]
+    },
+    "IncidentCutState": {
+      "type": "string",
+      "enum": [
+        "complete"
+      ]
+    },
+    "IncidentRedaction": {
+      "type": "string",
+      "enum": [
+        "masked",
+        "revealed"
+      ]
+    },
+    "IncidentRestrictedRefs": {
+      "type": "object",
+      "properties": {
+        "evidence_ref": {
+          "type": "string"
+        },
+        "source_event_ref": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "source_event_ref",
+        "evidence_ref"
+      ]
+    },
+    "IncidentSanctionKind": {
+      "type": "string",
+      "enum": [
+        "ban_character",
+        "jail",
+        "mute",
+        "namelock",
+        "notation",
+        "staff_disconnect",
+        "staff_mute",
+        "staff_warning"
+      ]
+    },
+    "IncidentWatermark": {
+      "type": "object",
+      "properties": {
+        "covered_through": {
+          "type": "string"
+        },
+        "evidence_epoch": {
+          "type": "string"
+        },
+        "source_revision": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "evidence_epoch",
+        "source_revision",
+        "covered_through"
+      ]
+    }
+  }
+}

@@ -51,7 +51,7 @@ impl AppearanceContent<String> for NativeCosmeticsView {
         }
         keys.push(MARRIAGE_GRANT_KEY.into());
         keys.extend(
-            SOURCE_MOUNT_GRANTS
+            DATA.grants
                 .iter()
                 .filter(|source| self.source_mount_admitted(source))
                 .map(|source| source.grant.into()),
@@ -71,10 +71,7 @@ impl AppearanceContent<String> for NativeCosmeticsView {
         {
             return fact;
         }
-        if let Some(source) = SOURCE_MOUNT_GRANTS
-            .iter()
-            .find(|source| source.grant == grant_key)
-        {
+        if let Some(source) = DATA.grants.iter().find(|source| source.grant == grant_key) {
             let compatible = provenance == "crystal-9f5a72c-quest-rewards-v1"
                 && target == EarnedCosmetic::Mount(source.mount)
                 && self.source_mount_admitted(source);
@@ -85,12 +82,16 @@ impl AppearanceContent<String> for NativeCosmeticsView {
             };
         }
         if grant_key == MARRIAGE_GRANT_KEY {
+            let Ok(grants) = SPECIAL_GRANTS.as_ref() else {
+                return UnlockFact::Incompatible;
+            };
             let compatible = provenance == MARRIAGE_PROVENANCE
                 && match target {
                     EarnedCosmetic::Outfit(key) => {
-                        self.look_type(key, crate::domain::appearance::Sex::Male) == Some(328)
+                        self.look_type(key, crate::domain::appearance::Sex::Male)
+                            == Some(grants.marriage_male)
                             && self.look_type(key, crate::domain::appearance::Sex::Female)
-                                == Some(329)
+                                == Some(grants.marriage_female)
                     }
                     _ => false,
                 };
@@ -101,13 +102,18 @@ impl AppearanceContent<String> for NativeCosmeticsView {
             };
         }
         if provenance == DROME_PROVENANCE {
+            let Ok(grants) = SPECIAL_GRANTS.as_ref() else {
+                return UnlockFact::Incompatible;
+            };
             let compatible = match (grant_key, target) {
-                (DROME_PHANT, EarnedCosmetic::Mount(key)) => self
+                (grant, EarnedCosmetic::Mount(key)) if grant == grants.mount_grant => self
                     .mount_metadata(key)
-                    .is_some_and(|(look, _, _)| look == 1417),
-                (DROME_LION, EarnedCosmetic::Outfit(key)) => {
-                    self.look_type(key, crate::domain::appearance::Sex::Female) == Some(1207)
-                        && self.look_type(key, crate::domain::appearance::Sex::Male) == Some(1206)
+                    .is_some_and(|(look, _, _)| look == grants.mount_look),
+                (grant, EarnedCosmetic::Outfit(key)) if grant == grants.outfit_grant => {
+                    self.look_type(key, crate::domain::appearance::Sex::Female)
+                        == Some(grants.outfit_female)
+                        && self.look_type(key, crate::domain::appearance::Sex::Male)
+                            == Some(grants.outfit_male)
                 }
                 _ => false,
             };
@@ -127,9 +133,7 @@ impl AppearanceContent<String> for NativeCosmeticsView {
         sex: crate::domain::appearance::Sex,
     ) -> UnlockFact {
         if grant_key == MARRIAGE_GRANT_KEY
-            || SOURCE_MOUNT_GRANTS
-                .iter()
-                .any(|source| source.grant == grant_key)
+            || DATA.grants.iter().any(|source| source.grant == grant_key)
             || provenance == DROME_PROVENANCE
             || provenance == crate::content::store_cosmetics::PROVENANCE
         {
@@ -163,106 +167,73 @@ impl AppearanceContent<String> for NativeCosmeticsView {
 
 // Crystal 201189f data/XML/mounts.xml:211,231; data/XML/outfits.xml:112,244.
 // These are explicit grant mappings against already admitted native definitions.
-struct SourceMountGrant {
-    mount: &'static str,
-    grant: &'static str,
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SourceMountGrant<'a> {
+    mount: &'a str,
+    grant: &'a str,
     look: u32,
 }
 
-const SOURCE_MOUNT_GRANTS: &[SourceMountGrant] = &[
-    SourceMountGrant {
-        mount: "oteryn:content.mount.bright_percht_sleigh",
-        grant: "oteryn:content.mount.bright_percht_sleigh/quest-grant",
-        look: 1164,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.bright_percht_sleigh_final",
-        grant: "oteryn:content.mount.bright_percht_sleigh_final/quest-grant",
-        look: 1233,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.bright_percht_sleigh_variant",
-        grant: "oteryn:content.mount.bright_percht_sleigh_variant/quest-grant",
-        look: 1230,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.cold_percht_sleigh",
-        grant: "oteryn:content.mount.cold_percht_sleigh/quest-grant",
-        look: 1163,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.cold_percht_sleigh_final",
-        grant: "oteryn:content.mount.cold_percht_sleigh_final/quest-grant",
-        look: 1232,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.cold_percht_sleigh_variant",
-        grant: "oteryn:content.mount.cold_percht_sleigh_variant/quest-grant",
-        look: 1229,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.dark_percht_sleigh",
-        grant: "oteryn:content.mount.dark_percht_sleigh/quest-grant",
-        look: 1165,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.dark_percht_sleigh_final",
-        grant: "oteryn:content.mount.dark_percht_sleigh_final/quest-grant",
-        look: 1234,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.dark_percht_sleigh_variant",
-        grant: "oteryn:content.mount.dark_percht_sleigh_variant/quest-grant",
-        look: 1231,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.mutated_abomination_mount",
-        grant: "oteryn:content.mount.mutated_abomination_mount/quest-grant",
-        look: 1599,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.noxious_ripptor",
-        grant: "oteryn:content.mount.noxious_ripptor/quest-grant",
-        look: 1577,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.rift_runner",
-        grant: "oteryn:content.mount.rift_runner/quest-grant",
-        look: 848,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.stampor_mount",
-        grant: "oteryn:content.mount.stampor_mount/quest-grant",
-        look: 378,
-    },
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: String,
+    #[serde(borrow)]
+    grants: [SourceMountGrant<'a>; 13],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/cosmetics/source-mount-grants.json"
+    ))
+    .expect("invalid embedded source-mount-grants")
+});
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert_eq!(DATA.grants.len(), 13);
+    assert!(DATA.grants.iter().enumerate().all(|(i, row)| {
+        !DATA.grants[..i]
+            .iter()
+            .any(|other| other.grant == row.grant)
+    }));
+}
 
 impl NativeCosmeticsView {
-    fn source_mount_admitted(&self, source: &SourceMountGrant) -> bool {
+    fn source_mount_admitted(&self, source: &SourceMountGrant<'_>) -> bool {
         self.mount_metadata(source.mount)
             .is_some_and(|(look, _, _)| look == source.look)
     }
 }
 
 pub const DROME_PROVENANCE: &str = "crystal-201189f-tibiadrome-v1";
-const DROME_PHANT: &str = "oteryn:appearance-grant/tibiadrome/phant";
-const DROME_LION: &str = "oteryn:appearance-grant/tibiadrome/lion-of-war-base";
 impl NativeCosmeticsView {
     pub fn drome_grant(&self, selector: u8) -> Option<&'static str> {
+        let grants = SPECIAL_GRANTS.as_ref().ok()?;
         match selector {
-            17 if self.mount_keys().any(|key| {
-                self.mount_metadata(key)
-                    .is_some_and(|(look, _, _)| look == 1417)
-            }) =>
+            value
+                if value == grants.mount_selector
+                    && self.mount_keys().any(|key| {
+                        self.mount_metadata(key)
+                            .is_some_and(|(look, _, _)| look == grants.mount_look)
+                    }) =>
             {
-                Some(DROME_PHANT)
+                Some(&grants.mount_grant)
             }
-            18 if self.outfit_keys().any(|key| {
-                self.look_type(key, crate::domain::appearance::Sex::Female) == Some(1207)
-                    && self.look_type(key, crate::domain::appearance::Sex::Male) == Some(1206)
-            }) =>
+            value
+                if value == grants.outfit_selector
+                    && self.outfit_keys().any(|key| {
+                        self.look_type(key, crate::domain::appearance::Sex::Female)
+                            == Some(grants.outfit_female)
+                            && self.look_type(key, crate::domain::appearance::Sex::Male)
+                                == Some(grants.outfit_male)
+                    }) =>
             {
-                Some(DROME_LION)
+                Some(&grants.outfit_grant)
             }
             _ => None,
         }
@@ -272,3 +243,32 @@ impl NativeCosmeticsView {
 // Crystal201189f outfits.xml:52,184; Lynda grants both base looks at engagement.
 pub const MARRIAGE_GRANT_KEY: &str = "oteryn:appearance-grant/npc/lynda/newly-wed-base";
 pub const MARRIAGE_PROVENANCE: &str = "crystal-201189f-lynda-marriage-v1";
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpecialGrants {
+    marriage_male: u32,
+    marriage_female: u32,
+    mount_look: u32,
+    outfit_female: u32,
+    outfit_male: u32,
+    mount_selector: u8,
+    outfit_selector: u8,
+    mount_grant: String,
+    outfit_grant: String,
+}
+
+static SPECIAL_GRANTS: std::sync::LazyLock<Result<SpecialGrants, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/cosmetics/special-grants.json"
+        ))
+    });
+
+#[test]
+fn special_grants_loads() -> Result<(), &'static serde_json::Error> {
+    let data = SPECIAL_GRANTS.as_ref()?;
+    assert_ne!(data.mount_selector, data.outfit_selector);
+    assert_ne!(data.mount_grant, data.outfit_grant);
+    Ok(())
+}

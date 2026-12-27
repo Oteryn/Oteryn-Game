@@ -1,9 +1,28 @@
+use oteryn_gameplay_domain::domain::const_json::ConstJson;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 pub const MAX_ANSWER_BYTES: usize = 8_192;
 pub const MAX_RECEIPT_BYTES: usize = 4_096;
 /// The decoration kit in which Store furniture arrives.
-pub const FURNITURE_KIT: &str = "oteryn:item.tibia.i23398";
+pub const FURNITURE_KIT: &str = {
+    let mut json = ConstJson::new(include_str!(
+        "../../../../../../content/houses/store-furniture-kit.json"
+    ));
+    let key = json.nonempty_text();
+    json.finish();
+    key
+};
+
+#[test]
+fn store_furniture_kit_loads() -> Result<(), serde_json::Error> {
+    let key: &str = serde_json::from_str(include_str!(
+        "../../../../../../content/houses/store-furniture-kit.json"
+    ))?;
+    assert_eq!(key, FURNITURE_KIT);
+    assert!(key.starts_with("oteryn:item.tibia.i"));
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreValidationError {
     InvalidUuid,
@@ -74,6 +93,8 @@ pub struct DeliveryPlan {
     pub mint: crate::durability::character_inbox::RewardClaimInboxMintRequest,
     /// The furniture inside the minted decoration kit; `None` for every other item.
     pub furniture: Option<String>,
+    /// How many units of the offer deliver this item, furniture and count.
+    pub listed_copies: u16,
 }
 impl DeliveryPlan {
     pub(super) fn identity(&self) -> DeliveryIdentity {
@@ -89,7 +110,10 @@ impl DeliveryPlan {
             || !uuid_v7(&self.character_id)
             || !uuid_v7(&self.world_id)
             || !uuid_v7(&self.item_instance_id)
-            || self.purchase_request_id.as_ref().is_some_and(|id| !uuid_v7(id))
+            || self
+                .purchase_request_id
+                .as_ref()
+                .is_some_and(|id| !uuid_v7(id))
         {
             return Err(StoreValidationError::InvalidUuid);
         }

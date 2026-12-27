@@ -28,7 +28,8 @@ impl Callback {
                             && tail.as_bytes()[0] <= (b'0' + LAST_INDEX)
                     })
                 || self.is_tattered_feather_step()
-                || self.is_foolish_pie_confiscation())
+                || self.is_foolish_pie_confiscation()
+                || super::super::callback_permits::step_reward(self))
     }
 
     pub(super) fn is_foolish_pie_confiscation(&self) -> bool {

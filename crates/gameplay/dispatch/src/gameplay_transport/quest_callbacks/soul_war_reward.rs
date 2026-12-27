@@ -20,9 +20,9 @@ fn is_source_chest(position: TilePos) -> bool {
     // BundleMap TilePos is native negative depth; carrier z is converted once for reach.
     position
         == (TilePos {
-            x: 33620,
-            y: 31400,
-            floor: -10,
+            x: REWARD_CHEST.position.0,
+            y: REWARD_CHEST.position.1,
+            floor: REWARD_CHEST.position.2,
         })
 }
 
@@ -301,4 +301,24 @@ mod tests {
         assert!(!is_source_chest(TilePos { floor: 10, ..chest }));
         assert!(!is_source_chest(TilePos { x: 33621, ..chest }));
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RewardChest {
+    position: (u16, u16, i8),
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static REWARD_CHEST: std::sync::LazyLock<RewardChest> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/soul-war-chest.json"
+    ))
+    .expect("invalid soul-war-chest content")
+});
+
+#[test]
+fn loads_reward_chest() {
+    assert!(REWARD_CHEST.position.2 <= 0);
 }

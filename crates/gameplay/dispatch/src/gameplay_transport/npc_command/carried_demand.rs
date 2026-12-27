@@ -6,6 +6,7 @@ use crate::durability::consume_transform::{
 };
 use crate::durability::reward_claim_mint::QuestRewardAdmission;
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::npc_command::dialogue::events::TEXT as LINES;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 use oteryn_gameplay_quests::quest::carried_demand::LULLABY_NPC;
@@ -65,21 +66,21 @@ pub(super) async fn apply(
                 confirmation: None,
             });
             return reply(if returning {
-                "Are you ready to return my infant? Say yes to hand it back."
+                LINES.carried_demand_return_offer
             } else {
-                "Will you care for my infant? Say yes to take it with you."
+                LINES.carried_demand_care_offer
             });
         }
         if intent.text.trim().eq_ignore_ascii_case("no") {
             state.carried_demand = None;
-            return reply("Very well.");
+            return reply(LINES.decline);
         }
         let Some(pending) = state
             .carried_demand
             .as_ref()
             .filter(|pending| pending.contact == contact)
         else {
-            return reply("Say challenge to take an infant, or baby to return it.");
+            return reply(LINES.carried_demand_help);
         };
         pending.returning
     };
@@ -208,17 +209,17 @@ pub(super) async fn apply(
         Ok(true) => {
             admission.schedule_quest_refresh(session);
             let mut result = reply(if returning {
-                "You kept my infant happy. Take this doll to remember your work."
+                LINES.carried_demand_reward
             } else {
-                "Here is your infant. Use it to find out what it wants."
+                LINES.carried_demand_infant
             });
             result.inventory_changed = true;
             result
         }
         Ok(false) => reply(if returning {
-            "Bring back your own pleased infant before the festival closes."
+            LINES.carried_demand_return_denied
         } else {
-            "I cannot give you an infant. Check that the festival is active and you have room."
+            LINES.carried_demand_care_denied
         }),
         Err(_) => NpcTalkOutcome {
             unknown: true,

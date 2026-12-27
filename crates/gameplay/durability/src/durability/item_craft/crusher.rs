@@ -14,8 +14,13 @@ use crate::domain::{
 use oteryn_gameplay_content::content::ReferenceItemField::Known;
 use oteryn_gameplay_progression::wheel_gem_data::WheelGemData;
 
-pub const CRUSHER_KEY: &str = "oteryn:item.tibia.i46627";
-pub(super) const RECIPE: &str = "oteryn:gem-atelier.crush";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/items/gem-crusher.json"),
+    crusher_key: Key,
+    recipe: Key,
+);
+
+pub const CRUSHER_KEY: &str = PROFILE.crusher_key;
+pub(super) const RECIPE: &str = PROFILE.recipe;
 
 /// An existing plain fragment stack that can hold the entire output in the
 /// main backpack. The craft receipt carries the locked item and custody preimages.

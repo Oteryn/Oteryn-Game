@@ -238,8 +238,9 @@ impl RaidPass {
         &mut self,
         tx: &mut Transaction<'_, Postgres>,
         transition: &RaidTransition,
+        class: storage::PublicRaidClass,
     ) -> Result<(), DurabilityError> {
-        storage::write_transition(tx, self.world, transition.key(), transition)
+        storage::write_transition(tx, self.world, transition.key(), transition, class)
             .await
             .map_err(|_| DurabilityError::Unavailable)
     }

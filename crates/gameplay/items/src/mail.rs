@@ -6,6 +6,31 @@
 //! re-plan, and atomically TRANSFER + PRESERVE_INSTANCE TRANSFORM with audit.
 //! It must not mint replacement items or treat this plan as permission to write.
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/items/mail.json"),
+    parcel_key: Key,
+    stamped_parcel_key: Key,
+    letter_key: Key,
+    stamped_letter_key: Key,
+    label_key: Key,
+);
+
+#[test]
+fn loads_mail() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../content/items/mail.json"))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "parcel_key": PROFILE.parcel_key,
+            "stamped_parcel_key": PROFILE.stamped_parcel_key,
+            "letter_key": PROFILE.letter_key,
+            "stamped_letter_key": PROFILE.stamped_letter_key,
+            "label_key": PROFILE.label_key,
+        })
+    );
+    Ok(())
+}
+
 use crate::item_transfer::{GAMEITEM01_CONTAINER_ENTRIES_MAX, InventoryItem, stack_maximum};
 use oteryn_gameplay_domain::domain::character_name::CharacterName;
 use oteryn_gameplay_domain::domain::item_definition::{ItemDefinitionFacts, ItemStackClass};
@@ -23,11 +48,11 @@ pub const PARCEL_ITEMS_MAX: usize = 499;
 /// MAIL0-RL-05, an intentional Oteryn limit, counting all parcel descendants.
 pub const MAIL_INBOX_ITEMS_MAX: u64 = 50_000;
 
-pub const PARCEL_KEY: &str = "oteryn:item.tibia.i3503";
-pub const STAMPED_PARCEL_KEY: &str = "oteryn:item.tibia.i3504";
-pub const LETTER_KEY: &str = "oteryn:item.tibia.i3505";
-pub const STAMPED_LETTER_KEY: &str = "oteryn:item.tibia.i3506";
-pub const LABEL_KEY: &str = "oteryn:item.tibia.i3507";
+pub const PARCEL_KEY: &str = PROFILE.parcel_key;
+pub const STAMPED_PARCEL_KEY: &str = PROFILE.stamped_parcel_key;
+pub const LETTER_KEY: &str = PROFILE.letter_key;
+pub const STAMPED_LETTER_KEY: &str = PROFILE.stamped_letter_key;
+pub const LABEL_KEY: &str = PROFILE.label_key;
 
 /// One complete source-tree member. Root has no parent; every ordinal is
 /// positive and unique within its parent. Text is already privacy-redacted.

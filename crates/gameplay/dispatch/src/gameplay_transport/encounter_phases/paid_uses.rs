@@ -2,7 +2,7 @@
 //! so a use stays open here until its effect ran or its receipt says that nothing was taken.
 //! No time ends an open use: a slow database only delays its answer.
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::foundation::{CommandRef, ExactActorRef};
+use crate::foundation::{CommandRef, ExactActorRef, GameSessionId};
 use std::sync::{Arc, Mutex, Weak};
 
 /// More open uses than this are not started.
@@ -102,6 +102,21 @@ impl PaidUses {
                     .collect()
             },
         )
+    }
+
+    /// The uses of this session that nobody waits for any more.
+    pub(in crate::gameplay_transport) fn lost_of(&self, session: GameSessionId) -> Vec<PaidUse> {
+        let mut lost = self.lost(MAX_OPEN);
+        lost.retain(|open| open.command.game_session_id() == session);
+        lost
+    }
+
+    /// Whether a use of this session is still open.
+    pub(in crate::gameplay_transport) fn owes(&self, session: GameSessionId) -> bool {
+        self.0.lock().map_or(true, |uses| {
+            uses.iter()
+                .any(|open| open.command.game_session_id() == session)
+        })
     }
 
     /// Whether this use is still open and no repeated command took it over meanwhile.

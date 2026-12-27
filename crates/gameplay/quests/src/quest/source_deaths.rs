@@ -86,6 +86,10 @@ pub struct Rule {
     pub base_outfit: Option<String>,
     #[serde(default)]
     pub achievement: Option<String>,
+    /// Account mount of a damage-credit death. The rule's achievement goes only with a mount
+    /// this death unlocked. Crystal 201189f creaturescripts_tentugly_death.lua:12-19.
+    #[serde(default)]
+    pub mount_reward: Option<String>,
     /// A qualified room death credits only a room player who dealt damage.
     #[serde(default)]
     pub requires_damage: bool,
@@ -451,8 +455,18 @@ fn validate_rule(rule: &Rule) -> Result<(), String> {
                     && rule.base_outfit.is_none()
                     && !rule.requires_damage
                     && !rule.top_damage_only
-                    && !rule.top_damage_party))
+                    && !rule.top_damage_party)
+                && rule.mount_reward.is_none())
                 || !key.starts_with("oteryn:achievement/")
+                || !super::valid_quest_key(key)
+        })
+        || rule.mount_reward.as_ref().is_some_and(|key| {
+            rule.encounter_source.is_some()
+                || rule.encounter_only
+                || rule.room.is_some()
+                || rule.top_damage_only
+                || rule.top_damage_party
+                || !key.starts_with("oteryn:content.mount.")
                 || !super::valid_quest_key(key)
         })
         || (rule.define_transition && rule.refine_computed)
@@ -628,34 +642,45 @@ fn extend_catalogue(
 pub(super) fn retain_computed_predecessors(
     catalogue: &mut QuestStateCatalogue,
 ) -> Result<(), String> {
-    let mut previous = BTreeMap::new();
+    let mut refinements = BTreeMap::new();
     for rule in rules()?.iter().filter(|rule| rule.refine_computed) {
-        let Some(current) = catalogue.transition(&rule.transition) else {
-            continue;
-        };
-        let transitions = previous.entry(&rule.quest).or_insert_with(|| {
-            catalogue
-                .transitions
-                .iter()
-                .filter(|(_, transition)| transition.quest == rule.quest)
-                .map(|(key, transition)| (key.clone(), transition.clone()))
-                .collect::<BTreeMap<_, _>>()
-        });
-        transitions.insert(
-            rule.transition.clone(),
-            Rule::computed_predecessor(current.clone()),
-        );
+        if let Some(current) = catalogue.transition(&rule.transition) {
+            refinements
+                .entry(&rule.quest)
+                .or_insert_with(Vec::new)
+                .push(current.clone());
+        }
     }
-    for (quest, transitions) in previous {
-        let hash = super::definition_hash(quest, &catalogue.tracks, &transitions);
-        catalogue
-            .predecessors
-            .entry(quest.clone())
-            .or_default()
-            .push(super::NpcDefinitionPredecessor {
-                hash,
+    for (quest, refined) in refinements {
+        let mut transitions: BTreeMap<_, _> = catalogue
+            .transitions
+            .iter()
+            .filter(|(_, transition)| &transition.quest == quest)
+            .map(|(key, transition)| (key.clone(), transition.clone()))
+            .collect();
+        let predecessors = catalogue.predecessors.entry(quest.clone()).or_default();
+        let mut retain = |transitions: &BTreeMap<_, _>| {
+            predecessors.push(super::NpcDefinitionPredecessor {
+                hash: super::definition_hash(quest, &catalogue.tracks, transitions),
                 defaults: Default::default(),
             });
+        };
+        // Independent death rules may ship separately. Keep the exact plan before
+        // each individual refinement as well as the original all-computed plan.
+        if refined.len() > 1 {
+            for current in &refined {
+                transitions.insert(
+                    current.key.clone(),
+                    Rule::computed_predecessor(current.clone()),
+                );
+                retain(&transitions);
+                transitions.insert(current.key.clone(), current.clone());
+            }
+        }
+        for current in refined {
+            transitions.insert(current.key.clone(), Rule::computed_predecessor(current));
+        }
+        retain(&transitions);
     }
     Ok(())
 }

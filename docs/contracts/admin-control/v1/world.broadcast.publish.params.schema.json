@@ -18,11 +18,37 @@
     "message": {
       "$ref": "#/$defs/BroadcastMessage"
     },
+    "plan_digest": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+    },
+    "plan_expires_at": {
+      "description": "End of the deferred job. Set with `stage_ids` and `plan_digest`, or not at all.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
     "preview_digest": {
       "type": [
         "string",
         "null"
       ]
+    },
+    "stage_ids": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/EnforcementId"
+      },
+      "maxItems": 32,
+      "minItems": 1
     },
     "starts_at": {
       "type": "string"

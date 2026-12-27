@@ -21,6 +21,10 @@ pub struct Config {
     pub owner_epoch: u64,
     #[serde(default)]
     pub(crate) negotiate_wire_versions: bool,
+    /// Send the event refusal codes themselves. Off: send their fallback codes, for a
+    /// Platform whose pinned schema does not hold them.
+    #[serde(default)]
+    pub(crate) event_error_codes_enabled: bool,
     pub worlds: Vec<String>,
     /// The fixed Nodes this agent serves. Empty: the Nodes that hold its Worlds now.
     pub nodes: Vec<String>,
@@ -32,6 +36,8 @@ pub struct Config {
     pub analytics_combat_kills_enabled: bool,
     #[serde(default)]
     pub analytics_house_occupancy_enabled: bool,
+    #[serde(default)]
+    pub analytics_population_enabled: bool,
     #[serde(default)]
     pub analytics_worlds: BTreeMap<String, AnalyticsContext>,
     #[serde(default)]

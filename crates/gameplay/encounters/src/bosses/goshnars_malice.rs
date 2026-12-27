@@ -1,4 +1,14 @@
 //! Crystal201189f goshnars_malice.lua:139-147 and lib/quests/soul_war.lua:979-1147.
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../content/encounters/soul-war-malice/mechanics.json",
+    spawn_ms: u64,
+    cycle_ms: u64,
+    white_ms: u64,
+    radius: i32,
+    groups: usize,
+    steps: usize,
+}
+
 use crate::bosses::rotten_blood::RoomPosition;
 use oteryn_gameplay_foundation::foundation::ThinkOccurrence;
 
@@ -54,7 +64,7 @@ impl MaliceRoom {
         }
     }
     pub fn lever_pulled_with_elapsed(&mut self, now_ms: u64, elapsed_ms: u64) {
-        if let Some(due) = now_ms.checked_add(23_000_u64.saturating_sub(elapsed_ms)) {
+        if let Some(due) = now_ms.checked_add(FACTS.spawn_ms.saturating_sub(elapsed_ms)) {
             self.cage_timers.push(CageTimer {
                 due,
                 kind: CageTimerKind::Spawn,
@@ -95,11 +105,11 @@ impl MaliceRoom {
         };
         self.last_think = Some(occurrence);
         self.accumulated_ms = accumulated;
-        if accumulated < 40_000 {
+        if accumulated < FACTS.cycle_ms {
             return Vec::new();
         }
         self.accumulated_ms = 0;
-        self.white_revert = now_ms.checked_add(3_000);
+        self.white_revert = now_ms.checked_add(FACTS.white_ms);
         vec![MaliceEffect::CreateWhiteTiles]
     }
     /// The copied SoulCageDeath callback claims its original death once.
@@ -111,7 +121,7 @@ impl MaliceRoom {
             return Err(MaliceRefusal::Capacity);
         }
         let due = now_ms
-            .checked_add(23_000)
+            .checked_add(FACTS.spawn_ms)
             .ok_or(MaliceRefusal::DeadlineOverflow)?;
         self.cage_deaths
             .try_reserve(1)
@@ -169,7 +179,7 @@ impl MaliceRoom {
                 CageTimerKind::Spawn if !cage_exists => {
                     effects.push(MaliceEffect::SpawnCage);
                     // Removal is scheduled even when createMonster returns nil.
-                    if let Some(due) = now_ms.checked_add(40_000) {
+                    if let Some(due) = now_ms.checked_add(FACTS.cycle_ms) {
                         self.cage_timers.push(CageTimer {
                             due,
                             kind: CageTimerKind::Remove,
@@ -178,7 +188,7 @@ impl MaliceRoom {
                 }
                 CageTimerKind::Remove if cage_exists => {
                     effects.push(MaliceEffect::RemoveCage);
-                    if let Some(due) = now_ms.checked_add(23_000) {
+                    if let Some(due) = now_ms.checked_add(FACTS.spawn_ms) {
                         self.cage_timers.push(CageTimer {
                             due,
                             kind: CageTimerKind::Spawn,
@@ -204,9 +214,9 @@ pub fn select_white_cells(
     center: RoomPosition,
     mut draw: impl FnMut(usize) -> Option<usize>,
 ) -> Option<Vec<RoomPosition>> {
-    let mut positions = Vec::with_capacity(225);
-    for x in center.x.checked_sub(7)?..=center.x.checked_add(7)? {
-        for y in center.y.checked_sub(7)?..=center.y.checked_add(7)? {
+    let mut positions = Vec::with_capacity(((2 * FACTS.radius + 1) as usize).pow(2));
+    for x in center.x.checked_sub(FACTS.radius)?..=center.x.checked_add(FACTS.radius)? {
+        for y in center.y.checked_sub(FACTS.radius)?..=center.y.checked_add(FACTS.radius)? {
             positions.push(RoomPosition {
                 x,
                 y,
@@ -218,8 +228,8 @@ pub fn select_white_cells(
         let value = draw(bound)?;
         (value < bound).then_some(value)
     };
-    let mut result = Vec::with_capacity(12);
-    for _ in 0..4 {
+    let mut result = Vec::with_capacity(FACTS.groups * (FACTS.steps + 1));
+    for _ in 0..FACTS.groups {
         if positions.is_empty() {
             break;
         }
@@ -236,7 +246,7 @@ pub fn select_white_cells(
             (-1, 1),
             (1, -1),
         ];
-        for _ in 0..2 {
+        for _ in 0..FACTS.steps {
             for i in (1..directions.len()).rev() {
                 let other = choose(&mut draw, i + 1)?;
                 directions.swap(i, other);

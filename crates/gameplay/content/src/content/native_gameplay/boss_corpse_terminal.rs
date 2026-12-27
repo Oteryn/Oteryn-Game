@@ -17,14 +17,18 @@ pub(super) fn qualified_record() -> Result<ItemProfileRecord, ContentError> {
         .map_err(|_| invalid("native Elder corpse source capture"))?;
     let packet: serde_json::Value = serde_json::from_slice(packet)
         .map_err(|_| invalid("native Elder corpse binding packet"))?;
+    let source = ELDER_CORPSE
+        .as_ref()
+        .map_err(|_| invalid("native Elder corpse terminal source identity"))?;
+    let terminal = source.chain[3].to_string();
     if capture["schema"] != "OTERYN_NATIVE_BOSS_CORPSE_ITEM_PROFILES/v1"
         || capture["source_revision"] != "201189f871d23597b82caf88fd611454a2ddefb8"
         || packet["schema"] != "OTERYN_NATIVE_ELDER_CORPSE_TERMINAL_BINDINGS/v1"
         || packet["source_revision"] != "201189f871d23597b82caf88fd611454a2ddefb8"
-        || packet["evidence"]["ordinal"] != 25377
+        || packet["evidence"]["ordinal"] != source.ordinal
         || packet["evidence"]["reference_disposition"] != "EXISTING_CANONICAL_REFERENCE"
-        || packet["evidence"]["source_chain"] != serde_json::json!([43669, 43668, 43667, 43666])
-        || packet["evidence"]["source_durations_seconds"] != serde_json::json!([10, 300, 300, 0])
+        || packet["evidence"]["source_chain"] != serde_json::json!(source.chain)
+        || packet["evidence"]["source_durations_seconds"] != serde_json::json!(source.durations)
     {
         return Err(invalid("native Elder corpse terminal source identity"));
     }
@@ -34,13 +38,13 @@ pub(super) fn qualified_record() -> Result<ItemProfileRecord, ContentError> {
     let [binding] = bindings.as_slice() else {
         return Err(invalid("native Elder corpse binding bound"));
     };
-    if binding.external_id != "43666"
+    if binding.external_id != terminal
         || binding.source_key != "oteryn:source.crystalserver"
         || binding.source_revision != "201189f871d23597b82caf88fd611454a2ddefb8"
         || binding.identity_namespace != "ots/item_server_id"
         || binding.disposition != super::super::ProjectV2SourceIdentityDisposition::Exact
         || binding.target.family != ProjectV2Family::Item
-        || binding.target.key != "oteryn:item.tibia.i43666"
+        || binding.target.key != format!("oteryn:item.tibia.i{terminal}")
         || binding.target.revision != "definition-r1"
     {
         return Err(invalid("native Elder corpse exact existing reference"));
@@ -52,7 +56,7 @@ pub(super) fn qualified_record() -> Result<ItemProfileRecord, ContentError> {
     }
     let mut matches = records
         .into_iter()
-        .filter(|row| row.production_binding.external_id == "43666");
+        .filter(|row| row.production_binding.external_id == terminal);
     let record = matches
         .next()
         .ok_or_else(|| invalid("native Elder corpse terminal missing"))?;
@@ -76,4 +80,27 @@ pub(super) fn qualified_record() -> Result<ItemProfileRecord, ContentError> {
         return Err(invalid("native Elder corpse terminal closed Ground policy"));
     }
     Ok(record)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ElderCorpse {
+    chain: [u32; 4],
+    durations: [u32; 4],
+    ordinal: u32,
+}
+
+static ELDER_CORPSE: std::sync::LazyLock<Result<ElderCorpse, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/items/elder-corpse.json"
+        ))
+    });
+
+#[test]
+fn elder_corpse_loads() -> Result<(), &'static serde_json::Error> {
+    let data = ELDER_CORPSE.as_ref()?;
+    assert!(data.chain.iter().all(|id| *id > 0));
+    assert_eq!(data.durations.last(), Some(&0));
+    Ok(())
 }

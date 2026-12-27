@@ -249,7 +249,7 @@ fn basic_scroll_ids_cover_every_basic_recipe_for_use() -> Result<(), &'static st
 #[test]
 fn filled_scroll_ids_round_trip_only_intricate_and_powerful_recipes() {
     let mut ids = std::collections::BTreeSet::new();
-    for scroll in IMBUEMENT_SCROLLS {
+    for &scroll in IMBUEMENT_SCROLLS.iter() {
         assert!(ids.insert(scroll.item_id), "duplicate scroll id");
         assert!(matches!(scroll.tier, 2 | 3));
         assert!(imbuement_recipe(scroll.family, scroll.tier).is_some());

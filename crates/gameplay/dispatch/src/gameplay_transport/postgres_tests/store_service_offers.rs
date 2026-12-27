@@ -290,9 +290,17 @@ fn effect(key: &str, grant: &str) -> TestResult<Effect> {
     })
 }
 
-/// The service offers of the packaged catalogue.
-fn offers() -> TestResult<Vec<Offer>> {
-    let document = platform_document(revision()).ok_or("active catalogue")?;
+/// The newest replaced catalogue. Orders bought under it are still open after the switch.
+fn replaced_revision() -> TestResult<String> {
+    let documents: Vec<String> = serde_json::from_str(include_str!(
+        "../../../../../../rulesets/economy/store/platform-predecessors.json"
+    ))?;
+    Ok(sha256(documents.last().ok_or("predecessor")?.as_bytes()))
+}
+
+/// The service offers of one catalogue.
+fn offers(revision: &str) -> TestResult<Vec<Offer>> {
+    let document = platform_document(revision).ok_or("known catalogue")?;
     let mut offers = Vec::new();
     for offer in document["offers"].as_array().ok_or("offers")? {
         let units = offer["units"].as_array().ok_or("units")?;
@@ -320,10 +328,12 @@ fn offers() -> TestResult<Vec<Offer>> {
 
 #[test]
 fn store_service_offers_all_have_a_case() -> TestResult {
-    let offers = offers()?;
-    assert!(!offers.is_empty());
-    let keys: BTreeSet<_> = offers.iter().map(|offer| &offer.key).collect();
-    assert_eq!(keys.len(), offers.len());
+    for revision in [revision().to_owned(), replaced_revision()?] {
+        let offers = offers(&revision)?;
+        assert!(!offers.is_empty());
+        let keys: BTreeSet<_> = offers.iter().map(|offer| &offer.key).collect();
+        assert_eq!(keys.len(), offers.len());
+    }
     Ok(())
 }
 
@@ -331,6 +341,8 @@ struct Shop<'a, 'f, 's> {
     h: &'a Harness,
     authority: &'a ReconciledCharacterAuthority<'f, 's>,
     platform: Platform,
+    /// The catalogue that the orders were bought under.
+    revision: String,
     account: [u8; 16],
     world: [u8; 16],
     /// The result code of every operation that the worker had to settle.
@@ -373,7 +385,7 @@ impl Shop<'_, '_, '_> {
             "purchase_request_id": sale.purchase(), "entitlement_id": uuid(&sale.id(3)),
             "account_id": uuid(&self.account), "character_id": uuid(&id(CHARACTER)),
             "world_id": uuid(&self.world), "product_id": "oteryn.store.character_service",
-            "product_version": "1", "unit_kind": "SERVICE", "catalog_revision": revision(),
+            "product_version": "1", "unit_kind": "SERVICE", "catalog_revision": self.revision,
             "offer_key": sale.offer.key, "grant_key": sale.offer.grant, "grant_revision": "1",
             "quantity": 1, "issued_at_source": "1792756810", "audience": "OTERYN_GAME_STORE",
         })
@@ -426,7 +438,7 @@ impl Shop<'_, '_, '_> {
             account_id: crate::domain::AccountId::from_bytes(self.account).map_err(debug)?,
             character_id: crate::domain::CharacterId::from_bytes(id(CHARACTER)).map_err(debug)?,
             offer_key: sale.offer.key.clone(),
-            catalog_revision: revision().into(),
+            catalog_revision: self.revision.clone(),
             price: sale.offer.price,
             currency: rules::CurrencyKind::TibiaCoin,
         }
@@ -456,7 +468,7 @@ impl Shop<'_, '_, '_> {
                  VALUES ('{{p}}','{{a}}','{{c}}','{order}','{key}','{revision}',{price},
                          'TIBIA_COIN',1);
                  {reservation}",
-                revision = revision(),
+                revision = self.revision,
                 reservation = purchase.reservation,
             )
             .replace("{p}", &sale.purchase())
@@ -667,6 +679,26 @@ impl Shop<'_, '_, '_> {
 }
 
 async fn every_offer(h: &Harness) -> TestResult {
+    let revision = revision();
+    sell_all(h, revision, offers(revision)?).await
+}
+
+/// One offer of each way to reserve, under the catalogue before the active one.
+async fn replaced_catalogue(h: &Harness) -> TestResult {
+    let revision = replaced_revision()?;
+    let mut offers = offers(&revision)?;
+    let keys = [
+        "store:blessing:the_spark_of_the_phoenix",
+        "store:character-name-change",
+        "store:permanent-prey-slot",
+        "store:prey-wildcards-5",
+    ];
+    offers.retain(|offer| keys.contains(&offer.key.as_str()));
+    assert_eq!(offers.len(), keys.len());
+    sell_all(h, &revision, offers).await
+}
+
+async fn sell_all(h: &Harness, revision: &str, offers: Vec<Offer>) -> TestResult {
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -678,6 +710,7 @@ async fn every_offer(h: &Harness) -> TestResult {
         h,
         authority: &authority,
         platform: Platform::default(),
+        revision: revision.into(),
         account,
         world,
         settled: BTreeMap::new(),
@@ -695,7 +728,6 @@ async fn every_offer(h: &Harness) -> TestResult {
     // The sex change offer starts from the sex that its reservation names.
     shop.force("UPDATE game_character_roots SET sex=2 WHERE character_id='{c}'")
         .await?;
-    let offers = offers()?;
     for (offer, first) in offers.iter().zip((1..).step_by(4)) {
         shop.sell(offer, first)
             .await
@@ -708,4 +740,9 @@ async fn every_offer(h: &Harness) -> TestResult {
 #[test]
 fn store_service_offers_deliver_refuse_and_refund() -> TestResult {
     case("store_service_offers", every_offer)
+}
+
+#[test]
+fn store_service_orders_of_the_replaced_catalogue_are_settled() -> TestResult {
+    case("store_replaced_catalogue", replaced_catalogue)
 }

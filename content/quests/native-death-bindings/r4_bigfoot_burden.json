@@ -2,26 +2,7 @@
   "schema": 1,
   "runtime_enabled": true,
   "quest": "oteryn:quest.bigfoot_s_burden_quest",
-  "tracks": [
-    {
-      "key": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_reward",
-      "initial": 0,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "key": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_reward",
-      "initial": 0,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "key": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone3_reward",
-      "initial": 0,
-      "min": 0,
-      "max": 1
-    }
-  ],
+  "tracks": [],
   "rules": [
     {
       "creature": "oteryn:creature.deathstrike",

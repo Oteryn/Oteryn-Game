@@ -180,7 +180,7 @@ fn read_agent(pool: &sqlx::PgPool) -> Result<ReadAgent, WireError> {
     Ok(agent)
 }
 
-async fn assert_error(
+pub(super) async fn assert_error(
     agent: &mut ReadAgent, request: &Request, expected: ErrorCode,
 ) -> Result<(), WireError> {
     let response = agent.process(request).await.map_err(code)?;
@@ -188,13 +188,13 @@ async fn assert_error(
     Ok(())
 }
 
-type ReadAgent = crate::channel::Agent<
+pub(super) type ReadAgent = crate::channel::Agent<
     crate::tests::channel::FakeTransport,
     crate::tests::channel::MemoryStore,
     crate::tests::channel::FixedClock,
 >;
 
-fn regression(
+pub(super) fn regression(
     test: impl AsyncFnOnce(&sqlx::PgPool, ReadAgent) -> Result<(), WireError> + Send + 'static,
 ) -> Result<(), WireError> {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
@@ -207,7 +207,7 @@ fn regression(
     })
 }
 
-async fn result(agent: &mut ReadAgent, request: &Request) -> Result<Value, WireError> {
+pub(super) async fn result(agent: &mut ReadAgent, request: &Request) -> Result<Value, WireError> {
     let response = agent.process(request).await.map_err(code)?;
     let value = response.result.ok_or_else(|| format!("{:?}", response.error))?;
     Ok(serde_json::to_value(value)?)
@@ -252,6 +252,132 @@ fn postgres_online_read_keeps_closed_v1_body_and_world_revision() -> Result<(), 
             assert!(wire["worlds"][0].get("admission_revision").is_none());
         }
         Ok(())
+    })
+}
+
+/// Store a Runtime readiness publication, encoded like `encode_guard` in durability does it.
+async fn publish_revisions(
+    pool: &sqlx::PgPool,
+    channel: &str,
+    ready: bool,
+    revisions: [&str; 4],
+) -> Result<(), WireError> {
+    let [ruleset, content, map, policy] = revisions;
+    let mut tx = pool.begin().await?;
+    tx.execute("SET LOCAL session_replication_role=replica")
+        .await?;
+    sqlx::query(
+        "UPDATE game_durability_admission_runtime_guards SET ready=$2,
+            change_json=game_admin_offline_wire_envelope(
+                decode('03','hex') || scope_key || game_admin_offline_wire_text(source_authority)
+                || decode('03','hex') || int8send(1) || game_admin_offline_wire_text(decision_identity)
+                || int8send(1) || int8send(0) || decode('0100','hex') || int8send(1)
+                || decode('03','hex') || int8send(1) || boolsend($2)
+                || game_admin_offline_wire_text('route-1') || game_admin_offline_wire_text('observed-1')
+                || int8send(1) || int8send(1)
+                || game_admin_offline_wire_text($3) || game_admin_offline_wire_text($4)
+                || game_admin_offline_wire_text($5) || game_admin_offline_wire_text($6)
+                || game_admin_offline_wire_text('offer-1'))
+         WHERE scope_key=decode('01','hex') || uuid_send($7::uuid) || uuid_send($1::uuid)",
+    )
+    .bind(channel).bind(ready).bind(ruleset).bind(content).bind(map).bind(policy).bind(WORLD)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+#[test]
+fn postgres_world_reads_report_the_published_revisions() -> Result<(), WireError> {
+    const SECOND: &str = "019a5620-0000-7000-8000-000000000052";
+    const FIELDS: [&str; 4] = [
+        "ruleset_revision",
+        "content_revision",
+        "map_revision",
+        "policy_revision",
+    ];
+    regression(async |pool, mut agent| {
+        let mut read = async |expected: [&str; 4]| {
+            for (op, target, params) in [
+                (Operation::WorldGet, json!({"world_id":WORLD}), json!({})),
+                (Operation::WorldList, json!({}), json!({"limit":1})),
+            ] {
+                let request = read_request(op, target, params)?;
+                let body = result(&mut agent, &request).await?;
+                let world = if op == Operation::WorldGet {
+                    &body
+                } else {
+                    &body["worlds"][0]
+                };
+                assert_eq!(
+                    FIELDS.map(|field| world[field].clone()),
+                    expected.map(Value::from)
+                );
+                assert_eq!(world["name"], "", "no Game table owns a World name");
+            }
+            Ok::<(), WireError>(())
+        };
+        // The fixture guard holds no readable publication.
+        read([""; 4]).await?;
+        publish_revisions(
+            pool,
+            CHANNEL,
+            true,
+            ["rules-1", "content-1", "map-1", "policy-1"],
+        )
+        .await?;
+        read(["rules-1", "content-1", "map-1", "policy-1"]).await?;
+
+        // A second Channel runs other content: the World has no single content revision.
+        pool.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "BEGIN;
+             SET LOCAL session_replication_role=replica;
+             INSERT INTO game_runtime_scope_assignments (
+                scope_key,world_id,channel_id,ownership_generation,state,holder_node_id,
+                holder_registration_revision,source_revision,decision_identity,operation_key,decided_at)
+             VALUES (decode('01','hex') || uuid_send('{WORLD}') || uuid_send('{SECOND}'),
+                '{WORLD}','{SECOND}',1,1,'{NODE}',1,2,'adm-second',decode(repeat('01',32),'hex'),1);
+             INSERT INTO game_durability_admission_runtime_guards VALUES (
+                decode('01','hex') || uuid_send('{WORLD}') || uuid_send('{SECOND}'),1,true,
+                1,'adm-test',1,'adm-ready-2',1,0,'{{}}');
+             COMMIT;"
+        )))).await?;
+        publish_revisions(
+            pool,
+            SECOND,
+            true,
+            ["rules-1", "content-2", "map-1", "policy-1"],
+        )
+        .await?;
+        read(["rules-1", "", "map-1", "policy-1"]).await?;
+        // A Channel that is not ready serves nobody and does not count.
+        publish_revisions(
+            pool,
+            SECOND,
+            false,
+            ["rules-1", "content-2", "map-1", "policy-1"],
+        )
+        .await?;
+        read(["rules-1", "content-1", "map-1", "policy-1"]).await?;
+        publish_revisions(
+            pool,
+            CHANNEL,
+            false,
+            ["rules-1", "content-1", "map-1", "policy-1"],
+        )
+        .await?;
+        read([""; 4]).await?;
+
+        // The database that still waits for this migration keeps its World list.
+        publish_revisions(
+            pool,
+            CHANNEL,
+            true,
+            ["rules-1", "content-1", "map-1", "policy-1"],
+        )
+        .await?;
+        pool.execute("DROP VIEW admin_read.world_revisions").await?;
+        read([""; 4]).await
     })
 }
 
@@ -515,7 +641,7 @@ async fn read_role_cases(agent: &mut ReadAgent, read_pool: &sqlx::PgPool) -> Res
         Ok(())
 }
 
-fn read_request(op: Operation, target: Value, params: Value) -> Result<Request, WireError> {
+pub(super) fn read_request(op: Operation, target: Value, params: Value) -> Result<Request, WireError> {
     let mut r = request()?;
     let id = uuid::Uuid::now_v7();
     r.request_id = id.to_string();
@@ -601,7 +727,7 @@ pub(super) fn validate_schema(root: &Value, schema: &Value, value: &Value) {
     }
 }
 
-async fn start_session(pool: &sqlx::PgPool) -> Result<(), WireError> {
+pub(super) async fn start_session(pool: &sqlx::PgPool) -> Result<(), WireError> {
     pool.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "INSERT INTO game_durability_reconnect_sessions (
             game_session_id,account_id,character_id,world_id,runtime_scope_kind,runtime_scope_world_id,

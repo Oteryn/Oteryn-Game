@@ -180,10 +180,10 @@ impl DurabilityRoot {
             let row=sqlx::query("SELECT p.level,p.total_experience,b.vocation, \
                 ARRAY(SELECT blessing_key FROM game_character_blessings WHERE character_id=p.character_id ORDER BY blessing_key LIMIT 9) AS held, \
                 EXISTS(SELECT 1 FROM game_character_pvp_state WHERE character_id=p.character_id AND skull>0 AND skull_until>clock_timestamp()) AS skulled, \
-                EXISTS(SELECT 1 FROM game_character_equipment_slots s JOIN game_item_instances i USING(item_instance_id) WHERE s.character_id=p.character_id AND s.slot=7 AND i.definition_family='Item' AND i.definition_production_key='oteryn:item.tibia.i3057') AS amulet, \
+                EXISTS(SELECT 1 FROM game_character_equipment_slots s JOIN game_item_instances i USING(item_instance_id) WHERE s.character_id=p.character_id AND s.slot=7 AND i.definition_family='Item' AND i.definition_production_key=$2) AS amulet, \
                 floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS observed \
                 FROM game_character_progression_state p LEFT JOIN game_character_build_state b USING(character_id) WHERE p.character_id=encode($1,'hex')::uuid")
-                .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
+                .bind(fence.character_id.as_bytes().as_slice()).bind(crate::durability::item_mint::DEATH_ITEMS.amulet).fetch_one(&mut *tx).await?;
             let narrow=||DurabilityError::InvalidStoredState;
             let level=u32::try_from(row.try_get::<i64,_>("level")?).map_err(|_|narrow())?;
             let held:Vec<String>=row.try_get("held")?;let twist=held.iter().any(|key|key==TWIST_OF_FATE_KEY);

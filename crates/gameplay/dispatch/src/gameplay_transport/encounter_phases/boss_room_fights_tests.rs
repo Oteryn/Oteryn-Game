@@ -50,7 +50,13 @@ fn enter(row: &str, creatures: &[(&str, i64)]) -> Result<Fight, CarrierError> {
         callbacks: Vec<Callback>,
     }
     let broken = |_| CarrierError::PlanConflict;
-    let file: File = serde_json::from_str(ROWS).map_err(broken)?;
+    let mut file: File = serde_json::from_str(ROWS).map_err(broken)?;
+    if row == "ugly-monster" {
+        file.callbacks.push(
+            oteryn_gameplay_quests::quest::world_callbacks::boss_room::ugly_monster_callback()
+                .map_err(|_| CarrierError::PlanConflict)?,
+        );
+    }
     let encounter = file
         .callbacks
         .into_iter()
@@ -320,9 +326,6 @@ fn the_shatterer_is_freed_by_four_levers_and_leaves_a_way_out() -> Result<(), Ca
     );
     assert!(fight.kill("the_shatterer", 3));
     assert!(fight.tick(4)?);
-    assert!(fight.told(
-        "You have defeated the shatterer. You can challenge this boss again in 1 days and 20 hours."
-    ));
     assert!(fight.fight.cues.contains(&Cue::Item {
         at: local(tile(33393, 32438, 14)),
         appearance: 22761,

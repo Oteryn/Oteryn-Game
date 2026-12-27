@@ -1,8 +1,35 @@
 //! A recovery mint can replace only an outstanding item with no surviving issuance.
 use super::{CurrentCharacterGameplayFence, DurabilityError, RewardCallback};
 
-const NPC: &str = "oteryn:quest-reward/qc-twenty-miles-";
-const WORLD: &str = "oteryn:quest-callback/qc-twenty-miles-";
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecoverySources {
+    skull_item: String,
+    offered_track: String,
+    claims: std::collections::HashMap<String, Vec<String>>,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static RECOVERY_SOURCES: std::sync::LazyLock<RecoverySources> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/quests/twenty-miles-recovery.json"
+    ))
+    .expect("invalid embedded RecoverySources")
+});
+
+#[test]
+fn loads_recovery_sources() {
+    assert!(
+        RECOVERY_SOURCES
+            .claims
+            .contains_key(&RECOVERY_SOURCES.skull_item)
+            && RECOVERY_SOURCES
+                .claims
+                .values()
+                .all(|keys| !keys.is_empty())
+    );
+}
 
 pub(super) async fn missing(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -10,26 +37,12 @@ pub(super) async fn missing(
     callback: &RewardCallback,
     item: &str,
 ) -> Result<bool, DurabilityError> {
-    let sources: &[(&str, &str)] = match item {
-        "oteryn:item.tibia.i21770" => &[
-            (WORLD, "pile-1"), (WORLD, "pile-2"), (WORLD, "pile-3"),
-            (WORLD, "pile-4"), (WORLD, "pile-5"),
-        ],
-        "oteryn:item.tibia.i21746" => &[(NPC, "guardian-skulls-laid")],
-        "oteryn:item.tibia.i21745" => &[(WORLD, "ring-chest")],
-        "oteryn:item.tibia.i21753" => &[(WORLD, "shipwreck-chest"), (NPC, "guardian-third-slab")],
-        "oteryn:item.tibia.i21861" => &[
-            (WORLD, "shrine-chest"),
-            (NPC, "guardian-third-slab"),
-            (NPC, "guardian-second-slab-back"),
-        ],
-        "oteryn:item.tibia.i21862" => &[(NPC, "yeo-slab")],
-        "oteryn:item.tibia.i21754" => &[(WORLD, "sea-ear-shell")],
-        "oteryn:item.tibia.i21795" => &[(WORLD, "sundial")],
-        _ => return Err(DurabilityError::InvalidStoredState),
-    };
+    let claims = RECOVERY_SOURCES
+        .claims
+        .get(item)
+        .ok_or(DurabilityError::InvalidStoredState)?;
     let character = fence.character_id.as_bytes().as_slice();
-    let claims: Vec<_> = sources.iter().map(|(prefix, key)| format!("{prefix}{key}")).collect();
+
     let recovery = callback.key.strip_suffix("-after-report").unwrap_or(&callback.key);
     let recovery_keys = [recovery.to_owned(), format!("{recovery}-after-report")];
     // The root lock serializes this Character's reward writers. Lock the exact
@@ -76,7 +89,7 @@ pub(super) async fn missing(
          ORDER BY i.item_instance_id LIMIT 6 FOR UPDATE OF i",
     )
     .bind(character)
-    .bind(&claims)
+    .bind(claims)
     .bind(&recovery_keys[..])
     .bind(item)
     .fetch_all(&mut **tx)
@@ -85,14 +98,23 @@ pub(super) async fn missing(
         "SELECT count(*) FROM game_reward_claims
          WHERE character_id=encode($1,'hex')::uuid AND claim_family='RewardClaim'
            AND claim_production_key=ANY($2::text[])",
-    ).bind(character).bind(&claims).fetch_one(&mut **tx).await?;
-    if item != "oteryn:item.tibia.i21770" {
+    )
+    .bind(character)
+    .bind(claims)
+    .fetch_one(&mut **tx)
+    .await?;
+    if item != RECOVERY_SOURCES.skull_item {
         return Ok(issued > 0 && active.is_empty());
     }
     let offered: i64 = sqlx::query_scalar(
         "SELECT value FROM game_character_quest_tracks
          WHERE character_id=encode($1,'hex')::uuid
-           AND track_key='oteryn:quest-progress/qc/twenty_miles/skulls'",
-    ).bind(character).fetch_optional(&mut **tx).await?.unwrap_or(0);
+           AND track_key=$2",
+    )
+    .bind(character)
+    .bind(&RECOVERY_SOURCES.offered_track)
+    .fetch_optional(&mut **tx)
+    .await?
+    .unwrap_or(0);
     Ok(issued - offered > active.iter().sum::<i64>())
 }

@@ -1,4 +1,6 @@
 //! Source-qualified Primal lever admission through the shared W02 handoff owner.
+use crate::content::bosses::activity_template::primal;
+
 use super::{AdmissionRetryBudget, ComposedFreshAdmission, connection::AdmittedSession};
 use crate::content::bosses::activity_template::{
     PinnedActivitySourceRoom, QualifiedActivityRoomTemplate,
@@ -7,10 +9,9 @@ use crate::durability::activity_handoff::boss_room::BossRoomDefinition;
 use crate::durability::activity_handoff::{ActivityHandoffOwner, ActivityRefusal};
 use crate::foundation::MovementLocalPosition;
 
-pub(super) const BOSS: &str = "oteryn:boss.the_primal_menace";
-const CREATURE: &str = "oteryn:creature.the_primal_menace";
+pub(super) const BOSS: &str = primal::BOSS_KEY;
 pub(super) fn is_primal(key: &str) -> bool {
-    matches!(key, BOSS | CREATURE)
+    key == BOSS || key == primal::PRIMAL_CREATURE
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -51,8 +52,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         "PR3056_PRIMAL_ENTRY stage=qualified_template refusal={_error:?} closure={} callbacks={} pod_present={} corpse_present={}",
                         native.is_some_and(|native| crate::content::bosses::primal_closure::qualify(native).is_some()),
                         native.is_some_and(|native| native.qualifies_primal_callbacks(active.identity().server_artifact_digest())),
-                        native.is_some_and(|native| native.item_policy("oteryn:item.tibia.i39176", "definition-r1").is_some()),
-                        native.is_some_and(|native| native.reward_table().row(CREATURE).ok().is_some_and(|reward| reward.corpse_item.is_some())),
+                        native.is_some_and(|native| native.item_policy(primal::PRIMAL_POD, "definition-r1").is_some()),
+                        native.is_some_and(|native| native.reward_table().row(primal::PRIMAL_CREATURE).ok().is_some_and(|reward| reward.corpse_item.is_some())),
                     );
                 }
                 ActivityRefusal::ContentUnavailable
@@ -147,12 +148,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || definition.content_revision != template.content_revision()
             || definition.room_template_key != template.template_key()
             || definition.template_revision != template.template_revision()
-            || definition.policy.minimum_players != 1
-            || definition.policy.maximum_players != 5
-            || definition.policy.minimum_level != 500
-            || definition.policy.cooldown_ms != 72_000_000
-            || definition.policy.time_limit_ms != 1_200_000
-            || definition.after_kill_ms != 60_000
+            || definition.policy.minimum_players != primal::MINIMUM_PLAYERS as usize
+            || definition.policy.maximum_players != primal::PRIMAL_SLOTS
+            || definition.policy.minimum_level != primal::MINIMUM_LEVEL
+            || definition.policy.cooldown_ms != u64::from(template.cooldown_seconds()) * 1000
+            || definition.policy.time_limit_ms != u64::from(primal::TIME_LIMIT_SECONDS) * 1000
+            || definition.after_kill_ms != u64::from(primal::AFTER_KILL_SECONDS) * 1000
             || definition.lever_positions
                 != template
                     .lever_positions()
@@ -179,7 +180,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.ensure_pinned_source_runtime(
             PinnedActivitySourceRoom::Primal,
             Some((
-                CREATURE,
+                primal::PRIMAL_CREATURE,
                 MovementLocalPosition {
                     x: boss.x,
                     y: boss.y,
@@ -197,4 +198,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         eprintln!("PR3056_PRIMAL_ENTRY stage=pinned_runtime accepted");
         Ok(())
     }
+}
+
+#[test]
+fn loads_primal_entry() {
+    assert!(primal::PRIMAL_CREATURE.starts_with("oteryn:creature."));
+    assert!(primal::MINIMUM_PLAYERS as usize <= primal::PRIMAL_SLOTS);
 }

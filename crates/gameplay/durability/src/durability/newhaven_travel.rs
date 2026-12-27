@@ -144,11 +144,10 @@ pub(super) async fn complete_in_transaction(
         };
         let route: &str = row.try_get("route")?;
         // These two authored expedition transfers retain travel receipts without granting ship progress.
-        if !matches!(
-            route,
-            "oteryn:service.travel.arden_cole/radiant_expedition"
-                | "oteryn:service.travel.mira_sedge/mainland_quay"
-        ) {
+        if !super::npc_travel::TRAVEL_RULES
+            .non_ship_routes
+            .contains(&route)
+        {
             super::account_achievement::add_progress(
                 tx,
                 character,
