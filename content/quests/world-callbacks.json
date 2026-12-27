@@ -4128,7 +4128,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -4205,7 +4205,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -4282,7 +4282,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -4359,7 +4359,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -4436,7 +4436,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -4513,7 +4513,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -4590,7 +4590,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
@@ -4667,7 +4667,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
           "minimum": 0,
-          "maximum": 2147483646,
+          "maximum": 19,
           "set": 1,
           "increment": true
         },
