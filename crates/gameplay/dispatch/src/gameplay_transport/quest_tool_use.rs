@@ -481,6 +481,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if item.definition.production_key == crate::durability::consume_transform::CRYSTAL_PACKAGE {
             return Ok(None);
         }
+        // The lantern's own writer also names the hidden door; an exchange row must not hide it.
+        if oteryn_gameplay_items::novelty_items::is_ghostsilver_lantern(
+            &item.definition.production_key,
+        ) {
+            return Ok(None);
+        }
         let callbacks = reward_callbacks::resolved_callbacks(catalogue).map_err(|_| ())?;
         let mut bound = callbacks
             .iter()

@@ -411,3 +411,41 @@ fn resolved_world_owner_preserves_exact_binding_and_rejects_weaker_aliases() -> 
     );
     Ok(())
 }
+
+/// A World callback may protect a track that a live NPC, item or kill operation of the same quest
+/// also writes. That operation must stay admissible, or its quest stops at that stage. Source
+/// markers and donor rows never reach the writer; participants are settled by their own owner.
+#[test]
+fn every_live_operation_keeps_the_tracks_that_world_callbacks_protect() -> Result<(), String> {
+    let source = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = source.catalogue();
+    let callbacks = catalogue
+        .authored_world_callbacks()
+        .ok_or("composed World callbacks")?;
+    let dream = crate::quest::wrath_sleeping_dragon::COMPLETE;
+    let live: Vec<_> = catalogue
+        .transitions
+        .values()
+        .filter(|transition| {
+            transition.key == dream
+                || (transition.key.starts_with("oteryn:quest-reward/")
+                    && !transition.key.contains("/participant/"))
+        })
+        .collect();
+    assert!(live.len() > 1);
+    let refused: Vec<_> = live
+        .into_iter()
+        .filter_map(|transition| {
+            let admit = |world| validate_resolved_world(catalogue, transition, world, callbacks);
+            let error = admit(false).err()?;
+            admit(true).err()?;
+            Some(format!("{}: {error}", transition.key))
+        })
+        .collect();
+    assert!(refused.is_empty(), "{}", refused.join("\n"));
+    let mut alias = catalogue.transition(dream).ok_or(dream)?.clone();
+    alias.key.push_str("-alias");
+    assert!(validate_resolved_world(catalogue, &alias, false, callbacks).is_err());
+    Ok(())
+}

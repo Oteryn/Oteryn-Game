@@ -3,7 +3,7 @@
 //! zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8:
 //! data-global/npc/a_sleeping_dragon.lua:67-198.
 
-use super::QuestStateCatalogue;
+use super::{QuestStateCatalogue, QuestTransition};
 use serde::Deserialize;
 
 crate::quest::const_profile::profile! { "wrath-sleeping-dragon.json";
@@ -125,21 +125,10 @@ pub fn respond(questline: i64, potion: i64, topic: u8, message: &str) -> Option<
     })
 }
 
-pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
-    if dialogue().is_none() {
-        return Err("Sleeping Dragon dialogue source or bounds".into());
-    }
-    for key in [QUESTLINE, MISSION, POTION] {
-        if catalogue
-            .track(key)
-            .is_none_or(|track| track.quest != QUEST)
-        {
-            return Err(format!("Sleeping Dragon source track {key}"));
-        }
-    }
-    use super::{QuestComparison, QuestEffect, QuestEffectKind, QuestTransition};
-    let mut transitions: Vec<_> = catalogue.transitions.values().cloned().collect();
-    transitions.push(QuestTransition {
+/// The dream's one Quest write. Its tracks are also protected by the Wrath World callbacks.
+pub(super) fn completion() -> QuestTransition {
+    use super::{QuestComparison, QuestEffect, QuestEffectKind};
+    QuestTransition {
         world_change: None,
         key: COMPLETE.into(),
         quest: QUEST.into(),
@@ -162,7 +151,23 @@ pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalog
         // The dream ends Mission09, not the whole Wrath storyline.
         completes: false,
         experience: None,
-    });
+    }
+}
+
+pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
+    if dialogue().is_none() {
+        return Err("Sleeping Dragon dialogue source or bounds".into());
+    }
+    for key in [QUESTLINE, MISSION, POTION] {
+        if catalogue
+            .track(key)
+            .is_none_or(|track| track.quest != QUEST)
+        {
+            return Err(format!("Sleeping Dragon source track {key}"));
+        }
+    }
+    let mut transitions: Vec<_> = catalogue.transitions.values().cloned().collect();
+    transitions.push(completion());
     QuestStateCatalogue::new(
         catalogue.content_revision,
         catalogue.tracks.into_values().collect(),
