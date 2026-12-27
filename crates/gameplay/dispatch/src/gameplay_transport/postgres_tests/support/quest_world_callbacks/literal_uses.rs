@@ -350,6 +350,12 @@ fn exercise_case(
             } else if !owned_track {
                 owner.quest_catalogue = Some(catalogue);
             }
+            if !owned_track {
+                // A quest script reads the copy that the player is shown.
+                owner
+                    .refresh_quest_session(admitted.game_session_id, false)
+                    .await;
+            }
         }
         let key = oteryn_world_bundle::bundle::placement_key(
             trigger.floor,
