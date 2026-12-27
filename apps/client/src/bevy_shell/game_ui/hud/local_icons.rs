@@ -94,7 +94,15 @@ const EQUIPMENT_BUTTONS: &[(&str, &str)] = &[
     ("blessings", "button_blessings_grey"),
 ];
 
+#[derive(Resource, Default)]
+pub(in crate::bevy_shell) struct MapStrips {
+    pub time: Option<Handle<Image>>,
+    pub floors: Option<Handle<Image>>,
+}
 fn read(root: &Path, path: &str) -> Option<Image> {
+    read_bounded(root, path, 128)
+}
+fn read_bounded(root: &Path, path: &str, limit: u32) -> Option<Image> {
     let file = root.join(path).canonicalize().ok()?;
     if !file.starts_with(root) || file.metadata().ok()?.len() > 131072 {
         return None;
@@ -103,7 +111,7 @@ fn read(root: &Path, path: &str) -> Option<Image> {
     if bytes.len() < 24
         || bytes[16..24]
             .chunks_exact(4)
-            .any(|p| u32::from_be_bytes(p.try_into().unwrap()) > 128)
+            .any(|p| u32::from_be_bytes(p.try_into().unwrap()) > limit)
     {
         return None;
     }
@@ -164,6 +172,17 @@ pub(super) fn setup(mut commands: Commands, mut images: Option<ResMut<Assets<Ima
             warn!("Incomplete local icon group {prefix}, keeping built-in icons");
         }
     }
+    let mut strip = |path, size| {
+        let image = read_bounded(&root, path, 224)?;
+        (image.size() == size).then(|| images.add(image))
+    };
+    commands.insert_resource(MapStrips {
+        time: strip("automap/timedisplay_scroll.png", UVec2::new(124, 31)),
+        floors: strip(
+            "automap/automap_indicator_maplayers.png",
+            UVec2::new(224, 67),
+        ),
+    });
     info!("Local HUD icons: {}", map.0.len());
     commands.insert_resource(map);
 }

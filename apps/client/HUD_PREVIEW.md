@@ -50,6 +50,12 @@ F10 opens the live inspector. Select a widget and check its source file, line, g
 
 Repeat at 1280 x 720, 1920 x 1080 and 2560 x 1440. Check bottom chat, toolbar, unclipped glyphs and both states of a filter. Collapse and restore Battle List by clicking its scaled header control. Recheck after returning to the baseline. Record the commit, backend, resolution, zoom and reference revision with each result. Keep captures, local profiles, scratch files and credentials out of Git.
 
+## Checking the minimap offline
+
+The optional local icon directory is read at startup. The compass uses automap/timedisplay_scroll.png (124 by 31) and the floor control uses automap/automap_indicator_maplayers.png (224 by 67). These files stay outside the repository. If the floor strip is missing, the separate arrows and slider remain available. Click the upper and lower halves of the strip to change camera floor. Click the centre of the compass to follow the player again.
+
+The day strip follows the last world minute reported by the server. With no clock, only the offline preview uses a sample offset of 100 pixels. During normal play the strip stays hidden until the first clock update. The two visible portions must occupy exactly 31 logical pixels across midnight. Run the minimap library tests with live-ui to check both display paths.
+
 ## Live preset for an already running HUD
 
 Use the sidebar path from the running process, for example $env:OTERYN_LIVE_SIDEBAR. Keep the preset next to the development sidebar and use a scratch copy of the bundled example.

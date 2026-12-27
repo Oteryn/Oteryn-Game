@@ -1,6 +1,7 @@
 //! Sidebar projection of the existing Scene minimap, rendered through an upstream image target.
 mod markers;
 mod mouse;
+mod strips;
 use super::{
     super::{
         owner::HostOwner,
@@ -48,7 +49,15 @@ pub(super) fn install(app: &mut App) {
     app.add_systems(Startup, setup.after(super::setup))
         .add_systems(
             Update,
-            (project, shortcuts, camera_label, caption, subarea::project).chain(),
+            (
+                project,
+                shortcuts,
+                camera_label,
+                strips::update,
+                caption,
+                subarea::project,
+            )
+                .chain(),
         );
 }
 fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
@@ -79,6 +88,7 @@ fn project(
     mut state: ResMut<State>,
     regions: Res<GameRegions>,
     skins: Res<Skins>,
+    strips: Option<Res<art::MapStrips>>,
 ) {
     let generation = owner.play.as_ref().map(|_| owner.generation());
     if state.generation == generation {
@@ -195,7 +205,14 @@ fn project(
         })
         .id();
     commands.entity(panel).add_children(&[viewport, controls]);
-    navigation_controls(&mut commands, &skins, controls, viewport, generation);
+    navigation_controls(
+        &mut commands,
+        &skins,
+        controls,
+        viewport,
+        generation,
+        strips.as_deref(),
+    );
     let caption = commands
         .spawn((
             Name::new("Quest mark caption"),
@@ -314,8 +331,13 @@ fn navigation_controls(
     panel: Entity,
     viewport: Entity,
     generation: u64,
+    strips: Option<&art::MapStrips>,
 ) {
     use crate::play::MinimapNavigation as Nav;
+    if let Some(time) = strips.and_then(|s| s.time.as_ref()) {
+        strips::clock(commands, panel, time);
+    }
+    let floors = strips.and_then(|s| s.floors.as_ref());
     // The rose: its eight points pan five tiles that way and its centre resumes following.
     let rose = art::fixed(commands, &skins.font, "minimap-rose", Vec2::splat(ROSE));
     let grid = commands
@@ -363,10 +385,14 @@ fn navigation_controls(
         .spawn(Node {
             width: px(ROSE),
             display: Display::Grid,
-            grid_template_columns: RepeatedGridTrack::px(2, 20.),
+            grid_template_columns: RepeatedGridTrack::px(if floors.is_some() { 1 } else { 2 }, 20.),
             column_gap: px(2.),
             row_gap: px(otui::ZOOM_STEP),
-            justify_content: JustifyContent::Center,
+            justify_content: if floors.is_some() {
+                JustifyContent::Start
+            } else {
+                JustifyContent::Center
+            },
             ..default()
         })
         .id();
@@ -396,6 +422,14 @@ fn navigation_controls(
         ("minimap-full-map", otui::MAP_BUTTON),
         ("minimap-centre", (Some(Nav::Centre), 20., 20.)),
     ] {
+        if floors.is_some()
+            && matches!(
+                key,
+                "minimap-floor-up" | "minimap-floor-down" | "minimap-centre"
+            )
+        {
+            continue;
+        }
         let button = art::fixed(commands, &skins.font, key, Vec2::new(width, height));
         commands
             .entity(button)
@@ -408,6 +442,10 @@ fn navigation_controls(
             None => commands.entity(button).try_insert(FullMap(generation)),
         };
         commands.entity(buttons).add_child(button);
+    }
+    if let Some(handle) = floors {
+        strips::layers(commands, panel, handle, generation);
+        return;
     }
     // The layer indicator: the shown floor as a slider-style track of the 16 floors.
     let layer = commands
