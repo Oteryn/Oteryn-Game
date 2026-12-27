@@ -7,6 +7,7 @@ use crate::foundation::{ExactActorRef, MovementLocalPosition, NativeSummonAdmiss
 use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
 use crate::gameplay_transport::item_view::ItemKey;
 use crate::map::overlay::TilePos;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt as _;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::num::NonZeroU64;
