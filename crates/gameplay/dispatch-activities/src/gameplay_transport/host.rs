@@ -21,6 +21,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
 use oteryn_gameplay_dispatch_core::gameplay_transport::fresh_evidence::FreshEvidenceSource;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::{Hosted, ImbuementHost};
 use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::DrainOutcome;
+use oteryn_gameplay_dispatch_core::gameplay_transport::list_end::Leaving;
 use oteryn_gameplay_dispatch_core::gameplay_transport::{AdmissionOwners, SessionDeath};
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::future::Future;
@@ -60,12 +61,6 @@ impl<'a, 'f, 's, H> ActivitiesOwner<'_, 'a, 'f, 's, H> {
     }
 }
 
-/// Sessions that left the list of their Channel. Dropped without `released`, their play goes on.
-pub trait LeavingSessions {
-    /// The end is durable. A late change of these sessions is refused from now on.
-    fn released(self: Box<Self>);
-}
-
 /// What the activity features need from the composed admission. The dispatch implements it.
 pub trait ActivitiesHost<'a>: ImbuementHost + Sync {
     /// The same admission over the runtime owners of `owner`.
@@ -92,7 +87,7 @@ pub trait ActivitiesHost<'a>: ImbuementHost + Sync {
     fn leave_list(
         &self,
         fences: Vec<CurrentCharacterItemFence>,
-    ) -> impl Future<Output = Option<Box<dyn LeavingSessions + Send + '_>>>;
+    ) -> impl Future<Output = Option<Leaving<'_>>>;
 
     fn settle_moving_sessions(
         &self,

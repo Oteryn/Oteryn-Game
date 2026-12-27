@@ -1,8 +1,22 @@
 //! Core part of `gameplay_transport::list_end`, moved unchanged from `oteryn-gameplay-dispatch`.
 
 use super::AdmissionOwners;
-use super::channel_journal::ChannelJournal;
-use super::channel_journal::Play;
+use super::channel_journal::{ChannelJournal, CommitFirst, Play};
+use crate::durability::channel_batch::SaveSession;
+
+/// These sessions add nothing to their list, and all they added is saved. Dropped without
+/// [`Leaving::released`], their play goes on.
+#[must_use]
+pub struct Leaving<'a>(pub Vec<(CommitFirst<'a>, SaveSession)>);
+
+impl Leaving<'_> {
+    /// The end is durable. A late change of these sessions is refused from now on.
+    pub fn released(self) {
+        for (ready, session) in self.0 {
+            ready.released(session);
+        }
+    }
+}
 
 /// A Channel without a list never holds.
 pub fn holds(journal: Option<&ChannelJournal>) -> bool {
