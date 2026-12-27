@@ -455,7 +455,7 @@ const INVENTORY: &[Entry] = &[
             // Ground dispensers and map-base cask minting both require the ground owner proof.
             ("gameplay_transport/item_craft/dispenser.rs", 2),
             ("gameplay_transport/item_craft/planting.rs", 1),
-            ("gameplay_transport/novelty_ground_use.rs", 1),
+            ("gameplay_transport/novelty_item_use/ground.rs", 1),
             // Oramond (q115): a ground survey callback needs the ground owner proof.
             ("gameplay_transport/quest_callbacks/survey.rs", 1),
             // The SP04 deferral check and the Blue Present drop tile both need the ground proof.

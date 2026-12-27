@@ -1,5 +1,8 @@
 //! Core part of `gameplay_transport::stash`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+#[cfg(any(test, feature = "test-support"))]
+pub mod commit_fault;
+
 use crate::foundation::CommandStatus;
 use oteryn_protocol_oteryn::stash::*;
 use oteryn_protocol_oteryn::world_interaction::WorldInteractionWireError;

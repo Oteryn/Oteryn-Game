@@ -49,7 +49,7 @@ const RAW_CHECKOUTS: &[(&str, usize)] = &[
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/drome_cube_use/kooldown_aid.rs",
+        "crates/gameplay/dispatch-items/src/gameplay_transport/item_use/drome_cube/ports/kooldown_aid.rs",
         1,
     ),
     ("crates/gameplay/durability/src/durability/db.rs", 1),

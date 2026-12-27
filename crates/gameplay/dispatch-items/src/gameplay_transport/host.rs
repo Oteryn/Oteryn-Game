@@ -1,0 +1,317 @@
+//! What the item features use from the rest of the transport.
+
+use crate::content::item_ref::ItemDefinitionIndex;
+use crate::content::native_gameplay::NativeGameplayState;
+use crate::domain::premium::PremiumGate;
+use crate::durability::character_equipment::EquipmentSnapshot;
+use crate::durability::character_progression::CharacterProgressionError;
+use crate::durability::command_replay::CommandReceipt;
+use crate::durability::consume_transform::{ConsumeTransformRequest, ConsumeTransformResult};
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::item_use::{ItemUseInventory, ItemUseRequest};
+use crate::durability::map_item_mint::MapItemMintRequest;
+use crate::durability::quest_state::collect_outcome::{CollectProbe, RecoverableCollectReceipt};
+use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::durability::{CheckoutResult, DurabilityError};
+use crate::foundation::{
+    ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
+};
+use crate::gameplay_transport::atelier::{GemBuildAttempt, GemBuildCommand, GemBuildOutcome};
+use crate::gameplay_transport::item_use::from_memory::{CarriedUse, Turn};
+use crate::map::WorldBase;
+use crate::map::boot::BundleMap;
+use crate::map::overlay::TilePos;
+use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::ChannelJournal;
+use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::ReceiptOutcome;
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
+use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
+use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::{Hosted, ImbuementHost};
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
+use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
+    LaneGroundError, LoopGroundOverlay,
+};
+use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::RotationReply;
+use oteryn_gameplay_quests::quest::world_callbacks::Callback;
+use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
+use oteryn_protocol_oteryn::world_object::{UseIntent, WorldObjectTarget};
+use std::future::Future;
+use std::sync::Arc;
+
+/// The owners of one admission as the item features use them.
+pub struct ItemsOwner<'o, 'a, 'f, 's, H>(pub Hosted<'o, 'a, 'f, 's, H>);
+
+impl<'o, 'a, 'f, 's, H> std::ops::Deref for ItemsOwner<'o, 'a, 'f, 's, H> {
+    type Target = Hosted<'o, 'a, 'f, 's, H>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+/// What the item features need from the composed admission. The dispatch implements it.
+pub trait ItemsHost: ImbuementHost + Sync {
+    fn access<'g>(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> impl Future<
+        Output = Result<(Option<&'g NativeGameplayState>, bool, Option<[u8; 16]>), DurabilityError>,
+    >;
+
+    fn after_reward(&self, command: UseCommand) -> impl Future<Output = ()>;
+
+    fn after_tool(&self, actor: ExactActorRef, command: UseCommand) -> impl Future<Output = bool>;
+
+    fn callback_content(&self) -> &[Callback];
+
+    fn checkpoint_timed_equipment(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+    ) -> impl Future<Output = bool>;
+
+    fn collect_probe(&self, command: &UseCommand) -> Option<Arc<CollectProbe>>;
+
+    fn commit_gem_build_at(
+        &self,
+        session: GameSessionId,
+        command: GemBuildCommand<'_>,
+        at_temple: bool,
+        expected: Option<CurrentCharacterItemFence>,
+        refusal: Option<RefusalDetail>,
+    ) -> impl Future<Output = GemBuildAttempt>;
+
+    fn commit_kooldown_attempt(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: ItemUseRequest,
+        wire: &[u8],
+        permit: SpellLanePermit,
+    ) -> impl Future<Output = Result<UseOutcome, ()>>;
+
+    fn committed_equipment_move(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> impl Future<Output = ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>>;
+
+    fn committed_loop_move(
+        &self,
+        command: UseCommand,
+    ) -> impl Future<Output = ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>>;
+
+    fn drain_due_corpses(&self) -> impl Future<Output = ()>;
+
+    fn drain_quest_timers(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = ()>;
+
+    fn finish_dispenser(
+        &self,
+        session: GameSessionId,
+        receipt: Option<ConsumeTransformResult>,
+    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>>;
+
+    fn finish_gem_build(
+        &self,
+        session: GameSessionId,
+        result: GemBuildAttempt,
+    ) -> impl Future<Output = Result<GemBuildOutcome, CharacterProgressionError>>;
+
+    fn finish_novelty_item(
+        &self,
+        actor: ExactActorRef,
+        request: &ConsumeTransformRequest,
+        receipt: ConsumeTransformResult,
+    ) -> impl Future<Output = Result<UseOutcome, ()>>;
+
+    fn finish_replayed_move(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        receipt: RecoverableCollectReceipt,
+        park_on_busy: bool,
+    ) -> impl Future<Output = Result<(), DurabilityError>>;
+
+    fn install_admission_suppressions(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        effects: Option<AdmissionEffects>,
+    ) -> impl Future<Output = Option<()>>;
+
+    fn loop_ground(
+        &self,
+        base: &Arc<WorldBase>,
+        index: Option<&ItemDefinitionIndex>,
+    ) -> impl Future<Output = Option<Arc<LoopGroundOverlay>>>;
+
+    fn loop_ground_in_lane(
+        &self,
+        permit: &SpellLanePermit,
+        base: &Arc<WorldBase>,
+        index: &ItemDefinitionIndex,
+    ) -> impl Future<Output = Result<Arc<LoopGroundOverlay>, LaneGroundError>>;
+
+    fn optional_spell_lane_permit(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>;
+
+    fn probe_owner_receipt(
+        &self,
+        reference: CommandRef,
+        command_type: u32,
+        payload: &[u8],
+        fence: CurrentCharacterItemFence,
+    ) -> impl Future<Output = Result<Option<CommandReceipt>, DurabilityError>>;
+
+    fn publish_quest_ground_add(
+        &self,
+        map: &BundleMap,
+        at: TilePos,
+        item: Option<&str>,
+        subtype: u8,
+    );
+
+    fn queued_spell_lane(&self) -> impl Future<Output = Result<SpellLanePermit, DurabilityError>>;
+
+    fn queued_spell_lane_permit(&self) -> impl Future<Output = Option<SpellLanePermit>>;
+
+    fn read_admission_effects(
+        &self,
+        session: GameSessionId,
+    ) -> impl Future<Output = Result<Option<AdmissionEffects>, ()>>;
+
+    fn recover_mint_origin(
+        &self,
+        fence: CurrentCharacterItemFence,
+        mint: &MapItemMintRequest,
+    ) -> impl Future<Output = Option<()>>;
+
+    fn recover_quest_session(&self, session: GameSessionId) -> impl Future<Output = ()>;
+
+    fn refresh_cake_world_map(&self) -> impl Future<Output = bool>;
+
+    fn refresh_quest_session(
+        &self,
+        session: GameSessionId,
+        insert: bool,
+    ) -> impl Future<Output = ()>;
+
+    fn refresh_wheel_vitals(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = bool>;
+
+    fn reload_quest_copy(&self, session: GameSessionId) -> impl Future<Output = ()>;
+
+    fn removal_permitted(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = bool>;
+
+    fn reshape_hireling_stash(
+        &self,
+        actor: Option<ExactActorRef>,
+        game_session_id: GameSessionId,
+        item_fence: Option<CurrentCharacterItemFence>,
+    ) -> impl Future<Output = bool>;
+
+    fn resolve_pending_lamp(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = bool>;
+
+    fn rotate_house_base_decoration(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        target: &WorldObjectTarget,
+        reply: RotationReply,
+        generic_wire: Option<&[u8]>,
+    ) -> impl Future<Output = Option<UseOutcome>>;
+
+    fn schedule_quest_refresh(&self, session: GameSessionId);
+
+    fn session_account(&self, session: GameSessionId) -> Option<[u8; 16]>;
+
+    fn session_premium_gate(&self, session: GameSessionId) -> impl Future<Output = PremiumGate>;
+
+    fn spawn_creature(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        key: &str,
+        position: MovementLocalPosition,
+    ) -> Option<ExactActorRef>;
+
+    fn spell_lane_permit(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
+    >;
+
+    fn timed_command(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        payload: &[u8],
+        target: Option<ItemKey>,
+        server_use: bool,
+    ) -> impl Future<Output = Option<Vec<u8>>>;
+
+    fn try_spell_lane_permit(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = CheckoutResult<SpellLanePermit>> + Send + '_>,
+    >;
+
+    fn use_carried_demand(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: &UseIntent,
+        source: Option<ItemKey>,
+        target: Option<ItemKey>,
+    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>>;
+
+    fn use_channel_watch(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        command: UseCommand,
+        fence: CurrentCharacterItemFence,
+        intent: &UseIntent,
+    ) -> Result<Option<UseOutcome>, ()>;
+
+    fn use_shared_callback_handle(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        source: Option<ItemKey>,
+        target: Option<ItemKey>,
+        intent: Option<&oteryn_protocol_oteryn::world_object::UseIntent>,
+    ) -> impl Future<Output = Option<UseOutcome>>;
+
+    fn use_turn(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        arg3: (CurrentCharacterItemFence, CarriedUse),
+        arg4: (&ChannelJournal, &Arc<ItemUseInventory>),
+        admitted: &mut bool,
+    ) -> impl Future<Output = Turn>;
+
+    fn worn_equipment(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = Option<EquipmentSnapshot>>;
+}

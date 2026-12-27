@@ -2791,10 +2791,11 @@ mod consumable_recovery_tests {
 
     #[test]
     fn issued_consumables_preserve_the_use_ordinal_for_receipt_recovery() {
-        let item_use = include_str!("../../item_use.rs");
-        let (wealth, fluid) = item_use
-            .split_once("async fn commit_fluid_at")
-            .unwrap_or_default();
+        let wealth = include_str!("../../item_use.rs");
+        let (_, fluid) =
+            include_str!("../../../../../dispatch-items/src/gameplay_transport/item_use.rs")
+                .split_once("async fn commit_fluid_at")
+                .unwrap_or_default();
         let aid = include_str!("../../drome_cube_use/kooldown_aid.rs");
         for owner in [wealth, fluid, aid] {
             assert!(

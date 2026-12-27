@@ -10,8 +10,7 @@
 //! and its transaction: condition potions, concoctions, scrolls, quest items, a poisonous drink,
 //! a splash on the ground, and every potion in the Tibiadrome, which keeps the potion.
 use super::*;
-use crate::durability::item_queue::{QueuedItem, QueuedItemWrite};
-use crate::durability::item_use::queued::{QueuedFluid, QueuedUse};
+use crate::durability::item_queue::QueuedItem;
 use crate::gameplay_transport::channel_journal::{ChannelJournal, NotRecorded};
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::SAVED_BEFORE_COMMAND;
 use oteryn_protocol_oteryn::world_object::PotionUtterance;
@@ -20,110 +19,14 @@ use tokio::time::Instant;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::QuickLooted;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::{PLANS, SAVED_WITHIN, entry_of};
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::Bonus;
-
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::Remembered;
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::StoredItems;
-
-/// A USE of something carried, as the route resolved it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CarriedUse {
-    /// The item that a handle names.
-    Item(ItemKey),
-    /// The first item of a kind.
-    Definition(NonZeroU32),
-    /// From one carried vessel into another.
-    Pour(ItemKey, ItemKey),
-    /// The handle names nothing any more. Only a repeated command is answered.
-    Gone,
-}
-
-type Answer = (UseDisposition, Option<PotionUtterance>);
-
-/// One look at a use.
-enum Turn {
-    Answered(Answer),
-    /// This use needs its owner and its transaction.
-    NotFromMemory,
-    /// The carried items moved. Plan again.
-    Again,
-    /// A commit-first action has the Character.
-    Frozen,
-}
-
-const fn refused(disposition: UseDisposition) -> Turn {
-    Turn::Answered((disposition, None))
-}
-
-/// What a planned use does when it is in the list.
-enum Outcome {
-    Use {
-        kind: ItemUseKind,
-        effect: Effect,
-        vintage: bool,
-        supply: Option<TypedDefinitionRef>,
-    },
-    Drink(TypedDefinitionRef, DrinkEffect),
-    Pour,
-}
-
-struct Planned {
-    id: [u8; 16],
-    touches: Vec<[u8; 16]>,
-    /// The item is worn, so its use moves the equipment as well.
-    worn: bool,
-    write: Arc<dyn QueuedItemWrite>,
-    after: ItemUseInventory,
-    outcome: Outcome,
-}
-
-/// The kinds that this module may answer.
-enum Class<'a> {
-    Food(Effect),
-    Potion(&'a crate::content::ReferenceItemPotion),
-    Fluid(u8),
-}
-
-/// `None` leaves the item to its own owner. As `use_backpack_consumable_impl`, which goes
-/// directly to the item writer for the same kinds.
-fn class_of<'a>(
-    record: &'a ItemProfileRecord,
-    definition: &TypedDefinitionRef,
-    fluid: Option<u8>,
-) -> Option<Class<'a>> {
-    let key = definition.production_key.as_str();
-    if crate::durability::item_use::gourmet::is_gourmet_key(key)
-        || Concoction::from_production_key(key).is_some()
-        || promotion_scroll::points(&definition.family, key).is_some()
-        || is_premium_scroll(&definition.family, key)
-        || oteryn_gameplay_progression::condition_potions::PotionCondition::from_key(key).is_some()
-    {
-        return None;
-    }
-    match &record.semantics.consumption {
-        ReferenceItemField::Known(ReferenceItemConsumption::Food(food))
-            if food.regeneration_seconds > 0 =>
-        {
-            let effect = crystal_food(definition).unwrap_or(Effect::Food {
-                seconds: food.regeneration_seconds,
-                speech: None,
-            });
-            Some(Class::Food(effect))
-        }
-        ReferenceItemField::Known(ReferenceItemConsumption::Potion(potion)) => {
-            Some(Class::Potion(potion))
-        }
-        _ => match (&record.semantics.fluid, fluid) {
-            // The poison of a drink asks for the home town.
-            (ReferenceItemField::Known(_), Some(6)) => None,
-            (ReferenceItemField::Known(_), fluid) if crystal_food(definition).is_none() => {
-                Some(Class::Fluid(fluid.unwrap_or(0)))
-            }
-            _ => None,
-        },
-    }
-}
+use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::from_memory::{
+    Class, Outcome, Turn, class_of, plan_fluid, plan_use, refused,
+};
+pub use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::from_memory::{CarriedUse};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::from_memory::{rune_charge};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Before a command reads or writes stored items of this session: everything the player was
@@ -181,80 +84,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.states.timed_items.weapon_charges.end_command(session);
     }
 
-    /// One USE of a carried item, answered from memory. `None` leaves it to the owners that read
-    /// and write the database; nothing has happened then.
     pub(in crate::gameplay_transport) async fn use_carried_from_memory(
         &self,
         actor: ExactActorRef,
         command: UseCommand,
         source: CarriedUse,
     ) -> Option<UseOutcome> {
-        let session = command.game_session_id;
-        let fence = command
-            .item_fence
-            .filter(|fence| fence.game_session_id == session)?;
-        let (journal, saved) = self.journal_of(&fence)?;
-        let deadline = Instant::now() + SAVED_WITHIN;
-        let mut admitted = false;
-        let mut answer = (UseDisposition::Rejected, None);
-        for _ in 0..PLANS {
-            // A repeated command is answered without the copy: its item may be used up.
-            if let Some(known) = self.repeated_use(actor, command).await {
-                answer = known;
-                break;
-            }
-            if source == CarriedUse::Gone {
-                return None;
-            }
-            let copy = self.carried_copy(journal, saved, fence).await;
-            let turn = match copy {
-                Some(copy) => {
-                    self.use_turn(
-                        actor,
-                        command,
-                        (fence, source),
-                        (journal, &copy),
-                        &mut admitted,
-                    )
-                    .await
-                }
-                None => Turn::NotFromMemory,
-            };
-            match turn {
-                Turn::Answered(known) => {
-                    answer = known;
-                    break;
-                }
-                // The rate limit counted this attempt already, so it is not handed on.
-                Turn::NotFromMemory if admitted => break,
-                Turn::NotFromMemory => return None,
-                Turn::Again => {}
-                Turn::Frozen => {
-                    let thawed = tokio::time::timeout_at(deadline, journal.thawed(&[saved])).await;
-                    if thawed.is_err() {
-                        break;
-                    }
-                }
-            }
-        }
-        let (disposition, potion_utterance) = answer;
-        if disposition == UseDisposition::Committed {
-            self.complete_consumable(command, disposition);
-        }
-        Some(UseOutcome {
-            disposition,
-            committed: None,
-            earned: EarnedNotice::NoneEarned,
-            reward_granted: None,
-            gate_message_id: None,
-            potion_utterance,
-            refusal_detail: None,
-        })
+        self.items()
+            .use_carried_from_memory(actor, command, source)
+            .await
     }
 
     /// Check, plan, record and apply one use, without a wait between the first check and the
     /// effect: another action sees either nothing or all of it.
-    async fn use_turn(
+    pub(in crate::gameplay_transport) async fn use_turn(
         &self,
         actor: ExactActorRef,
         command: UseCommand,
@@ -522,179 +365,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Turn::Answered((UseDisposition::Committed, utterance))
     }
 
-    /// Read the world bonuses of potions again when they are due. Called by the vitals cadence,
-    /// so no potion waits for them.
     pub(in crate::gameplay_transport) async fn refresh_potion_bonuses(&self) {
-        if !self
-            .states
-            .journal
-            .get()
-            .is_some_and(|journal| journal.is_on())
-            || !self.states.potion_bonuses.claim(Instant::now())
-        {
-            return;
-        }
-        let read = Instant::now();
-        let Ok(at) = unix_ms() else {
-            return;
-        };
-        let (Ok(vintage), Ok(colours)) = (
-            self.root
-                .with_background_operation(self.root.vintage_potion_bonus(self.world_id))
-                .await,
-            self.root
-                .with_background_operation(self.root.colours_potion_bonus(self.world_id, at))
-                .await,
-        ) else {
-            return;
-        };
-        self.states.potion_bonuses.keep(Bonus {
-            read,
-            vintage,
-            colours,
-        });
+        self.items().refresh_potion_bonuses().await;
     }
-}
-
-fn plan_use(
-    command: UseCommand,
-    carried: &ItemUseInventory,
-    (item, equipped): (&InventoryItem, bool),
-    in_tibiadrome: bool,
-    flask: ItemUseFlaskPlan,
-    outcome: Outcome,
-) -> Result<Planned, UseDisposition> {
-    let Outcome::Use { kind, .. } = &outcome else {
-        return Err(UseDisposition::Rejected);
-    };
-    let queued = plan_burn(
-        command,
-        carried,
-        (item, equipped),
-        in_tibiadrome,
-        (*kind, flask),
-    )?;
-    Ok(Planned {
-        id: queued.transaction_id(),
-        touches: queued.touches(),
-        worn: equipped,
-        after: queued.after(carried).ok_or(UseDisposition::StaleState)?,
-        write: Arc::new(queued),
-        outcome,
-    })
-}
-
-/// The transaction of one used unit, with every id and value fixed now.
-fn plan_burn(
-    command: UseCommand,
-    carried: &ItemUseInventory,
-    (item, equipped): (&InventoryItem, bool),
-    in_tibiadrome: bool,
-    (kind, flask): (ItemUseKind, ItemUseFlaskPlan),
-) -> Result<QueuedUse, UseDisposition> {
-    let rejected = |_| UseDisposition::Rejected;
-    let id = crate::operator_files::uuid_v7().map_err(rejected)?;
-    let request = ItemUseRequest {
-        kind,
-        command_id: command.command_id,
-        content_revision: carried.content_revision.clone(),
-        ruleset_revision: carried.ruleset_revision.clone(),
-        sim_revision: entry_chest::SIM_REVISION.to_owned(),
-        transaction_id: id,
-        event_id: crate::operator_files::uuid_v7().map_err(rejected)?,
-        occurred_at_unix_ms: unix_ms().map_err(|()| UseDisposition::Rejected)?,
-        server_build_id: SERVER_BUILD_ID.to_owned(),
-        source_item_instance_id: item.item_instance_id,
-        source_definition: item.definition.clone(),
-        source_quantity_before: item.quantity,
-        flask,
-    };
-    QueuedUse::new(request, equipped, in_tibiadrome).ok_or(UseDisposition::Rejected)
-}
-
-/// One charge of a rune in a carried bag, with what is carried after it.
-pub(in crate::gameplay_transport) fn rune_charge(
-    command: UseCommand,
-    fence: &CurrentCharacterItemFence,
-    carried: &ItemUseInventory,
-    item: &InventoryItem,
-) -> Result<(QueuedItem, ItemUseInventory), UseDisposition> {
-    let planned = plan_burn(
-        command,
-        carried,
-        (item, false),
-        false,
-        (ItemUseKind::RuneCharge, ItemUseFlaskPlan::None),
-    )?;
-    let after = planned.after(carried).ok_or(UseDisposition::StaleState)?;
-    let entry = QueuedItem::new(
-        planned.transaction_id(),
-        fence,
-        planned.touches(),
-        Arc::new(planned),
-    );
-    Ok((entry, after))
-}
-
-/// A drink, or a pour into `target`. As `drink` and `pour_fluid_between`.
-fn plan_fluid(
-    command: UseCommand,
-    fence: CurrentCharacterItemFence,
-    carried: &ItemUseInventory,
-    (item, fluid): (&InventoryItem, u8),
-    target: Option<&InventoryItem>,
-) -> Result<Planned, UseDisposition> {
-    let change = |item: &InventoryItem, before, after| ItemFluidChange {
-        item_instance_id: item.item_instance_id,
-        definition: item.definition.clone(),
-        fluid_before: before,
-        fluid_after: after,
-    };
-    let (own, other, outcome) = match target {
-        None if fluid == 0 => return Err(UseDisposition::NothingToUse),
-        None => (
-            change(item, fluid, 0),
-            None,
-            Outcome::Drink(item.definition.clone(), drink_effect(fluid, false)),
-        ),
-        Some(target) if target.item_instance_id == item.item_instance_id => {
-            return Err(UseDisposition::NothingToUse);
-        }
-        Some(target) => {
-            let there = carried
-                .fluids
-                .get(&target.item_instance_id)
-                .copied()
-                .unwrap_or(0);
-            // Only a whole move between a filled and an empty vessel.
-            if fluid == 0 && there == 0 {
-                return Err(UseDisposition::NothingToUse);
-            }
-            if fluid != 0 && there != 0 {
-                return Err(UseDisposition::Rejected);
-            }
-            (
-                change(item, fluid, there),
-                Some(change(target, there, fluid)),
-                Outcome::Pour,
-            )
-        }
-    };
-    let id = crate::operator_files::uuid_v7().map_err(|_| UseDisposition::Rejected)?;
-    let request = ItemFluidRequest {
-        command_id: command.command_id,
-        transaction_id: id,
-        change: own,
-        other,
-    };
-    let queued = QueuedFluid::new(fence, request, original_consumable_wire(command))
-        .ok_or(UseDisposition::Rejected)?;
-    Ok(Planned {
-        id,
-        touches: queued.touches(),
-        worn: false,
-        after: queued.after(carried).ok_or(UseDisposition::StaleState)?,
-        write: Arc::new(queued),
-        outcome,
-    })
 }

@@ -18,9 +18,13 @@ fn creature_push_can_name_spell_state_without_test_reexports() {
 
 #[test]
 fn house_acl_contention_retries_the_required_appearance_read() {
-    let observation = include_str!("appearance_change/observation.rs");
+    let observation = include_str!(
+        "../../../dispatch-items/src/gameplay_transport/appearance_change/observation.rs"
+    );
     let house = include_str!("connection/serve/house_hireling/mod.rs");
-    let house_read = include_str!("appearance_change/observation/house.rs");
+    let house_read = include_str!(
+        "../../../dispatch-items/src/gameplay_transport/appearance_change/observation/house.rs"
+    );
     assert!(observation.contains("retry.retries_changed_snapshot().await"));
     assert!(house_read.contains("AppearanceWriteError::HouseAccessChanged"));
     assert!(
@@ -80,7 +84,10 @@ fn house_move_probe_parks_and_conflicts_keep_the_original_owner_evidence() {
     assert!(probe.contains("return Err(busy)"));
     assert!(live.contains("return Dispatch::Retry(busy)"));
 
-    let recovery = include_str!("use_receipt_recovery.rs");
+    let recovery = concat!(
+        include_str!("use_receipt_recovery.rs"),
+        include_str!("../../../dispatch-items/src/gameplay_transport/use_receipt_recovery.rs")
+    );
     assert!(recovery.contains("ItemMutationReceipt::UnissuedMove =>"));
     assert!(recovery.contains("ReceiptOutcome::NotIssued => return absent()"));
     let (_, house_receipt) = recovery
@@ -129,7 +136,10 @@ fn field_step_reproves_its_predecessor_after_detached_sql() {
 
 #[test]
 fn carried_and_equipped_inspection_share_a_detached_read_fence() {
-    let inspection = include_str!("inspection.rs");
+    let inspection = concat!(
+        include_str!("inspection.rs"),
+        include_str!("../../../dispatch-items/src/gameplay_transport/inspection.rs")
+    );
     assert!(inspection.contains("struct InspectionRead(SpellLaneReadFence)"));
     assert!(inspection.contains(".try_observe_unchanged(&self.0)"));
     assert!(inspection.contains("InspectionRetry::Changed => budget.retries_changed_snapshot()"));
@@ -155,13 +165,20 @@ fn movement_preflight_refusals_have_closed_operator_evidence() {
 #[test]
 fn initial_join_appearance_uses_bounded_required_observation() {
     let initial = include_str!("connection/appearance_change.rs");
-    let observation = include_str!("appearance_change/observation.rs");
+    let observation = include_str!(
+        "../../../dispatch-items/src/gameplay_transport/appearance_change/observation.rs"
+    );
     assert!(
         initial.contains("let deadline = tokio::time::Instant::now() + JOIN_APPEARANCE_WINDOW;")
     );
     assert!(initial.contains("with_join_deadline(deadline, projected)"));
     assert!(!initial.contains("crate::durability::holder_deadline().is_some(),"));
-    assert!(observation.contains(".scope((), super::super::within_operation(deadline, read))"));
+    assert!(
+        observation
+            .split_whitespace()
+            .collect::<String>()
+            .contains(".scope((),oteryn_gameplay_dispatch_core::gameplay_transport::within_operation(deadline,read),)")
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -204,23 +221,43 @@ async fn cancelled_logout_hands_its_fence_to_control_loss() -> Result<(), Box<dy
 /// The busy-holder routes: a refused holder checkout issued nothing, so it is mapped
 /// only by `checkout_outcome` (to `HolderBusy`) and never matched, swallowed, retried
 /// as a stale move or reported as an unknown outcome at a call site.
-const CHECKOUT_ROUTES: [(&str, &str); 12] = [
+const CHECKOUT_ROUTES: [(&str, &str); 17] = [
     ("field_removal.rs", include_str!("field_removal.rs")),
     ("item_craft.rs", include_str!("item_craft.rs")),
+    (
+        "item_craft.rs",
+        include_str!("../../../dispatch-items/src/gameplay_transport/item_craft.rs"),
+    ),
     (
         "item_craft/conversion.rs",
         include_str!("item_craft/conversion.rs"),
     ),
     ("item_craft/rope.rs", include_str!("item_craft/rope.rs")),
     (
+        "item_craft/rope.rs",
+        include_str!("../../../dispatch-items/src/gameplay_transport/item_craft/rope.rs"),
+    ),
+    (
         "item_craft/skinning.rs",
         include_str!("item_craft/skinning.rs"),
+    ),
+    (
+        "item_craft/skinning.rs",
+        include_str!("../../../dispatch-items/src/gameplay_transport/item_craft/skinning.rs"),
     ),
     (
         "item_craft/terrain.rs",
         include_str!("item_craft/terrain.rs"),
     ),
+    (
+        "item_craft/terrain.rs",
+        include_str!("../../../dispatch-items/src/gameplay_transport/item_craft/terrain.rs"),
+    ),
     ("item_move.rs", include_str!("item_move.rs")),
+    (
+        "item_move.rs",
+        include_str!("../../../dispatch-items/src/gameplay_transport/item_move.rs"),
+    ),
     (
         "loop_map_pickup.rs",
         include_str!("../../../dispatch-movement/src/gameplay_transport/loop_map_pickup.rs"),
@@ -271,6 +308,10 @@ const FIFO_CONSUMERS: &[(&str, &str)] = &[
         ),
     ),
     ("item_move.rs", include_str!("item_move.rs")),
+    (
+        "item_move.rs",
+        include_str!("../../../dispatch-items/src/gameplay_transport/item_move.rs"),
+    ),
     (
         "loop_map_pickup.rs",
         include_str!("../../../dispatch-movement/src/gameplay_transport/loop_map_pickup.rs"),

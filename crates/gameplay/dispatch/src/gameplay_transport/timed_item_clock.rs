@@ -4,7 +4,7 @@ use super::owner_copy::Part;
 use super::timed_item::*;
 use crate::durability::character_equipment::{EquipmentError, EquipmentSnapshot};
 use crate::durability::item_timed_runtime::{TimedOperation, TimedRequest};
-use crate::durability::item_timed_state::{TimedDefinitionFacts, TimedWriteError};
+use crate::durability::item_timed_state::TimedWriteError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::{CheckoutOutcome, DurabilityError};
 use crate::foundation::{ExactActorRef, GameSessionId};
@@ -18,38 +18,10 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clo
 use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::{
     runs_out_by_time, track_item,
 };
-
-#[test]
-fn holder_fifo_equipment_checkpoint_distinguishes_busy_and_failure() {
-    let classify = |error| ClockCheckpointError::classify::<()>(Err(error));
-    assert!(matches!(
-        classify(DurabilityError::RootNotReady.into()),
-        CheckoutOutcome::Busy(_)
-    ));
-    assert!(matches!(
-        classify(ClockCheckpointError::rejected("session fence")),
-        CheckoutOutcome::Failed(ClockCheckpointError::Equipment(EquipmentError::Rejected(
-            "session fence"
-        )))
-    ));
-    assert!(matches!(
-        classify(DurabilityError::RootTaskFailed.into()),
-        CheckoutOutcome::Failed(error) if !error.commit_unknown()
-    ));
-    assert!(matches!(
-        classify(DurabilityError::CommitOutcomeUnknown.into()),
-        CheckoutOutcome::Failed(error) if error.commit_unknown()
-    ));
-}
-
 #[cfg(test)]
-tokio::task_local! {
-    pub(super) static RETIRED_EQUIPMENT_READ: (
-        std::sync::Arc<tokio::sync::Notify>,
-        std::sync::Arc<tokio::sync::Notify>,
-    );
-    pub(super) static FAIL_CLOCK_EFFECTS_REFRESH: ();
-}
+pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::timed_item_clock::{
+    FAIL_CLOCK_EFFECTS_REFRESH, RETIRED_EQUIPMENT_READ,
+};
 
 impl super::ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn stop_timed_actor(
@@ -57,164 +29,11 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         actor: crate::foundation::ExactActorRef,
         session: GameSessionId,
     ) -> bool {
-        let has_timed_items = self
-            .states
-            .timed_items
-            .sessions
-            .lock()
-            .await
-            .get(&session)
-            .is_some_and(|clock| !clock.items.is_empty() || clock.refresh_equipment);
-        let has_imbuement_clock = self
-            .states
-            .timed_items
-            .imbuement_clocks()
-            .contains_key(&session);
-        // A weapon that was emptied before the end of the session would keep its last charge.
-        let has_empty_weapon = self.states.timed_items.weapon_charges.has_empty(session);
-        if !has_timed_items && !has_imbuement_clock && !has_empty_weapon {
-            return true;
-        }
-        let Some(_permit) = self.optional_spell_lane_permit().await else {
-            return false;
-        };
-        let settled = self.checkpoint_timed_equipment(actor, session, true).await;
-        if settled {
-            self.states.timed_items.imbuement_clocks().remove(&session);
-        }
-        settled
-    }
-
-    /// Both activity lanes are already held. Settle elapsed time and resolve any
-    /// pending receipts under the source session fence before that fence is retired.
-    pub(super) async fn settle_activity_equipment(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-    ) -> bool {
-        let tracked_items = self
-            .states
-            .timed_items
-            .sessions
-            .lock()
-            .await
-            .get(&session)
-            .is_some_and(|clock| !clock.items.is_empty() || clock.refresh_equipment);
-        let tracked_imbuements = self
-            .states
-            .timed_items
-            .imbuement_clocks()
-            .contains_key(&session);
-        if tracked_items || tracked_imbuements {
-            self.checkpoint_timed_equipment(actor, session, true).await
-        } else {
-            true
-        }
+        self.items().stop_timed_actor(actor, session).await
     }
 
     pub(super) async fn tick_timed_items(&self) {
-        let now = clock_ms(self);
-        use std::sync::atomic::Ordering;
-        let next = &self.states.timed_items.next_tick_ms;
-        if now < next.load(Ordering::Relaxed) {
-            return;
-        }
-        next.store(now.saturating_add(1_000), Ordering::Relaxed);
-
-        // Prune against a census taken under the same lane that moves a House clock.
-        let Some(census_permit) = self.optional_spell_lane_permit().await else {
-            return;
-        };
-        let mut sessions = {
-            let runtime = self.runtime.lock().await;
-            let Ok(players) = runtime.positioned_player_sessions() else {
-                return;
-            };
-            let spells = self.states.spell_states.lock().await;
-            let residents = spells.actors.iter().filter_map(|(actor, session, _)| {
-                runtime.house_actor_state(*actor, *session).ok()?;
-                Some((*actor, *session, true))
-            });
-            players
-                .into_iter()
-                .map(|(actor, session)| (actor, session, false))
-                .chain(residents)
-                .collect::<Vec<_>>()
-        };
-        let present: HashSet<GameSessionId> =
-            sessions.iter().map(|(_, session, _)| *session).collect();
-        self.states
-            .timed_items
-            .sessions
-            .lock()
-            .await
-            .retain(|session, _| present.contains(session));
-        self.states
-            .timed_items
-            .imbuement_clocks()
-            .retain(|session, _| present.contains(session));
-        self.states.timed_items.weapon_charges.retain(&present);
-        let converters: Vec<GameSessionId> = {
-            let mut active = self.states.timed_items.magic_converters.lock().await;
-            active.retain(|session, _| present.contains(session));
-            active.keys().copied().collect()
-        };
-        drop(census_permit);
-        // Stable order, one cursor across equipment, quests and converters as
-        // well as the two scope projections. A refused unit cannot restart a prefix.
-        sessions.sort_by_key(|(_, session, _)| *session.as_bytes());
-        let mut converters = converters;
-        converters.sort_by_key(|session| *session.as_bytes());
-        let count = 2 + sessions.len() * 2 + converters.len();
-        let start = self.background_start("item-clock", count);
-        for index in (start..count).chain(0..start) {
-            self.background_unit("item-clock", index + 1, async {
-                match index {
-                    0 => self.drain_due_corpses().await,
-                    1 => self.refresh_terrain_tools().await,
-                    index if index < 2 + sessions.len() * 2 => {
-                        let (actor, session, house) = sessions[(index - 2) / 2];
-                        if house && !(index - 2).is_multiple_of(2) {
-                            return;
-                        }
-                        let equipment = (index - 2).is_multiple_of(2);
-                        if equipment && !self.root.await_scheduled_holder_turn().await {
-                            return;
-                        }
-                        let Some(permit) = self.optional_spell_lane_permit().await else {
-                            return;
-                        };
-                        if equipment {
-                            self.root
-                                .with_periodic_lock_budget(async {
-                                    let _ = Box::pin(
-                                        self.refresh_combat_loyalty(&permit, actor, session, None),
-                                    )
-                                    .await;
-                                    self.checkpoint_timed_equipment(actor, session, false).await
-                                })
-                                .await;
-                        } else {
-                            self.root
-                                .with_periodic_lock_budget(self.drain_quest_timers(actor, session))
-                                .await;
-                        }
-                    }
-                    index => {
-                        let session = converters[index - 2 - sessions.len() * 2];
-                        if !self.tick_magic_converter(session).await {
-                            self.states
-                                .timed_items
-                                .magic_converters
-                                .lock()
-                                .await
-                                .remove(&session);
-                        }
-                    }
-                }
-            })
-            .await;
-        }
+        self.items().tick_timed_items().await;
     }
 
     /// Caller holds the spell lane. Pending ambiguous requests retain their identity and
