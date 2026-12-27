@@ -294,17 +294,11 @@ async fn exercise(h: &Harness) -> TestResult {
             ..gate
         }
     );
+    // The gate is still active directly south of the exit. Go east to the stairs first.
     walk(
         &mut owner,
         &mut admitted,
-        &[
-            (South, 2),
-            (East, 1),
-            (South, 1),
-            (West, 1),
-            (North, 7),
-            (West, 2),
-        ],
+        &[(East, 1), (South, 3), (West, 1), (North, 7), (West, 2)],
     )
     .await?;
     assert_eq!(at(&owner, &admitted).await?, approach);
