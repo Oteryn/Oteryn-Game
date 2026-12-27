@@ -1,21 +1,32 @@
 //! What the activity features use from the rest of the transport.
 
-use crate::durability::activity_handoff::ActivityReturnReason;
+use crate::durability::activity_handoff::boss_room::{BossRoomDefinition, QualifiedBossPadPrefix};
+use crate::durability::activity_handoff::{ActivityEnterRequest, ActivityRefusal};
+use crate::durability::character_death::{CommittedCharacterDeath, PlayerDeathOccurrence};
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::quest_state::soul_war::CurrentSoulWarEntryClock;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{DurabilityError, HolderBusy};
 use crate::foundation::{ExactActorRef, GameSessionId};
-use crate::gameplay_transport::native_activity::NativeActivityError;
-use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::ActivityRuntimeRegistry;
-use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession;
+use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::{
+    ActivityRuntimeRegistry, RegisteredRuntime,
+};
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{
+    ChannelSpellStates, PlayerDeath,
+};
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
+    AdmittedSession, GameplayIdlePolicy,
+};
 use oteryn_gameplay_dispatch_core::gameplay_transport::fresh_evidence::FreshEvidenceSource;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::{Hosted, ImbuementHost};
-use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity::{
-    NativeActivityAttempt, NativeActivityOutcome,
-};
-use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity_return::NativeActivityReturnAttempt;
-use oteryn_gameplay_dispatch_core::gameplay_transport::source_boss_exit::SourceBossExitProof;
+use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::DrainOutcome;
+use oteryn_gameplay_dispatch_core::gameplay_transport::{AdmissionOwners, SessionDeath};
+use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::future::Future;
+use std::ops::Deref;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// The owners of one admission as the activity features use them.
 pub struct ActivitiesOwner<'o, 'a, 'f, 's, H> {
@@ -32,25 +43,109 @@ impl<'o, 'a, 'f, 's, H> std::ops::Deref for ActivitiesOwner<'o, 'a, 'f, 's, H> {
     }
 }
 
+impl<'a, 'f, 's, H> ActivitiesOwner<'_, 'a, 'f, 's, H> {
+    /// The activity features over `view`, which [`ActivitiesHost::runtime_view`] made of the host.
+    pub fn view_of<'v>(&'v self, view: &'v H) -> ActivitiesOwner<'v, 'a, 'f, 's, H>
+    where
+        H: Deref<Target = AdmissionOwners<'a, 'f, 's>>,
+    {
+        ActivitiesOwner {
+            hosted: Hosted {
+                owners: view,
+                host: view,
+            },
+            activity_runtimes: self.activity_runtimes,
+            evidence: self.evidence,
+        }
+    }
+}
+
+/// Sessions that left the list of their Channel. Dropped without `released`, their play goes on.
+pub trait LeavingSessions {
+    /// The end is durable. A late change of these sessions is refused from now on.
+    fn released(self: Box<Self>);
+}
+
 /// What the activity features need from the composed admission. The dispatch implements it.
 pub trait ActivitiesHost<'a>: ImbuementHost + Sync {
-    fn finish_native_activity(
-        &self,
-        pending: Arc<tokio::sync::Mutex<NativeActivityAttempt<'a>>>,
-    ) -> impl Future<Output = Result<NativeActivityOutcome, NativeActivityError>>;
+    /// The same admission over the runtime owners of `owner`.
+    fn runtime_view(&self, owner: &RegisteredRuntime<'a>) -> Self;
 
-    fn finish_native_activity_return(
-        &self,
-        pending: Arc<tokio::sync::Mutex<NativeActivityReturnAttempt<'a>>>,
-    ) -> impl Future<Output = Result<NativeActivityOutcome, ()>>;
+    fn drain_kill_rewards(&self, session: GameSessionId) -> impl Future<Output = DrainOutcome>;
 
-    fn prepare_native_activity_return(
+    fn finish_activity_daily_kills(&self) -> impl Future<Output = bool>;
+
+    /// The Herald of Fire's activity, whose party views are seeded before its first player.
+    const HERALD_BOSS: &'static str;
+
+    /// How long an in-fight actor of a closed client is still held; `None` when nothing holds it.
+    fn held_step(
+        states: &ChannelSpellStates,
+        attack: &ChannelAttackStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: SemanticTimeMicros,
+        limit: Duration,
+    ) -> Option<Duration>;
+
+    /// Saves the lists of these sessions and keeps them closed; `None` when nothing may end.
+    fn leave_list(
+        &self,
+        fences: Vec<CurrentCharacterItemFence>,
+    ) -> impl Future<Output = Option<Box<dyn LeavingSessions + Send + '_>>>;
+
+    fn settle_moving_sessions(
+        &self,
+        sessions: &[GameSessionId],
+    ) -> impl Future<Output = Result<(), &'static str>>;
+
+    fn qualify_source_pad_prefix(
+        &self,
+        definition: &BossRoomDefinition,
+        request: &ActivityEnterRequest,
+        wire: [u8; 32],
+    ) -> impl Future<Output = Result<Result<Option<QualifiedBossPadPrefix>, ActivityRefusal>, ()>>;
+
+    fn settle_activity_equipment(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = bool>;
+
+    fn refresh_grizzly_kill_snapshot(&self, session: GameSessionId) -> impl Future<Output = ()>;
+
+    fn current_soul_war_entry_clock_with_permit(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        expected_handoff: [u8; 16],
+    ) -> impl Future<Output = Result<Option<(CurrentSoulWarEntryClock, u64)>, ()>>;
+
+    fn emit_source_boss_exit_effect(
         &self,
         admitted: AdmittedSession,
-        command: Option<u64>,
-        reason: ActivityReturnReason,
-        source_exit: Option<SourceBossExitProof>,
-    ) -> impl Future<Output = Result<NativeActivityOutcome, ()>>;
+    ) -> impl Future<Output = Result<u64, ()>>;
+
+    fn complete_activity_death_return(
+        &self,
+        admitted: AdmittedSession,
+        occurrence: PlayerDeathOccurrence,
+    ) -> impl Future<Output = bool>;
+
+    fn settle_death(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        death: PlayerDeath,
+        releasing: bool,
+    ) -> impl Future<Output = (SessionDeath, Option<CommittedCharacterDeath>)>;
+
+    fn gameplay_idle_now(&self) -> tokio::time::Instant;
+
+    fn gameplay_idle_policy(&self) -> GameplayIdlePolicy;
+
+    fn settle_debts(&self) -> impl Future<Output = usize>;
 
     fn special_movement_policy(
         &self,

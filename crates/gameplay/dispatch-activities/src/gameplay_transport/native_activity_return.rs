@@ -2,18 +2,45 @@
 //! The retained source room supplies its exit; no client chooses a Channel/cell.
 
 use crate::durability::activity_handoff::{
-    ActivityRefusal, ActivityReturnPlacement, ActivityReturnReason, ActivityReturnReceipt,
-    ActivityReturnRequest,
+    ActivityHandoffOwner, ActivityRefusal, ActivityReturnOutcome, ActivityReturnPlacement,
+    ActivityReturnReason, ActivityReturnReceipt, ActivityReturnRequest,
 };
+use crate::durability::character_last_position::LastVitals;
+use crate::durability::fresh_admission::FreshAdmissionStore;
 #[cfg(any(test, feature = "test-support"))]
 use crate::foundation::GameSessionId;
-use crate::foundation::RuntimeScopeRefV1;
+use crate::foundation::{
+    ActivityTransferMember, CharacterLease, ControlLossMark, GameSessionState,
+    MovementLocalPosition, RuntimeScopeRefV1,
+};
 use crate::gameplay_transport::host::{ActivitiesHost, ActivitiesOwner};
-use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession;
-use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity::NativeActivityOutcome;
+use crate::gameplay_transport::native_activity::{
+    activity_continuity, finish_activity_kills, seal_activity_kills,
+};
+use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::ScopeKey;
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
+    AdmissionRefusal, AdmittedSession, ConnectionIdentifiers, ControllerBinding, FirstEntryOutcome,
+    SessionContinuity,
+};
+use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::{DrainOutcome, ReleaseEnd};
+use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity::{
+    NativeActivityCommit, NativeActivityOutcome,
+};
+use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity_return::{
+    ActivityReturnAttemptKey, NativeActivityReturnAttempt,
+};
+use oteryn_gameplay_dispatch_core::gameplay_transport::source_boss_exit::SourceBossExitProof;
+use oteryn_gameplay_dispatch_core::gameplay_transport::{
+    AdmissionOwners, AdmissionRetryBudget, HOLD_STEP, SecureIdentifiers, SessionDeath,
+    canonical_uuid, item_fence_of, operator_event, respawn_cell_admissible,
+};
+use std::ops::Deref;
 use std::sync::Arc;
 
-impl<'a, 'f, 's, H: ActivitiesHost<'a>> ActivitiesOwner<'_, 'a, 'f, 's, H> {
+impl<'a, 'f, 's, H> ActivitiesOwner<'_, 'a, 'f, 's, H>
+where
+    H: ActivitiesHost<'a> + Deref<Target = AdmissionOwners<'a, 'f, 's>>,
+{
     #[allow(clippy::result_unit_err)]
     pub async fn prune_refused_activity_returns(
         &self,
@@ -102,8 +129,7 @@ impl<'a, 'f, 's, H: ActivitiesHost<'a>> ActivitiesOwner<'_, 'a, 'f, 's, H> {
                 ActivityRefusal::InvalidInput,
             ));
         }
-        self.host
-            .prepare_native_activity_return(admitted, Some(command_id), reason, None)
+        self.prepare_native_activity_return(admitted, Some(command_id), reason, None)
             .await
     }
 
@@ -132,8 +158,7 @@ impl<'a, 'f, 's, H: ActivitiesHost<'a>> ActivitiesOwner<'_, 'a, 'f, 's, H> {
                 ActivityRefusal::InvalidInput,
             ));
         }
-        self.host
-            .prepare_native_activity_return(admitted, None, reason, None)
+        self.prepare_native_activity_return(admitted, None, reason, None)
             .await
     }
 
@@ -168,8 +193,7 @@ impl<'a, 'f, 's, H: ActivitiesHost<'a>> ActivitiesOwner<'_, 'a, 'f, 's, H> {
         admitted: AdmittedSession,
         proof: oteryn_gameplay_dispatch_core::gameplay_transport::source_boss_exit::SourceBossExitProof,
     ) -> Result<NativeActivityOutcome, ()> {
-        self.host
-            .prepare_native_activity_return(admitted, None, ActivityReturnReason::Exit, Some(proof))
+        self.prepare_native_activity_return(admitted, None, ActivityReturnReason::Exit, Some(proof))
             .await
     }
 
@@ -200,7 +224,7 @@ impl<'a, 'f, 's, H: ActivitiesHost<'a>> ActivitiesOwner<'_, 'a, 'f, 's, H> {
                 continue;
             }
             if let NativeActivityOutcome::Committed(commit) =
-                self.host.finish_native_activity_return(pending).await?
+                self.finish_native_activity_return(pending).await?
             {
                 self.publish_activity_commit(&commit)?;
                 return Ok(self.activity_runtimes.current_connection(admitted));
@@ -239,7 +263,7 @@ impl<'a, 'f, 's, H: ActivitiesHost<'a>> ActivitiesOwner<'_, 'a, 'f, 's, H> {
                 .background_unit(
                     "activity-returns",
                     index + 1,
-                    self.host.finish_native_activity_return(pending),
+                    self.finish_native_activity_return(pending),
                 )
                 .await
             {
@@ -253,6 +277,10 @@ impl<'a, 'f, 's, H: ActivitiesHost<'a>> ActivitiesOwner<'_, 'a, 'f, 's, H> {
         if complete { Ok(()) } else { Err(()) }
     }
 }
+
+include!("native_activity_return/prepare.rs");
+
+include!("native_activity_return/finish.rs");
 
 pub fn return_receipt_matches(
     request: &ActivityReturnRequest,

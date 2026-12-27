@@ -2,7 +2,6 @@
 use super::super::ComposedFreshAdmission;
 #[cfg(test)]
 use super::runtime::ActivityHandoffScene;
-use crate::foundation::GameSessionId;
 #[cfg(test)]
 use crate::foundation::MovementLocalPosition;
 #[cfg(test)]
@@ -11,22 +10,6 @@ pub(super) use oteryn_gameplay_dispatch_activities::gameplay_transport::soulpit:
 use std::collections::BTreeMap;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in crate::gameplay_transport) async fn emit_soulpit_entry_effects(
-        &self,
-        connections: &[(
-            super::super::connection::AdmittedSession,
-            super::super::connection::AdmittedSession,
-        )],
-    ) -> Result<Vec<(GameSessionId, u64)>, ()> {
-        self.activities()
-            .emit_soulpit_entry_effects(connections)
-            .await
-    }
-
-    pub(in crate::gameplay_transport) async fn activate_soulpit_obelisk(&self) -> Result<(), ()> {
-        self.activities().activate_soulpit_obelisk().await
-    }
-
     pub(super) async fn reset_soulpit_obelisk(&self) -> Result<(), ()> {
         self.activities().reset_soulpit_obelisk().await
     }
