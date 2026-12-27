@@ -284,7 +284,7 @@ async fn scenario(h: &Harness) -> TestResult {
         .tile(grate.x, grate.y, grate.floor)
         .ok_or("grate tile")?;
     assert_eq!(object.depths(), &[0, 0]);
-    assert_eq!(object.unique(1), Some(3073));
+    assert_eq!(object.unique(1).map(|entry| entry.unique), Some(3073));
     let crowbar = tool
         .item
         .strip_prefix("oteryn:item.tibia.i")

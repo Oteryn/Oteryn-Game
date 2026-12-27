@@ -413,8 +413,8 @@ async fn defeat_root_guards(
                 .level
                 >= room.minimum_level
         );
-        crate::gameplay_transport::grizzly_kills::capture_encounter_admission(
-            o,
+        oteryn_gameplay_dispatch_quests::gameplay_transport::grizzly_kills::capture_encounter_admission(
+            &o.quests(),
             &runtime,
             &[(actor, a.game_session_id)],
         )
