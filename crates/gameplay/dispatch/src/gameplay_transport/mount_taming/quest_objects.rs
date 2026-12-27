@@ -1,7 +1,7 @@
 //! Closed carried-tool callbacks routed through the existing World receipt owner.
 use oteryn_gameplay_quests::quest::{
     live_targets, rottin_walls, shards_laboratory, targuna_ram, threatened_dreams,
-    world_callbacks::{Callback, ItemOnTarget, timira_water},
+    world_callbacks::{Callback, ItemOnTarget, Trigger, timira_water},
     world_contributions,
 };
 
@@ -89,6 +89,18 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                 callback.native_rule,
                 Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::IceSealPaint { .. })
             ))
+}
+
+/// Every row whose selected tool acts on an object of the map file. This is the only
+/// owner of such a row, so a row that no route above names must not be lost here.
+pub(crate) fn takes_tool(callback: &Callback) -> bool {
+    accepts(callback)
+        || (callback.trigger == Trigger::Use
+            && callback.requires_world_admission
+            && callback
+                .item_on_target
+                .as_ref()
+                .is_some_and(|tool| tool.selected_instance))
 }
 
 /// Match the exact production key of the required tool or an authored alternative.
@@ -390,6 +402,33 @@ mod tests {
                 Some("oteryn:item.tibia.i17673")
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn every_selected_tool_of_a_map_object_is_taken() -> Result<(), String> {
+        let callbacks = world_callbacks::load()?;
+        let lost: Vec<_> = callbacks
+            .iter()
+            .filter(|row| {
+                row.trigger == Trigger::Use
+                    && row
+                        .item_on_target
+                        .as_ref()
+                        .is_some_and(|tool| tool.selected_instance)
+                    && !takes_tool(row)
+            })
+            .map(|row| row.key.as_str())
+            .collect();
+        assert!(lost.is_empty(), "{lost:?}");
+        let idols: Vec<_> = callbacks
+            .iter()
+            .filter(|row| {
+                row.key
+                    .starts_with("oteryn:quest-callback/dream-courts/idol-")
+            })
+            .collect();
+        assert!(!idols.is_empty() && idols.iter().all(|row| takes_tool(row)));
         Ok(())
     }
 
