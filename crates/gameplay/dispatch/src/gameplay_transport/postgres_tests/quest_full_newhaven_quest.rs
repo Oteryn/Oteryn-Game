@@ -116,10 +116,11 @@ async fn play(h: &Harness) -> TestResult {
         map.map_revision_digest(),
         ISLET_TEMPLE,
     );
-    let deps = Dependencies::with_content(
+    let deps = Dependencies::with_content_and_capacity(
         channel_pin,
         room,
         crate::spell::cast::v1_spell_book().map_err(debug)?,
+        5, // The player, three named NPCs and a live Muglex opponent.
     )?;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(active);
@@ -218,6 +219,7 @@ async fn play(h: &Harness) -> TestResult {
     let mut credit = 0;
     let mut reward_xp = None;
     for step in &doc.steps {
+        eprintln!("Newhaven {}", step.label);
         match &step.action {
             Action::Walk(cell, reach) => {
                 relocate(
@@ -309,6 +311,7 @@ async fn play(h: &Harness) -> TestResult {
         }
     }
     let before = reward_xp.ok_or("missing Gustavo report")?;
+    eprintln!("Newhaven Lost Wisdom");
     relocate(&owner, &admitted, beside(v)).await?;
     talk(&mut owner, &admitted, librarian, 200, "hi").await?;
     talk(&mut owner, &admitted, librarian, 201, "mission").await?;
@@ -367,6 +370,7 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(xp(h).await?, before + 800);
 
     // Prepare only any remaining training needed for the ferry.
+    eprintln!("Newhaven ferry");
     let current:i64=sqlx::query_scalar("SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
     if current < i64::from(level) {
         raise_level(&owner, &admitted, level, 202).await?;
