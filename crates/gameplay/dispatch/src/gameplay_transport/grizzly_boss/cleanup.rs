@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(test)]
 use crate::monster_owner_cycle::respawn_job::RespawnExit;
 
 impl ComposedFreshAdmission<'_, '_, '_> {

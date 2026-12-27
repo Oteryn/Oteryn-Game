@@ -1,6 +1,7 @@
 //! Crystal9f5 grimvale.lua:72-92 snapshots players at30/45m and returns them60s later.
 use super::*;
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_quests::gameplay_transport::raid_live_world::feroxa_spectators::{FeroxaSpectators};
+#[cfg(test)]
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_quests::gameplay_transport::raid_live_world::feroxa_spectators::FeroxaSpectators;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[cfg(test)]

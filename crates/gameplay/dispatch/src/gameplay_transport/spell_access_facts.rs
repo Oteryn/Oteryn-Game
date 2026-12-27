@@ -21,16 +21,18 @@ use sqlx::{Postgres, Transaction};
 #[cfg(test)]
 use std::collections::BTreeMap;
 
+pub use oteryn_gameplay_dispatch_combat::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_combat::gameplay_transport::spell_access_facts::WheelCastAccess;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_combat::gameplay_transport::spell_access_facts::retain_wheel_read;
+#[cfg(test)]
 pub use oteryn_gameplay_dispatch_combat::gameplay_transport::spell_access_facts::{
     AccessFactsError, read_owned_cast_facts_in_transaction,
 };
+#[cfg(test)]
 pub use oteryn_gameplay_dispatch_combat::gameplay_transport::spell_access_facts::{
-    CurrentSpellAccessOwner, UnavailableAccessOwner, load_owned_cast_facts_in_transaction,
-    owner_registration, qualify_owned_cast_read, qualify_raw_owned_cast_facts,
+    UnavailableAccessOwner, load_owned_cast_facts_in_transaction, owner_registration,
 };
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::spell_access_facts::{
     cast_wheel_ruleset, project_wheel_effects,
@@ -39,6 +41,7 @@ pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::spell_access
 use oteryn_gameplay_dispatch_combat::gameplay_transport::spell_access_facts::{
     project_wheel_stages, wheel_raw_matches_binding,
 };
+#[cfg(test)]
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::spell_access_facts::OwnedCastRead;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::spell_access_facts::draws_from_a_quiver;
 

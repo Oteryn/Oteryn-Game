@@ -38,8 +38,10 @@ use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 #[cfg(test)]
 use tokio::time::{Duration, Instant};
 
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::container_view::ContainerObservation;
+#[cfg(test)]
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::container_view::{
-    ContainerObservation, MAX_VIEW_COMMANDS_PER_WINDOW, VIEW_COMMAND_WINDOW, ViewCommandWindow,
+    MAX_VIEW_COMMANDS_PER_WINDOW, VIEW_COMMAND_WINDOW, ViewCommandWindow,
 };
 pub use oteryn_gameplay_dispatch_items::gameplay_transport::container_view::{
     ContainerPlan, ContainerViewState, PendingOpen,

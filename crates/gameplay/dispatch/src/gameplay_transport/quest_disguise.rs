@@ -3,6 +3,7 @@ use super::ComposedFreshAdmission;
 #[cfg(test)]
 use super::GameSessionId;
 
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_disguise::qualified_carried_disguise;
 
 impl ComposedFreshAdmission<'_, '_, '_> {

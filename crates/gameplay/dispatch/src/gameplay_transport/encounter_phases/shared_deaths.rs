@@ -1,4 +1,5 @@
 //! The shared encounter registry counts canonical native deaths for two independent windows.
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 #[allow(unused_imports)]

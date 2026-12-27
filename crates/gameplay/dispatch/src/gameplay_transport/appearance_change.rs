@@ -36,6 +36,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.items().set_mount(actor, command, riding).await
     }
 
+    #[cfg(test)]
     pub(super) async fn refresh_riding(
         &self,
         actor: ExactActorRef,

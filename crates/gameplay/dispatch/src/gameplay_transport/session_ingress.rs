@@ -12,7 +12,9 @@ use crate::durability::command_replay::CommittedCommandProof;
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::foundation::{CommandId, FoundationProtocolError, GameSessionId};
+#[cfg(test)]
 use base64::Engine;
+#[cfg(test)]
 use sha2::Digest;
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -29,14 +31,16 @@ mod buffered_step_tests;
 mod native_tests;
 #[path = "session_ingress/replay_visibility.rs"]
 mod replay_visibility;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::WriteState;
 #[path = "session_ingress/pending_use.rs"]
 mod pending_use;
 #[path = "session_ingress/receipt_recovery.rs"]
 mod receipt_recovery;
+#[cfg(test)]
+pub(super) use pending_use::MapPickupReply;
 pub(super) use pending_use::{
-    ItemMutationReceipt, MapPickupReply, RotationReply, TerrainQuestController, TimedReply,
-    UseReceipt,
+    ItemMutationReceipt, RotationReply, TerrainQuestController, TimedReply, UseReceipt,
 };
 
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::SessionCommandStream;

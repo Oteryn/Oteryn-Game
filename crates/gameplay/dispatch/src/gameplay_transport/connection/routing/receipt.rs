@@ -14,9 +14,7 @@ use oteryn_protocol_oteryn::{
     },
 };
 
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::routing::receipt::{
-    original_wire, probed, probed_wire,
-};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::routing::receipt::{original_wire, probed};
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::routing::receipt::{
     PROBED_COMMAND, ProbedCommand,
 };

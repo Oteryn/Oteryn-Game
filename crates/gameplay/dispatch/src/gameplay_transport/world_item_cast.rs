@@ -3,14 +3,10 @@
 //! result nor a historical receipt can supply current player or Content authority.
 use super::native_combat_cast::NativeCastDispatch;
 use super::{SpellCastIntent, SpellCastOutcome};
-use crate::durability::spell_items_abi::*;
 use crate::foundation::{ExactActorRef, GameSessionId};
 
 #[path = "world_item_cast/from_memory.rs"]
 mod from_memory;
-
-pub use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::world_item_cast::restore_parked_world_items;
-pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::world_item_cast::PreparedWorldItemCast;
 
 impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn cast_world_items<

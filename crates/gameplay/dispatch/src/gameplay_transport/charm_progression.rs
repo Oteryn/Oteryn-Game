@@ -3,8 +3,10 @@ use super::ComposedFreshAdmission;
 use super::connection::AdmittedSession;
 use super::guild_intent::GuildReply;
 use crate::foundation::CommandRef;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::canonical_races;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::{
-    bestiary_race_completion_threshold, canonical_bosses, canonical_races, fee_change,
+    bestiary_race_completion_threshold, canonical_bosses, fee_change,
 };
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::charm_progression::offered;

@@ -47,6 +47,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    #[cfg(test)]
     pub(super) async fn recover_coin_use(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,

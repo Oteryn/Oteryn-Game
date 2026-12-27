@@ -4,9 +4,8 @@
     dead_code,
     reason = "spell import candidate; awaits its production owner caller"
 )]
-pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_movement::{
-    StepInChannel, step_in_channel_with_source_step,
-};
+#[cfg(test)]
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_movement::StepInChannel;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_movement::{
     bundle_duration_onto, prewalk_forecast, spell_state_speed,
 };

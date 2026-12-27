@@ -33,7 +33,6 @@
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::house;
-pub use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::tile_pos;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::{
     DecoratedFacts, HouseBaseMapEntry,
 };
@@ -75,10 +74,10 @@ use oteryn_protocol_oteryn::world_object::UseDisposition;
 #[allow(unused_imports)]
 use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::placement_key_for_target;
+#[cfg(test)]
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::MapHandleTarget;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::{
-    MapHandleTarget, MapObjectTarget, MapTargetRefusal, MapViewSource, resolve_map_handle,
-    resolve_map_target,
+    MapObjectTarget, MapTargetRefusal, MapViewSource, resolve_map_handle, resolve_map_target,
 };
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
@@ -87,15 +86,19 @@ mod tests;
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 pub(super) use tests::external_container_map;
 
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::HouseMapEntry;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::{
-    MapPlan, MapUpdate, MapViewError, PlanBuffers, SessionMapView, carried_in_domain_1,
-    move_source_outcome, plan,
+    MapUpdate, MapViewError, SessionMapView,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::{
     Slot, advance, plan_with, position,
+};
+#[cfg(test)]
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::{
+    carried_in_domain_1, move_source_outcome, plan,
 };
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

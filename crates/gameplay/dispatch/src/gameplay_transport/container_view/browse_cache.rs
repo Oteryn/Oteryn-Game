@@ -13,7 +13,6 @@ use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 #[allow(unused_imports)]
 use std::sync::Arc;
 
-pub use oteryn_gameplay_dispatch_core::gameplay_transport::container_view::browse_cache::BrowseLease;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::container_view::browse_cache::BrowseFields;

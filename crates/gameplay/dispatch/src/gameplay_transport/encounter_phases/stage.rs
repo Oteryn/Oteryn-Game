@@ -1,5 +1,4 @@
 //! What a room fight reads from the world around its runtime, and what it publishes.
-use super::*;
 #[cfg(test)]
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 

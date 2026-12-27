@@ -251,6 +251,7 @@ mod soul_war_callbacks;
 mod soul_war_cloak_blood;
 mod soul_war_entry;
 mod soul_war_malice;
+#[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_scene;
 mod soul_war_world;
 mod soulpit;
@@ -311,6 +312,7 @@ mod world_respawns;
 pub mod world_spatial;
 // End sorted module declarations.
 
+#[cfg(test)]
 use crate::map::boot::BundleCollisionIndexExt;
 use bundle_map_position::bundle_map_position;
 #[cfg(test)]
@@ -377,12 +379,7 @@ use crate::foundation::fresh_admission_durability::{
     FreshAdmissionCommitAuthorizationV1, FreshAdmissionCommitRequestV1,
     FreshAdmissionDurabilityFlowV1, FreshAdmissionDurableOutcomeV1,
 };
-use crate::foundation::{
-    AccountPresenceClaimV1, ControlLossAuthorizationV1, ControlLossCauseV1, ControlLossEpochRefV1,
-    ControlLossFlowV1, ControlLossHistoryV1, ControlLossMark, ControlLossObservationV1,
-    ControlLossOutcomeV1, RecoveryProtectionContinuityV1, RecoveryProtectionRearmV1,
-    RecoveryProtectionUseV1,
-};
+use crate::foundation::{ControlLossCauseV1, ControlLossEpochRefV1, ControlLossMark};
 pub use command_write::{PendingCommand, ReceiptOutcome, ReceiptReadFailure};
 pub(crate) use command_write::{
     WriteState, current_write, database_unreadable, record_committed, record_unresolved,
@@ -679,28 +676,30 @@ pub use monster_plan::{MonsterPlanning, set_monster_planning};
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::{
     ACCEPT_ERROR_PAUSE, AdmissionRetryBudget, AuthorizedRespawn, COMMAND_HOLDER_WINDOW,
-    ChannelOwnedLossSource, DeathCommit, EXPIRY_ATTEMPTS, EXPIRY_MAX_BACKOFF, EXPIRY_SLACK,
-    FRESH_ADMISSION_ROUNDS, FenceHold, FenceStep, FirstEntryExpectation, HOLD_STEP,
-    HOLDER_RETRY_FLOOR, LaneStepError, MAX_ENTRY_FRAME_WITHOUT_UNIT, PARK_COMMAND, PositionWait,
-    PreparedRequest, QUEST_OBLIGATION_RETRY, QUEST_RETRY_CADENCE, QUEST_UNREAD_RETRY,
+    DeathCommit, EXPIRY_ATTEMPTS, EXPIRY_MAX_BACKOFF, EXPIRY_SLACK, FRESH_ADMISSION_ROUNDS,
+    FenceHold, FenceStep, FirstEntryExpectation, HOLD_STEP, HOLDER_RETRY_FLOOR, LaneStepError,
+    MAX_ENTRY_FRAME_WITHOUT_UNIT, PositionWait, PreparedRequest, QUEST_RETRY_CADENCE,
     RECONCILE_ATTEMPTS, RECONCILE_BACKOFF, ReconciliationDisposition, ReleaseAttempt,
     SQL_RETRY_UNTIL, SessionDeath, SettledRespawn, TerminalRelease, TransitionFence, UnendedSettle,
     achievement_notification, admitted_respawn_consumed, canonical_uuid, death_commit_refusal,
-    death_flush_permits_settle, detect_parked_command, durability_error_token, earned_notice,
-    ends_session, familiar_login_first_entry, first, first_entry_authority_is_current,
-    flag_checkout_ref, flag_lane_checkout, format_connection_trace, fresh_grant_refusal,
-    holder_attempt, holder_wait_guarded, item_command_retry_deadline,
-    log_monster_target_protection_start, observe_parking, operation_deadline, operator_event,
-    operator_event_with_trace, owns_fresh_session, park_command, pending_holder_busy,
-    periodic_read_contention, place_authorized_respawn_at, player_death_request,
-    post_entry_progression_refusal, progression_pass_refused, record_callback_resume_refusal,
-    record_entry_decision, record_entry_decision_with_holder, record_join_progress,
-    record_join_progress_with_cause, refuse_arrival, report_checkout_failure,
-    report_source_callback_retained, respawn_cell, respawn_cell_admissible, respawn_in_order,
-    respawned_first_entry, retries_release, retries_training_after, settle_session_death,
-    settled_respawn_disposition, source_callback_ended, source_commit_definitely_rejected,
-    transient_preparation, unix_seconds, with_fresh_command_window, with_fresh_window,
-    within_operation, without_command_parking, without_holder_wait, writes_after_progression,
+    death_flush_permits_settle, detect_parked_command, earned_notice, ends_session,
+    familiar_login_first_entry, first, first_entry_authority_is_current, flag_checkout_ref,
+    flag_lane_checkout, format_connection_trace, fresh_grant_refusal, holder_attempt,
+    holder_wait_guarded, item_command_retry_deadline, log_monster_target_protection_start,
+    observe_parking, operation_deadline, operator_event, operator_event_with_trace,
+    owns_fresh_session, park_command, pending_holder_busy, place_authorized_respawn_at,
+    player_death_request, progression_pass_refused, record_entry_decision,
+    record_entry_decision_with_holder, record_join_progress, record_join_progress_with_cause,
+    refuse_arrival, report_checkout_failure, respawn_cell, respawn_cell_admissible,
+    respawn_in_order, respawned_first_entry, retries_release, retries_training_after,
+    settle_session_death, settled_respawn_disposition, source_callback_ended,
+    transient_preparation, unix_seconds, with_fresh_command_window, within_operation,
+    without_command_parking, without_holder_wait, writes_after_progression,
+};
+#[cfg(test)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::{
+    ChannelOwnedLossSource, PARK_COMMAND, durability_error_token, post_entry_progression_refusal,
+    source_commit_definitely_rejected,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -722,9 +721,10 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::{
     ProgressionSessions, SAME_SESSION_GRACE_SECONDS, SecureIdentifiers, SessionProgressionBinding,
 };
 
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::repeatable_read_refusal;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::{
     checkout_outcome, command_refused, flag_busy, flag_checkout, item_fence_of,
-    repeatable_read_refusal,
 };
 
 #[cfg(test)]

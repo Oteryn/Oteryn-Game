@@ -34,6 +34,7 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::map_door::{
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::map_door::WORLD_ACTIONS_PER_TURN;
+#[cfg(test)]
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::map_door::WorldActionGate;
 #[cfg(test)]
 #[allow(unused_imports)]

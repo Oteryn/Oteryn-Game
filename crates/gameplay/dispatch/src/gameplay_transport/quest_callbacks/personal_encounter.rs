@@ -9,6 +9,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::personal
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::personal_encounter::MAX_PERSONAL_ENCOUNTERS;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::personal_encounter::Cohorts;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::personal_encounter::Origin;

@@ -1,4 +1,5 @@
 //! Canonical native-creature housekeeping; this never creates a monster think.
+#[cfg(test)]
 use super::*;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

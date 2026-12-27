@@ -3,9 +3,9 @@ use super::ComposedFreshAdmission;
 use super::kill_reward::PendingKillSettlement;
 use crate::durability::DurabilityError;
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_kills::Recipient;
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_kills::KILL_FEEDBACK;
 
+#[cfg(test)]
 pub(super) async fn settle(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     entry: &PendingKillSettlement,

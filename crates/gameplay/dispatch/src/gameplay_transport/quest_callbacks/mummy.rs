@@ -6,10 +6,12 @@ use super::*;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::mummy::Pending;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
     pub(super) async fn reconcile_mummy_use(&self, session: GameSessionId) -> bool {
         self.quests().reconcile_mummy_use(session).await
     }
 
+    #[cfg(test)]
     pub(super) async fn use_mummy_jar(
         &self,
         actor: ExactActorRef,

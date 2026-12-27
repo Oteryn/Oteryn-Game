@@ -1,9 +1,9 @@
 //! One original native Think batch and its ordered, cancellation-safe consumers.
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 use std::sync::Arc;
 
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::retained::PendingProfilePass;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::retained::ProfilePassOwner;

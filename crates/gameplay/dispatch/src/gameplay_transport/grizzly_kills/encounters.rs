@@ -1,4 +1,5 @@
 //! Native room admissions share the existing death capture owner and its lock order.
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 #[allow(unused_imports)]

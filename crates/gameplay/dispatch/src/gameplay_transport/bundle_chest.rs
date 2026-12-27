@@ -12,12 +12,12 @@ use crate::content::{
 #[cfg(test)]
 use crate::durability::reward_claim_mint::{RewardClaimMintError, RewardClaimRefusal};
 use crate::foundation::ExactActorRef;
-pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::bundle_chest::{
-    item_ref, outcome, reward_occurrence,
-};
 #[cfg(test)]
 use oteryn_gameplay_dispatch_items::gameplay_transport::bundle_chest::{
     logged_mint_refusal, validate_direct_reward_fluids,
+};
+pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::bundle_chest::{
+    outcome, reward_occurrence,
 };
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::bundle_chest::{

@@ -6,11 +6,11 @@ use super::item_ref_admission::{NativeItemWeights, definition_ref};
 use super::item_view::ItemKey;
 use crate::durability::item_loop_move::{DepotMove, LoopMoveRefusal, LoopMoveReplay};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::depot::locker;
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::depot::{
     LOCKER_REACH, locker_in,
 };
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::depot::{locker, locker_within};
 use oteryn_protocol_oteryn::depot::{
     DepotAction, DepotEntry, DepotIntent, DepotOutcome, DepotReply, DepotRequest,
     encode_depot_request,

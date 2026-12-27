@@ -1,6 +1,7 @@
 //! Ordinary authored abilities use the same retained, fenced source transaction
 //! as native combat. Actor identities, map flags and target predecessors come
 //! from the actual owners; the client supplies only a spatial proposal.
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 use crate::spell::ResolvedEffect;
@@ -15,8 +16,10 @@ use crate::spell::native_combat::Element;
 #[cfg(test)]
 use sha2::Digest;
 
+#[cfg(test)]
 pub use oteryn_gameplay_spell_rules::dispatch_plans::ordinary_combat::applicable;
 
+#[cfg(test)]
 pub use oteryn_gameplay_spell_rules::ordinary_combat::World;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::ordinary_combat::ability;

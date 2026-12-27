@@ -1,4 +1,5 @@
 //! Owner qualification, spatial facts, preview and live native combat phases.
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 use crate::spell::native::CompiledNativeSpellPlanExt;

@@ -8,7 +8,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::novelty_item
 mod shield_slam;
 #[path = "actor_spell/soul_war_torment.rs"]
 mod soul_war_torment;
-pub(in crate::gameplay_transport) use novelty_item_owner::NoveltyEffectRequest;
 pub use oteryn_protocol_oteryn::actor_spell::*;
 #[path = "actor_conditions.rs"]
 #[allow(
@@ -121,7 +120,6 @@ mod owned_source_tick_tests;
 #[path = "actor_spell_source_creature_dot_owner_tests.rs"]
 mod source_creature_dot_owner_tests;
 
-pub(in crate::gameplay_transport) use drome_modifiers::DromeHealthLoss;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::drome_modifiers;
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{ChannelSpellStates, PendingSpellMarker, SpellCastOutcome};

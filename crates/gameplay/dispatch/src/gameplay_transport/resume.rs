@@ -33,9 +33,11 @@ use crate::foundation::FoundationProtocolError as Error;
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1,
 };
+#[cfg(test)]
+use crate::foundation::fnd04_verifier::RecoveryDurabilityEvidenceSourceV2;
 use crate::foundation::fnd04_verifier::{
-    RecoveryCurrentEvidence, RecoveryDurabilityEvidenceSourceV2, VerifiedRecoveryDurabilityFactsV2,
-    fresh_grant_signing_key_id, recovery_source_sealed,
+    RecoveryCurrentEvidence, VerifiedRecoveryDurabilityFactsV2, fresh_grant_signing_key_id,
+    recovery_source_sealed,
 };
 use crate::foundation::{
     AuthorityEvidenceFenceV1, CommandId, CompleteFastReconnectBindingV1,

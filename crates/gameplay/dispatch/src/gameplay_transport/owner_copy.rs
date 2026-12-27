@@ -65,6 +65,8 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 #[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::DiscoveryCopy;
+#[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::GearState;
 #[cfg(test)]
@@ -80,7 +82,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::{
     CAST_FOR, ENDED_READS, FORGOTTEN_READS, HOLD_AFTER,
 };
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::{
-    DiscoveryCopy, OwnerCopies, Part, Whose,
+    OwnerCopies, Part, Whose,
 };
 
 impl ComposedFreshAdmission<'_, '_, '_> {

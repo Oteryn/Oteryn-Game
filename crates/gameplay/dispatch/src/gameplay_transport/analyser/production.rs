@@ -1,5 +1,4 @@
 //! The owner-facing producer and connection reads. All live reads use their runtime guard.
-use super::*;
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 
 impl ComposedFreshAdmission<'_, '_, '_> {

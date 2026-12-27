@@ -15,6 +15,7 @@ use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::task_board::bounty_talisman::activated;
+#[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::task_board::bounty_talisman::{apply_spell_bonuses_with_leech, hit_bonuses};
 #[cfg(test)]
 #[allow(unused_imports)]

@@ -12,5 +12,5 @@
 pub use oteryn_gameplay_items::corpse_open::OpenDecision;
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::corpse_open::{
-    CloseTrigger, UseItemTarget, closes, decide_open, within_reach,
+    CloseTrigger, UseItemTarget, within_reach,
 };

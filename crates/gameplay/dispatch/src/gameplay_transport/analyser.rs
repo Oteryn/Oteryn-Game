@@ -14,14 +14,17 @@ use oteryn_protocol_oteryn::analyser::{AnalyserFact, AnalyserImpact};
 #[allow(unused_imports)]
 use oteryn_protocol_oteryn::damage_element::DamageElement;
 
+#[cfg(test)]
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::analyser::AnalyserStreams;
 #[cfg(test)]
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::analyser::DeathReceipts;
+#[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::analyser::HitSource;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::analyser::element;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::analyser::race;
 #[cfg(test)]
 #[allow(unused_imports)]

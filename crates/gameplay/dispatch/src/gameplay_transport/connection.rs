@@ -11,7 +11,9 @@ pub use super::item_look::LookReply;
 pub use authority::{AchievementNoticeObservation, DepotObservation, FreshAdmissionAuthority};
 mod gameplay_idle;
 pub(super) mod join_recovery;
-pub use gameplay_idle::{GameplayIdlePolicy, GameplayIdleState};
+pub use gameplay_idle::GameplayIdlePolicy;
+#[cfg(test)]
+pub use gameplay_idle::GameplayIdleState;
 use join_recovery::{UnpublishedJoin, join_published, join_requires_recovery};
 mod moved_step;
 #[cfg(test)]
@@ -21,7 +23,7 @@ pub(super) use serve::{
     ItemUseContention, regression_item_use_with_busy_holder, regression_world_use_with_busy_holder,
 };
 mod routing;
-pub(super) use routing::receipt::{original_wire, probed};
+pub(super) use routing::receipt::original_wire;
 #[cfg(test)]
 pub(super) async fn route_wheel_gift_status_for_test(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
@@ -242,7 +244,6 @@ pub(super) async fn test_container_seek_frame<A: FreshAdmissionAuthority>(
 pub(super) mod serve;
 use crate::gameplay_transport::item_move::CorpsePickupError;
 use routing::Dispatch;
-pub(crate) use serve::reject_unavailable_use;
 #[cfg(feature = "qualification-clock")]
 pub(super) use serve::step_clock_trace;
 #[cfg(test)]

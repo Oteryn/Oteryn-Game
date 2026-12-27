@@ -23,6 +23,7 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_tr
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::vitals::draw;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::vitals::publish;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::vitals::choose_band;

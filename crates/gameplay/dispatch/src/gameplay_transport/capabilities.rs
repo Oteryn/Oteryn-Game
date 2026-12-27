@@ -78,11 +78,14 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::SELECTABLE_
 use oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::offers;
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::{
-    BUNDLE_WORLD_OFFERED_CAPABILITIES, ITEM_VIEW_OFFERED_CAPABILITIES, OfferedCapability,
-    PRODUCTION_OFFERED_CAPABILITIES, SELECTED_CAPACITY, SelectedCapabilities, WORLD_WEATHER,
-    with_weather_offer,
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, OfferedCapability, PRODUCTION_OFFERED_CAPABILITIES,
+    SELECTED_CAPACITY, SelectedCapabilities, with_weather_offer,
+};
+#[cfg(test)]
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::{
+    ITEM_VIEW_OFFERED_CAPABILITIES, WORLD_WEATHER,
 };
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::{
-    BUNDLE_WORLD_UNTIMED_OFFERED_CAPABILITIES, retain_receipt_offer,
-};
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::BUNDLE_WORLD_UNTIMED_OFFERED_CAPABILITIES;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::retain_receipt_offer;

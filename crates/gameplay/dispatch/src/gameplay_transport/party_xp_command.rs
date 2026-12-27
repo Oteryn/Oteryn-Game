@@ -1,6 +1,8 @@
 //! Registers the shared experience command of `oteryn-gameplay-dispatch-social`.
 use super::ComposedFreshAdmission;
+#[cfg(test)]
 use crate::foundation::{ExactActorRef, GameSessionId};
+#[cfg(test)]
 use oteryn_protocol_oteryn::chat::{ChatIntent, ChatIntentResult};
 
 impl ComposedFreshAdmission<'_, '_, '_> {

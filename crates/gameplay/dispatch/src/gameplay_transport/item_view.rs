@@ -35,7 +35,9 @@
 pub mod corpse_open;
 mod handle_table;
 
-pub use handle_table::{ItemHandleTable, View};
+pub use handle_table::ItemHandleTable;
+#[cfg(test)]
+pub use handle_table::View;
 
 #[cfg(test)]
 use super::world_spatial::{
@@ -62,6 +64,7 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::{
     ItemViewError, ItemViewSnapshotDomain, SessionItemView, ViewItem, inventory_from_backpack,
 };
 
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::appearance_of;
 
 #[cfg(test)]

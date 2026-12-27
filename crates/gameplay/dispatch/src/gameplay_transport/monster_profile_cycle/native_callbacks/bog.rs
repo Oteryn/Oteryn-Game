@@ -1,4 +1,5 @@
 //! Crystal201189f plagirath_bog.lua44-58: immediate TARGET outfit, never caster.
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 #[allow(unused_imports)]

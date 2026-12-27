@@ -1,4 +1,5 @@
 //! Conditions consume the sole native actor-slot store.
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 use crate::foundation::ConditionOwnerError;
@@ -8,7 +9,6 @@ use crate::foundation::{
     ActorConditionTransition, ApplicationFacts, ConditionDefinition, ConditionSource,
     RuntimeWorkStamp, ScopeRuntimeFence, StatusKind,
 };
-use crate::monster_combat_lane::native_conditions::*;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "actor_charm_cleanse_tests.rs"]

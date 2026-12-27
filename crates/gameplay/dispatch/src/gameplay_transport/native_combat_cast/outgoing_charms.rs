@@ -1,4 +1,5 @@
 //! One retained outgoing-charm decision beside the original numerical cast.
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 #[allow(unused_imports)]

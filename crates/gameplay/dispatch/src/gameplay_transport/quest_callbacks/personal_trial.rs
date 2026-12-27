@@ -2,6 +2,7 @@
 #[cfg(test)]
 use super::*;
 
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::personal_trial::cleanup;
 
 #[cfg(test)]

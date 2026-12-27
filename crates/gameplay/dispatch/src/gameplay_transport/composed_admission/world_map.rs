@@ -32,6 +32,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.owners.bundle_map()
     }
 
+    #[cfg(test)]
     pub(in crate::gameplay_transport) fn observation(
         runtime: &ChannelRuntimeV1,
         position: crate::foundation::MovementLocalPosition,

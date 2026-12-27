@@ -13,6 +13,7 @@ use crate::spell::Vocation;
 #[cfg(test)]
 use crate::spell::cast::CharacterCastFacts;
 
+#[cfg(test)]
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::level_up_live::LevelRefresh;
 #[cfg(test)]
 #[allow(unused_imports)]

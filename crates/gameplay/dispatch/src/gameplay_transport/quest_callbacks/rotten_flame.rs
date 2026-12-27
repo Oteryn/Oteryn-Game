@@ -3,12 +3,12 @@ use super::*;
 use crate::durability::quest_state::rotten_flame::RottenFlameUse;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::rotten_flame::INTERRUPT_FLAME_VISUAL;
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::rotten_flame::{prepare_public_reset, publish};
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::rotten_flame::selected;
 
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 pub(super) fn qualify(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     runtime: &ChannelRuntimeV1,

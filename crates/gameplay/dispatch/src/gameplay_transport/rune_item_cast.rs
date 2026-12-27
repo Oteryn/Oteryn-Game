@@ -10,10 +10,8 @@ use crate::durability::spell_items_abi::{DurableInventoryConsumption, InventoryC
 #[cfg(test)]
 use oteryn_gameplay_durability::durability::native_world_items::QualifiedItemDefinition;
 
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::rune_item_cast::{source_context};
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::rune_item_cast::equipment_successor;
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::rune_item_cast::{current_revision};
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::rune_item_cast::reserve;

@@ -29,7 +29,9 @@ use oteryn_gameplay_foundation::foundation::condition::{
 #[allow(unused_imports)]
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::underwater_drown::{is_environment_drown, underwater};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::underwater_drown::underwater;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::underwater_drown::is_environment_drown;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::underwater_drown::{DROWN_DEFINITION_KEY, DROWN_SOURCE, UNDERWATER_GROUND_IDS, drown_definition};

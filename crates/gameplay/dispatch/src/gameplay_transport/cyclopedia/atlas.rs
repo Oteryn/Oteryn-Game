@@ -9,6 +9,7 @@ use oteryn_gameplay_dispatch_progression::gameplay_transport::cyclopedia::atlas:
 use oteryn_protocol_oteryn::cyclopedia::geometry as wire;
 #[cfg(test)]
 use oteryn_protocol_oteryn::cyclopedia::geometry::{Reply, Request};
+#[cfg(test)]
 pub(super) async fn dispatch(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,

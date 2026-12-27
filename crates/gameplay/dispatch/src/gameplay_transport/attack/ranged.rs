@@ -41,6 +41,7 @@ use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::{
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::{lose_shot_ack_for, pause_shot_payment_for, pause_shot_read_for};
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::StagedShot;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::loadout;
 use crate::durability::spell_items_abi::SpellFieldOrigin;
 use crate::durability::spell_owner_commit::{SpellCommitWindow, SpellLanePermit};

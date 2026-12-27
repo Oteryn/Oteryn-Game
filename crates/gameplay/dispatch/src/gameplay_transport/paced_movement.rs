@@ -22,8 +22,7 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_movement::gamepla
 };
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_quests::gameplay_transport::spite_step::STEP_SPITE_RESOLUTION_FAULT;
-pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::paced_movement::{PendingStepReward, monster_trap, tile_mechanics};
-pub(super) use special_movement::door_step_out_destination;
+pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::paced_movement::{PendingStepReward, tile_mechanics};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[cfg(test)]

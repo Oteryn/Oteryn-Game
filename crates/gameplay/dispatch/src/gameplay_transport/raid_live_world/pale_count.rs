@@ -1,3 +1,4 @@
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 use crate::content::LogicalCell;

@@ -1,4 +1,5 @@
 //! Source, spatial, legality and payment phases of ordinary cast preparation.
+#[cfg(test)]
 use super::*;
 
 #[cfg(test)]

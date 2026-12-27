@@ -1,6 +1,7 @@
 //! SHIELD-DEFENCE-1 (`Creature::blockHit`, `Player::getDefense`): a creature hit on a player
 //! spends one of the player's blocks and meets the defence of what the player's hands hold.
 
+#[cfg(test)]
 use super::*;
 
 #[cfg(test)]
@@ -8,7 +9,6 @@ use crate::foundation::owner_timer::SemanticTimeMicros as OwnerTime;
 #[cfg(test)]
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::player_block::PvpBlock;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::player_block::{IncomingCharm, IncomingMeleeConditions, PlayerBiteVitals};
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 //! W12: discovery membership and POI candidates come from admitted native subarea masks.
-use super::*;
 #[cfg(test)]
 use oteryn_world_bundle::subarea::Table;
+#[cfg(test)]
 use crate::map::boot::BundleCollisionIndexExt;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_progression::gameplay_transport::cyclopedia::content::admit_world;
 #[cfg(test)]

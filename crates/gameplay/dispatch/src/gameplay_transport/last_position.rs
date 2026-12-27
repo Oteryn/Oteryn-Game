@@ -64,7 +64,9 @@ use crate::map::boot::BundleCollisionIndexExt;
 #[cfg(test)]
 #[allow(unused_imports)]
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+#[cfg(test)]
+use std::time::Duration;
+use std::time::Instant;
 
 use super::{ComposedFreshAdmission, operator_event, respawn_cell, respawn_cell_admissible};
 #[cfg(test)]
@@ -96,13 +98,14 @@ use {
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::MAX_TRACKED_SESSIONS;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::LAST_POSITION_WRITE_INTERVAL;
+#[cfg(test)]
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::LastPositions;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::NEXT_DUE;
-use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::{
-    Saved, Track, WRITE_PASS_SLACK,
-};
+#[cfg(test)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::WRITE_PASS_SLACK;
+use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::{Saved, Track};
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::AdmissionPosition;
 use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::cell_of;
@@ -115,11 +118,15 @@ pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::last_posit
 #[cfg(test)]
 use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::retained_capture_pause;
 use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::{
-    Captured, FLUSH_ATTEMPTS, FLUSH_RETRY_PAUSE, MAX_BATCH_WORK, MAX_WRITE_BATCHES, MAX_WRITE_LAG,
-    MAX_WRITE_PASS, RetainedPosition, VocationCapture, WRITER_MAX_SLEEP, WRITER_MIN_PAUSE,
-    position_of,
+    Captured, FLUSH_ATTEMPTS, FLUSH_RETRY_PAUSE, RetainedPosition, VocationCapture,
+    WRITER_MAX_SLEEP, WRITER_MIN_PAUSE, position_of,
+};
+#[cfg(test)]
+use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::{
+    MAX_BATCH_WORK, MAX_WRITE_BATCHES, MAX_WRITE_LAG, MAX_WRITE_PASS,
 };
 
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::admission_position;
 
 /// The node's shutdown write of every tracked last position: requested by the node before it

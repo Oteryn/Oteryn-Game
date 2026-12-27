@@ -1,6 +1,7 @@
 //! M07: prepare exact remote snapshots before any durable input reservation.
 #[cfg(test)]
 use super::*;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::timed_passages::prepare;
 
 #[cfg(test)]

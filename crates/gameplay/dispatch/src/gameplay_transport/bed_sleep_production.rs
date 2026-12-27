@@ -8,6 +8,7 @@ use crate::foundation::ExactActorRef;
 use oteryn_protocol_oteryn::bed::BedSleepIntent;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_house::gameplay_transport::bed_sleep_production::*;
 
 impl ComposedFreshAdmission<'_, '_, '_> {

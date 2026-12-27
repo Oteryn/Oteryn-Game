@@ -7,7 +7,9 @@
 //! begins meanwhile. A closed gate refuses new work; it never reopens (a stopping node is not
 //! resumed).
 
-pub use oteryn_gameplay_dispatch_core::gameplay_transport::input_gate::{InputGate, InputPermit};
+#[cfg(test)]
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::input_gate::InputGate;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::input_gate::InputPermit;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]

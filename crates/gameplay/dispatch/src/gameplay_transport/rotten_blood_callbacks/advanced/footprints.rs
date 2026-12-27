@@ -1,5 +1,4 @@
 //! Retained canonical onMove callbacks and CURRENT-item addEvent continuations.
-use super::*;
 
 #[cfg(test)]
 #[allow(unused_imports)]

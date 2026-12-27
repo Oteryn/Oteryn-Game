@@ -1,8 +1,6 @@
 //! Current tile-item plans use the existing retained caster transaction. The
 //! current Item owner supplies identity, revision, source tags and real custody;
 //! removal and temporary item display never turn numeric IDs into authority.
-use super::*;
-use crate::map::boot::BundleCollisionIndexExt;
 
 #[cfg(test)]
 #[allow(unused_imports)]

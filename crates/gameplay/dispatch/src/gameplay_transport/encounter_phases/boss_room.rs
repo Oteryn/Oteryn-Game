@@ -5,6 +5,7 @@
 #[cfg(test)]
 #[allow(unused_imports)]
 use super::stage::{Cue, Player, Stage};
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -20,7 +21,8 @@ use oteryn_gameplay_quests::quest::world_callbacks::boss_room::{BossCharge, inte
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::boss_room::{Feedback, swap};
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::boss_room::{Aim, ChargeSource, DoorCall, ItemAnswer, ItemOffer, KillCharge, LostItem};
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::boss_room::{RoomFight, between, centre};
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::boss_room::RoomFight;
 
 #[cfg(test)]
 #[path = "boss_room_fights_tests.rs"]

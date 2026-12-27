@@ -37,10 +37,12 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::num::NonZeroU32;
 
 #[cfg(test)]
+use oteryn_gameplay_dispatch_combat::gameplay_transport::rune_use_bridge::target;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::rune_use_bridge::test_faults;
 use oteryn_gameplay_dispatch_combat::gameplay_transport::rune_use_bridge::{
     RuneTargetRefusal, backpack_failure, caster_refusal, inventory_failure, is_plain,
-    needs_field_runes, outcome, rune_of, target,
+    needs_field_runes, outcome, rune_of,
 };
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::rune_use_bridge::{
     read_while_busy, spell_disposition,

@@ -25,6 +25,7 @@ use crate::durability::spell_owner_commit::SpellLanePermit;
 #[cfg(test)]
 use crate::foundation::{ChannelRuntimeV1, CharacterId, MovementLocalPosition};
 use crate::foundation::{CommandRef, ExactActorRef, GameSessionId};
+#[cfg(test)]
 use crate::spell::SpellDefinition;
 #[cfg(test)]
 use crate::spell::cast::PlayerSpellState;
@@ -48,7 +49,6 @@ use crate::spell::owned_cast_facts::OwnedCastFacts;
 use crate::spell::owned_cast_facts::OwnedFactsError;
 #[cfg(test)]
 use crate::spell::{Execution, OperationalCastFacts, SpellBook};
-use crate::world_runtime::LocalObjectRuntime;
 #[cfg(test)]
 use oteryn_gameplay_durability::durability::native_world_items::SpellGroundTarget;
 use oteryn_protocol_oteryn::actor_spell::SpellCastIntent;
@@ -73,9 +73,9 @@ pub(super) mod rune_item_cast;
 pub(in crate::gameplay_transport) use cast_reads::CastReads;
 #[path = "native_combat_cast/from_memory.rs"]
 mod from_memory;
-pub(in crate::gameplay_transport) use from_memory::{
-    CarriedRune, casts_from_the_bag, ground_in_memory,
-};
+pub(in crate::gameplay_transport) use from_memory::ground_in_memory;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use from_memory::casts_from_the_bag;
 #[cfg(test)]
 use serde_json::{Value, json};
 #[cfg(test)]
@@ -89,7 +89,9 @@ use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_com
     direction, source_cast_intent, source_original_intent, source_parameter_intent,
     wheel_stage_without_owner,
 };
-pub use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::{CastCaller, ParkedMarker, ParkedMarkerKind, UnresolvedSpellCommit, dispatch_outcome_token, replay};
+pub use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::{CastCaller, UnresolvedSpellCommit};
+#[cfg(test)]
+pub use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::{ParkedMarker, ParkedMarkerKind};
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::NativeCastDispatch;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::is_cast_contention;
@@ -195,10 +197,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
 #[path = "native_combat_cast/outgoing_charms.rs"]
 mod outgoing_charms;
 
-pub use oteryn_gameplay_spell_rules::dispatch_plans::ordinary_combat::{
-    is_source_self, may_heal_player,
-};
+#[cfg(test)]
+pub use oteryn_gameplay_spell_rules::dispatch_plans::ordinary_combat::may_heal_player;
 
+#[cfg(test)]
 pub use oteryn_gameplay_spell_rules::dispatch_plans::geometry::TileFlags;
 
 #[path = "native_combat_cast/delayed_strikes.rs"]
@@ -211,11 +213,6 @@ mod empowerment;
 mod monk_equipment;
 #[path = "native_combat_cast/prepare.rs"]
 mod preparation;
-pub use preparation::prepare_from_owners;
-
-pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_combat_cast::{
-    CheckedNativeCommit, NativeMarkerIntent, PendingNativeCast, PreparedNativeCombatCast,
-};
 
 impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     #[cfg(test)]

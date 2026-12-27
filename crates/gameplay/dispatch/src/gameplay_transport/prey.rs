@@ -1,7 +1,8 @@
 //! Prey of `oteryn-gameplay-dispatch-progression` as the other features use it.
+#[cfg(test)]
+use super::task_board::host::GuildReply;
 use super::task_board::host::{
-    AdmissionRetryBudget, AdmittedSession, ComposedFreshAdmission, GuildReply,
-    PendingKillSettlement,
+    AdmissionRetryBudget, AdmittedSession, ComposedFreshAdmission, PendingKillSettlement,
 };
 use crate::combat::{CombatDeathRewardLootError, CommittedCorpseLoot};
 use crate::durability::character_progression::{
@@ -14,8 +15,10 @@ use crate::foundation::GameSessionId;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::prey::damage;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::prey::PreyActivity;
 pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::prey::{
-    PreyActivity, PreyWireResult, command_occurrence, offered, refusal_detail,
+    PreyWireResult, command_occurrence, offered, refusal_detail,
 };
 use oteryn_protocol_oteryn::prey as wire;
 

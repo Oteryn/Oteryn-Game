@@ -1,4 +1,5 @@
 //! Bounded current-world trial predicates; no counter or command grants clearance.
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::clear_area::{

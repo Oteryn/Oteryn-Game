@@ -1,6 +1,5 @@
 //! Resolve the authored remote object under the same Channel owner as the offering.
 use super::*;
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::source_transforms::{prepare, prepare_pair};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn use_carried_target_transform(

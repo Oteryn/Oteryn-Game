@@ -1,4 +1,5 @@
 //! The item-use gate owns one bounded Cube/concoction PREPARE until a known outcome.
+#[cfg(test)]
 use super::*;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

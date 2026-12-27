@@ -1,4 +1,5 @@
 //! Premium session registrations and the promotion display snapshot captured at login.
+#[cfg(test)]
 use super::*;
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::promotion_login::PremiumSessions;
