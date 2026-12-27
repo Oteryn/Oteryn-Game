@@ -15306,6 +15306,54 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/spike-portal-4226",
+      "quest": "oteryn:quest.spike_task",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32624,
+          "y": 31853,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 19387
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32243,
+        "y": 32598,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/spike_task/lower_spike_entry",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_teleport": {
+        "x": 32624,
+        "y": 31855,
+        "floor": -11
+      },
+      "failure_message": "Only premium accounts can use this teleporter.",
+      "requires_world_admission": true,
+      "requires_premium": true,
+      "track_initials": {
+        "oteryn:quest-progress/chosen-source/spike_task/lower_spike_entry": 0
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_spike_tasks/movements_spike_teleport.lua:2-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:527-530"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/spike-portal-4227",
       "quest": "oteryn:quest.spike_task",
       "trigger": "step_in",
