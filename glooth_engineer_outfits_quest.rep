@@ -1,0 +1,38 @@
+**VERDICT SLICE** — The implemented reward route differs from Fandom’s voting requirements.
+
+**Pushed and verified** `f9f8148d3ff5cd25d8ddb0770119ff0aff5aa9aa`
+
+**Audit — 6 OK, 3 WRONG, 1 MISSING**
+
+| Step | Status | Evidence |
+|---|---|---|
+| Premium outfit, no minimum level | OK | `content/cosmetics/outfits/authoring.json:2342` |
+| Shargon death credit | OK | `content/quests/native-death-bindings/dark-trails.json:8` |
+| Ezebeth base outfit | OK | `shared-reward-callbacks.json:3948` |
+| Base replay refusal | OK | `npc-offers/r4_dark_trails.json:32` |
+| Earn voting points | OK | `quest-batch3-b-oramond.json:653,698` |
+| Inhabitant rank requirement | MISSING | `shared-reward-callbacks.json:4126` |
+| Shortcut and dungeon ballots | WRONG | `shared-reward-callbacks.json:4133` |
+| Boss ballots and addon order | WRONG | `shared-reward-callbacks.json:4179` |
+| Ezebeth reward dialogue | WRONG | `shared-reward-callbacks.json:4120` |
+| Both addons and achievement | OK | `shared-reward-callbacks.json:4194–4255` |
+
+**PostgreSQL — test not run.** The Cloud environment disconnected during compilation. No execution duration or passing result is available.
+`quest_full_glooth_engineer_outfits_quest::shargon_to_both_addons`
+
+The test prepares Premium, an empty backpack and travel. It drives Shargon credit, Ezebeth, six Doubleday surveys, addon grants and replay refusals without SQL quest-progress writes.
+
+**Content fixes** — None. The definition explicitly records Crystal’s 3/6-point thresholds and second-addon priority. No definition or pins changed.
+
+**SERVER/JSON**
+- Production Rust hard-coded quest facts — clean.
+- Missing server mechanics — no additional mechanic established. Existing rank, ballot and reward mechanisms are present.
+- Unused dialogue — `content/dialogues/quests/dark-trails.json:431,443,449,455` contains source-only reward and guidance lines.
+
+**GAP — content** `shared-reward-callbacks.json:4126–4136` checks unspent points instead of Inhabitant rank and all shortcut/dungeon ballots required by Fandom.
+**GAP — content** `shared-reward-callbacks.json:4179–4187` permits addon 2 first at six points. Fandom requires addon 1 and every boss ballot after 150 votes.
+**GAP — content** `shared-reward-callbacks.json:3971,4120,4223` uses generic thanks instead of Crystal `ezebeth.lua:82,94,100` and Fandom’s transcript. Shared callbacks were left untouched.
+**GAP — server** PostgreSQL verification blocked by `exec-server transport disconnected` and subsequently `No execution environment is selected for this turn.`
+
+**Evidence row**  
+`oteryn:quest.glooth_engineer_outfits_quest | Slice | quest_full_glooth_engineer_outfits_quest::shargon_to_both_addons | Shargon credit through earned survey votes and both addon rewards, pending PostgreSQL execution.`

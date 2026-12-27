@@ -1,0 +1,38 @@
+**VERDICT SLICE** — The authored commission is playable through the halo and completed journal. Two Fandom parity gaps remain.
+
+**Pushed SHA:** None. Audit-only stop because an existing journey test covers all three purchases. No files changed.
+
+**Base verified:** `ed11e038a7157c3e07427fa22ddb598b7a785a59`
+
+### Audit — 9 OK, 1 WRONG, 1 MISSING
+
+| Step | Status | Evidence |
+|---|---|---|
+| Level 1000 and Premium | OK | `questpc7-programmes.json:5434` |
+| Complete Make Believe | WRONG | `questpc7-programmes.json:5279` |
+| Greet Wayland and request outfit | OK | `shared-reward-greetings.json:1358`, `questpc7-programmes.json:5417` |
+| Collect 2,500 scraps | OK | `loot-00500-00999.json:1#194,266` |
+| Purchase basic outfit | OK | `questpc7-programmes.json:5260` |
+| Collect 1,250 scraps | OK | `loot-00500-00999.json:1#194,266` |
+| Purchase insignia | OK | `questpc7-programmes.json:5365` |
+| Collect 1,250 scraps | OK | `loot-00500-00999.json:1#194,266` |
+| Purchase halo | OK | `questpc7-programmes.json:5306` |
+| Complete journal | OK | `r4_illuminated_warrior_outfits.json:32` |
+| Enlightened, Indeed achievement | MISSING | `questpc7-programmes.json:5338` |
+
+Sources checked against [Crystal 201189f8](https://github.com/zimbadev/crystalserver/blob/201189f8/data-global/npc/wayland_smythers.lua#L112-L115), [Fandom walkthrough](https://tibia.fandom.com/wiki/Illuminated_Warrior_Outfits_Quest/Spoiler) and [achievement](https://tibia.fandom.com/wiki/Enlightened,_Indeed).
+
+**Existing PostgreSQL test:** `questpc7_eligibility::wayland_commission_shows_the_native_completed_journal_after_the_halo`
+Result and duration — not run under the audit-only instruction. PostgreSQL preflight passed. The existing case checks exact payments, appearance grants and completion, but lacks reward replay refusal.
+
+**Content fixes:** None. Definitions and published pins unchanged.
+
+**GAP — content:** `questpc7-programmes.json:5279` permits purchases without Make Believe. Fandom requires completion. Previously deferred in `QUEST_RESOLUTION_2026-11-30_q1.md:50`, although the parent now has a terminal callback at `make_believe_journey.json:4503`.
+
+**GAP — content:** `questpc7-programmes.json:5338` grants no achievement. Fandom confirms Enlightened, Indeed, ID 595, two points. The original recipe omitted a placeholder, but the achievement now exists in `achievements-00000-00499.json:1`.
+
+### SERVER/JSON
+
+**Clean for the active commission mechanics.** No quest-specific production Rust facts, missing server mechanics or unread active callback rows identified. The authored definition’s Make Believe prerequisite is unenforced by the active callback.
+
+**Evidence row:** `oteryn:quest.authored.illuminated_warrior_outfits_quest` | Journey | `questpc7_eligibility::wayland_commission_shows_the_native_completed_journal_after_the_halo` | Wayland introduction, all three scrap purchases, exact appearance grants and completed journal, excluding the two parity gaps above.

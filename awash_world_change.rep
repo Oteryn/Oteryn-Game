@@ -1,0 +1,46 @@
+**VERDICT SLICE**
+
+Pushed SHA `702bbabe4121d2701ed0f2103a618dc0df6db86e`  
+Branch `claude/happy-davinci-ijz3wy-qa-awash-world-change` — verified on origin.
+
+**AUDIT — 7 OK, 1 WRONG, 6 MISSING**
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| No level, Premium or earlier quest requirement | OK | `quests/definitions/quests-00100-00199.json:1` |
+| Dronk’s instructions | MISSING | `npcs/definitions/npcs-00000-00499.json:1` |
+| Obtain and use Coal | OK | `quests/world-contributions/r4_coal.json:5` |
+| North pump | OK | `quests/authored-bindings/world-contributions.json:15` |
+| Middle pump | OK | Same file, line 55 |
+| South pump | OK | Same file, line 95 |
+| Shared 202-coal threshold | OK | `world_event/changes/contributions.rs:9` |
+| Next-save activation | OK | Same file, line 76 |
+| Drained mine entrance | MISSING | `encounters/world-changes/owner-catalogue.json:43` |
+| Guide NPC status messages | MISSING | `dialogues/definitions/dialogues-00000-00499.json:1` |
+| Junkar’s mine departures | WRONG | `npc_catalogue/travel_routes.json:2515–2557` |
+| Daily Scout maintenance | MISSING | `world_event/changes/contributions.rs:76–82` |
+| Groam encounter | MISSING | `encounters/world-changes/owner-catalogue.json:7` |
+| Eye of the Deep award | MISSING | `achievements/achievements-00000-00499.json:1` |
+
+Sources reviewed — Crystal `201189f8`, [Fandom walkthrough](https://tibia.fandom.com/wiki/Awash_World_Change/Spoiler), [Groam](https://tibia.fandom.com/wiki/Groam).
+
+**TEST — test not run.** `quest_full_awash_world_change::three_pumps_share_one_drain_cycle`
+PostgreSQL preflight passed. Both compilation attempts exhausted 16 GiB RAM, ending with `(signal: 9, SIGKILL: kill)`. No execution duration or passing result.
+Prepared coal, player positions, separate Steamship funding and fare gold. `cargo fmt` and `cargo check` passed. Clippy unrun.
+**Content fixes:** None. Only the new test file changed. No pins changed.
+
+**SERVER/JSON**
+- `contributions.rs:9,125–138` hard-codes 202 and `awash`/`awash_pumping`. `world-change/src/owner.rs:32` hard-codes `awash_coal`. Belong in world-change JSON.
+- `quests/src/quest/world_contributions.rs:154,172,186` fixes credit, ordinal and item count at one. Belong in `r4_coal.json`.
+- Unexecuted recipe facts in `quests-00100-00199.json:1` include Dronk, ten Scouts and personal completion. Active `r4_crystal_world_events.json:7` explicitly selects shared-world-only progress.
+
+**GAPS**
+- **content** — Dronk has null dialogue and Guides lack phase replies. Fandom supplies both transcripts.
+- **server** — `owner-catalogue.json:43` lacks flooded/dry map activation and entrance access.
+- **content** — `travel_routes.json:2523,2538,2553` holds all mine departures. Crystal and Fandom establish the destinations.
+- **server** — `contributions.rs:76–82` resets without Scout maintenance. Fandom requires daily kill credit.
+- **no certain source** — Fandom gives no daily Scout threshold. The recipe’s ten is an explicit approximation.
+- **server** — Groam’s daily encounter and achievement award lack an Awash runtime binding.
+
+**Evidence row**  
+`oteryn:quest.awash_world_change | Slice | quest_full_awash_world_change::three_pumps_share_one_drain_cycle | Unverified PostgreSQL case covering three pumps, shared threshold, overfill refusal, save activation, paid Robson’s Isle passage, replay and expiry.`

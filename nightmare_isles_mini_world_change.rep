@@ -1,0 +1,41 @@
+**VERDICT SLICE**
+
+Pushed `65a509c00a2ce4a3a6d170ea2adcaa9809682b7a` to `claude/happy-davinci-ijz3wy-qa-nightmare-isles-mini-world-change`.
+
+**Audit — 10 OK, 1 WRONG, 2 MISSING**
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Daily entrance selection | OK | `world-change/src/daily.rs:442` |
+| World Board announcement | OK | `world_event/board.rs:116–130` |
+| Towncryer announcement | MISSING | Crystal `towncryer.lua:35–37` |
+| Premium, level 0, no prerequisite | OK after fix | `world-callbacks.json:13365` |
+| Nightmare River | OK | `world-callbacks.json:13419` |
+| Nightmare Coast | OK | `world-callbacks.json:13373` |
+| Nightmare in the Tar Pits | OK | `world-callbacks.json:13327` |
+| Diary after three visits | OK | `world-callbacks.json:13465` |
+| Twenty native kills | OK | `native_kill_goals.rs:171–221` |
+| Island ladders | OK | `daily-world-gates.json:20–37` |
+| Selected-city return | OK | `daily_world_gates.rs:119–122` |
+| Teddy acquisition and replay | WRONG | `reward-claims-00000-00099.json:1` |
+| Mini world change completion | MISSING | `r4_nightmare_isles.json:74–80` |
+
+**PostgreSQL test not run.** `quest_full_nightmare_isles_mini_world_change::nightmare_isles_disturbances_hunt_and_teddy` was written, formatted and pushed. Dispatch compilation was interrupted by the Cloud disconnect. No test duration or passing result is available.
+
+Prepared Premium, daily reset selections, starter backpack and travel positions. No SQL quest-progress writes.
+
+**Content fix** — Added `requires_premium: true` to all three entrance callbacks. No quest definition or published pins changed. Runtime verification remains pending.
+
+**SERVER/JSON**
+- Rust facts — `daily.rs:190,229–230,442` hard-codes the Nightmare selector and three variants. `daily_world_gates.rs:32–35,77–80,105` hard-codes cardinalities and layer prefix. These belong in world-change and movement JSON.
+- Rust facts — `world_event/board.rs:117–119` hard-codes three layer-to-message mappings belonging in `world-board.json`.
+- Misplaced JSON — `native_kill_goals.rs:81–83` loads hunt keys, count and origins from `tools/content-schema/quest-authoring/samples/native-kill-goals.json` instead of `content/quests/`.
+- Unconsumed stages — `quests-00100-00199.json:1`, record 73, specifies s5 and s6. The live journal ends at s4.
+
+**GAP [server]** `native_kill_goals.rs:221` leaves completion false. The chosen recipe requires completion after the keepsake reward.
+**GAP [content]** `reward-claims-00000-00099.json:1` grants one i21982 through the separate Teddy Quest without the chosen hunt dependency. Fandom also requires participation in six Terrorsleep kills.
+**GAP [content]** `world_event/board.rs:116–130` supplies board notices only. Crystal `towncryer.lua:35–37` and Fandom also specify spoken announcements.
+**BLOCKER** `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+
+**Evidence row (unverified)**  
+`oteryn:quest.nightmare_isles_mini_world_change | Slice | quest_full_nightmare_isles_mini_world_change::nightmare_isles_disturbances_hunt_and_teddy | Three daily entrances, diary gating, native hunt and separate teddy claim with replay refusal; PostgreSQL execution pending.`

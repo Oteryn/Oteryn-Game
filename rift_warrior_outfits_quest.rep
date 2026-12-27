@@ -1,0 +1,34 @@
+**VERDICT SLICE — hard blocker**
+
+`Unified exec process failed: exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+
+`No execution environment is selected for this turn.`
+
+**Pushed SHA** — None. The environment became unavailable during compilation.
+
+**Audit** — 5 OK, 1 WRONG, 0 MISSING across the six audited gameplay steps.
+
+| Step | Result | Evidence |
+|---|---|---|
+| Premium and Ferumbras prerequisite | OK | `l13-outfits.json:208–214` |
+| Cledwyn base outfit | OK | `l13-outfits.json:185–215` |
+| Addon selection | OK | `shared-reward-offers.json:2102–2113` |
+| First addon, 100 Silver Tokens | OK | `l13-outfits.json:217–254` |
+| Second addon, 100 Silver Tokens and achievement | OK | `l13-outfits.json:256–299` |
+| Durable quest completion | WRONG | `l13-outfits.json:256–299` omits `completes` |
+
+Crystal `201189f8` and Fandom were consulted. The Cledwyn base grant is an explicitly recorded Oteryn adaptation.
+
+**Test** — `quest_full_rift_warrior_outfits_quest::rift_warrior_outfits_full_journey` written locally. PostgreSQL preflight passed, but compilation was interrupted. No test result or duration is available.
+
+**Content fixes** — None applied.
+
+**SERVER/JSON**
+- GAP **server** — `npc_command/quest_dialogue.rs:656–667` hard-codes topic `3` and outfit IDs `845`, `846`. These belong in `content/quests/shared-reward-offers.json` as dialogue requirements.
+- GAP **content** — `l13-outfits.json:256–299` should record completion on the second addon, consistent with the authored final stage and Fandom. PostgreSQL confirmation remains outstanding.
+- GAP **content** — `l13-outfits.json:237,277` uses generic success replies instead of the addon-specific responses documented by Crystal and Fandom.
+- No additional missing server mechanic or unread runtime JSON row was established before disconnection.
+
+**Evidence row — provisional, unverified**
+
+`oteryn:quest.rift_warrior_outfits_quest | Slice | quest_full_rift_warrior_outfits_quest::rift_warrior_outfits_full_journey | Prepared Ferumbras completion, Premium and tokens; tests Cledwyn’s base outfit, ordered addons, achievement, completion and funded replay refusal.`

@@ -1,0 +1,40 @@
+**VERDICT SLICE**
+
+Pushed and remotely verified `a99de12c700402e008ee69f2458f6727face90f8`.
+
+**Audit** — 19 Crystal journal missions, 17 OK by static inspection, 1 WRONG, 1 MISSING. Runtime completion remains unverified.
+
+| Mission | Status | Content evidence |
+|---|---|---|
+| Assassin | OK | shared-reward-callbacks.json:6457–7134 |
+| Citizen backpack and hat | OK ×2 | shared-reward-callbacks.json:10405–10646 |
+| Barbarian | WRONG | shared-reward-callbacks.json:10103 |
+| Beggar | OK | shared-reward-callbacks.json:5595–6113 |
+| Druid | OK | source-outfits.json:5–168 |
+| Hunter | OK | source-outfits.json:169–214 |
+| Knight | OK | shared-reward-callbacks.json:7526–7917 |
+| Mage/Summoner wand | MISSING | shared-reward-callbacks.json:9195 |
+| Mage/Summoner belt and headgear | OK ×2 | shared-reward-callbacks.json:8507–9017 |
+| Norseman | OK | shared-reward-callbacks.json:4791–5034 |
+| Warrior | OK | shared-reward-callbacks.json:10647–10974 |
+| Wizard | OK | shared-reward-callbacks.json:3534–3787 |
+| Pirate | OK | shared-reward-callbacks.json:4398–4636 |
+| Oriental | OK ×2 | shared-reward-callbacks.json:5035–5594 |
+| Shaman | OK ×2 | shaman-outfits.json:5–190 |
+
+**PostgreSQL — test not run.** Build remained unfinished. No passing duration or database proof available.
+Test `quest_full_outfit_and_addon_quests::independent_addons_on_one_character` covers 51 steps across five outfit families.
+Prepared Premium, level 50, materials, published NPC approaches and elapsed quest time. No SQL quest-progress writes.
+Formatting completed. Cargo check was interrupted. Clippy remains unverified.
+Content fixes — none. No shared files, definitions or pins changed.
+
+**SERVER/JSON**
+- Rust fact — `quest_callbacks/erayo.rs:18,24` hard-codes floor 7/-7, which belongs in `content/quests/erayo-hut.json`.
+- Unread JSON — no confirmed orphaned runtime row found.
+- GAP [server] Dark Cathedral six-lever timer and teleport binding missing before Angelina, `shared-reward-callbacks.json:9195`. Crystal `dark_cathedral_teleports.lua:1–54`, Fandom Mage spoiler.
+- GAP [server] Ajax’s early conversation does not restart the hour, `shared-reward-callbacks.json:10103–10139`. Fandom Barbarian spoiler requires a fresh hour.
+- GAP [content] The index has independent missions and no enabled aggregate finale, `definitions/quests-00100-00199.json:1`. Crystal `quests.lua:2124–2441` likewise defines separate missions.
+- GAP [server] Full journey remains unproven because the PostgreSQL build did not finish.
+
+**Evidence row**
+`oteryn:quest.outfit_and_addon_quests | Slice | quest_full_outfit_and_addon_quests::independent_addons_on_one_character | Citizen, Barbarian, Wizard, female Mage and Warrior on one character, pending PostgreSQL execution.`

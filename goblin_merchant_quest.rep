@@ -1,0 +1,39 @@
+**VERDICT SLICE** — Six-job journey written and pushed. PostgreSQL verification remains incomplete.
+
+**Pushed SHA** `786f7d2db84d54fbe14cb08d17e66790658bb13a`  
+Branch `claude/happy-davinci-ijz3wy-qa-goblin-merchant-quest` verified remotely.
+
+**Audit** — 10 OK, 1 WRONG, 0 MISSING by static inspection.
+
+| Step | Status | Oteryn evidence under `content/quests/` |
+|---|---|---|
+| No level, Premium or prerequisite gate | OK | `definitions/quests-00100-00199.json:1` |
+| Elevator access | OK | `native-facts/goblin-merchant.json:2` |
+| Accept six jobs and receive tools | OK | `npc-callbacks/questpc7-programmes.json:2852–3599` |
+| Three advertisement signs | OK | `questpc7-world-callbacks.json:1016–1243` |
+| Slug, gas, Rotworm, cheese | WRONG | `npc-callbacks/m13-goblin-capture.json:236–285` |
+| Three Adventurer captures | OK | `npc-callbacks/m13-goblin-capture.json:91–234` |
+| Rat urine pond | OK | `questpc7-world-callbacks.json:1244` |
+| Three junk trunks | OK | `questpc7-world-callbacks.json:1296–1656` |
+| Five Marsh Stalkers | OK | `questpc7-death-objectives.json:1396` |
+| Six payments, 5,200 XP and 1,100 gp | OK | `npc-callbacks/questpc7-programmes.json:3727–4800` |
+| 20-hour repeat and 500th-report achievement | OK | `npc-callbacks/questpc7-programmes.json:2910,3788–3846` |
+
+Sources checked against Crystal `201189f8`, `rafzan.lua` and `rafzane_elevator.lua`, then the archived [Fandom walkthrough](https://tibia.fandom.com/wiki/Goblin_Merchant_Quest/Spoiler).
+
+**PostgreSQL** — `quest_full_goblin_merchant_quest::rafzan_six_jobs_and_payments` — **test not run**. Cargo remained in dependency compilation after 41 minutes. No test duration or passing result is available. Formatting completed. Cargo check was interrupted.
+
+The case prepares travel, creature placement and mouldy cheese. It contains no SQL quest-progress writes and asserts each payment, premature reporting and duplicate reporting.
+
+**Content fixes** — None. Definitions and pins unchanged.
+
+**SERVER/JSON**
+- Hard-coded platform ID `17938` in `crates/gameplay/dispatch/src/gameplay_transport/quest_callbacks/goblin_elevator.rs:47` and `crates/gameplay/world/src/map/floor/platform.rs:69–70` belongs in `content/quests/native-facts/goblin-merchant.json:18`.
+- Missing mechanics or unread active callback rows — none established.
+
+**GAP — no certain source:** `m13-goblin-capture.json:283–285` limits Slug age to 10 seconds. Fandom instructs waiting 10 seconds, while recorded Oteryn evidence requires a fresh corpse. Left unresolved.
+**GAP — content:** `definitions/quests-00100-00199.json:1` retains a deliberate 4,600 XP/10-platinum approximation, while active reports match Fandom's 5,200 XP/11 platinum.
+**GAP — server:** The full circuit and 500th-report achievement remain unproven on PostgreSQL.
+
+**Evidence row**  
+`oteryn:quest.goblin_merchant_quest | Slice | quest_full_goblin_merchant_quest::rafzan_six_jobs_and_payments | One-character six-job circuit with exact payment and refusal assertions, pending PostgreSQL execution.`

@@ -1,0 +1,37 @@
+**VERDICT SLICE** — All documented steps are implemented. Continuous PostgreSQL proof remains unverified.
+
+**Pushed SHA** `04af6325d1c240badfd30bada032a3c358ce3a0f`  
+Branch `claude/happy-davinci-ijz3wy-qa-short-sword-quest` — remote delivery verified.
+
+### Audit
+
+| Step | Status | Oteryn source |
+|---|---|---|
+| Free account, level 0, no prerequisite | OK | `content/quests/definitions/quests-00000-00099.json:1` |
+| Reach the eastern Rookgaard dock | OK | `content/interactions/reward_claims/reward-claim-variants-00000-00099.json:1` |
+| Open chest once, receive written notebook 2821 ×1 | OK | Same reward claim, line 1 |
+| Return to Amber beneath the Academy | OK | `content/world/npc-placements/placements-00000-00055.json:1` |
+| Greet Amber | OK | `content/dialogues/quests/shared-reward-greetings.json:93` |
+| Say book or notebook | OK | `content/quests/npc-offers/classic-quests.json:5` |
+| Confirm yes, exchange notebook for short sword 3294 ×1 | OK | `content/quests/npc-callbacks/classic-quests.json:18–49` |
+| Refuse missing notebook, permit another valid exchange | OK | Same callback, lines 46–49 |
+
+**Counts** — 8 OK, 0 WRONG, 0 MISSING.  
+Sources checked — Crystal `201189f8` chest table lines 676–682, reward script and Amber lines 400–428, [Fandom walkthrough](https://tibia.fandom.com/wiki/Short_Sword_Quest/Spoiler). No applicable registered deviation.
+
+### SERVER/JSON
+
+No quest-specific production Rust facts or missing mechanics found. Two inactive authoring records remain in `content/quests/missions/completion-binding-plan.json:1` and `quest-state-completion-candidate.json:1`. Live chest and exchange bindings have server readers.
+
+### Verification
+
+**Test** `quest_full_short_sword_quest::short_sword_full_journey`  
+**Result — test not run.** PostgreSQL preflight passed, but the Cloud environment disconnected during compilation after over 35 minutes. No execution duration available.  
+Prepared an empty backpack, dock starting position and Academy repositioning. No quest progress or notebook was seeded.  
+Formatting and dispatch `cargo check` passed. Clippy remains unverified.  
+**Content fixes** — None. Quest definitions and published pins unchanged.
+
+**GAP — server:** Continuous execution remains unproven. The environment became unavailable with `exec-server transport disconnected; failed to resume exec-server session`.
+
+**Evidence row**  
+`oteryn:quest.short_sword_quest | Slice | quest_full_short_sword_quest::short_sword_full_journey | Authored dock approach, written notebook claim, replay refusal, Amber exchange and missing-book refusal; PostgreSQL execution pending.`

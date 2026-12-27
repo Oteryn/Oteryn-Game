@@ -1,0 +1,37 @@
+**VERDICT SLICE** — complete route identified in production, PostgreSQL proof blocked by memory exhaustion.
+**Pushed SHA** `d50b59fb55104b8da784f7b43853d54138a66b0c` — remote verified.
+Branch `claude/happy-davinci-ijz3wy-qa-obsidian-knife-quest`
+
+**Audit — 7 OK, 1 WRONG, 1 MISSING**
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 0, free account | OK | `content/quests/definitions/quests-00100-00199.json:1` |
+| Obtain dragon shield and obsidian lance | OK | `content/services/trade/exchanges.json:7-9`, `npc-callbacks/qc-programmes.json:22` |
+| Cyclops greeting and `uth'lokr` | OK | `npc-offers/qc-programmes.json:5-24` |
+| Confirm favour twice | OK | `npc-offers/qc-programmes.json:26-65` |
+| Hand in three bast skirts | OK | `npc-callbacks/questpc7-programmes.json:2735-2756` |
+| Fandom `bast skirt` keyword | MISSING | `npc-offers/qc-programmes.json:70` |
+| Exchange one shield for one steel | OK | `npc-callbacks/qc-programmes.json:5-45` |
+| Uzgod exchanges one steel and one lance for one knife, 20-hour cooldown | OK | `content/npcs/item-exchanges.json:4`, `npc_trade/obsidian_knife.rs:41-107` |
+| Missing-material response and topic reset | WRONG | `npc_command/npc_item_exchanges.rs:415-420` |
+
+Sources — [Crystal Cyclops](https://github.com/zimbadev/crystalserver/blob/201189f8/data-global/npc/a_sweaty_cyclops.lua#L66-L149), [Crystal Uzgod](https://github.com/zimbadev/crystalserver/blob/201189f8/data-global/npc/uzgod.lua#L60-L75), [Fandom walkthrough](https://tibia.fandom.com/wiki/Obsidian_Knife_Quest/Spoiler).
+Fandom supports repeatability after 20 hours and purchased steel bypassing the Cyclops. No quest-specific lever, door, teleport, kill or chest is required.
+
+**PostgreSQL — test not run.** `quest_full_obsidian_knife_quest::obsidian_knife_full_journey`
+Both compilation attempts ended with `signal: 9, SIGKILL: kill`. The container recorded two OOM kills. No test duration or pass is available.
+Prepared two shields, two lances, three skirts and nearby NPCs. The test earns both steel pieces and checks refusal, progression, exact reward and funded replay.
+`cargo fmt` and `cargo check` passed. Clippy was not run.
+**Content fixes** — none. No quest definition or published pin changed.
+
+**SERVER/JSON**
+- GAP server — `npc_trade/obsidian_knife.rs:30-32,47,65-107`, `npc_trade.rs:1365`, `npc_trade_audit/obsidian_knife.rs:24-37` hard-code the 72,000,000 ms cooldown and 1+1→1 recipe quantities. These belong in `content/services/trade/exchanges.json`.
+- GAP server — `reward_callbacks/offer_topic.rs:66-67` hard-codes `forging friendship` and `deliver skirts`. These belong in `content/npcs/cyclops-services.json`.
+- GAP server — `npc_item_exchanges.rs:415-420` silently rejects missing ingredients and retains the offer. Crystal `uzgod.lua:71-73` supplies a refusal and resets the topic.
+- GAP content — `npc-offers/qc-programmes.json:70` accepts Crystal’s `uth'lokr` but lacks Fandom’s `bast skirt` alias. The shared Cyclops row is outside scope.
+- GAP content — `quests-00100-00199.json:1` contains a disabled once-only recipe with a Friends and Traders prerequisite. Live exchange uses the Fandom cooldown and permits purchased steel.
+- GAP server — `missions/quest-state.json:1` contains a loaded donor completion transition that Uzgod’s live exchange never dispatches. The trade receipt supplies the live cooldown.
+
+**Evidence row** — proposed, pending PostgreSQL execution  
+`oteryn:quest.obsidian_knife_quest | Slice | quest_full_obsidian_knife_quest::obsidian_knife_full_journey | Covers the Cyclops favour through Uzgod’s knife reward and funded replay refusal, awaiting execution.`

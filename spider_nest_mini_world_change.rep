@@ -1,0 +1,41 @@
+**VERDICT SLICE** — Full journey test written and pushed. PostgreSQL execution remains unverified.
+
+**Pushed SHA** `fa5d08c6c1fbb91b4c8dbce36f91626cafa5a7fa`  
+Remote delivery verified. No PR.
+
+### Audit — 6 OK, 1 WRONG, 3 MISSING
+
+Sources checked against Crystal `201189f8`, Fandom `76261@891484`, spoiler `76262@887154`, and Nestling `62573@845584`.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 0, free account, no prerequisite | OK | `world-change/src/variant-recipes.json:7` |
+| World Board announcement | MISSING | `durability/world_event/board.rs:122` |
+| Towncryer announcement | MISSING | `durability/world_event.rs:869` |
+| Daily nest opening | WRONG | `durability/world_event/changes.rs:326` |
+| Nest entrance and return | OK | `content/encounters/world-changes/layers.json:4560` |
+| Event-specific Poison Spiders | MISSING | `world-change/src/variant-recipes.json:7` |
+| Mamma spawn and respawn | OK | `layers.json:4589–4590` |
+| Three credited deaths | OK | `changes/encounters.rs:104–126` |
+| Nestling achievement, one point | OK | `layers.json:4591–4592`, `achievements-00000-00499.json:1` |
+| Permanent entry refusal | OK | `changes/variants.rs:194–200` |
+
+### PostgreSQL test
+`quest_full_spider_nest_mini_world_change::spider_nest_full_journey`  
+**test not run** — The container disconnected during compilation. No test duration or pass claimed.  
+Prepared an open reset, free character, nest geometry and occupied landing. The test covers refused admission, three dispatched visits, credited deaths, duplicate observations, reward and lockout.  
+`cargo check` passed in 16m 42s. Formatting applied. Clippy remains unverified.  
+Content fixes — none. Published pins unchanged.
+
+### SERVER/JSON
+- GAP server — `changes/variants.rs:43,103,152,194` hard-codes `spider_nest`, which belongs in `content/encounters/world-changes/layers.json`.
+- GAP server — `changes/variants.rs:230` hard-codes the death cap `3`, already defined in `content/encounters/world-changes/variant-rules.json:3`.
+- GAP server — `changes.rs:326–342` rolls portal and encounter independently. Both should follow one saved decision, consistent with `owner-catalogue.json:1475`.
+- GAP server — `board.rs:122` and `world_event.rs:869` omit Fandom’s two active-day announcements.
+- GAP content — `variant-recipes.json:7` lacks the surrounding Poison Spider population described by Fandom.
+- GAP content — `content/quests/definitions/quests-00300-00351.json:1` remains runtime-disabled with unbound authored stages. The separate encounter implementation supplies gameplay.
+
+**Evidence row**  
+`oteryn:quest.authored.spider_nest_mini_world_change | Slice | quest_full_spider_nest_mini_world_change::spider_nest_full_journey | Dispatch admission, three visits, native deaths, Nestling and permanent lockout authored, PostgreSQL execution unverified.`
+
+**BLOCKER** `No execution environment is selected for this turn.`

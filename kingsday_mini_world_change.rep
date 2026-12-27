@@ -1,0 +1,39 @@
+**VERDICT SLICE** — Kingsday cannot currently deliver its final achievement.
+
+**Pushed SHA** `5344adf74920847a17bbf961b89aeac7670f8c5a`  
+Remote delivery verified against the requested base.
+
+| Step | Status | Evidence |
+|---|---|---|
+| Level 0, free account, no prerequisite | OK | `content/quests/definitions/quests-00300-00351.json:1` |
+| Kingsday activation | OK | `crates/gameplay/world-change/src/seasonal.rs:46–49` |
+| Visit the castle and register attendance | MISSING | `content/quests/world-change-journals.json:2410–2443` |
+| Respectful royal greeting | OK | `crates/gameplay/npc/src/npc_talk/source_dialogue.json:1330–1336` |
+| Record completion and award Loyal Subject once | MISSING | `content/quests/world-change-journals.json:2345–2374` |
+
+**Counts** — 3 OK, 0 WRONG, 2 MISSING.
+
+Crystal `201189f8` declares empty Kingsday storage at `storages.lua:1888`. Fandom’s Kingsday spoiler and Loyal Subject page establish the greeting reward. No mandatory items, combat, levers, doors or chests. Raids, jail and Sunday exhibition are explicitly outside the authored recipe.
+
+**PostgreSQL** — `quest_full_kingsday_mini_world_change::kingsday_active_royal_visit_postgres`  
+**Test not run.** Compilation remained unfinished after 64 minutes. No execution duration or passing result claimed. Formatting and cargo check passed. Clippy remains unverified.
+
+Prepared a fresh character, starter bag, castle position, published King placement and active seasonal save. No SQL quest-progress writes.
+
+**Content fixes** — None. Quest definitions and pins unchanged.
+
+**GAP — content** — `content/quests/personal-world-programs/r4_world_changes.json:3` omits Kingsday, preventing the authored visit from advancing phase 0 to 1. Source `world-change-journals.json:2434–2443`.
+
+**GAP — server** — `crates/gameplay/durability/src/durability/quest_state/writer.rs:1643–1659` refuses Kingsday’s personal NPC transition. Respectful attendance should award Loyal Subject once, per Fandom and the authored recipe.
+
+**GAP — content** — `content/quests/personal-events/r4_crystal_world_events.json:154–161` supplies no offered callback for the declared reward. Source `world-change-journals.json:2345–2374`.
+
+**SERVER/JSON**
+
+- `crates/gameplay/world-change/src/seasonal.rs:5,23,46–49` hard-codes `kingsday` and 24‰. These belong in `content/encounters/world-changes/owner-catalogue.json:844,888–891`.
+- `apps/game-server/src/node/serve/daily_world_changes.rs:37–41` hard-codes Kingsday layer membership. It belongs in `content/encounters/world-changes/layers.json`.
+- `apps/client/src/features/0003-npc-service/input.rs:15–17` hard-codes King Tibianus and “Hail King!”. The greeting belongs in `content/dialogues/quests/shared-reward-greetings.json:786–794`.
+- Journal callbacks are parsed but blocked from execution. The missing attendance and achievement bindings are detailed above.
+
+**Evidence row**  
+`oteryn:quest.authored.kingsday_mini_world_change | Slice | quest_full_kingsday_mini_world_change::kingsday_active_royal_visit_postgres | Active seasonal save, royal visit, greeting and repeated claim attempts without personal completion or Loyal Subject. PostgreSQL execution pending.`

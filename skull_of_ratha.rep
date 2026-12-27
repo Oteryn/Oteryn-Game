@@ -1,0 +1,39 @@
+**VERDICT SLICE** — three rewards are mapped, but continuous playability remains unverified.
+
+**Pushed SHA** `35eea1d7a409b23874060b847cc68c028f80b700` — remote delivery verified.
+Branch `claude/happy-davinci-ijz3wy-qa-skull-of-ratha`
+
+**Audit — 7 OK, 1 WRONG, 2 MISSING**
+
+| Step | Status | Evidence |
+|---|---|---|
+| Level 0, free account, no prerequisite | OK | `definitions/quests-00200-00299.json:1` |
+| Amazon Camp approach | OK | `spawns-10000-11999.json:1` |
+| Witch Hill defenders | WRONG | `spawns-04000-05999.json:1` |
+| White Pearl and Skull of Ratha | OK | `reward-claim-variants-00000-00099.json:1` |
+| Wolf Tooth Chain and Dwarven Ring | OK | Same, UID 6084 |
+| Eastern basement and defenders | OK | `spawns-18000-19999.json:1` |
+| Crystal Necklace, two Black Pearls, 100 gp | OK | Reward variants above, UID 6188 |
+| Optional 250 gp skull sale | OK | `trade-00000-00323.json:1` |
+| Society dialogue hand-in linkage | MISSING | `npc-offers/explorer-society.json:998` |
+| Completion under requested quest key | MISSING | `claim-sets.json:354` |
+
+**PostgreSQL** `quest_full_skull_of_ratha::skull_of_ratha_full_journey` — **test not run**, no duration.
+Prepared Amazon Camp starting position and ordinary starter equipment. No SQL quest progress writes.
+Formatting completed. Cargo check was interrupted, and clippy remains unverified.
+**Hard blocker:** `Unified exec process failed: exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+
+**Content fixes** — none. No quest definition or published pins changed.
+
+**SERVER/JSON**
+- Hard-coded production Rust quest facts — clean.
+- Missing server mechanics — none established.
+- Unexecuted JSON — `definitions/quests-00200-00299.json:1` contains a disabled five-stage recipe.
+
+**GAP — content:** `spawns-04000-05999.json:1` has one Valkyrie and one Lion instead of Fandom's three and two. Crystal `world-monster.xml:18988` matches ours.
+**GAP — server:** `completion_sets.rs:312` appends `/claimed`, while `npc-offers/explorer-society.json:998` requires unsuffixed Bag1 storage. Crystal `mortimer.lua:609` requires Bag1 = 1.
+**GAP — content:** `claim-sets.json:354` completes `skull_of_ratha_quest` instead of the requested definition key. Shared completion wiring requires reconciliation.
+**GAP — content:** `definitions/quests-00200-00299.json:1` omits the chain and ring from disabled reward intents, although the live reward contains both.
+
+**Evidence row**
+`oteryn:quest.skull_of_ratha | Slice | quest_full_skull_of_ratha::skull_of_ratha_full_journey | Amazon Camp approach, both hill bags, basement reward, proximity refusal and replay; PostgreSQL execution pending.`

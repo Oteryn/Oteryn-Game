@@ -1,0 +1,36 @@
+**VERDICT COMPLETE** — existing journey found. Audit-only stop rule applied.
+
+**Base SHA** `ed11e038a7157c3e07427fa22ddb598b7a785a59`  
+**Pushed SHA** None. No changes or push.
+
+### Audit — 5 OK, 0 WRONG, 0 MISSING
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Complete Ferumbras’ Ascension, level 150 and Premium | OK | `quests-00000-00099.json:1`, `rift-runner.json:20–22` |
+| Obtain Mysterious Scroll 22865 from Mortal Shell or trade | OK | `loot-00000-00499.json:1`, `rift-runner.json:26–27` |
+| Use carried scroll, reject incomplete prerequisite | OK | `rift-runner.json:8,37–38`, `reward_claim_mint/quest.rs:319–328` |
+| Grant Rift Runner, look 848, and Running the Rift achievement, 3 points | OK | `rift-runner.json:32–35`, `source-mount-grants.json:60–62`, `achievements-00000-00499.json:1` |
+| Retain scroll and refuse repeat reward | OK | `rift-runner.json:12–17,23–28`, `quest_tool_use.rs:603–645` |
+
+Sources checked against [Crystal 201189f8](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/ferumbras_ascension/actions_mysterious_scroll.lua), [Rift Runner](https://tibia.fandom.com/wiki/Rift_Runner), [Mysterious Scroll](https://tibia.fandom.com/wiki/Mysterious_Scroll) and [Running the Rift](https://tibia.fandom.com/wiki/Running_the_Rift).
+
+The mount has no separate NPC conversation, lever, door, teleport, kill, chest or timer. Scroll retention is documented in `NX-5-ITEM-PRESENTATION-AND-COSMETICS.md:53–55`.
+
+### PostgreSQL evidence
+
+Existing `s06_rift_runner::rift_runner_inventory_use_grants_once_and_retains_the_selected_scroll` and its shortcut counterpart cover prerequisite refusal, completion, successful use, retained scroll, mount and replay refusal.
+
+**Test not run** — duration unavailable. Existing journey triggered the requested audit-only stop. The existing assertions do not independently verify the achievement or received-track value.
+
+**Content fixes** None. Published pins unchanged.
+
+### SERVER/JSON
+
+- Hard-coded production quest facts — clean.
+- Required mechanics without server code — clean.
+- Unread gameplay rows — clean.
+- **GAP — server** `quest_tool_use.rs:635–645` rejects repeat use without Crystal’s repeat-specific message. Fandom does not establish that message as mandatory. Reward protection works by inspection.
+
+**Evidence row**  
+`oteryn:quest.rift_runner_mount | Journey | s06_rift_runner::rift_runner_inventory_use_grants_once_and_retains_the_selected_scroll | Completes Ferumbras’ Ascension, uses the retained Mysterious Scroll, verifies mount ownership and rejects replay.`

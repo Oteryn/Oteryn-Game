@@ -1,0 +1,38 @@
+**VERDICT SLICE** — The personal Wild Horse encounter cannot be completed.
+**Pushed SHA** `59777d39095808c267ca3da2ad879ea16c6cb1dd` — remote verified.
+Branch `claude/happy-davinci-ijz3wy-qa-horse-station-world-change`
+
+**Audit — 8 OK, 1 WRONG, 2 MISSING**
+
+| Step | Result | Evidence |
+|---|---|---|
+| Level 0, free account, no prerequisite | OK | `world-change-journals.json:1697–1703` |
+| Visit Thaian pasture | OK | `shared-access-callbacks.json:3520–3568` |
+| Palomino/Appaloosa rental dialogue | OK | `npc-offers/horse-station.json:4–49` |
+| Pay 500 gold, 24-hour lease, Natural Born Cowboy | OK | `npc-callbacks/horse-station.json:17–95` |
+| Coach transport, 125 gold | OK | `travel_routes.json:53,3136` |
+| Shared escape waves and domestic returns | OK | `encounters/world-changes/horse-station.json:3–17` |
+| Restart during active escape | WRONG | `durability/world_event.rs:367` |
+| Sugar Oat on Wild Horse only | OK | `cosmetics/taming.json:350–368` |
+| Shared War Horse and Lucky Horseshoe reward | OK | `item_use/mount_taming.rs:342–360` |
+| Personal guaranteed encounter | MISSING | `world-change-journals.json:1704,1723–1736` |
+| Personal completion and reward | MISSING | `world_change_journals.rs:271–280` |
+
+Sources checked against Crystal `201189f8` NPC, startup, stable and mounting scripts, plus Fandom [quest](https://tibia.fandom.com/wiki/Horse_Station_World_Change), [spoiler](https://tibia.fandom.com/wiki/Horse_Station_World_Change/Spoiler) and mount articles. The personal route and Global 15% taming chance are recorded adaptations.
+
+**PostgreSQL — test not run.** `quest_full_horse_station_world_change::pasture_rental_and_taming_boundary` has no measured duration. Cargo was still compiling after 75 minutes. Formatting and shard registration passed.
+
+**Content fixes** — None. No quest definition or published pins changed.
+
+**SERVER/JSON**
+- `world-change/src/owner/creature_cycle.rs:194,201–203,208` hard-codes station keys, reset fallback and return-creature selection. These belong in `content/encounters/world-changes/horse-station.json`.
+- `durability/world_event/creature_cycle.rs:286,293` hard-codes three variants and 86,400 seconds. These belong in `native-facts/occurrence.json` and `npc-callbacks/horse-station.json`.
+- `durability/world_event.rs:367` hard-codes `horse_station`. Coach data also lives outside `content/**` in `travel_routes.json:53,3136`.
+- Disabled personal encounter, taming and completion JSON at `world-change-journals.json:1704–1842` has no executable reward reader.
+
+**GAP server** — `world_event.rs:367` reads legacy escape state at boot instead of the active creature cycle. Crystal startup suppresses stabled horses during escape.
+**GAP server** — `world_change_journals.rs:274` rejects enabled taming programmes. Implement the authored personal encounter and guaranteed Sugar Oat transition.
+**GAP server** — `item_use/mount_taming.rs:342–373` grants cosmetics without completing the personal quest. Bind the successful encounter to its phase-four transition.
+
+**Evidence row**
+`oteryn:quest.horse_station_world_change | Slice | quest_full_horse_station_world_change::pasture_rental_and_taming_boundary | Station visit, unpaid refusal, paid rental, achievement, replay refusal and Sugar Oat approach to the disabled personal encounter. Execution pending.`

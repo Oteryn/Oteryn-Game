@@ -1,0 +1,40 @@
+**VERDICT SLICE** — The necklace route is implemented, but the full journey remains unverified and the alternative reward is missing.
+
+**Pushed SHA** `92ef6d09b2496894efcd4757fcc60b6dc58fce09`  
+Branch `claude/happy-davinci-ijz3wy-qa-troll-sabotage-quest`. Remote delivery verified.
+
+**Audit — 9 OK, 0 WRONG, 2 MISSING**
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Premium, minimum level 0 | OK | `definitions/quests-00200-00299.json:1` |
+| Jerom mission dialogue | OK | `classic-quest-branches.json:674` |
+| Accept mission, stage 1 | OK | `troll-sabotage-starts.json:36` |
+| Helmet-gated river entrance | OK | `troll-sabotage.json:57,109` |
+| Underwater vortex | OK | `troll-sabotage.json:5` |
+| Boots, run-up timer and leap | OK | `troll-sabotage.json:161,252` |
+| Chief's dialogue, necklace, stage 2 | OK | `quest-batch3-c-troll_sabotage_quest.json:18–199` |
+| Return jump | OK | `troll-sabotage.json:293` |
+| Jerom takes necklace, gives one Elvenhair Rope, stage 3 | OK | `quest-batch3-c-troll_sabotage_quest.json:201–245` |
+| Lost-necklace alternative, 200 gp | MISSING | Same dialogue file, line 201 |
+| Tibia Tales quest-log entry | MISSING | `definitions/quests-00200-00299.json:1` |
+
+Sources: Crystal `201189f8` movement script and both NPC scripts, [Fandom quest and spoiler](https://tibia.fandom.com/wiki/Troll_Sabotage_Quest/Spoiler). No required kill, lever, door, chest or earlier quest.
+
+**Test** `quest_full_troll_sabotage_quest::troll_sabotage_full_journey` — **test not run**. No PostgreSQL duration or passing result.
+Prepared Premium, helmet, boots and travel positions. No SQL quest-progress writes.
+Formatting passed. Cargo check was interrupted. Clippy was not run.
+**Hard blocker:** `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+
+**Content fixes** None. No quest definition or published pins changed.
+
+**SERVER/JSON**
+- Rust facts — `classic_talk.rs:149–191,472–482` hard-codes Jerom’s keyword aliases, mission/quest/yes routing and reply identifiers. These belong in the quest dialogue JSON.
+- `npc_command/classic_quests.rs:61` explicitly selects Jerom for classic handling. That association belongs in the dialogue configuration.
+- No missing movement or exchange engine mechanic identified. The legacy completion plan remains disabled at `missions/completion-binding-plan.json:1`.
+
+**GAP — content:** Fandom specifies 200 gp without the necklace. The dialogue requires it, and `npc_rules/tests.rs:2594` explicitly requires no alternative. Fixing this needs an out-of-scope shared test change.
+**GAP — content:** Fandom lists Tibia Tales, while the definition has `shown_in_quest_log:false`. The journal binding is absent.
+**GAP — server:** Jerom’s quest-specific routing remains hard-coded as listed above.
+
+**Evidence row** `oteryn:quest.troll_sabotage_quest | Slice | quest_full_troll_sabotage_quest::troll_sabotage_full_journey | Authored necklace-route journey through dialogue, dives, timed jumps, reward and replay refusal; PostgreSQL execution pending.`

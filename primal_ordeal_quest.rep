@@ -1,0 +1,40 @@
+**VERDICT SLICE** — Primal Ordeal is incomplete and cannot be played continuously from recruitment to the final reward.
+**Pushed and verified** `aa5c3abb322b1dd974e2fe2559b26b99d252f69d`
+**Audit** — 6 OK, 2 WRONG, 10 MISSING across 18 steps.
+Sources — Crystal `201189f8` quest scripts, NPCs and boss levers, [Fandom quest](https://tibia.fandom.com/wiki/Primal_Ordeal_Quest) and [walkthrough](https://tibia.fandom.com/wiki/Primal_Ordeal_Quest/Spoiler).
+
+| Step | Status | Local evidence |
+|---|---|---|
+| Level 250 and Premium | WRONG | `quests-00100-00199.json:1` declares requirements without a recruitment gate |
+| Gnomcruiter recruitment | MISSING | `dialogues-00000-00499.json:1` lacks recruitment keywords |
+| Cormaya passage | OK | `travel-00000-00058.json:1` |
+| Gnominer challenger assignment | MISSING | `dialogues-00000-00499.json:1` |
+| Candy Lure and seven fairies | MISSING | `trade-00000-00323.json:1`, `quest-state.json:1` |
+| Ore wagons | OK | `world-callbacks.json:14048–14354` |
+| Raiders of the Lost Flame | MISSING | `quest-state.json:1` |
+| Not Catching Fire | MISSING | `quest-state.json:1` |
+| In the Heat of the Fight | MISSING | `quest-state.json:1` |
+| Nagging Naga and Within the Tides | MISSING | `dialogues-00500-00858.json:1` |
+| Resonating the Stone | MISSING | `quest-state.json:1` |
+| Volcano entry and three combat phases | MISSING | `crystal-lever-candidates.json:1` |
+| Magma Bubble kill credit | OK | `source_deaths.rs:260` |
+| Fire-Fighter outfit | WRONG | `kill_reward.rs:3131,4827` grants on death instead of Gnominer report |
+| Hazard dialogue and gated teleport | MISSING | `gnomadness.json:1`, `batch3-index.json:79` |
+| Primal Menace encounter | OK | `activity_template.rs:450`, `waves.json:5` |
+| Hazard advancement and Ripptor | OK | `character_hazard/primal.rs:165`, `ripptor.json:5` |
+| Primal Bag opening | OK | `reward_bag_use.rs:361` covers opening, acquisition absent |
+
+**PostgreSQL** — `quest_full_primal_ordeal_quest::primal_ordeal_recruitment_and_locked_mount` — **test not run**. Both builds ended with `signal: 9, SIGKILL: kill` at the 16 GiB memory limit. No test duration or passing result.
+Prepared level 250, Premium and nearby NPC placement. No SQL progress writes. Successful reward and replay remain unproven.
+**Content fixes** — None. No quest definition or published pin changed. Formatting, cargo check and library Clippy passed.
+
+**SERVER/JSON**
+- Rust facts — `reward_claim_mint/quest.rs:629` hazard 6 belongs in `ripptor.json`. `encounter-rules/src/hazard.rs:172,253–300` critical scaling, levels 1–12, loot and Patriarch rates belong in `gnomprona.json`.
+- Rust facts — `combat/src/hazard.rs:9` two-second interval, `primal_pod.rs:30–36` timing, 5% and 500 belong in hazard/pod JSON. `primal_closure.rs:19–47` roster size 11 and encounter selectors belong in encounter JSON.
+- Unread gameplay rows — `dialogues/primal-ordeal.json:92` and `dialogues/quest-native/gnomadness.json:1` explicitly hold hazard dialogue and prize integration.
+
+**GAP content** — Missing recruiter placement, recruitment, challenger assignments, Candy Lure, seven fairy targets, Naga prerequisite and mission reports. Fandom requires all.
+**GAP server** — Missing mission execution for three charges with 10-minute limit and 20-hour retry, fire traversal, three Lesser Magma Crystals and ten shared resonance charges.
+**GAP server** — Volcano access, protected gnome, three crystals, six End of Days, Magma Bubble finale and gated Menace teleport lack a continuous route.
+**GAP server** — Fandom requires Gnominer outfit reporting, Gnomadness hazard selection and a one-time hazard-12 Primal Bag. Existing separate reward paths do not complete this sequence.
+**Evidence** — `oteryn:quest.primal_ordeal_quest | Slice | quest_full_primal_ordeal_quest::primal_ordeal_recruitment_and_locked_mount | Recruitment gap and premature Ripptor refusal, PostgreSQL execution pending.`

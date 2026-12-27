@@ -1,0 +1,43 @@
+**VERDICT SLICE** — Tibia Tales cannot be certified complete.
+**Pushed SHA** `370d43188215918d512e98673ff12a0bf11307ce`
+Branch `claude/happy-davinci-ijz3wy-qa-tibia-tales`, verified remotely against the exact requested base. No PR.
+
+**Audit** — 47 OK, 2 WRONG, 6 MISSING grouped checkpoints. OK means a content binding was identified, not a PostgreSQL pass.
+Sources checked against Crystal `201189f8`, archived Tibia Fandom walkthroughs and the global deviations register.
+`N` = `content/quests/npc-callbacks/tibia-tales.json`, `W` = `content/quests/world-callbacks/tibia-tales.json`.
+
+| Mission | OK | Findings and local evidence |
+|---|---:|---|
+| To Appease the Mighty | 4 | Acceptance, greeting, envoys, 20 platinum. N359–559. WRONG order restriction, MISSING shortcut and level gate. |
+| Arito’s Task | 3 | Parchment, scimitar/water entrance, Muhad. `nomads-land.json` NPC 85,251 and world 50,99. WRONG payout. |
+| Against the Spider Cult | 3 | Daniel, four eggs and spider spawns, Terra Amulet. N1287,1322 W2900–3839. |
+| Into the Bone Pit | 3 | Muriel level 35, container, sample return and Death Ring. `m39-stories.json` NPC 205,254 and world 5. |
+| Rest in Hallowed Ground | 4 | Amanda, Costello, 15 distinct graves, five potions of each kind. N722–821 W804–2836, `shared-reward-callbacks.json:831`. |
+| The Exterminator | 3 | Poison, slime pool, four gems. N644,676 W698,751. |
+| The Ultimate Booze | 3 | Bottle, cask, shovel plus 10 platinum and 100 XP. N561,600 W5. |
+| To Outfox a Fox | 3 | Budrik, chest, helmet exchange. N1237 W649, `shared-reward-callbacks.json:9732`. |
+| Jack to the Future | 6 | Sea of Light gate, conversations, five kits, family, statue, 6,000 XP and achievement choice. N822–1236 W79–452. |
+| Lion’s Rock | 5 | Trials, entry, scroll, inscriptions, ritual/fountain. `m07-lion-offerings.json:5`, W453–648, `world-callbacks.json:11814–12050`. |
+| Hidden Threats | 5 | Ratter, Servant, forged key, rescues, rare earth and rewards. `quest-batch3-c-hidden_threats.json:199–1194`, `questpc7-world-callbacks.json:97–917`. MISSING timed removal. |
+| The Cursed Crystal | 5 | Joe, collection, crafting, vortex, wax. `classic-missions.json:30`, `cursed-crystal.json:5–338`, `m56-cursed-crystal-wax.json:18`. MISSING destruction and payout. |
+| Loose Ends | 0 | MISSING five-contact programme and 500 XP. `definitions/quests-00200-00299.json:1`. |
+
+**Test** `quest_full_tibia_tales::tibia_tales_independent_missions` — **test not run**. Cloud disconnected during compilation after approximately 37 minutes. No test duration or pass observed.
+Formatting passed. Cargo check was interrupted, and clippy was not completed.
+Prepared Premium, NPC proximity, native map crops, parchment, scimitar and water. The test uses shared progress for Kazzan, Arito and subsequent mission starts, plus separate mission scenarios. No quest-progress SQL was added.
+**Content fixes** None. No definition or published pin changed.
+
+**SERVER/JSON**
+- Rust facts — `published_quest_pins.rs:412–464,512–530` contains Tibia Tales identities, predecessor hashes and Hidden Threats track/callback selectors. These belong in published-pin and compatibility JSON.
+- Missing execution — crystal destruction and terminal reward, Loose Ends progression, and the Cave Spider timeout binding.
+- Inactive JSON — the anthology recipe is runtime-disabled. Joe’s held reward at `quest-batch3-a-the_cursed_crystal.json:68` has empty effects. Arito’s older 50-coin callback is explicitly superseded at `reward_callbacks.rs:1665`.
+
+**GAP content** — N406,488 forces Umar first and lacks Fandom’s peace shortcut.
+**GAP no certain source** — N359 lacks Fandom’s level 30 check. Premium and geographical prerequisite enforcement remain unverified.
+**GAP content** — Shared `npc-callbacks/nomads-land.json:295` pays 100 platinum per Crystal instead of Fandom’s 50.
+**GAP content** — `definitions/quests-00200-00299.json:1` describes Loose Ends without executable five-contact progression.
+**GAP server** — `questpc7-world-callbacks.json:818,917` lacks Crystal’s five-minute Cave Spider removal binding.
+**GAP server** — `m56-cursed-crystal-wax.json:18` stops at protection. Crystal `actions_Ointment.lua:3–20` requires ointment plus scream and pillar transformation.
+**GAP content** — Joe’s held greeting at `quest-batch3-a-the_cursed_crystal.json:68` lacks the Fandom reward, achievement and repeat clock.
+
+**Evidence row** `oteryn:quest.tibia_tales | Slice | quest_full_tibia_tales::tibia_tales_independent_missions | Shared journal progression, native Arito entrance and independent mission rewards, pending PostgreSQL verification.`

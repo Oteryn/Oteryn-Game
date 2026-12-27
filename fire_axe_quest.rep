@@ -1,0 +1,39 @@
+**VERDICT SLICE** — The route and both rewards are authored. End-to-end playability remains unverified.
+
+**Pushed SHA** `801f1472109259daae7f65257ba266dff1a0567a`  
+**Branch** `claude/happy-davinci-ijz3wy-qa-fire-axe-quest` — remote verified.
+
+### Audit
+Crystal `201189f8` and Fandom revisions `683850` and `855030`.
+
+| Step | Status | Evidence |
+|---|---|---|
+| Premium, level 60, no prerequisite | OK | `content/quests/shared-access-callbacks.json:2162` |
+| Edron Dragon Lair entry | OK | `shared-access-callbacks.json:2112` |
+| Ramp and underground passage | OK | `world/src/map/floor.rs:410`, native B3 map |
+| Rope ascent | OK | `world/src/map/floor/rope.rs:49` |
+| Dragon Lord encounters | OK | `content/world/spawns/spawns-24000-25999.json:1`, `spawns-38000-39999.json:1` |
+| Mandatory guardian credit | MISSING | `content/quests/claim-sets.json:227` |
+| Level-60 gate | OK | `quest-key-door-bindings.json:338` |
+| Ring, necklace and seven diamonds | OK | `reward-claim-variants-00000-00099.json:1` |
+| Pick passage | OK | `content/interactions/terrain-tools.json:33` |
+| Pile of Bones awards one Fire Axe | OK | `reward-claims-00000-00099.json:1` |
+| Both claims required for completion | OK | `content/quests/claim-sets.json:227` |
+
+**Counts — 10 OK, 0 WRONG, 1 MISSING.** No required NPC dialogue, lever, teleport or quest timer.
+
+### PostgreSQL
+`quest_full_fire_axe_quest::fire_axe_quest_from_lair_entry_to_pile_of_bones`  
+**Test not run.** Both compilation attempts exceeded the 16 GiB container limit (`signal: 9, SIGKILL: kill`). No test duration or passing result.
+Prepared a level-2000 knight, Premium, supplies, rope and pick. Formatting passed. Cargo check and Clippy remain unverified.
+
+**Content fixes** — None. Fandom supports reserving the axe for the bones despite Crystal listing it twice.
+
+### SERVER/JSON
+No quest-specific hard-coded production Rust facts found.
+- **GAP · content** — `definitions/quests-00000-00099.json:1` declares a mandatory Dragon Lord, but `claim-sets.json:227` completes on rewards alone. Bind guardian credit to completion.
+- **GAP · content** — `tools/content-schema/world-authoring/samples/quest-key-door-bindings.json:324,338` stores pick action 101 and gate action 1060 outside `content/**`. The server reads both through `world/src/map/facts/source_bindings.rs:59`.
+- **GAP · content** — `content/quests/missions/{completion-binding-plan,quest-state-completion-candidate}.json:1` contains non-runtime Fire Axe plans. The authored stages lack corresponding executable progression bindings.
+
+**Evidence row**  
+`oteryn:quest.fire_axe_quest | Slice | quest_full_fire_axe_quest::fire_axe_quest_from_lair_entry_to_pile_of_bones | Authored continuous entry, combat, gate, both rewards and refusal checks; PostgreSQL execution blocked by compiler OOM.`

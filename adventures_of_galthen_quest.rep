@@ -1,0 +1,44 @@
+**VERDICT SLICE** — The quest cannot currently be completed.
+
+Pushed `e1c772f19992a2a82e23c1262e5d21f5ac4ede75` to the requested branch. Remote SHA verified.
+
+**Audit — 9 authored stages: 0 OK, 2 WRONG, 7 MISSING**
+
+| Stage | Status | Finding |
+|---|---|---|
+| s1 | MISSING | Kesar → Lesh → Spectulus opening and prerequisite enforcement |
+| s2 | MISSING | Ritual notes, VBOX teleport and Alphonse dialogue. Independent tree works |
+| s3 | MISSING | Kesar report, dungeon access, kettle ritual and linked Yselda victory |
+| s4 | MISSING | Writ, Sandomo, three disc pieces, raft and Intihuatac key |
+| s5 | WRONG | Ahau kill requires unreachable s4 |
+| s6 | MISSING | Chamberlain, traps, Atab, keys, pipelines and sacred water |
+| s7 | MISSING | Paint, brush, three doors and Monumental Gate |
+| s8 | WRONG | Mitmah kill requires unreachable s7 |
+| s9 | MISSING | Final report, completion and linked rewards |
+
+Sources checked against Crystal `201189f8`, Fandom quest and spoiler, and the deviation register. Linear progression and omitted day/night restrictions are recorded Oteryn choices.
+
+**PostgreSQL — test not run**
+`quest_full_adventures_of_galthen_quest::kesar_and_satchel_postgres`
+The case prepares Premium, forest entry level and published NPC position, checks premature reward refusal, then independently exercises the tree, nested reward and cooldown replay. No SQL progress writes.
+Build disconnected before execution. No passing result or duration. Formatting completed. Check and clippy remain unverified.
+Hard blocker verbatim — `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+
+**Content fixes** — None. No definition or published pin changed.
+
+**GAPs**
+- **content** `content/quests/definitions/quests-00100-00199.json:1` — disabled recipe needs live dialogue, requirements and objectives from Fandom.
+- **server** `content/quests/missions/quest-state.json:1` — only s5/s8 transitions exist, neither completes. Missing predecessor writers and completion.
+- **content** `content/quests/shared-access-callbacks.json:668,725,802` — independent entrance, satchel and shortcut lack journey linkage.
+- **content** `content/quests/world-callbacks.json:9105–9271` — forest and Iksupan transfers lack mission progression.
+- **server** `content/quests/kill-counters/r4_native.json:42,52` — unreachable boss gates need preceding playable stages.
+- **content** `content/dialogues/quest-rules-supplemental/royal-bounacean-advisor.json:126` — Kesar reward belongs to a separate quest.
+- **content** `content/achievements/achievements-00500-00570.json:1` — Woodcarver and Warrior of the Iks lack traced award bindings.
+- **no certain source** `shared-access-callbacks.json:725` — Fandom parchment lacks confirmed native binding.
+
+**SERVER/JSON**
+- **server** `account_achievement.rs:604,619` — hard-coded Galthen s8 and Ancient Aucar addon selection belong in `content/encounters/bosses/death-achievements.json`.
+- **server** `activity_template/galthen.rs:54–55,115–135` — donor paths, boss identifiers and hashes belong in `content/encounters/bosses/crystal-lever-candidates.json`.
+- **server** Quest recipe at `quests-00100-00199.json:1` is runtime-disabled. Missing mechanics include ritual progression, trap counters, key collection, door consecration and final settlement.
+
+**Evidence row** — `oteryn:quest.adventures_of_galthen_quest | Slice | quest_full_adventures_of_galthen_quest::kesar_and_satchel_postgres | Opening refusal and independent satchel cooldown replay, execution unverified.`

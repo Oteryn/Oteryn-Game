@@ -1,0 +1,39 @@
+**VERDICT SLICE**
+
+**Pushed SHA** — Unverified. The commit and push command was submitted before Cloud disconnected.
+**Test** — `quest_full_chayenne_realm::chayenne_realm_journey` — **test not run**. Compilation did not finish.
+**Content fixes** — None. Published pins unchanged.
+
+**Audit — 9 OK, 1 WRONG, 1 MISSING**
+
+References below use `content/quests/world-callbacks/m07-realm-trial.json`.
+
+| Step | Status | Evidence |
+|---|---|---|
+| Premium, level 40 | OK | 51–53, 214, 392–394 |
+| Draconia chest and written book | OK | 114–164 |
+| Retained magical key | OK | 204–209, 481–486 |
+| Clear all five guardian floors | WRONG | 401–473, 28 spawns versus 29 |
+| Destroy Field rune | OK | 44–56 |
+| Pressure plate removes stones | OK | 66–110 |
+| Lever opens wall | OK | 331–398 |
+| Independent wall and lever timers | OK | 399–400, recorded Crystal choice |
+| Book prerequisite for entry | MISSING | 166–215 |
+| Entry, expertise gate and exit | OK | 166–250, native gate AID 1040 |
+| Corpse, eight rewards and completion | OK | 253–328 |
+
+No NPC dialogue or earlier quest is required.
+
+**SERVER/JSON**
+- Hard-coded production Rust quest facts — clean. Lever identity comes from `content/quests/native-facts/world-callbacks.json:4–5,11`.
+- Missing server mechanics — none identified by static inspection.
+- Recipe mismatch — `content/quests/definitions/quests-00100-00199.json:1` specifies twelve kills, while production uses a live-area census.
+
+**GAP — content** — `content/world/spawns/spawns-04000-05999.json:1` contains seven dragons on floor 6. Fandom specifies eight. Shared map content is outside scope.
+**GAP — content** — `m07-realm-trial.json:188–214` omits the Fandom book prerequisite. `cq07_source_tests.rs:22–27` explicitly asserts its absence, preventing a JSON-only correction without breaking existing tests.
+**GAP — no certain source** — Fandom reports a five-minute wall, while Oteryn deliberately implements Crystal’s 60-second wall and five-minute lever cooldown.
+
+**Evidence row (candidate, unverified)**  
+`oteryn:quest.chayenne_realm | Slice | quest_full_chayenne_realm::chayenne_realm_journey | Written to cover Draconia, guardian clearance, rune, plate, lever, portals, expertise gate, eight rewards and replay rejection.`
+
+**BLOCKER** — `Unified exec process failed: exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`

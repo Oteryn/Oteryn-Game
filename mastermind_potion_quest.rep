@@ -1,0 +1,40 @@
+**VERDICT COMPLETE — existing Journey test found.**
+
+Base SHA `ed11e038a7157c3e07427fa22ddb598b7a785a59` verified.
+Pushed SHA — none. No changes or push required.
+
+### Audit
+
+**5 OK · 0 WRONG · 0 MISSING** for the playable journey.
+
+| Step | Result | `content/quests/authored-world-callbacks.json` |
+|---|---|---|
+| Premium access and first mine route | OK | 4644–4665 |
+| Wall box: potion and 78 gold | OK | 4684–4723 |
+| Return to entrance, second route | OK | 4742–4768 |
+| Fire chest: potion, 123 gold, green perch, two rainbow trout | OK | 4787–4838 |
+| Completion and one-time rewards | OK | 4802–4809 |
+
+Crystal `201189f8` confirms both placements (`chest.lua:3520,3525`) and allocations (`container_quest.lua:432,505`).
+[Fandom](https://tibia.fandom.com/wiki/Mastermind_Potion_Quest) and [walkthrough](https://tibia.fandom.com/wiki/Mastermind_Potion_Quest/Spoiler) confirm the order and rewards.
+No payment, mandatory kill, NPC dialogue, lever, door, timer, prerequisite quest or minimum level is required. Level 90 is recommended.
+
+### PostgreSQL evidence
+
+`questpc8_mastermind::questpc8_mastermind_two_native_caches_premium_and_exact_201_gold`
+
+The existing test exercises all four stage transitions, Premium refusal, both native caches, exact bag allocations, durable completion and replay rejection after session reload.
+Prepared Premium and movement between distant native map regions.
+**Result and duration — not rerun**, following the instruction to stop at the audit when a whole-journey test exists. PostgreSQL preflight passed.
+
+### SERVER/JSON
+
+No quest-specific production Rust facts or missing server mechanics found. Both callback collections have Rust readers.
+GAP (content) `content/quests/definitions/quests-00300-00351.json:1` still reports waiting bindings and deliberately consolidated gold, while the playable callbacks implement Crystal’s split allocation.
+GAP (content) `content/quests/native-reward-callbacks/engclaim.json:1` and `content/interactions/reward_claims/engclaim-native.json:1` retain the older fish-first, consolidated-gold allocation.
+
+Content fixes — none. Published pins unchanged.
+
+### Evidence row
+
+`oteryn:quest.authored.mastermind_potion_quest | Journey | questpc8_mastermind::questpc8_mastermind_two_native_caches_premium_and_exact_201_gold | Premium-gated Formorgar routes, both native caches, exact 201 gold and item rewards, durable completion and replay rejection.`

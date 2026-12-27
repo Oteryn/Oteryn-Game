@@ -1,0 +1,40 @@
+**VERDICT SLICE** — All outfit rewards are implemented. The six prerequisite missions remain unproved in the same journey.
+
+**Pushed SHA:** None. No changes, no push. Verified base `ed11e038a7157c3e07427fa22ddb598b7a785a59`.
+
+### Audit
+
+Compared [Crystal 201189f8, Dedoras](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/dedoras.lua#L53-L225) with [Fandom’s walkthrough](https://tibia.fandom.com/wiki/Battle_Mage_Outfits_Quest/Spoiler).
+
+| Step | Result | Oteryn file:line |
+|---|---|---|
+| Premium outfit, no explicit minimum level | OK | `cosmetics/outfits/authoring.json:962–977` |
+| Six Secret Library mission requirements | OK | `classic-quest-rewards.json:2128–2183` |
+| Dedoras `check` → base outfit and Battle Mage achievement | OK | `classic-quest-rewards.json:2186–2190` |
+| `addon` → `yes` → `yes` dialogue | WRONG | `shared-reward-offers.json:2734–2788` |
+| Five Sturdy Books → addon 1 | OK | `classic-quest-rewards.json:2199–2257` |
+| Twenty Epaulettes → addon 2 | OK | `classic-quest-rewards.json:2259–2316` |
+| Both addons → Exalted Battle Mage and completion | OK | `battle-mage-completions.json:5–126` |
+
+**Counts — 6 OK, 1 WRONG, 0 MISSING.** No independent lever, door, teleport, kill, chest or timer belongs to this outfit quest. The exact quantities correctly follow Fandom over Crystal’s strict `>` comparisons.
+
+### PostgreSQL evidence
+
+Existing `battle_mage_outfits_journey::battle_mage_outfits_full_journey` covers the outfit sequence, missing prerequisites, durable grants, relog and replay refusals. It prepares Premium, level 250, position, materials and seven parent-quest tracks.
+
+**Result and duration:** Not run. I followed the audit-only instruction upon finding the existing outfit journey. PostgreSQL preflight passed. No fresh execution proof is claimed.
+
+**Content fixes:** None. No definition or pin changes.
+
+### SERVER/JSON
+
+- Hard-coded quest facts — clean. Dedoras and quest keys come from `reward-dialogue.json:165–166`.
+- Missing server mechanics — none identified for outfit rewards.
+- Unread JSON — `the_secret_library_quest.json:2897,2978,3060` contains the three donor dialogue prompts marked outside runtime.
+
+**GAP [content]** `shared-reward-offers.json:2749,2768,2787` repeats the material list instead of the distinct questions in Crystal `dedoras.lua:198–223`. Shared content is outside scope.
+**GAP [content]** `classic-quest-rewards.json:2192,2230,2290` uses generic acknowledgements instead of Crystal’s outfit and addon confirmations at `179–186,206,213`.
+**GAP [server]** `battle_mage_outfits_journey.rs:219` imports predecessor progress through SQL at `qengine_outfit_stories_fixtures.rs:673`. A continuous journey earning all six Library prerequisites remains unproved.
+
+**Evidence row**  
+`oteryn:quest.battle_mage_outfits_quest | Slice | battle_mage_outfits_journey::battle_mage_outfits_full_journey | Dedoras base outfit, both addons, achievements and replay protection with prepared Secret Library predecessors.`

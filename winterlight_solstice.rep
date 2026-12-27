@@ -1,0 +1,44 @@
+**VERDICT SLICE** — Winterlight Solstice is playable through the base outfit. The complete seasonal event remains unfinished.
+
+**Pushed SHA** `c1f00ce3b22e629adaa75fa85d346834b75c9f7b` — remote delivery verified, no PR.
+**Branch** `claude/happy-davinci-ijz3wy-qa-winterlight-solstice`
+
+### Audit — 9 OK, 0 WRONG, 9 MISSING
+Sources — [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8/data-global), [Fandom quest](https://tibia.fandom.com/wiki/Winterlight_Solstice), [walkthrough](https://tibia.fandom.com/wiki/Winterlight_Solstice/Spoiler).
+`W` = `content/quests/authored-world-callbacks.json`. Approved simplifications are recorded in `definitions/quests-00200-00299.json:1` and `QUESTPC8-CONTRACT-NOTES.md:666–684`.
+
+| Step | Result | Oteryn evidence |
+|---|---|---|
+| Premium, no minimum level or prerequisite | OK | W:7591, definition:1 |
+| Frosty greeting and skull dialogue | OK | `dialogues-00000-00499.json:1` |
+| Guaranteed three disguise components | OK | W:7565 |
+| Consume remains and apply disguise | OK | W:7623 |
+| Obtain warding torch | OK | W:7686 |
+| Four five-branch fires, chosen approximation | OK | W:7735–8297 |
+| Thawed Queen and kill credit | OK | `authored-death-objectives.json:1088` |
+| Base Percht Raider outfit | OK | W:8299–8356 |
+| Double regeneration and respawn week | OK | `world-changes/runtime.json:95` |
+
+### PostgreSQL
+`quest_full_winterlight_solstice::winterlight_solstice_through_base_outfit`
+`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1270 filtered out; finished in 70.59s`
+Verified 13 ordered durable changes, exact base outfit, premature-fire refusal and reward replay refusal. Prepared Premium, starter equipment and native positions. No SQL quest-progress writes.
+Two shard builds exhausted 16 GiB. The passing run used an isolated temporary test mount with unchanged production code and shared fixtures. Formatting, dispatch library check and Clippy passed.
+**Content fixes:** None. The shortened route is explicitly deliberate. No definition or pin changes.
+
+### SERVER/JSON
+Rust facts — `durability/world_event.rs:106–109,148–156` hard-codes December 22–January 10 and season attribution. These belong in `content/encounters/world-changes/runtime.json`. `winterlight_sleighs.rs:12–18` hard-codes variant/final predecessors, which belong in `npc-callbacks/frosty-sleighs.json`.
+Unread executable JSON rows — none identified. Missing mechanics and content follow, compared with the Fandom walkthrough.
+
+- **GAP content** W:7565 — seasonal Svargrond boat and island entrance absent.
+- **GAP server** W:7595 — guaranteed ingredients bypass hammer, stunned bunny and carrot interactions.
+- **GAP server** W:7595 — snowball construction, island-only snowman and five-minute cooldown absent.
+- **GAP content** W:7623 — disguise-gated teleport, lever room, five-player admission and 20-hour retry absent.
+- **GAP server** W:7686 — reusable torch replaces the 40-second torch cycle.
+- **GAP server** W:7735 — direct branch grants replace Leaf Golem, Rush Wood and twenty branches per fire.
+- **GAP server** W:7813 — direct thaw progress replaces Warm Fire escort, Burning Man, cold and freezing hazards.
+- **GAP server** `authored-death-objectives.json:1088` — elemental-damage loot eligibility is absent.
+- **GAP content** W:8299 — no annual participation progression, two addons or Raider in the Dark. Sleigh exchanges exist separately under `oteryn:quest.frosty_percht_sleighs`.
+
+**Evidence row**  
+`oteryn:quest.winterlight_solstice | Slice | quest_full_winterlight_solstice::winterlight_solstice_through_base_outfit | Native disguise, torch, four fires, Queen kill and base outfit with ordered PostgreSQL receipts and refusal checks.`

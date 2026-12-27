@@ -1,0 +1,38 @@
+**VERDICT COMPLETE — the playable journey passes, with source-fidelity gaps.**
+Pushed SHA `cfe7cd2766547b4dce9dfac6b76a4d30b00b3bce`
+Branch `claude/happy-davinci-ijz3wy-qa-nightmare-outfits-quest` verified remotely. No PR.
+
+**Audit — 10 OK, 5 WRONG, 2 MISSING**
+Compared Crystal `201189f8`, Fandom quest spoilers, achievement pages and recorded deviations.
+Paths below are relative to `content/quests/`.
+
+| Step | Status | Evidence |
+|---|---|---|
+| Premium, no minimum level | OK | `definitions/quests-00100-00199.json:1` |
+| Dreamer entrance and puzzles | OK | `authored-bindings/dreamers_challenge_journey.json:81,158,252,466` |
+| Nightmare passage and faction choice | OK | Same file, lines 651,710 |
+| Follower document acquisition | WRONG | Same file, line 789 |
+| Join, Nightmare Knight and tower access | OK | `npc-callbacks/classic-quest-rewards.json:2883` |
+| NPC prompts and confirmations | WRONG | `shared-reward-offers.json:9853,10048,10127` |
+| Follower USE, base outfit | OK | `shared-reward-callbacks.json:2232` |
+| Initiate, 500 essences, Officer document | OK | Same file, line 2182 |
+| Officer USE, first addon | OK | Same file, line 2360 |
+| Dreamer, 1,000 essences, Leader and shield | OK | Same file, line 2073 |
+| Leader USE, second addon | OK | Same file, line 2293 |
+| Nightmare Walker timing | WRONG | Same file, line 2107 |
+| Lord Protector, 1,500 essences, achievement and completion | OK | Same file, line 2129 |
+| Novice / Initiate tower portals | MISSING ×2 | `native-facts/world-callbacks.json:169` |
+| Officer / Leader diamond altar placement | WRONG ×2 | `native-scene-callbacks.json:319,405` |
+
+**PostgreSQL** `quest_full_nightmare_outfits_quest::nightmare_outfits_full_journey`
+`test result: ok. 1 passed; 0 failed; 0 ignored; finished in 182.92s`
+Played the real parent puzzles, joining, all payments and document uses, with premature use, insufficient payment and duplicate reward refusals. Prepared Premium, level 150, external supplies and ordinary travel. No SQL quest-progress writes.
+Formatting passed. Environment validation separately reported missing pinned Rust 1.100.1. The successful test used Cloud Rust 1.100.0.
+**Content fixes** None. Affected rows are generated or belong to shared/parent content. Pins unchanged.
+**SERVER/JSON** No hard-coded Nightmare facts found in production Rust. Generic reward, door and lever rules exist. Archived dialogue is explicitly runtime-disabled at `content/dialogues/quest-sources/dreamers_challenge_quest.json:138`.
+GAP — content — Dreamer report line 789 charges 100 additional essences for Follower, absent from Crystal NPC lines 86–94 and Fandom.
+GAP — content — Generated NPC offers lines 9853–10127 use generic prompts instead of Crystal’s rank-specific dialogue.
+GAP — content — Reward line 2107 grants Nightmare Walker before Leader USE, confirmed by PostgreSQL. Fandom requires both addons.
+GAP — content — Tower bindings line 169 omit portals 3048–3053 from Crystal `movement_tower.lua:2–7`.
+GAP — content — Generated altar rows 319/405 reverse the western Officer and southern Leader positions described by Fandom. Optional crafting and tower travel remain untested.
+**Evidence row** `oteryn:quest.nightmare_outfits_quest | Journey | quest_full_nightmare_outfits_quest::nightmare_outfits_full_journey | Production Dreamer entrance through Lord Protector, both addons, shield, achievements and refusal checks.`

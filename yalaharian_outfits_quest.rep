@@ -1,0 +1,37 @@
+**VERDICT SLICE** — The quest cannot be completed from fresh progress.
+
+**Pushed SHA** `23a7207bb92e1fc9ba95b66651bc240bb2356305`  
+Branch `claude/happy-davinci-ijz3wy-qa-yalaharian-outfits-quest` — remote verified.
+
+**AUDIT** — 7 OK, 1 WRONG, 4 MISSING. Crystal `201189f8` and Tibia Fandom checked.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 80 and Premium eligibility | WRONG | `definitions/quests-00200-00299.json:1` — declared, absent from reward gates |
+| Palimuth introduction and acceptance | OK | `quest-batch3-a-in_service_of_yalahar.json:468,594,1981` |
+| Four sewer repairs | MISSING | `world-callbacks/l6-tools.json:5` |
+| Mission 9 side choice | OK | Parent dialogue `:2242,4410` |
+| Azerus timed encounter | OK | `world-callbacks/r4_boss_fights.json:259` |
+| Final battle entrance and death portal | MISSING | `r4_boss_fights.json:275,319` |
+| Victory credit | OK | `world-callbacks/r4_azerus_morik.json:5` |
+| Base outfit 324/325 | OK | `shared-reward-callbacks.json:1148,1191` |
+| Reward chest advancing 53→54 | MISSING | `missions/quest-state.json:1` |
+| Julius gives Vampiric Crest 9041 | OK | `npc-callbacks/questpc7-programmes.json:385` |
+| Blood Brothers completion gate | MISSING | `shared-reward-callbacks.json:1241,1286` |
+| Palimuth addon, achievement and exclusivity | OK | `shared-reward-offers.json:8022,8049`, callbacks `:1241,1286` |
+
+**TEST** `quest_full_yalaharian_outfits_quest::yalaharian_outfits_sewer_slice` — **test not run**. Three compilation attempts exhausted the 16 GiB container, including the isolated case. `signal: 9, SIGKILL: kill`. No PostgreSQL duration or pass claimed.
+Prepared Premium, level 80, crowbar and positions. No SQL quest-progress writes. Formatting passed. Check and Clippy remain unverified.
+
+**CONTENT FIXES** None. No quest definition or published pins changed.
+
+**SERVER/JSON** No outfit-specific hard-coded production Rust facts found. Generic reward and dialogue mechanics exist. The disabled outfit recipe at `definitions/quests-00200-00299.json:1` has no active journey binding. The recorded Sage-only approximation is disabled.
+
+**GAP — content** `l6-tools.json:5` — only pipe 3073 is authored. Crystal `register_actions.lua:889–935` requires 3071–3074.
+**GAP — content** `region-z08-x128-y122.b3:1` — the third marked sewer object lacks UID 3073, preventing callback selection.
+**GAP — server** `world_callbacks.rs:300–320` — the missing repairs also require timed disguises and randomized rat spawning.
+**GAP — content** `r4_boss_fights.json:259` — missing entrance and two-minute death portal from Crystal `movements_last_fight_teleport.lua:8–29` and `creaturescritps_azerus_kill.lua:9–20`.
+**GAP — content** `quest-state.json:1` — no bound reward chest advances 53→54 as required by Crystal `actions_reward.lua:3–43`.
+**GAP — content** `shared-reward-callbacks.json:1148,1241,1286` — missing explicit level, Premium and Blood Brothers gates required by Fandom.
+
+**EVIDENCE** `oteryn:quest.yalaharian_outfits_quest | Slice | quest_full_yalaharian_outfits_quest::yalaharian_outfits_sewer_slice | Fresh Palimuth introduction through the blocked sewer repair and premature addon refusal, pending PostgreSQL execution.`

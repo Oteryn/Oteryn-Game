@@ -1,0 +1,33 @@
+**VERDICT SLICE** — PostgreSQL journey unverified.
+
+**Pushed SHA** `04c91aaa81b92aa102842fd8b8fbdde41d1a2b91`  
+Remote branch confirmed with `git ls-remote`. No PR.
+
+**Audit** — Crystal `201189f8` and Tibia Fandom. **6 OK, 0 WRONG, 1 MISSING.**
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 250 and Premium | OK | `shared-reward-callbacks.json:2596` |
+| Summer Court prerequisite | OK | `npc-callbacks/quest-handoffs.json:56` |
+| Winter Court prerequisite | MISSING | `shared-reward-callbacks.json:2631` |
+| Nightmare Beast credit | OK | `native-death-bindings/dream-courts.json:1` |
+| Report task and receive base outfit | OK | `shared-reward-callbacks.json:2562,2603` |
+| Five pomegranates and one ice shield | OK | `shared-reward-callbacks.json:2468,2515,2644,2691` |
+| Dream Warrior achievement | OK | `shared-reward-callbacks.json:2509,2556` |
+
+**Test** `quest_full_dream_warrior_outfits_quest::dream_warrior_outfits_journey`  
+**Test not run.** Compilation remained unfinished when Cloud disconnected. No PostgreSQL duration or passing result.  
+Prepared Premium, level, travel and external materials. No SQL quest-progress writes.
+
+**Content fixes** None. No definitions or published pins changed.
+
+**SERVER/JSON**  
+Hard-coded production Rust quest facts — none found.  
+Missing server mechanics or unread reward callbacks — none identified.
+
+**GAP — content:** `npc-callbacks/quest-handoffs.json:56` provides only Summer enrollment. Undal requires Winter membership, which Crystal `undal.lua:98–110` grants. Parent quest outside scope.  
+**GAP — content:** `definitions/quests-00200-00299.json:1` still declares `WAITING_IMPLEMENTATION` despite existing reward callbacks.  
+**GAP — no certain source:** End-to-end playability remains unverified. Cloud reported `exec-server transport disconnected`.
+
+**Evidence row**  
+`oteryn:quest.dream_warrior_outfits_quest | Slice | quest_full_dream_warrior_outfits_quest::dream_warrior_outfits_journey | Summer oath through ward stones, Nightmare Beast, outfit, both addons and achievement, pending PostgreSQL execution.`

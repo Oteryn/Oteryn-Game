@@ -1,0 +1,36 @@
+**VERDICT SLICE** — The quest cannot currently be completed through Ekatrix.
+
+**Pushed SHA** `3086c5c25991425a7145b821aaf60ec00ee38478`  
+Remote delivery verified. Only the new test file changed.
+
+### Audit — 5 OK, 1 WRONG, 4 MISSING
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| No level, Premium or prerequisite quest | OK | `quests/definitions/quests-00200-00299.json:1` |
+| Obtain antlers, star herb and holy water | OK | `loot/loot-00000-00499.json:1`, `services/trade/trade-00000-00323.json:1` |
+| Combine herb and antlers | OK | `craft/recipes.json:1` |
+| First crafting confirmation | WRONG | `craft/recipes.json:1` |
+| Consecrate talisman with holy water | OK | `craft/recipes.json:1` |
+| Encounter Tainted Souls in caves | OK | `world/spawns/spawns-18000-19999.json:1` |
+| Release souls and receive credit | MISSING | `quests/missions/completion-binding-plan.json:1` |
+| Spawn Redeemed Soul and expire after 30 seconds | MISSING | `quests/missions/completion-binding-plan.json:1` |
+| Mystic Flame teleport and Ekatrix access | MISSING | `quests/definitions/quests-00200-00299.json:1` |
+| Defeat Ekatrix and record completion | MISSING | `quests/missions/quest-state-completion-candidate.json:1` |
+
+Sources checked: [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/the_tainted_soul), holy-water script, NPCs, storage and [Fandom walkthrough](https://tibia.fandom.com/wiki/The_Tainted_Souls_Quest/Spoiler).
+Oteryn deliberately selects 20 releases instead of 100, one encounter and no cooldown or reset. Fandom awards Ekatrix access.
+
+**Test** `quest_full_the_tainted_soul::tainted_soul_first_release` — **test not run**. Cloud disconnected during compilation. No PostgreSQL duration or pass demonstrated. Formatting passed.
+Prepared external ingredients, spare flask, cave position and native soul. No SQL progress writes.
+**Content fixes** None. No definition or pin changes.
+
+### SERVER/JSON
+- Rust facts — `content/src/content/project/v2/item_conversion.rs:442–480` directly references the quest-specific authoring packet. Its provenance belongs in `content/craft/sources.json`. No hard-coded quest gameplay values found.
+- GAP server — `dispatch/src/gameplay_transport/item_craft.rs:424` limits feedback to consecration. Crystal `actions_star_herb.lua:12–13` also requires first-craft feedback.
+- GAP server — `quests/src/quest/reward_callbacks.rs:2429–2439` rejects simultaneous creature targeting and temporary spawning, required for redemption.
+- GAP content — `content/quests/definitions/quests-00200-00299.json:1` has disabled stages and no executable release counter, flame gate, Ekatrix encounter or completion binding.
+- GAP content — `content/quests/missions/{completion-binding-plan,quest-state-completion-candidate}.json:1` contains unconsumed candidate progress and reward rows.
+
+**Evidence row**  
+`oteryn:quest.the_tainted_soul | Slice | quest_full_the_tainted_soul::tainted_soul_first_release | Both recipes, inventory checks, wrong order, replay and first live soul-use refusal authored; PostgreSQL execution unverified.`

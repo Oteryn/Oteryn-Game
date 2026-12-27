@@ -1,0 +1,40 @@
+**VERDICT COMPLETE — authored personal journey.** Source-fidelity gaps remain.
+**Pushed SHA** `b8aa5f876083d818d887c9c4f660dfddf76209a1` — remote verified.
+
+**Audit — 12 OK, 2 WRONG, 3 MISSING**
+Crystal `201189f8` has empty event storage and achievement registrations, but no quest implementation. [Fandom walkthrough](https://tibia.fandom.com/wiki/Demon%27s_Lullaby/Spoiler) supplies the quest sequence.
+
+| Step | Status | Evidence |
+|---|---|---|
+| No level, Premium or prerequisite gate | OK | `quests-00200-00299.json:1` |
+| May 7–14 season | OK | `demons-lullaby-care.json:38–40` |
+| Demon Mother location | OK | `placements-00000-00055.json:1` |
+| Hi → challenge → yes | OK | `npc_command/carried_demand.rs:37–71` |
+| Issue infant 12178, prevent duplicates | OK | `consume_transform/carried_demand.rs:141–164` |
+| Inspect and 15-second attention | OK | `quest/carried_demand.rs:49–55` |
+| Cheese, ham, drum twice | OK | `demons-lullaby-care.json:9–28` |
+| Twenty-hour rests | OK | `quest/carried_demand.rs:46–66` |
+| Separate wake-up interaction | WRONG | `quest/carried_demand.rs:46–53` |
+| Final pleased-state activation | WRONG | `quest/carried_demand.rs:69–72` |
+| Baby → yes, consume infant | OK | `consume_transform/carried_demand.rs:266–294` |
+| One of seven correct dolls | OK | `demons-lullaby-care.json:29–37` |
+| Three achievement rules | OK | `consume_transform/carried_demand.rs:332–353` |
+| 500 returns, +50% XP through May 21 | OK | `party_kill_xp.rs:482–484` |
+| Neglect, replacement infant, world-result login messages | MISSING ×3 | See gaps below |
+
+**PostgreSQL** `quest_full_demon_s_lullaby::demon_s_lullaby_dispatch_postgres`
+`1 passed; 0 failed; 0 ignored; finished in 72.20s` — completion marker `72.199703798s success=true`.
+The standard shard exceeded memory. A focused compilation using the existing fixtures passed against live PostgreSQL. Prepared character, desert position, backpack, supplies and fixture database clock. No SQL quest-progress writes.
+`cargo fmt`, dispatch `cargo check` and library Clippy passed.
+**Content fixes** None. The fixed demand route is a documented adaptation. No definition or pins changed.
+
+**SERVER/JSON**
+GAP server — `npc_command/carried_demand.rs:38,59–74` hard-codes challenge/baby/yes/no. These belong in `demons-lullaby-care.json`.
+GAP server — `quest/carried_demand.rs:117–118,145–147` fixes three demands and seven dolls in Rust. `quest_state/storage.rs:707,1092` hard-codes stage offsets. Both belong in the care JSON.
+GAP server — `consume_transform/carried_demand.rs:65,150,225,288,339–349,367–371` hard-codes cutoff time, award quantities, Premium flag, achievement keys and five-year threshold. `party_kill_xp.rs:482` fixes 50%. These belong in the care JSON.
+GAP server — `quest/carried_demand.rs:46–72` combines waking with requesting and automatically pleases the infant. Fandom specifies separate uses.
+GAP server — `consume_transform/carried_demand.rs:225–260` expires on inspection and requires the original owner. Fandom describes automatic neglect return and replacement from another character, although its binding transcript conflicts.
+GAP server — `consume_transform/carried_demand.rs:356–374` calculates world success but lacks Fandom’s success/failure login messages.
+GAP content — `quest-state-completion-candidate.json:1` and `completion-binding-plan.json:1` retain inactive legacy three-request data. Production uses the separate six-demand profile.
+
+**Evidence row** `oteryn:quest.authored.demon_s_lullaby | Journey | quest_full_demon_s_lullaby::demon_s_lullaby_dispatch_postgres | Published NPC issue, six timed care requests, exact doll and first-year achievements, duplicate issue, premature return and reward replay refusal through dispatch.`

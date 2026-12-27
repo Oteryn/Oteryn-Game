@@ -1,0 +1,35 @@
+**VERDICT SLICE** — Full journey written, PostgreSQL proof blocked.
+
+**Pushed SHA** `4285a966e04aa94609907bf2f799bf9631569905`  
+Remote delivery verified. Only the requested test file changed.
+
+**Audit — 5 OK, 0 WRONG, 2 MISSING**
+
+| Step | Status | Evidence |
+|---|---|---|
+| Daily gate and independent population | OK | `world-change/src/daily.rs:451` |
+| World Board location clue | MISSING | `world_event/board.rs:110` |
+| Towncryer location clue | MISSING | `durability/world_event.rs:868` |
+| Premium entry, no level or prerequisite | OK | `rotating-passages.json:8`, `daily_world_gates.rs:300` |
+| Arrival and journal activation | OK | `world-change-journals.json:3136` |
+| Three credited population kills | OK | `world-change-journals.json:2995` |
+| Return and one-time completion | OK | `world-change-journals.json:3181,3233,3285` |
+
+Crystal `201189f8` confirms all three entrance teleports and their shared destination. Fandom confirms hunting access without a known objective or achievement. Oteryn deliberately adds scouting and a simplified return route.
+
+**Test** `quest_full_spirit_grounds_mini_world_change::spirit_grounds_scouting_journey`  
+**test not run** — `rustc` was killed after approximately 45 minutes compiling the dispatch shard.  
+Hard blocker: `(signal: 9, SIGKILL: kill)` — container recorded `oom_kill 1`.  
+Prepared level 500 Knight, starter equipment, Premium and the selected gate approach. No SQL quest progress.
+
+**Content fixes** None. No definition or pin changes.
+
+**SERVER/JSON**
+- GAP server — `rotating_passage.rs:8`, `owner.rs:302` hard-code `spirit_grounds`, which belongs in `rotating-passages.json`.
+- GAP server — `daily.rs:194–195` hard-codes both Spirit Grounds draw keys, which belong in `daily-selection.json`.
+- GAP server — `daily_world_gates.rs:412` hard-codes “This entrance requires Premium.”, which belongs in `rotating-passages.json`.
+- GAP server — `world_event/board.rs:110` and `world_event.rs:868` omit the daily gate announcements required by Fandom’s spoiler.
+- GAP content — `quests-00300-00351.json:1` describes daily Darashia/ghoul scouting, superseded by the executable rotating, once-only journal at `world-change-journals.json:3066–3082`.
+
+**Evidence row**  
+`oteryn:quest.authored.spirit_grounds_mini_world_change | Slice | quest_full_spirit_grounds_mini_world_change::spirit_grounds_scouting_journey | Authored entry, refusal, native combat, return and replay coverage, awaiting PostgreSQL execution.`

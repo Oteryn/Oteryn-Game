@@ -1,0 +1,41 @@
+**VERDICT COMPLETE — audit only.** An existing PostgreSQL journey covers the quest from Bear Cave entry to the final reward.
+
+**Pushed SHA:** None. No changes or push. Audited exact base `ed11e038a7157c3e07427fa22ddb598b7a785a59`.
+
+### Step audit
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| No minimum level, Premium or prerequisite quest | OK | `content/quests/definitions/quests-00000-00099.json:1` |
+| Enter Bear Cave and descend | OK | `content/quests/shared-access-callbacks.json:1535` |
+| Open the lower hole with a shovel | OK | `content/quests/authored-bindings/dragon-corpse-tools.json:1` |
+| Descend through the opened hole | OK | `crates/gameplay/world/src/map/facts/quest_callbacks.rs:1297` |
+| Cut wheat with a scythe | OK | `content/quests/authored-bindings/dragon-corpse-tools.json:1` |
+| Cross fire fields and reach the corpse | OK | `content/quests/shared-access-callbacks.json:1587` |
+| Receive one bag containing one Copper Shield and one Legion Helmet | OK | `content/interactions/reward_claims/reward-claim-variants-00000-00099.json:1` |
+| Prevent repeat collection | OK | `content/quests/claim-sets.json:166` |
+
+**Counts — 8 OK, 0 WRONG, 0 MISSING.**
+
+Sources checked against [Crystal 201189f8 chest 6161](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/startup/tables/chest.lua#L1840-L1849), tool scripts, Rookgaard NPCs and [Fandom walkthrough](https://tibia.fandom.com/wiki/Dragon_Corpse_Quest/Spoiler).
+
+Bears are avoidable. Food and potions are survival advice. No mandatory NPC dialogue, kill, lever, door, teleport or quest timer was identified.
+
+### Existing PostgreSQL journey
+
+`classic_quest_native::classic_quest_native_dragon_corpse_tools_and_reward`
+
+- Entry point `classic_quest_native.rs:25`, implementation `support/classic_quest_native_fixtures.rs:2113–2231`.
+- Prepares shovel and scythe, walks the native map, checks progression, completion, nested rewards and refused replay.
+- **Result and duration:** Not run. Your existing-journey stop rule applies. PostgreSQL preflight passed.
+- Coverage limitation — this case lacks a separate wrong-order refusal assertion and checks fire crossing without asserting the exact field count.
+
+**Content fixes:** None. No definition or pin changes.
+
+**SERVER/JSON:** Clean. Quest keys, positions, tools, progression and rewards are sourced from content. No confirmed missing server mechanic or unread gameplay row.
+
+**GAP — content:** `support/quest_journey_coverage/allowlist.tsv:90` still labels the quest `journey-uncovered` despite the existing continuous case. Left untouched as requested.
+
+**Evidence row**
+
+`oteryn:quest.dragon_corpse_quest | Journey | classic_quest_native::classic_quest_native_dragon_corpse_tools_and_reward | Native Bear Cave entry, shovel descent, wheat cutting, fire crossing, corpse reward and replay refusal.`

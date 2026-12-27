@@ -1,0 +1,35 @@
+**VERDICT SLICE**
+
+Pushed and verified `7119b3c75617868c4fae9a18a060a4b776b53d72` on the requested branch.
+
+**Audit — 6 OK, 0 WRONG, 2 MISSING** after content fixes.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| No level, Premium or prerequisite gate | OK | `definitions/quests-00100-00199.json:1` |
+| Greet Percybald in Carlin | OK | `shared-reward-greetings.json:1006` |
+| Outfit/addon → yes → donation menu | OK | `shared-reward-offers.json:8097` |
+| Armor — 15,000 silver + 12,500 gold | OK | `shared-reward-callbacks.json:4670` |
+| Shield — 7,500 silver + 6,250 gold | OK | `shared-reward-callbacks.json:4757` |
+| Crown — same price, completion | OK | `shared-reward-callbacks.json:4713` |
+| Royal Costume Memorial inscription | MISSING | `world_event.rs:102–104` |
+| Donation visual effect 171 | MISSING | `npc_magic.rs:65–74` |
+
+Sources checked against Crystal `201189f8` and Fandom quest and spoiler. Percybald-only routing is a documented Oteryn choice. No lever, door, teleport, kill, chest or quest timer is required.
+
+**PostgreSQL — test not run.** The build remained unfinished after approximately one hour. No passing result or test duration is claimed.
+
+New case `quest_full_royal_costume_outfits_quest::royal_costume_donations_through_crown` prepares level 200 for carrying capacity, NPC position and bought tokens. It checks missing gold, three exchanges, exact consumption, addon masks, completion, funded replay and the Memorial database reader.
+
+**Content fixes** — Corrected donation prompts, prices, confirmation questions, success and insufficient-token replies. Quest definition and published pins unchanged.
+
+**SERVER/JSON**
+
+- Hard-coded Royal Costume facts in production Rust — clean.
+- GAP server — `world_event.rs:102–104,197–208` and `world-event-sources.json:10` select Golden exclusively. Fandom and Crystal `outfit_memorial.lua:30–57` require Royal names too.
+- GAP content — `content/presentations/bindings/client-ids.json` lacks effect 171 required by Crystal `percybald.lua:170,186,205`. Shared presentation changes are outside scope.
+- GAP content — `definitions/quests-00100-00199.json:1` contains an armor-only recipe without native lowering. The executable exchanges use separate reward callbacks.
+
+**Evidence row**
+
+`oteryn:quest.royal_costume_outfits_quest | Slice | quest_full_royal_costume_outfits_quest::royal_costume_donations_through_crown | Prepared-token journey through crown and durable Memorial lookup, pending PostgreSQL execution and Royal Memorial item routing.`

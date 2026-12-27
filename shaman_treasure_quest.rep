@@ -1,0 +1,33 @@
+**VERDICT SLICE**  
+Pushed SHA `4524cad4d1268c925f89f20894ab6ba3f95d8091` — remote verified.
+
+**Audit — 5 OK, 0 WRONG, 1 MISSING**
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 0, no prerequisite quest | OK | `content/quests/definitions/quests-00000-00099.json:1` |
+| Premium enforcement | MISSING | `bundle_chest.rs:207` |
+| Enter Edron Orc Cave | OK | `content/world/terrain/terrain-00000-00499.json:1`, terrain 605 |
+| Traverse cave and descend again | OK | `crates/gameplay/world/src/map/floor.rs:410`, retained terrain 385 |
+| Find guarded skeleton | OK | `content/world/spawns/spawns-24000-25999.json:1` |
+| Claim bag containing three Blank Runes once | OK | `content/interactions/reward_claims/reward-claim-variants-00000-00099.json:1` |
+
+Crystal `201189f8`, `chest.lua:1099–1106`, confirms UID 6069 and reward. Fandom confirms the route and reward. No mandatory NPC, lever, door, teleport, kill credit or timer.
+
+**PostgreSQL — test not run.** Compilation was interrupted by the Cloud disconnection. No execution duration or passing result available.
+`quest_full_shaman_treasure_quest::shaman_treasure_full_journey`
+
+The pushed test prepares Premium, a backpack and entrance position, then checks movement, premature USE, exact reward contents and replay refusal.
+
+**Content fixes** — None. Quest definitions and published pins unchanged.
+
+**SERVER/JSON**
+- Quest facts hard-coded in production Rust — clean.
+- Missing server mechanics — none identified.
+- Inactive JSON — `content/quests/missions/completion-binding-plan.json:1` and `quest-state-completion-candidate.json:1`, stages s1–s3 lack active bindings.
+
+**GAP [content]** `bundle_chest.rs:207` checks the claim’s Premium flag, which this generated claim omits despite Fandom and the quest definition requiring Premium. Correction also needs shared authoring and test changes.
+**GAP [content]** `content/world/terrain/terrain-00000-00499.json:1` — entrance 605 is already open despite Fandom listing shovel and rope equipment. Map changes excluded.
+
+**Evidence row**  
+`oteryn:quest.shaman_treasure_quest | Slice | quest_full_shaman_treasure_quest::shaman_treasure_full_journey | Continuous cave-entry to skeleton reward case authored and pushed, PostgreSQL execution unverified.`

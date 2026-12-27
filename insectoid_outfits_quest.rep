@@ -1,0 +1,36 @@
+VERDICT **SLICE** — audit completed, PostgreSQL verification blocked.
+Pushed SHA: none. No commit or push was possible.
+
+**Hard blocker (verbatim)**
+`Failed to create unified exec process: exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+`environment '1fba0ac80e3c81919356b21eded8972d' is neither ready nor starting`
+
+**Audit** — 10 OK, 0 WRONG, 3 MISSING before edits.
+Sources: [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8), [Fandom](https://tibia.fandom.com/wiki/Insectoid_Outfits_Quest/Spoiler), [Hive Born](https://tibia.fandom.com/wiki/Hive_Born_World_Change/Spoiler).
+| Step | Result | Evidence |
+|---|---|---|
+| Premium, no minimum level | OK | `world-callbacks/insectoid-outfits.json:24` |
+| Orockle outfit advice | OK | `content/npcs/events-dialogue.json:28` |
+| Mission acceptance and report | OK | `npc_command/hive_shared.rs:102–123` |
+| Nine credited Kollos deaths | OK | `shared-progress/r4_hive_deeplings.json:86–99` |
+| Cumulative War Experience | OK | `world_event/changes/callbacks.rs:174–199` |
+| 50 Favour, seven-day scent | OK | `shared_world_progress.rs:599–614`, `hive-access.json:5` |
+| Western tower, stage three | OK | `native-facts/hive-gates.json:2–14` |
+| Base outfit at 300 | OK | `insectoid-outfits.json:36–43` |
+| First addon at 500 | OK | `insectoid-outfits.json:83–90` |
+| Second addon at 1,000, Bane and completion | OK | `insectoid-outfits.json:130–138` |
+| Three individual claim messages | MISSING ×3 | Added locally at lines 22, 69, 116 |
+
+**Test** `quest_full_insectoid_outfits_quest::insectoid_outfits_full_journey` — written locally. Compilation interrupted, no PostgreSQL result or duration.
+Prepared Premium, NPC and map positions, community world events. Designed to earn all 500 personal reports through 4,500 credited deaths.
+**Content fixes** Added three sourced claim messages. Exact-text comparison passed. `cargo fmt --check` passed. No published pins changed.
+
+**SERVER/JSON**
+GAP server — `npc_command/hive_shared.rs:49,94–121` hard-codes stage 2, dialogue keywords, mission ordering and eight hatchlings. Move to NPC dialogue and shared-progress JSON.
+GAP server — `hive_shared/scent.rs:10,22–25` hard-codes purchase keywords and 50 Favour. Use NPC JSON and `shared-world-progress.json:35`.
+GAP server — `counters/shared_progress.rs:20,37,97,133–140`, `quest_state/writer.rs:2954–2955`, `world-change/src/counter.rs:70,402–411,557–570` hard-code Hive identity, stages, task groups, weights and durations. Move to Hive/world-change JSON.
+GAP server — `shared_world_progress.rs:472` omits the shared mission's 1,500 XP documented by Fandom. Outside this quest's content ownership.
+GAP content — `r4_hive_deeplings.json:99` lacks the shared Kollos repetition achievements documented by Fandom.
+No unread active outfit callback or missing claim mechanic identified by static inspection.
+
+**Evidence row (unverified, unpublished)** `oteryn:quest.authored.insectoid_outfits_quest | Slice | quest_full_insectoid_outfits_quest::insectoid_outfits_full_journey | Full earned progression and three claims written, execution unconfirmed following environment loss.`

@@ -1,0 +1,44 @@
+**VERDICT SLICE** — 64 of 71 passage landings verified. Seven remain blocked.
+
+**Pushed SHA** `0dd4da3b4b13ed930a9a1f43e7a1905c67828247`  
+Branch `claude/happy-davinci-ijz3wy-qa-world-passages` · Remote verified · No PR
+
+### Audit
+
+Crystal `201189f8` and Fandom describe independent, repeatable passages. There is no unified quest progression, final chest, or one-time reward.
+
+| Steps | OK | WRONG | MISSING |
+|---|---:|---:|---:|
+| Vengoth — objects.json:2487–2886 | 10 | 0 | 0 |
+| Cobra, Feyrist, Oskayaat — passages.json:5–601 | 16 | 2 | 0 |
+| Warzone crossings — passages.json:603–738 | 0 | 4 | 0 |
+| Oramond STEP routes — oramond.json:5–768 | 3 | 17 | 0 |
+| Oramond lift, grates and ladders — oramond.json:769–1285 | 13 | 6 | 0 |
+| **Total** | **42** | **29** | **0** |
+
+WRONG includes visual-effect discrepancies on otherwise working routes.
+
+### PostgreSQL
+
+`quest_full_world_passages::world_passages_slice` — **PASS, 65.83s**
+```text
+64 landings verified across 71 passages
+POSTGRES_CASE_COMPLETED world_passages duration=65.834596412s success=true
+test result: ok. 1 passed; 0 failed; 0 ignored
+```
+Real PostgreSQL and production commands, isolated test mount after normal shard builds exhausted 16 GiB. Prepared positions and levels 249/250. Verified stale-target replay refusal, level refusal, unchanged inventory and XP, and zero quest receipts. Formatting passed.
+
+**Content fix** — `r4_travel_passages.json:585` corrected Oskayaat’s compiled rope ordinal from 3 to 2. Quest content changed. Published pins untouched.
+
+### SERVER/JSON
+
+Hard-coded production quest facts and unread JSON rows — clean. Missing mechanics follow.
+
+- GAP content — passages.json:5,474 and oramond.json:1151,1178,1205 lack walkable approaches to Crystal’s rope, shrine and three west ladders.
+- GAP server — oramond.json:769,798 lacks Crystal `elevator.lua:9–42` platform movement and standing checks. Upward travel returns `NotPossible`.
+- GAP content — oramond.json:1016 has a blocked landing for Crystal `teleport_north.lua:3–6`.
+- GAP server — `quest_callbacks/execute.rs:3843,4009` uses the entered tile for departure effects and adds an arrival effect where `oramond_movements.lua:55–65` specifies departure only. The six green-ring routes also need the previous tile.
+- GAP server — `quest_callbacks.rs:4801–4814` adds a teleport flash on level refusal, absent from `wz789_entrance.lua:15–19`.
+- GAP content — `content/world/placements/index.json:1` retains provisional item 43397 beneath the Oskayaat rope. Production compilation rejects provisional entries at `compile.rs:1080`.
+
+**Evidence row** — `oteryn:quest.authored.world_passages | Slice | quest_full_world_passages::world_passages_slice | Verifies 64 landings, seven map blockers, level refusals, stale replay and unchanged durable rewards across all 71 callbacks.`

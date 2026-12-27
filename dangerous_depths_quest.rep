@@ -1,0 +1,48 @@
+**VERDICT SLICE** — Dangerous Depths is incomplete. The final rewards are unreachable.
+**Pushed SHA** `d5e2de2514e451a8432c97e31e181e1dcf27f383` — verified on the requested branch.
+**Audit** — 9 OK, 4 WRONG, 14 MISSING. These are source-level findings, pending gameplay verification.
+**PostgreSQL: test not run.** The dependency build remained unfinished after 50 minutes. No passing duration to report.
+**Test** `quest_full_dangerous_depths_quest::gnomus_escorts_measurements_and_charting`
+Prepared Premium, level 100, starter backpack, travel positions and escort creatures. No SQL quest-progress writes.
+**Content fixes** — None. No quest definition or published pin changed.
+**Sources** — [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/dangerous_depth), [Fandom quest](https://tibia.fandom.com/wiki/Dangerous_Depths_Quest), [walkthrough](https://tibia.fandom.com/wiki/Dangerous_Depths_Quest/Spoiler).
+
+| Step | Result | Repository evidence |
+|---|---|---|
+| Ordnance acceptance and start | OK | `questpc2-gnomus.json:429`, `dangerous-depths-start.json:5` |
+| Five gnomes and three crawlers | OK | `dangerous-depths-escort.json:4,61` |
+| Ordnance jars, points and 20-hour cooldown | OK | `questpc2-gnomus.json:288,358` |
+| Lava damage | OK | `mechanic-tables/r4_dangerous_depths.json:5` |
+| Measurements, five sites and report | OK | `gnome-dailies.json:3838,4218`, `qn3-gnomus-dailies.json:218` |
+| Charting, three or six sites and report | OK | `gnome-dailies.json:3270,3726`, `qn3-gnomus-dailies.json:694,750` |
+| Subterranean Life, 50 kills and report | OK | `kill-counters/r4_native.json:82,93`, `qn3-subterranean-life.json:193` |
+| Warzones IV–VI eight-hour teleports | OK | `world-callbacks/r4_dangerous_depths.json:5,132,259` |
+| Three mallet-piece loot entries | OK | `loot-01000-01360.json:1` |
+
+**SERVER/JSON**
+- Rust facts — `grizzly_kills.rs:327` and `quest_state/native_kills.rs:167` hard-code 50, already declared in `kill-counters/r4_native.json:87,98`.
+- Rust custody — `questpc2_gnomus_source.rs:7–9,36–49,77–84` embeds donor pins, paths and citations belonging in the corresponding NPC JSON.
+- Unread JSON — `quests-5/dangerous_depth.json:3–7` explicitly excludes runtime admission. `build_npc_programs.rs:63` deliberately excludes the superseded measurements document.
+- Missing production mechanics and incorrect behavior follow. Expected behavior comes from the linked walkthrough unless noted.
+
+**GAPS**
+- WRONG · content — `questpc2-gnomus.json:429,492` omits level 100 and Premium guards. Existing shared admission fixtures require coordinated changes.
+- MISSING · content — `dangerous_depth.json:267,500` contains inactive introductory help/work dialogue.
+- MISSING · server — `mechanic-tables/r4_dangerous_depths.json:5` covers lava alone. Crystal `movements_gnome_avalanche.lua:27–45` also triggers rockfalls.
+- MISSING · content — `qn3-subterranean-life.json:59` lacks Home Improvement, 20 Lost Exiles and three timed prisoners.
+- MISSING · content — `dangerous_depth.json:2307` lacks live Explosive Growth admission, barrel lever, five-second detonations and three/five-area reports.
+- MISSING · content — `r4_dangerous_depths.json:809` gates the pesticide chest behind unavailable scout progression. Twenty corpse treatments and reporting are missing.
+- MISSING · content — `dangerous_depth.json:2746,2876` lacks live Suspicious Device exchanges and faction status queries.
+- MISSING · content — `world-callbacks.json:2757–2846` defines exits without corresponding 15-point or discounted 10-point entrances.
+- WRONG · server — `r4_dangerous_depths.json:386–808` grants pump access without faction-point expenditure.
+- MISSING · content — `r4_dangerous_depths.json:809` ends without crystal mining or the 30-fragment geode route.
+- MISSING · server — `boss_room_fights.json:13–15` contains test-only Baron, Count and Duke encounters. Production needs all three fights, eight-second entry and four-hour cooldown.
+- WRONG · content — `loot-01000-01360.json:1` lacks five guaranteed Heavy Crystal Fragments per participating player.
+- MISSING · content — `r4_dangerous_depths.json:386–808` lacks boss-exit pumps and their three individual achievements plus Death in the Depths.
+- WRONG · server — `imbuement-unlocks.json:84` and `imbuement_unlocks.rs:12` unlock Powerful Featherweight on quest acceptance instead of three completed pumps.
+- MISSING · content — `missions/quest-state.json:1` lacks the red crystal and Gnominimus mallet assembly.
+- MISSING · content — `missions/quest-state.json:1` lacks mallet consumption and the 14-second gong portal.
+- MISSING · server — `missions/quest-state.json:1` lacks Morgathla’s four-room encounter.
+- MISSING · server — `missions/quest-state.json:1` lacks final room allocation, three chest reward tiers and Scourge of Scarabs.
+
+**Evidence row** `oteryn:quest.dangerous_depths_quest | Slice | quest_full_dangerous_depths_quest::gnomus_escorts_measurements_and_charting | Authored Gnomus escort, measurement and charting journey with reward and refusal assertions, awaiting PostgreSQL verification.`

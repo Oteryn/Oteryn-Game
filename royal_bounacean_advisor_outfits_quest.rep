@@ -1,0 +1,40 @@
+**VERDICT SLICE**
+Pushed and verified `6adc642b1ad26b3fae875103a9e73699ee101a15` on the requested branch.
+
+**Audit — 8 OK, 2 WRONG, 3 MISSING**
+
+| Step | Status | Evidence |
+|---|---|---|
+| Premium and prior Galthen access | MISSING | `quests/definitions/quests-00300-00351.json:1` |
+| Level 250 forest entry and return | WRONG | `quests/world-callbacks/royal-bounacean-advisor.json:5,40` |
+| Soup preparation | MISSING | `quests/world-callbacks.json:9105–9173` |
+| Tree passage to boss lobby | OK | `world/placements/region-z12-x127-y126.b3` |
+| Boss lever, 1–5 players, cooldown, timer | OK | `encounters/bosses/crystal-lever-candidates.json:1` |
+| Incantation and sapling survival | OK | `activity_boss_spawn.rs:542–622` |
+| First victory | OK | `quests/native-death-bindings/royal-bounacean-advisor.json:15` |
+| Kesar base outfit, 1436/1437 | OK | `dialogues/quest-rules-supplemental/royal-bounacean-advisor.json:126` |
+| Second victory preserving four saplings | OK | `quests/native-death-bindings/royal-bounacean-advisor.json:39` |
+| Report preservation to Kesar | MISSING | `dialogues/quest-rules-supplemental/royal-bounacean-advisor.json:126–204` |
+| John at night, first addon | OK | Same file, lines 20–125 |
+| Stag completion, second addon and achievement | WRONG | `dialogues/quest-rules/quest-batch3-c-the_order_of_the_stag.json:1` |
+| Final advisor confirmation | OK | Supplemental dialogue, line 169 |
+
+**Test** `quest_full_royal_bounacean_advisor_outfits_quest::royal_bounacean_forest_access`
+**test not run** — PostgreSQL preflight passed, but both dispatch builds exhausted the 16 GiB container limit (`signal: 9, SIGKILL: kill`). No test duration or passing result.
+The test prepares Premium, levels, travel and ingredients, with no seeded quest progress. Reward and replay assertions remain unproven.
+
+**Content fix** Updated the quest journal’s dialogue instructions, including Kesar’s `help` before `advisor`. No quest definition or published pins changed.
+
+**GAP — server** `quest_callbacks.rs:4174–4195` — overlapping Galthen and advisor forest selectors risk ambiguous dispatch. Crystal `actions_yselda_entrances.lua` specifies one crossing.
+**GAP — content** `world-callbacks.json:9105` — no prior Galthen or Premium guard on the forest crossing, despite the authored requirements.
+**GAP — content** `world-callbacks.json:9173` — missing Fandom kettle recipe and access condition using 20 fingers, 10 bark and 2 teeth.
+**GAP — content** Supplemental dialogue line 20 — John accepts stage 3 without the preceding Kesar report required by Fandom and recipe step s4. Generated bindings and existing Rust eligibility tests require coordinated changes.
+**GAP — content** Stag dialogue line 1 — grants King's Council without explicitly requiring both addons, contrary to Fandom.
+
+**SERVER/JSON**
+`activity_boss_spawn.rs:471–481` hard-codes the sapling name, movement and combat properties. These belong in `content/encounters/bosses/galthen-activity.json`.
+`character_info.rs:253,461,477` hard-codes the advisor title, completion mapping and look IDs. Content ownership belongs under `content/cosmetics/outfits/authoring.json`.
+`activity_template/galthen.rs:20,54–55` hard-codes sapling cardinality and donor path/hash. These belong in the Galthen encounter JSON. The authored prerequisites and preservation-report step lack executable bindings.
+
+**Evidence row**  
+`oteryn:quest.authored.royal_bounacean_advisor_outfits_quest | Slice | quest_full_royal_bounacean_advisor_outfits_quest::royal_bounacean_forest_access | Forest level gate, return and missing soup interaction on the pinned world, pending PostgreSQL execution.`

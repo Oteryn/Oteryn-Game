@@ -1,0 +1,38 @@
+**VERDICT SLICE — BLOCKED**
+Pushed SHA: none. The environment disconnected during compilation, before commit or push.
+
+**Hard blocker (verbatim)**
+`Unified exec process failed: exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+`No execution environment is selected for this turn.`
+
+Base verified at `ed11e038a7157c3e07427fa22ddb598b7a785a59`. PostgreSQL preflight passed.
+Audit sources: Crystal `201189f8` and Tibia Fandom’s archived quest and spoiler.
+
+**Static step audit — 29 OK, 0 WRONG, 8 MISSING**
+- OK — Frontier prerequisite and trial, `shared-reward-offers.json:10970`, `npc-callbacks/m39-stories.json:1147`.
+- OK — Tactical map and handover, `children-grease.json:261`, `m39-stories.json:1221`.
+- OK — Temple assignment, discovery and report, NPC `:1487,1521`, world `:302`.
+- OK — Scouting assignment, three buildings, bars and report, NPC `:1368,1402`, world `:144,183,222`, `wooden_bars.rs:114`.
+- OK — Both optional Tome chests, `world-callbacks/m39-stories.json:42,82`.
+- OK — Poison assignment, chest, water and report, NPC `:1300,1334`, world `:57,98`.
+- OK — Waystones assignment, symbols, consultation, oil and grease, NPC `:1593,1453`, world `:344,5`, `reward-claims-00200-00230.json:1`.
+- OK — Lever puzzle and Tome reward, `children-puzzle.json:1`, NPC `:1555`.
+- OK — Both conditional passages, `world-callbacks.json:1449,1486`.
+- OK — Final reward definition, one Serpent Crest and 10,000 XP, `chosen-reward-callbacks.json:1307`. Unreachable from earned progress.
+
+**Test** — `quest_full_children_of_the_revolution_quest::children_through_waystones` written locally, execution unverified. No passing duration.
+Prepared Premium, starter equipment, sword and travel positions. No SQL quest-progress writes.
+**Content fixes** — None. No definition or published pin changed. The fixed map sequence is a documented adaptation.
+
+**SERVER/JSON**
+- Rust fact — `durability/quest_world_callback.rs:328–342` duplicates the quest key and predecessor hash already in `published-pins/r4_published.json:3429`.
+- Unread JSON — `dialogues/quest-batches/quests-5/children_of_the_revolution.json:3–8` explicitly excludes its prepared dialogue from runtime.
+- Held JSON — `npc-callbacks/m39-stories.json:1181,1260` filtered by `reward_callbacks.rs:3219`.
+
+**GAP** content — Missing Zalamon door UID 3170 and progression gates, Crystal `actions_zalamon_door.lua:6–15`.
+**GAP** server — Missing temple and camp markers, `map_marks.rs:9–11` supports only Cross, Crystal `zalamon.lua:279,288–290`.
+**GAP** server — Phantom Army acceptance held at stage 18, `admission_binding.rs:173`, Crystal `zalamon.lua:337–344` grants stage 19 and portal access.
+**GAP** server — Four-player simultaneous activation and temporary stairs missing, Crystal `movements_click.lua:78–121`, `movements_stair.lua:15–31`.
+**GAP** server — Timed waves and ten-minute evacuation to stage 20 missing, Crystal `movements_click.lua:14–43,113–126`.
+
+**Evidence (pending execution)** — `oteryn:quest.children_of_the_revolution_quest | Slice | quest_full_children_of_the_revolution_quest::children_through_waystones | Intended coverage from the prison note through the Waystones Tome and refused Phantom Army request.`

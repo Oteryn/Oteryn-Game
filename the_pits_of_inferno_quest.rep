@@ -1,0 +1,38 @@
+**VERDICT SLICE** — The quest cannot be verified as playable end to end.
+**Pushed SHA** — None. Cloud disconnected before the commit and push could execute.
+**Hard blocker** — `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+**Retry** — `No execution environment is selected for this turn.`
+
+**Test** `quest_full_the_pits_of_inferno_quest::pits_prerequisites_and_admission` — **test not run**. Compilation was interrupted. No PostgreSQL duration or passing result.
+`cargo check -p oteryn-gameplay-dispatch` passed in 8m 30s. The new test was written locally. Recovery is unconfirmed.
+**Content fixes** — None. Published pins unchanged.
+
+**Audit — 17 OK, 4 WRONG, 9 MISSING** grouped interactions. OK means source correspondence, without runtime proof.
+Sources include Crystal `201189f8`, Fandom quest revision 2025-05-21 and spoiler revision 2026-01-02.
+Paths below use `Q = content/quests`, `W = Q/world-callbacks/r4_pits_of_inferno.json`, `S = Q/shared-access-callbacks.json`.
+
+| Step | Status | Evidence |
+|---|---|---|
+| Key 3700, Holy Tible | 2 OK | `content/interactions/reward_claims/reward-claim-variants-00000-00099.json:1` |
+| Shovel descent, Premium and level 80 | 2 OK | `content/interactions/terrain-tools.json:43`, S:4281 |
+| Fountain, five vocation levers | 2 OK | W:5–204,414–693 |
+| Riddle book, maze teleports, stone lever | 3 OK | Reward variants:1, W:694–1693,358 |
+| Trap descent, pirate backpack, timed obstruction | 3 OK | W:1874–1993, reward variants:1, S:4882 |
+| Seven thrones, paid Pumin permission, Bazir tiles | 3 OK | S:5127–5665, `Q/npc-callbacks/q115-pits.json:5`, W:1694 |
+| Seven barriers, individual reward claims | 2 OK | S:4501–4829, `reward-claims-00100-00199.json:1` and reward variants:1 |
+
+**GAP content — WRONG** `terrain-tools.json:33` requires action 101, absent at `(32794,32334,8)`. Crystal `tile_pick.lua:45` assigns it.
+**GAP server — MISSING** `item_use.rs:2275` pours blood without Goshnar’s transfer. Crystal `fluids.lua:156–171` requires teleportation.
+**GAP content — MISSING** S:5666 grants admission without the Holy Tible crossing. Crystal `movements_holy_tible_tile.lua:14–20` checks item 2836.
+**GAP content — WRONG** `door_registry.rs:69` expects level actions missing from both placed doors. Crystal `door_level.lua:51,169` requires levels 30 and 80.
+**GAP content — MISSING** W:1994 is a different bridge. Crystal `actions_oil.lua` requires oil and a ten-minute bridge reset.
+**GAP content — MISSING** W:312–413 lacks the lava cooling and maze pick bindings. Fandom Dragon Lair and Maze.
+**GAP content — MISSING** W:358 lacks stone restoration and the trap release lever. Crystal `movements_stone.lua`, `actions_trap_lever.lua`.
+**GAP content — MISSING** `Q/npc-offers/q115-pits.json:5` offers bribes only. Fandom specifies nine free bureaucrat exchanges.
+**GAP content — MISSING** W:1694 lacks Bazir’s exit lever, wrong levers and mirror. Crystal `actions_bazir_*.lua`.
+**GAP content — WRONG** S:4935 sets shortcut flags without matching door actions. Crystal `door_quest.lua:665–673`.
+**GAP content — WRONG** `map/door/key_use_observation.rs:90` requires a matching action absent from the reward door. Crystal `door_key.lua:115–117`.
+**GAP content — MISSING** `Q/missions/quest-state-completion-candidate.json:1` leaves stages s3–s5 without native dispatch or completion.
+**GAP content — MISSING** `dialogues-00000-00499.json:1` lacks the Sage’s affirmative exit and Demonguard interaction. Crystal NPC scripts.
+**SERVER/JSON** `world_callbacks/character_requirements.rs:298,309` hard-codes the record-89 pointer and wiki URL, which belong in `Q/native-mechanics/character-requirements.json`. Missing mechanics and inactive stages are listed above. The recorded recipe deliberately omits group and timing puzzles and selects Avenger, Soft Boots and 100 platinum.
+**Evidence row (proposed, unverified)** `the_pits_of_inferno_quest | Slice | quest_full_the_pits_of_inferno_quest::pits_prerequisites_and_admission | Prerequisite chests, replay refusal and entrance admission up to the graveyard shaft.`

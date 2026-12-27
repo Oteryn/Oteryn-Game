@@ -1,0 +1,34 @@
+**VERDICT COMPLETE** — the authored four-stage journey already has PostgreSQL coverage. Fandom dialogue gaps remain.
+
+**Pushed SHA:** None. Audit-only stop as instructed. Working tree clean at `ed11e038a7157c3e07427fa22ddb598b7a785a59`.
+
+### Step audit
+**OK 6 · WRONG 0 · MISSING 2**
+
+| Step | Status | Local evidence |
+|---|---|---|
+| Level 0, free account, no prerequisite | OK | `questpc7-programmes.json:9164` |
+| Jorge at Adventurers’ Guild | OK | `placements-00500-00999.json:1` |
+| Original introductory story and help/yes conversation | MISSING | `shared-reward-greetings.json:753` |
+| Gather Silver Raid Tokens | OK | `loot-01000-01360.json:1` |
+| Open souvenir menu | OK | `questpc7-programmes.json:9147` |
+| Exchange 20 tokens for one replica | OK | `questpc7-programmes.json:5878` |
+| Record completion and permit paid repeats | OK | `questpc7-programmes.json:7054,5927` |
+| Original returning-player greeting | MISSING | `shared-reward-greetings.json:753` |
+
+Crystal `201189f8` and Fandom agree on the exchange. All 37 Crystal rewards resolve locally, alongside 14 additional replicas. The finite commission is a recorded Oteryn adaptation. No lever, door, teleport, chest or timer is required.
+
+### PostgreSQL evidence
+`questpc7_tokens::questpc7_hunting_for_tokens_exact_twenty_and_repeat_replicas` already exercises all four authored stages, insufficient payment, premature completion, duplicate purchase and paid repeats (`support/questpc7_tokens_fixtures.rs:90–198`). It prepares carried tokens and Jorge.
+`raid_live::questpc7_hunting_for_tokens_exchanges_native_raid_loot` additionally earns the twentieth token from Zushuka and completes the quest (`support/questpc7_tokens_fixtures.rs:220–423`).
+**Result and duration:** Not rerun under the explicit audit-only stop. No fresh passing result claimed.
+**Content fixes:** None. No definition or pin changes.
+
+### SERVER/JSON
+GAP **server** — `npc_command/quest_dialogue.rs:385–401` hard-codes topics `101`, `1`, `love elixir`, `chaos critical dice`, and `souvenir`. These belong in `reward-dialogue.json` and `npc-callbacks/questpc7-programmes.json`.
+GAP **content** — `shared-reward-greetings.json:753` supplies a generic greeting instead of Fandom’s introductory story and help/yes dialogue.
+GAP **content** — `shared-reward-greetings.json:753` lacks Fandom’s returning-player souvenir prompt.
+Mechanics without server code and unread executable JSON rows — none confirmed.
+
+**Evidence row**  
+`oteryn:quest.hunting_for_tokens | Journey | questpc7_tokens::questpc7_hunting_for_tokens_exact_twenty_and_repeat_replicas | Covers Jorge’s introduction, exact twenty-token exchange, completion, refusal, duplicate protection and repeat purchases.`

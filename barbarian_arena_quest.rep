@@ -1,0 +1,41 @@
+**VERDICT SLICE** — The arena command implements all three circuits and rewards. The original NPC entry route remains incomplete, and PostgreSQL execution is unverified.
+
+**Pushed SHA** `7ceba9efcc9f6935cbedd5f17c0e614450a62a77`  
+Branch `claude/happy-davinci-ijz3wy-qa-barbarian-arena-quest` verified against the exact requested base.
+
+**Audit** — 12 OK, 1 WRONG, 4 MISSING, grouped by gameplay step.  
+Sources include Crystal `201189f8`, Fandom [quest spoiler](https://tibia.fandom.com/wiki/Barbarian_Arena_Quest/Spoiler) and [Svargrond Arena](https://tibia.fandom.com/wiki/Svargrond_Arena).
+
+| Step | Status | Implementation |
+|---|---|---|
+| No minimum level | OK | `arena_match.rs:705` |
+| Premium and Barbarian Test before admission | WRONG | `arena_match.rs:481,705` |
+| Halvar greeting and rules | OK | `dialogues-00000-00499.json:1` |
+| Halvar fight, confirmation and payment | MISSING | `svargrond_arena.json:4` |
+| Paid door and three entry teleports | MISSING | `arena_match.rs:705` |
+| Sequential fees of 1,000/5,000/10,000 gold | OK | `durability/arena_match.rs:400-409` |
+| Exclusive pits, reset and timeout | OK | `arena_match.rs:680,1021` |
+| Greenhorn, Scrapper and Warlord, ten ordered kills each | OK ×3 | `svargrond.json:16-53` |
+| Kill credit and west portal | OK | `arena_match.rs:327`, `portal_step.rs:19` |
+| South exit and chicken transformation | MISSING | `arena_match.rs:759` |
+| Reward-room teleport and achievements | OK | `arena_match.rs:1079`, `durability/arena_match.rs:416-425` |
+| One of five prizes per difficulty | OK | `prize_chest.rs:10-26`, `donor.rs:155-166` |
+| Three inscribed goblet rewards | OK | `arena_match.rs:1198-1204` |
+| Physical trophy tile and repeat teleport | MISSING | `arena_match.rs:769` |
+| Canonical completion | OK | `arena_completion.rs:83-99` |
+| Replay refusal | OK | `reward_claim_mint/arena.rs:69-70` |
+
+**Test** `quest_full_barbarian_arena_quest::barbarian_arena_three_circuits` — **test not run**. Four compilation attempts exhausted 16 GB RAM, including shard 7/24. PostgreSQL preflight, formatting, cargo check and library Clippy passed.  
+Prepared Premium, fenced Barbarian Test completion, trained knight, sword, two crystal coins and fixture arena terrain. No SQL quest-progress writes.  
+**Content fixes** None. No definitions or pins changed.
+
+**SERVER/JSON**
+- Rust facts → `svargrond.json` — `protocol-oteryn/src/arena.rs:45-64` fees, 10 rooms and 360 seconds. `donor.rs:135-170` rank/category bounds and reward-key format.
+- Rust facts → `svargrond-arena-chests.json` — `prize_chest.rs:10-16` first UID 6220 and five-choice mapping.
+- Rust facts → `barbarian-arena.json` — `pit_exit.rs:8-10` west offset 6 and floor −7. `item_look.rs:758-762` inscription wording belongs in `svargrond-access.json`.
+- Unconsumed runtime facts include the chest authoring mapping, Halvar’s source-only payment branch and `arena-victory.json:2` 600-second timer. The live 360-second timer has documented Fandom support.
+
+**GAP server** `arena_match.rs:705` admits before Premium/prerequisite validation. Fandom requires both before entry.  
+**GAP server** `svargrond_arena.json:4` lacks executable Halvar payment, sealed-door and entry-teleport integration. Crystal `halvar.lua:76-107`, `movements_arena_enter.lua:9-39`.  
+**GAP server** `arena_match.rs:759,769` lacks the original chicken and physical trophy-tile behavior. Crystal `movements_arena_pit.lua:14-21`, `movements_arena_trophy.lua:9-32`.  
+**Evidence** `oteryn:quest.barbarian_arena_quest | Slice | quest_full_barbarian_arena_quest::barbarian_arena_three_circuits | Authored three paid circuits, 30 fights, six claims, refusals and canonical completion through dispatch, pending PostgreSQL execution.`

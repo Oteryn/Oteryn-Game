@@ -1,0 +1,39 @@
+**VERDICT SLICE**  
+Pushed and remotely verified `aa38bde195fe1c4a624c000859f6670f203fc8ce`  
+Branch `claude/happy-davinci-ijz3wy-qa-sea-of-light-quest`
+
+**Audit — 10 OK, 2 WRONG, 1 MISSING**  
+Compared Crystal `201189f8`, Fandom and the recorded Oteryn adaptations. OK denotes source coverage, not PostgreSQL proof.
+
+| Step | Result | Content reference |
+|---|---|---|
+| Premium, level 0, no prerequisite | WRONG | definitions/quests-00100-00199.json:1 |
+| Spectulus offer and acceptance, 100 XP | OK | D:58,88 |
+| Beggar donations and conversation | WRONG | D:160,185,215 |
+| Plans exchange | OK | D:215 |
+| Plans hand-in, 400 XP | OK | D:306 |
+| 30-minute study and confirmations | OK | D:390,431,456,500,544 |
+| Lost Mines map marker | MISSING | D:544 |
+| Pick crystal deposit, 30% chance | OK | W:5 |
+| Show rare crystal, 500 XP | OK | D:628 |
+| Receive carrying device | OK | D:702,732,765 |
+| Vega crystal offering and teleport | OK | W:62 |
+| Kill Collector and fill device | OK | reward-corpses.json:121, N:5 |
+| Final report, 1,000 XP, 10 diamonds, one yellow gem | OK | D:863,923 |
+
+D = `content/dialogues/quest-rules-supplemental/sea-of-light.json`  
+W/N = `content/quests/{world,npc}-callbacks/sea-of-light.json`
+
+**Test** `quest_full_sea_of_light_quest::sea_of_light_plans_and_study` — **test not run**. Compilation remained unfinished after 47 minutes. PostgreSQL authenticated SQL succeeded.  
+Prepared Premium, nearby NPCs and two coins. The test covers payment refusal, stale confirmation, hand-in, XP, replay and expiry preview. No SQL progress writes.
+
+**Content fixes** — Exposed the device keyword and reset the unpaid beggar offer. Dialogue JSON changed, affecting the quest definition hash. Pins untouched. Preserved the deliberately selected 2,000 XP total.
+
+**SERVER/JSON** — No quest-specific production Rust literals found. Unread dialogue batch `content/dialogues/quest-batches/quests-5/sea_of_light.json:3` explicitly excludes runtime admission.
+
+GAP **content** — D:3 lacks Premium enforcement despite Fandom and the quest definition requiring it. Existing shared scenario lacks Premium setup.  
+GAP **server** — `npc_rules/item_exchange.rs:55,109` restricts bank-backed payments to Olrik. Crystal’s two donations and extended dialogue are condensed into one carried-coin exchange.  
+GAP **server** — `npc_rules/item_exchange.rs:131` excludes the Lost Mines map-mark effect required by Crystal `spectulus.lua:217`.  
+GAP **server** — `npc_program.rs:496` and `npc_command/catalogue.rs:453` use real clocks. The 1,800-second wait exceeds `.config/nextest.toml:2`’s 480-second limit. Later stages remain unproved.
+
+**Evidence row** — `oteryn:quest.sea_of_light_quest | Slice | quest_full_sea_of_light_quest::sea_of_light_plans_and_study | Spectulus through plans hand-in, payment refusal, replay and study deadline preview. Execution pending.`

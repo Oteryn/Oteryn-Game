@@ -1,0 +1,40 @@
+**VERDICT SLICE** — Whole-quest playability remains unproven.
+**Pushed SHA** `ff16e17b393b65b84ca3d766daa11e3e803bd9f5`
+Branch `claude/happy-davinci-ijz3wy-qa-spike-task`, exact requested base, no PR.
+
+**PostgreSQL — test not run.** Compilation was unfinished when Cloud disconnected.
+Hard blocker `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+The environment subsequently became unavailable. No test duration or passing result exists.
+Formatting completed. Cargo check and clippy remain unverified.
+**Content fixes** None. No quest definitions, pins or shared files changed.
+
+**Audit — 16 OK, 4 WRONG, 1 MISSING** against Crystal `201189f8` and archived Fandom.
+Paths below are relative to `content/quests/` unless indicated. OK denotes source inspection, not PostgreSQL proof.
+
+| Step | Status | Evidence |
+|---|---|---|
+| Premium entrance, action 4226 | MISSING | `world-callbacks.json:15052` starts at 4227 |
+| Return and internal teleporters | OK | `world-callbacks.json:15052–15548` |
+| Three officer level gates | OK ×3 | `../dialogues/quest-rules/quest-batch3-ctdaily-spike.json:2422,2659,2862` |
+| Seven pacifiers | OK | `world-callbacks/gnome-dailies.json:7272` |
+| Angry Spirits | WRONG | `world-callbacks/spike-objectives.json:357` |
+| Three detector readings | OK | `npc-callbacks/classic-quest-rewards.json:1804,1880,1944` |
+| Three seven-kill hunts | OK ×3 | `kill-objectives/r4_native.json:118,142,165` |
+| Bat disguise and nests | WRONG | `world-callbacks/spike-objectives.json:12127,12375` |
+| Four distinct mushrooms | OK | `world-callbacks/gnome-dailies.json:5902` |
+| Three geomantic charges | WRONG | `world-callbacks/gnome-dailies.json:4472,4543` |
+| Four parcel deliveries | OK | `npc-callbacks/classic-quest-rewards.json:924–1348` |
+| Three undercover contacts | OK | `../dialogues/quest-rules/quest-batch3-ctdaily-spike.json:1559,3848` |
+| Temperature survey | OK | `npc-callbacks/classic-quest-rewards.json:1556` |
+| Replacement equipment and daily cooldown | OK ×2 | `shared-quest-shops.json:3050`, dialogue rules `:691` |
+| Outfit purchases and achievement | WRONG / OK | `npc-callbacks/classic-quest-rewards.json:282–627` |
+
+**SERVER/JSON** Hard-coded dialogue belongs in JSON at `quests/src/quest/reward_callbacks/survey.rs:108–144` and `world_callbacks/native.rs:248`. The Spike transition prefix at `durability/src/durability/quest_state/npc_program.rs:483` belongs in rule bindings. Unread JSON audit incomplete.
+GAP content — Entrance 4226 absent from inspected callback rows; Crystal `movements_spike_teleport.lua:2` requires Premium admission.
+GAP server — Soul spawn grants completion before killing it; Fandom requires the kill.
+GAP content — Five nests suffice instead of eight; shared `native-mechanics/native.json:7–8` also encodes five.
+GAP content — Lodestone becomes highly charged on third use instead of second per Fandom; Crystal differs.
+GAP content — Shared outfit purchases deduct 100 fame each; Fandom specifies 100 total, Crystal deducts 300.
+GAP server — Full repeated daily journey and final purchase remain untested without manipulating persisted progress.
+
+**Evidence row** `oteryn:quest.spike_task | Slice | quest_full_spike_task::spike_hunts_parcels_and_undercover_reports_earn_fame | Unverified case covering three hunts, four deliveries, three contacts, XP, fame and refusal checks with prepared level, Premium and positions.`

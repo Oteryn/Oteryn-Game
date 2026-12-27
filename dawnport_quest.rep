@@ -1,0 +1,43 @@
+**VERDICT SLICE** — Dawnport Quest is deliberately excluded from live gameplay. Newhaven owns the start.
+
+Pushed and verified `d4c0603f0902b406cab92f0696056578cf3bd780`
+Branch `claude/happy-davinci-ijz3wy-qa-dawnport-quest`
+
+**AUDIT — 1 OK, 0 WRONG, 8 MISSING** (executable steps)
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Mr Morris greeting | OK | `dialogues/quests-2/npc-greetings.json:6` |
+| Quest admission, level 2+, free account | MISSING | `quest/mod.rs:187–190` |
+| Lost Amulet, dig three times, return for 50 gold | MISSING | `dawnport-starts.json:185` |
+| Stolen Log Book, chest and return for 50 gold | MISSING | `dawnport-starts.json:301` |
+| Rare Herb, harvest and return for 50 gold | MISSING | `world-callbacks.json:2848` |
+| Dorm Key, Woblin, Old Nasty, Key 0010 or 50 gold | MISSING | `dawnport-starts.json:266,485` |
+| 20 Mountain Trolls, 50 gold | MISSING | `dawnport-starts.json:347` |
+| 20 Muglex Clan Footmen, 50 gold | MISSING | `dawnport-starts.json:393` |
+| 20 Minotaur Bruisers, 50 gold | MISSING | `dawnport-starts.json:439` |
+
+Sources checked against Crystal `201189f8` and [Fandom’s walkthrough](https://tibia.fandom.com/wiki/Dawnport_Quest/Spoiler). Total reward is 350 gold. No required lever, teleport, timer or preceding quest.
+The inactive recipe deliberately removes Fandom’s upper level limit. Owner exclusion is documented in `docs/agents/evidence/quest-finish-source-decisions.md:169–171`.
+
+**POSTGRESQL — PASS**
+`quest_full_dawnport_quest::morris_missions_stop_at_runtime_exclusion`
+`POSTGRES_CASE_COMPLETED dawnport_morris duration=75.46590129s success=true`
+`1 passed; 0 failed; 0 ignored; 1732 filtered out; finished in 75.49s`
+Prepared level 2 and published Morris placement. Verified greeting, premature confirmation, all seven requests, repeated request, unchanged tracks and gold, zero receipts. Reward replay remains unreachable.
+Formatting passed. Clippy passed with existing shard warnings. Cloud used Rust 1.100.0. Final environment validation lacked pinned 1.100.1. PostgreSQL snapshot succeeded.
+
+**CONTENT FIXES** — None. No definition or pin changes.
+
+**SERVER/JSON**
+- Rust facts — `classic_talk.rs:112–147,373–394,419–461` hard-codes keyword lists, fetch names, confirmation topics and reply IDs. These belong in `classic-talk/r4_morris.json` and `dialogues/classic-quest-branches.json`.
+- Rust fact — `world_reward_claims.rs:494` hard-codes `canary:quest/dawnport_quest`, which belongs in `quests/native-facts/quest-state.json`.
+- Unserved JSON — `dawnport-starts.json:70–486`, `world-callbacks.json:2848`, and `missions/quest-state.json:1` are filtered. `classic-deferred-exchanges.json:7,32` has no production consumer.
+
+**GAPS**
+- Server — `loader.rs:667–674`, `npc_command/classic_quests.rs:61` exclude progress and Morris/Woblin offers. Fandom requires seven playable missions.
+- Server — `world_reward_claims.rs:494`, `world_callbacks.rs:1640` exclude the book, spare key and herb. Crystal requires their interactions.
+- Server — `classic_talk.rs:377–393,416–418,454–462` defers exchanges and payouts. Missing live digging, fishing, hunt credit and seven once-only rewards.
+- No certain source — Crystal `register_actions.lua:365–375` uses random digging and requires an accepted task. Fandom specifies three digs and permits early collection.
+
+**Evidence row** — `oteryn:quest.dawnport_quest | Slice | quest_full_dawnport_quest::morris_missions_stop_at_runtime_exclusion | Live PostgreSQL confirms Morris greets the player but all seven excluded mission requests leave progress and rewards unchanged.`

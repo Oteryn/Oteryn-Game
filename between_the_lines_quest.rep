@@ -1,0 +1,38 @@
+**VERDICT SLICE** — Between the Lines is unfinished. The investigation has an ink checkpoint and kill-credit rule, but no playable route to the final reward.
+
+**Pushed SHA** `fa6920d816f4b3098d0d33dcde979fcfdcbca1ee` — remote verified, requested branch only.
+
+**Test** `quest_full_between_the_lines_quest::phillip_to_ink_trace` — **test not run**. PostgreSQL preflight passed, but compilation was still running after 59 minutes. No test duration or passing result available. Formatting passed.
+
+**Audit** — 5 OK, 2 WRONG, 17 MISSING, grouped by playable objective.
+Sources: [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8/data-global/scripts/quests/between_the_lines), [Fandom quest](https://tibia.fandom.com/wiki/Between_the_Lines_Quest), [walkthrough](https://tibia.fandom.com/wiki/Between_the_Lines_Quest/Spoiler).
+References below use paths relative to `content/quests/`. D = `definitions/quests-00200-00299.json:1`, W = `world-callbacks.json`.
+
+| Status | Step | Evidence |
+|---|---|---|
+| OK | Level 200 and Premium | `shared-reward-callbacks.json:351–352` |
+| OK | Phillip book → yes | `shared-reward-offers.json:8180`, `shared-reward-callbacks.json:325` |
+| OK | Seven ink checkpoint positions | W:1158 |
+| OK | Conditional Inkwing kill credit | `native-death-bindings/between-the-lines.json:1` |
+| OK | Book World return teleports | W:1128,1234,1354,1384 |
+| WRONG | Edron entry lacks bookmark/progress gate | W:1096 |
+| WRONG | Chapter shortcuts available before completion | W:1264–1351 |
+| MISSING | Summon Familiar requirement, Inkwing encounter, Phillip report, Wyrdin introduction | D:s1–s3 |
+| MISSING | Academy door, three page pickups, page hand-in, two tower returns, castle page and familiar capture | D:s4 |
+| MISSING | Five vocation preparations, bookmark grant, Quill mission, pen/ink/torch and chapter passages | D:s5 |
+| MISSING | Vocation chapter objectives, boat ticket crossing, Leonard fight and familiar rescue, final rewards | D:s5–s6 |
+
+**Content fix** — Restored Edron entry feedback at W:1121 from Crystal line 12. Quest definition and published pins unchanged. Chapter III’s donor destination is deliberately preserved under recorded decision 6589528748.
+
+**SERVER/JSON** — No production Rust quest facts found. `source_deaths.rs:234` loads JSON. D explicitly records missing native bindings. `source_deaths.rs:117–118` ignores documentary `chosen_stage` metadata.
+
+**GAP [server]** Summon Familiar prerequisite and temporary spell lock/recovery absent, D:s1/s4 and `familiar_cast.rs:1391`.
+**GAP [content]** Inkwing has death credit but no encounter or spawn, W:1158 and native death binding:1.
+**GAP [content]** Phillip report, Wyrdin dialogue, academy door, pages and castle interactions absent, D:s3–s4.
+**GAP [content]** Knight, Paladin, Druid, Sorcerer and Monk preparation and chapter objectives absent, D:s5.
+**GAP [server]** Missing percentage-of-current-HP candle damage and paired book effects, `world_callbacks/harm.rs:23` and `effects.rs:2102`.
+**GAP [content]** Bookmark entry, Quill, painting tools, fire flowers, boat and completion-gated shortcuts absent, D:s5 and W:1096–1410.
+**GAP [content]** Leonard, sealed door, familiar dialogue, vocation figurine chest and Wyrdin’s two painting parts, base Illuminator outfit and Power of Words achievement absent, D:s5–s6.
+**GAP [content]** Optional post-completion painting bosses lack this quest’s completion route, D:s6.
+
+**Evidence row** `oteryn:quest.between_the_lines_quest | Slice | quest_full_between_the_lines_quest::phillip_to_ink_trace | Covers underlevel refusal, Phillip acceptance, repeated confirmation and the first ink checkpoint with Premium and level prepared; PostgreSQL execution unverified.`

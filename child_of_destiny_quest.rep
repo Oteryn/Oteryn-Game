@@ -1,0 +1,44 @@
+**VERDICT SLICE** — The quest cannot currently be completed on the published map.
+
+**Pushed SHA** `0d2b8196bc6959c4d3d7c6f39287db3a090e3820`  
+Remote delivery verified. Only the new test file changed.
+
+### Audit — 4 OK, 0 WRONG, 3 MISSING
+
+References are Crystal `201189f8`, [Fandom walkthrough](https://tibia.fandom.com/wiki/Child_of_Destiny_Quest/Spoiler), and the recorded Oteryn adaptation in `content/quests/definitions/quests-00200-00299.json:1`.
+
+| Step | Status | Evidence |
+|---|---|---|
+| Level 0, free account, no prerequisite | OK | Definition above |
+| Neill — begin training | OK | Binding:40 |
+| Kill a Party Skeleton | MISSING | Binding:75, no world spawn |
+| Mean Paladin Spear lesson | MISSING | Binding:91, no festival supply |
+| Lightest Magic Missile Rune lesson | MISSING | Binding:110, no festival supply |
+| Salbra — finish healing lesson | OK | Binding:130 |
+| Destiny Seer — three meat and one mana potion | OK | Binding:165–194 |
+
+Binding = `content/quests/authored-bindings/engenc-child-of-destiny.json`.
+
+The authored adaptation deliberately simplifies the original equipment, Tylius, Shanoya, spell teaching, healing damage, chest rewards and vocation exit. Crystal’s NPC scripts contain generic handlers. The Fandom walkthrough supplies the original sequence.
+
+### PostgreSQL
+
+`quest_full_child_of_destiny_quest::child_of_destiny_starts_once_and_refuses_early_provisions`  
+**Test not run.** The Cloud environment disconnected during compilation. No execution duration or passing result is available. Formatting passed.
+
+Prepared the fixture’s Premium account, starter inventory and published NPC approaches. The test covers Neill, opening replay refusal, premature Seer refusal and unchanged inventory. Final reward replay remains unproven.
+
+### SERVER/JSON
+
+Clean for the six authored mechanics. No quest-specific production server Rust constants or unread binding rows found.
+
+### Gaps
+
+- **GAP — content** `content/world/spawns/index.json:1` — No Party Skeleton spawn across indexed sources. Add verified festival spawns for the three combat lessons. Fandom walkthrough.
+- **GAP — content** Binding:91 — No festival spear chest or 60-second replenishment. Fandom’s Shanoya transcript specifies both.
+- **GAP — content** Binding:110 — No supply of the required rune. Fandom’s Salbra lesson grants ten.
+
+**Content fixes:** None. No definition or pin changes.
+
+**Evidence row (execution pending)**  
+`oteryn:quest.authored.child_of_destiny_quest | Slice | quest_full_child_of_destiny_quest::child_of_destiny_starts_once_and_refuses_early_provisions | Opening dialogue and refusals through the missing Party Skeleton spawn.`

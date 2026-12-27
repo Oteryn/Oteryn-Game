@@ -1,0 +1,38 @@
+VERDICT **SLICE** — authored milestones exist, but full Fandom parity is incomplete.
+Pushed SHA **unverified**. The container disconnected during the commit and push command.
+Test `quest_full_dream_warden_outfits_quest::dream_warden_outfits_journey` — **test not run**.
+Content fixes — none. Shared content and published pins untouched.
+
+**Audit — 8 OK, 4 WRONG, 3 MISSING**
+
+| Step | Status | Evidence |
+|---|---|---|
+| Premium, no minimum level | OK | `quests-00100-00199.json:1` |
+| Gaz’haragoth defeat and subsequent reset | OK | `q115-dream-warden.json:154` |
+| Collect three tea ingredients | OK | `authored-world-callbacks.json:14448–14595` |
+| Prepare tea and deliver to Morax | WRONG | `q115-dream-warden.json:211` |
+| Extract three Ancient Dreams | WRONG | `authored-world-callbacks.json:14799–14949` |
+| Ancient Dreams hand-in | OK | `q115-dream-warden.json:62` |
+| Waters of Life cistern mechanics | MISSING | `authored-world-callbacks.json:14951–15039` |
+| Mend three dreams | WRONG | `authored-world-callbacks.json:14643–14796` |
+| Roshamuul mission rewards | MISSING | `q115-dream-warden.json:62–305` |
+| Eruaran base outfit | OK | `q115-dream-warden.json:99` |
+| Mask and claw boss drops | OK | `content/loot/loot-00000-00499.json:1` |
+| Mask exchange | OK | `shared-reward-callbacks.json:7968` |
+| Mask prerequisite for claw | WRONG | `shared-reward-callbacks.json:7918` |
+| Unrealized Dream alternative | MISSING | `quests-00100-00199.json:1` |
+| Full outfit achievement | OK | `shared-reward-callbacks.json:7962,8012` |
+
+**SERVER/JSON**
+Rust facts — no hard-coded active quest values found.
+Unread runtime stages — `completion-binding-plan.json:1` and `quest-state-completion-candidate.json:1` mark the named quest disabled. Active callbacks belong to Roshamuul and the shared outfit quest.
+GAP content — Fandom tea preparation, pillow access and `parched` dialogue are replaced by ingredient hand-in.
+GAP server — Fandom lantern timing, nebuliser extraction and randomized dream outcomes lack equivalent active bindings.
+GAP server — Fandom cistern levers, pendulum, Shiversleep chamber, timeout and chest are replaced by two step tiles.
+GAP content — Fandom mission rewards and Stony Pond are absent from the Roshamuul callbacks.
+GAP content — Fandom requires the mask before the claw. Shared callback checks only base ownership.
+GAP content — Fandom’s Unrealized Dream claw route has no active binding.
+
+Evidence row — `oteryn:quest.dream_warden_outfits_quest | Slice | quest_full_dream_warden_outfits_quest::dream_warden_outfits_journey | Authored milestones through both addons, with Premium, world reset and traded items prepared; execution unverified.`
+
+**Hard blocker:** `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`

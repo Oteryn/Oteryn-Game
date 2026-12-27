@@ -1,0 +1,41 @@
+**VERDICT SLICE** — The complete Fandom reward journey is playable. Oteryn’s separate eight-stage authored quest stops at stage 2.
+
+**Pushed SHA** `dfce62d9897039ecff3a565e0020d691c2736cda`  
+Branch `claude/happy-davinci-ijz3wy-qa-feral-trappers-quest` verified remotely.
+
+**Audit** — Crystal `201189f8`, [Fandom quest](https://tibia.fandom.com/wiki/Feral_Trappers_Quest/Spoiler), [Task Board](https://tibia.fandom.com/wiki/Task_Board) and Oteryn’s recorded adaptations.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Free-account access, no prerequisite | OK | `qmech-m01c-feral-trappers.json:1` |
+| Accept weekly tasks | OK | `task_board_full.rs:517` |
+| Complete deliveries and collect weekly points | WRONG | `task_board_full.rs:376–432,467` — multiplier thresholds |
+| Base outfit, 100,000 HTP | OK | `task-board-catalogue.json:3–11` |
+| First addon, 35,000 HTP | OK | `task-board-catalogue.json:12–20` |
+| Second addon, 35,000 HTP | OK | `task-board-catalogue.json:21–29` |
+| Feral Trapper achievement, 2 points | OK | `entitlements.rs:191–207`, `cosmetic-achievements.json:8–9` |
+
+Source journey totals **6 OK / 1 WRONG / 0 MISSING**. No NPC, lever, door, teleport or chest required.
+Authored adaptation totals **2 OK / 0 WRONG / 6 MISSING**. Weekly acceptance and 25 crocodiles work. Stages 3–8 lack executable bindings.
+
+**PostgreSQL 18.6** — `quest_full_feral_trappers_quest::weekly_deliveries_to_full_outfit`
+```text
+week 112: Base Outfit purchased for 100000, achievement grants=0
+week 150: Addon 1 purchased for 35000, achievement grants=0
+week 189: Addon 2 purchased for 35000, achievement grants=1
+test result: ok. 1 passed; 0 failed; 0 ignored; 1270 filtered out; finished in 305.62s
+```
+Prepared carried delivery items, shared world entry and calendar advances. No SQL quest progress or point grants. Early addon and repeat purchases refused.
+Standard shard builds exceeded memory. The passing run used an isolated test mount with production dispatch and existing fixtures. Formatting, library check and library Clippy passed.
+
+**Content fixes** — None. No quest definitions or pins changed.
+
+**SERVER/JSON**
+- Rust facts — `crates/client-ui/src/features/0072-task-board/view/shop_names.rs:5–7` duplicates offer IDs 0–2, look 1907, addon IDs and labels from `content/quests/task-board-catalogue.json`.
+- GAP server — `task_board_full.rs:376–382` uses Crystal’s 5/9/13/17 thresholds. Fandom and `docs/reference/tibia-manual/combat.md:128` specify 4/8/12/16.
+- GAP server — `task_board_quest_entries.rs:32–51` observes acceptance only. No authored shop-credit exchange advances stages 3/5/7 or completion at 8.
+- GAP content — `quests-00200-00299.json:1` stages 3–8 are non-executable recipe data. `qmech-m01c-feral-trappers.json:1` and `r4_feral_trappers.json:18` stop before the exchanges, 25 Tarantulas, 25 Hydras and completion.
+- GAP content — `content/cosmetics/outfits/authoring.json:2057` retains Crystal’s Premium flag. Fandom specifies free access. The outfit loader deserializes it without enforcing it for purchases.
+
+**Evidence row**  
+`oteryn:quest.feral_trappers_quest | Slice | quest_full_feral_trappers_quest::weekly_deliveries_to_full_outfit | Earns all 170,000 HTP through weekly deliveries, verifies every outfit unlock and achievement, and proves the authored journal remains at stage 2.`

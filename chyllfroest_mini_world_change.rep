@@ -1,0 +1,39 @@
+**VERDICT SLICE** — the full journey is written, but PostgreSQL verification remains incomplete.
+**Pushed SHA** `4ec20ba8ff52efdd34dfb20e5256f62481e1619f` — remote delivery verified.
+Branch `claude/happy-davinci-ijz3wy-qa-chyllfroest-mini-world-change`
+
+### Audit — 8 OK, 0 WRONG, 3 MISSING
+Compared Crystal `201189f8` against Fandom’s Chyllfroest, Tinder Box Quest, Melting Horn, Ursagrodon and Icy Glare pages.
+
+| Step | Status | Evidence |
+|---|---|---|
+| World Board announcement | MISSING | `content/encounters/world-changes/world-board.json:1` |
+| Towncryer announcement | MISSING | `content/npcs/towncryer.json:1` |
+| April 1–May 1 seasonal access | OK | `world-change/src/seasonal.rs:13–16` |
+| Bridge crossing and closed-season teleport | OK | `world-callbacks/tinder-box.json:5–139` |
+| Premium summit, no level or prior quest requirement | OK | `authored-world-callbacks.json:195–216` |
+| Bones grant one Tinder Box, 20-hour cooldown | OK | `authored-world-callbacks.json:232–282` |
+| Fireproof Horn from three Chakoya species | OK | `content/loot/loot-00000-00499.json:1` |
+| Craft Melting Horn | OK | `carried-recipes.json:187–200` |
+| Three melts, failure and ice reset | OK | `world-callbacks/tinder-box.json:599–1048` |
+| Ursagrodon unlock and obedience | OK | `world-callbacks/tinder-box.json:1012–1053` |
+| Icy Glare achievement | MISSING | `world-callbacks/tinder-box.json:592,1049` |
+
+No mandatory NPC conversation, lever, door or kill-credit step was identified.
+
+### Test
+`quest_full_chyllfroest_mini_world_change::seasonal_bridge_to_ursagrodon`
+**test not run** — compilation was interrupted before PostgreSQL execution. No test duration or pass claimed.
+`cargo check -p oteryn-gameplay-dispatch --lib` passed in 16m 51s. Test file formatted. Clippy unverified.
+Prepared Premium, seasonal saves, distant approaches, two Fireproof Horns and successful taming rolls. No SQL quest-progress writes.
+**Blocker** `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+
+### Content and SERVER/JSON
+No content fixes or definition changes. The permanent-bridge recipe is a documented approximation.
+- **GAP — server** `world-change/src/seasonal.rs:8,13–16` hard-codes `tinder_box` and April 1–May 2 exclusive. These belong in seasonal event JSON.
+- **GAP — server** `quests/src/quest/world_callbacks/seasonal.rs:41–50` hard-codes entry Premium exemption, failure behavior and donor provenance. These belong in `native-facts/tinder-box-entry.json`.
+- **GAP — content** `definitions/quests-00100-00199.json:1` contains unlowered mini-world-change stages. Live progression belongs to Tinder Box, consistent with Crystal `storages.lua:2145–2149`.
+- **GAP — server** `durability/world_event/board.rs:50` and `durability/world_event.rs:838` lack Chyllfroest announcement handling required by Fandom’s spoiler.
+- **GAP — content** Tinder Box callbacks `:592,1049` omit `oteryn:achievement/icy_glare`. Fandom awards it upon taming. The generic grant mechanic exists.
+
+**Evidence row** `oteryn:quest.chyllfroest_mini_world_change | Slice | quest_full_chyllfroest_mini_world_change::seasonal_bridge_to_ursagrodon | Covers seasonal rejection, bridge crossing, summit claims, crafting, three melts and mount replay refusal in code, pending PostgreSQL execution.`

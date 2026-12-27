@@ -1,0 +1,43 @@
+**VERDICT SLICE** — The quest cannot currently reach its final reward.
+**Pushed SHA** `820d166b217b45568595b9ccfb9ee15ab857b2a8` — remote verified.
+
+### Audit
+Compared [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8/data-global/scripts/quests/the_cursed_crystal) with [Fandom’s walkthrough](https://tibia.fandom.com/wiki/The_Cursed_Crystal_Quest/Spoiler). No applicable global deviation found.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Nargor access, Eleonore and Ray | OK | `the-shattered-isles.json:983`, travel JSON:1 |
+| Premium, no minimum level | WRONG | `quests-00200-00299.json:1`, `classic-missions.json:30` |
+| Joe’s greeting and mission acceptance | OK | Dialogue rules:321,344, NPC callbacks:30 |
+| Honeycomb on oven → molten wax | OK | `carried-recipes.json:17–74` |
+| Splinter → crystal dust | OK | `qready1-crafts.json:5` |
+| Optional paper | OK, fixed | `cursed-crystal.json:332` |
+| Bell from bones | OK | `cursed-crystal.json:149` |
+| Shrine entrance and inscription | OK | `cursed-crystal.json:77,289` |
+| Collect Medusa blood | OK, fixed | `cursed-crystal.json:208` |
+| Fluid and blood → oil | OK | `carried-recipes.json:3` |
+| Oil and dust → ointment | OK | `m20-cursed-crystal-recipes.json:6` |
+| Shrine return | OK | `cursed-crystal.json:113` |
+| Bell, ten-second vortex and teleport | OK | `carried-portal.json:1` |
+| Wax ear protection | WRONG | `m56-cursed-crystal-wax.json:47` |
+| Shatter crystal | MISSING | `reward_callbacks.rs:995` |
+| Two exit teleporters | OK | `cursed-crystal.json:5,41` |
+| Joe’s final reward | MISSING | Dialogue rules:68 |
+| Daily cooldown initialization | MISSING | Dialogue source:188 |
+
+**Counts** — 13 OK, 2 WRONG, 3 MISSING. No required kill, lever, door or separate reward chest.
+
+**PostgreSQL — test not run.** `quest_full_the_cursed_crystal::the_cursed_crystal_to_protected_ears` could not finish compiling. Repeated 16 GiB memory exhaustion, including shard 4/20, ended with `(signal: 9, SIGKILL: kill)`. No test duration or pass claimed.
+Prepared Premium, position and four external ingredients. No SQL quest-progress writes. Formatting, dispatch check and library Clippy passed.
+
+**Content fix** — Removed the mandatory paper guard from blood collection. Quest callback definition changed. Published pins untouched.
+
+**SERVER/JSON** — No hard-coded production quest values found. Held dialogue source effects at `quest-batch3-a-the_cursed_crystal.json:126–205` and disabled recipe stages in `quests-00200-00299.json:1` lack executable completion bindings.
+
+- GAP **content** — `classic-missions.json:30` lacks an explicit Premium guard. Fandom requires Premium.
+- GAP **server** — `reward_callbacks.rs:965–1038` requires consuming self-target wax. Fandom and Oteryn recipe notes specify reusable wax.
+- GAP **server** — `reward_callbacks.rs:995` lacks the rewardless two-item shatter action, stage 3 and five-second pillar transformation required by Crystal `actions_Ointment.lua:3–22`.
+- GAP **server** — Dialogue rules:68 have empty effects. Fandom requires Crystal Shard, one random pirate item and Wail of the Banshee.
+- GAP **no certain source** — Dialogue source:188 holds Crystal’s 20-hour cooldown. Fandom describes daily repetition and 24 hours.
+
+**Evidence** — `oteryn:quest.the_cursed_crystal | Slice | quest_full_the_cursed_crystal::the_cursed_crystal_to_protected_ears | Joe through crafting, shrine, vortex and wax to the missing shatter action, pending PostgreSQL execution.`

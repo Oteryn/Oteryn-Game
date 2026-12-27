@@ -1,0 +1,37 @@
+**VERDICT SLICE** — The quest is not playable from its start. Both entrance torches return `NothingToUse`, and the passage remains blocked.
+
+**Pushed SHA** `1e8354d3a055faa2988864af48de0577266b0939` — remote verified, working tree clean.
+**Audit** 5 OK, 0 WRONG, 16 MISSING. Sources checked against [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8/data-global) and [Fandom](https://tibia.fandom.com/wiki/Opticording_Sphere_Quest/Spoiler).
+`Q` = `content/quests/definitions/quests-00100-00199.json:1`. `B` = `content/quests/missions/completion-binding-plan.json:1`.
+
+| Step | Status | Evidence or GAP |
+|---|---|---|
+| Level 100, Premium | OK | Q, declared requirements |
+| Gnomebase rank 2 and Fiehonja access | MISSING | Server, Q/B — no quest enforcement |
+| Ab'Dendriel shovel entrance, northern and southern torches | MISSING | Server, Q/B — both uses refused |
+| Heavy crate and initial sphere | MISSING | Content, Q/B — unresolved crate and sphere grant |
+| Venore, Gnomebase, Fiehonja, Horestis and Ab'Dendriel visions | MISSING | Server, Q/B — no recording callbacks |
+| Skull passage and five testimony answers | MISSING | Content, `classic-quest-branches.json:1225-1226` — empty branches |
+| Dwarf Mines diagonal puzzle and forge password | MISSING | Server, Q/B — no tile sequence or forge activation |
+| Marionettes, metal egg, compass and parchment | MISSING | Content, Q — Crystal egg script only displays a message |
+| Otherworld 10 kills, vortex, stone and one-minute sphere repair | MISSING | Server, Q/B — no progression |
+| Krailos pick, colour puzzle and analyser | MISSING | Server, Q/B — no activation |
+| Halls of Hope password, two-player platforms, lever and Eye fight | MISSING | Server, Q/B — no encounter or power cut |
+| Lightsphere loot | OK | `content/loot/loot-00000-00499.json:1` — one, 999900 ppm |
+| Spectacles, five ghost sites, rectifier and energy gate | MISSING | Server, Q/B — no site tracking |
+| Three vocal keys and timed Chamber of Reflections | MISSING | Server, Q/B — no dialogue or boss progression |
+| Last Planegazer Cube loot | OK | `content/loot/loot-00500-00999.json:1` — one guaranteed |
+| Edron missing piece and Gray Island Supreme Cube forge | MISSING | Server, Q/B — no combination or cooldown |
+| Cube survival, rooms 1–30, marbles and arena lever | MISSING | Server, Q/B — no playable puzzle sequence |
+| Planestrider fight, valve puzzles and defeat credit | MISSING | Server, `quest/planegazer_finale.rs:55-57` — requires defeat without a producer |
+| Two reward chests, Monolith kit and parchment | MISSING | Content, B — no reward delivery binding |
+| Exact final answer sequence | OK | `quest/planegazer_finale.rs:23-30` |
+| Planegazer title and completion | OK | `quest_state/planegazer_finale.rs:11-26`, `quest/planegazer_finale.rs:49-65` |
+
+**PostgreSQL** `quest_full_opticording_sphere_quest::unstarted_quest_refuses_testimony_and_planegazer`
+`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1269 filtered out; finished in 69.96s`
+Prepared level, Premium, entrance position and nearby NPCs. No seeded quest progress. Verified blocked entry and repeated premature reports grant nothing. Positive reward replay remains unreachable. Used isolated test discovery after memory failures.
+**Content fixes** None. No pins changed. Fixed vision order, personal Fiehonja access and simplified timing are documented adaptations.
+**SERVER/JSON** `npc_command/planegazer_finale.rs:19,29` hard-codes readiness 1 and success text. `quest/planegazer_finale.rs:18,39-40` fixes six answers and initial/minimum zero. `quest_state/planegazer_finale.rs:15-26` fixes two changes, value 1 and title selection. These belong in `content/quests/mechanic-facts/planegazer-finale.json`.
+**Unread JSON / missing mechanics** Q/B stages s1–s15 are runtime-disabled, with no native bindings. The server gaps above require implementation. Fandom lists four named reflection bosses despite stating five, so the fifth has no certain source.
+**Evidence** `oteryn:quest.opticording_sphere_quest | Slice | quest_full_opticording_sphere_quest::unstarted_quest_refuses_testimony_and_planegazer | Real entrance torches fail, passage stays blocked, and premature testimony and repeated finale dialogue grant neither completion nor rewards.`

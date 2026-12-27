@@ -1,0 +1,40 @@
+**VERDICT SLICE** — The authored quest cannot currently be completed.
+
+**Pushed SHA** `4d7642b6d0d04cf521b3f9b114ee727fae25119b`  
+Branch `claude/happy-davinci-ijz3wy-qa-war-against-the-hive-quest`  
+Remote SHA verified. Only the new test file changed.
+
+### Audit — OK 0 · WRONG 0 · MISSING 9
+
+| Stage | Status | Finding |
+|---|---|---|
+| S1 — Accept equipment | MISSING | `npc_command/hive_shared.rs:110` accepts a separate shared task without granting equipment. |
+| S2 — Eight antennae | MISSING | `shared_world_progress.rs:318` implements a shared objective only. |
+| S3 — Seven blobs | MISSING | Same shared callback, no authored progression. |
+| S4 — Eight chitin deliveries | MISSING | `shared_world_progress.rs:348` uses substitute markers without the authored route. |
+| S5 — Seven pores | MISSING | `shared_world_progress.rs:318` has no authored binding. |
+| S6 — Nine Kollos | MISSING | `shared_world_progress.rs:653` credits the shared quest. |
+| S7 — Five monoliths | MISSING | `shared_world_progress.rs:377` implements separate fluid preparation. |
+| S8 — Report to Orockle | MISSING | `hive_shared.rs:115` reports individual shared tasks. |
+| S9 — Completion and reward | MISSING | `completion-binding-plan.json:1` has no native reward delivery. |
+
+Crystal `201189f8` has commented mission dialogue and empty quest storage. Fandom supplies the walkthrough. Oteryn deliberately chose a once-only circuit, 7,000 XP and the base Insectoid outfit, excluding addons and achievement milestones.
+
+### PostgreSQL
+
+`quest_full_war_against_the_hive_quest::orockle_antenna_slice` — **test not run**. Cloud disconnected during compilation. No execution duration or passing result established.  
+`cargo fmt --check` passed. `cargo check` passed in 31m 59s. Clippy did not run.  
+Prepared Premium, position, backpack and shop-sourced powder. No SQL quest progress writes.
+
+**Content fixes** — None. The definition and published pins remain unchanged.
+
+### SERVER / JSON
+
+- **GAP server** — `quests-00300-00351.json:1` and `quest-state-completion-candidate.json:1` declare the route without executable bindings, including Premium, equipment, sequence and final rewards.
+- **GAP server** — `shared_world_progress.rs:318–418` lacks the authored distinct-antenna, corpse, hatchling, pore-reset and monolith interactions described by Fandom.
+- **GAP server** — `hive_shared.rs:94–121` hard-codes dialogue keywords, six task labels, task index 2 and count 8. These belong in `content/npcs/events-dialogue.json` and `content/quests/mechanic-facts/shared-world-progress.json`.
+- **GAP server** — `hive_shared/scent.rs:10–26` hard-codes purchase keywords and 50 Favour. `shared_progress.rs:97,134` hard-codes shared stage eligibility. These belong in dialogue and shared-world JSON.
+- **GAP server** — `world-change/src/counter.rs:402,557` hard-codes shared task ranges, weights and stage durations. These belong in `content/encounters/world-changes/counter-goals.json`.
+
+**Evidence row**  
+`oteryn:quest.authored.war_against_the_hive_quest | Slice | quest_full_war_against_the_hive_quest::orockle_antenna_slice | Orockle acceptance, early report refusal, antenna uses and replay protection against the separate shared task; execution unverified.`

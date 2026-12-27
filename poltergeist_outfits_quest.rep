@@ -1,0 +1,35 @@
+**VERDICT SLICE** — campaign gaps remain, and the new journey is unverified.
+**Pushed SHA** `889877283ea0d141efe3f5aad92b2feaed891706` — remote verified.
+**Branch** `claude/happy-davinci-ijz3wy-qa-poltergeist-outfits-quest`
+**Audit counts** — OK 10 · WRONG 1 · MISSING 5
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 250, Premium, Norbert mission, Death Knell | OK | `questpc7-programmes.json:1140` |
+| First three bells | OK | `questpc7-world-callbacks.json:17644` |
+| Skull, flower, potion | OK | `questpc7-world-callbacks.json:17844` |
+| Scalpel, 20 samples, 20 purified souls | OK | `questpc7-world-callbacks.json:18037` |
+| Brain Head, five-minute encounter | OK | `q115-feaster.json:576` |
+| Burial Shroud and second bell circuit | MISSING | `q115-feaster.json:1093` |
+| Unaz, Irgix and Vok | OK | `q115-feaster.json:732` |
+| Spectulus, Thaian, third bells and crystal mission | MISSING | `questpc7-programmes.json:1249` |
+| Thaian battle and Prospectre | MISSING | `q115-feaster.json:1173` |
+| Zarganash bosses and three-kill gate | OK | `q115-feaster.json:5,140,265,1235` |
+| Two Death Tolls and labyrinth | MISSING | `q115-feaster.json:1235` |
+| Pale Worm lever, ten players, 25 minutes | OK | `q115-feaster.json:390` |
+| Greater Hex, Hunger Worm, Weak Spot | MISSING | `q115-feaster.json:541` |
+| Base outfit and Beyonder timing | WRONG | `prepare-death-rewards.json:48` |
+| Spooky Hood and Ghost Claw addons | OK | `item-cosmetic-actions-native.json:4171,4200` |
+| Mainstreet Nightmare after both addons | OK | `item_cosmetics.rs:532` |
+
+**Test** `quest_full_poltergeist_outfits_quest::poltergeist_from_norbert_to_mainstreet_nightmare` — **test not run**. PostgreSQL preflight passed, but Cloud disconnected during compilation. No test duration available.
+Hard blocker — `exec-server transport disconnected; failed to resume exec-server session: exec-server rejected request (-32600): unknown session id f0d0348b-41e9-450e-9f9f-8a51ed55597a`
+Prepared level, Premium, distant travel, skull, flower and marketable vouchers. No SQL quest-progress writes.
+**Content fixes** — None. No definition or pin changes.
+**SERVER/JSON** — `items/src/item_cosmetics.rs:128` reads voucher facts from `tools/content-schema/native-gameplay/item-cosmetic-actions-native.json:4171–4226` outside `content/**`. Generic duplicate feedback is hard-coded at `item_cosmetics.rs:494`.
+**GAP — content** — `quests-00100-00199.json:1` retains the outfit recipe as `WAITING_IMPLEMENTATION`, without executable prerequisite bindings.
+**GAP — content** — `questpc7-programmes.json:1249` omits Fandom’s Burial Shroud, further bells, earlier quest requirements and Thaian campaign stages.
+**GAP — server** — `q115-feaster.json:1235` checks three kills but lacks Fandom’s two Death Tolls and labyrinth mechanics.
+**GAP — server** — `q115-feaster.json:541` lacks Fandom’s Greater Hex, Hunger Worm portal and Weak Spot damage transfer.
+**GAP — content** — `prepare-death-rewards.json:48–54` grants Beyonder on death following Crystal `creaturescripts_pale_worm_death.lua:19`, whereas Fandom awards it on Norbert’s report.
+**Evidence row** — `oteryn:quest.poltergeist_outfits_quest | Slice | quest_full_poltergeist_outfits_quest::poltergeist_from_norbert_to_mainstreet_nightmare | Campaign entry, encounter credits, report and voucher rewards authored, PostgreSQL execution pending.`

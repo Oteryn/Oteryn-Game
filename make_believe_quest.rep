@@ -1,0 +1,42 @@
+**VERDICT SLICE** — The first guaranteed title is unavailable. Full playability remains unproven.
+
+**Pushed SHA** `b428d2fa34978844ffd94a977abfbd75e3115d5c`
+Branch `claude/happy-davinci-ijz3wy-qa-make-believe-quest`
+
+**Audit — 22 OK, 4 WRONG, 5 MISSING** (grouped steps, static assessment)
+Sources include Crystal `201189f8`, Fandom’s [walkthrough](https://tibia.fandom.com/wiki/Make_Believe_Quest/Spoiler), Cyclopedia and Moonsilver Set.
+`J` denotes `content/quests/authored-bindings/make_believe_journey.json`.
+
+| Steps | Status | Evidence |
+|---|---|---|
+| Level 300/Premium, Wayland acceptance, briefing | 3 OK | J:7,128,225 |
+| Storehouse entrance, crate disguise, voyage | 3 OK | authored-world-callbacks.json:6, J:613,885–1059 |
+| Guard detection and stationary sneeze | 1 WRONG | J:725–869 |
+| Pocaro enlistment, raid participation, report | 3 OK | J:1066,1123,1141 |
+| Cult corpse, portal, excavation access | 3 OK | J:1190,1226,1591 |
+| Gong room-wide credit | 1 WRONG | J:1291–1584 |
+| Mimar lobby, lever, crystals/cannons, kill | 4 OK | J:2928,3220,3399, mimar-excavation.json:2 |
+| Mimar vulnerability duration | 1 WRONG | cannon_window.rs:8 |
+| Castle/prison, Marrow dialogue | 2 OK | J:1655–1793,1872–2863 |
+| Maior lever and kill | 2 OK | J:3417,3564 |
+| Maior charge attribution and vulnerability | 1 WRONG | maior.rs:174–207 |
+| Fanatic puzzle, final battles and Forge access | 2 OK | J:3582–4507 |
+| Five boss titles | 5 MISSING | character_info.rs:571–583 |
+
+**PostgreSQL — test not run.** `quest_full_make_believe_quest::wayland_to_mimar_and_doctor_marrow`
+PostgreSQL preflight passed. The environment disconnected during compilation after approximately 70 minutes. No test duration or pass was observed.
+Hard blocker — `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+
+**Content fix** — Added `forge sceptre` and corrected the reward text for item 53222, retaining the previous spelling as an alias. Quest definition changed. Published pins remain untouched.
+
+**SERVER/JSON — issues found**
+- GAP server — `quest_callbacks/make_believe.rs:6,177–179` hard-codes the crate callback and colour effects 14/13/15. Belong in voyage/gong JSON.
+- GAP server — `encounter/cannon_window.rs:6–8` hard-codes 10/100/40s. `content/encounters/bosses/mimar.json:5–7` specifies 10/100/45s. The live battery bypasses that duration.
+- GAP server — `encounter/thalassara_access.rs:6–10,121` hard-codes three callback keys and eight pads. Belong in `thalassara-access.json`.
+- GAP server — `quest_callbacks/maior.rs:93,174–207` hard-codes healing and vocation buckets, credits lethal damage instead of highest contribution, and uses 16 seconds instead of Fandom’s 20. Belong in `maior-guardians.json`.
+- GAP server — `boss_difficulty.rs:22–24` hard-codes boss identities and difficulty caps 25/15/28. Belong in encounter JSON.
+- GAP server — `character_info.rs:574–583` explicitly excludes Lamp Breaker, Pit Fighter, Light Reaver, Djinn Dominator and Eclipse Bringer. Fandom documents their boss conditions.
+- GAP server — J:725–869 implements fixed hazards without the documented moving-guard and inactivity rules. Gong presentation at `make_believe.rs:142–190` is personal instead of room-wide.
+- GAP content — Shared item definitions retain “specre” for item 53222. Fandom confirms “sceptre”.
+
+**Evidence row** — `oteryn:quest.authored.make_believe_quest | Slice | quest_full_make_believe_quest::wayland_to_mimar_and_doctor_marrow | Authored journey from Wayland through Mimar and Marrow, with Premium, level 700, starter backpack and travel positioning prepared; execution unverified.`

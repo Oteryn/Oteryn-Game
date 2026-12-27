@@ -1,0 +1,40 @@
+**VERDICT SLICE** — Kilmaresh Quest is incomplete and cannot be played through to the final reward.
+**Pushed and verified** `ca71c194838450e503d01a8326da0c2f5d8a06e9`
+Branch `claude/happy-davinci-ijz3wy-qa-kilmaresh-quest` from the requested exact base. No PR.
+**PostgreSQL — test not run.** Cloud disconnected during compilation. No execution duration or passing result.
+Blocker `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+`cargo fmt --check -p oteryn-gameplay-dispatch` passed. Cargo check was interrupted. Clippy was not completed.
+
+**Audit — 19 OK, 3 WRONG, 16 MISSING** grouped checkpoints. OK indicates authored support, without an end-to-end execution claim.
+Sources include Crystal `201189f8`, its map, Fandom Kilmaresh Quest and Spoiler, and the recorded Oteryn adaptations.
+`Q` = `content/dialogues/quest-rules-supplemental/q115-kilmaresh-investigation.json`, `W` = `content/quests/world-callbacks.json`.
+OK ×3 — Premium, level 0, no earlier quest, Eshaya offer and acceptance. `quests-00100-00199.json:1`, Q:91,124.
+OK ×3 — Scrolls, half-burnt scroll, torn paper. W:11032,11076,10953.
+OK ×4 — Eshaya directions, five-form Urmahlullu encounter with 20-hour cooldown, ring inspection and gift. Q:165,200,236, `kilmaresh-urmahlullu.json:1`.
+OK ×5 — Moe agreement, ten feathers, one-hour charged ring, Librarian and Eshaya report. Q:282,313,359,400,440.
+OK ×4 — Three mask pickups, five statue callbacks, three demon death credits and emblem finale. `r4_kilmaresh_masks.json:5,772`, `native-death-bindings/kilmaresh.json:6`, `m41-kilmaresh.json:100`.
+**Content fixes** — Bound all three investigation items to verified native map objects, added Premium opening guards and Moe’s “thief” keyword. Published pins untouched. Quest definition shard unchanged.
+
+**SERVER/JSON**
+Rust facts — `quests/src/quest/npc_rules.rs:1011–1039` hard-codes the Kilmaresh predecessor reconstruction and removal of three investigation tracks. Keys already come from `npc-rule-bindings.json`, but this association belongs in JSON.
+Unread gameplay — `quests-00100-00199.json:1` contains a disabled 24-stage recipe. `missions/quest-state.json:1` records `NOT_LOWERED_NO_MISSIONS`. The authored plan does not execute.
+GAP WRONG [content] W:10997 — Roof action 50307 absent from the house map. Crystal and Fandom require rooftop credit after the three objects.
+GAP WRONG [content] W:10854,10886 — Mind mirror UID selectors lack native map bindings for the two-way teleport.
+GAP WRONG [content] W:10918 — Owl requires USE while Fandom specifies proximity.
+GAP MISSING [server] Q:400 — Equipped charged ring and hallucinogen temple entry with randomized mind destination. Crystal `6-mind-travel.lua`.
+GAP MISSING [server] Q:440 — Three distinct shard activations, energy-field loss and exit progression. Crystal `6-mind-travel.lua`.
+GAP MISSING [content] Q:440 — Empress evidence hand-in and sceptre delivery.
+GAP MISSING [content] `r4_kilmaresh_masks.json:713` — Emerald-to-Ivory Mask acquisition and four mask door routes incomplete.
+GAP MISSING [content] `r4_kilmaresh_masks.json:1024` — Empress final report and Sun Medal.
+GAP MISSING [content] `quests-00100-00199.json:1` — Kallimae, four ingredient lists, collection tools, recharge and deliveries.
+GAP MISSING [content] W:10778 — Complete pilgrimage, basin, goanna hide, bloodspot and Blue and Golden Cordon.
+GAP MISSING [content] `m41-kilmaresh.json:59` — Alyxo opening, demon activation and 300 qualifying cultist kills.
+GAP MISSING [content] `m41-kilmaresh.json:100` — Tortoise acquisition, Moe’s lyre permission, recovery and individual submissions.
+GAP MISSING [server] `missions/quest-state.json:1` — Saideh, six tomb puzzles, grave interaction and Golden Bijou. Fandom requires four puzzles for Saideh.
+GAP MISSING [content] `quests-00100-00199.json:1` — Ninev’s balm, greasy wool, waterproof mixture and Golden Sea Horse Figurine.
+GAP MISSING [content] Same definition — Taya, Narsai, frame, gem and Eye of Suon assembly.
+GAP MISSING [content] Same definition — Seven equipped-eye sacrifices, Enusat and three Sun Mosaic pieces.
+GAP MISSING [content] `shared-reward-callbacks.json:2738` — Wanted ritual and three solo victories do not establish the outfit’s required s21.
+GAP MISSING [content] Same definition — Both completion-gated hunting shortcuts.
+GAP MISSING [content] Same definition — Yonan’s four-piece exchange for 31576, Sun and Sea achievement and completion. Crystal `yonan.lua:198–207`, Fandom.
+**Evidence** `oteryn:quest.kilmaresh_quest | Slice | quest_full_kilmaresh_quest::kilmaresh_ambassador_investigation | Eshaya acceptance, refused wrong order and three real investigation uses through stage 4, pending PostgreSQL execution.`

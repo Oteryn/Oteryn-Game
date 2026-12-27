@@ -1,0 +1,34 @@
+**VERDICT COMPLETE — source audit.** The exact base already contains a full PostgreSQL journey, so I stopped at the audit as instructed.
+
+**Pushed SHA:** None. No changes, commit or push. Clean checkout at `ed11e038a7157c3e07427fa22ddb598b7a785a59`.
+
+### Step audit — 9 OK, 0 WRONG, 0 MISSING
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 35, free account, no prerequisite | OK | `authored-bindings/qd-sams-old-backpack.json:8` |
+| Rare Orc Fortress spawn and schedule | OK | `encounters/raids/catalogue.json:52226–52307` |
+| Kill Orc, loot exactly one old backpack | OK | `loot/loot-00500-00999.json:1` |
+| Sam, backpack, yes, yes | OK | `shared-reward-offers.json:9077–9113` |
+| Consume backpack, stage 1, Backpack Tourist | OK | `shared-reward-callbacks.json:11009–11036` |
+| Kroox, “Sam sent me”, stage 2 and permission | OK | `npc-callbacks/qd-sams-old-backpack.json:5–34` |
+| Break mine spider webs with melee weapon | OK | `houses/bar-debris.json:4–11`, `house_destroy/wooden_bars.rs:169–267` |
+| Open sealed door 40603 | OK | `quest-door-bindings.json:1434–1435`, `map_door.rs:352` |
+| Chest, stage 3, one Dwarven Armor, once only | OK | `authored-bindings/qd-sams-old-backpack.json:35–92` |
+
+Sources checked against [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f871d23597b82caf88fd611454a2ddefb8/data-global) and [Fandom’s quest spoiler](https://tibia.fandom.com/wiki/Sam%27s_Old_Backpack_Quest/Spoiler). Oteryn correctly follows Fandom’s two confirmations. No applicable registered deviation.
+
+**Existing test** `sams_old_backpack_journey::sams_old_backpack_full_journey`  
+**Result and duration** Not rerun under the audit-only instruction. PostgreSQL preflight passed.  
+The test stages the Orc and NPC positions, prepares combat equipment and level, then exercises combat, Quick Loot, underlevel refusal, wrong order, both NPCs, door, chest, persistence and refused replay. It does not exercise the full geographical route.
+
+**Content fixes** None. Published pins unchanged.
+
+### SERVER/JSON
+- Hard-coded production quest facts — clean.
+- Missing server mechanics — none identified.
+- Unread quest JSON rows — none identified.
+- GAP — none confirmed. Runtime success remains unverified in this run.
+
+**Evidence row**  
+`oteryn:quest.sam_s_old_backpack_quest | Journey | sams_old_backpack_journey::sams_old_backpack_full_journey | Raid Orc kill and backpack loot through Sam, Kroox, sealed door, Dwarven Armor, relog and replay refusal.`

@@ -1,0 +1,38 @@
+**VERDICT SLICE** — Bloody Tusks cannot be completed. The first missing interaction is the Edron grave.
+
+**Pushed SHA:** Unverified. The Cloud environment disconnected during the commit-and-push command.
+**Test:** `quest_full_bloody_tusks_quest::bat_level_gate_and_one_time_call_to_the_grave` — **test not run**. Compilation was unfinished.
+**Content fixes:** None. No quest definition or published pin changed.
+
+### Audit — 3 OK, 0 WRONG, 13 MISSING
+
+| Step | Status | Evidence or gap |
+|---|---|---|
+| Level 250 and first bat greeting | OK | `npc-callbacks/quest-handoffs.json:18–53` |
+| Repeat greeting | OK | `npc-offers/r4_bloody_tusks.json:4–25` |
+| Vengoth access check | OK | `content/services/travel/crystal-helpers.json:74–95` |
+| Premium enforcement | MISSING | Definition requires Premium, opening callback lacks the gate |
+| Grave teleport | MISSING | No quest interaction |
+| Anaztassja, call and entity | MISSING | No executable dialogue |
+| Through the Mist | MISSING | No business dialogue or progression |
+| Ancestor doors and appeasement | MISSING | No bound doors or spirit dialogue |
+| Dance of Death | MISSING | No 50-turn ritual |
+| The Next Step | MISSING | No report transition |
+| Bloodbath | MISSING | No guarded room or ten-hit sacrament |
+| Breaking In | MISSING | No 17-talisman lure or five-minute teleport |
+| Vampire’s Lair | MISSING | No step dialogue or entry |
+| Blood Ritual | MISSING | No defence encounter, tools, upgrades or one-hour retry |
+| Facing the True Threat and Belly | MISSING | No shaman dialogue, lever, ten-minute heart encounter |
+| Father of Vampires and reward | MISSING | No Vladrukh phases, completion, mount, achievement or machine access |
+
+Sources checked against Crystal `201189f8`, its NPC scripts and `quests.lua:7028–7081`, plus Fandom’s quest and spoiler. The recorded six-stage adaptation explicitly remains disabled.
+
+**SERVER/JSON**
+- Rust facts — quest-specific prefix selection remains in `quests/src/quest/log/journal_source.rs:45–46`, with values supplied by `journal-projections.json:4–5`.
+- GAP **server** — missing ritual, lure, defence and boss mechanics described above.
+- GAP **content** — `content/quests/definitions/quests-00200-00299.json:1` contains disabled objectives and reward intentions, with no executable native bindings.
+- GAP **content** — journal facts are loaded from outside `content/**` by `quests/src/quest/log/loader.rs:15–20`.
+
+**Evidence row:** `oteryn:quest.bloody_tusks_quest | Slice | quest_full_bloody_tusks_quest::bat_level_gate_and_one_time_call_to_the_grave | Prepared Premium and levels 249/250, greeting, saved tracks, replay and journal; execution unverified.`
+
+**BLOCKER:** `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s` followed by `No execution environment is selected for this turn.`

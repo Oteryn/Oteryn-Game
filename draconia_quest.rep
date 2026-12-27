@@ -1,0 +1,38 @@
+**VERDICT SLICE** — content repaired, PostgreSQL journey unverified.
+**Pushed SHA** `6448b3e36c61441a07b6c33d780fb36d81f96ca9`
+Branch `claude/happy-davinci-ijz3wy-qa-draconia-quest` verified remotely against the requested base.
+
+**Audit after fixes — 20 OK, 0 WRONG, 1 MISSING** (source-level assessment).
+Sources used were Crystal `201189f8`, its NPC and startup scripts, and Tibia Fandom’s Draconia Quest and spoiler.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 25, free account, no prerequisite quest | OK | `definitions/quests-00000-00099.json:1` |
+| Elathriel sells key 3012 for 5,000 gold | MISSING | `dialogues/definitions/dialogues-00000-00499.json:1` |
+| Two Hellgate doors | OK | `authored-bindings/qmech-m01c-draconia.json:1` |
+| Hellgate portals | OK | `test_classic_quest_placements.py:151` |
+| Keys 3001, 3002 and corresponding doors | OK ×2 | `source-bindings.json:8`, `test_classic_quest_placements.py:119` |
+| Two obstacle levers | OK | `world-callbacks.json:3669,3708` |
+| Keys 3003–3006 and corresponding doors | OK ×4 | `source-bindings.json:15–38`, `test_classic_quest_placements.py:119` |
+| Cooperative pressure plates | OK, repaired | `world-callbacks.json:3747–3910` |
+| Key 3007 portal and pickup | OK | `source-bindings.json:39`, `test_classic_quest_placements.py:151` |
+| Key 3007 door and onward ascent | OK | `test_classic_quest_placements.py:127` |
+| Level-25 expertise gate | OK | `test_classic_quest_placements.py:147` |
+| Both reward bags | OK | `claim-sets.json:156`, `reward-claim-variants-00000-00099.json:1` |
+| Bookcase key 3008 and door | OK | `test_classic_quest_placements.py:128,146` |
+| Alternating tower levers | OK | `world-callbacks.json:3911–4024` |
+| Correct exit and wrong-pattern return | OK | `world-callbacks.json:3597` |
+| Old Dragonlord mushroom exchange | OK | `dialogues/quest-rules-supplemental/draconia.json:17` |
+| Dragonfetish escape and conditional reset | OK | `world-callbacks.json:3548` |
+
+**Test** `quest_full_draconia_quest::draconia_quest_full_journey` — **test not run**. No duration or passing result available.
+Prepared key 3012, backpack, level, a second player and travel positions. No SQL quest-progress writes.
+The test checks both exact reward bags, replay refusal, the level gate and tower exit.
+
+**Content fix** Added four pressure-plate callbacks from Crystal `tile.lua:2273–2285` and `remove-create_item.lua`. Published pins remain untouched.
+
+**SERVER/JSON** No hard-coded quest facts, missing generic mechanics or unread executable rows identified. Runtime verification remains outstanding.
+**GAP — content** Elathriel’s shared dialogue lacks the numbered-key sale specified by Crystal `elathriel.lua:193–208` and Fandom.
+**GAP — server verification** `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`. Compilation, PostgreSQL proof and remaining checks are incomplete.
+
+**Evidence row** `oteryn:quest.draconia_quest | Slice | quest_full_draconia_quest::draconia_quest_full_journey | Authored two-player Hellgate-to-rewards-and-exit journey awaiting PostgreSQL execution.`

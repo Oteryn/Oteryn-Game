@@ -1,0 +1,40 @@
+**VERDICT SLICE** — all ten missions have production bindings, but complete playability remains unproven.
+
+**Pushed SHA** `08d49cdb540ba0f7b2547ab4273d7605219cdf91`  
+Branch `claude/happy-davinci-ijz3wy-qa-the-postman-missions-quest` verified remotely.
+
+**PostgreSQL test not run.** `quest_full_the_postman_missions_quest::postman_missions`  
+Two compilation attempts exceeded the 16 GiB memory limit. Both ended with `(signal: 9, SIGKILL: kill)`. No test duration or passing result.  
+Formatting and diff checks passed.
+
+**Audit — 10 missions, 5 OK, 5 WRONG, 0 entirely MISSING.**  
+`D` = `content/dialogues/quest-rules-supplemental/postman.json`  
+`W` = `content/quests/world-callbacks/postman.json`
+
+| Mission | Status | Evidence |
+|---|---|---|
+| 1. Kevin briefing, four paid passages | OK | D:189,1595,1632 · `travel-passes.json:12` |
+| 2. Folda crowbar repair, Assistant rank | OK | W:5 · D:247,1680 |
+| 3. Bill delivery and magician | OK after fix | D:1723,2546,2610,2643 |
+| 4. Bones and officer’s hat | WRONG | D:383,415,1828 |
+| 5. Present and Dermot | WRONG | W:65 · D:1879,2717 |
+| 6. Uniforms, Hugo, Talphion, Eloise, Noodles | WRONG | D:1922,2762,2990,3027,3780 |
+| 7. Measurements, arrows, grapes, gambling | WRONG | D:3061–3880 |
+| 8. Waldo’s corpse and post horn | OK | W:109 · D:2173,2223 |
+| 9. Letterbag and Santa’s mailbox | WRONG | W:154 · `world-callbacks.json:13972` |
+| 10. Markwin, Archpostman and royal mail | OK for reward path | D:3547,2373 · `mail.rs:260` |
+
+**Content fixes** — accepted the bill after four hat prompts while preserving five, and added Kevin’s “all” confirmation. NPC quest definition changed. Published pins untouched.
+
+**GAP server** — `trade-00000-00323.json:1` holds Assistant discounts as evidence only. Fandom requires parcels 10 gp and letters 5 gp.  
+**GAP content** — D:415 takes all carried bones together. Fandom permits individual contributions.  
+**GAP content** — W:65,154 target headquarters mailboxes instead of Fandom’s sealed doors and chests. Map changes required.  
+**GAP server** — D:2546,3547 lack Crystal’s rabbit summons and Markwin’s first-greeting guards.  
+**GAP server** — W:65 lacks destructive present opening from Crystal `actions_present.lua:3`.  
+**GAP content** — D:3592–3780 forces three ordered smells, while Fandom permits earlier success.  
+**GAP content** — D:3214,3472 forces Lokur/Kroox last despite Fandom’s flexible order.  
+**GAP content** — `npc-callbacks/quest-contacts.json:162,236` lacks the Archpostman hat alternative saving 6,000 gp in Thieves Guild.
+
+**SERVER/JSON** — `postman_olrik.rs:40,64` hard-codes the roll key and retry topic 1, belonging in `npc-rule-bindings.json` and `olrik-roll.json`. Missing mechanics listed above. `quests-00200-00299.json:1` retains a disabled seven-step recipe.
+
+**Evidence row** — `oteryn:quest.the_postman_missions_quest | Slice | quest_full_the_postman_missions_quest::postman_missions | Ten-mission production-command scenario authored with Premium, level 100, travel positioning and external supplies prepared, PostgreSQL execution unverified.`

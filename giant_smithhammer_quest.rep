@@ -1,0 +1,34 @@
+**VERDICT SLICE** — authored journey complete on inspection, PostgreSQL proof pending.
+
+**Pushed SHA** `a76ccdd3dff12baabd41e682ce0c3c5659aba814`  
+Branch `claude/happy-davinci-ijz3wy-qa-giant-smithhammer-quest` — remote SHA verified.
+
+### Audit — 7 OK, 0 WRONG, 0 MISSING after correction
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Free account, no minimum level or prerequisite | OK | `questpc7-world-callbacks.json:17165` |
+| Northern stairs into the camp | OK | `world/src/map/floor.rs:469`, native B3 placement |
+| Reversible rock lever, including asymmetric states | OK, fixed | `world-callbacks.json:9305`, `execute.rs:1377` |
+| Southern approach arms guardian | OK | `questpc7-world-callbacks.json:17132` |
+| Giant Spider victory | OK | `questpc7-death-objectives.json:1420` |
+| Talon, Giant Smithhammer and 100 gold | OK | `questpc7-world-callbacks.json:17179,17334,17489` |
+| Third distinct box completes quest, replay refused | OK | `questpc7-world-callbacks.json:17257,17412,17567` |
+
+Crystal `201189f8` and Fandom checked. No mandatory NPC conversation, door, teleport or earlier quest. The guardian is a documented Oteryn choice in `QUESTPC8-CONTRACT-NOTES.md:61–84`.
+
+**Test** `quest_full_giant_smithhammer_quest::giant_smithhammer_full_journey`  
+**Test not run.** The Cloud environment disconnected during compilation. No PostgreSQL duration or pass claimed.  
+Prepared starter backpack, initial position and travel between native map sections. No SQL quest progress.
+
+**Content fix** Added the exact untagged lever placement from Crystal `startup/tables/lever.lua:971–975`, retaining UID 30024. Callback JSON changed. Published pins untouched.
+
+**SERVER/JSON**  
+- Rust provenance literal `death_objectives.rs:302` embeds the QuestPC8 revision prefix. It belongs in `content/quests/kill-rule-bindings.json`.
+- Missing server mechanics or unread gameplay JSON found — none.
+
+**GAP [content]** `reward-claims-00100-00199.json:1` retains shared Explorer Society hammer i12510 instead of i3208. Deferred in `QUEST-LANE-QD.md:28–32`. The authored cache already grants i3208.  
+**GAP [server]** PostgreSQL journey remains unverified after Cloud disconnection.
+
+**Evidence row**  
+`oteryn:quest.giant_smithhammer_quest | Slice | quest_full_giant_smithhammer_quest::giant_smithhammer_full_journey | Native stairs and lever through guardian, three exact rewards and replay refusal, awaiting PostgreSQL execution.`

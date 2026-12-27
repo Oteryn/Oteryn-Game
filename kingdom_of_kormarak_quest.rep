@@ -1,0 +1,37 @@
+**VERDICT COMPLETE — existing journey coverage, audit only.**  
+**Pushed SHA:** None. No changes made or pushed.  
+**Base verified:** `ed11e038a7157c3e07427fa22ddb598b7a785a59`
+
+### Audit
+Crystal `201189f8` contains no dedicated Kormarak quest script or NPC. Its item definitions confirm all four rewards. The [Fandom walkthrough](https://tibia.fandom.com/wiki/Kingdom_of_Kormarak_Quest/Spoiler) establishes the route and reward quantities.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| No level, Premium or prior quest requirement | OK | `definitions/quests-00300-00351.json:1` |
+| Enter Ancient Temple | OK | `authored-world-callbacks.json:519` |
+| Cross four poison fields | OK | `authored-world-callbacks.json:557` |
+| Enter ghoul chamber through forcefield | OK | `authored-world-callbacks.json:602` |
+| Kill Demon Skeleton | OK | `authored-death-objectives.json:677` |
+| Search dead human beside coffin | OK | `authored-world-callbacks.json:653` |
+| Receive Brass Armor, Brass Helmet, Hatchet and 13 Throwing Stars | OK | `authored-world-callbacks.json:653` |
+| Complete quest and prevent repeat rewards | OK | `questpc8_kormarak_fixtures.rs:197–248` |
+
+**Counts:** 8 OK · 0 WRONG · 0 MISSING.
+
+Fandom's shared daily respawn is deliberately replaced by personal once-only rewards, documented in `docs/reference/content-prep/engclaim-m34/sources.md:3–5`. The optional Ghoul Room diversion and recommended equipment are excluded by the authored recipe.
+
+### PostgreSQL evidence
+`questpc8_kormarak::questpc8_kormarak_native_guardian_body_and_four_outputs`
+
+The existing fixture covers entry, poison passage, forcefield, premature reward refusal, guardian death, exact outputs, completion and replay refusal after readmission. It prepares distant positions and the guardian actor without SQL quest-progress writes.
+
+**Result and duration:** Not rerun. The existing whole-journey test triggered your audit-only stopping rule. PostgreSQL preflight passed.
+
+### SERVER/JSON
+No quest-specific production Rust literals or missing server mechanics found.
+**GAP — content:** `content/quests/native-reward-callbacks/engclaim.json:1` requires authored `s3`, while the playable route writes chosen `kills`. The alternative claim should align with the active route. The working world callback takes precedence at `composed_admission/objects.rs:753–771`.
+
+**Content fixes:** None. Quest definitions and published pins unchanged.
+
+### Evidence row
+`oteryn:quest.authored.kingdom_of_kormarak_quest | Journey | questpc8_kormarak::questpc8_kormarak_native_guardian_body_and_four_outputs | Ancient Temple entry through poison fields, forcefield, guardian death, corpse reward, exact four outputs and replay refusal.`

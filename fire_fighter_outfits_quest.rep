@@ -1,0 +1,33 @@
+**VERDICT SLICE**
+
+Pushed `3377095225b46255d4b15ebda740b8ba91d54461` — remote SHA verified against the requested base.
+
+**Audit — 6 OK, 0 WRONG, 2 MISSING** against the authored eight-stage recipe.
+
+| Step | Status | Evidence |
+|---|---|---|
+| Gnomadness acceptance, level 250, Premium | OK | `shared-reward-callbacks.json:3067` |
+| Ten Lava Lurkers | OK | `kill-counters/r4_native.json:33` |
+| Report and base outfit | OK | `shared-reward-callbacks.json:3023` |
+| Guaranteed Firefighting Axe acquisition | MISSING | `quests-00100-00199.json:1`, record 44, s4 |
+| Use axe, addon 1 | OK | `item-cosmetic-actions-native.json:5115` |
+| Guaranteed Portable Flame acquisition | MISSING | `quests-00100-00199.json:1`, record 44, s6 |
+| Use flame, addon 2 | OK | `item-cosmetic-actions-native.json:5144` |
+| Friendly Fire achievement | OK | `item-cosmetic-actions-native.json:5163` |
+
+Crystal `201189f8` and [Fandom](https://tibia.fandom.com/wiki/Fire-Fighter_Outfits_Quest/Spoiler) identify Magma Bubble as the original base reward. Its production binding exists at `content/loot/death-rewards.json:17`. The alternate trial is deliberate, documented in `QENGINE2-CONTRACT-NOTES.md:897–904`.
+
+**PostgreSQL — test not run.** The build exceeded 65 minutes before Cloud became unavailable. No test duration or pass claimed. `cargo fmt --check` passed.
+
+The new case prepares level, Premium, encounter positioning and chest access. It selects genuine positive Magma Bubble loot rolls without minting either token or writing quest progress by SQL. It checks early refusal, reward replay, consumption, addon masks and achievement.
+
+**Content fixes** — None. Quest definitions and published pins unchanged.
+
+**SERVER/JSON**
+- Production Rust hard-coded quest facts — none found.
+- **GAP [server]** `quests-00100-00199.json:1`, record 44, s4/s6 — guaranteed personal supply objectives lack executable bindings. Actual acquisition uses random Magma Bubble drops at `loot-00500-00999.json:1`, record 190.
+- **GAP [content]** `items/src/item_cosmetics.rs:129` reads addon facts from `tools/content-schema/native-gameplay/item-cosmetic-actions-native.json:5115–5170`. The shared catalogue belongs under `content/**`.
+- **BLOCKER** `exec-server transport disconnected; failed to resume exec-server session: exec-server rejected request (-32600): unknown session id f7cba981-f401-43af-9132-84efe65de2aa`
+
+**Evidence row (pending execution)**  
+`oteryn:quest.fire_fighter_outfits_quest | Slice | quest_full_fire_fighter_outfits_quest::fire_fighter_outfits_full_journey | Gnomadness trial, ten kills, base outfit, earned boss drops, both addons and Friendly Fire; PostgreSQL verification pending.`

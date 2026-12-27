@@ -1,0 +1,38 @@
+**VERDICT SLICE** — the continuous journey test is written and pushed, but PostgreSQL execution remains unverified.
+
+**Pushed SHA** `482a176187829ad1ad78ee3c0cb7acd8fb656e92`  
+Branch `claude/happy-davinci-ijz3wy-qa-poison-daggers-quest` — remote delivery verified.
+
+**Audit — 7 OK, 1 WRONG, 1 MISSING**
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Minimum level 0, no prerequisite quest | OK | `quests-00000-00099.json:1` |
+| Premium requirement | MISSING | `world_reward_claims.rs:580` |
+| Shovel and rope preparation | OK | Retained entrance is an open ramp |
+| Enter Edron Orc Cave | OK | `region-z07-x129-y124.b3`, 33173/31900 |
+| West and south, descend | OK | `region-z08-x129-y124.b3`, 33164/31932 |
+| North and east, descend | OK | `region-z09-x129-y124.b3`, 33172/31919 |
+| Cross the shaman floor and descend | OK | `region-z10-x129-y124.b3`, 33171/31883 |
+| Open personal chest once | OK | `reward-claim-variants-00000-00099.json:1`, UID 6068 |
+| Backpack contents | WRONG | Same row grants one dagger and 30 arrows. Fandom specifies two daggers. |
+
+No quest-specific NPC dialogue, lever, door, teleport, kill credit or timer is required.
+
+**PostgreSQL — test not run.** Duration unavailable.  
+`quest_full_poison_daggers_quest::poison_daggers_quest_full_journey`  
+Preflight verified PostgreSQL. The environment disconnected during compilation with `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`. Cargo check and clippy remain unverified. The test file was formatted.
+
+**Content fixes** — None. No quest definition or published pin changed.
+
+**SERVER/JSON**
+- Hard-coded quest facts in production Rust — none found.
+- Missing server mechanics — none identified.
+- Inactive progression — `quest-state-completion-candidate.json:1` and `completion-binding-plan.json:1` retain unbound stage and delivery metadata.
+
+**GAP [content]** `world_reward_claims.rs:580` reads an absent Premium flag. Fandom requires Premium. Shared authoring and fixtures need coordinated correction.
+**GAP [content]** `poison_daggers.py:3–9` deliberately preserves Crystal `chest.lua:1094` numeric quantity of one dagger despite its comment, Fandom and Oteryn’s recipe specifying two. Shared validation prevents a JSON-only correction.
+**GAP [server]** Continuous dispatch playability remains unverified because the Cloud environment disconnected.
+
+**Evidence row**  
+`oteryn:quest.poison_daggers_quest | Slice | quest_full_poison_daggers_quest::poison_daggers_quest_full_journey | Premium player with shovel and rope traverses four cave descents, attempts out-of-range use, claims the mapped backpack and checks replay refusal; execution pending.`

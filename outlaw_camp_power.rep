@@ -1,0 +1,38 @@
+**VERDICT COMPLETE — existing journey found for the authored route.**
+
+**Pushed SHA:** None. No changes made or pushed, as instructed when a whole-journey test already exists.
+**Base:** `ed11e038a7157c3e07427fa22ddb598b7a785a59`
+
+The requested key owns the Power Ring burn callback. The surrounding quest owns the first switch and treasure. Both are exercised by the existing journey.
+
+### Audit — 8 OK, 0 WRONG, 0 MISSING (authored route)
+
+| Step | Status | Evidence under `content/quests/` |
+|---|---|---|
+| Level 45, free account, no prerequisite | OK | `authored-bindings/outlaw_camp_journey.json:8`, `definitions/quests-00200-00299.json:1` |
+| Collect keys 3301–3303 | OK | `authored-bindings/outlaw_camp_journey.json:37–68` |
+| Entrance teleport | OK | `authored-bindings/outlaw_camp_journey.json:76–125` |
+| Oven switch and key 3304 | OK | `world-callbacks.json:13724–13759`, `outlaw_camp_journey.rs:319–348` |
+| Transfer Power Ring 3050 and remove wall 1271 | OK | `native-scene-callbacks.json:614–680` |
+| Require barrel 2523 and transferred ring | OK | `native-scene-callbacks.json:528–538,593–606` |
+| Burn ring, create two fire fields, move wall, record progress | OK | `native-scene-callbacks.json:491–588` |
+| Unlock passage and claim bag containing one Bright Sword and one Red Gem | OK | `authored-bindings/outlaw_camp_journey.json:132–239` |
+
+Sources checked against [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/the_outlaw_camp) and [Fandom walkthrough](https://tibia.fandom.com/wiki/The_Outlaw_Camp_Quest/Spoiler). No NPC dialogue or quest kill-credit requirement applies.
+
+### PostgreSQL evidence
+
+- `outlaw_camp_journey::outlaw_camp_full_journey` already calls `power_switches` at line 349, checks treasure contents and rejects a fresh replay.
+- `outlaw_camp_journey::outlaw_camp_power_switches_commit_ground_custody_and_scene` additionally exercises the puzzle directly, including missing-ring and missing-barrel refusals.
+- **Result and duration:** Not rerun under the audit-only instruction. PostgreSQL preflight passed. No fresh runtime result claimed.
+- **Content fixes:** None. Published pins unchanged.
+
+### SERVER/JSON
+
+Clean for the authored callback. No quest-specific production Rust facts or unread JSON rows found. Generic ground conversion is implemented in `quest_callbacks/execute.rs:2467–2485,3655–3656`.
+
+**GAP — content:** `definitions/quests-00200-00299.json:1`, record 34, explicitly simplifies the original puzzle. Full Fandom traversal and mandatory power-puzzle gating are outside the chosen route.
+**GAP — server:** `quest_callbacks/execute.rs:922–924` and `native-scene-callbacks.json:517` provide a nonreversible switch. Fandom's daily reset and two-ring exception are unproven.
+
+**Evidence row**  
+`oteryn:quest.authored.outlaw_camp_power | Journey | outlaw_camp_journey::outlaw_camp_full_journey | Exercises ring transfer, barrel admission, burn conversion, passage and final treasure with replay refusal.`

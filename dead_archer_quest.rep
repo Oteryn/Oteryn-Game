@@ -1,0 +1,31 @@
+**VERDICT SLICE** — continuous journey test written, PostgreSQL proof incomplete.
+
+**Pushed SHA** `e19591f787ab21ebe165e47ebec0b5afba22e8fe`  
+Branch `claude/happy-davinci-ijz3wy-qa-dead-archer-quest`  
+Remote delivery verified against the exact requested base.
+
+**Audit — 6 OK, 0 WRONG, 0 MISSING** by static inspection.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 0, free account, no prerequisites | OK | `quests-00000-00099.json:1` |
+| Shovel entrance and progress | OK | `qmech-m01c-dead-archer.json:1` |
+| First eastern descent | OK | `region-z08-x126-y126.b3` |
+| Second eastern descent | OK | `region-z09-x127-y126.b3` |
+| Southern poison-field passage | OK | `region-z10-x126-y126.b3`, `field_step_ingress.rs:51` |
+| Search body, one-time reward | OK | `reward-claim-variants-00000-00099.json:1`, `r4_questp2_dead_archer.json:8` |
+
+Crystal `201189f8`, `chest.lua:1905–1913`, and Fandom agree on one bow, five poison arrows, one mana potion and one health potion. No NPC, lever, quest door, kill-credit or quest timer requirement.
+
+**Test** `quest_full_dead_archer_quest::dead_archer_full_journey`  
+**Result — test not run.** No duration or passing result available. The Cloud environment disconnected during compilation.  
+Prepared a free character with backpack, shovel and rope. The test walks the route, checks wrong-tool refusal, progress, completion, exact rewards and refused replay.
+
+**Content fixes** None. Quest definitions and published pins unchanged.
+
+**SERVER/JSON** No quest-specific production Rust literals found. No missing mechanic identified. The exploration objective in `quests-00000-00099.json:1` has no independent progress callback. Navigation uses the map.
+
+**GAP — server verification** `quest_full_dead_archer_quest.rs:28` — compilation and PostgreSQL execution remain unverified. Hard blocker `exec-server transport disconnected; failed to resume exec-server session: exec-server rejected request (-32600): unknown session id bc578b41-26b1-4aa5-ab2a-c574def7ce83`
+
+**Evidence row**  
+`oteryn:quest.dead_archer_quest | Slice | quest_full_dead_archer_quest::dead_archer_full_journey | Continuous shovel-to-body journey with reward and refusal assertions written, PostgreSQL execution pending.`

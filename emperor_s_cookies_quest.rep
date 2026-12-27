@@ -1,0 +1,37 @@
+**VERDICT SLICE** — all source steps appear implemented, but end-to-end playability remains unverified.
+
+**Pushed SHA** `4c3c773793ae848cf743153044e0997d03e67221`  
+Remote delivery verified. Only the new test file changed.
+
+### Audit
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 0, free account, no prerequisite | OK | `quests-00000-00099.json:1` |
+| Western secret passage entry | OK | `shared-access-callbacks.json:2005` |
+| Obtain Key 3800 | OK | `native-reward-placement-aliases.json:309` |
+| Unlock imperial chamber | OK | `quest-key-door-bindings.json:310` |
+| Bag containing 27 cookies and Key 3801 | OK | `reward-claim-variants-00000-00099.json:1` |
+| Unlock barracks | OK | `quest-key-door-bindings.json:226` |
+| Obtain Key 3802 and complete | OK | `native-reward-placement-aliases.json:325`, `claim-sets.json:210` |
+
+**Counts — OK 7, WRONG 0, MISSING 0.** Static audit against Crystal `201189f8` and Fandom. No required dialogue, kill, lever or timer. The combined cookie stack is deliberate.
+
+### PostgreSQL
+
+`quest_full_emperor_s_cookies_quest::emperors_cookies_full_journey`  
+**Test not run.** Compilation was underway when Cloud disconnected. No passing result or test duration observed. Formatting passed.
+
+Hard blocker — `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+
+### SERVER/JSON
+
+No quest facts hard-coded in production Rust or missing mechanics identified.
+
+GAP [content] `source_bindings.rs:66` loads both door bindings from `tools/content-schema/world-authoring/samples/quest-key-door-bindings.json:226,310`, outside the required `content/**` location.  
+GAP [content] `completion-binding-plan.json:1` and `quest-state-completion-candidate.json:1` contain non-runtime planning records. Live progression uses callbacks and claim sets.
+
+**Content fixes:** None. Published pins unchanged.
+
+**Evidence row**  
+`oteryn:quest.emperor_s_cookies_quest | Slice | quest_full_emperor_s_cookies_quest::emperors_cookies_full_journey | Passage, three chests, both key doors, nested key retrieval, wrong-key refusal and replay authored; PostgreSQL execution unverified.`

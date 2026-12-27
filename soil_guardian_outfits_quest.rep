@@ -1,0 +1,34 @@
+**VERDICT SLICE — hard blocker**
+
+**Push:** None. The environment disconnected during compilation, before commit and push.
+**Verbatim blocker:** `No execution environment is selected for this turn.`
+
+**Source audit** — Crystal `201189f8` and Tibia Fandom quest, spoiler and voucher articles.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Gnomally contact | OK | `placements-00000-00055.json:1` |
+| 20 major tokens → MB | OK | `shared-reward-callbacks.json:9500` |
+| Premium MB → base outfit | OK | `item-cosmetic-actions-native.json:3747` |
+| 70 minor tokens → MA1 | OK | `shared-reward-callbacks.json:9535` |
+| MA1 → cape | OK | `item-cosmetic-actions-native.json:3768` |
+| Two minor tokens → package | OK | `shared-reward-callbacks.json:9465` |
+| Package → MA2, 89/10001 | OK | `reward-bag-catalogue.json:2475` |
+| MA2 → shield and Funghitastic | OK | `item-cosmetic-actions-native.json:3796` |
+| Voucher dialogue | WRONG | `shared-reward-offers.json:3758,3797` |
+
+**Counts:** 8 OK, 1 WRONG, 0 MISSING before local fixes. Runtime verification incomplete.
+
+**Test:** `quest_full_soil_guardian_outfits_quest::soil_guardian_outfits_full_journey` written locally. PostgreSQL preflight passed. Compilation interrupted, no test result or duration.
+Prepared Premium, starting position and purchased tokens. No SQL progress writes.
+
+**Content fixes:** Four quest-specific MB/MA1 quote and delivery lines edited locally. No quest definition or pin changes. Uncommitted workspace persistence unknown.
+
+**SERVER/JSON**
+- GAP server — `items/src/item_cosmetics.rs:492–494` hard-codes duplicate refusal text and donor-path matching. Move feedback into cosmetic JSON.
+- GAP content — `items/src/item_cosmetics.rs:105` and `items/src/reward_bag.rs:64` read voucher and package facts from `tools/content-schema/native-gameplay/`, outside `content/**`.
+- GAP content — `quests-00200-00299.json:1` still declares waiting implementation. Candidate progress rows in `quest-state-completion-candidate.json:1` are outside the live loader at `quest/loader.rs:43`.
+- GAP content — shared supply quote remains generic at `shared-reward-offers.json:3992`. Crystal `gnomally.lua:123` specifies item and price.
+- No missing reward mechanic identified by static inspection.
+
+**Evidence row:** `oteryn:quest.soil_guardian_outfits_quest | Slice | qengine_voucher_stories::qengine_l9_soil_guardian_complete_native_voucher_story | Existing token exchanges and native voucher grants with prepared tokens and fixture contact.`

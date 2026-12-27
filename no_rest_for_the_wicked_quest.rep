@@ -1,0 +1,43 @@
+**VERDICT SLICE** — The quest cannot be played from start to final reward.
+**Pushed SHA** `fb4a1c581dc919d94ba04effb430daf791fdc5a4` — remote verified, no PR.
+**Audit** — 29 steps · 14 OK · 4 WRONG · 11 MISSING.
+**Sources** — [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8/data-global/scripts/quests/no_rest_for_the_wicked), [Fandom walkthrough](https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler). Global deviations and authored approximations checked.
+
+**PostgreSQL** — `quest_full_no_rest_for_the_wicked_quest::fernlor_to_lais_tower_assignment`
+`test result: ok. 1 passed; 0 failed; 0 ignored; finished in 56.11s`
+Executed with real PostgreSQL in an isolated Cargo test mount after larger builds exhausted memory. Prepared NPC proximity, progression context and 200 essences. No SQL quest-progress writes.
+Verified four stages, exact consumption of 100 essences, premature hand-in refusal and replay refusal. Final reward remains unreachable.
+**Content fixes** — Added Lai’s collection briefing and tower assignment, updated her hand-in reply. Callback JSON changed, published pins untouched.
+**Checks** — Dispatch formatting, library check and Clippy passed.
+
+**Step audit** — Paths below are relative to `content/quests/` unless specified. N = `npc-callbacks/no-rest-for-the-wicked.json`, D = `native-death-bindings/no-rest-for-the-wicked.json`, R = `native-reward-callbacks/nrwicked.json`.
+| Steps | Status | Evidence |
+|---|---|---|
+| 1. Level 250, Premium, no earlier quest | MISSING | `definitions/quests-00100-00199.json:1` declares requirements without active enforcement |
+| 2–6. Fernlor, teleport, Lai briefing, essence loot, payment | OK ×5 | N:40,68,108,126 · `content/world/placements/region-z08-x130-y124.b3` · `content/loot/loot-00000-00499.json:1` |
+| 7–8. World mist and personal protection ranks | MISSING ×2 | N:108 only records initial delivery |
+| 9–10. Tower assignment and timed crystal activation | OK / MISSING | N:148 · no crystal callback |
+| 11–13. Ortelio, finger lock, historical vision | MISSING ×3 | `definitions/quests-00100-00199.json:1`, inactive recipe |
+| 14–16. Trolls, Charged Imps, fishing | MISSING ×3 | Same inactive recipe |
+| 17. Three optional miniboss offerings | OK | `world-callbacks/nrwicked-minibosses.json:5,74,143` |
+| 18–21. Boss prerequisite, lever, demons, four shields | WRONG / OK / MISSING / OK | `world-callbacks/nrwicked-arbaziloth.json:23,29,92` · `crates/gameplay/entities/src/carrier/arbaziloth.rs:25` |
+| 22–25. Easy loot, hard mode, death credit, outfit | WRONG / OK / OK / WRONG | `content/loot/loot-00000-00499.json:1` · D:19,161 · `quest_state/writer.rs:2872` |
+| 26–29. Ten hard wins, key, door, one-of-eleven chest | OK / OK / WRONG / OK | D:97 · R:1 · `quest-door-bindings.json:4661` |
+
+**SERVER/JSON**
+Rust facts — `native_claim_reward.rs:39,41,67,77,96,103` embeds Forgemaster callback prefix, key selector, claim identity, quantity 1 and two requirements. They belong in R and `content/interactions/reward_claims/nrwicked-native.json`.
+Rust facts — `durability/src/durability/quest_state/writer.rs:2872–2879` binds first death to Fiend Slayer. Reward ownership belongs in quest JSON.
+Unread JSON — `content/dialogues/quest-batches/quests-5/no_rest_for_the_wicked.json:3–5,36,88` explicitly disabled. Definition record 75 and completion candidate remain unbound.
+
+**GAP — content** — N:40 lacks active level/Premium gates. Fandom requires 250 and Premium.
+**GAP — server** — N:108 lacks world mist, repeat/self-use, ten ranks, 20-second agony, rank-five access and rank-ten achievement. Fandom confirms these, but the global threshold is unknown.
+**GAP — server** — N:148 lacks timed NW→NE→SE→SW crystal uses. Fandom provides the order, without an exact expiry.
+**GAP — content** — Definition record 75 lacks executable Ortelio rescue, consumable finger lock, vision teleport and Lai reports. Fandom and `ortelio.lua` establish the sequence.
+**GAP — server** — Definition record 75 lacks five-player troll feeding, imp collector and fishing challenges. Fandom requires 20 trolls, 25 imps and 25 spheres. The inactive ten-imp approximation is deliberate.
+**GAP — server** — `boss_encounter/court_warlock.rs:373` admits Arbaziloth without prior missions. Fandom requires the preceding journey.
+**GAP — server** — `nrwicked-arbaziloth.json:92` lacks two respawning demons and boss healing on their deaths, required by Crystal `arbaziloth_fight.lua:314–371`.
+**GAP — content** — `loot-00000-00499.json:1` omits eleven easy-mode weapons present in Crystal `arbaziloth.lua:132–142`.
+**GAP — server** — `writer.rs:2872` grants the outfit immediately, following Crystal’s documented substitute. Fandom requires Lai’s final report.
+**GAP — content** — `tools/content-schema/world-authoring/samples/quest-door-bindings.json:4662` reads `storage/47975` instead of R’s named access track, blocking the reward room.
+
+**Evidence** — `oteryn:quest.no_rest_for_the_wicked_quest` | Slice | `quest_full_no_rest_for_the_wicked_quest::fernlor_to_lais_tower_assignment` | Fernlor through Lai’s tower assignment, including exact payment and refused premature and repeated hand-ins.

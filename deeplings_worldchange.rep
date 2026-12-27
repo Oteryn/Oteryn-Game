@@ -1,0 +1,41 @@
+**VERDICT SLICE** — The survey is implemented. The personal journey cannot currently reach its final reward.
+
+**Pushed SHA** `b01aba3ad3f8bedcedbffc587358293fda6003a6`  
+Branch `claude/happy-davinci-ijz3wy-qa-deeplings-worldchange` verified on origin.
+
+**Step audit — 1 OK, 0 WRONG, 4 MISSING** against the five-stage Oteryn recipe.
+
+| Step | Status | Evidence |
+|---|---|---|
+| S1 — Premium, current World, initial survey | OK | `shared-access-callbacks.json:1479–1531` |
+| S2 — Kill 10 Deepling Scouts | MISSING | `missions/completion-binding-plan.json:1` |
+| S3 — Activate second-phase marker | MISSING | Same file, unresolved USE target |
+| S4 — Explore deeper passages | MISSING | Same file, no area trigger |
+| S5 — Final marker and full Fiehonja access | MISSING | Same file, no completion or reward binding |
+
+**Source audit**
+
+Crystal `201189f8` and Fandom confirm three stages. Oteryn deliberately substitutes a personal route, documented in `definitions/quests-00100-00199.json:1`.
+- OK — Alternative Rock’s anchor guidance, `content/dialogues/definitions/dialogues-00000-00499.json:1`.
+- MISSING — Golden Anchor teleport, crystal mining, vortex conversion, Qjell offering, reward chest, coral mining and ramp construction have no complete personal execution chain.
+- OK — Shared Heart, Soul Net, coral and stair callbacks exist separately in `shared-progress/r4_hive_deeplings.json:119–169`.
+- OK — Three Crystal-13 boss teleport predicates in `world-callbacks.json:2907–3005`. Their prerequisite remains unreachable through this journey.
+
+**PostgreSQL test** `quest_full_deeplings_worldchange::survey_then_scout_kills_stop_before_deeper_access`  
+**Test not run.** Compilation did not finish before Cloud disconnected. No duration or passing result established.
+Prepared Premium, World reset epochs, native survey position and Scout encounters. No SQL quest-progress writes.
+Hard blocker `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+
+**Content fixes** — None. No quest definition or published pin changed.
+
+**SERVER/JSON**
+- Rust facts — `deepling_boss_access.rs:20,37,93–95,104–113` hard-codes portal cardinality, Crystal 13, USE adaptation and provenance. These belong in `deepling-portals.json` and `world-callbacks.json`.
+- Rust facts — `world-change/src/counter.rs:67,279,425–437,580–589` hard-codes event identity, stage numbers, 2/5-point weights and five-save reset. These belong in `credited-kills.json` and `counter-goals.json`.
+- Unread runtime JSON — S2–S5 and access reward in `missions/completion-binding-plan.json:1` and `quest-state-completion-candidate.json:1`. Production loads `loader.rs:43`.
+
+**GAP [content]** `authored-death-objectives.json:182–190` credits Scouts to Annual Autumn Vintage only. The chosen Deeplings recipe requires ten.
+**GAP [no certain source]** `completion-binding-plan.json:1` lacks S3–S5 marker identities and geometry. The recipe explicitly invents these objects.
+**GAP [server]** `loader.rs:315,497` has no executable Deeplings completion/access binding. The recipe requires one full-route grant and replay protection.
+**GAP [content]** `missions/quest-state.json:1` lacks a reachable Crystal-13 chain. Crystal’s action scripts and Fandom’s Liquid Black walkthrough establish the missing interactions.
+
+**Evidence row** `oteryn:quest.deeplings_worldchange | Slice | quest_full_deeplings_worldchange::survey_then_scout_kills_stop_before_deeper_access | Survey admission, replay and ten Scout deaths through the missing credit boundary. PostgreSQL execution unverified.`

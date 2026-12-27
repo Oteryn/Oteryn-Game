@@ -1,0 +1,9 @@
+**HARD BLOCKER** — Cloud environment provisioning failed.
+
+```text
+exec-server connection attempt failed: environment unavailable: Environment provisioning failed during container_creation. Cause: caas_session_limit_reached. Details: http_status=429.
+```
+
+No repository or PostgreSQL access was available. The audit and test remain unperformed.
+
+No files changed, no commit created, nothing pushed.

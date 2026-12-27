@@ -1,0 +1,42 @@
+**VERDICT SLICE** — The implemented five-vocation route has an existing PostgreSQL journey test. Fandom parity remains incomplete.
+
+**Pushed SHA** — None. No changes made. Base verified at `ed11e038a7157c3e07427fa22ddb598b7a785a59`.
+
+**Audit — 9 OK / 4 WRONG / 7 MISSING**
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 20, free account, no prerequisite | OK | `quests-00100-00199.json:1` |
+| Shovel entrance, 300-second reset | OK | `terrain-tools.json:44` |
+| Four descents and four ascending ladders | OK | Map regions z08–12, `floor/rope.rs:125` |
+| Level gate | OK | `composed_admission/objects.rs:492` |
+| Five vocation-specific offerings | OK | `shared-access-callbacks.json:356–402` |
+| Monk reveals central basin | MISSING | `shared-access-callbacks.json:412–505` |
+| Four-player alternative | WRONG | `party_transfer.rs:140` |
+| Offering-before-switch ordering | WRONG | `party_transfer.rs:140–177` |
+| Paladin-only lever activation | WRONG | `execute.rs:2190–2206` |
+| Sacrifice consumption and group teleport | OK | `party_transfer.rs:207` |
+| Golden Bag and proportional platinum | WRONG | `reward-claims-00000-00099.json:1` |
+| Green Bag and four correct contents | OK | `reward-claim-variants-00000-00099.json:1` |
+| Once-only rewards | OK | `desert_earned_route_fixtures.rs:407–428` |
+| Exit stairs | OK | `desert_earned_route_fixtures.rs:505–522` |
+| Optional Hagor exchange, key 4022 | MISSING | `npcs-00500-00999.json:1` |
+| Key 4022 door and key 4009 chest | MISSING | Map region z11-x127-y125 |
+| Library access and cooperative book switch | MISSING | Map regions z10–11 |
+| Adrenius quiz, 500 gp, key 4023 | MISSING | `npcs-00000-00499.json:1` |
+| Key 4023 and vocation combat teleporters | MISSING | Map region z11-x127-y125 |
+| Quest journal | MISSING | `quests-00100-00199.json:1`, `log.rs:127` |
+
+**Test** `desert_earned_route::desert_dungeon_native_gate_rite_earned_rewards_and_exit` — **test not run**. PostgreSQL preflight passed. Compilation was interrupted by `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`. No test duration available.
+
+**Content fixes** — None. Existing journey found, so no duplicate test or pin changes.
+
+**SERVER/JSON** — No quest-specific production Rust literals found. Disabled recipe and progression rows remain non-runtime in `quests-00100-00199.json:1` and `completion-binding-plan.json:1`.
+
+**GAP server** — `party_transfer.rs:140` requires all five stations without Fandom’s optional Monk, basin discovery or switch-order mechanics.
+**GAP server** — `execute.rs:2190` lacks the Paladin-only activation condition specified by Fandom.
+**GAP server** — `bundle_chest.rs:453` delivers Crystal’s fixed 100 platinum instead of a Golden Bag containing 25 per vocation. Previously recorded in `QA-REWARD-CHESTS-1.md:51`.
+**GAP content** — Optional NPC exchanges, key bindings, cooperative library switch and combat teleporters are absent from the NPC and map records above.
+**GAP content** — Quest journal disabled despite Fandom’s journal designation.
+
+**Evidence** `oteryn:quest.desert_dungeon_quest` | Slice | `desert_earned_route::desert_dungeon_native_gate_rite_earned_rewards_and_exit` | Existing case covers the gate, five-player rite, refusals, both rewards, replay and exit, excluding surface approach and optional route.

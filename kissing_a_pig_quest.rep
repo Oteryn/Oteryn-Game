@@ -1,0 +1,40 @@
+**VERDICT SLICE** — The Banshees completion prerequisite blocks the opening exchange.
+
+**Pushed SHA** `d73365c05f10ccde5d4307957ced01563eb18819`  
+Branch `claude/happy-davinci-ijz3wy-qa-kissing-a-pig-quest` — remote verified.
+
+**Audit — 19 recipe stages, 15 OK, 2 WRONG, 2 MISSING**  
+References below use `content/quests/authored-bindings/kissing_a_pig_journey.json`.
+
+| Stage | Result | Evidence |
+|---|---|---|
+| 1 Pig introduction | WRONG | 7–15, 27 — unreachable prerequisite |
+| 2 Hoggle garden, machete, report | OK | 125, 194, 231 — approximate tile |
+| 3 Caramellia | OK | 268 |
+| 4–5 Elvith, four parchment uses, hand-in | OK | 364, 401, 461, 521, 581, 641 |
+| 6–7 Boozer purchase, Lynda | OK | `content/services/trade/trade-00000-00323.json:1`, 715 |
+| 8 Zebron | OK | 822 — deliberate deterministic rounds |
+| 9 Five picks | OK | 1031 |
+| 10 Grothmok access | MISSING | 1031 — exchange only |
+| 11 Beard retrieval | OK | 1105, 1174 |
+| 12 Basin lighting and burn | WRONG | 1223 |
+| 13 Ghost report | OK | 1281 |
+| 14 Three beverages | MISSING | 1344 — condition only |
+| 15–17 Tim, Queen, Pig | OK | 1318, 1456, 1530 |
+| 18–19 Chest and completion | OK | 1606 — Firlefanz ×1, gold ×5, Passionate Kisser |
+
+**Test** `quest_full_kissing_a_pig_quest::pig_requires_banshees_completion_before_the_first_lesson` — **test not run**. Both compilation attempts ended with `signal: 9, SIGKILL: kill`, confirmed container OOM. No PostgreSQL duration or reward-replay proof. Formatting and cargo check passed.
+
+**Content fixes** — Tim requires drunkenness from his first lesson dialogue. Restored the final Pig speech line and hearts effect. Quest binding changed, published pins untouched.
+
+**SERVER/JSON** — No quest-specific production Rust literals found. Missing mechanics and incomplete bindings follow.
+
+- GAP **server** — `quest_state/authored_admission.rs:101` requires completed Banshees state, but `content/quests/missions/quest-state.json:1` declares `NOT_LOWERED_MULTI_TRACK`. Fandom requires the last seal.
+- GAP **content** — JSON:1031 consumes picks without binding tunnel access. Fandom requires opening Grothmok.
+- GAP **server** — JSON:1223 permits burning at an empty basin with a carried Fire Bug. Fandom requires lighting it for approximately two minutes.
+- GAP **server** — JSON:1344 checks drunkenness without counting three beverages, as required by Fandom.
+- GAP **no certain source** — JSON:194 uses approximate Hoggle grass coordinates. Crystal’s retained garden geometry conflicts with Fandom’s westward offset.
+- GAP **content** — JSON:27,1530 omit optional intermediate Pig responses documented by Fandom.
+
+**Evidence row**  
+`oteryn:quest.authored.kissing_a_pig_quest | Slice | quest_full_kissing_a_pig_quest::pig_requires_banshees_completion_before_the_first_lesson | Opening prerequisite refusal and loaded dialogue checks authored, PostgreSQL execution unverified due to compiler OOM.`

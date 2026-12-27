@@ -1,0 +1,45 @@
+**VERDICT SLICE** — The Demon Oak Quest is blocked at the first entrance.
+
+**Pushed SHA** `c6f2e426fdc8e03ea77cb798e109ce12e31895d1`  
+Branch `claude/happy-davinci-ijz3wy-qa-demon-oak` — remote verified.
+
+**Audit — 12 OK, 4 WRONG, 4 MISSING**  
+Sources [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8/data-global/scripts/quests/demon_oak) and [Tibia Fandom](https://tibia.fandom.com/wiki/The_Demon_Oak_Quest/Spoiler). No registered Demon Oak deviation found.
+
+| Step | Result | Evidence |
+|---|---|---|
+| Holy Icon acquisition | OK | `killing-in-the-name-of.json:1088–1113` |
+| Level 120 | OK | `demon-oak.json:19` |
+| Premium enforcement | MISSING | `demon-oak.json:19` |
+| First entrance, icon consumption | WRONG | `demon-oak.json:19` |
+| Occupancy and return entrance | OK | `demon-oak.json:19`, `wave.rs:49–68` |
+| Five legacy squares | OK | `world-callbacks.json:3353–3543` |
+| Root damage | OK, fixed | `r4_demon_oak.json:5` |
+| Discovery message and quest log | MISSING | `quests-00100-00199.json:1` |
+| Oldrak mission dialogue | WRONG | `questpc2-oldrak.json:29–141` |
+| Axe exchange, 1,000 gold | OK | `npc-callbacks/qnpcfx-m10.json:6–50` |
+| Four targets, ten cuts each | OK | `demon-oak.json:4–40` |
+| Fifth and tenth defender waves | WRONG | `demon-oak.json:9–40` |
+| Earth damage per cut | WRONG | `demon-oak.json:4–40` |
+| Random Bonebeasts | OK | `demon-oak.json:4–7` |
+| Timed voices and combat cries | MISSING | `demon-oak.json:4–40` |
+| Final Demon, clearance and ejection | OK | `demon-oak.json:8–10` |
+| Herbicide achievement | MISSING | `demon-oak.json:8,20,27,34` |
+| Oldrak victory report | OK | `questpc2-oldrak.json:59–89` |
+| Grave teleport | OK | `world-callbacks.json:3309–3350` |
+| One exclusive chest and addon eligibility | OK | `demon-oak.json:15–18`, `shared-reward-callbacks.json:3863` |
+
+**PostgreSQL** `quest_full_demon_oak::demon_oak_first_visit` — **1 passed, 0 failed, 46.456s**; harness 49.05s.  
+Prepared Premium, level 120, corridor position and Holy Icon. No SQL quest-progress writes. The expected successful entrance failed in 36.30s. The committed slice verifies both refusals, retained icon and unchanged progress. Later rewards and replay remain untested.  
+Formatting, cargo check and Clippy passed. Used an isolated test mount after ordinary shards exhausted memory.
+
+**Content fix** Added quest-owned `mechanic-tables/r4_demon_oak.json` for 1-in-24 root damage of 270–310 Earth. Published pins unchanged.
+
+**GAP server** `world_callbacks/phase.rs:26–40` — writable first-entry and returning-player phases cannot share the entrance selector under the existing disjointness rule. Crystal `movements_entrance.lua:22–40` requires icon consumption or prior admission.  
+**GAP content** `demon-oak.json:19` — missing Premium, first admission and discovery message. Oldrak prematurely grants progress 2 at `questpc2-oldrak.json:115–141`. Fandom requires visiting first.  
+**GAP content** `demon-oak.json:4–40` — generated encounter uses Crystal waves and 170–210 damage instead of Fandom waves and 300 damage. Victory omits Herbicide.  
+**GAP server** `world_callbacks/wave.rs:6–22` — missing timed arena voices and combat cries from Crystal `globalevents_demon_oak_voices.lua:17–31` and `actions_demon_oak.lua:122–124`.
+
+**SERVER/JSON** `questpc2_oldrak_source.rs:7–9,36–37` duplicates donor revision, path and digest belonging in `questpc2-oldrak.json:170–175`. `quest-batches/quests-5/demon_oak.json:3–8` explicitly declares itself unloaded. Missing mechanics listed above.
+
+**Evidence** `oteryn:quest.demon_oak | Slice | quest_full_demon_oak::demon_oak_first_visit | Real PostgreSQL entrance attempts prove that first admission rejects even an eligible Holy Icon holder without consuming the icon or recording progress.`

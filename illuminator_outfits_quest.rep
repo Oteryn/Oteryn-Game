@@ -1,0 +1,31 @@
+**VERDICT SLICE — quest cannot be completed.**
+
+**Pushed SHA:** Unverified. The environment disconnected during commit and push.
+**Test not run.** Compilation had not finished. No PostgreSQL pass or duration claimed.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 200, Premium, prerequisite | OK | `content/quests/authored-bindings/qmech-m01c-illuminator.json:1` |
+| Wyrdin grants base outfit | MISSING | `content/quests/shared-reward-callbacks.json:325` |
+| Tropical Desolator supplies shell | MISSING | `quest_integrity_tests/static_allowlist.tsv:8` |
+| Shell pickup credit | OK | `qmech-m01c-illuminator.json:1` |
+| Shell USE grants addon 1 | OK | `item-cosmetic-actions-native.json:5507` |
+| Wrathful Archivist supplies horn | MISSING | `creatures-02000-02137.json:1` |
+| Horn collection credit | MISSING | `qmech-m01c-illuminator.json:1` |
+| Horn USE grants addon 2 | OK | `item-cosmetic-actions-native.json:5536` |
+| Illuminator achievement | OK | `item_cosmetics.rs:532–539` |
+| Quest completion | MISSING | `qmech-m01c-illuminator.json:1` |
+
+**Counts:** 5 OK, 0 WRONG, 5 MISSING. OK denotes source inspection, not live verification.
+
+**Content fixes:** None. No quest definition or pins changed.
+**SERVER/JSON:** No quest-specific facts found in production Rust. Cosmetic rules reside outside `content/**`, in `tools/content-schema/native-gameplay/item-cosmetic-actions-native.json:5507–5560`. Recipe stages s2–s5 lack executable quest bindings.
+
+**GAP — content:** Between the Lines stops before Wyrdin’s base reward. Fandom requires its completion.
+**GAP — content:** Both boss item sources are absent. The chosen recipe specifies guaranteed personal objectives.
+**GAP — server:** Cosmetic USE grants do not advance the Illuminator quest track or complete it.
+**GAP — content:** Horn collection has no binding. The existing binding covers only shell pickup.
+
+**Evidence row:** `oteryn:quest.illuminator_outfits_quest | Slice | quest_full_illuminator_outfits_quest::started_investigation_denies_shell_credit_and_both_addons | Authored test for Phillip acceptance, prerequisite refusal, both addon USE refusals and preserved inventory; execution unverified.`
+
+**Hard blocker:** `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`

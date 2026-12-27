@@ -1,0 +1,36 @@
+**VERDICT SLICE** — All sourced reward steps are implemented. End-to-end PostgreSQL proof remains unverified.
+
+**Pushed SHA** `71adf53a70c2469c6c66ba691080eb6bd5053469`  
+Remote branch verified against the requested base.
+
+### Audit — 6 OK, 0 WRONG, 0 MISSING
+
+| Step | Result | Oteryn evidence |
+|---|---|---|
+| Level 250 and Premium | OK | `questpc7-programmes.json:5470` |
+| Grave Danger and King Zelos kill credit | OK | `questpc7-death-objectives.json:606` |
+| Jack Springer report, base outfit and Inquisition’s Hand | OK | `questpc7-programmes.json:5453` |
+| Final Judgement 31738, addon 1 | OK | `item-cosmetic-actions-native.json:4122` |
+| Shadow Cowl 31737, addon 2 | OK | `item-cosmetic-actions-native.json:4094` |
+| Both addons grant Inquisition’s Arm | OK | `item_cosmetics.rs:532–540` |
+
+Sources checked against Crystal `201189f8` and Fandom quest, spoiler, outfit, item and achievement pages.
+
+**Test** `quest_full_hand_of_the_inquisition_outfits_quest::earned_commission_and_both_addons`  
+**Result — test not run.** Both compilation attempts ended with `signal: 9, SIGKILL: kill`. The container recorded two OOM kills at its 16 GiB limit. No PostgreSQL duration available.  
+Prepared level 250, Premium, encounter terrain, Final Judgement and two Shadow Cowls. Quest progress is earned through gameplay.  
+`cargo fmt` and `cargo check` passed. Clippy was not run.
+
+**Content fixes** None. Quest definitions and published pins remain unchanged.
+
+### SERVER/JSON
+- Production Rust quest-specific facts — clean.
+- Missing server mechanics — none identified.
+- Unused JSON — legacy `FINISH`, `FINISH_HELD` and `ACHIEVEMENT` in `content/quests/native-facts/grave-danger.json:9–11` have no active reward consumer.
+
+**GAP [content]** `tools/content-schema/native-gameplay/item-cosmetic-actions-native.json:4094–4144` contains active addon rules outside `content/**`, loaded by `items/src/item_cosmetics.rs:129`. Shared content relocation required.  
+**GAP [no certain source]** `questpc7-programmes.json:5837` requires an additional `inquisition complete` dialogue for recorded completion. Neither source specifies it. Actual cosmetic rewards precede it.  
+**GAP [server]** PostgreSQL journey verification blocked by compiler OOM, including the reduced shard `13/24`.
+
+**Evidence row**  
+`oteryn:quest.hand_of_the_inquisition_outfits_quest | Slice | quest_full_hand_of_the_inquisition_outfits_quest::earned_commission_and_both_addons | Earned Zelos commission, both native addon uses, achievements, premature completion and duplicate reward refusal; execution unverified.`

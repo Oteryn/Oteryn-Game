@@ -1,0 +1,37 @@
+**VERDICT SLICE — Blood Brothers is not playable end to end.**
+
+Pushed and remotely verified `663463384a513eea9a60e02fd18876e26ec172f1` on the requested branch, based on `ed11e038`.
+
+**Audit — 10 missions: 1 OK, 4 WRONG, 5 MISSING.** Static assessment against Crystal `201189f8` and [Fandom](https://tibia.fandom.com/wiki/Blood_Brothers_Quest/Spoiler).
+
+| Mission | Status | Oteryn evidence |
+|---|---|---|
+| 1. Gaining Trust | MISSING | `quest-batch3-qn3-blood_brothers.json:30` necklace check exists, opening excluded |
+| 2. Bad Eggs | MISSING | `blood_brothers_quest.json:7257,8177` cookie investigation and reports inactive |
+| 3. His True Face | MISSING | `blood_brothers_quest.json:3365,3499` spell and Armenius report inactive |
+| 4. The Dark Lands | MISSING | `blood_brothers_quest.json:1656`, `crystal-helpers.json:90` ferry gate exists, mapping absent |
+| 5. Into the Castle | WRONG | `questpc7-world-callbacks.json:1841`, `questpc7-programmes.json:299` crystal acquisition and charging exist |
+| 6. A Black History | MISSING | `questpc7-world-callbacks.json:2698` manuscript exists, optional diary chain absent |
+| 7. Boreth | OK | `questpc7-world-callbacks.json:1894`, `questpc7-programmes.json:146,476` plants, encounter, dust and report |
+| 8. Lersatio | WRONG | `questpc7-world-callbacks.json:2757,2807` second mirror reset missing |
+| 9. Marziel | WRONG | `questpc7-world-callbacks.json:3249` blood consumed on entry instead of subsequent use |
+| 10. Arthei | WRONG | `questpc7-world-callbacks.json:1728`, `questpc7-programmes.json:338,385` tear and crest exist, finale incomplete |
+
+**PostgreSQL — test not run.** Three compilation attempts exhausted the 16 GiB memory limit, including the isolated shard. `signal: 9, SIGKILL: kill`. No execution duration or passing result.
+`quest_full_blood_brothers_quest::blood_brothers_gaining_trust` prepares level 40, Premium and a purchased necklace, equips it and exercises Julius’s opening without SQL progress writes. Its positive opening assertion remains unverified.
+Formatting passed. No content fixes or pin changes.
+
+**SERVER/JSON**
+- Rust fact — `item_craft/skinning.rs:188` hard-codes stake ID 5942, also declared in `questpc7-programmes.json:118`. The shared tool admission belongs in content.
+- Unread JSON — `dialogues/quest-batches/quests-5/blood_brothers_quest.json:3–8` explicitly excludes all 57 prepared rules from runtime.
+- GAP server — `blood_brothers_quest.json:310` requires the shared keyword adapter before Julius’s prepared dialogue can run, per Crystal `julius.lua:119–518`.
+- GAP content — Missions 1–3 lack the active bread proof, Inquisition bypass, five cookie hand-ins and Armenius spell outcomes described by Fandom.
+- GAP content — Mission 4 lacks the eight map locations, castle-plus-four requirement and experience awards from `actions_julius_map.lua` and Julius.
+- GAP content — Mission 5 lacks the four-carving gathering and access grant from `movements_unlock_entrace.lua:91–99`. `world-callbacks.json:1413` only checks existing access.
+- GAP content — `items-32000-32499.json:1` sets charged crystal decay to seven days. Fandom specifies 24 hours.
+- GAP content — Mission 6 lacks six optional pages and 1,000 XP each from `actions_castle_book.lua:44–119` and `julius.lua:616–618`.
+- GAP server — `world_callbacks/effects.rs:2568` prohibits the encounter and 30-second reset combination required by `actions_lersatio_mirrors.lua:46–80`.
+- GAP no certain source — Marziel’s ritual and Arthei’s tear-use count differ between Crystal, Fandom and the recorded Oteryn adaptation. No speculative changes.
+- GAP content — Arthei’s ten-minute limit, courtyard Blood Goblet and complete XP awards are missing from the audited callbacks. Fandom and `actions_blood_goblet.lua` establish the rewards.
+
+**Evidence row** — `oteryn:quest.blood_brothers_quest` | Slice | `quest_full_blood_brothers_quest::blood_brothers_gaining_trust` | Exercises necklace equipment, premature acceptance and Julius’s opening, pending PostgreSQL execution.

@@ -1,0 +1,36 @@
+**VERDICT SLICE**  
+**Pushed SHA** `b98a28dddd1742a4c3ee76cf77753ee840a5e82f` — remote verified.
+
+### Audit — 5 OK, 0 WRONG, 3 MISSING
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Premium, minimum level 0 | OK | `definitions/quests-00300-00351.json:1`, `world-callbacks/l6-item-rewards.json:81` |
+| Lurik offers the prerequisite crystal mission | MISSING | `shared-reward-offers.json:6968` requires questline 33 already |
+| Nor supplies the memory crystal | MISSING | `missions/quest-state.json:1` contains transition evidence only |
+| Lurik receives crystal, waits five minutes | OK | `npc-callbacks/quest-handoffs.json:159–206,256–266` |
+| Accept mission 9 and gain mine access | OK | `npc-callbacks/quest-handoffs.json:209–266` |
+| Enter mines and reach reward room | MISSING | No confirmed playable entrance binding or continuous route |
+| Use eastern barrel once | OK | `world-callbacks/l6-item-rewards.json:5–55` |
+| Fur bag, filled waterskin, potion, 82 gold and completion | OK | `world-callbacks/l6-item-rewards.json:62–89` |
+
+Sources checked against Crystal `201189f8`, [Fandom walkthrough](https://tibia.fandom.com/wiki/Waterskin_of_Mead_Quest/Spoiler) and [Ice Islands](https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler). The eastern barrel is a documented adaptation in `authoring/waterskin-of-mead.md:11–14`.
+
+**Test** `quest_full_waterskin_of_mead_quest::lurik_and_barrel_refuse_without_ice_islands_progress`  
+**test not run** — build exceeded 44 minutes before the environment disconnected. No PostgreSQL pass or duration established.  
+`cargo fmt --check -p oteryn-gameplay-dispatch` passed. Check and Clippy remain unverified.  
+Prepared Premium and native locations only. No quest-progress SQL. Exact successful reward and replay remain unproved by the new case.
+
+**Content fixes** None. Definitions and published pins unchanged.
+
+### SERVER/JSON
+- Production Rust quest facts — clean. `timed_passages.rs:248` is test-only.
+- Missing mechanics — no confirmed missing generic mechanic. Missing prerequisite content bindings prevent progression.
+- Unconsumed JSON — `definitions/quests-00300-00351.json:1` has disabled authored stages s1–s4. The barrel independently implements s3–s4.
+
+**GAP — content** `shared-reward-offers.json:6968` lacks Lurik's questline 32→33 acceptance, required by Crystal `lurik.lua:98–104,135–139`.  
+**GAP — content** `missions/quest-state.json:1` lacks confirmed executable Nor crystal delivery, required by Crystal `nor.lua:63–65`.  
+**GAP — no certain source** `world-callbacks/l6-item-rewards.json:38` checks mine access at the barrel. Physical entrance and traversal remain unverified against Fandom's route.
+
+**Evidence row**  
+`oteryn:quest.authored.waterskin_of_mead_quest | Slice | quest_full_waterskin_of_mead_quest::lurik_and_barrel_refuse_without_ice_islands_progress | Fresh Premium character requests Lurik's mission and attempts the native barrel twice without seeded progress; execution unverified.`

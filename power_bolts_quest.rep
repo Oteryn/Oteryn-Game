@@ -1,0 +1,36 @@
+**VERDICT SLICE** — the two mapped rewards exist, but the full Fandom journey is incomplete.
+
+**Commit** `f784bd956` — committed locally. Push initiated, remote SHA unverified because Cloud disconnected.
+**Test not run.** Compilation was still in progress when the environment disconnected.
+
+### Quest audit
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| No minimum level, Premium or prerequisite | OK | `content/quests/definitions/quests-00000-00099.json:1` |
+| Enter the hole south of the temple | OK | `content/world/objects/objects-00000-00499.json:1`, object 874 |
+| Giant Spider encounter | OK | `content/world/spawns/spawns-18000-19999.json:1` |
+| Dreammaster book | OK | `content/interactions/reward_claims/reward-claim-variants-00000-00099.json:1`, powerbolt2 |
+| Brown Bag, 5 Power Bolts, 12 Burst Arrows | OK | Same file, powerbolt1 |
+| Two Handed Sword in bones | MISSING | No corresponding placement or claim |
+| Six daily Throwing Stars | MISSING | No corresponding placement |
+| Daily Talon | MISSING | No corresponding placement |
+
+**Counts** — 5 OK, 0 WRONG, 3 MISSING. Static audit only.
+
+Sources reviewed include Crystal `201189f8`, `chest.lua:1439–1446,1914–1923`, `quest_reward_common.lua:22,289`, and archived Fandom quest and spoiler pages.
+
+**Content fixes** — None. Quest definition unchanged. The recorded Oteryn approximation selects the ammunition reward.
+
+**SERVER/JSON**
+- Quest-specific production Rust facts — none found.
+- Missing mechanics — daily pickup support for these placements remains unverified.
+- Unexecuted JSON — `content/quests/missions/completion-binding-plan.json:1` disables the three Power Bolts recipe stages. The independent native claims remain the playable path.
+
+**GAP content** — `content/world/placements/region-z08-x128-y126.b3`, room around (32815,32280,8), lacks the Fandom sword-bearing bones.
+**GAP content** — Same region lacks the eastern six Throwing Stars and southwestern Talon daily pickups.
+**GAP server** — `content/quests/missions/completion-binding-plan.json:1` has no enabled stage bindings for this quest.
+
+**Evidence row** — `oteryn:quest.power_bolts_quest | Slice | quest_full_power_bolts_quest::power_bolts_from_hole_to_book_and_ammunition | Written case prepares combat level and entry position, then exercises descent, spider combat, both rewards, premature use and replay refusal. Execution unverified.`
+
+**Hard blocker** — `Unified exec process failed: exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`

@@ -1,0 +1,36 @@
+**VERDICT SLICE** — The personal journal is implemented through survey completion. Cartography reward delivery remains unbound.
+
+**Pushed SHA** `02af7c56f6d7b16628c79871af99767d327bcbda`  
+Remote branch verified. No PR.
+
+### Audit — 3 OK, 0 WRONG, 1 MISSING
+
+| Step | Result | Evidence |
+|---|---|---|
+| Premium, level 0, enter Vandura outpost | OK | `content/quests/world-change-journals.json:1523–1625` |
+| Kill 20 qualifying insects | OK | `content/quests/world-change-journals.json:1367–1511` |
+| Use survey stone, complete once | OK | `content/quests/world-change-journals.json:1626–1676` |
+| Cartography 101 survey access reward | MISSING | `content/quests/definitions/quests-00300-00351.json:1`, record 4 |
+
+Crystal `201189f8` has empty quest storage at `data-global/lib/core/storages.lua:2271`. Fandom revisions 969491 and 887146 confirm Premium, Vandura defence and survey access. The always-available personal hunt and 20 kills are documented adaptations. No NPC, lever, door, teleport, chest or timer is required.
+
+### PostgreSQL
+
+`quest_full_hive_outpost_mini_world_change::outpost_defence_and_survey` — **test not run**. The environment disconnected during compilation. No execution duration or passing result is available.
+
+The new case prepares Premium, combat level, local positions and live workers. It exercises production attacks, premature survey refusal, completion and replay refusal without SQL quest-progress writes.
+
+`cargo check` passed in 32m 50s. The new file was formatted. Crate-wide formatting verification was interrupted and Clippy was not run.
+
+**Content fixes** — None. Definitions and published pins unchanged.
+
+### SERVER/JSON
+
+No quest-specific production Rust literals found. The Cartography reward intent has no executable delivery binding. Shared variant facts also reside outside `content/**` at `crates/gameplay/world-change/src/variant-recipes.json:8`.
+
+**GAP [content]** `content/quests/world-callbacks/cartography-101.json:779–841` checks its own assignment and map independently. The Outpost survey grants no corresponding access intent, as requested by the authored recipe and Fandom reward.
+**GAP [no certain source]** `content/encounters/world-changes/owner-catalogue.json:676–692` holds the original invasion and optional boss selection. Crystal supplies no matching script or verified probabilities.
+**GAP [server]** `crates/gameplay/world-change/src/variant-recipes.json:8` contains slot 13, activation chance, variant weights, spawn positions and respawn times. These belong in content-owned JSON under `content/encounters/world-changes/`.
+
+**Evidence row**  
+`oteryn:quest.authored.hive_outpost_mini_world_change | Slice | quest_full_hive_outpost_mini_world_change::outpost_defence_and_survey | Personal entry, live combat, survey and replay assertions written; PostgreSQL execution unverified and Cartography reward unbound.`

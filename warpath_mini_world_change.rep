@@ -1,0 +1,41 @@
+**VERDICT SLICE** — Bibby can be defeated, but the achievement and quest completion are missing.
+
+**Pushed SHA** `4be9ebd4341a48b6267510b987d96d563427be56`  
+Branch `claude/happy-davinci-ijz3wy-qa-warpath-mini-world-change` — remote verified.
+
+**Audit — 7 OK · 0 WRONG · 4 MISSING**
+
+| Step | Status | Evidence |
+|---|---|---|
+| Level 0, free account, no prerequisite | OK | `variants.rs:95` |
+| Daily Femor camp and exterior warriors | OK | `variant-recipes.json:5`, `spawns-10000-11999.json:1` |
+| Announcement and town crier | MISSING | `board.rs:110` |
+| Entry and occupied landing refusal | OK | `daily_world_variants.rs:82` |
+| Six distinct guards, 2/1/3 roster | OK | `daily_world_changes.rs:1461` |
+| Bibby unlock and kill | OK | `spawn_realization.rs:1406` |
+| Achievement 297, one point | MISSING | `encounters.rs:29` |
+| Quest completion | MISSING | `quests-00300-00351.json:1` |
+| Manual exit | OK | `variants.rs:103` |
+| Automatic removal after two minutes | MISSING | `variant-recipes.json:5` |
+| 24-hour cooldown and early reset | OK | `variants.rs:183–192`, `variant-rules.json:2` |
+
+Sources checked against Crystal `201189f8` and Fandom quest revisions `845669`, `944151`, plus Bibby’s boss and achievement articles.
+
+**PostgreSQL** `quest_full_warpath_mini_world_change::warpath_guards_bibby_and_reentry`
+`1 passed; 0 failed; 0 ignored; finished in 56.82s`
+`guards=6 Bibby killed awards=0 s4=0`
+Prepared active reset, camp map, starting position and landing blocker. No SQL quest-progress writes. Standard shards exceeded memory, so the passing run used an isolated test mount. Formatting, Cargo check and isolated Clippy passed.
+
+**Content fixes** None. No quest definition or pins changed.
+
+**SERVER/JSON**
+- Rust facts — `recipes.rs:133`, `variants.rs:103,183` hard-code Warpath eligibility and cooldown selection. Move these bindings to `content/encounters/world-changes/variant-rules.json`.
+- GAP server — `variant-recipes.json:5` stores camp positions, roster and spawn conditions outside `content/**`. Move to the world-change content directory.
+- GAP server — `board.rs:110` lacks Fandom’s Warpath announcement and corresponding crier binding.
+- GAP server — `encounters.rs:29` lacks Bibby’s achievement binding. Award once on credited death. Reward replay cannot be proven.
+- GAP server — `quests-00300-00351.json:1` and `quest-state-completion-candidate.json:1` contain disabled stages and unbound rewards. Connect exploration, kills and completion.
+- GAP server — `variant-recipes.json:5` lacks the two-minute automatic exit documented on Fandom’s Bibby Bloodbath article.
+- GAP content — `owner-catalogue.json:2151–2153` incorrectly reports the implemented camp, guards, entry and cooldown as absent.
+
+**Evidence row**  
+`oteryn:quest.authored.warpath_mini_world_change | Slice | quest_full_warpath_mini_world_change::warpath_guards_bibby_and_reentry | Occupied landing refusal, entry, six guards, Bibby unlock and kill, exit and cooldown refusal; completion and achievement remain absent.`
