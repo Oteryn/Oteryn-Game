@@ -494,6 +494,12 @@ def main():
                              unbound=sum(a[0]==file for a in actions))
     (args.out/"otui-catalog.json").write_bytes(json.dumps(inspector,ensure_ascii=False,separators=(",",":")).encode())
     code,sheet=native_layout(anchors)
+    from battle_grid import imported_grid
+    source = catalog.get(BINDINGS["battleWindow"] + ".otui", {}).get("nodes", [])
+    baseline, _ = parse(args.template.read_text(encoding="utf-8-sig"))
+    filters = imported_grid(source, baseline)
+    sheet.update(filters)
+    report["battle_grid_targets"] = len(filters)
     compass=compass_layout(compass_source,catalog,anchors)
     sheet.update(compass)
     report["compass_targets"]=len(compass)

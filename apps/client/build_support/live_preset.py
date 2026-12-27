@@ -54,13 +54,8 @@ def compile_preset(preset, base, sidebar):
         if not isinstance(values, list) or len(values) != 3:
             raise ValueError("Expected battle_grid [cell, gap, vertical_offset]")
         cell, gap, offset = values
-        if not (valid(cell, 14, 22) and valid(gap, 0, 6) and valid(offset, 0, 12)
-                and 6 * cell + 5 * gap <= 156):
-            raise ValueError("Invalid six-column battle grid")
-        sheet.setdefault("battle.filters", {}).update(row_gap=gap, padding=[offset, 0, 0, 0])
-        sheet.setdefault("battle.filters.row", {}).update(
-            width=6 * cell + 5 * gap, column_gap=gap)
-        sheet.setdefault("battle.filters.button", {}).update(width=cell, height=cell)
+        from battle_grid import apply_grid
+        apply_grid(sheet, cell, gap, offset)
     rules = preset.get("rules", [])
     if not isinstance(rules, list):
         raise ValueError("Expected a list of rules")

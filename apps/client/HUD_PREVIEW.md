@@ -125,6 +125,9 @@ Use only one writer at a time. Stop watch_otui.py before starting this tool. In 
 With a live-ui binary containing the named filter nodes, add
 `"battle_grid": [20, 2, 0]` to hud-preset.json. Values are cell size, gap and
 extra top padding in logical pixels. The two rows keep six columns each.
+With --otui-root, the importer also reads the square cell size, spacing and
+nonnegative top margin delta against the template from game_battle/battle.otui.
+The manual battle_grid preset wins over these imported values.
 The preset writes battle.filters, battle.filters.row and battle.filters.button.
 Explicit rules take priority. Remove battle_grid to restore the baseline.
 The standalone menu is unaffected. Editing filterPanel margin-top in the
