@@ -48,15 +48,16 @@ impl<'o, 'a, 'f, 's, H> std::ops::Deref for ItemsOwner<'o, 'a, 'f, 's, H> {
     }
 }
 
+/// The content of the World, whether the locker is in reach, and the open hireling.
+pub type StashAccess<'g> = (Option<&'g NativeGameplayState>, bool, Option<[u8; 16]>);
+
 /// What the item features need from the composed admission. The dispatch implements it.
 pub trait ItemsHost: ImbuementHost + Sync {
-    fn access<'g>(
+    fn access(
         &self,
         actor: ExactActorRef,
         command: UseCommand,
-    ) -> impl Future<
-        Output = Result<(Option<&'g NativeGameplayState>, bool, Option<[u8; 16]>), DurabilityError>,
-    >;
+    ) -> impl Future<Output = Result<StashAccess<'_>, DurabilityError>>;
 
     fn after_reward(&self, command: UseCommand) -> impl Future<Output = ()>;
 

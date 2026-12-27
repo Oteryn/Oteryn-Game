@@ -297,6 +297,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             return refuse(ActivityRefusal::AuthorityRejected);
         };
         while !source_view
+            .items()
             .settle_activity_equipment(actor, admitted.game_session_id)
             .await
         {

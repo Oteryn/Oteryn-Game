@@ -7,6 +7,7 @@ use crate::foundation::{CommandId, CommandRef, SourceActorReservationProof};
 use crate::map::view::{self, MapEntryKey};
 use oteryn_protocol_oteryn::world_map::MapDefinition;
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseIntent, UseTarget};
+use sha2::Digest as _;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::soul_war_source::PendingSourceUse;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::soul_war_source::{

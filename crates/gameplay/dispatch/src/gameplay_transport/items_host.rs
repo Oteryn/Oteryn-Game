@@ -1,7 +1,6 @@
 //! Gives `oteryn-gameplay-dispatch-items` what it needs from the composed admission.
 use super::ComposedFreshAdmission;
 use crate::content::item_ref::ItemDefinitionIndex;
-use crate::content::native_gameplay::NativeGameplayState;
 use crate::domain::premium::PremiumGate;
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::character_progression::CharacterProgressionError;
@@ -32,7 +31,9 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_
 use oteryn_gameplay_dispatch_items::gameplay_transport::atelier::{
     GemBuildAttempt, GemBuildCommand, GemBuildOutcome,
 };
-use oteryn_gameplay_dispatch_items::gameplay_transport::host::{ItemsHost, ItemsOwner};
+use oteryn_gameplay_dispatch_items::gameplay_transport::host::{
+    ItemsHost, ItemsOwner, StashAccess,
+};
 use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::from_memory::{CarriedUse, Turn};
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
@@ -50,11 +51,11 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
 
 // A method that calls one of the same name calls the inherent one.
 impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
-    async fn access<'g>(
+    async fn access(
         &self,
         actor: ExactActorRef,
         command: UseCommand,
-    ) -> Result<(Option<&'g NativeGameplayState>, bool, Option<[u8; 16]>), DurabilityError> {
+    ) -> Result<StashAccess<'_>, DurabilityError> {
         super::stash::access(self, actor, command).await
     }
 
