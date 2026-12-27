@@ -51,6 +51,8 @@ struct Overlay;
 struct WorldField;
 #[derive(Component)]
 struct Updated;
+#[derive(Component)]
+struct ResultTable;
 #[derive(Resource, Default)]
 struct State {
     generation: Option<u64>,
@@ -59,6 +61,7 @@ struct State {
     worlds: Vec<(oteryn_client_runtime::highscores::wire::WorldId, String)>,
     frame: Option<Entity>,
     body: Option<Entity>,
+    table: Option<model::TableKey>,
     seek: Option<(Kind, u64)>,
     reveal_own: bool,
     language: Option<oteryn_client_ui::localization::Language>,
@@ -101,6 +104,7 @@ fn project(
     mut focus: ResMut<InputFocus>,
     fields: Query<(), With<WorldField>>,
     mut updated: Query<&mut Text, With<Updated>>,
+    table: Query<&ScrollPosition, With<ResultTable>>,
 ) {
     let Ok((overlay, mut node)) = overlay.single_mut() else {
         return;
@@ -204,6 +208,16 @@ fn project(
     }
     let reveal_own =
         !panel.pending && panel.busy_retry.is_none() && std::mem::take(&mut state.reveal_own);
+    // A refresh of the same page keeps the reader's place; another page or filter starts at the top.
+    let key = model::table_key(&panel);
+    let offset = if reveal_own {
+        widgets::result_offset(&panel, true)
+    } else if state.table == Some(key) {
+        table.single().map_or(0., |position| position.0.y)
+    } else {
+        0.
+    };
+    state.table = Some(key);
     state.body = Some(widgets::body(
         &mut commands,
         &skin,
@@ -214,7 +228,7 @@ fn project(
         state.protection,
         state.feedback.as_deref(),
         now,
-        reveal_own,
+        offset,
     ));
     state.seen = Some(panel);
 }

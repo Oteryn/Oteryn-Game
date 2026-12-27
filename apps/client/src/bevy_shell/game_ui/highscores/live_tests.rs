@@ -387,6 +387,48 @@ fn highscores_app(owner: HostOwner) -> App {
     app
 }
 
+/// Refreshing the page being read keeps the place in the table; turning the page starts at the top.
+#[test]
+fn highscores_refresh_keeps_the_place_and_a_new_page_starts_at_the_top() -> Result {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let (link, commands, outbox) = play_channel();
+            let queries = Arc::new(Mutex::new(Vec::new()));
+            let runtime = oteryn_client_runtime::ClientRuntime::new().map_err(|e| e.to_string())?;
+            runtime
+                .spawn(run_session(Peer(queries.clone()), commands, outbox))
+                .map_err(|e| e.to_string())?;
+            let mut app = open_highscores(link)?;
+            settle(&mut app)?;
+            let sent = || queries.lock().map(|q| q.len()).map_err(|e| e.to_string());
+            for (kind, expected) in [(Kind::Refresh, 120.), (Kind::Next, 0.)] {
+                let table = table(&mut app)?;
+                app.world_mut()
+                    .entity_mut(table)
+                    .insert(ScrollPosition(Vec2::new(0., 120.)));
+                let before = sent()?;
+                click(&mut app, kind)?;
+                assert_eq!(sent()?, before + 1, "{kind:?}");
+                let rebuilt = self::table(&mut app)?;
+                assert_ne!(rebuilt, table, "{kind:?}");
+                let offset = app.world().get::<ScrollPosition>(rebuilt);
+                assert_eq!(offset.map(|p| p.0.y), Some(expected), "{kind:?}");
+            }
+            Ok(())
+        })
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "highscores scroll scenario panicked".to_string())?
+}
+
+fn table(app: &mut App) -> Result<Entity> {
+    app.world_mut()
+        .query_filtered::<Entity, With<ResultTable>>()
+        .single(app.world())
+        .map_err(|e| e.to_string())
+}
+
 #[test]
 fn highscores_closed_during_admission_sends_no_read() -> Result {
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};

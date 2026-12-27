@@ -50,7 +50,7 @@ pub(super) fn body(
     protection: Option<Protection>,
     feedback: Option<&str>,
     now: i64,
-    reveal_own: bool,
+    offset: f32,
 ) -> Entity {
     let root = commands
         .spawn(Node {
@@ -298,7 +298,8 @@ pub(super) fn body(
     let scroll = commands
         .spawn((
             ScrollArea,
-            ScrollPosition(Vec2::new(0., result_offset(panel, reveal_own))),
+            ResultTable,
+            ScrollPosition(Vec2::new(0., offset)),
             Node {
                 width: percent(100.),
                 flex_grow: 1.,

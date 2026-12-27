@@ -114,7 +114,7 @@ fn highscores_own_rank_labels_the_returned_category() -> TestResult {
                     None,
                     None,
                     60000,
-                    false,
+                    0.,
                 );
             })
             .map_err(|error| format!("{error:?}"))?;

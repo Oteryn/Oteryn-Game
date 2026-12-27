@@ -133,3 +133,22 @@ pub(super) fn updated_text(panel: &HighscoresPanel, now: i64) -> String {
         })
         .unwrap_or_default()
 }
+
+/// Which list the table shows. The place in the table is kept only while this stays the same.
+pub(super) type TableKey = (
+    Option<oteryn_client_runtime::highscores::wire::WorldId>,
+    Option<oteryn_client_runtime::highscores::catalogue::WorldType>,
+    u32,
+    u32,
+    Option<u32>,
+);
+
+pub(super) fn table_key(panel: &HighscoresPanel) -> TableKey {
+    (
+        panel.world,
+        panel.world_type,
+        panel.category,
+        panel.vocation,
+        panel.reply.as_ref().map(|reply| reply.page),
+    )
+}
