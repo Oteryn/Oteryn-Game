@@ -5,7 +5,9 @@
 use super::ChannelPlayerLimit;
 use super::ComposedFreshAdmission;
 use super::connection::{AdmittedSession, FreshAdmissionAuthority};
-use crate::durability::raid_runner::{CommittedRaidStep, RaidStepIdentity};
+use crate::durability::raid_runner::CommittedRaidStep;
+#[cfg(test)]
+use crate::durability::raid_runner::RaidStepIdentity;
 #[cfg(test)]
 use crate::foundation::{ChannelRuntimeV1, GameSessionId, RuntimeScopeRefV1};
 #[cfg(test)]
@@ -35,14 +37,7 @@ pub use oteryn_gameplay_dispatch_quests::gameplay_transport::raid_notices::{
 };
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) fn acknowledge_raid_notice(&self, identity: RaidStepIdentity) -> Result<(), ()> {
-        self.quests().acknowledge_raid_notice(identity)
-    }
-
-    pub(super) fn acknowledge_raid_notice_end(&self, identity: RaidStepIdentity) -> Result<(), ()> {
-        self.quests().acknowledge_raid_notice_end(identity)
-    }
-
+    #[cfg(test)]
     pub(super) async fn broadcast_raid_notice(&self, step: &CommittedRaidStep) -> Result<(), ()> {
         self.quests().broadcast_raid_notice(step).await
     }

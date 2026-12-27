@@ -2,24 +2,10 @@
 //! such as the four symbols before Vengoth castle.
 use super::*;
 use crate::map::floor::SceneEvacuation;
-use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::gathering::Member;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::gathering::admits;
-use world_callbacks::Gathering;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn step_gathering(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        origin: MovementPositionSnapshot,
-        entered: MovementPositionSnapshot,
-    ) -> MovementPositionSnapshot {
-        self.quests()
-            .step_gathering(actor, session, origin, entered)
-            .await
-    }
-
     pub(super) fn relocate(
         &self,
         runtime: &mut ChannelRuntimeV1,
@@ -28,15 +14,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         moves: Vec<SceneEvacuation>,
     ) -> bool {
         self.quests().relocate(runtime, states, map, moves)
-    }
-
-    pub(in crate::gameplay_transport) async fn move_gathering(
-        &self,
-        map: &BundleMap,
-        gathering: &Gathering,
-        members: &[Member],
-    ) {
-        self.quests().move_gathering(map, gathering, members).await;
     }
 }
 

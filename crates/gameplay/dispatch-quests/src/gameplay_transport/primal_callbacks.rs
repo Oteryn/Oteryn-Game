@@ -1178,3 +1178,228 @@ pub fn loads_primal_room() {
     std::sync::LazyLock::force(&PRIMAL_ROOM);
     assert!(FUNGUS_X[0] <= FUNGUS_X[1]);
 }
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    /// Run only an actual retained Primal deadline selected by the shared
+    /// source arbiter. A fresh turn needs no synthetic native Think reservation.
+    pub async fn drain_selected_primal_source_work(
+        &self,
+        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+        now: u64,
+    ) -> Result<bool, DurabilityError> {
+        let room = self
+            .rooms()
+            .gate_monster_ai()
+            .ok_or(DurabilityError::Unavailable)?;
+        if room.pinned_activity_source_room()
+            != Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Primal)
+        {
+            return Ok(false);
+        }
+        let native = self
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+            .ok_or(DurabilityError::Unavailable)?;
+        let (due, step) = {
+            let runtime = self.runtime.lock().await;
+            runtime
+                .owner_fence()
+                .map_err(|_| DurabilityError::Unavailable)?;
+            if native.source_digest() != runtime.content_pin().server_artifact_digest()
+                || room.compiled().server_digest() != native.source_digest()
+                || !native.qualifies_primal_callbacks(native.source_digest())
+            {
+                return Err(DurabilityError::Unavailable);
+            }
+            let states = self
+                .states
+                .spell_states
+                .try_lock()
+                .map_err(|_| DurabilityError::Unavailable)?;
+            if states.source_death_action.is_some()
+                || self
+                    .states
+                    .attack
+                    .try_lock()
+                    .map_err(|_| DurabilityError::Unavailable)?
+                    .kills()
+                    .core_head()
+                    .map_err(|()| DurabilityError::Unavailable)?
+                    .is_some()
+            {
+                return Ok(false);
+            }
+            let Some(due) = self
+                .host
+                .selected_primal_source_due(&runtime, &states, native, now)
+                .map_err(|()| DurabilityError::Unavailable)?
+            else {
+                return Ok(false);
+            };
+            let step = states
+                .primal_callbacks
+                .steps
+                .iter()
+                .find(|step| step.observed_us == due)
+                .map(std::sync::Arc::clone);
+            (due, step)
+        };
+        if let Some(step) = step {
+            self.resolve_one_primal_pod_step(permit, &step, now, Some(due))
+                .await?;
+        } else {
+            self.drain_primal_retained_through(permit, None, due, now)
+                .await?;
+        }
+        Ok(true)
+    }
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    /// The existing lane acquisition resolves this retained source before any
+    /// subsequent Item writer. Unknown COMMIT keeps the exact pending actor and
+    /// source step; it cannot publish a rejection or expose a successor session.
+    pub async fn resolve_primal_pod_steps(
+        &self,
+        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+    ) -> Result<(), DurabilityError> {
+        for _ in 0..5 {
+            let pending = {
+                self.states
+                    .spell_states
+                    .lock()
+                    .await
+                    .primal_callbacks
+                    .steps
+                    .first()
+                    .map(std::sync::Arc::clone)
+            };
+            let Some(pending) = pending else {
+                return Ok(());
+            };
+            self.resolve_one_primal_pod_step(permit, &pending, self.owner_now().get(), None)
+                .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn resolve_one_primal_pod_step(
+        &self,
+        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+        pending: &std::sync::Arc<PendingPodStep>,
+        execution_now: u64,
+        selected_due: Option<u64>,
+    ) -> Result<(), DurabilityError> {
+        let receipt = self
+            .root
+            .commit_primal_pod_step(permit, self.character, self.holder, &pending.source)
+            .await
+            .map_err(
+                oteryn_gameplay_dispatch_core::gameplay_transport::spell_item_durability_error,
+            )?;
+        self.states.loop_ground.invalidate();
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        if let Some(due) = selected_due {
+            runtime
+                .owner_fence()
+                .map_err(|_| DurabilityError::Unavailable)?;
+            let native = self
+                .active_generation
+                .and_then(|active| active.native_gameplay())
+                .ok_or(DurabilityError::Unavailable)?;
+            if states.source_death_action.is_some()
+                || self
+                    .states
+                    .attack
+                    .try_lock()
+                    .map_err(|_| DurabilityError::Unavailable)?
+                    .kills()
+                    .core_head()
+                    .map_err(|()| DurabilityError::Unavailable)?
+                    .is_some()
+                || self
+                    .host
+                    .selected_primal_source_due(&runtime, &states, native, execution_now)
+                    .map_err(|()| DurabilityError::Unavailable)?
+                    != Some(due)
+            {
+                return Err(DurabilityError::Unavailable);
+            }
+        }
+        let Some(index) = states
+            .primal_callbacks
+            .steps
+            .iter()
+            .position(|step| std::sync::Arc::ptr_eq(step, pending))
+        else {
+            return Ok(());
+        };
+        // Removing the pending marker and installing the effect share the
+        // same held physical owners; no heal, handoff or successor intervenes.
+        states.primal_callbacks.steps.remove(index);
+        let Some(receipt) = receipt else {
+            return Ok(());
+        };
+        let step_unix_ms = receipt.step_unix_ms;
+        let applied = pending
+            .applied_events
+            .load(std::sync::atomic::Ordering::Relaxed);
+        for (event, timer) in std::iter::once(receipt.source_timer_unix_ms)
+            .chain(receipt.additional_source_timers_unix_ms)
+            .enumerate()
+            .skip(applied)
+        {
+            use oteryn_gameplay_encounters::bosses::hazard_primal::primal_pod::PodStep;
+            use oteryn_gameplay_encounters::bosses::hazard_primal::primal_pod::step_in;
+            if let PodStep::DamageAndRemove { life_drain } = step_in(
+                timer,
+                step_unix_ms,
+                u64::from(pending.maximum_health),
+                pending.hazard,
+                true,
+            ) {
+                let Ok(damage) = u32::try_from(life_drain) else {
+                    states
+                        .primal_callbacks
+                        .steps
+                        .insert(index, std::sync::Arc::clone(pending));
+                    return Err(DurabilityError::Unavailable);
+                };
+                let now =
+                    crate::foundation::owner_timer::SemanticTimeMicros::from_micros(execution_now);
+                let hit = states.apply_creature_damage_kind(
+                    &runtime,
+                    pending.actor,
+                    pending.session,
+                    damage,
+                    crate::player_lethal::PlayerHitKind::LifeDrain,
+                    now,
+                    oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
+                );
+                if hit.is_none() && !states.is_dead(pending.actor) {
+                    states
+                        .primal_callbacks
+                        .steps
+                        .insert(index, std::sync::Arc::clone(pending));
+                    return Err(DurabilityError::Unavailable);
+                }
+                if let Some(room) = self.effective_rooms().gate_field_step_ingress()
+                    && let Ok(at) = runtime.read_actor_position(pending.actor)
+                {
+                    emit_pod_damage_effects(room, at.position());
+                }
+                self.states.server_messages.send_current(
+                    pending.session,
+                    oteryn_protocol_oteryn::zones_nologout::ServerMessage::StatusText(
+                        PRIMAL_ROOM.explode.into(),
+                    ),
+                );
+            }
+            pending
+                .applied_events
+                .store(event + 1, std::sync::atomic::Ordering::Relaxed);
+        }
+        Ok(())
+    }
+}

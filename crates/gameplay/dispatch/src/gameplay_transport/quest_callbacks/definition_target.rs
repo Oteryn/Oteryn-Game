@@ -59,17 +59,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
     }
 
-    pub(in crate::gameplay_transport) async fn reconcile_ground_use_receipt(
-        &self,
-        session: GameSessionId,
-    ) -> bool {
-        self.quests().reconcile_ground_use_receipt(session).await
-    }
-
-    fn finish_ground_use(&self, command: CommandRef, runtime: &mut ChannelRuntimeV1) -> bool {
-        self.quests().finish_ground_use(command, runtime)
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(in crate::gameplay_transport) async fn use_ground_definition_callback(
         &self,

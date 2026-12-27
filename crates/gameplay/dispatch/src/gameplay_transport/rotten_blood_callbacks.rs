@@ -19,7 +19,7 @@ use oteryn_gameplay_dispatch_quests::gameplay_transport::rotten_blood_callbacks:
 
 /// Ordinary detached entry points use the same source-death minimum as the
 /// native owner. A retained Profile is also a bounded, immutable prefix.
-fn source_prefix(
+pub(super) fn source_prefix(
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
     native: &NativeGameplayState,

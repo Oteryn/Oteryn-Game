@@ -1,39 +1,10 @@
 //! What a player reads when the room behind a lever, a door or a step tile is taken.
-use super::super::court_warlock::source_boss_lever;
-use super::world_callbacks::{Callback, EncounterPhase, Trigger};
+#[cfg(test)]
+use super::world_callbacks::Callback;
+#[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::encounter::occupied::SOMEONE_INSIDE;
-
-/// The row's own words come first. A boss lever names its boss as `boss_lever.lua` does, and a
-/// step tile to one creature as the `actions_portal_minis_*.lua` scripts do. `None` for a room
-/// that anybody may enter: its fight answers a use by itself.
-pub(super) fn words(
-    callback: &Callback,
-    display_name: impl Fn(&str) -> Option<String>,
-) -> Option<String> {
-    let encounter = callback.effects.encounter.as_ref()?;
-    if let Some(EncounterPhase::BossRoom(room)) = &encounter.phase {
-        if room.open {
-            return None;
-        }
-        if let Some(words) = &room.busy {
-            return Some(words.clone());
-        }
-    }
-    if let Some(words) = &encounter.busy {
-        return Some(words.clone());
-    }
-    let named = if let Some(lever) = source_boss_lever(callback) {
-        display_name(lever.creature())
-            .map(|boss| format!("There's already someone fighting with {boss}."))
-    } else if callback.trigger == Trigger::StepIn
-        && let [monster] = encounter.monsters.as_slice()
-    {
-        display_name(&monster.creature).map(|boss| format!("There's someone fighting with {boss}."))
-    } else {
-        None
-    };
-    Some(named.unwrap_or_else(|| SOMEONE_INSIDE.into()))
-}
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::encounter::occupied::words;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {

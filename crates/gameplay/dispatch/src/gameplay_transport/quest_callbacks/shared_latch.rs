@@ -18,16 +18,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.quests()
             .pull_shared_latch(runtime, states, actor, callback, map, key, revision, entry)
     }
-
-    pub(super) fn tick_shared_latch(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        map: &BundleMap,
-        memo: &mut super::timed_encounter::TimedEncounter,
-        now: u64,
-    ) -> bool {
-        self.quests()
-            .tick_shared_latch(runtime, states, map, memo, now)
-    }
 }

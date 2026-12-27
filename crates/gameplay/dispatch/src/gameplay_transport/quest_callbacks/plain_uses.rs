@@ -26,14 +26,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .start_missed_use(actor, command, at, rows)
             .await
     }
-
-    pub(in crate::gameplay_transport) async fn start_use(
-        &self,
-        actor: ExactActorRef,
-        command: &UseCommand,
-        at: Position,
-        starts: &'static str,
-    ) -> UseOutcome {
-        self.quests().start_use(actor, command, at, starts).await
-    }
 }

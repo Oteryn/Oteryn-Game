@@ -82,18 +82,6 @@ pub(super) async fn settle(
 #[path = "grizzly_kills/tests.rs"]
 mod tests;
 
-pub(super) fn capture_encounter_admission(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    runtime: &ChannelRuntimeV1,
-    players: &[(ExactActorRef, GameSessionId)],
-) -> Result<Vec<EncounterCredit>, crate::foundation::CarrierError> {
-    oteryn_gameplay_dispatch_quests::gameplay_transport::grizzly_kills::capture_encounter_admission(
-        &owner.quests(),
-        runtime,
-        players,
-    )
-}
-
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod encounter_credit_tests {
     use super::*;

@@ -2,10 +2,12 @@
 
 use crate::content::ReferenceItemField;
 use crate::durability::DurabilityError;
+use crate::durability::SqlxFailureClass;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::item_loop_move::{LoopDestination, SourceSceneItemMove, SourceSceneReceipt};
 use crate::durability::quest_world_callback::QuestWorldContext;
 use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::foundation::CommandRef;
 use crate::foundation::{ExactActorRef, GameSessionId, MovementPositionSnapshot};
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use crate::gameplay_transport::quest_callbacks::hex;
@@ -13,7 +15,9 @@ use crate::map::boot::BundleMap;
 use crate::map::overlay::{AddedItem, TilePos};
 use crate::map::view::{EntryFacts, MapFacts};
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::UseCommand;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::NativeItemWeights;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scene_items::SceneOpening;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scene_items::{
     SceneKey, SceneReceiptIntent,
 };
@@ -508,5 +512,209 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 &intent.request,
             )
             .await
+    }
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the scene uses the invoking actor and exact prepared map and custody inputs"
+    )]
+    pub async fn commit_scene_items(
+        &self,
+        permit: SpellLanePermit,
+        map: &BundleMap,
+        callback: &Callback,
+        key: u64,
+        actor: ExactActorRef,
+        original_use: CommandRef,
+        optional_pvp: Option<bool>,
+        prepared: PreparedSceneItems,
+        publication: ScenePublication,
+    ) -> UseDisposition {
+        let Some(native) = self
+            .active_generation
+            .and_then(|generation| generation.native_gameplay())
+        else {
+            return UseDisposition::Rejected;
+        };
+        let Some(last) = prepared.moves.last() else {
+            return UseDisposition::Rejected;
+        };
+        let intent = SceneReceiptIntent {
+            ground_arrival: None,
+            character: prepared.fence.character_id,
+            original_use: Some(original_use),
+            command: last.command,
+            request: last.request.clone(),
+            opening: (!prepared.close).then(|| SceneOpening {
+                callback: callback.key.clone(),
+                revision: publication.revision,
+                after: publication.after,
+                generation: prepared.fence.scope_ownership_generation.get(),
+            }),
+        };
+        let Ok(Some(mut attempt)) = self
+            .states
+            .quest_callbacks
+            .scene_item_receipts
+            .claim(self.scene_receipt_key(map, key), Some(intent))
+        else {
+            return UseDisposition::Rejected;
+        };
+        let cache = oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::GroundChange(
+            Some(&self.states.loop_ground),
+        );
+        let result = self
+            .root
+            .commit_source_scene_item_moves(
+                &permit,
+                self.character,
+                self.holder,
+                prepared.fence,
+                &NativeItemWeights(native).for_admission(&self.0),
+                prepared.moves,
+            )
+            .await;
+        drop(cache);
+        let ground_epoch = self.states.loop_ground.epoch();
+        let session = prepared.fence.game_session_id;
+        let permit = match result {
+            Ok(Ok(())) => permit,
+            Err(DurabilityError::CommitOutcomeUnknown) => {
+                drop(permit);
+                // A busy holder or lost connection may recover within one more
+                // bounded pass. The exact receipt stays reserved if it does not.
+                let mut receipt = self.read_scene_item_receipt(&attempt.intent).await;
+                if matches!(
+                    receipt,
+                    Err(ref error) if error.is_holder_unavailable() || matches!(error, DurabilityError::RootPassDeadlineExceeded
+                        | DurabilityError::CommitOutcomeUnknown
+                        | DurabilityError::Database(
+                            SqlxFailureClass::Transport
+                                | SqlxFailureClass::Pool
+                                | SqlxFailureClass::RetryableStatement
+                        ))
+                ) {
+                    let _ = tokio::time::timeout(SCENE_RESOLUTION_BUDGET, self.root.await_ready())
+                        .await;
+                    receipt = self.read_scene_item_receipt(&attempt.intent).await;
+                }
+                match receipt {
+                    Ok(SourceSceneReceipt::Committed) => attempt.settled = prepared.close,
+                    Ok(SourceSceneReceipt::Absent) => {
+                        self.states.loop_ground.invalidate();
+                        attempt.settled = true;
+                        return UseDisposition::Rejected;
+                    }
+                    Ok(SourceSceneReceipt::RecoverySuperseded) => {
+                        // The successor can read the retained receipt with its
+                        // own seal. Never install this owner's staged scene.
+                        self.states.loop_ground.invalidate();
+                        return UseDisposition::Rejected;
+                    }
+                    Ok(SourceSceneReceipt::Conflict) | Err(_) => return UseDisposition::Rejected,
+                }
+                let resumed = tokio::time::timeout(SCENE_RESOLUTION_BUDGET, async {
+                    let permit = self.host.optional_spell_lane_permit().await?;
+                    let current = self.current_quest_fence(session).await.ok().flatten()?;
+                    (current.item_fence() == prepared.fence).then_some(permit)
+                })
+                .await;
+                let Ok(Some(permit)) = resumed else {
+                    self.states.loop_ground.invalidate();
+                    return UseDisposition::Rejected;
+                };
+                // A later ground writer may have placed another item on an
+                // open scene cell. A fresh USE will take a new ground census.
+                let current_epoch = self.states.loop_ground.epoch();
+                self.states.loop_ground.invalidate();
+                if ground_epoch.is_none() || current_epoch != ground_epoch {
+                    return UseDisposition::Rejected;
+                }
+                permit
+            }
+            _ => {
+                attempt.settled = true;
+                return UseDisposition::Rejected;
+            }
+        };
+        attempt.settled = prepared.close;
+        #[cfg(any(test, feature = "test-support"))]
+        if self
+            .states
+            .quest_callbacks
+            .delay_scene_commit_ack
+            .swap(false, std::sync::atomic::Ordering::AcqRel)
+        {
+            // Hold a committed acknowledgement past the ten-second USE deadline.
+            tokio::time::sleep(std::time::Duration::from_secs(11)).await;
+        }
+        for (item, destination) in prepared.destinations {
+            self.states
+                .browse_fields
+                .committed_move(item, Some(destination));
+        }
+        let Ok(mut runtime) =
+            tokio::time::timeout(SCENE_RESOLUTION_BUDGET, self.runtime.lock()).await
+        else {
+            return UseDisposition::Rejected;
+        };
+        let Ok(mut states) = self.states.spell_states.try_lock() else {
+            return UseDisposition::Rejected;
+        };
+        if permit
+            .check_scope(runtime.binding().runtime_scope())
+            .is_err()
+            || runtime.binding().scope_generation() != prepared.fence.scope_ownership_generation
+            || runtime.read_actor_position(actor) != Ok(publication.expected)
+            || !runtime
+                .player_control_facts(actor, session)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+            || states.is_dead(actor)
+            || !states.spell_idle(&runtime, actor, session)
+        {
+            return UseDisposition::Rejected;
+        }
+        let Ok(proof) =
+            self.host
+                .prepare_quest_scene_moves(&runtime, &states, map, callback, prepared.close)
+        else {
+            return UseDisposition::Rejected;
+        };
+        if let Some(proof) = proof {
+            let observations = proof.observations();
+            let Ok(positions) = runtime.commit_source_scene_relocations(proof, || {
+                publication.map.publish();
+                true
+            }) else {
+                return UseDisposition::Rejected;
+            };
+            self.publish_scene_positions(
+                &mut runtime,
+                &mut states,
+                map,
+                optional_pvp,
+                observations.into_iter().zip(positions),
+            );
+        } else {
+            publication.map.publish();
+        }
+        attempt.settled = true;
+        for effect in &callback.effects {
+            map.facts
+                .emit_movement_effect(tile(effect.position), effect.effect);
+        }
+        if publication.fresh_effects
+            && let Some(speech) = &callback.effects.player_speech
+        {
+            self.states
+                .chat
+                .publish_quest_speech(&runtime, actor, session, speech);
+        }
+        if let Some(message) = publication.success_message {
+            self.states.chat.push_quest_feedback(session, &message);
+        }
+        UseDisposition::Committed
     }
 }

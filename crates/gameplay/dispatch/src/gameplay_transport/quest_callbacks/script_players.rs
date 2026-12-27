@@ -3,7 +3,6 @@
 use super::scripts::{Guards, Turn};
 use super::*;
 use crate::durability::item_use::ItemUseInventory;
-use oteryn_gameplay_quests::quest::quest_scripts::Script;
 use oteryn_protocol_oteryn::world_object::UseIntent;
 use std::sync::Arc;
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::script_players::{carried_keys, held};
@@ -11,10 +10,6 @@ pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callba
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn worn_now(&self, session: GameSessionId) -> Option<Arc<[String]>> {
         self.quests().worn_now(session)
-    }
-
-    pub(super) async fn with_carried(&self, turn: Turn, scripts: &[&'static Script]) -> Turn {
-        self.quests().with_carried(turn, scripts).await
     }
 
     pub(super) fn disguise(
@@ -46,18 +41,5 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.quests()
             .use_item_script(actor, command, intent, source, inventory)
             .await
-    }
-
-    pub(in crate::gameplay_transport) async fn run_own_scripts(
-        &self,
-        arg1: (ExactActorRef, GameSessionId),
-        command: CommandRef,
-        scripts: &[&'static Script],
-    ) {
-        self.quests().run_own_scripts(arg1, command, scripts).await;
-    }
-
-    pub(super) fn report_missing_rows(&self) {
-        self.quests().report_missing_rows();
     }
 }
