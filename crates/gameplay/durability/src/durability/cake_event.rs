@@ -1,7 +1,7 @@
 //! Cake's annual world phase. Existing world/reset owners call these helpers
 //! inside their already fenced physical transaction; no new identity registry.
 use super::DurabilityError;
-use crate::durability::raid_runner::cake::CAKE_ACTIONS;
+use crate::durability::raid_runner::cake::{CAKE_ACTIONS, CakeErrandStep};
 use crate::foundation::WorldId;
 use sqlx::{Postgres, Transaction};
 
@@ -428,7 +428,7 @@ impl DurabilityRoot {
         epoch: u64,
         position: crate::foundation::MovementLocalPosition,
         source: u16,
-    ) -> Result<String, DurabilityError> {
+    ) -> Result<CakeErrandStep, DurabilityError> {
         let item_fence = fence.item_fence();
         permit.check_scope(item_fence.runtime_scope)?;
         let isle = (CAKE_ACTIONS.isle[0]..=CAKE_ACTIONS.isle[1]).contains(&source);
@@ -454,18 +454,33 @@ impl DurabilityRoot {
             if super::character_progression::assert_gameplay_fence(&mut tx, &fence, &node).await?.is_err() {
                 return Err(DurabilityError::Unavailable);
             }
-            let Some(year) = latest_year(&mut tx, world).await? else {
-                commit_semantic_transaction(tx, deadline).await?;
-                return Ok("inactive".into());
+            let event = [actor.as_slice(), &movement_revision.to_be_bytes(), &epoch.to_be_bytes()].concat();
+            let (outcome, was_armed): (String, bool) = if let Some(year) = latest_year(&mut tx, world).await? {
+                let was_armed = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_cake_errands WHERE world_id=encode($1,'hex')::uuid AND event_year=$2 AND character_id=encode($3,'hex')::uuid AND armed)")
+                    .bind(world.as_bytes().as_slice()).bind(year).bind(fence.character_id.as_bytes().as_slice())
+                    .fetch_one(&mut *tx).await?;
+                let outcome = sqlx::query_scalar("SELECT game_cake_errand_step(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::text::numeric,$6::text::numeric,$7,$8)")
+                    .bind(world.as_bytes().as_slice()).bind(year).bind(fence.character_id.as_bytes().as_slice())
+                    .bind(actor.as_slice()).bind(movement_revision.to_string()).bind(epoch.to_string())
+                    .bind(position).bind(i32::from(source)).fetch_one(&mut *tx).await?;
+                (outcome, was_armed)
+            } else {
+                ("inactive".into(), false)
             };
-            let outcome: String = sqlx::query_scalar("SELECT game_cake_errand_step(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::text::numeric,$6::text::numeric,$7,$8)")
-                .bind(world.as_bytes().as_slice()).bind(year).bind(fence.character_id.as_bytes().as_slice())
-                .bind(actor.as_slice()).bind(movement_revision.to_string()).bind(epoch.to_string())
-                .bind(position).bind(i32::from(source)).fetch_one(&mut *tx).await?;
+            // Crystal movements_cake_base_isle.lua:11-13 grants before it looks at the stage.
+            if isle && let Some(achievement) = CAKE_ACTIONS.isle_achievement {
+                super::account_achievement::grant_missing(
+                    &mut tx,
+                    fence.character_id,
+                    &[achievement],
+                    "oteryn:cake-isle-entry",
+                    &event,
+                )
+                .await?;
+            }
             // Crystal movements_cake_base_isle.lua:15-23 grants on stage-three
             // Cake Base entry, even when the Brutus errand is armed or complete.
             if isle && matches!(outcome.as_str(), "armed" | "complete") {
-                let event = [actor.as_slice(), &movement_revision.to_be_bytes(), &epoch.to_be_bytes()].concat();
                 super::account_achievement::grant_missing(
                     &mut tx,
                     fence.character_id,
@@ -476,7 +491,7 @@ impl DurabilityRoot {
                 .await?;
             }
             commit_semantic_transaction(tx, deadline).await?;
-            Ok(outcome)
+            Ok(CakeErrandStep::of(&outcome, was_armed))
         })).await
     }
 }
