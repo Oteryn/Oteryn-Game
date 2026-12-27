@@ -8,9 +8,7 @@ use crate::foundation::{
 };
 use crate::spell::Vocation;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::base_vocation;
-use oteryn_gameplay_progression::condition_potions::{
-    ConditionPotion, DEFINITION_REVISION, PotionCondition,
-};
+use oteryn_gameplay_progression::condition_potions::{DEFINITION_REVISION, PotionCondition};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 
@@ -30,7 +28,7 @@ pub fn vocation_name(vocation: Vocation) -> &'static str {
 #[cfg(any(test, feature = "test-support"))]
 pub fn prepared_conditions(
     before: &ConditionStore<String>,
-    potion: ConditionPotion,
+    potion: oteryn_gameplay_progression::condition_potions::ConditionPotion,
     now_us: u64,
     digest: [u8; 32],
     event: [u8; 16],
