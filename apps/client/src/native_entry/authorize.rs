@@ -82,6 +82,7 @@ pub(super) async fn authorize(
     cancellation: CancellationToken,
     replacement: Option<&Authorized>,
 ) -> Result<Authorized, GameplayEntryError> {
+    let mut probes = super::picker_probes::Cache::default();
     let (mut authentication, mut pinned) = if let Some(previous) = replacement {
         (
             Authentication::Browser { enroll: false },
@@ -296,13 +297,16 @@ pub(super) async fn authorize(
                 selection
             } else {
                 config.training_queue.clear();
-                let selector = config.select_character.clone();
-                let preselect = explicit_id.to_owned();
-                let cancel = cancellation.clone();
-                let shown = rows.clone();
-                tokio::task::spawn_blocking(move || selector(&shown, &preselect, cancel))
-                    .await
-                    .map_err(retry_login)?
+                let platform = super::topology::client(config)?;
+                probes
+                    .select(
+                        &platform,
+                        &mut rows,
+                        config,
+                        explicit_id,
+                        cancellation.clone(),
+                    )
+                    .await?
             };
             quick = false;
             check_cancel(&cancellation)?;

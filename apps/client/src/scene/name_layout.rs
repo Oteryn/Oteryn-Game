@@ -71,15 +71,6 @@ impl Scene {
             separate(&mut self.name_slots, 18. * scale, height as f32);
         }
     }
-
-    #[cfg(bevy_shell)]
-    pub(crate) fn npc_name_shift(&self, id: oteryn_session::EntityRef) -> f32 {
-        self.name_entities
-            .iter()
-            .zip(&self.name_slots)
-            .find(|(entity, _)| **entity == id)
-            .map_or(0., |(_, slot)| slot.top - slot.natural)
-    }
 }
 
 #[cfg(test)]

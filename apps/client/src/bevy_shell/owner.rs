@@ -186,7 +186,7 @@ impl HostOwner {
         if self.phase != Phase::Offline || self.preferences_path.is_some() {
             return Err("HUD preview needs a fresh, profile-free owner".into());
         }
-        if let Some(mut entry) = self.entry.take() {
+        if let Some(entry) = self.entry.take() {
             entry.shutdown();
         }
         let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
@@ -635,7 +635,7 @@ impl HostOwner {
         self.finish_forget_intent();
         self.flush_local_saves();
         // An explicit device revocation has already recorded its intent on disk.
-        if let Some(mut entry) = self.entry.take() {
+        if let Some(entry) = self.entry.take() {
             entry.cancel_entry();
             entry.shutdown();
         }

@@ -28,12 +28,12 @@ fn health(play: &PlayView, target: EntityRef) -> Option<u8> {
 
 impl PlayView {
     pub(in crate::play) fn trace_combat(&self, events: &[PresentationEventKind], changed: bool) {
-        if (self.combat_target.is_none() && events.is_empty() && !changed)
+        if (self.combat_target.current.is_none() && events.is_empty() && !changed)
             || std::env::var_os("OTERYN_TRACE_MOTION").is_none()
         {
             return;
         }
-        if let Some(target) = self.combat_target {
+        if let Some(target) = self.combat_target.current {
             let at = self
                 .entities
                 .iter()
@@ -62,7 +62,7 @@ impl PlayView {
                 perfect_shot,
             } = event
             {
-                let active = self.combat_target == Some(target);
+                let active = self.combat_target.current == Some(target);
                 let own = attacker.map(|a| self.scene.own_identity() == Some(a.identity));
                 let at_event = self
                     .entities

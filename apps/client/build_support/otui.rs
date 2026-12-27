@@ -228,13 +228,12 @@ fn compile(source: &str) -> Result<String, String> {
     let mut doc = parse(source)?;
     let mut styles = BTreeMap::new();
     for w in &doc.children {
-        if let Some((name, base)) = w.kind.split_once(" < ") {
-            if styles
+        if let Some((name, base)) = w.kind.split_once(" < ")
+            && styles
                 .insert(name.to_owned(), (base.to_owned(), w.props.clone()))
                 .is_some()
-            {
-                return Err(format!("OTUI duplicate style {name}"));
-            }
+        {
+            return Err(format!("OTUI duplicate style {name}"));
         }
     }
     doc.inherit(&styles)?;

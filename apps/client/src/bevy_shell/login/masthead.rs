@@ -27,7 +27,6 @@ const CONTROLS_WIDTH: f32 = 115.;
 #[derive(Component)]
 pub(super) enum Part {
     Mast,
-    Logo(bool),
     Steps,
     Footer,
     Keyboard,
@@ -375,20 +374,6 @@ fn spawn_selection_footer(commands: &mut Commands, root: Entity, brand: &Brand, 
     }
 }
 
-fn open_settings(
-    event: On<Activate>,
-    guard: ModalGuard,
-    fields: Query<(Entity, &LoginField, &EditableText)>,
-    mut owner: NonSendMut<HostOwner>,
-) {
-    if guard.allows(event.entity) {
-        if owner.login.visible {
-            read_fields(&mut owner, &fields);
-        }
-        owner.open_entry_options();
-    }
-}
-
 pub(super) fn fit(
     window: Query<&Window, With<PrimaryWindow>>,
     mut parts: Query<(&Part, &mut Node)>,
@@ -402,17 +387,6 @@ pub(super) fn fit(
         match part {
             Part::Mast => {
                 next.padding = mast_padding(compact);
-            }
-            Part::Logo(selection) => {
-                let side = if compact {
-                    26.
-                } else if *selection {
-                    48.
-                } else {
-                    32.
-                };
-                next.width = px(side * 720. / 236.);
-                next.height = px(side);
             }
             Part::Steps => {
                 next.display = if w < 890. {

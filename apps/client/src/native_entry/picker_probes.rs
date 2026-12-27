@@ -49,11 +49,12 @@ impl Cache {
         platform: &PlatformClient,
         rows: &mut [CharacterRow],
         config: &super::NativeLoginConfig,
+        preselect: &str,
         cancellation: CancellationToken,
     ) -> Result<crate::character_selection::SelectionAction, crate::GameplayEntryError> {
         let due = self.bind(rows, std::time::Instant::now());
         let selector = config.select_character.clone();
-        let preselect = config.character_id.clone();
+        let preselect = preselect.to_owned();
         let cancel = cancellation.clone();
         let shown = rows.to_vec();
         let mut selection =

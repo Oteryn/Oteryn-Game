@@ -43,7 +43,7 @@ pub(super) fn confirmed(
         return None;
     };
     if play.scene.own_identity() != Some(attacker.identity)
-        || !selected(play.combat_target, play.cleared_target, target, now)
+        || !selected(play.combat_target.current, play.combat_target.cleared, target, now)
         || play.floor != position.floor
         || !compatible_tile(
             play.entities

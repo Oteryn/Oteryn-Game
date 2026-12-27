@@ -36,8 +36,6 @@ pub(super) struct PickerControl {
 #[derive(Component, Clone)]
 enum Choice {
     Row(usize),
-    Topology(usize, usize),
-    TopologyCancel,
     Route(Entry),
     Next,
     Back,
@@ -514,8 +512,6 @@ fn toggle_outfits(
 fn tag_button(commands: &mut Commands, entity: Entity, request: u64, choice: Choice) {
     let id = match &choice {
         Choice::Row(index) => format!("selection.row.{index}"),
-        Choice::Topology(world, channel) => format!("selection.topology.{world}.{channel}"),
-        Choice::TopologyCancel => "selection.topology.cancel".into(),
         Choice::Route(_) => "selection.route".into(),
         Choice::Back => "selection.back".into(),
         Choice::Next => "selection.next".into(),

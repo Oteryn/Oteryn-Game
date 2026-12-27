@@ -160,15 +160,15 @@ impl PlayView {
             self.party_summons_refresh = Some(icon_now);
         }
         self.party_icons = party.icons;
-        let previous_target = self.combat_target;
+        let previous_target = self.combat_target.current;
         {
             let mailbox = super::mailbox::lock(&link.mailbox);
-            self.combat_target = mailbox.battle.combat.and_then(|combat| combat.target);
+            self.combat_target.current = mailbox.battle.combat.and_then(|combat| combat.target);
             self.party_summons.clone_from(&mailbox.party_summons);
         }
-        if self.combat_target != previous_target {
-            self.cleared_target = previous_target
-                .filter(|_| self.combat_target.is_none())
+        if self.combat_target.current != previous_target {
+            self.combat_target.cleared = previous_target
+                .filter(|_| self.combat_target.current.is_none())
                 .map(|target| (target, tokio::time::Instant::now().into_std()));
             #[cfg(feature = "live-ui")]
             self.trace_combat(&[], true);

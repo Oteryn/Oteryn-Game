@@ -72,7 +72,7 @@ fn spawn(
             alert: alerts.single().ok(),
             names: default(),
         });
-        footer::spawn(&mut commands, layer, &art.sans, &art.serif, None);
+        footer::spawn(&mut commands, layer, &art.sans, None);
     }
 }
 
@@ -271,7 +271,6 @@ mod tests {
         footer::spawn(
             &mut app.world_mut().commands(),
             root,
-            &Handle::default(),
             &Handle::default(),
             None,
         );

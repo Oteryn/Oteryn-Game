@@ -10,8 +10,8 @@ impl PlayView {
         self.trace_combat(events, false);
         for &kind in events {
             let strike = strike::confirmed(self, kind, events, now);
-            if strike.is_some() && self.combat_target.is_none() {
-                self.cleared_target = None;
+            if strike.is_some() && self.combat_target.current.is_none() {
+                self.combat_target.cleared = None;
             }
             #[cfg(feature = "live-ui")]
             if strike.is_some() && std::env::var_os("OTERYN_TRACE_MOTION").is_some() {
@@ -107,7 +107,7 @@ impl PlayView {
             .filter(|entity| entity.motion.is_some() || entity.kind == oteryn_session::EntityKind::Npc)
             .map(|entity| (entity.entity, self.scene.actor_offset(entity.entity)))
             .collect();
-        let opponent = self.combat_target.and_then(|target| self.entities.iter().find(|held| held.entity == target && held.position.floor == self.floor));
+        let opponent = self.combat_target.current.and_then(|target| self.entities.iter().find(|held| held.entity == target && held.position.floor == self.floor));
         let opponent = opponent.map(|e| (TileCoord::new(e.position.x, e.position.y), self.scene.actor_offset(e.entity)));
         let hit_flash = self.hit_flash;
         let (view, atlas, batch) = self.scene.presentation_base()?;

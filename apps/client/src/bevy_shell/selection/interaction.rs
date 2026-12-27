@@ -16,8 +16,7 @@ pub(super) fn activate(
     };
     if disabled
         || state.request != Some(target.request)
-        || (!matches!(target.choice, Choice::Topology(..) | Choice::TopologyCancel)
-            && stage.copied().unwrap_or(Stage::Characters) != state.route.stage)
+        || stage.copied().unwrap_or(Stage::Characters) != state.route.stage
     {
         return;
     }
@@ -45,25 +44,6 @@ pub(super) fn activate(
             }
             _ => {}
         }
-    }
-    match target.choice {
-        Choice::Topology(world, channel) => {
-            owner
-                .selection
-                .respond_topology(target.request, world, channel);
-            return;
-        }
-        Choice::TopologyCancel => {
-            if owner
-                .selection
-                .topology_pending()
-                .is_some_and(|r| r.id == target.request)
-            {
-                owner.cancel_login();
-            }
-            return;
-        }
-        _ => {}
     }
     let Some(request) = owner
         .selection
@@ -123,7 +103,6 @@ pub(super) fn activate(
         Choice::Create => Some(SelectionAction::Create),
         Choice::Refresh => Some(SelectionAction::Refresh),
         Choice::Cancel => Some(SelectionAction::Cancel),
-        Choice::Topology(..) | Choice::TopologyCancel => None,
     };
     if let Some(action) = action {
         if matches!(action, SelectionAction::Cancel) {

@@ -182,35 +182,6 @@ pub(super) fn button(
     id
 }
 
-fn pane(
-    commands: &mut Commands,
-    parent: Entity,
-    title: &str,
-    face: &Handle<Font>,
-    width: Val,
-) -> Entity {
-    let p = child(
-        commands,
-        parent,
-        Node {
-            width,
-            min_width: px(0.),
-            min_height: px(0.),
-            flex_direction: FlexDirection::Column,
-            ..default()
-        },
-    );
-    let caption = label(commands, p, face, title, 11., Role::SelectionText);
-    commands.entity(caption).insert((
-        LetterSpacing::Px(1.45),
-        Node {
-            margin: UiRect::bottom(px(8.)),
-            ..default()
-        },
-    ));
-    p
-}
-
 fn list(
     commands: &mut Commands,
     parent: Entity,
@@ -278,17 +249,6 @@ fn row_target(
         .observe(activate)
         .observe(channel_click);
     style_row(commands, row, selected, disabled);
-}
-
-fn character_count(n: usize) -> String {
-    let noun = if n == 1 {
-        "postać"
-    } else if (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100)) {
-        "postacie"
-    } else {
-        "postaci"
-    };
-    format!("{n} {noun}")
 }
 
 fn matrix_cell(

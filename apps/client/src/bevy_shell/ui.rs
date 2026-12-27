@@ -89,15 +89,12 @@ pub(super) fn validate_assets(root: &Path) -> Result<(), String> {
 /// file loads, the slot keeps its fallback (a caption child or the parent's plain backdrop).
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub(super) enum ArtSlot {
-    /// Entry-screen background behind the login window.
-    LoginBackground,
     /// Market category icon, keyed by the server's category name.
     MarketCategory(String),
 }
 impl ArtSlot {
     pub fn path(&self) -> String {
         match self {
-            Self::LoginBackground => "images/login/background.png".into(),
             Self::MarketCategory(name) => {
                 let key: String = name
                     .chars()

@@ -81,7 +81,6 @@ enum Menu {
 struct Style {
     root: Entity,
     sans: Handle<Font>,
-    serif: Handle<Font>,
 }
 #[derive(Component)]
 pub(super) enum Part {
@@ -207,13 +206,11 @@ pub(super) fn spawn(
     commands: &mut Commands,
     root: Entity,
     sans: &Handle<Font>,
-    serif: &Handle<Font>,
     status: Option<&LauncherStatus>,
 ) {
     commands.insert_resource(Style {
         root,
         sans: sans.clone(),
-        serif: serif.clone(),
     });
     let bar = child(
         commands,
@@ -901,7 +898,6 @@ mod tests {
         app.insert_resource(Style {
             root,
             sans: Handle::default(),
-            serif: Handle::default(),
         });
         let named = |app: &mut App, name: &str| {
             app.world_mut()

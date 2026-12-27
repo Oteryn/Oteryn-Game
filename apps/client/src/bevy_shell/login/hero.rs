@@ -6,7 +6,6 @@ use bevy::text::LineHeight;
 pub(in crate::bevy_shell) struct EntryArt {
     pub(in crate::bevy_shell) extras: bool,
     pub(in crate::bevy_shell) portraits: bool,
-    pub(in crate::bevy_shell) gate: Handle<Image>,
     pub(in crate::bevy_shell) sans: Handle<Font>,
     pub(in crate::bevy_shell) serif: Handle<Font>,
     pub(in crate::bevy_shell) brook: Handle<Image>,
@@ -195,13 +194,12 @@ pub(super) fn spawn(
         scene.image.clone(),
         png(images, include_bytes!("art/grotto.png"))?.image,
         brook.clone(),
-        gate.clone(),
+        gate,
     ]));
     commands.insert_resource(EntryArt {
         extras: true,
         portraits: true,
         brook: scene.image.clone(),
-        gate,
         sans: sans.clone(),
         serif: serif.clone(),
     });
