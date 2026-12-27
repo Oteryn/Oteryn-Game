@@ -9,12 +9,13 @@
 use super::*;
 use crate::durability::monster_turn_facts::{FactArea, MonsterTurnFacts, MonsterTurnFactsRequest};
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::foundation::{ExactActorRef, GameSessionId, RuntimeScopeRefV1};
-use crate::movement::monster_map::PlannedMonsterPush;
+use crate::foundation::{ExactActorRef, GameSessionId};
 
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::memory_turn::{DROPPED_CASTS_LOG_EVERY, switch};
+#[cfg(test)]
+#[allow(unused_imports)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::memory_turn::reads_memory;
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -106,20 +107,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         areas: &[FactArea],
     ) -> Option<Arc<MonsterTurnFacts>> {
         self.monsters().area_facts(room, native, areas).await
-    }
-
-    pub(in crate::gameplay_transport) async fn write_planned_monster_push(
-        &self,
-        permit: &SpellLanePermit,
-        room: &QualifiedNativeEntryRoom,
-        native: &NativeGameplayState,
-        arg4: (RuntimeScopeRefV1, u64),
-        plan: &PlannedMonsterPush,
-        facts: &MonsterTurnFacts,
-    ) -> bool {
-        self.monsters()
-            .write_planned_monster_push(permit, room, native, arg4, plan, facts)
-            .await
     }
 
     #[cfg(test)]

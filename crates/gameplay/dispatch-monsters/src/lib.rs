@@ -26,6 +26,7 @@ use oteryn_gameplay_entities as foundation;
 use oteryn_gameplay_monster_ai::ai;
 use oteryn_gameplay_monster_ai::ai_monster_melee;
 use oteryn_gameplay_monster_ai::ai_think;
+use oteryn_gameplay_monster_ai::monster_owner_cycle;
 use oteryn_gameplay_monster_ai::monster_summon;
 use oteryn_gameplay_social::interaction_chest_use;
 use oteryn_gameplay_spell::creature_damage_spell;
