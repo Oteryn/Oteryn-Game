@@ -370,3 +370,14 @@ pub static EVENT_SOURCES: std::sync::LazyLock<EventSources<'static>> =
 fn loads_event_sources() {
     assert!(EVENT_SOURCES.memorial.0 <= EVENT_SOURCES.memorial.1);
 }
+
+#[cfg(any(test, feature = "test-support"))]
+pub async fn test_use_cursor_read<F: Future>(read: F) -> F::Output {
+    if TIMEOUT_USE_CURSOR.try_with(|armed| armed.replace(false)) == Ok(true) {
+        let (output, stalled) = crate::durability::with_stalled_commit_response(read).await;
+        CURSOR_READ_STALLED.with(|seen| seen.set(stalled));
+        output
+    } else {
+        read.await
+    }
+}

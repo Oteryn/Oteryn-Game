@@ -71,13 +71,16 @@ fn receipt_all_use_writer_class_guard() -> TestResult {
         "writer errors cannot fall through to a stale source"
     );
     for (source, owner) in [
-        (include_str!("../item_use.rs"), "ConsumableReceipt::ItemUse"),
+        (
+            include_str!("../../../../dispatch-items/src/gameplay_transport/item_use.rs"),
+            "ConsumableReceipt::ItemUse",
+        ),
         (
             include_str!("../condition_potions.rs"),
             "ConsumableReceipt::ConditionPotion",
         ),
         (
-            include_str!("../item_use/rotten_essence.rs"),
+            include_str!("../../../../dispatch-items/src/gameplay_transport/item_use/rotten_essence.rs"),
             "ConsumableReceipt::RottenEssence",
         ),
         (
@@ -151,7 +154,8 @@ fn receipt_all_essence_cursor_read_timeout_keeps_stream_postgres() -> TestResult
 
 #[test]
 fn receipt_all_essence_cursor_provenance_guard() -> TestResult {
-    let source = include_str!("../item_use/rotten_essence.rs");
+    let source =
+        include_str!("../../../../dispatch-items/src/gameplay_transport/item_use/rotten_essence.rs");
     assert!(
         source.find("slot.cursor(").ok_or("cursor read")?
             < source.find("pending.issued.set(").ok_or("issuance")?

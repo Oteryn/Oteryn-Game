@@ -1,15 +1,16 @@
 //! What the item features use from the rest of the transport.
 
 use crate::content::item_ref::ItemDefinitionIndex;
-use crate::content::native_gameplay::NativeGameplayState;
+use crate::content::native_gameplay::{ItemProfileRecord, NativeGameplayState};
 use crate::domain::premium::PremiumGate;
 use crate::durability::character_equipment::{EquipmentSnapshot, HotkeyPress};
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::command_replay::CommandReceipt;
 use crate::durability::consume_transform::{ConsumeTransformRequest, ConsumeTransformResult};
+use crate::durability::house_hireling::HirelingLampInput;
 use crate::durability::item_loop_move::QuickLootInput;
 use crate::durability::item_mint::TypedDefinitionRef;
-use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::item_transfer::{CurrentCharacterItemFence, InventoryItem};
 use crate::durability::item_use::{ItemUseInventory, ItemUseRequest};
 use crate::durability::map_item_mint::{MapItemMintError, MapItemMintRequest};
 use crate::durability::quest_state::collect_outcome::{CollectProbe, RecoverableCollectReceipt};
@@ -25,6 +26,7 @@ use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::ChannelJournal;
+use oteryn_gameplay_dispatch_core::gameplay_transport::combat_lock_fact::CombatLockFact;
 use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::ReceiptOutcome;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
     AdmittedSession, UseCommand, UseOutcome,
@@ -42,9 +44,10 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
     LaneGroundError, LoopGroundOverlay,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::RotationReply;
+use oteryn_gameplay_progression::condition_potions::PotionCondition;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
-use oteryn_protocol_oteryn::world_object::{UseIntent, WorldObjectTarget};
+use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, WorldObjectTarget};
 use std::any::Any;
 use std::future::Future;
 use std::sync::Arc;
@@ -85,6 +88,12 @@ pub trait ItemsHost: ImbuementHost + Sync {
     ) -> impl Future<Output = bool>;
 
     fn collect_probe(&self, command: &UseCommand) -> Option<Arc<CollectProbe>>;
+
+    fn combat_lock_fact(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = CombatLockFact>;
 
     fn commit_gem_build_at(
         &self,
@@ -158,6 +167,18 @@ pub trait ItemsHost: ImbuementHost + Sync {
         park_on_busy: bool,
     ) -> impl Future<Output = Result<(), DurabilityError>>;
 
+    fn flush_stamina_for_extension(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        permit: &SpellLanePermit,
+    ) -> impl Future<Output = bool>;
+
+    fn home_temple(
+        &self,
+        session: GameSessionId,
+    ) -> impl Future<Output = Option<MovementLocalPosition>>;
+
     fn inspected_trade_item(
         &self,
         admitted: AdmittedSession,
@@ -174,6 +195,8 @@ pub trait ItemsHost: ImbuementHost + Sync {
         session: GameSessionId,
         effects: Option<AdmissionEffects>,
     ) -> impl Future<Output = Option<()>>;
+
+    fn is_carried_portal(&self, item: &str) -> bool;
 
     fn loop_ground(
         &self,
@@ -203,6 +226,14 @@ pub trait ItemsHost: ImbuementHost + Sync {
         command: UseCommand,
         request: EquipmentMove,
     ) -> impl Future<Output = EquipmentMoveResult>;
+
+    fn open_carried_portal(
+        &self,
+        item: &str,
+        index: &ItemDefinitionIndex,
+        session: GameSessionId,
+        at: MovementLocalPosition,
+    ) -> UseDisposition;
 
     fn optional_spell_lane_permit(
         &self,
@@ -278,6 +309,12 @@ pub trait ItemsHost: ImbuementHost + Sync {
 
     fn refresh_cake_world_map(&self) -> impl Future<Output = bool>;
 
+    fn refresh_pvp_locks_for_use(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = bool>;
+
     fn refresh_quest_session(
         &self,
         session: GameSessionId,
@@ -289,6 +326,8 @@ pub trait ItemsHost: ImbuementHost + Sync {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> impl Future<Output = bool>;
+
+    fn refuse_stone(&self, session: GameSessionId) -> UseDisposition;
 
     fn reload_quest_copy(&self, session: GameSessionId) -> impl Future<Output = ()>;
 
@@ -303,6 +342,13 @@ pub trait ItemsHost: ImbuementHost + Sync {
         actor: ExactActorRef,
         command: UseCommand,
     ) -> impl Future<Output = bool>;
+
+    fn replay_lamp(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        input: HirelingLampInput,
+    ) -> impl Future<Output = Result<Option<UseDisposition>, ()>>;
 
     fn reshape_hireling_stash(
         &self,
@@ -365,6 +411,14 @@ pub trait ItemsHost: ImbuementHost + Sync {
         Box<dyn std::future::Future<Output = CheckoutResult<SpellLanePermit>> + Send + '_>,
     >;
 
+    fn use_adventurers_stone(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        fence: CurrentCharacterItemFence,
+        item: [u8; 16],
+    ) -> impl Future<Output = Result<UseDisposition, UseDisposition>>;
+
     fn use_carried_demand(
         &self,
         actor: ExactActorRef,
@@ -382,6 +436,29 @@ pub trait ItemsHost: ImbuementHost + Sync {
         fence: CurrentCharacterItemFence,
         intent: &UseIntent,
     ) -> Result<Option<UseOutcome>, ()>;
+
+    #[allow(clippy::too_many_arguments)]
+    fn use_condition_potion(
+        &self,
+        permit: &mut SpellLanePermit,
+        actor: ExactActorRef,
+        command: UseCommand,
+        fence: CurrentCharacterItemFence,
+        native: &NativeGameplayState,
+        inventory: &ItemUseInventory,
+        item: &InventoryItem,
+        equipped: bool,
+        record: &ItemProfileRecord,
+        potion: PotionCondition,
+    ) -> impl Future<Output = Result<UseDisposition, UseDisposition>>;
+
+    fn use_lamp(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        lamp: [u8; 16],
+        input: HirelingLampInput,
+    ) -> impl Future<Output = Option<UseDisposition>>;
 
     fn use_shared_callback_handle(
         &self,

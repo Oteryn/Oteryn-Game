@@ -5,4 +5,3 @@
 pub use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::premium_scroll::{run_premium_scroll_grants};
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::premium_scroll::publish;
-pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::premium_scroll::{ACTIVATED, answer};
