@@ -1,4 +1,5 @@
-//! Plains of Havoc. The route starts on the surface with bought tools, no quest state.
+//! Plains of Havoc slice. A fresh character carries bought tools and no rune.
+//! The static fire does not gate the corpse, and the partner tile has no switch.
 use super::TestResult;
 use super::fixture::debug;
 use super::mintwallin_cyclops_quest_journey_fixtures::{Journey, Route, cell, run_journey};
@@ -52,6 +53,8 @@ fn ornamented_shield_route() -> TestResult {
 }
 
 async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
+    let facts = super::quest_journey_document_fixtures::Facts::load()?;
+    assert!(facts.owns(QUEST, BODY) && facts.owns(QUEST, RED));
     let cases = cases_including(|key| matches!(key, BODY | RED))?;
     let chest = |key| {
         cases
@@ -91,6 +94,11 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
     j.walk(&[East; 4]).await?;
     j.assert_at(cell(x, y + 1, floor)).await?;
     j.checkpoint(false).await?;
+    // Fandom requires Destroy Field here. Probe the exposed UID under the fire
+    // before clearing it to document the current server bypass.
+    let tile = j.world.base().tile(x, y, floor).ok_or("corpse tile")?;
+    assert_eq!(tile.appearance(1), Some(body.appearance));
+    assert_eq!(tile.appearance(2), Some(2123));
     j.use_at(corpse, 1, UseDisposition::Committed).await?;
     verify_bag(j, body).await?;
     j.use_at(corpse, 1, UseDisposition::NothingToUse).await?;
@@ -106,9 +114,21 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
     .await?;
     j.assert_at(cell(32774, 32290, -10)).await?;
     j.walk(&[South, West, West, West]).await?;
-    j.walk(&[South; 5]).await?;
+    // Crystal tile.lua:2267 and remove-create_item.lua:11: any player
+    // standing here should remove 389. Check the shared passage while occupied.
+    let barrier = cell(32771, 32297, -10);
+    assert!(!j.world.enterable(barrier));
+    j.walk(&[North; 9]).await?;
+    j.walk(&[West]).await?;
+    j.assert_at(cell(32770, 32282, -10)).await?;
+    assert!(
+        !j.world.enterable(barrier),
+        "switch now opens the passage, extend this slice with a partner"
+    );
+    j.walk(&[East]).await?;
+    j.walk(&[South; 14]).await?;
     j.assert_at(cell(32771, 32296, -10)).await?;
-    assert!(!j.world.enterable(cell(32771, 32297, -10)));
+    assert!(!j.world.enterable(barrier));
     let (x, y, floor) = red.position;
     j.use_at(cell(x, y, floor), 1, UseDisposition::TooFar)
         .await?;
@@ -117,8 +137,13 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
 
 async fn verify_bag(j: &mut Journey<'_, '_, '_>, body: &CatalogueChest) -> TestResult {
     j.checkpoint(true).await?;
-    let root: Vec<u8> = sqlx::query_scalar("SELECT uuid_send(item_instance_id) FROM game_reward_claim_mint_receipts WHERE claim_production_key=$1")
-        .bind(&body.claim).fetch_one(&j.h.pool).await?;
+    let root: Vec<u8> = sqlx::query_scalar(
+        "SELECT uuid_send(item_instance_id) FROM game_reward_claim_mint_receipts
+         WHERE claim_production_key=$1",
+    )
+    .bind(&body.claim)
+    .fetch_one(&j.h.pool)
+    .await?;
     let children: Vec<(String, i64, i32)> = sqlx::query_as(
         "SELECT i.definition_production_key, i.quantity::bigint, COALESCE(k.key_number,0)
          FROM game_item_nested_entries e JOIN game_item_instances i USING(item_instance_id)
@@ -134,6 +159,7 @@ async fn verify_bag(j: &mut Journey<'_, '_, '_>, body: &CatalogueChest) -> TestR
     assert_eq!(children, expected);
     assert_charges(&j.h.pool, root.try_into().map_err(|_| "bag id")?, body).await
 }
+
 async fn use_tool(
     j: &mut Journey<'_, '_, '_>,
     key: &str,
