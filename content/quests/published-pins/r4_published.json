@@ -2416,11 +2416,11 @@
     {
       "kind": "gameplay",
       "quest": "oteryn:quest.the_rookie_guard_quest",
-      "current": "d412cdce59362f52fe3b86b3068e63a8c1bbb2f76d2c34d6233577fd256858ce",
+      "current": "2b5cf97edeeeb98d1ee3ed579eda68487c7298cfd77010ab6e22b24333656f98",
       "previous": [
         "e5ffcd743bed8ccf830c06f6fffdadd490bd3de6b0e79c0ed6ca1498c0af8028"
       ],
-      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on 6a5527f447 and 604e3a48c1."
     },
     {
       "kind": "gameplay",
@@ -4030,15 +4030,15 @@
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "unit": "0373128ef770a231d36ab3adc6486b683a62cc32c0ec840414b0f8456d3d6a3b",
-      "train": "d412cdce59362f52fe3b86b3068e63a8c1bbb2f76d2c34d6233577fd256858ce",
-      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+      "train": "2b5cf97edeeeb98d1ee3ed579eda68487c7298cfd77010ab6e22b24333656f98",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on 6a5527f447 and 604e3a48c1."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "unit": "e5ffcd743bed8ccf830c06f6fffdadd490bd3de6b0e79c0ed6ca1498c0af8028",
-      "train": "d412cdce59362f52fe3b86b3068e63a8c1bbb2f76d2c34d6233577fd256858ce",
-      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
+      "train": "2b5cf97edeeeb98d1ee3ed579eda68487c7298cfd77010ab6e22b24333656f98",
+      "note": "Quest audit batch. Measured with load_embedded_quest_state on 6a5527f447 and 604e3a48c1."
     },
     {
       "kind": "content_train_successor",
