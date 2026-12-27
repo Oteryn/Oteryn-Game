@@ -9,7 +9,8 @@ use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::world_object::UseDisposition::{Committed, NothingToUse, TooFar};
 use oteryn_protocol_oteryn::world_spatial::{
     CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1,
-    StepDirection::{East, North, South},
+    StepDirection::{East, North, South, West},
+    StepDisposition,
 };
 use std::time::Instant;
 
@@ -28,20 +29,25 @@ fn waterfall_from_hidden_hole() -> TestResult {
         || {
             // Fandom's marker is near the hole. The actual opening and rope spots are
             // in content/world/placements/region-z04..08-x128-y127.b3 (1066 over 386).
-            run_journey(
-                Route {
-                    name: "waterfall_quest",
-                    quest: "oteryn:quest.waterfall_quest",
-                    claim: CLAIM,
-                    reward: ("oteryn:item.tibia.i5926", 1),
-                    bounds: [cell(32958, 32604, -8), cell(33000, 32650, -4)],
-                    start: cell(32994, 32611, -7),
-                    ground_loot: &[],
-                    level: None,
-                    tools: &[(ROPE, 1)],
-                },
-                play,
-            )
+            let route = |start| Route {
+                name: "waterfall_quest",
+                quest: "oteryn:quest.waterfall_quest",
+                claim: CLAIM,
+                reward: ("oteryn:item.tibia.i5926", 1),
+                bounds: [cell(32958, 32604, -8), cell(33000, 32650, -4)],
+                start,
+                ground_loot: &[],
+                level: None,
+                tools: &[(ROPE, 1)],
+            };
+            run_journey(route(cell(32994, 32611, -7)), approach_cliff)?;
+            // Independent water-side control, as in train5_stateless_step_portal.
+            // No progress or inventory is carried across the blocked descent.
+            let lip = callback("waterfall-cliff")?
+                .selector
+                .position
+                .ok_or("cliff")?;
+            run_journey(route(cell(lip.x + 1, lip.y, lip.floor)), water_side)
         },
     );
     eprintln!(
@@ -56,7 +62,7 @@ fn tile(p: Position) -> TilePos {
     cell(p.x, p.y, p.floor)
 }
 
-async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
+fn prepare(j: &mut Journey<'_, '_, '_>) -> TestResult {
     j.owner.admit_premium(id(40), j.admitted.game_session_id);
     super::qd_world_fixtures::select_talk_capabilities(
         &j.owner,
@@ -65,7 +71,11 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
             CAPABILITY_PACED_MOVEMENT_V1,
             CAPABILITY_DIAGONAL_MOVEMENT_V1,
         ],
-    )?;
+    )
+}
+
+async fn approach_cliff(j: &mut Journey<'_, '_, '_>) -> TestResult {
+    prepare(j)?;
     step(&mut j.owner, &mut j.admitted, North).await?;
     j.assert_at(cell(32994, 32610, -8)).await?;
     j.checkpoint(false).await?;
@@ -102,7 +112,24 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
         ..lip
     };
     walk_to(&mut j.owner, &mut j.admitted, approach).await?;
-    step(&mut j.owner, &mut j.admitted, East).await?;
+    j.assert_at(tile(approach)).await?;
+    // Terrain 469 drops onto the blocked cliff. paced_movement checks for
+    // a blocked portal only on the starting floor, before floor::follow.
+    super::classic_quest_native_fixtures::expect_step(
+        &mut j.owner,
+        &mut j.admitted,
+        East,
+        StepDisposition::Blocked,
+    )
+    .await?;
+    j.assert_at(tile(approach)).await?;
+    j.checkpoint(false).await
+}
+
+async fn water_side(j: &mut Journey<'_, '_, '_>) -> TestResult {
+    prepare(j)?;
+    let cliff = callback("waterfall-cliff")?;
+    step(&mut j.owner, &mut j.admitted, West).await?;
     let pool = cliff.teleport.ok_or("pool")?;
     j.assert_at(tile(pool)).await?;
     let splash = callback("waterfall-splash")?
@@ -134,14 +161,17 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
     for expected in [Committed, NothingToUse] {
         j.use_at(beach, 1, expected).await?;
         j.checkpoint(true).await?;
-        let contents:Vec<(String,i64)>=sqlx::query_as(
+        let contents: Vec<(String, i64)> = sqlx::query_as(
             "SELECT child.definition_production_key, child.quantity
              FROM game_reward_claim_mint_receipts r
              JOIN game_item_instances bag USING (item_instance_id)
              JOIN game_item_nested_entries e ON e.parent_item_instance_id=bag.item_instance_id
              JOIN game_item_instances child ON child.item_instance_id=e.item_instance_id
-             WHERE bag.definition_production_key=$1 ORDER BY child.definition_production_key LIMIT 3"
-        ).bind(&chest.root).fetch_all(&j.h.pool).await?;
+             WHERE bag.definition_production_key=$1 ORDER BY child.definition_production_key LIMIT 3",
+        )
+        .bind(&chest.root)
+        .fetch_all(&j.h.pool)
+        .await?;
         assert_eq!(
             contents,
             [
