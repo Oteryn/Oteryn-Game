@@ -6,6 +6,7 @@ use super::fixture::{Harness, debug, id, run};
 use super::qengine_voucher_stories_fixtures::{mask, mint_at, quantity, use_native};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::{ChannelContentPin, WorldId};
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
@@ -166,6 +167,25 @@ async fn journey(h: &Harness) -> TestResult {
         .map_err(debug)?;
     super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
     super::w11_journey_session::prepare(&deps, &owner, &mut admitted).await?;
+    // Buy Wings early to prove the base-outfit gate and keep the same item for s3.
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[4, 6, 11, 15, 18],
+        )
+        .ok_or("item use capabilities")?;
+    let mut ordinal = 1;
+    mint_at(&owner, &admitted, WINGS, 1, &mut ordinal, start).await?;
+    use_native(
+        &owner,
+        &mut admitted,
+        WINGS,
+        UseDisposition::RequirementNotMet,
+    )
+    .await?;
+    assert_eq!(quantity(h, WINGS).await?, 1);
+    assert_eq!(totals(h).await?, (0, 0));
+
     Box::pin(cook::exercise(&mut owner, &mut admitted, h)).await?;
     mask(&owner, &admitted, OUTFIT, 0).await?;
     let completed: i64 = sqlx::query_scalar(
@@ -174,9 +194,10 @@ async fn journey(h: &Harness) -> TestResult {
     assert_eq!(completed, 1);
     assert_eq!(totals(h).await?, (0, 0));
 
-    let mut ordinal = 1;
     for (item, expected) in [(WINGS, 1), (INSIGNIA, 3)] {
-        mint_at(&owner, &admitted, item, 1, &mut ordinal, start).await?;
+        if item == INSIGNIA {
+            mint_at(&owner, &admitted, item, 1, &mut ordinal, start).await?;
+        }
         assert_eq!(quantity(h, item).await?, 1);
         use_native(&owner, &mut admitted, item, UseDisposition::Committed).await?;
         assert_eq!(quantity(h, item).await?, 0);
@@ -185,6 +206,11 @@ async fn journey(h: &Harness) -> TestResult {
             assert_eq!(totals(h).await?, (0, 0));
         }
     }
+    // A fresh USE on an owned part acknowledges the command but refuses the reward.
+    mint_at(&owner, &admitted, INSIGNIA, 1, &mut ordinal, start).await?;
+    use_native(&owner, &mut admitted, INSIGNIA, UseDisposition::Committed).await?;
+    assert_eq!(quantity(h, INSIGNIA).await?, 1);
+    mask(&owner, &admitted, OUTFIT, 3).await?;
     let grants: Vec<String> = sqlx::query_scalar(
         "SELECT unlock_key FROM game_account_appearance_unlock_receipts ORDER BY unlock_key",
     )
