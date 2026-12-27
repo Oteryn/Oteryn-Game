@@ -18,7 +18,7 @@ fn empty_field() -> EditableText {
 
 pub(super) fn spawn(commands: &mut Commands, skins: &Skins, parent: Entity) {
     let line = row_node(commands, parent);
-    commands.entity(line).insert((
+    commands.entity(line).try_insert((
         Node {
             width: percent(100.),
             height: px(22.),

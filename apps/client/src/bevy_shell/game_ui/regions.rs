@@ -363,15 +363,15 @@ fn guide_column(commands: &mut Commands, skins: &Skins, parent: Entity, frame: H
                 guide_font(skins),
             ),))
             .id();
-        commands.entity(symbol).insert(Pickable::IGNORE);
-        commands.entity(label).insert(Node {
+        commands.entity(symbol).try_insert(Pickable::IGNORE);
+        commands.entity(label).try_insert(Node {
             flex_grow: 1.,
             ..default()
         });
         let fold = art::fixed(commands, &skins.font, "widget-minimise", Vec2::splat(12.));
         commands
             .entity(fold)
-            .insert(bevy::ui_widgets::Button)
+            .try_insert(bevy::ui_widgets::Button)
             .observe(
                 move |event: On<bevy::ui_widgets::Activate>,
                       mut commands: Commands,

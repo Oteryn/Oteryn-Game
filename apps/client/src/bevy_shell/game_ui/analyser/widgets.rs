@@ -392,7 +392,7 @@ pub(super) fn build(
         "",
         Vec2::splat(otui::REPORT_ICON),
     );
-    commands.entity(glyph).insert(Pickable::IGNORE);
+    commands.entity(glyph).try_insert(Pickable::IGNORE);
     commands.entity(header).add_child(glyph);
     let mut caption_font = source::font(skins.font.clone(), false);
     caption_font.font_size = bevy::text::FontSize::Px(if title(tool).chars().count() > 15 {
@@ -413,10 +413,10 @@ pub(super) fn build(
         .id();
     commands
         .entity(caption)
-        .insert(TextLayout::linebreak(bevy::text::LineBreak::NoWrap));
+        .try_insert(TextLayout::linebreak(bevy::text::LineBreak::NoWrap));
     commands
         .entity(caption)
-        .insert((Pickable::IGNORE, TextColor(Color::srgb_u8(185, 185, 185))));
+        .try_insert((Pickable::IGNORE, TextColor(Color::srgb_u8(185, 185, 185))));
     commands.entity(header).add_child(caption);
     // Keep reports and all configuration fields in the same scroll surface:
     // no overlapping floating windows and no hidden keyboard-only actions.
@@ -453,7 +453,7 @@ pub(super) fn build(
     let nav = navigation::spawn(commands, skins, panel, scroll);
     commands
         .entity(header)
-        .insert((
+        .try_insert((
             Pickable::default(),
             menu::Header {
                 generation,
@@ -487,12 +487,12 @@ pub(super) fn build(
         .enumerate()
     {
         let button = art::fixed(commands, &skins.font, key, Vec2::splat(otui::REPORT_ICON));
-        commands.entity(button).insert((
+        commands.entity(button).try_insert((
             bevy::ui_widgets::Button,
             bevy::input_focus::tab_navigation::TabIndex(0),
         ));
         if index == 2 {
-            commands.entity(button).insert(Control {
+            commands.entity(button).try_insert(Control {
                 generation,
                 tool,
                 reset: false,
@@ -500,12 +500,12 @@ pub(super) fn build(
         } else if index == 0 {
             commands
                 .entity(button)
-                .insert(menu::Trigger(header))
+                .try_insert(menu::Trigger(header))
                 .observe(menu::toggle);
         } else {
             commands
                 .entity(button)
-                .insert(Resize {
+                .try_insert(Resize {
                     body: panel,
                     nav,
                     overlay,

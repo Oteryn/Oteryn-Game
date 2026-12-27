@@ -213,11 +213,11 @@ pub(super) fn build(
                 &format!("shortcuts.{caption}"),
                 false,
             );
-            commands.entity(entity).insert(role).observe(edit);
+            commands.entity(entity).try_insert(role).observe(edit);
             if !enabled {
                 commands
                     .entity(entity)
-                    .insert(bevy::ui::InteractionDisabled);
+                    .try_insert(bevy::ui::InteractionDisabled);
             }
         };
         if shown {

@@ -77,9 +77,9 @@ pub(super) fn choices(
             super::Control::Select("interface.theme", index),
             &format!("interface.theme.{index}"),
         );
-        commands.entity(button).insert(ChildOf(group));
+        commands.entity(button).try_insert(ChildOf(group));
         if theme == current {
-            commands.entity(button).insert(Checked);
+            commands.entity(button).try_insert(Checked);
         }
         let sample = commands
             .spawn((
@@ -271,32 +271,32 @@ fn surfaces(
         if restore {
             if let Some(original) = original {
                 if let Some(value) = original.fill {
-                    entity.insert(value);
+                    entity.try_insert(value);
                 } else {
                     entity.remove::<BackgroundColor>();
                 }
                 if let Some(value) = &original.gradient {
-                    entity.insert(value.clone());
+                    entity.try_insert(value.clone());
                 }
                 if let Some(value) = original.edge {
-                    entity.insert(value);
+                    entity.try_insert(value);
                 }
                 entity.remove::<OriginalSurface>();
             }
             continue;
         }
         if original.is_none() {
-            entity.insert(OriginalSurface {
+            entity.try_insert(OriginalSurface {
                 fill: fill.copied(),
                 gradient: gradient.cloned(),
                 edge: border.copied(),
             });
         }
         entity
-            .insert(BackgroundColor(role.color(theme)))
+            .try_insert(BackgroundColor(role.color(theme)))
             .remove::<BackgroundGradient>();
         if border.is_some() {
-            entity.insert(BorderColor::all(edge(theme)));
+            entity.try_insert(BorderColor::all(edge(theme)));
         }
     }
 }
@@ -334,7 +334,7 @@ fn inks(
                 }
             } else {
                 if original.is_none() {
-                    commands.entity(entity).insert(OriginalInk(text.0));
+                    commands.entity(entity).try_insert(OriginalInk(text.0));
                 }
                 text.set_if_neq(TextColor(role.color(theme)));
             }
@@ -360,7 +360,7 @@ fn inks(
                 .iter_ancestors(entity)
                 .any(|p| frame_parents.contains(p))
         {
-            commands.entity(entity).insert(OriginalInk(text.0));
+            commands.entity(entity).try_insert(OriginalInk(text.0));
             text.set_if_neq(TextColor(Ink::Text.color(theme)));
         }
     }

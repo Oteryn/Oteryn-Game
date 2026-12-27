@@ -242,7 +242,7 @@ fn label(commands: &mut Commands, skins: &Skins, parent: Entity, text: impl Into
             text.into(),
             source::font(skins.font.clone(), false),
         ))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 max_width: percent(100.),
@@ -428,7 +428,7 @@ fn project(
         },
     );
     if let Some(pos) = state.controls.and_then(|e| scroll.get(e).ok()) {
-        commands.entity(controls).insert(pos.clone());
+        commands.entity(controls).try_insert(pos.clone());
     }
     state.controls = Some(controls);
     let right = commands
@@ -544,7 +544,7 @@ fn project(
                     kind,
                 },
             ))
-            .insert(Node {
+            .try_insert(Node {
                 width: px(164.),
                 min_height: px(24.),
                 padding: UiRect::axes(px(3.), px(2.)),
@@ -578,7 +578,7 @@ fn project(
                     ..default()
                 },
             ))
-            .insert(TextLayout::justify(Justify::Center));
+            .try_insert(TextLayout::justify(Justify::Center));
         commands.entity(bar).add_child(button);
     }
     label(

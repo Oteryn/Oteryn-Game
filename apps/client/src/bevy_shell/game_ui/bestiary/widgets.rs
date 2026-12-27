@@ -366,7 +366,7 @@ pub(super) fn build(
             ))
             .observe(activate)
             .id();
-        commands.entity(tile).insert(Node {
+        commands.entity(tile).try_insert(Node {
             width: px(128.),
             min_height: px(121.),
             padding: UiRect::all(px(3.)),
@@ -378,7 +378,7 @@ pub(super) fn build(
             ..default()
         });
         if panel.pending || !panel.selected {
-            commands.entity(tile).insert(InteractionDisabled);
+            commands.entity(tile).try_insert(InteractionDisabled);
         }
         let title = format!(
             "{}{} [{}]",
@@ -426,7 +426,7 @@ pub(super) fn build(
             .and_then(|id| u16::try_from(id).ok())
             .filter(|id| *id != 0)
         {
-            commands.entity(portrait).insert((
+            commands.entity(portrait).try_insert((
                 super::super::projection::ItemArtwork {
                     key: (id, 1, 0),
                     show_count: false,
@@ -439,7 +439,7 @@ pub(super) fn build(
         } else if card.outfit_look_type != 0 {
             commands
                 .entity(portrait)
-                .insert(super::super::cyclopedia::artwork::Portrait(
+                .try_insert(super::super::cyclopedia::artwork::Portrait(
                     card.outfit_look_type,
                 ));
         } else {

@@ -32,7 +32,7 @@ pub(super) fn setup(
         border: UiRect::vertical(px(1.)),
         ..default()
     });
-    commands.entity(regions.vitals).insert((
+    commands.entity(regions.vitals).try_insert((
         BackgroundColor(Color::srgb_u8(35, 35, 35)),
         BorderColor::all(Color::srgb_u8(78, 78, 78)),
     ));
@@ -265,7 +265,7 @@ pub(super) fn setup(
         );
         commands
             .entity(selector)
-            .insert(super::super::analyser::Selector(tool))
+            .try_insert(super::super::analyser::Selector(tool))
             .entry::<Node>()
             .and_modify(move |mut node| {
                 node.width = percent(100.);
@@ -311,7 +311,7 @@ pub(super) fn selector_tools() -> Vec<oteryn_client_ui::analyser::Tool> {
 pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) {
     commands
         .entity(equipment)
-        .insert(InventoryPart::Root)
+        .try_insert(InventoryPart::Root)
         .try_insert(Node {
             width: percent(100.),
             min_height: px(INVENTORY_HEIGHT),
@@ -357,7 +357,7 @@ pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: E
     // The reference client's order: the stance columns, the full width PvP secure mode
     // button, the expert PvP modes and Stop last.
     let modes = grid(commands, 3);
-    commands.entity(modes).insert(InventoryPart::Modes);
+    commands.entity(modes).try_insert(InventoryPart::Modes);
     let secure = button(
         commands,
         skins,
@@ -385,7 +385,7 @@ pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: E
     let stop = button(commands, skins, 0, Command::Stop, "Stop", COMBAT_COLUMN);
     commands
         .entity(stop)
-        .insert(InventoryPart::Stop)
+        .try_insert(InventoryPart::Stop)
         .try_insert((CombatControl, BorderColor::all(Color::NONE)));
     // Keep Stop aligned below the equipment grid even with expert modes collapsed.
     commands

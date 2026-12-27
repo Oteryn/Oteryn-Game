@@ -85,7 +85,7 @@ pub(super) fn spawn(
     font.font_smoothing = bevy::text::FontSmoothing::AntiAliased;
     let caption = commands
         .spawn((RowCaption(row.entity), source::text(name(row), font)))
-        .insert((
+        .try_insert((
             Node {
                 // Let party marks consume their own space, then measure the remaining width.
                 min_width: px(0.),

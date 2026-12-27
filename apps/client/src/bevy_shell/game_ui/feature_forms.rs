@@ -229,7 +229,7 @@ fn project(
     {
         commands
             .entity(panel)
-            .insert(source::frame(frame.0.clone(), [4., 17., 4., 4.]));
+            .try_insert(source::frame(frame.0.clone(), [4., 17., 4., 4.]));
     }
     state.shown = Some(Shown {
         layout,
@@ -582,7 +582,7 @@ fn build_communication(
                 communication_caption(label),
                 source::font(skin.font.clone(), false),
             ))
-            .insert(TextColor(Color::srgb_u8(237, 237, 237)))
+            .try_insert(TextColor(Color::srgb_u8(237, 237, 237)))
             .id();
         commands.entity(entity).add_children(&[mark, caption]);
         commands.entity(parent).add_child(entity);
@@ -601,7 +601,7 @@ fn build_communication(
                     ..default()
                 },
             ))
-            .insert(TextColor(Color::srgb_u8(201, 201, 201)))
+            .try_insert(TextColor(Color::srgb_u8(201, 201, 201)))
             .id();
         commands.entity(parent).add_child(text);
     };
@@ -745,7 +745,7 @@ fn build_communication(
                 ..default()
             },
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     commands.entity(status).add_child(extra);
     commands.entity(content).add_child(status);
@@ -840,7 +840,7 @@ fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, 
             .id();
         let caption = commands
             .spawn(source::text(title, source::font(skin.font.clone(), false)))
-            .insert(TextColor(Color::srgb_u8(201, 201, 201)))
+            .try_insert(TextColor(Color::srgb_u8(201, 201, 201)))
             .id();
         commands.entity(header).add_child(caption);
         commands.entity(panel).add_child(header);
@@ -900,7 +900,7 @@ fn build(
             source::text(text, source::font(skin.font.clone(), false)),
         ))
         .id();
-    commands.entity(summary).insert((
+    commands.entity(summary).try_insert((
         TextLayout::default(),
         Node {
             width: percent(100.),

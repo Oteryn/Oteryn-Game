@@ -143,7 +143,7 @@ pub(super) fn project(
     let hint = label(&mut commands, &skin, details, hint_text());
     commands
         .entity(hint)
-        .insert((HoverHint, TextColor(Color::srgb_u8(229, 193, 118))));
+        .try_insert((HoverHint, TextColor(Color::srgb_u8(229, 193, 118))));
     if panel.selected {
         let toggle = button(
             &mut commands,
@@ -455,7 +455,7 @@ pub(super) fn project(
 
                 commands
                     .entity(title)
-                    .insert(TextLayout::justify(Justify::Center));
+                    .try_insert(TextLayout::justify(Justify::Center));
                 let face = commands
                     .spawn((
                         Name::new(format!("prey.face.{id}")),
@@ -571,7 +571,7 @@ pub(super) fn project(
                     );
                     commands
                         .entity(summary)
-                        .insert(TextLayout::justify(Justify::Center));
+                        .try_insert(TextLayout::justify(Justify::Center));
                     let track = commands
                         .spawn((
                             Node {
@@ -627,7 +627,7 @@ pub(super) fn project(
                                         kind: Kind::Select(id, index),
                                     },
                                 ))
-                                .insert(Node {
+                                .try_insert(Node {
                                     width: px(60.),
                                     height: px(60.),
                                     flex_shrink: 0.,
@@ -646,7 +646,7 @@ pub(super) fn project(
                                 name
                             };
                             let caption = label(&mut commands, &skin, candidate, &short);
-                            commands.entity(caption).insert((
+                            commands.entity(caption).try_insert((
                                 Pickable::IGNORE,
                                 source::ButtonCaption,
                                 TextLayout::no_wrap(),

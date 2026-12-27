@@ -658,7 +658,7 @@ pub(super) fn project(
     if docked {
         commands
             .entity(filters)
-            .insert(BorderColor::all(Color::srgb_u8(44, 44, 43)))
+            .try_insert(BorderColor::all(Color::srgb_u8(44, 44, 43)))
             .entry::<Node>()
             .and_modify(|mut node| {
                 node.margin.top = px((otui::FILTER_TOP - super::super::hud_panes::HEADER).max(0.));
@@ -725,7 +725,7 @@ pub(super) fn project(
             filter_edge(on, false, false),
         ));
         if on {
-            commands.entity(slot).insert(bevy::ui::Checked);
+            commands.entity(slot).try_insert(bevy::ui::Checked);
         }
         commands
             .entity(slot)

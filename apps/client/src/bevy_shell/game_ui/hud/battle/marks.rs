@@ -270,7 +270,7 @@ pub(in crate::bevy_shell::game_ui::hud) fn hover(
                     BackgroundColor(Color::srgb_u8(25, 25, 25)),
                     GlobalZIndex(120),
                 ))
-                .insert(TextLayout::default())
+                .try_insert(TextLayout::default())
                 .id(),
         );
     }

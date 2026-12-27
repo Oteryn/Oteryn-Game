@@ -391,7 +391,7 @@ pub(super) fn frame(
         Widget::AnalyticsSelector => "control-analysers",
     };
     let icon = art::fixed(commands, &skins.font, badge, Vec2::splat(12.));
-    commands.entity(icon).insert(Pickable::IGNORE);
+    commands.entity(icon).try_insert(Pickable::IGNORE);
     commands.entity(bar).add_child(icon);
     let font = source::font(skins.font.clone(), false);
     let title = commands
@@ -407,7 +407,7 @@ pub(super) fn frame(
         .id();
     commands
         .entity(title)
-        .insert((Pickable::IGNORE, TextColor(Color::srgb_u8(224, 222, 216))));
+        .try_insert((Pickable::IGNORE, TextColor(Color::srgb_u8(224, 222, 216))));
     commands.entity(bar).add_child(title);
     if widget == Widget::BattleList {
         for (marker, key, label) in [

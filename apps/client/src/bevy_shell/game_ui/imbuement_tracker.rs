@@ -310,7 +310,7 @@ fn build(
             },
         ))
         .id();
-    commands.entity(text).insert(TextLayout::default());
+    commands.entity(text).try_insert(TextLayout::default());
     commands.entity(body).add_child(text);
     commands.entity(root).add_child(body);
     root

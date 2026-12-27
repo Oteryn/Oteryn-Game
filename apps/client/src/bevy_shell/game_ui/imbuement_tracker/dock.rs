@@ -118,7 +118,7 @@ pub(super) fn populate(commands: &mut Commands, skins: &Skins, parent: Entity, r
             commands.entity(line).add_child(cell);
             commands
                 .entity(cell)
-                .insert((bevy::ui_widgets::Button, Toggle::Details))
+                .try_insert((bevy::ui_widgets::Button, Toggle::Details))
                 .observe(toggle_panel);
             if index == 0 {
                 let icon = commands
@@ -141,20 +141,20 @@ pub(super) fn populate(commands: &mut Commands, skins: &Skins, parent: Entity, r
                 let (label, color) = duration(effect.minutes);
                 let timer = commands
                     .spawn(source::text(label, source::font(skins.font.clone(), false)))
-                    .insert(TextColor(color))
+                    .try_insert(TextColor(color))
                     .id();
                 let mark = commands
                     .spawn(source::text(
                         initials(&effect.description),
                         source::font(skins.font.clone(), true),
                     ))
-                    .insert(TextColor(Color::srgb_u8(183, 194, 209)))
+                    .try_insert(TextColor(Color::srgb_u8(183, 194, 209)))
                     .id();
                 commands.entity(cell).add_children(&[timer, mark]);
             } else {
                 let empty = commands
                     .spawn(source::text("—", source::font(skins.font.clone(), false)))
-                    .insert(TextColor(source::DISABLED_TEXT_COLOR))
+                    .try_insert(TextColor(source::DISABLED_TEXT_COLOR))
                     .id();
                 commands.entity(cell).add_child(empty);
             }
@@ -219,10 +219,10 @@ pub(super) fn header(
         });
         button.with_child(source::button_caption(label, skins.font.clone()));
         if let Some(toggle) = action {
-            button.insert(toggle).observe(toggle_panel);
+            button.try_insert(toggle).observe(toggle_panel);
         } else {
             button
-                .insert(Control {
+                .try_insert(Control {
                     generation,
                     serial,
                     kind: Kind::Close,

@@ -70,7 +70,7 @@ pub(in crate::bevy_shell::game_ui) fn spawn(
         .id();
     commands.entity(outer).add_child(track);
     if let Some(id) = widget {
-        commands.entity(track).insert(Handle(id));
+        commands.entity(track).try_insert(Handle(id));
     }
 
     for direction in [-1, 1] {
@@ -117,7 +117,7 @@ pub(in crate::bevy_shell::game_ui) fn spawn(
             .observe(activate)
             .id();
         if let Some(id) = widget {
-            commands.entity(button).insert(Handle(id));
+            commands.entity(button).try_insert(Handle(id));
         }
         commands.entity(outer).add_child(button);
     }

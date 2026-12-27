@@ -195,7 +195,8 @@ impl HostOwner {
         self.settings.preferences.graphics.fullscreen = false;
         self.settings.preferences.graphics.vsync = true;
         self.settings.preferences.classic_status_bars = true;
-        self.settings.preferences.toolbar_order = Some(super::hud_preview::COMPACT.map(str::to_owned).to_vec());
+        self.settings.preferences.toolbar_order =
+            Some(super::hud_preview::COMPACT.map(str::to_owned).to_vec());
         // The reference window has 215 physical pixels per 176px sidebar.
         self.settings.preferences.interface_scale = std::env::var("OTERYN_PREVIEW_SCALE")
             .ok()

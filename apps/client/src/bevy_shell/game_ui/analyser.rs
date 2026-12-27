@@ -561,10 +561,12 @@ fn report_frames(
 ) {
     let Some(frame) = frame else { return };
     for entity in &overlays {
-        commands.entity(entity).insert(oteryn_client_ui_bevy::frame(
-            frame.0.clone(),
-            [4., 17., 4., 4.],
-        ));
+        commands
+            .entity(entity)
+            .try_insert(oteryn_client_ui_bevy::frame(
+                frame.0.clone(),
+                [4., 17., 4., 4.],
+            ));
     }
 }
 

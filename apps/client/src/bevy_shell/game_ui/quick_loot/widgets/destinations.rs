@@ -115,7 +115,7 @@ pub(super) fn header(
                     ..default()
                 },
             ))
-            .insert(TextLayout::justify(Justify::Center));
+            .try_insert(TextLayout::justify(Justify::Center));
     }
 }
 
@@ -212,7 +212,7 @@ pub(super) fn render(
                 },
             );
             let row = row_node(commands, slot);
-            commands.entity(row).insert(Node {
+            commands.entity(row).try_insert(Node {
                 width: percent(100.),
                 column_gap: px(1.),
                 row_gap: px(1.),

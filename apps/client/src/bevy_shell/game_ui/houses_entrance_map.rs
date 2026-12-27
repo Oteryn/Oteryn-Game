@@ -86,7 +86,7 @@ pub(super) fn entrance_map(
                 },
             ))
             .id();
-        commands.entity(marker).insert(TextLayout::linebreak(
+        commands.entity(marker).try_insert(TextLayout::linebreak(
             bevy::text::LineBreak::WordOrCharacter,
         ));
         commands.entity(area).add_child(marker);

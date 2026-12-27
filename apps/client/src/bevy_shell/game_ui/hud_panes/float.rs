@@ -124,7 +124,7 @@ fn spawn_root(commands: &mut Commands, skins: &Skins, parent: Entity, id: &'stat
         ChildOf(parent),
     ));
     if region {
-        root.insert(source::frame(skins.frame.clone(), [BORDER; 4]));
+        root.try_insert(source::frame(skins.frame.clone(), [BORDER; 4]));
     }
     root.id()
 }

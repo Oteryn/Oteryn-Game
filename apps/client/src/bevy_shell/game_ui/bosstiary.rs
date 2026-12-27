@@ -43,7 +43,7 @@ struct TabButton(u64, BossTab);
 pub(super) fn bind_tab(commands: &mut Commands, id: Entity, generation: u64, section: BossTab) {
     commands
         .entity(id)
-        .insert(TabButton(generation, section))
+        .try_insert(TabButton(generation, section))
         .observe(change_tab);
 }
 fn change_tab(
@@ -223,12 +223,12 @@ fn filter_row(
         .observe(filter_change)
         .id();
     if checked {
-        commands.entity(filter).insert(bevy::ui::Checked);
+        commands.entity(filter).try_insert(bevy::ui::Checked);
     }
     if disabled {
         commands
             .entity(filter)
-            .insert(bevy::ui::InteractionDisabled);
+            .try_insert(bevy::ui::InteractionDisabled);
     }
     commands.spawn((
         ChildOf(filter),
@@ -478,7 +478,7 @@ fn project(
         .as_deref()
         .and_then(|a| super::viewport::sidebar_texture(a, art.as_deref()))
     {
-        commands.entity(frame).insert(ImageNode {
+        commands.entity(frame).try_insert(ImageNode {
             image: texture,
             rect: Some(Rect::new(4., 19., 100., 111.)),
             image_mode: NodeImageMode::Tiled {
@@ -658,7 +658,7 @@ fn project(
     let find = strip(&mut commands, frame);
 
     let top = strip(&mut commands, root);
-    commands.entity(top).insert(Node {
+    commands.entity(top).try_insert(Node {
         width: percent(100.),
         flex_shrink: 0.,
         flex_wrap: FlexWrap::Wrap,
@@ -724,7 +724,7 @@ fn project(
                 ChildOf(line),
                 source::text(label, source::font(skins.font.clone(), false)),
             ))
-            .insert(TextColor(tint));
+            .try_insert(TextColor(tint));
     }
     let filters = commands
         .spawn((
@@ -754,7 +754,7 @@ fn project(
                 source::font(skins.font.clone(), false),
             ),
         ))
-        .insert(TextColor(Color::srgb_u8(170, 170, 170)));
+        .try_insert(TextColor(Color::srgb_u8(170, 170, 170)));
     let rarities = strip(&mut commands, filters);
     let stages = strip(&mut commands, filters);
     commands.entity(stages).entry::<Node>().and_modify(|mut n| {
@@ -788,7 +788,7 @@ fn project(
             if page == at {
                 commands
                     .entity(button)
-                    .insert(bevy::ui::InteractionDisabled);
+                    .try_insert(bevy::ui::InteractionDisabled);
             }
         }
     }
@@ -815,7 +815,7 @@ fn project(
     for group in [legend, filters] {
         commands
             .entity(group)
-            .insert(BorderColor {
+            .try_insert(BorderColor {
                 left: Color::srgb_u8(112, 112, 112),
                 top: Color::srgb_u8(112, 112, 112),
                 right: Color::srgb_u8(31, 31, 31),
@@ -828,7 +828,7 @@ fn project(
             });
     }
     let grid = strip(&mut commands, root);
-    commands.entity(grid).insert(Node {
+    commands.entity(grid).try_insert(Node {
         width: percent(100.),
         flex_shrink: 0.,
         flex_wrap: FlexWrap::Wrap,
@@ -853,7 +853,7 @@ fn project(
                 },
                 source::text(label, source::font(skins.font.clone(), true)),
             ))
-            .insert((
+            .try_insert((
                 BackgroundColor(Color::srgb_u8(40, 40, 40)),
                 TextColor(Color::srgb_u8(226, 194, 131)),
             ));
@@ -907,7 +907,7 @@ fn project(
                 kind: Kind::ClearSearch,
             },
         ))
-        .insert(Node {
+        .try_insert(Node {
             position_type: PositionType::Absolute,
             right: px(2.),
             top: px(3.),
@@ -1056,7 +1056,7 @@ fn project(
         {
             commands
                 .entity(button)
-                .insert(bevy::ui::InteractionDisabled);
+                .try_insert(bevy::ui::InteractionDisabled);
         }
         let caption = commands
             .spawn(source::button_caption(label, skins.font.clone()))
@@ -1076,7 +1076,7 @@ fn project(
             ),
         ));
     }
-    commands.entity(label).insert(Node {
+    commands.entity(label).try_insert(Node {
         width: percent(100.),
         flex_shrink: 0.,
         ..default()
@@ -1217,12 +1217,12 @@ fn track_toggles(
         if entry.look != 0 && !entry.object {
             commands
                 .entity(portrait)
-                .insert(super::cyclopedia::artwork::Portrait(entry.look));
+                .try_insert(super::cyclopedia::artwork::Portrait(entry.look));
         } else if entry.object
             && let Ok(id) = u16::try_from(entry.look)
             && id != 0
         {
-            commands.entity(portrait).insert((
+            commands.entity(portrait).try_insert((
                 super::projection::ItemArtwork {
                     key: (id, 1, 0),
                     show_count: false,
@@ -1262,7 +1262,7 @@ fn track_toggles(
         } else {
             Color::srgb_u8(36, 36, 36)
         };
-        commands.entity(row).insert((
+        commands.entity(row).try_insert((
             BorderColor::all(edge),
             BackgroundColor(if selected {
                 Color::srgb_u8(70, 65, 57)
@@ -1365,7 +1365,7 @@ fn track_toggles(
         commands.entity(button).add_child(caption);
         commands
             .entity(name)
-            .insert((
+            .try_insert((
                 Pickable::default(),
                 bevy::ui_widgets::Button,
                 SelectCard {

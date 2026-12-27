@@ -223,7 +223,7 @@ pub(super) fn render(
         );
         commands
             .entity(button)
-            .insert(crate::bevy_shell::ui::window_layout::Scaled {
+            .try_insert(crate::bevy_shell::ui::window_layout::Scaled {
                 height: Some(20.),
                 ..default()
             });

@@ -86,7 +86,7 @@ pub(super) fn build(
             source::text(hint, source::font(skins.font.clone(), false)),
             ChildOf(row),
         ))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 min_width: px(0.),
@@ -134,7 +134,7 @@ pub(super) fn labeled_field(
     value: &str,
 ) -> (Entity, Entity) {
     let row = section::bar(commands, parent);
-    commands.entity(row).insert(Node {
+    commands.entity(row).try_insert(Node {
         width: percent(100.),
         flex_shrink: 0.,
         align_items: AlignItems::Center,

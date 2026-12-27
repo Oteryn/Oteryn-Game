@@ -241,3 +241,43 @@ fn geometry(stamp: &Stamp) -> [(Node, Rect); 9] {
         )
     })
 }
+
+#[test]
+fn live_fill_only_replaces_the_middle_piece_and_restores_it() {
+    let mut app = App::new();
+    app.init_resource::<Assets<Image>>()
+        .add_systems(Update, project);
+    let palette = FramePalette {
+        fill: Color::srgb_u8(27, 30, 37),
+        highlight: Color::WHITE,
+        shadow: Color::BLACK,
+        ink: Color::WHITE,
+        muted_ink: Color::BLACK,
+    };
+    let root = app
+        .world_mut()
+        .spawn((
+            frame(Handle::default(), [1.; 4]),
+            palette,
+            ComputedNode {
+                size: Vec2::new(176., 100.),
+                inverse_scale_factor: 1.,
+                ..default()
+            },
+        ))
+        .id();
+    app.update();
+    let ids = app.world().get::<Pieces>(root).unwrap().entities;
+    let colours = |app: &App| ids.map(|id| app.world().get::<ImageNode>(id).unwrap().color);
+    let before = colours(&app);
+    assert_eq!(before[4], palette.fill);
+    let grey = Color::srgb_u8(73, 73, 73);
+    app.world_mut().entity_mut(root).insert(FrameFill(grey));
+    app.update();
+    let mut expected = before;
+    expected[4] = grey;
+    assert_eq!(colours(&app), expected);
+    app.world_mut().entity_mut(root).remove::<FrameFill>();
+    app.update();
+    assert_eq!(colours(&app), before);
+}

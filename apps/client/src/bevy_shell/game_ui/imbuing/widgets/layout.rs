@@ -140,7 +140,7 @@ pub(super) fn footer(
             .with_child(source::button_caption(name, skins.font.clone()))
             .id();
         if !enabled {
-            commands.entity(id).insert(InteractionDisabled);
+            commands.entity(id).try_insert(InteractionDisabled);
         }
         commands.entity(bar).add_child(id);
     };
@@ -257,7 +257,7 @@ pub(super) fn picker(
             source::button(skins.buttons.clone(), 96.),
             control,
         ))
-        .insert((
+        .try_insert((
             if active {
                 BorderColor::all(Color::srgb_u8(200, 165, 90))
             } else {
@@ -281,7 +281,7 @@ pub(super) fn picker(
         ))
         .id();
     if !enabled {
-        commands.entity(tile).insert(InteractionDisabled);
+        commands.entity(tile).try_insert(InteractionDisabled);
     }
     glyph(commands, tile, pixels);
     commands.entity(parent).add_child(tile);

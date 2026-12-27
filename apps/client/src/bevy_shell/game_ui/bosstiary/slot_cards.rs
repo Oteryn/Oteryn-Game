@@ -32,7 +32,7 @@ fn line(commands: &mut Commands, parent: Entity, skins: &Skins, text: String, to
                 ..default()
             },
         ))
-        .insert((TextColor(tone), TextLayout::justify(Justify::Center)));
+        .try_insert((TextColor(tone), TextLayout::justify(Justify::Center)));
 }
 
 pub(super) fn render(

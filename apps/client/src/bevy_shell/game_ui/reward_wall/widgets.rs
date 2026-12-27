@@ -303,7 +303,7 @@ pub(super) fn build(
                     .observe(activate)
                     .id();
                 if !premium {
-                    commands.entity(tile).insert(DayCell);
+                    commands.entity(tile).try_insert(DayCell);
                 }
                 commands.entity(column).add_child(tile);
                 let (title, value) = compact_reward(tier);
@@ -722,7 +722,7 @@ fn section(commands: &mut Commands, skin: &Skins, parent: Entity) -> Entity {
 
 fn centered(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str, gold: bool) {
     let mut child = commands.spawn(source::text(text, source::font(skin.font.clone(), false)));
-    child.insert((
+    child.try_insert((
         Pickable::IGNORE,
         TextLayout::justify(Justify::Center),
         Node {
@@ -732,7 +732,7 @@ fn centered(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str, g
         },
     ));
     if gold {
-        child.insert(TextColor(Color::srgb_u8(242, 205, 127)));
+        child.try_insert(TextColor(Color::srgb_u8(242, 205, 127)));
     }
     let id = child.id();
     commands.entity(parent).add_child(id);
@@ -740,7 +740,7 @@ fn centered(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str, g
 fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) {
     let entity = commands
         .spawn(source::text(text, source::font(skin.font.clone(), false)))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 min_width: px(0.),

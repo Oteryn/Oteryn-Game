@@ -115,7 +115,7 @@ pub(super) fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
             label("Open Channel", "Otwórz kanał"),
             source::font(skins.font.clone(), false),
         ))
-        .insert(TextColor(Color::srgb_u8(201, 201, 201)))
+        .try_insert(TextColor(Color::srgb_u8(201, 201, 201)))
         .id();
     commands.entity(header).add_child(title);
     commands.entity(panel).add_child(header);
@@ -178,7 +178,7 @@ pub(super) fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
     commands
         .entity(input)
         .remove::<crate::bevy_shell::gameplay_dialogs::scale::Scaled>()
-        .insert((
+        .try_insert((
             Name::new("openPrivateChannelWith"),
             BackgroundColor(Color::srgb_u8(57, 57, 57)),
             BorderColor {
@@ -457,7 +457,7 @@ fn project(
                     label.as_str(),
                     source::font(skins.font.clone(), false),
                 ))
-                .insert(TextColor(Color::srgb_u8(192, 192, 192)))
+                .try_insert(TextColor(Color::srgb_u8(192, 192, 192)))
                 .id();
             commands.entity(item).add_child(caption);
             commands.entity(entity).add_child(item);

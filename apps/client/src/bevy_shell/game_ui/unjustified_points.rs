@@ -482,7 +482,7 @@ fn project(
 fn label(commands: &mut Commands, skins: &Skins, root: Entity, text: &str) -> Entity {
     let child = commands
         .spawn(source::text(text, source::font(skins.font.clone(), false)))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),

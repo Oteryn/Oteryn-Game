@@ -75,7 +75,7 @@ pub(super) fn heading(
         .id();
     commands
         .entity(id)
-        .insert(TextColor(Color::srgb_u8(198, 198, 198)));
+        .try_insert(TextColor(Color::srgb_u8(198, 198, 198)));
 }
 
 pub(super) fn divider(commands: &mut Commands, parent: Entity, gap: f32) {

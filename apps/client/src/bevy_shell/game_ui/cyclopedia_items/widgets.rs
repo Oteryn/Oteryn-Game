@@ -163,7 +163,7 @@ pub(super) fn build(
                     ..default()
                 },
             ))
-            .insert(TextLayout::linebreak(
+            .try_insert(TextLayout::linebreak(
                 bevy::text::LineBreak::WordOrCharacter,
             ));
         commands.spawn((
@@ -373,7 +373,7 @@ fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) {
                 ..default()
             },
         ))
-        .insert(TextLayout::linebreak(
+        .try_insert(TextLayout::linebreak(
             bevy::text::LineBreak::WordOrCharacter,
         ))
         .id();
@@ -402,7 +402,7 @@ fn button(
     }
     let caption = commands
         .spawn(source::button_caption(caption, skin.font.clone()))
-        .insert((
+        .try_insert((
             TextLayout::linebreak(bevy::text::LineBreak::WordOrCharacter),
             Node {
                 min_width: px(0.),

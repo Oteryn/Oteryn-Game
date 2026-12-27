@@ -148,7 +148,7 @@ fn button(
 ) -> Entity {
     let id = c
         .spawn(source::button(s.buttons.clone(), w))
-        .insert((
+        .try_insert((
             action,
             Node {
                 width: px(w),
@@ -182,7 +182,7 @@ fn spawn(c: &mut Commands, s: &Skins, parent: Entity, minimised: bool) {
         65,
     );
     c.entity(root)
-        .insert((Root, BorderColor::all(Color::srgb_u8(30, 30, 30))));
+        .try_insert((Root, BorderColor::all(Color::srgb_u8(30, 30, 30))));
     let bar = container(
         c,
         root,
@@ -198,7 +198,7 @@ fn spawn(c: &mut Commands, s: &Skins, parent: Entity, minimised: bool) {
     let badge = super::art::fixed(c, &s.font, "control-spellbook", Vec2::splat(13.));
     c.entity(bar).add_child(badge);
     let title = label(c, s, bar, tr("Spell List"));
-    c.entity(title).insert(Node {
+    c.entity(title).try_insert(Node {
         flex_grow: 1.,
         overflow: Overflow::clip(),
         ..default()
@@ -224,7 +224,7 @@ fn spawn(c: &mut Commands, s: &Skins, parent: Entity, minimised: bool) {
         },
         65,
     );
-    c.entity(body).insert(Body);
+    c.entity(body).try_insert(Body);
     let line = container(
         c,
         body,
@@ -260,7 +260,7 @@ fn spawn(c: &mut Commands, s: &Skins, parent: Entity, minimised: bool) {
     c.entity(line).add_child(edit);
     button(c, s, line, "x", Action::Clear, 19., 19.);
     let hint = label(c, s, line, tr("Type to search"));
-    c.entity(hint).insert((
+    c.entity(hint).try_insert((
         Hint,
         TextColor(Color::srgb_u8(148, 148, 148)),
         Node {
@@ -282,7 +282,7 @@ fn spawn(c: &mut Commands, s: &Skins, parent: Entity, minimised: bool) {
         },
         65,
     );
-    c.entity(results).insert(Results);
+    c.entity(results).try_insert(Results);
     let bottom = container(
         c,
         body,
@@ -441,10 +441,10 @@ fn paint(c: &mut Commands, s: &Skins, assets: &AssetServer, parent: Entity, show
         83,
     );
     let name = label(c, s, summary, &shown.title);
-    c.entity(name).insert(TextColor(Color::WHITE));
+    c.entity(name).try_insert(TextColor(Color::WHITE));
     let words = label(c, s, summary, &shown.words);
     c.entity(words)
-        .insert(TextColor(Color::srgb_u8(217, 202, 161)));
+        .try_insert(TextColor(Color::srgb_u8(217, 202, 161)));
     let arrows = container(
         c,
         top,
@@ -458,10 +458,10 @@ fn paint(c: &mut Commands, s: &Skins, assets: &AssetServer, parent: Entity, show
     let prev = button(c, s, arrows, "^", Action::Move(false), 15., 18.);
     let next = button(c, s, arrows, "v", Action::Move(true), 15., 18.);
     if shown.position <= 1 {
-        c.entity(prev).insert(bevy::ui::InteractionDisabled);
+        c.entity(prev).try_insert(bevy::ui::InteractionDisabled);
     }
     if shown.position >= shown.count {
-        c.entity(next).insert(bevy::ui::InteractionDisabled);
+        c.entity(next).try_insert(bevy::ui::InteractionDisabled);
     }
     let filters = container(
         c,
@@ -486,7 +486,7 @@ fn paint(c: &mut Commands, s: &Skins, assets: &AssetServer, parent: Entity, show
         let caption = format!("{} ≤ {level}", tr("Level"));
         let filter = button(c, s, filters, &caption, Action::Level, 87., 16.);
         if shown.level_only {
-            c.entity(filter).insert(bevy::ui::Checked);
+            c.entity(filter).try_insert(bevy::ui::Checked);
         }
     }
     if shown.fields.is_empty() {
@@ -533,7 +533,7 @@ fn paint(c: &mut Commands, s: &Skins, assets: &AssetServer, parent: Entity, show
             tint,
         );
         let caption_text = label(c, s, caption, &format!("{}:", tr(key)));
-        c.entity(caption_text).insert((
+        c.entity(caption_text).try_insert((
             TextLayout::justify(Justify::Right),
             Node {
                 width: percent(100.),
@@ -542,7 +542,7 @@ fn paint(c: &mut Commands, s: &Skins, assets: &AssetServer, parent: Entity, show
             },
         ));
         let v = label(c, s, line, val);
-        c.entity(v).insert((
+        c.entity(v).try_insert((
             TextColor(Color::srgb_u8(233, 233, 233)),
             Node {
                 flex_grow: 1.,
