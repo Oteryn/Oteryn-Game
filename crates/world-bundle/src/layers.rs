@@ -5,7 +5,7 @@ use crate::{
     sector,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -55,83 +55,118 @@ pub fn validate(manifest: &Manifest, layers: &[Layer]) -> Result<(), Error> {
     Ok(())
 }
 
-/// Compose only layers admitted by this bundle; the caller supplies the epoch selection.
-/// No layer precedence is invented: overlapping selections are refused.
-pub fn compose(bundle: &mut crate::bundle::Bundle, selected: &[&str]) -> Result<(), Error> {
-    let mut palette = bundle.manifest.palette.clone();
-    let mut occupied = BTreeSet::new();
-    let mut replacements = BTreeMap::new();
-    for key in selected {
-        let layer = bundle
-            .layers
-            .iter()
-            .find(|layer| layer.key == *key)
-            .ok_or_else(|| Error::Key(format!("layer not compiled: {key}")))?;
-        let offset =
-            u32::try_from(palette.len()).map_err(|_| Error::Limit("layer palette".into()))?;
-        palette.extend_from_slice(&layer.palette);
-        for sector in &layer.sectors {
-            for tile in &sector.tiles {
-                if !occupied.insert((sector.floor, tile.y, tile.x)) {
-                    return Err(Error::Family("selected layers overlap".into()));
+/// Hands every sector of a bundle to its visitor in table order.
+pub type SectorVisitor<'a> = dyn FnMut(&Manifest, Sector) -> Result<(), Error> + 'a;
+
+/// The layers one epoch selects, laid over the base bundle one sector at a time: the World
+/// has millions of tiles, so the decoded base is never kept.
+#[derive(Clone, Debug)]
+pub struct Selection {
+    /// The base manifest with the palettes of the selected layers appended.
+    manifest: Manifest,
+    /// The replacing tiles by sector, then by `(y, x)`.
+    sectors: BTreeMap<(i8, u16, u16), BTreeMap<(u16, u16), sector::Tile>>,
+}
+
+impl Selection {
+    /// Select only layers admitted by this bundle; the caller supplies the epoch selection.
+    /// No layer precedence is invented: overlapping selections are refused.
+    pub fn new(mut manifest: Manifest, layers: &[Layer], selected: &[&str]) -> Result<Self, Error> {
+        let mut sectors: BTreeMap<_, BTreeMap<_, _>> = BTreeMap::new();
+        for key in selected {
+            let layer = layers
+                .iter()
+                .find(|layer| layer.key == *key)
+                .ok_or_else(|| Error::Key(format!("layer not compiled: {key}")))?;
+            let offset = u32::try_from(manifest.palette.len())
+                .map_err(|_| Error::Limit("layer palette".into()))?;
+            manifest.palette.extend_from_slice(&layer.palette);
+            for sector in &layer.sectors {
+                let tiles = sectors.entry(crate::bundle::order(sector)).or_default();
+                for tile in &sector.tiles {
+                    let mut tile = tile.clone();
+                    for item in &mut tile.items {
+                        item.palette = item
+                            .palette
+                            .checked_add(offset)
+                            .ok_or_else(|| Error::Limit("layer palette".into()))?;
+                    }
+                    if tiles.insert((tile.y, tile.x), tile).is_some() {
+                        return Err(Error::Family("selected layers overlap".into()));
+                    }
                 }
-                let mut tile = tile.clone();
-                for item in &mut tile.items {
-                    item.palette = item
-                        .palette
-                        .checked_add(offset)
-                        .ok_or_else(|| Error::Limit("layer palette".into()))?;
-                }
-                replacements.insert((sector.floor, sector.sy, sector.sx, tile.y, tile.x), tile);
             }
         }
+        Ok(Self { manifest, sectors })
     }
-    let mut sectors = BTreeMap::new();
-    for s in &bundle.sectors {
-        for tile in &s.tiles {
-            sectors.insert((s.floor, s.sy, s.sx, tile.y, tile.x), tile.clone());
-        }
+
+    pub fn manifest(&self) -> &Manifest {
+        &self.manifest
     }
-    for (at, tile) in &replacements {
-        if sectors.get(at).is_some_and(|base| base.house != 0) {
-            return Err(Error::Family("layer intersects base house".into()));
-        }
-        sectors.insert(*at, tile.clone());
-    }
-    let mut grouped: BTreeMap<_, Vec<_>> = BTreeMap::new();
-    for ((floor, sy, sx, _, _), tile) in sectors {
-        grouped.entry((floor, sy, sx)).or_default().push(tile);
-    }
-    let tiles: usize = grouped.values().map(Vec::len).sum();
-    let entries: usize = grouped
-        .values()
-        .flatten()
-        .map(|tile| tile.items.len())
-        .sum();
-    if tiles > crate::bundle::BUNDLE_BUDGET.tiles || entries > crate::bundle::BUNDLE_BUDGET.entries
-    {
-        return Err(Error::Limit("composed layer totals".into()));
-    }
-    bundle.manifest.palette = palette;
-    bundle.sectors = grouped
-        .into_iter()
-        .map(|((floor, sy, sx), tiles)| Sector {
+
+    /// Runs `base` and hands `visitor` its sectors with the selected tiles laid over them,
+    /// still in table order.
+    pub fn stream<T>(
+        &self,
+        base: impl FnOnce(&mut SectorVisitor<'_>) -> Result<T, Error>,
+        visitor: &mut SectorVisitor<'_>,
+    ) -> Result<T, Error> {
+        let (mut tiles, mut entries) = (0usize, 0usize);
+        let mut emit = |sector: Sector| {
+            tiles += sector.tiles.len();
+            entries += sector
+                .tiles
+                .iter()
+                .map(|tile| tile.items.len())
+                .sum::<usize>();
+            if tiles > crate::bundle::BUNDLE_BUDGET.tiles
+                || entries > crate::bundle::BUNDLE_BUDGET.entries
+            {
+                return Err(Error::Limit("composed layer totals".into()));
+            }
+            visitor(&self.manifest, sector)
+        };
+        let own = |(floor, sy, sx): (i8, u16, u16), tiles: &BTreeMap<_, sector::Tile>| Sector {
             floor,
             sy,
             sx,
-            tiles,
-        })
-        .collect();
-    Ok(())
+            tiles: tiles.values().cloned().collect(),
+        };
+        let mut pending = self.sectors.iter().peekable();
+        let read = base(&mut |_, mut sector| {
+            let at = crate::bundle::order(&sector);
+            while let Some((before, tiles)) = pending.next_if(|(next, _)| **next < at) {
+                emit(own(*before, tiles))?;
+            }
+            if let Some((_, tiles)) = pending.next_if(|(next, _)| **next == at) {
+                for (cell, tile) in tiles {
+                    match sector
+                        .tiles
+                        .binary_search_by_key(cell, |base| (base.y, base.x))
+                    {
+                        Ok(index) if sector.tiles[index].house != 0 => {
+                            return Err(Error::Family("layer intersects base house".into()));
+                        }
+                        Ok(index) => sector.tiles[index] = tile.clone(),
+                        Err(index) => sector.tiles.insert(index, tile.clone()),
+                    }
+                }
+            }
+            emit(sector)
+        })?;
+        for (after, tiles) in pending {
+            emit(own(*after, tiles))?;
+        }
+        Ok(read)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::bundle::{BuildClass, Extent, FORMAT, Family, Identity, Manifest, VERSION};
-    #[test]
-    fn failed_composition_preserves_palette_and_sectors() {
-        let manifest = Manifest {
+    fn manifest() -> Manifest {
+        Manifest {
             subareas: Default::default(),
             format: FORMAT.into(),
             min_reader_version: VERSION,
@@ -152,7 +187,12 @@ mod tests {
             dropped_teleports: vec![],
             spawns: Default::default(),
             npcs: Default::default(),
-        };
+        }
+    }
+
+    #[test]
+    fn a_refused_selection_composes_nothing() {
+        let manifest = manifest();
 
         let tile = sector::Tile {
             x: 0,
@@ -181,22 +221,100 @@ mod tests {
             palette,
             sectors: vec![layer_sector],
         };
-        for selection in [
-            vec!["event"],
-            vec!["event", "missing"],
-            vec!["event", "event"],
-        ] {
-            let mut bundle = crate::bundle::Bundle {
-                manifest: manifest.clone(),
-                sectors: vec![sector.clone()],
-                layers: vec![layer.clone()],
-                spawns: Default::default(),
-                npcs: Default::default(),
-                digest: [0; 32],
-            };
-            assert!(compose(&mut bundle, &selection).is_err());
-            assert_eq!(bundle.manifest, manifest);
-            assert_eq!(bundle.sectors, vec![sector.clone()]);
+        let base = |visitor: &mut SectorVisitor<'_>| visitor(&manifest, sector.clone());
+        let layers = [layer];
+        // The base tile belongs to a House.
+        let event = Selection::new(manifest.clone(), &layers, &["event"]).expect("one layer");
+        assert!(event.stream(base, &mut |_, _| Ok(())).is_err());
+        for selection in [vec!["event", "missing"], vec!["event", "event"]] {
+            assert!(Selection::new(manifest.clone(), &layers, &selection).is_err());
         }
+    }
+
+    #[test]
+    fn selected_tiles_are_laid_over_the_base_in_table_order() -> Result<(), Error> {
+        let tile = |x, y, palette: &[u32]| sector::Tile {
+            x,
+            y,
+            flags: 0,
+            house: 0,
+            zones: vec![],
+            items: palette
+                .iter()
+                .map(|palette| sector::Item {
+                    palette: *palette,
+                    depth: 0,
+                    attrs: Default::default(),
+                })
+                .collect(),
+        };
+        let sector = |floor, sx, tiles| Sector {
+            floor,
+            sx,
+            sy: 0,
+            tiles,
+        };
+        let entry = |id| PaletteEntry {
+            key: format!("item/{id}"),
+            family: Family::Item,
+            id,
+            terrain: None,
+        };
+        let layer = |key: &str, sectors| Layer {
+            key: key.into(),
+            palette: vec![entry(7)],
+            sectors,
+        };
+        let layers = [
+            layer(
+                "a",
+                vec![
+                    sector(-7, 0, vec![tile(2, 0, &[0])]),
+                    sector(-6, 1, vec![tile(32, 0, &[0])]),
+                ],
+            ),
+            layer("b", vec![sector(-7, 1, vec![tile(33, 0, &[0])])]),
+        ];
+        let mut manifest = manifest();
+        manifest.palette = vec![entry(1)];
+        let selection = Selection::new(manifest, &layers, &["a", "b"])?;
+        assert_eq!(selection.manifest().palette.len(), 3);
+        let mut seen = Vec::new();
+        selection.stream(
+            |visitor| {
+                let base = Manifest {
+                    palette: vec![entry(1)],
+                    ..selection.manifest().clone()
+                };
+                visitor(
+                    &base,
+                    sector(
+                        -7,
+                        0,
+                        vec![tile(1, 0, &[0]), tile(2, 0, &[0, 0]), tile(3, 0, &[0])],
+                    ),
+                )?;
+                visitor(&base, sector(-6, 0, vec![tile(0, 0, &[0])]))
+            },
+            &mut |manifest, sector| {
+                assert_eq!(manifest.palette.len(), 3);
+                seen.push(sector);
+                Ok(())
+            },
+        )?;
+        assert_eq!(
+            seen,
+            [
+                sector(
+                    -7,
+                    0,
+                    vec![tile(1, 0, &[0]), tile(2, 0, &[1]), tile(3, 0, &[0])],
+                ),
+                sector(-7, 1, vec![tile(33, 0, &[2])]),
+                sector(-6, 0, vec![tile(0, 0, &[0])]),
+                sector(-6, 1, vec![tile(32, 0, &[1])]),
+            ]
+        );
+        Ok(())
     }
 }
