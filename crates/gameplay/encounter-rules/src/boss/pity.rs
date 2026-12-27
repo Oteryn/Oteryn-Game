@@ -11,7 +11,16 @@
 use oteryn_protocol_oteryn::boss_difficulty::{MAX_PITY_BONUS_PERMILLE, boss_maximum};
 
 /// Each boss victory without a pity drop adds 10% of the base chance (owner decision 2026-11-11).
-pub const PITY_STEP_PERMILLE: u16 = 100;
+pub const PITY_STEP_PERMILLE: u16 = {
+    let mut reader = oteryn_gameplay_domain::domain::const_json::ConstJson::new(include_str!(
+        "../../../../../content/encounters/bosses/pity.json"
+    ));
+    reader.token(b'{');
+    reader.field("step_permille");
+    let step = reader.u16();
+    reader.finish_object();
+    step
+};
 /// The bonus stops at +200% of base, a 3x chance, after 20 victories (owner decision 2026-11-11).
 pub const PITY_CAP_PERMILLE: u16 = MAX_PITY_BONUS_PERMILLE;
 /// The durable counter saturates at the PostgreSQL SMALLINT maximum.
@@ -98,6 +107,7 @@ static PITY: std::sync::LazyLock<PityData> = std::sync::LazyLock::new(|| {
 
 #[test]
 fn pity_content_loads() {
+    assert_eq!(PITY_STEP_PERMILLE, 100);
     assert!(PITY.moonsilver.is_sorted());
 }
 
