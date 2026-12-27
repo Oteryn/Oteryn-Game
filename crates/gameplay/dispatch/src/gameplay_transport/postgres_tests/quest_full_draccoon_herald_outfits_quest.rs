@@ -31,7 +31,7 @@ fn cook_then_both_herald_addons() -> TestResult {
         256 << 20,
         || {
             run(async |admin| {
-                let h = Harness::create_with_admission_seed(admin, "herald", true, false).await?;
+                let h = Harness::create_appearance(admin, "herald").await?;
                 let result = journey(&h).await;
                 h.cleanup().await?;
                 result
@@ -166,6 +166,12 @@ async fn journey(h: &Harness) -> TestResult {
         .await
         .map_err(debug)?;
     super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+        h,
+        &owner,
+        admitted.game_session_id,
+    )
+    .await?;
     super::w11_journey_session::prepare(&deps, &owner, &mut admitted).await?;
     // Buy Wings early to prove the base-outfit gate and keep the same item for s3.
     admitted.continuity.selected_capabilities =
