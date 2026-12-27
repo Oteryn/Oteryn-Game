@@ -481,3 +481,22 @@ fn offline_skills_use_the_regular_projection_and_resource_units() {
         assert_eq!(resource_text(index, values[index].unwrap()), caption);
     }
 }
+
+#[test]
+fn narrow_skill_columns_fit_without_growing_or_losing_their_left_edge() {
+    for zoom in [1., 1.22, 1.5, 2.] {
+        let fit = super::fit_width(80. * zoom, 100. * zoom);
+        assert!((fit.scale.x - 0.8).abs() < 0.0001);
+        assert_eq!(fit.scale.y, 1.);
+        let Val::Percent(offset) = fit.translation.x else {
+            panic!("relative origin")
+        };
+        assert!((offset + 10.).abs() < 0.001);
+        assert_eq!(
+            super::fit_width(100. * zoom, 80. * zoom),
+            UiTransform::IDENTITY
+        );
+    }
+    assert_eq!(super::fit_width(0., 100.), UiTransform::IDENTITY);
+    assert_eq!(super::fit_width(60., f32::NAN), UiTransform::IDENTITY);
+}

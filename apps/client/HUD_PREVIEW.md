@@ -50,6 +50,12 @@ F10 opens the live inspector. Select a widget and check its source file, line, g
 
 Repeat at 1280 x 720, 1920 x 1080 and 2560 x 1440. Check bottom chat, toolbar, unclipped glyphs and both states of a filter. Collapse and restore Battle List by clicking its scaled header control. Recheck after returning to the baseline. Record the commit, backend, resolution, zoom and reference revision with each result. Keep captures, local profiles, scratch files and credentials out of Git.
 
+## Checking typography and zoom
+
+Use the F10 text controls at fixed viewport size. Compare Skills, the chat input, channel names and action hotkeys after at least three frames. Module font size is the base size plus the F10 delta, then multiplied by the module zoom. The independent chat and action bar zoom levels remain unchanged. The Skills rows reserve a five-unit gap and reduce horizontal glyph width only when a column runs out of space.
+
+Try 100%, 122%, 150% and 200% UI scale. In Skills, check the gap between XP Gain Rate and 200.00% and verify that long Polish captions fit. Close F10 without saving and compare the same crops to the initial capture. Keep the pointer outside the regions under test to avoid hover differences.
+
 ## Checking action bar controls
 
 The local game/actionbar folder under OTERYN_UI_ICON_ROOT is optional. The arrow-left, arrow-right, arrow-up and arrow-down PNG files and their double-arrow counterparts are one set. Each 17 by 51 sheet contains three stacked frames for normal, pressed and disabled states. If any direction is missing, the preview keeps the text arrows for all orientations. The 8 by 12 locked.png and unlocked.png files are a separate pair.

@@ -52,6 +52,10 @@ fn apply_face(font: &mut TextFont, small: bool, look: Typography) {
         FontSmoothing::None
     };
 }
+/// Module-specific scaling must run after the editor has applied its font settings.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TypographyApplied;
+
 fn typography(
     theme: Option<Res<Typography>>,
     mut faces: Query<(&UiFace, &mut TextFont, &mut TextColor), Without<ButtonCaption>>,
@@ -246,7 +250,12 @@ impl Plugin for GlobalUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Assets<Image>>()
             .add_systems(PostUpdate, (button_skins, button_captions, button_icons))
-            .add_systems(PostUpdate, typography.before(UiSystems::Layout))
+            .add_systems(
+                PostUpdate,
+                typography
+                    .in_set(TypographyApplied)
+                    .before(UiSystems::Layout),
+            )
             .add_systems(
                 PostUpdate,
                 frames::project

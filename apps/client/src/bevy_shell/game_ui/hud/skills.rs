@@ -78,7 +78,7 @@ fn skill_color(family: u8) -> Color {
 }
 pub(super) fn install(app: &mut App) {
     interaction::install(app);
-    app.add_systems(Update, resources.after(project))
+    app.add_systems(Update, (resources.after(project), fit_columns))
         .add_systems(Startup, setup.after(super::setup))
         .add_systems(Update, project.after(super::project));
 }
@@ -89,22 +89,22 @@ fn skill_caption(label: &'static str) -> &'static str {
     }
     match label {
         "Level" => "Poziom",
-        "Experience" => "Dośw.",
+        "Experience" => "Doświadczenie",
         "XP Gain Rate" => "Tempo PD",
         "XP Boost" => "Premia PD",
-        "Hit Points" => "Życie",
+        "Hit Points" => "Punkty uderzeń",
         "Mana" => "Mana",
         "Soul Points" => "Punkty duszy",
         "Capacity" => "Udźwig",
         "Speed" => "Prędkość",
         "Food" => "Jedzenie",
-        "Stamina" => "Kondycja",
+        "Stamina" => "Wytrzymałość",
         "Offline Training" => "Trening offline",
         "Unlimited" => "Bez limitu",
-        "Magic" => "Magia",
+        "Magic" => "Poziom magiczny",
         "Fist" => "Walka wręcz",
-        "Club" => "Broń obuchowa",
-        "Sword" => "Miecz",
+        "Club" => "Walka obuchem",
+        "Sword" => "Atak mieczem",
         "Axe" => "Topór",
         "Distance" => "Dystans",
         "Shielding" => "Tarcza",
@@ -159,7 +159,7 @@ fn setup(
         let value = commands
             .spawn((Base(index), source::text("", font.clone())))
             .id();
-        commands.entity(line).add_children(&[label, value]);
+        populate_line(&mut commands, line, label, value);
         commands.entity(header).add_child(line);
         if index == 0 {
             let (track, fill) = progress(&mut commands);
@@ -205,7 +205,7 @@ fn setup(
                 },
             ))
             .id();
-        commands.entity(line).add_children(&[label, value]);
+        populate_line(&mut commands, line, label, value);
         commands.entity(container).add_child(line);
         if index == 8 {
             let (track, fill) = progress(&mut commands);
@@ -226,7 +226,7 @@ fn setup(
             ))
             .id();
         let value = commands.spawn(source::text("12:00", font.clone())).id();
-        commands.entity(line).add_children(&[caption, value]);
+        populate_line(&mut commands, line, caption, value);
         let (track, fill) = progress(&mut commands);
         commands.entity(fill).try_insert((
             Node {
@@ -280,18 +280,72 @@ fn setup(
             .try_insert(Track(index))
             .add_child(icon);
         commands.entity(fill).try_insert(Fill(index));
-        commands.entity(line).add_children(&[label, value]);
+        populate_line(&mut commands, line, label, value);
         commands.entity(slot).add_children(&[line, track]);
         commands.entity(root).add_child(slot);
     }
     commands.entity(regions.skills).add_child(root);
 }
+#[derive(Component)]
+struct SkillColumn;
+
+fn populate_line(commands: &mut Commands, line: Entity, label: Entity, value: Entity) {
+    commands.entity(label).try_insert((
+        SkillColumn,
+        Node {
+            min_width: px(0.),
+            ..default()
+        },
+    ));
+    commands.entity(value).try_insert((
+        SkillColumn,
+        Node {
+            min_width: px(0.),
+            max_width: percent(65.),
+            flex_shrink: 0.,
+            ..default()
+        },
+    ));
+    commands.entity(line).add_children(&[label, value]);
+}
+
+// Both widths are physical pixels. Preserve natural glyph size whenever it fits.
+// Pin the left edge so scaling cannot shift labels into the adjacent value.
+fn fit_width(width: f32, text: f32) -> UiTransform {
+    if !width.is_finite() || !text.is_finite() || width <= 0. || text <= width {
+        return UiTransform::IDENTITY;
+    }
+    let factor = width / text;
+    let mut transform = UiTransform::from_scale(Vec2::new(factor, 1.));
+    transform.translation.x = percent((factor - 1.) * 50.);
+    transform
+}
+
+#[allow(clippy::type_complexity)]
+fn fit_columns(
+    mut columns: Query<
+        (&ComputedNode, &bevy::text::TextLayoutInfo, &mut UiTransform),
+        (
+            With<SkillColumn>,
+            Or<(Changed<ComputedNode>, Changed<bevy::text::TextLayoutInfo>)>,
+        ),
+    >,
+) {
+    for (node, layout, mut transform) in &mut columns {
+        let next = fit_width(node.size().x, layout.size.x);
+        if *transform != next {
+            *transform = next;
+        }
+    }
+}
+
 /// SkillWidgetEntry.qml: one 15 px label/value line.
 fn row_line(commands: &mut Commands) -> Entity {
     commands
         .spawn(Node {
             width: percent(100.),
             height: px(ROW_HEIGHT),
+            column_gap: px(5.),
             justify_content: JustifyContent::SpaceBetween,
             align_items: AlignItems::Center,
             overflow: Overflow::clip(),
