@@ -62,6 +62,29 @@ async fn scenario(h: &Harness) -> TestResult {
         .into_iter()
         .find(|row| row.key == "oteryn:quest-reward/waterskin-of-mead-mine-handoff")
         .ok_or("mine handoff")?;
+    // Crystal lurik.lua:98-139 and nor.lua:62-68: offer, acceptance, crystal, report.
+    let callbacks = reward_callbacks::load()?;
+    let mut mission = None;
+    for (key, before, after) in [
+        ("contact-offer", None, None),
+        ("contact-accept", Some(1), Some(2)),
+        ("memory-crystal", Some(2), Some(3)),
+    ] {
+        let key = format!("oteryn:quest-reward/waterskin-of-mead-{key}");
+        let row = callbacks
+            .iter()
+            .find(|row| row.key == key)
+            .ok_or("Nor contact step")?;
+        assert_eq!(row.quest, handoff.quest);
+        let step = row
+            .storage
+            .iter()
+            .find(|s| !s.preserve && s.track.ends_with("mission08"));
+        assert_eq!(step.map(|s| s.maximum), before, "{key}");
+        assert_eq!(step.map(|s| s.set), after, "{key}");
+        mission = mission.or(step.map(|s| s.track.clone()));
+    }
+    assert!(mission.is_some());
     let lurik = placement(&handoff.npc)?;
     let barrel = super::quest_world_callbacks_fixtures::callback(super::l6_mead_fixtures::NAME)?;
     assert_eq!(barrel.quest, handoff.quest);

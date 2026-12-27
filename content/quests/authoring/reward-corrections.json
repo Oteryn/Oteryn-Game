@@ -1,0 +1,484 @@
+{
+  "schema": 1,
+  "documents": {
+    "content/quests/npc-callbacks/no-rest-for-the-wicked.json": {
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/collect_essences",
+          "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
+          "initial": 0,
+          "min": 0,
+          "max": 1,
+          "writable": true,
+          "sources": [
+            "https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler#To_boldly_go..."
+          ]
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/tower_crystals",
+          "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
+          "initial": 0,
+          "min": 0,
+          "max": 1,
+          "writable": true,
+          "sources": [
+            "https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler#A_ward_winning"
+          ]
+        }
+      ],
+      "callbacks": [
+        {
+          "key": "oteryn:quest-reward/nrwicked-lai-initial-essences",
+          "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
+          "npc": "oteryn:npc.lai",
+          "keywords": [
+            "essences"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i49909",
+              "count": 100
+            }
+          ],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "These essences will help protect you from the mist in the catacombs. Ask me about your next mission."
+          ],
+          "sources": [
+            "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/questlog",
+              "minimum": 1,
+              "maximum": 1
+            }
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/nrwicked-lai-collect-essences",
+          "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
+          "npc": "oteryn:npc.lai",
+          "keywords": [
+            "mission"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/collect_essences",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            }
+          ],
+          "take": [],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Collect 100 demonic core essences from the inferniarchs and bring them to me. I can use the essences to drive back the mist in the catacombs."
+          ],
+          "sources": [
+            "https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler#To_boldly_go..."
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/questlog",
+              "minimum": 1,
+              "maximum": 1
+            },
+            {
+              "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences",
+              "minimum": 0,
+              "maximum": 0
+            }
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/nrwicked-lai-tower-crystals",
+          "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
+          "npc": "oteryn:npc.lai",
+          "keywords": [
+            "mission"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/tower_crystals",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            }
+          ],
+          "take": [],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Activate the ancient crystal in the northwest tower first. Then activate the northeast, southeast and southwest crystals before the first loses its energy."
+          ],
+          "sources": [
+            "https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler#A_ward_winning"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/questlog",
+              "minimum": 1,
+              "maximum": 1
+            },
+            {
+              "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences",
+              "minimum": 1,
+              "maximum": 1
+            }
+          ]
+        }
+      ]
+    },
+    "content/quests/npc-callbacks/quest-handoffs.json": {
+      "callbacks": [
+        {
+          "key": "oteryn:quest-reward/waterskin-of-mead-contact-offer",
+          "quest": "oteryn:quest.the_ice_islands_quest",
+          "npc": "oteryn:npc.lurik",
+          "keywords": [
+            "mission"
+          ],
+          "topic": 0,
+          "next_topic": 2,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+              "minimum": 32,
+              "maximum": 32,
+              "set": 32,
+              "preserve": true
+            }
+          ],
+          "take": [],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "You are the one who became an honorary barbarian! The one who made friends with the grim local musher and helped the shamans of Nibelor! The one they call old bearhugg ... erm ... I mean indeed I might have a mission for someone like you ...",
+            "We are trying to find out what is happening in the raider camps. Through our connection to the shamans we could get a covered contact in their major camp far to the south. We equipped our contact with a memory crystal so he could report all he knew ...",
+            "We need you to recover this crystal. Travel to the southern camp of the raiders and find our contact man there. Get the memory crystal and bring it here. The society and the shamans will then decide our next steps. Do you think you can do this?"
+          ],
+          "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lurik.lua:98-104"
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/waterskin-of-mead-contact-accept",
+          "quest": "oteryn:quest.the_ice_islands_quest",
+          "npc": "oteryn:npc.lurik",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 2,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+              "minimum": 32,
+              "maximum": 32,
+              "set": 33
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission08",
+              "minimum": 0,
+              "maximum": 1,
+              "set": 2
+            }
+          ],
+          "take": [],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Excellent. Just report about your mission when you got the memory crystal."
+          ],
+          "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lurik.lua:135-139"
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/waterskin-of-mead-memory-crystal",
+          "quest": "oteryn:quest.the_ice_islands_quest",
+          "npc": "oteryn:npc.nor",
+          "keywords": [
+            "crystal"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+              "minimum": 33,
+              "maximum": 33,
+              "set": 33,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission08",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 3
+            }
+          ],
+          "take": [],
+          "give": {
+            "item": "oteryn:item.tibia.i7281",
+            "count": 1
+          },
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Here, take the memory crystal and leave immediately."
+          ],
+          "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nor.lua:62-68"
+          ]
+        }
+      ]
+    },
+    "content/quests/shared-reward-callbacks.json": {
+      "callbacks": [
+        {
+          "key": "oteryn:quest-reward/l4-royal-costume-base",
+          "quest": "oteryn:quest.royal_costume_outfits_quest",
+          "npc": "oteryn:npc.percybald",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 16,
+          "next_topic": 15,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/outfit_quest/royal_costume_outfit",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 1
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i22516",
+              "count": 15000
+            },
+            {
+              "item": "oteryn:item.tibia.i22721",
+              "count": 12500
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.royal_costume",
+            "addons": 0
+          },
+          "achievement": null,
+          "reply": [
+            "Please accept this armor with my gratitude. Let us remember this day, my friend!"
+          ],
+          "failure_reply": [
+            "You do not have enough tokens for this donation."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l4-royal-costume-crown",
+          "quest": "oteryn:quest.royal_costume_outfits_quest",
+          "npc": "oteryn:npc.percybald",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 18,
+          "next_topic": 15,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/outfit_quest/royal_costume_outfit",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 3
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i22516",
+              "count": 7500
+            },
+            {
+              "item": "oteryn:item.tibia.i22721",
+              "count": 6250
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.royal_costume",
+            "addons": 2
+          },
+          "achievement": null,
+          "reply": [
+            "Please accept this crown with my gratitude. Let us remember this day, my friend!"
+          ],
+          "failure_reply": [
+            "You do not have enough tokens for this donation."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
+          ],
+          "completes": true
+        },
+        {
+          "key": "oteryn:quest-reward/l4-royal-costume-shield",
+          "quest": "oteryn:quest.royal_costume_outfits_quest",
+          "npc": "oteryn:npc.percybald",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 17,
+          "next_topic": 15,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/outfit_quest/royal_costume_outfit",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 2
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i22516",
+              "count": 7500
+            },
+            {
+              "item": "oteryn:item.tibia.i22721",
+              "count": 6250
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.royal_costume",
+            "addons": 1
+          },
+          "achievement": null,
+          "reply": [
+            "Please accept this shield with my gratitude. Let us remember this day, my friend!"
+          ],
+          "failure_reply": [
+            "You do not have enough tokens for this donation."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
+          ]
+        }
+      ]
+    },
+    "content/quests/shared-reward-offers.json": {
+      "offers": [
+        {
+          "npc": "oteryn:npc.percybald",
+          "keywords": [
+            "outfit",
+            "addon",
+            "royal"
+          ],
+          "topic": 0,
+          "any_topic": true,
+          "next_topic": 14,
+          "storage": [],
+          "reply": [
+            "I offer the Royal Costume in exchange for silver and gold tokens. Would you like to make a donation?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.percybald",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 14,
+          "next_topic": 15,
+          "storage": [],
+          "reply": [
+            "The full costume costs 30,000 silver tokens and 25,000 gold tokens.",
+            "The armor costs 15,000 silver and 12,500 gold tokens. The shield and crown each cost 7,500 silver and 6,250 gold tokens.",
+            "Which piece would you like?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.percybald",
+          "keywords": [
+            "armor"
+          ],
+          "topic": 15,
+          "next_topic": 16,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/outfit_quest/royal_costume_outfit",
+              "minimum": -1,
+              "maximum": 0,
+              "set": 1
+            }
+          ],
+          "reply": [
+            "Would you like to donate 15,000 silver tokens and 12,500 gold tokens for the red armor?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.percybald",
+          "keywords": [
+            "crown"
+          ],
+          "topic": 15,
+          "next_topic": 18,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/outfit_quest/royal_costume_outfit",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 3
+            }
+          ],
+          "reply": [
+            "Would you like to donate 7,500 silver tokens and 6,250 gold tokens for the crown?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.percybald",
+          "keywords": [
+            "shield"
+          ],
+          "topic": 15,
+          "next_topic": 17,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/outfit_quest/royal_costume_outfit",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 2
+            }
+          ],
+          "reply": [
+            "Would you like to donate 7,500 silver tokens and 6,250 gold tokens for the shield?"
+          ]
+        }
+      ]
+    }
+  }
+}

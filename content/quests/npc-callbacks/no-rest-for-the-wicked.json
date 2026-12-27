@@ -65,46 +65,6 @@
       ]
     },
     {
-      "key": "oteryn:quest-reward/nrwicked-lai-collect-essences",
-      "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
-      "npc": "oteryn:npc.lai",
-      "keywords": [
-        "mission"
-      ],
-      "topic": 0,
-      "next_topic": 0,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/collect_essences",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Collect 100 demonic core essences from the inferniarchs and bring them to me. I can use the essences to drive back the mist in the catacombs."
-      ],
-      "sources": [
-        "https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler#To_boldly_go..."
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/questlog",
-          "minimum": 1,
-          "maximum": 1
-        },
-        {
-          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences",
-          "minimum": 0,
-          "maximum": 0
-        }
-      ]
-    },
-    {
       "key": "oteryn:quest-reward/nrwicked-lai-initial-essences",
       "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
       "npc": "oteryn:npc.lai",
@@ -141,6 +101,46 @@
           "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/questlog",
           "minimum": 1,
           "maximum": 1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/nrwicked-lai-collect-essences",
+      "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
+      "npc": "oteryn:npc.lai",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/collect_essences",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Collect 100 demonic core essences from the inferniarchs and bring them to me. I can use the essences to drive back the mist in the catacombs."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler#To_boldly_go..."
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/questlog",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences",
+          "minimum": 0,
+          "maximum": 0
         }
       ]
     },

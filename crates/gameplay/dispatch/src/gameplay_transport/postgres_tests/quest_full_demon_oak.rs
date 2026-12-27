@@ -67,6 +67,13 @@ async fn visit(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         (270, 310, Some(51))
     );
 
+    // Fandom: the quest needs Premium, and the last cut earns Herbicide from any side.
+    assert!(entrance.requires_premium);
+    for side in ["bird", "face", "left", "right"] {
+        let cut = callback(&format!("demon-oak/{side}/clear"))?;
+        assert_eq!(cut.achievements, ["oteryn:achievement/herbicide"], "{side}");
+    }
+
     super::questpc6_fibula_route_fixtures::level(
         walk.owner,
         walk.admitted,

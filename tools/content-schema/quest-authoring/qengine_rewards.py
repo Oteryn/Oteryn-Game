@@ -560,6 +560,34 @@ def cover_legacy_addon_slots(outfits, legacy_outfits, mappings):
                 )
 
 
+def correction_key(row):
+    """Offers carry no key: their speaker, keywords, topic and guards identify them."""
+    if "key" in row:
+        return row["key"]
+    fields = ("npc", "keywords", "topic", "next_topic", "storage", "requires")
+    return json.dumps([row.get(field) for field in fields])
+
+
+def apply_corrections(generated):
+    """Apply the authored rows of reward-corrections.json, replacing rows by key."""
+    corrections = json.loads(
+        (ROOT / "content/quests/authoring/reward-corrections.json").read_text("utf-8")
+    )
+    for path, lists in corrections["documents"].items():
+        document = json.loads(generated[path])
+        for name, rows in lists.items():
+            target = document[name]
+            positions = {correction_key(row): i for i, row in enumerate(target)}
+            for row in rows:
+                position = positions.get(correction_key(row))
+                if position is None:
+                    target.append(row)
+                else:
+                    target[position] = row
+        generated[path] = encoded(document)
+    return generated
+
+
 def build():
     rottin = ROOT / "content/quests/npc-callbacks/rottin-wood.json"
     validate_callbacks(json.loads(rottin.read_bytes()))
@@ -6028,7 +6056,7 @@ def build():
         relocation["occupants"] = "top"
     authored["callbacks"].extend(q115_dream_warden.world_rows(access, storage))
     generated[authored_path] = encoded(authored)
-    return generated
+    return apply_corrections(generated)
 
 
 def nomads_land():
