@@ -14,8 +14,10 @@ use crate::foundation::{
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row, Transaction};
+mod icon_facts;
 pub mod ingress;
 mod notices;
+pub use icon_facts::{PartyIconFacts, PartyIconPlayer};
 pub use notices::MembershipNotice;
 type Result<T> = std::result::Result<T, SpellItemError>;
 fn reject(s: &'static str) -> SpellItemError {
