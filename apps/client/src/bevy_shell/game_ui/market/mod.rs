@@ -35,7 +35,7 @@ struct Action {
     key: Key,
     kind: Kind,
 }
-use actions::Kind;
+use actions::{Kind, activate};
 use drafts::{Draft, DraftRole, Drafts};
 #[derive(Component)]
 struct Overlay;
@@ -239,20 +239,6 @@ fn project(
         });
     }
     state.seen = Some(panel);
-}
-fn activate(
-    event: On<Activate>,
-    actions: Query<&Action>,
-    fields: Query<(Entity, &EditableText), With<Search>>,
-    owner: NonSend<HostOwner>,
-    mut state: ResMut<State>,
-    guard: ModalGuard,
-) {
-    if guard.allows(event.entity)
-        && let Ok(action) = actions.get(event.entity)
-    {
-        actions::submit(&owner, &mut state, *action, event.entity, &fields);
-    }
 }
 fn keyboard(
     mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,

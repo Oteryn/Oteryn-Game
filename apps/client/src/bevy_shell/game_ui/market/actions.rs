@@ -304,3 +304,18 @@ pub(super) fn finish_character_filter(owner: &HostOwner, state: &mut State) {
         }
     }
 }
+
+pub(super) fn activate(
+    event: On<Activate>,
+    actions: Query<&Action>,
+    fields: Query<(Entity, &EditableText), With<Search>>,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+    guard: ModalGuard,
+) {
+    if guard.allows(event.entity)
+        && let Ok(action) = actions.get(event.entity)
+    {
+        submit(&owner, &mut state, *action, event.entity, &fields);
+    }
+}
