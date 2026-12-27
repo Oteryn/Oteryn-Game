@@ -794,4 +794,6 @@ async fn fishing_wire_reply(
 
 include!("standard_fishing/gathering_cases.rs");
 include!("standard_fishing/gathering_scenario.rs");
-include!("standard_fishing/water_variants.rs");
+#[path = "standard_fishing/water_variants.rs"]
+mod water_variants;
+use water_variants::{assert_catch, assert_deposit, assert_next_save, fish_corpse, river_reset, seed_day};
