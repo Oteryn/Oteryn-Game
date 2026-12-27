@@ -25,7 +25,11 @@ use std::path::{Path, PathBuf};
 
 /// Fixture modules with inherent methods for a product type; an `impl` cannot leave its crate.
 const EXTENSIONS: &[&str] = &[
+    // `ComposedFreshAdmission`: pauses and holds a Soul War source use.
+    "gameplay_transport::item_use::soul_war_source::test_pause",
     // `ComposedFreshAdmission`: drives the Soulpit owner.
+    "gameplay_transport::soulpit::completion_notice",
+    "gameplay_transport::soulpit::owner_runtime",
     "gameplay_transport::soulpit::source_owner_compat",
 ];
 
