@@ -17,24 +17,21 @@ pub enum GeometryError {
     InvalidMatrix,
     MissingDiagonal,
 }
-oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/combat/circle-area.json"),
-    rings: [[u8; 13]; 13],
-);
-
-#[test]
-fn loads_circle_area() -> Result<(), serde_json::Error> {
-    let json: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../content/combat/circle-area.json"
-    ))?;
-    assert_eq!(
-        json,
-        serde_json::json!({
-            "rings": PROFILE.rings,
-        })
-    );
-    Ok(())
-}
-const RADIUS: [[u8; 13]; 13] = PROFILE.rings;
+const RADIUS: [[u8; 13]; 13] = [
+    [0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 8, 8, 7, 8, 8, 0, 0, 0, 0],
+    [0, 0, 0, 8, 7, 6, 6, 6, 7, 8, 0, 0, 0],
+    [0, 0, 8, 7, 6, 5, 5, 5, 6, 7, 8, 0, 0],
+    [0, 8, 7, 6, 5, 4, 4, 4, 5, 6, 7, 8, 0],
+    [0, 8, 6, 5, 4, 3, 2, 3, 4, 5, 6, 8, 0],
+    [8, 7, 6, 5, 4, 2, 1, 2, 4, 5, 6, 7, 8],
+    [0, 8, 6, 5, 4, 3, 2, 3, 4, 5, 6, 8, 0],
+    [0, 8, 7, 6, 5, 4, 4, 4, 5, 6, 7, 8, 0],
+    [0, 0, 8, 7, 6, 5, 5, 5, 6, 7, 8, 0, 0],
+    [0, 0, 0, 8, 7, 6, 6, 6, 7, 8, 0, 0, 0],
+    [0, 0, 0, 0, 8, 8, 7, 8, 8, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0],
+];
 pub fn offsets(
     area: &ProjectV2AbilityArea,
     facing: Facing,

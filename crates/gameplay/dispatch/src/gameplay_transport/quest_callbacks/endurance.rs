@@ -1,21 +1,188 @@
 //! Endurance trials of the players who stand in their rooms, in Channel memory only.
 //! The row that a passed trial opens owns the durable progress.
 use super::*;
-#[cfg(test)]
-#[allow(unused_imports)]
-use world_callbacks::Endurance;
+use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
+use std::collections::HashMap;
+use world_callbacks::{BEAT_SECONDS, Endurance};
 
-#[cfg(test)]
-#[allow(unused_imports)]
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::endurance::Trials;
+struct Watch {
+    actor: ExactActorRef,
+    rule: Endurance,
+    counted: u32,
+    passed: bool,
+    inside: bool,
+    /// The next beat inside the room; outside it only looks whether the player is still online.
+    next_beat_us: u64,
+}
+
+/// One entry per session and trial. An idle one stays only when its trial is passed.
+#[derive(Default)]
+pub(super) struct Trials(HashMap<(GameSessionId, String), Watch>);
+
+const OUTSIDE_US: u64 = 60_000_000;
+
+struct Beat {
+    session: GameSessionId,
+    at: Position,
+    effect: Option<u16>,
+    text: Option<String>,
+}
+
+impl Trials {
+    fn start(
+        &mut self,
+        (actor, session): (ExactActorRef, GameSessionId),
+        rule: &Endurance,
+        now: u64,
+    ) {
+        let watch = self
+            .0
+            .entry((session, rule.trial.clone()))
+            .or_insert_with(|| Watch {
+                actor,
+                rule: rule.clone(),
+                counted: 0,
+                passed: false,
+                inside: true,
+                next_beat_us: now,
+            });
+        watch.actor = actor;
+        watch.counted = 0;
+        watch.inside = true;
+        watch.next_beat_us = now;
+    }
+
+    fn passed(&self, actor: ExactActorRef, session: GameSessionId, trial: &str) -> bool {
+        self.0
+            .get(&(session, trial.to_owned()))
+            .is_some_and(|watch| watch.actor == actor && watch.passed)
+    }
+
+    fn next_due(&self) -> Option<u64> {
+        self.0.values().map(|watch| watch.next_beat_us).min()
+    }
+
+    /// One pass over the players in a trial. `position` is None for one who is gone.
+    fn beat(
+        &mut self,
+        now: u64,
+        position: impl Fn(ExactActorRef, GameSessionId) -> Option<Position>,
+    ) -> Vec<Beat> {
+        let mut beats = Vec::new();
+        self.0.retain(|(session, _), watch| {
+            let due = watch.next_beat_us;
+            if due > now {
+                return true;
+            }
+            let Some(at) = position(watch.actor, *session) else {
+                return false;
+            };
+            if !watch.inside || !watch.rule.contains(at) {
+                watch.inside = false;
+                watch.next_beat_us = now.saturating_add(OUTSIDE_US);
+                return watch.passed;
+            }
+            watch.counted = watch.counted.saturating_add(BEAT_SECONDS);
+            let line = watch
+                .rule
+                .messages
+                .iter()
+                .find(|message| message.at_seconds == watch.counted)
+                // Crystal movements_tar.lua:59-60 speaks the last line only once.
+                .filter(|message| message.at_seconds < watch.rule.seconds || !watch.passed);
+            watch.passed |= watch.counted >= watch.rule.seconds;
+            // A late pass keeps the beat of the room and never beats twice for lost time.
+            let period = u64::from(BEAT_SECONDS) * 1_000_000;
+            let next = due.saturating_add(period);
+            watch.next_beat_us = if next > now {
+                next
+            } else {
+                now.saturating_add(period)
+            };
+            beats.push(Beat {
+                session: *session,
+                at,
+                effect: line.and_then(|line| line.effect).or(watch.rule.effect),
+                text: line.map(|line| line.text.clone()),
+            });
+            true
+        });
+        beats
+    }
+}
+
+impl PendingCallbacks {
+    pub(super) fn start_endurance(
+        &self,
+        player: (ExactActorRef, GameSessionId),
+        callback: &Callback,
+        now: u64,
+    ) -> bool {
+        let Some(rule) = &callback.effects.endurance else {
+            return false;
+        };
+        self.endurance
+            .lock()
+            .map(|mut trials| trials.start(player, rule, now))
+            .is_ok()
+    }
+
+    /// True when the row waits for no trial or its player passed it.
+    pub(super) fn endurance_permits(
+        &self,
+        (actor, session): (ExactActorRef, GameSessionId),
+        callback: &Callback,
+    ) -> bool {
+        callback
+            .effects
+            .requires_endurance
+            .as_deref()
+            .is_none_or(|trial| {
+                self.endurance
+                    .lock()
+                    .is_ok_and(|trials| trials.passed(actor, session, trial))
+            })
+    }
+
+    pub(in crate::gameplay_transport) fn next_endurance_due_us(&self) -> Option<u64> {
+        self.endurance.lock().ok()?.next_due()
+    }
+}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Called by the source owner cycle; bounded by the players who stand in a trial.
     pub(in crate::gameplay_transport) fn beat_endurance_trials(
         &self,
         map: &BundleMap,
         runtime: &ChannelRuntimeV1,
     ) {
-        self.quests().beat_endurance_trials(map, runtime);
+        let beats = {
+            let Ok(mut trials) = self.states.quest_callbacks.endurance.lock() else {
+                return;
+            };
+            if trials.0.is_empty() {
+                return;
+            }
+            trials.beat(self.owner_now().get(), |actor, session| {
+                runtime.player_control_facts(actor, session).ok()?;
+                let at = native(runtime.read_actor_position(actor).ok()?.position())?;
+                Some(Position {
+                    x: at.x,
+                    y: at.y,
+                    floor: at.floor,
+                })
+            })
+        };
+        for beat in beats {
+            if let Some(effect) = beat.effect {
+                map.facts.emit_movement_effect(tile(beat.at), effect);
+            }
+            if let Some(text) = beat.text {
+                self.states
+                    .server_messages
+                    .send_current(beat.session, ServerMessage::Advance(text));
+            }
+        }
     }
 }
 

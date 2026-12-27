@@ -1,11 +1,11 @@
 //! Same-node House transfers on the composed owner and the existing native carrier.
-use super::house_query::host::ClockCheckpointError;
-use super::house_query::host::SelectedCapabilities;
-use super::house_query::host::{
+use super::capabilities::SelectedCapabilities;
+use super::connection::{
     AdmittedSession, ConnectionIdentifiers, FirstEntryOutcome, SessionContinuity,
     retained_fresh_capability_selection,
 };
-use super::house_query::host::{CheckoutOutcome, ComposedFreshAdmission, SecureIdentifiers};
+use super::timed_item_clock::ClockCheckpointError;
+use super::{CheckoutOutcome, ComposedFreshAdmission, SecureIdentifiers};
 use crate::durability::character_last_position::{
     LastPositionCell, LastPositionRecord, LastVitals,
 };
@@ -19,7 +19,6 @@ use crate::foundation::{
     CharacterLease, CommandId, CommandRef, LocalPosition, RuntimeScopeRefV1,
     ScopeOwnershipGeneration,
 };
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::house_transfer::current_house_actor;
 use oteryn_protocol_oteryn::house_transfer::{
     self as wire, HouseTransferAck, HouseTransferRefusal as Refusal,
 };
@@ -33,6 +32,8 @@ mod movement;
 pub(super) use movement::HOUSE_STEP_PREPARED_LANE;
 #[cfg(test)]
 pub(super) use movement::{HOUSE_RESUME_COLLISION_BUSY, HOUSE_STEP_BUSY};
+#[path = "house_transfer/session_views.rs"]
+mod session_views;
 
 #[cfg(test)]
 #[derive(Default)]
@@ -52,9 +53,29 @@ tokio::task_local! {
     pub(super) static RECOVERED_HOUSE_TEST_BARRIER: std::sync::Arc<RecoveredHouseTestBarrier>;
 }
 
+/// Validate the live resident against the exact named-House handoff fence.
+pub(super) fn current_house_actor(
+    runtime: &crate::foundation::ChannelRuntimeV1,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    fence: CurrentCharacterItemFence,
+) -> bool {
+    session == fence.game_session_id
+        && runtime
+            .house_actor_state(actor, session)
+            .is_ok_and(|state| {
+                state.scope == fence.runtime_scope
+                    && state.generation == fence.scope_ownership_generation
+                    && state.lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                    && state.lease.generation() == fence.character_lease_generation
+            })
+        && runtime
+            .house_player_control_facts(actor, session)
+            .is_ok_and(|facts| facts.control_loss.is_none())
+}
+
 /// Transport-visible result of the handoff after the source checks.
-pub(super) type TransferResult =
-    super::house_query::host::ReceiptOutcome<(Option<AdmittedSession>, Vec<u8>)>;
+pub(super) type TransferResult = super::ReceiptOutcome<(Option<AdmittedSession>, Vec<u8>)>;
 
 #[cfg(test)]
 #[derive(Default)]
@@ -108,7 +129,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[track_caller]
         fn refusal(reason: Refusal) -> Option<(Option<AdmittedSession>, Vec<u8>)> {
             let source = std::panic::Location::caller();
-            super::house_query::host::operator_event(&format!(
+            super::operator_event(&format!(
                 "event=house_transfer_refused reason={reason:?} source={}:{}",
                 source.file(),
                 source.line()
@@ -151,8 +172,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // A busy publication holder is retryable. A failed preflight leaves
         // the source in place, so the client can retry on the same route.
         // Only the acceptance waits for the holder: Platform is asked once.
-        let account = super::house_query::host::canonical_uuid(&controller.account_id);
-        let budget = super::house_query::host::AdmissionRetryBudget::for_command(self.root);
+        let account = super::canonical_uuid(&controller.account_id);
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
         if self
             .evidence
             .refresh_account_until(self.root, self.holder, &account, budget.deadline)
@@ -188,7 +209,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Before the clock: it writes the items that are saved here. An exit has no list.
         let Some(leaving) = self
-            .leave_list([fence], super::house_query::host::SAVED_BEFORE_COMMAND)
+            .leave_list([fence], super::item_use::from_memory::SAVED_BEFORE_COMMAND)
             .await
         else {
             return refusal(Refusal::Busy);
@@ -216,7 +237,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 barrier.ready.notify_one();
                 barrier.attempt.notified().await;
             }
-            let budget = super::house_query::host::AdmissionRetryBudget::for_command(self.root);
+            let budget = super::AdmissionRetryBudget::for_command(self.root);
             loop {
                 match ClockCheckpointError::classify(
                     self.checkpoint_equipment_clock(actor, admitted.game_session_id, true)
@@ -229,9 +250,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             barrier.busy.notify_one();
                         }
                         if !budget
-                            .retries_unavailable(
-                                super::house_query::host::AdmissionRefusal::Unavailable,
-                            )
+                            .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
                             .await
                         {
                             return refusal(Refusal::Busy);
@@ -267,7 +286,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return refuse();
         };
         let (mut runtime, spells, attack) = self.runtime_with_combat_states().await;
-        let locks = super::house_query::host::CombatLockFact::read(
+        let locks = super::combat_lock_fact::CombatLockFact::read(
             &spells,
             &attack,
             actor,
@@ -284,7 +303,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return refuse();
         }
         if locks.pve_in_fight_until.is_some()
-            || locks.pvp == super::house_query::host::PvpLockSource::LiveBlocked
+            || locks.pvp == super::combat_lock_fact::PvpLockSource::LiveBlocked
         {
             return refusal(Refusal::InCombat);
         }
@@ -316,7 +335,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     y: p.y,
                     floor: p.floor,
                 };
-                super::house_query::host::respawn_cell_admissible(
+                super::respawn_cell_admissible(
                     self.movement_cells().index(),
                     self.movement_cells().scope(),
                     self.world_id,
@@ -457,7 +476,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .ok()?;
         let reference = CommandRef::new(session, CommandId::new(command).ok()?);
         let ingress = &self.states.command_ingress;
-        if super::house_query::host::unresolved_write().is_some() {
+        if super::unresolved_write().is_some() {
             ingress.remember_use_wire(reference, body)?;
         }
         let id = runtime.mint_transition_fence().ok()?;
@@ -476,7 +495,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         ingress.set_use_receipt(
             reference,
-            Some(super::house_query::host::UseReceipt::HouseTransfer {
+            Some(super::session_ingress::UseReceipt::HouseTransfer {
                 fence,
                 transition: id,
                 transfer,
@@ -492,7 +511,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Retry only checkout. Once the transaction has started, its result
         // stays outside the retry path and failure requires a source readback.
-        let budget = super::house_query::host::AdmissionRetryBudget::for_command(self.root);
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
         let committed = budget
             .retry_command_guard(async || {
                 // Model an ambiguous COMMIT whose transaction did not take effect.
@@ -539,7 +558,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(HouseTransferOutcome::Committed(ack, payload)) => {
                 // Until custody publication has the successor session, keep the
                 // reservation recoverable if the authority cannot finish the handoff.
-                super::house_query::host::record_unresolved();
+                super::record_unresolved();
                 leaving.released();
                 (ack, payload)
             }
@@ -555,31 +574,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Ok(HouseTransferOutcome::Failed(
                         crate::durability::DurabilityError::CommitOutcomeUnknown,
                     )) => {
-                        super::house_query::host::record_unresolved();
+                        super::record_unresolved();
                         None
                     }
                     _ => None,
                 };
                 let store = FreshAdmissionStore::from_root(self.root.clone());
-                let readback =
-                    super::house_query::host::AdmissionRetryBudget::for_command(self.root)
-                        .retry_command_guard(async || {
-                            let read = store.current_session_at(admitted.game_session_id);
-                            #[cfg(test)]
-                            if let Ok(armed) = HOUSE_TRANSFER_LOST_RESPONSES
-                                .try_with(|fault| fault.source_read.clone())
-                            {
-                                self.root.await_ready().await?;
-                                return crate::durability::with_commit_transport_loss(armed, read)
-                                    .await;
-                            }
-                            read.await
-                        })
-                        .await;
+                let readback = super::AdmissionRetryBudget::for_command(self.root)
+                    .retry_command_guard(async || {
+                        let read = store.current_session_at(admitted.game_session_id);
+                        #[cfg(test)]
+                        if let Ok(armed) = HOUSE_TRANSFER_LOST_RESPONSES
+                            .try_with(|fault| fault.source_read.clone())
+                        {
+                            self.root.await_ready().await?;
+                            return crate::durability::with_commit_transport_loss(armed, read)
+                                .await;
+                        }
+                        read.await
+                    })
+                    .await;
                 let reason = match readback {
                     Ok((source, _)) => {
                         if source.session_state() != crate::foundation::GameSessionState::Active
-                            || super::house_query::host::item_fence_of(source) != Some(fence)
+                            || super::item_fence_of(source) != Some(fence)
                             || source.current_transport() != Some(controller.transport)
                         {
                             return None;
@@ -590,7 +608,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                     }
                     Err(error) => {
-                        super::house_query::host::report_checkout_failure(&error);
+                        super::report_checkout_failure(&error);
                         // PREPARE refused before APPLY and COMMIT. The exact local
                         // fence can be lifted even without a source readback.
                         definite_refusal?;
@@ -605,7 +623,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     runtime.lift_player_fence(actor, session, transition)
                 };
                 if let Err(error) = lifted {
-                    super::house_query::host::operator_event(&format!(
+                    super::operator_event(&format!(
                         "event=house_transfer_source_fence_lift_failed error={error:?}"
                     ));
                     return None;
@@ -690,8 +708,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         drop((clocks, attack, spells, runtime, lane));
         // The transfer is durable from here: a busy holder is waited for, because an unknown
         // outcome would end the connection of a character that already moved.
-        let settle =
-            super::house_query::host::AdmissionRetryBudget::for_root(&destination, self.root);
+        let settle = super::AdmissionRetryBudget::for_root(&destination, self.root);
         let store = FreshAdmissionStore::from_root(self.root.clone());
         let (current, _) = settle
             .retry_command_guard(async || store.current_session_at(destination).await)
@@ -716,7 +733,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut next = admitted;
         next.game_session_id = destination;
         next.first_entry = FirstEntryOutcome::Positioned;
-        next.item_fence = super::house_query::host::item_fence_of(current);
+        next.item_fence = super::item_fence_of(current);
         next.continuity =
             handoff_continuity(admitted.continuity, selected, ack.connection_generation);
         // Actor rate observations survive the destination's new command namespace.
@@ -728,10 +745,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if intent.exit {
             // The commit budget was released with its foreground demand; the
             // destination's post-placement owners get their own recovery window.
-            let budget = super::house_query::host::AdmissionRetryBudget::for_root(
-                &next.game_session_id,
-                self.root,
-            );
+            let budget = super::AdmissionRetryBudget::for_root(&next.game_session_id, self.root);
             self.initialize_transferred_channel(&budget, &next, &saved_position)
                 .await?;
             if let Some(fence) = next.item_fence
@@ -751,11 +765,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         if !intent.exit {
-            super::house_query::host::recall_lost_houses(self, &settle).await?;
-            super::house_query::host::refresh_hirelings(
+            super::hireling::recall_lost_houses(self, &settle).await?;
+            super::hireling::refresh(
                 self,
                 actor,
-                super::house_query::host::UseCommand {
+                super::connection::UseCommand {
                     game_session_id: next.game_session_id,
                     command_id: command,
                     item_fence: next.item_fence,
@@ -849,12 +863,106 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn project_house_transfer(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Result<Option<(u64, Vec<u8>)>, ()> {
+        if !admitted
+            .continuity
+            .selected_capabilities
+            .contains(wire::CAPABILITY_HOUSE_TRANSFER_V1)
+        {
+            return Ok(None);
+        }
+        let retry =
+            super::AdmissionRetryBudget::for_foreground_root(&admitted.game_session_id, self.root)
+                .map_err(|_| ())?;
+        let Some(mut receipt) = retry
+            .retry_unavailable(async || {
+                self.root
+                    .await_ready()
+                    .await
+                    .map_err(super::activity_recovery::projection_refusal)?;
+                self.root
+                    .house_transfer_recovery(admitted.game_session_id)
+                    .await
+                    .map_err(super::activity_recovery::projection_refusal)
+            })
+            .await
+            .map_err(|_| ())?
+        else {
+            return Ok(None);
+        };
+        let fence = admitted.item_fence.ok_or(())?;
+        let controller = admitted.controller.ok_or(())?;
+        let store = FreshAdmissionStore::from_root(self.root.clone());
+        let (session, _) = retry
+            .retry_unavailable(async || {
+                self.root
+                    .await_ready()
+                    .await
+                    .map_err(super::activity_recovery::projection_refusal)?;
+                store
+                    .current_session_at(admitted.game_session_id)
+                    .await
+                    .map_err(super::activity_recovery::projection_refusal)
+            })
+            .await
+            .map_err(|_| ())?;
+        if session.session_state() != crate::foundation::GameSessionState::Active
+            || session.current_transport() != Some(controller.transport)
+            || super::item_fence_of(session) != Some(fence)
+            || receipt.ack.session != *admitted.game_session_id.as_bytes()
+            || receipt.ack.world != *admitted.world_id.as_bytes()
+            || receipt.ack.channel != *admitted.channel_id.as_bytes()
+            || receipt.ack.scope_generation != fence.scope_ownership_generation.get()
+            || receipt.ack.lease_generation != fence.character_lease_generation
+            || !admitted
+                .continuity
+                .selected_capabilities
+                .is_exactly(&receipt.ack.selection)
+            || (receipt.command == 0) != receipt.admission_restore
+            || (receipt.admission_restore && receipt.ack.house.is_none())
+        {
+            return Err(());
+        }
+        let runtime = self.runtime.lock().await;
+        let actor = admitted.runtime_actor.ok_or(())?;
+        if let Some(house) = &receipt.ack.house {
+            let state = runtime
+                .house_actor_state(actor, admitted.game_session_id)
+                .map_err(|_| ())?;
+            if &state.house != house
+                || state.scope != fence.runtime_scope
+                || state.generation != fence.scope_ownership_generation
+                || state.lease.generation() != fence.character_lease_generation
+            {
+                return Err(());
+            }
+        } else {
+            let lease = runtime
+                .bound_attacker_lease(actor, admitted.game_session_id)
+                .map_err(|_| ())?;
+            if fence.runtime_scope != RuntimeScopeRefV1::channel(self.world_id, self.channel_id)
+                || lease.generation() != fence.character_lease_generation
+            {
+                return Err(());
+            }
+        }
+        drop(runtime);
+        receipt.ack.connection_generation = admitted.continuity.connection_generation;
+        Ok(Some((
+            receipt.command,
+            wire::encode_house_transfer_ack(&receipt.ack).map_err(|_| ())?,
+        )))
+    }
+
     pub(super) async fn recover_transferred_house(
         &self,
         candidate: crate::durability::house_transfer::HouseTransferRecovery,
-        attempt: &super::house_query::host::ResumeAttempt<'_>,
-    ) -> Result<Option<AdmittedSession>, super::house_query::host::AdmissionRefusal> {
-        use super::house_query::host::{AdmissionRefusal::*, ControllerBinding};
+        attempt: &super::connection::ResumeAttempt<'_>,
+    ) -> Result<Option<AdmittedSession>, super::connection::AdmissionRefusal> {
+        use super::connection::{AdmissionRefusal::*, ControllerBinding};
         use crate::durability::recovery_evidence_composition::RecoveryEvidenceSubject;
         use crate::foundation::fnd04_verifier::fresh_grant_signing_key_id;
         if candidate.started {
@@ -981,9 +1089,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let paused_views =
             retained_actor.map(|actor| states.pause_transport_views(actor, destination));
         drop((states, runtime, lane));
-        super::house_query::host::retain_join(
+        super::connection::join_recovery::retain_join(
             pending,
-            super::house_query::host::JoinAction::NativeHouse {
+            super::connection::join_recovery::JoinAction::NativeHouse {
                 expected: Box::new(candidate.clone()),
                 paused_views: paused_views.clone(),
             },
@@ -1042,7 +1150,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| Unavailable)?,
             ..expected
         });
-        super::house_query::host::retain_committed_session(pending);
+        super::connection::join_recovery::retain_committed_session(pending);
         #[cfg(test)]
         if let Ok(barrier) = RECOVERED_HOUSE_TEST_BARRIER.try_with(Clone::clone) {
             barrier.committed.notify_one();
@@ -1057,14 +1165,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         recovered: crate::durability::house_transfer::HouseTransferRecovery,
         pending: AdmittedSession,
-    ) -> Result<AdmittedSession, super::house_query::host::AdmissionRefusal> {
-        use super::house_query::host::AdmissionRefusal::*;
+    ) -> Result<AdmittedSession, super::connection::AdmissionRefusal> {
+        use super::connection::AdmissionRefusal::*;
         let destination = pending.game_session_id;
         let retained_actor = pending.runtime_actor;
         let controller = pending.controller.ok_or(Rejected)?;
         let store = FreshAdmissionStore::from_root(self.root.clone());
-        let retry =
-            super::house_query::host::AdmissionRetryBudget::for_root(&destination, self.root);
+        let retry = super::AdmissionRetryBudget::for_root(&destination, self.root);
         let current = retry
             .retry_unavailable(async || {
                 store
@@ -1072,12 +1179,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     .map_err(|error| match error {
                         crate::durability::DurabilityError::RootPassDeadlineExceeded => Unavailable,
-                        other => super::house_query::host::projection_refusal(other),
+                        other => super::activity_recovery::projection_refusal(other),
                     })
             })
             .await;
         let (current, _) = current?;
-        let fence = super::house_query::host::item_fence_of(current).ok_or(Unavailable)?;
+        let fence = super::item_fence_of(current).ok_or(Unavailable)?;
         if current.session_state() != crate::foundation::GameSessionState::Active
             || current.current_transport() != Some(controller.transport)
             || Some(fence) != pending.item_fence
@@ -1156,7 +1263,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .as_ref()
             .map(|key| {
                 let house = HouseId::new(self.world_id, key).ok_or(Rejected)?;
-                Ok::<_, super::house_query::host::AdmissionRefusal>(
+                Ok::<_, super::connection::AdmissionRefusal>(
                     oteryn_gameplay_entities::carrier::house_custody::HouseActorState {
                         house: key.clone(),
                         scope: house.runtime_scope().map_err(|_| Unavailable)?,
@@ -1437,7 +1544,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             first_entry: FirstEntryOutcome::Reconciled,
             ..pending
         };
-        super::house_query::host::retain_committed_session(admitted);
+        super::connection::join_recovery::retain_committed_session(admitted);
         if let Some(idle) = retained_idle {
             admitted.continuity.gameplay_idle = idle;
         }
@@ -1468,18 +1575,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if recovered.ack.house.is_some() {
             self.admit_premium(account, admitted.game_session_id);
-            super::house_query::host::restore_house(self, &retry, &admitted, &stored.record, false)
+            super::item_use::gourmet::restore_house(self, &retry, &admitted, &stored.record, false)
                 .await
                 .ok_or(Unavailable)?;
             self.restore_house_admission_views(&admitted, Some(recovered.source))
                 .await?;
-            super::house_query::host::recall_lost_houses(self, &retry)
+            super::hireling::recall_lost_houses(self, &retry)
                 .await
                 .ok_or(Unavailable)?;
-            super::house_query::host::refresh_hirelings(
+            super::hireling::refresh(
                 self,
                 actor,
-                super::house_query::host::UseCommand {
+                super::connection::UseCommand {
                     game_session_id: admitted.game_session_id,
                     command_id: admitted.continuity.next_command_id,
                     item_fence: admitted.item_fence,
@@ -1513,7 +1620,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 impl ComposedFreshAdmission<'_, '_, '_> {
     async fn initialize_transferred_channel(
         &self,
-        budget: &super::house_query::host::AdmissionRetryBudget<'_>,
+        budget: &super::AdmissionRetryBudget<'_>,
         admitted: &AdmittedSession,
         saved: &LastPositionRecord,
     ) -> Option<()> {
@@ -1533,24 +1640,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let fence = admitted.item_fence?;
         let character = fence.character_id;
-        let (facts, revision) = match super::house_query::host::load_character_cast_facts(
+        let (facts, revision) = match super::spell_character_facts::load_character_cast_facts(
             self.root,
             self.character,
             character,
         )
         .await
         {
-            super::house_query::host::CastFactsLoad::Ready {
+            super::spell_character_facts::CastFactsLoad::Ready {
                 facts,
                 character_revision,
             }
-            | super::house_query::host::CastFactsLoad::NoVocation {
+            | super::spell_character_facts::CastFactsLoad::NoVocation {
                 facts,
                 character_revision,
             } => (facts, character_revision),
-            super::house_query::host::CastFactsLoad::Unavailable => return None,
+            super::spell_character_facts::CastFactsLoad::Unavailable => return None,
         };
-        let monk = super::house_query::host::monk_values_of(
+        let monk = super::monk_save::monk_values_of(
             facts.vocation,
             self.load_monk_state(character).await?,
         );
@@ -1596,7 +1703,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .ok()?;
         if latest.revision != revision
             || current.current_transport() != Some(admitted.controller?.transport)
-            || super::house_query::host::item_fence_of(current) != admitted.item_fence
+            || super::item_fence_of(current) != admitted.item_fence
         {
             return None;
         }
@@ -1626,7 +1733,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.owner_now().get() / 1000,
             )
             .ok()?;
-            super::house_query::host::remember_gourmet(
+            super::item_use::gourmet::remember(
                 &mut states,
                 actor,
                 admitted.game_session_id,

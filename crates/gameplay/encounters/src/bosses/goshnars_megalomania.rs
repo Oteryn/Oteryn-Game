@@ -1,16 +1,5 @@
 //! Crystal201189f soul_war.lua:588–599,1456–1474 and mechanics.lua:915–940.
 //! Source callback clocks are encounter DATA; actor lookup/spawn/HP remain owners.
-oteryn_gameplay_world::map::content_constants! {
-    "../../../../../content/encounters/bosses/megalomania-phases.json",
-    purple_deaths: u8,
-    lookup_blue_ms: u64,
-    return_if_green_ms: u64,
-    respawn_aspect_ms: u64,
-    return_purple_ms: u64,
-    white_warning_ms: u64,
-    white_create_ms: u64,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Form {
     Purple,
@@ -57,28 +46,20 @@ impl Megalomania {
         let mut effects = Vec::new();
         if form == Some(Form::Purple) {
             self.deaths += 1;
-            if self.deaths == FACTS.purple_deaths {
+            if self.deaths == 4 {
                 self.deaths = 0;
                 effects.push(Effect::Green);
-                self.blue = self.schedule(now, FACTS.lookup_blue_ms, Effect::LookupBlue);
-                self.purple = self.schedule(now, FACTS.return_if_green_ms, Effect::ReturnIfGreen);
+                self.blue = self.schedule(now, 60_000, Effect::LookupBlue);
+                self.purple = self.schedule(now, 70_000, Effect::ReturnIfGreen);
             }
         }
-        let _ = self.schedule(
-            now,
-            FACTS.respawn_aspect_ms,
-            Effect::RespawnAspect(respawn_position),
-        );
+        let _ = self.schedule(now, 5000, Effect::RespawnAspect(respawn_position));
         effects
     }
     pub fn blue_executed(&mut self, now: u64, boss: u64) {
         // The donor assigns global changePurpleEvent here, not the stored
         // SoulWarQuest.changePurpleEvent cancelled by the Purple spawn hook.
-        let _ = self.schedule(
-            now,
-            FACTS.return_purple_ms,
-            Effect::ReturnCapturedPurple(boss),
-        );
+        let _ = self.schedule(now, 7000, Effect::ReturnCapturedPurple(boss));
     }
     pub fn spawned(&mut self) {
         self.deaths = 0;
@@ -163,8 +144,8 @@ impl WhiteClock {
     pub fn think(&mut self, interval_ms: u64) -> Option<WhitePulse> {
         let accumulated = self.accumulated_ms.checked_add(interval_ms)?;
         let pulse = WhitePulse {
-            warning: accumulated == FACTS.white_warning_ms,
-            create: accumulated >= FACTS.white_create_ms,
+            warning: accumulated == 38_000,
+            create: accumulated >= 40_000,
         };
         self.accumulated_ms = if pulse.create { 0 } else { accumulated };
         Some(pulse)

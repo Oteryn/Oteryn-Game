@@ -182,8 +182,7 @@ fn n8_declining_probes_preserve_the_selected_production_writer()
 
 #[test]
 fn gameplay_fence_uses_one_holder_pass() {
-    let source =
-        include_str!("../../../dispatch-core/src/gameplay_transport/character_gameplay_fence.rs");
+    let source = include_str!("character_gameplay_fence.rs");
     assert!(source.contains(".read_gameplay_fence_matching("));
     assert!(!source.contains(".current_session_at("));
     assert!(!source.contains(".read_current_character("));
@@ -198,8 +197,7 @@ fn a_training_result_reads_its_revision_without_the_holder() {
 
 #[test]
 fn vintage_admission_reads_wait_for_a_busy_holder() {
-    let source =
-        include_str!("../../../dispatch-quests/src/gameplay_transport/quest_callbacks/vintage.rs");
+    let source = include_str!("quest_callbacks/vintage.rs");
     assert_eq!(source.matches("\"vintage_cellar_admitted\"").count(), 2);
     assert_eq!(source.matches(".vintage_cellar_admitted(").count(), 2);
 }

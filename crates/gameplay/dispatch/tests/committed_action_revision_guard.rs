@@ -4,9 +4,6 @@
 //! or the next queued writer fences on a stale revision.
 #![allow(clippy::expect_used)]
 
-#[path = "../../../../tools/architecture-check/src/dispatch_packages.rs"]
-mod dispatch_packages;
-
 use std::path::{Path, PathBuf};
 
 /// The durable entry points that reach `committed_actions::advance`.
@@ -43,10 +40,8 @@ fn committed_action_callers_hold_and_reset_the_revision_slot() {
         "a new committed_actions::advance call site needs its entry point in ENTRY_POINTS"
     );
     // Test fixtures drive the durable owner directly; only runtime callers hold the slot.
-    let dispatch: Vec<_> = dispatch_packages::dispatch_packages(&manifest.join(".."))
-        .expect("dispatch packages")
-        .iter()
-        .flat_map(|package| sources(&package.join("src")))
+    let dispatch: Vec<_> = sources(&manifest.join("src"))
+        .into_iter()
         .filter(|(path, _)| {
             let path = path.to_string_lossy();
             !path.contains("postgres_tests")

@@ -1,5 +1,5 @@
 //! WHEEL-LIVE-1 client allocation boundary.
-use super::task_board::host::{AdmittedSession, ComposedFreshAdmission};
+use super::{ComposedFreshAdmission, connection::AdmittedSession};
 
 use oteryn_gameplay_progression::atelier::vessels as gem_vessels;
 use oteryn_gameplay_progression::wheel::WheelRefusal;
@@ -23,6 +23,55 @@ pub(super) enum FencedWheelChange {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// The admitted Character's current item fence when the actor may use the Wheel now: the
+    /// session generation, runtime binding, lease and (for a change) the spell lane and vitals.
+    pub(super) async fn wheel_change_gate(
+        &self,
+        admitted: AdmittedSession,
+        change: bool,
+    ) -> Result<crate::durability::item_transfer::CurrentCharacterItemFence, RefusalDetail> {
+        let item_fence = admitted.item_fence.ok_or(RefusalDetail::AuthorityChanged)?;
+        let actor = admitted
+            .runtime_actor
+            .ok_or(RefusalDetail::AuthorityChanged)?;
+        let runtime = self.runtime.lock().await;
+        let binding = runtime.binding();
+        if item_fence.game_session_id != admitted.game_session_id
+            || item_fence.connection_generation.get() != admitted.continuity.connection_generation
+            || admitted.world_id != binding.world_id()
+            || Some(admitted.channel_id) != binding.channel_id()
+            || item_fence.runtime_scope != binding.runtime_scope()
+            || item_fence.scope_ownership_generation != binding.scope_generation()
+            || runtime.owner_fence().is_err()
+            || !runtime
+                .player_control_facts(actor, admitted.game_session_id)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+            || !runtime
+                .bound_attacker_lease(actor, admitted.game_session_id)
+                .is_ok_and(|lease| {
+                    lease.character_id().as_bytes() == item_fence.character_id.as_bytes()
+                        && lease.generation() == item_fence.character_lease_generation
+                })
+        {
+            return Err(RefusalDetail::AuthorityChanged);
+        }
+        let states = self.states.spell_states.lock().await;
+        if change {
+            if runtime.assert_actor_spell_unreserved(actor).is_err()
+                || states.has_pending_spell_commit(actor, admitted.game_session_id)
+            {
+                return Err(RefusalDetail::Busy);
+            }
+            if states
+                .get(&runtime, actor, admitted.game_session_id)
+                .is_none_or(|state| state.health == 0)
+            {
+                return Err(RefusalDetail::AuthorityChanged);
+            }
+        }
+        Ok(item_fence)
+    }
+
     /// Commits one Wheel change through the durable Wheel writer under the gate's fence.
     pub(super) async fn wheel_fenced_change(
         &self,
@@ -43,7 +92,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let change = self
             .commit_gem_build_at(
                 admitted.game_session_id,
-                super::task_board::host::GemBuildCommand::Wheel(Box::new(request)),
+                super::atelier::GemBuildCommand::Wheel(Box::new(request)),
                 removal_permitted,
                 Some(item_fence),
                 None,
@@ -54,7 +103,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .finish_gem_build(admitted.game_session_id, change)
             .await;
         match change {
-            Ok(super::task_board::host::GemBuildOutcome::Wheel(outcome)) => match *outcome {
+            Ok(super::atelier::GemBuildOutcome::Wheel(outcome)) => match *outcome {
                 WheelCommitOutcome::Refused(reason) => FencedWheelChange::Done(Some(reason)),
                 WheelCommitOutcome::RecordedVesselRefusal { reason, reply } => reply.map_or(
                     FencedWheelChange::Rejected(RefusalDetail::Unavailable),
@@ -225,8 +274,8 @@ pub(super) async fn removal_permitted(
         .await
         .and_then(|zones| zones.protection_zone);
     let fact = owner.combat_lock_fact(actor, session).await;
-    super::task_board::host::in_fight_logout_retry(
-        fact.pvp == super::task_board::host::PvpLockSource::LiveBlocked,
+    super::logout::in_fight_logout_retry(
+        fact.pvp == super::combat_lock_fact::PvpLockSource::LiveBlocked,
         fact.pve_in_fight_until.map(|until| until.get()),
         fact.sampled_at().get(),
         in_protection_zone,

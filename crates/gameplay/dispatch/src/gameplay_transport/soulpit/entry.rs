@@ -3,7 +3,6 @@ use super::super::{
     connection::{UseCommand, UseOutcome},
     item_view::ItemKey,
 };
-use super::handoff_owner::NativeSoulpitOwner as _;
 use super::{SoulpitCoreSelection, SoulpitEntryIntent, SoulpitSelection, outcome};
 use crate::foundation::ExactActorRef;
 use crate::map::view::{self, MapEntryKey};

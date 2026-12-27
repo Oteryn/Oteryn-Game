@@ -2,9 +2,29 @@
 use std::sync::Arc;
 
 use super::ComposedFreshAdmission;
-use crate::content::bosses::activity_template::herald::{HeraldFireFieldAttack, HeraldRedFloors};
-use crate::durability::creature_source_items::HeraldFieldRefresh;
-use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::content::bosses::activity_template::herald::{
+    HERALD_AREA, HeraldFireFieldAttack, HeraldRedFloors,
+};
+use crate::durability::{
+    creature_source_items::{HeraldFieldClear, HeraldFieldRefresh},
+    spell_owner_commit::SpellLanePermit,
+};
+
+#[derive(Debug, Default)]
+pub(super) struct HeraldFieldSchedule {
+    next_cast_us: Option<u64>,
+    pending: Option<Arc<HeraldFieldRefresh>>,
+    floor_reset: Option<Arc<HeraldFloorReset>>,
+}
+
+impl HeraldFieldSchedule {
+    pub(super) fn next_due(&self) -> Option<u64> {
+        self.pending
+            .as_ref()
+            .map(|refresh| refresh.due_us())
+            .or(self.next_cast_us)
+    }
+}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn herald_activity_room(
@@ -154,6 +174,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
+type Plate = (u64, crate::map::view::EntryFacts);
+#[derive(Debug)]
+struct HeraldFloorReset {
+    clear: HeraldFieldClear,
+    plates: [Plate; 3],
+}
+
+fn red_floors(map: &crate::map::boot::BundleMap) -> Option<[Plate; 3]> {
+    use crate::map::{
+        overlay::TilePos,
+        view::{self, EntrySource},
+    };
+    let plate = |(x, y)| {
+        let tile = view::compose_tile(
+            &map.overlay,
+            &map.facts,
+            TilePos {
+                x,
+                y,
+                floor: -HERALD_AREA.z,
+            },
+        )
+        .ok()??;
+        tile.entries.into_iter().find_map(|entry| {
+            let EntrySource::Base { placement_key, .. } = entry.source else {
+                return None;
+            };
+            matches!(
+                entry.facts.appearance_id,
+                HeraldRedFloors::UNSTEPPED | HeraldRedFloors::STEPPED
+            )
+            .then_some((placement_key, entry.facts))
+        })
+    };
+    let [first, second, third] = HeraldRedFloors::PLATES.map(plate);
+    Some([first?, second?, third?])
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn stage_herald_red_floor_step(
         &self,
@@ -164,11 +222,152 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: crate::foundation::GameSessionId,
         step: crate::foundation::MovementPositionSnapshot,
     ) -> bool {
-        self.combat()
-            .stage_herald_red_floor_step(runtime, states, source, actor, session, step)
+        use crate::map::{facts::MovementSpeech, view::MapFacts};
+        let at = step.position();
+        let Some(pos) = crate::content::bundle_spell_tiles::tile_pos(crate::content::LogicalCell {
+            x: at.x,
+            y: at.y,
+            z: i32::from(at.floor),
+        }) else {
+            return false;
+        };
+        let Some(index) = HeraldRedFloors::PLATES
+            .iter()
+            .position(|cell| pos.floor == -HERALD_AREA.z && *cell == (pos.x, pos.y))
+        else {
+            return false;
+        };
+        let Some(map) = self.bundle_map() else {
+            return false;
+        };
+        let Some(plates) = red_floors(map) else {
+            return false;
+        };
+        let (key, mut floor) = plates[index];
+        if floor.appearance_id != HeraldRedFloors::UNSTEPPED {
+            return false;
+        }
+        let Ok(clear) =
+            HeraldFieldClear::from_committed_step(runtime, source, actor, session, step)
+        else {
+            return false;
+        };
+        floor.appearance_id = HeraldRedFloors::STEPPED;
+        if !map.facts.apply_quest_callback(
+            key,
+            map.facts.object_revision(key),
+            floor,
+            &[],
+            &[],
+            false,
+            None,
+        ) {
+            return false;
+        }
+        map.facts.emit_movement_speech(MovementSpeech {
+            speaker: actor,
+            position: pos,
+            talk_type: 36,
+            text: HERALD_AREA.speech.into(),
+            captured_name: self.states.chat.speaker_name(session).and_then(|name| {
+                oteryn_protocol_oteryn::entity_names::EntityDisplayName::new(&name).ok()
+            }),
+        });
+        let mut plates = plates;
+        plates[index].1 = floor;
+        if plates
+            .iter()
+            .all(|(_, facts)| facts.appearance_id == HeraldRedFloors::STEPPED)
+        {
+            states.herald_field_schedule.floor_reset =
+                Some(Arc::new(HeraldFloorReset { clear, plates }));
+            return true;
+        }
+        false
     }
 
     pub(super) async fn drain_herald_floor_reset(&self, permit: &SpellLanePermit) -> bool {
-        self.quests().drain_herald_floor_reset(permit).await
+        use crate::map::view::{EntrySource, MapFacts};
+        let reset = self
+            .states
+            .spell_states
+            .lock()
+            .await
+            .herald_field_schedule
+            .floor_reset
+            .clone();
+        let Some(reset) = reset else { return true };
+        let Some(map) = self.bundle_map() else {
+            return false;
+        };
+        if let Err(error) = self
+            .root
+            .commit_herald_field_clear(permit, self.character, self.holder, &reset.clear)
+            .await
+        {
+            super::operator_event(&format!("herald_red_floor_clear_deferred error={error:?}"));
+            return false;
+        }
+        self.states.loop_ground.invalidate();
+        if super::loop_move::refresh_herald_rune_fields(self)
+            .await
+            .is_none()
+        {
+            return false;
+        }
+        let mut runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        if runtime.owner_fence().is_err()
+            || map.overlay.runtime_scope() != runtime.binding().runtime_scope()
+        {
+            return false;
+        }
+        let [(key, floor), second, third] = reset.plates.map(|(key, mut floor)| {
+            floor.appearance_id = HeraldRedFloors::UNSTEPPED;
+            (key, floor)
+        });
+        if !map.facts.apply_quest_callback(
+            key,
+            map.facts.object_revision(key),
+            floor,
+            &[],
+            &[(second.0, second.1, true), (third.0, third.1, true)],
+            false,
+            None,
+        ) {
+            return false;
+        }
+        for (pos, entry) in map.facts.movement_item_entries() {
+            if pos.floor == -HERALD_AREA.z
+                && (HERALD_AREA.x[0]..=HERALD_AREA.x[1]).contains(&pos.x)
+                && (HERALD_AREA.y[0]..=HERALD_AREA.y[1]).contains(&pos.y)
+                && HERALD_AREA.fires.contains(&entry.facts.appearance_id)
+                && let EntrySource::Added(item) = entry.source
+            {
+                let _ = map
+                    .facts
+                    .remove_movement_item(pos, item.get(), entry.facts.appearance_id);
+            }
+        }
+        for creature in runtime.visible_entities().creatures {
+            let at = creature.position;
+            if at.floor == i16::from(HERALD_AREA.z)
+                && at.x.abs_diff(HERALD_AREA.center_x) <= HERALD_AREA.radius
+                && at.y.abs_diff(HERALD_AREA.center_y) <= HERALD_AREA.radius
+                && !runtime.matches_live_creature_identity(
+                    creature.actor,
+                    HeraldFireFieldAttack::CREATURE.as_bytes(),
+                )
+            {
+                let _ = runtime.remove_encounter_actor(creature.actor);
+            }
+        }
+        states.herald_field_schedule.floor_reset = None;
+        true
     }
+}
+
+#[test]
+fn load_herald_area_content() {
+    assert!(!HERALD_AREA.fires.is_empty());
 }

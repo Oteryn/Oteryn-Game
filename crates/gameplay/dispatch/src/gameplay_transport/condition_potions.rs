@@ -2,7 +2,6 @@
 //! reservation, player condition owner, fenced burn and unresolved spell lane.
 //! Crystal 201189f `potions.lua:1-31,52-54,63,78-80,125-129,141-147`.
 use super::*;
-use crate::content::ReferenceBaseVocation;
 use crate::durability::item_use::condition_potions::PreparedConditionPotion;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::runtime_actor_spell_types::{
@@ -10,16 +9,23 @@ use crate::foundation::runtime_actor_spell_types::{
 };
 use crate::foundation::{
     ApplicationFacts, CommandId, CommandRef, ConditionDefinition, ConditionSourceKind,
-    ConditionStore,
+    ConditionStore, StagedSpellBatch,
 };
 use crate::gameplay_transport::actor_spell::{
-    check_committed_owner_batch, install_owner_batch, stage_player_batch,
+    PlayerBatchPreflight, check_committed_owner_batch, install_owner_batch, stage_player_batch,
 };
-use crate::spell::Vocation;
 #[cfg(test)]
 use oteryn_gameplay_progression::condition_potions::ConditionPotion;
 use oteryn_gameplay_progression::condition_potions::{DEFINITION_REVISION, PotionCondition};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::condition_potions::{PendingConditionPotion};
+
+#[derive(Debug)]
+pub(in crate::gameplay_transport) struct PendingConditionPotion {
+    fence: CurrentCharacterItemFence,
+    request: ItemUseRequest,
+    application: PreparedConditionPotion,
+    physical: StagedSpellBatch,
+    player: PlayerBatchPreflight,
+}
 
 fn park(attempt: PendingConditionPotion) -> Box<dyn std::any::Any + Send> {
     Box::new(crate::gameplay_transport::actor_spell::native_combat_cast::UnresolvedSpellCommit::ConditionPotion(Box::new(attempt)))

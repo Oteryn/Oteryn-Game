@@ -1,12 +1,27 @@
 //! Wave admission and projection run in the ordinary serialized World callback turn.
 use super::*;
-use crate::content::{CollisionClass, LogicalCell};
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::wave::PreparedWave;
-use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::wave::contains;
+use crate::content::{CollisionClass, LogicalCell, ReferenceResistanceKind};
+use crate::foundation::owner_timer::SemanticTimeMicros;
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 use sha2::{Digest, Sha256};
+
+#[derive(Default)]
+pub(super) struct PreparedWave<'a> {
+    pub monsters: Vec<(&'a str, i64, MovementLocalPosition)>,
+    damage: Option<u32>,
+}
+
+fn contains(wave: &world_callbacks::Wave, position: MovementLocalPosition) -> bool {
+    native(position).is_some_and(|at| {
+        wave.contains(Position {
+            x: at.x,
+            y: at.y,
+            floor: at.floor,
+        })
+    })
+}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn prepare_callback_wave<'a>(
@@ -132,5 +147,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map_err(|_| UseDisposition::Occupied)?;
         }
         Ok(PreparedWave { monsters, damage })
+    }
+}
+
+impl PreparedWave<'_> {
+    pub(super) fn hit(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: SemanticTimeMicros,
+    ) {
+        let Some(raw) = self.damage else {
+            return;
+        };
+        let damage = states
+            .get(runtime, actor, session)
+            .and_then(|state| state.equipped_element_protection(ReferenceResistanceKind::Earth))
+            .and_then(|protection| {
+                oteryn_gameplay_items::equipment_effects::apply_protection(
+                    i64::from(raw),
+                    protection,
+                )
+            })
+            .and_then(|damage| u32::try_from(damage).ok())
+            .unwrap_or(raw);
+        let _ = states.apply_creature_damage_kind(
+            runtime,
+            actor,
+            session,
+            damage,
+            crate::player_lethal::PlayerHitKind::Earth,
+            now,
+            oteryn_protocol_oteryn::analyser::AnalyserDamageSource::None,
+        );
     }
 }

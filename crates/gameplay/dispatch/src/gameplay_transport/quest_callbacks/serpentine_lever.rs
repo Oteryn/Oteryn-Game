@@ -1,7 +1,8 @@
 //! The Crystal action owns the shared scene. The authored opening records personal progress.
 use super::*;
-use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::serpentine_lever::SERPENTINE_OPENING;
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::serpentine_lever::{JOURNEY, SOURCE};
+
+pub(super) const SOURCE: &str = "oteryn:quest-callback/serpentine-tower-lever";
+pub(super) const JOURNEY: &str = "oteryn:quest-callback/authored-serpentine-tower-lever";
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn serpentine_journey_opening(
@@ -69,4 +70,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && matches(map, source, key)
         })
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SerpentineOpening {
+    action: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static SERPENTINE_OPENING: std::sync::LazyLock<SerpentineOpening> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/quests/serpentine-opening.json"
+        ))
+        .expect("invalid serpentine-opening content")
+    });
+
+#[test]
+fn loads_serpentine_opening() {
+    assert!(SERPENTINE_OPENING.action > 0);
 }

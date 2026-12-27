@@ -1,9 +1,9 @@
 //! Current owner observations. Visibility supplies the exact player identities to read.
 use super::*;
 use crate::domain::carrier_values::CarrierError;
-use crate::gameplay_transport::paced_movement::special_movement::swimming_selection;
-pub use oteryn_gameplay_dispatch_core::gameplay_transport::appearance_change::Observation;
-use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::swimming_look_type;
+use crate::gameplay_transport::paced_movement::special_movement::{
+    swimming_look_type, swimming_selection,
+};
 use oteryn_gameplay_foundation::foundation::condition::{
     ConditionStore, TemporaryDisplayedAppearance,
 };
@@ -16,6 +16,14 @@ tokio::task_local! {
     pub(in crate::gameplay_transport) static APPEARANCE_HOUSE_READ_BUSY: std::sync::Arc<tokio::sync::Notify>;
     pub(in crate::gameplay_transport) static APPEARANCE_PEER_READ:
         (wire::EntityRef, std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>);
+}
+
+#[derive(Debug, Clone)]
+pub struct Observation {
+    pub catalogue: wire::Catalogue,
+    pub bindings: Vec<wire::Binding>,
+    /// Requested entities deliberately omitted while their appearance is unobservable.
+    pub skipped: Vec<wire::EntityRef>,
 }
 
 /// A busy observation can defer an established observer's refresh.

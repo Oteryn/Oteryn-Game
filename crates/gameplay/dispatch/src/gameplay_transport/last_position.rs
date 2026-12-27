@@ -61,28 +61,21 @@
 //! the final write after an in-flight periodic one.
 
 use crate::map::boot::BundleCollisionIndexExt;
-#[cfg(test)]
-#[allow(unused_imports)]
-use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::{ComposedFreshAdmission, operator_event, respawn_cell, respawn_cell_admissible};
-#[cfg(test)]
-#[allow(unused_imports)]
 use crate::domain::CharacterRevision;
 use crate::durability::DB_PASS_DEADLINE;
-#[cfg(test)]
-#[allow(unused_imports)]
+use crate::durability::bed_regen::BedPremiumGate;
+use crate::durability::channel_batch::SaveSession;
+use crate::durability::character_build::BuildOccurrence;
 use crate::durability::character_death::ConsumedRespawn;
-#[cfg(test)]
-#[allow(unused_imports)]
-use crate::durability::character_last_position::LastPositionRecord;
-#[cfg(test)]
-#[allow(unused_imports)]
-use crate::durability::character_last_position::StoredLastPosition;
 use crate::durability::character_last_position::{
     FinalLastPosition, HouseLastPosition, LAST_POSITION_WRITE_BATCH, LastPositionCell,
-    LastPositionWrite, LastVitals, PeriodicLastPosition, ScopedPeriodicLastPosition,
+    LastPositionRecord, LastPositionWrite, LastVitals, PeriodicLastPosition,
+    ScopedPeriodicLastPosition, StoredLastPosition,
 };
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::fresh_admission::FreshAdmissionStore;
@@ -95,21 +88,22 @@ use {
     oteryn_gameplay_domain::domain::carrier_values::CarrierError,
 };
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::MAX_TRACKED_SESSIONS;
+/// `CHARPOS0-RL-01`: the interval between periodic last-position writes of one live Character
+/// while its position has changed. The registry bounds it to 60..=300 seconds.
+pub(super) const LAST_POSITION_WRITE_INTERVAL: Duration = Duration::from_secs(300);
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::LAST_POSITION_WRITE_INTERVAL;
-pub use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::LastPositions;
-#[cfg(test)]
-#[allow(unused_imports)]
-use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::NEXT_DUE;
-use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::{
-    Saved, Track, WRITE_PASS_SLACK,
-};
+/// The part of the interval left for a write pass itself, after the deadline it woke for: its
+/// captures and its batches of fence reads and writes ([`MAX_WRITE_LAG`]).
+const WRITE_PASS_SLACK: Duration = Duration::from_secs(60);
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::AdmissionPosition;
-use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::cell_of;
+/// The delay from a session's last durable (or unchanged) capture to its next deadline.
+const NEXT_DUE: Duration = LAST_POSITION_WRITE_INTERVAL.saturating_sub(WRITE_PASS_SLACK);
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::Capture;
+/// The most sessions a Channel tracks at once: the 500 player slots its carrier reserves for
+/// player admission (`SPAWN_ACTIVATION_PLAYER_HEADROOM`, the D128 target of 500 concurrent
+/// players per Channel). Not the listener's connection limit: a track outlives its socket while
+/// the actor is held for reconnect, and a freed connection admits another character.
+pub(super) const MAX_TRACKED_SESSIONS: usize = 500;
 
 /// The batches of a pass in which every tracked session of a Channel is due.
 const MAX_WRITE_BATCHES: usize = MAX_TRACKED_SESSIONS.div_ceil(LAST_POSITION_WRITE_BATCH);
@@ -255,6 +249,89 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         failed
     }
+    async fn has_training_to_flush(&self, session: GameSessionId, actor: ExactActorRef) -> bool {
+        // Exercise can take the runtime lock while holding its session owner.
+        if self.has_exercise_run(session, actor).await {
+            return true;
+        }
+        let runtime = self.runtime.lock().await;
+        if runtime.player_control_facts(actor, session).is_ok() {
+            // Proficiency progresses independently of spell training. Queued deaths may
+            // still owe this contributor credit when shutdown takes its first snapshot.
+            let pending = self.states.proficiencies.lock().map_or(true, |states| {
+                states
+                    .get(&session)
+                    .is_some_and(|state| state.checkpoint_due(self.owner_now().get(), true))
+            });
+            if pending
+                || !self
+                    .states
+                    .attack
+                    .lock()
+                    .await
+                    .kills()
+                    .proficiency_principals(session)
+                    .is_empty()
+            {
+                return true;
+            }
+        }
+        self.states
+            .spell_states
+            .lock()
+            .await
+            .has_training_to_flush(&runtime, actor, session)
+    }
+}
+/// The tracked sessions and the write-sequence generator. Never held across an await.
+#[derive(Debug, Default)]
+pub struct LastPositions {
+    tracks: std::sync::Mutex<HashMap<GameSessionId, Track>>,
+    sequence: AtomicU64,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Track {
+    actor: ExactActorRef,
+    /// The Character revision of the admission fence. A periodic write fills the fence's
+    /// `expected_character_revision` with it; the write does not read it (no root lock).
+    revision: CharacterRevision,
+    /// The cell and vitals last written or read for this Character; `None` when nothing is
+    /// stored.
+    written: Option<Saved>,
+    written_at: Instant,
+    trial_refill: Option<BuildOccurrence>,
+    /// When the cell and vitals the stored row holds (or unchanged ones) were last captured.
+    checked: Instant,
+    /// The session as the list of the Channel names it, once a fence told its lease.
+    listed: Option<SaveSession>,
+    /// The list knows that this session has no condition and no cooldown.
+    bare: bool,
+}
+
+impl Track {
+    fn due(&self) -> Instant {
+        self.checked + NEXT_DUE
+    }
+}
+
+/// What a stored row holds that a periodic write compares with a capture: the cell and the
+/// vitals (CHAR-VITALS-1). The digests are of the pinned content and do not change in a process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Saved {
+    cell: LastPositionCell,
+    vitals: Option<LastVitals>,
+    rest: Option<[u32; 4]>,
+}
+
+impl Saved {
+    const fn of(record: &LastPositionRecord) -> Self {
+        Self {
+            cell: record.cell,
+            vitals: record.vitals,
+            rest: record.rest,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -304,6 +381,183 @@ enum Captured {
     Gone,
 }
 
+/// One captured position: its record and the sequence it was captured with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Capture {
+    record: LastPositionRecord,
+    house: Option<HouseLastPosition>,
+    write_sequence: u64,
+    at: Instant,
+    pending_vocation_refill: Option<BuildOccurrence>,
+}
+
+impl LastPositions {
+    /// The next write sequence: strictly greater than every earlier one of this process and
+    /// never below the wall clock in microseconds, so a later process of the same lease (none
+    /// exists today) still orders after this one.
+    pub(super) fn next_sequence(&self) -> u64 {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .and_then(|elapsed| u64::try_from(elapsed.as_micros()).ok())
+            .unwrap_or(0);
+        let mut previous = self.sequence.load(Ordering::Relaxed);
+        loop {
+            let next = previous.saturating_add(1).max(now).max(1);
+            match self.sequence.compare_exchange_weak(
+                previous,
+                next,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return next,
+                Err(current) => previous = current,
+            }
+        }
+    }
+
+    fn track(
+        &self,
+        session: GameSessionId,
+        actor: ExactActorRef,
+        written: Option<Saved>,
+        revision: CharacterRevision,
+    ) {
+        if let Ok(mut tracks) = self.tracks.lock() {
+            let now = Instant::now();
+            tracks.insert(
+                session,
+                Track {
+                    actor,
+                    revision,
+                    written,
+                    written_at: now,
+                    trial_refill: None,
+                    checked: now,
+                    listed: None,
+                    bare: false,
+                },
+            );
+        }
+    }
+
+    /// Native scope handoff remaps the same tracked actor without a second timer/sequence owner.
+    pub(super) fn transferred(
+        &self,
+        source: GameSessionId,
+        destination: GameSessionId,
+        actor: ExactActorRef,
+        record: &LastPositionRecord,
+    ) -> bool {
+        if let Ok(mut tracks) = self.tracks.lock()
+            && let Some(mut track) = tracks
+                .get(&source)
+                .copied()
+                .filter(|track| track.actor == actor)
+        {
+            tracks.remove(&source);
+            track.written = Some(Saved::of(record));
+            track.checked = Instant::now();
+            track.written_at = track.checked;
+            (track.listed, track.bare) = (None, false);
+            tracks.insert(destination, track);
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn forget(&self, session: GameSessionId) {
+        if let Ok(mut tracks) = self.tracks.lock() {
+            tracks.remove(&session);
+        }
+    }
+
+    fn tracked(&self, session: GameSessionId) -> Option<Track> {
+        self.tracks.lock().ok()?.get(&session).copied()
+    }
+
+    /// OPS-SAVE-1: every tracked session with its actor, for the shutdown flush of actor state.
+    pub(super) fn tracked_actors(&self) -> Vec<(GameSessionId, ExactActorRef)> {
+        self.tracks
+            .lock()
+            .map(|tracks| {
+                tracks
+                    .iter()
+                    .map(|(session, track)| (*session, track.actor))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The sessions due at `now`, or every tracked session when `all`, the most overdue first.
+    fn due(&self, now: Instant, all: bool) -> Vec<(GameSessionId, Track)> {
+        let mut due: Vec<_> = self
+            .tracks
+            .lock()
+            .map(|tracks| {
+                tracks
+                    .iter()
+                    .filter(|(_, track)| all || track.due() <= now)
+                    .map(|(session, track)| (*session, *track))
+                    .collect()
+            })
+            .unwrap_or_default();
+        due.sort_by_key(|(_, track)| track.checked);
+        due
+    }
+
+    /// The earliest deadline of any tracked session.
+    fn next_due(&self) -> Option<Instant> {
+        self.tracks.lock().ok()?.values().map(Track::due).min()
+    }
+
+    /// A capture at `at` of `actor` is durable (`saved`) or unchanged (`None`): its next deadline
+    /// is measured from `at`. A track replaced by another actor in the meantime is left alone.
+    fn settled(
+        &self,
+        session: GameSessionId,
+        actor: ExactActorRef,
+        saved: Option<Saved>,
+        at: Instant,
+    ) {
+        if let Ok(mut tracks) = self.tracks.lock()
+            && let Some(track) = tracks.get_mut(&session)
+            && track.actor == actor
+        {
+            if saved.is_some() && track.written_at <= at {
+                track.written = saved;
+                track.written_at = at;
+            }
+            track.checked = track.checked.max(at);
+        }
+    }
+
+    /// DEATH-2: the in-session placement of `session`'s respawn consumed it and wrote (or an
+    /// earlier attempt of it wrote) its respawn `cell`, with no vitals (the maxima).
+    pub(super) fn respawned(&self, session: GameSessionId, cell: LastPositionCell) {
+        if let Ok(mut tracks) = self.tracks.lock()
+            && let Some(track) = tracks.get_mut(&session)
+        {
+            track.written = Some(Saved {
+                cell,
+                vitals: None,
+                rest: None,
+            });
+            track.checked = Instant::now();
+            track.written_at = track.checked;
+            track.trial_refill = None;
+        }
+    }
+}
+
+const fn cell_of(position: MovementLocalPosition) -> LastPositionCell {
+    LastPositionCell {
+        x: position.x,
+        y: position.y,
+        floor: position.floor,
+    }
+}
+
 const fn position_of(cell: LastPositionCell) -> MovementLocalPosition {
     MovementLocalPosition {
         x: cell.x,
@@ -319,5 +573,70 @@ include!("last_position/admission.rs");
 include!("last_position/capture.rs");
 
 include!("last_position/periodic.rs");
+
+impl LastPositions {
+    fn transfer_activity(
+        &self,
+        destination: &Self,
+        old: GameSessionId,
+        new: GameSessionId,
+        actor: ExactActorRef,
+    ) -> Result<bool, ()> {
+        let mut source = self.tracks.lock().map_err(|_| ())?;
+        let mut target = destination.tracks.lock().map_err(|_| ())?;
+        if let Some(track) = target.get(&new) {
+            return if track.actor == actor && !source.contains_key(&old) {
+                Ok(true)
+            } else {
+                Err(())
+            };
+        }
+        target.try_reserve(1).map_err(|_| ())?;
+        if let Some(mut track) = source.remove(&old) {
+            track.actor = actor;
+            // The durable handoff wrote its own placement. First periodic pass must
+            // compare the new actual scope; the source's cell is never assumed current.
+            track.written = None;
+            track.checked = Instant::now();
+            track.written_at = track.checked;
+            (track.listed, track.bare) = (None, false);
+            target.insert(new, track);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn transfer_activity_position(
+        &self,
+        destination: &Self,
+        old: GameSessionId,
+        new: GameSessionId,
+        actor: ExactActorRef,
+        character: crate::domain::CharacterId,
+    ) -> Result<(), ()> {
+        if !self.states.last_positions.transfer_activity(
+            &destination.states.last_positions,
+            old,
+            new,
+            actor,
+        )? {
+            // A concurrent source pass may already have forgotten a moved actor.
+            // The handoff has committed the new placement before this fallback runs.
+            let revision = destination
+                .root
+                .read_current_character(destination.character, character)
+                .await
+                .map_err(|_| ())?
+                .revision;
+            destination
+                .states
+                .last_positions
+                .track(new, actor, None, revision);
+        }
+        Ok(())
+    }
+}
 
 include!("last_position/tests.rs");

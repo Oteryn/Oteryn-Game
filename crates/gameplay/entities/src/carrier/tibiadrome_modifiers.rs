@@ -1,42 +1,6 @@
 //! ARENA1 A4: the nine accepted Drome modifiers, independent of monster artwork.
 use super::*;
 
-oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/encounters/drome-wave-modifiers.json"),
-    mark_period_us: u64,
-    mark_delay_us: u64,
-    seed_period_seconds: [u64; 2],
-    seed_delay_us: u64,
-    somersault_percent: u8,
-    escalation_bonus_percent: u32,
-    lava_percent: u32,
-    tanked_up: (u32, u32),
-    sown_sorrow: (u32, u32),
-    bad_roots: (u32, u32),
-);
-
-#[test]
-fn loads_drome_wave_modifiers() -> Result<(), serde_json::Error> {
-    let json: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../content/encounters/drome-wave-modifiers.json"
-    ))?;
-    assert_eq!(
-        json,
-        serde_json::json!({
-            "mark_period_us": PROFILE.mark_period_us,
-            "mark_delay_us": PROFILE.mark_delay_us,
-            "seed_period_seconds": PROFILE.seed_period_seconds,
-            "seed_delay_us": PROFILE.seed_delay_us,
-            "somersault_percent": PROFILE.somersault_percent,
-            "escalation_bonus_percent": PROFILE.escalation_bonus_percent,
-            "lava_percent": PROFILE.lava_percent,
-            "tanked_up": PROFILE.tanked_up,
-            "sown_sorrow": PROFILE.sown_sorrow,
-            "bad_roots": PROFILE.bad_roots,
-        })
-    );
-    Ok(())
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DromeModifier {
     Somersault,
@@ -123,7 +87,7 @@ impl DromeModifierState {
             room,
             started,
             wave: 0,
-            next_marks: started.saturating_add(PROFILE.mark_period_us),
+            next_marks: started.saturating_add(15_000_000),
             next_seed: started.saturating_add(seed_period(group_size)),
             ordinal: 0,
             pending: Vec::new(),
@@ -141,7 +105,7 @@ impl DromeModifierState {
         self.wave = wave;
         self.started = now;
         self.group_size = admission_size;
-        self.next_marks = now.saturating_add(PROFILE.mark_period_us);
+        self.next_marks = now.saturating_add(15_000_000);
         self.next_seed = now.saturating_add(seed_period(admission_size));
         self.pending.clear();
         self.ordinal = 0;
@@ -170,7 +134,7 @@ impl DromeModifierState {
             self.selected.contains(&DromeModifier::ThatEscalatedQuickly)
                 && health > 0
                 && i128::from(health) * 4 < i128::from(maximum),
-        ) * PROFILE.escalation_bonus_percent
+        ) * 5
     }
     pub fn melee(
         &self,
@@ -180,9 +144,7 @@ impl DromeModifierState {
         participants: &[DromeParticipant],
         free: impl Fn(MovementLocalPosition) -> bool,
     ) -> Vec<DromeModifierEffect> {
-        if !self.selected.contains(&DromeModifier::Somersault)
-            || draw_percent >= PROFILE.somersault_percent
-        {
+        if !self.selected.contains(&DromeModifier::Somersault) || draw_percent >= 15 {
             return Vec::new();
         }
         let Some(target) = participants
@@ -237,7 +199,7 @@ impl DromeModifierState {
         if wave != self.wave {
             self.wave = wave;
             self.started = now;
-            self.next_marks = now.saturating_add(PROFILE.mark_period_us);
+            self.next_marks = now.saturating_add(15_000_000);
             self.next_seed = now.saturating_add(seed_period(self.group_size));
             self.pending.clear();
             self.ordinal = 0;
@@ -270,7 +232,7 @@ impl DromeModifierState {
                 let effect = match pulse.kind {
                     DromeModifier::TheFloorIsLava => DromeModifierEffect::CurrentHealthDamage {
                         target: player.actor,
-                        percent: PROFILE.lava_percent,
+                        percent: 60,
                     },
                     DromeModifier::BeamMeUp => {
                         let choices: Vec<_> = self
@@ -293,20 +255,20 @@ impl DromeModifierState {
                     DromeModifier::TankedUp => DromeModifierEffect::Status {
                         target: player.actor,
                         kind: StatusKind::Drunk,
-                        duration_ms: PROFILE.tanked_up.0,
-                        incoming_percent: PROFILE.tanked_up.1,
+                        duration_ms: 10_000,
+                        incoming_percent: 110,
                     },
                     DromeModifier::SownSorrow => DromeModifierEffect::Status {
                         target: player.actor,
                         kind: StatusKind::Feared,
-                        duration_ms: PROFILE.sown_sorrow.0,
-                        incoming_percent: PROFILE.sown_sorrow.1,
+                        duration_ms: 2_000,
+                        incoming_percent: 115,
                     },
                     DromeModifier::BadRoots => DromeModifierEffect::Status {
                         target: player.actor,
                         kind: StatusKind::Rooted,
-                        duration_ms: PROFILE.bad_roots.0,
-                        incoming_percent: PROFILE.bad_roots.1,
+                        duration_ms: 3_000,
+                        incoming_percent: 125,
                     },
                     _ => continue,
                 };
@@ -317,7 +279,7 @@ impl DromeModifierState {
         let marks_due = now >= self.next_marks;
         let seed_due = now >= self.next_seed;
         if marks_due {
-            self.next_marks = now.saturating_add(PROFILE.mark_period_us);
+            self.next_marks = now.saturating_add(15_000_000);
         }
         if seed_due {
             self.next_seed = now.saturating_add(seed_period(self.group_size));
@@ -348,11 +310,7 @@ impl DromeModifierState {
                 };
                 positions.push(choices.swap_remove(index));
             }
-            let deadline = now.saturating_add(if seed {
-                PROFILE.seed_delay_us
-            } else {
-                PROFILE.mark_delay_us
-            });
+            let deadline = now.saturating_add(if seed { 6_000_000 } else { 3_000_000 });
             if seed {
                 effects.push(DromeModifierEffect::Seed {
                     kind,
@@ -396,8 +354,7 @@ struct Pulse {
     ordinal: u64,
 }
 fn seed_period(group_size: usize) -> u64 {
-    let [base, per_member] = PROFILE.seed_period_seconds;
-    (base - per_member * group_size as u64) * 1_000_000
+    (23 - 3 * group_size as u64) * 1_000_000
 }
 fn adjacent(a: MovementLocalPosition, b: MovementLocalPosition) -> bool {
     a.floor == b.floor && a.x.abs_diff(b.x) <= 1 && a.y.abs_diff(b.y) <= 1

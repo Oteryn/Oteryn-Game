@@ -266,10 +266,10 @@ fn scenario(busy_refresh: bool) -> TestResult {
             drunk_refused(&owner, deps.actor, session).await?,
             "the worn ring suppresses drunkenness"
         );
-        owner.owners.clock_origin -= std::time::Duration::from_millis(60_001);
+        owner.clock_origin -= std::time::Duration::from_millis(60_001);
         owner.tick_timed_items().await;
         assert!((3_530_000..3_540_000).contains(&budget(&h).await?));
-        let sessions = &owner.owners.states.timed_items.sessions;
+        let sessions = &owner.states.timed_items.sessions;
         let refresh_pending = || async {
             sessions.lock().await
                 .get(&session)
@@ -311,7 +311,7 @@ fn scenario(busy_refresh: bool) -> TestResult {
             move_ring(&owner, admitted, 2, 2, ItemMoveDestination::MainBackpack).await?;
         }
         let paused = budget(&h).await?;
-        owner.owners.clock_origin -= std::time::Duration::from_secs(100);
+        owner.clock_origin -= std::time::Duration::from_secs(100);
         owner.tick_timed_items().await;
         if busy_refresh {
             assert!(!refresh_pending().await, "the cadence settles the owed refresh");
@@ -330,7 +330,7 @@ fn scenario(busy_refresh: bool) -> TestResult {
         )
         .await?;
         assert!(drunk_refused(&owner, deps.actor, session).await?);
-        owner.owners.clock_origin -= std::time::Duration::from_secs(3_600);
+        owner.clock_origin -= std::time::Duration::from_secs(3_600);
         use crate::gameplay_transport::timed_item_clock::RETIRED_EQUIPMENT_READ;
         let entered = std::sync::Arc::new(tokio::sync::Notify::new());
         let proceed = std::sync::Arc::new(tokio::sync::Notify::new());

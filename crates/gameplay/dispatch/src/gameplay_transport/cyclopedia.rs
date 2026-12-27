@@ -10,7 +10,6 @@ use crate::durability::item_fee_burn::FeeChangeFacts;
 use crate::durability::item_mint_audit::Type2Transaction;
 use crate::durability::npc_purchase::{NpcPurchaseGate, PurchaseService};
 use crate::foundation::{CommandId, CommandRef};
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::DISCOVERY;
 use oteryn_protocol_oteryn::cyclopedia as wire;
 use sha2::{Digest, Sha256};
 
@@ -544,4 +543,33 @@ mod milestone_tests {
         );
         Ok(())
     }
+}
+
+pub(super) fn backpack_key() -> &'static str {
+    DISCOVERY.backpack
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DiscoveryContent {
+    mains: Vec<u32>,
+    backpack: &'static str,
+    rookgaard: u32,
+    floors: [i8; 2],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static DISCOVERY: std::sync::LazyLock<DiscoveryContent> = std::sync::LazyLock::new(|| {
+    let content: DiscoveryContent = serde_json::from_str(include_str!(
+        "../../../../../content/cyclopedia/discovery-areas.json"
+    ))
+    .expect("invalid cyclopedia/discovery-areas content");
+    assert!(!content.mains.is_empty() && content.mains.windows(2).all(|p| p[0] < p[1]));
+    content
+});
+
+#[test]
+fn load_discovery_content() {
+    assert!(!DISCOVERY.mains.is_empty());
 }

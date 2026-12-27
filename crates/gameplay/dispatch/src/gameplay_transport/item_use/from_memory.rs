@@ -10,21 +10,31 @@
 //! and its transaction: condition potions, concoctions, scrolls, quest items, a poisonous drink,
 //! a splash on the ground, and every potion in the Tibiadrome, which keeps the potion.
 use super::*;
+use crate::durability::channel_batch::SaveSession;
 use crate::durability::item_queue::{QueuedItem, QueuedItemWrite};
 use crate::durability::item_use::queued::{QueuedFluid, QueuedUse};
 use crate::gameplay_transport::channel_journal::{ChannelJournal, NotRecorded};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::SAVED_BEFORE_COMMAND;
+use crate::gameplay_transport::item_view::{
+    InventoryItems, SessionItemView, ViewItem, appearance_of, inventory_from_backpack,
+};
+use oteryn_protocol_oteryn::item_view::{EquipmentSlot, wire_slot};
 use oteryn_protocol_oteryn::world_object::PotionUtterance;
+use std::sync::{Mutex, PoisonError};
 use tokio::time::Instant;
 
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::QuickLooted;
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::{PLANS, SAVED_WITHIN, entry_of};
-
-use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::Bonus;
-
-pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::Remembered;
-
-pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::StoredItems;
+/// How often one use is planned again because the carried items moved under it.
+pub(in crate::gameplay_transport) const PLANS: usize = 4;
+/// How long an action waits for the save of the actions before it. As one attempt of a save.
+pub(in crate::gameplay_transport) const SAVED_WITHIN: Duration = Duration::from_secs(5);
+/// The same for a command that needs the stored items. It leaves the command time of its own
+/// window (`COMMAND_HOLDER_WINDOW`), and a save that is due takes far less.
+pub(in crate::gameplay_transport) const SAVED_BEFORE_COMMAND: Duration = Duration::from_millis(600);
+/// How long the world bonuses of potions stand, and when they are too old to be used.
+const BONUS_FRESH: Duration = Duration::from_secs(30);
+const BONUS_LIMIT: Duration = Duration::from_secs(120);
+/// How many moves of one actor memory answers in a second. A stored move takes a commit, so
+/// nobody ever made more; without a bound one player could fill the list of the Channel.
+const MOVES_PER_SECOND: usize = 10;
 
 /// A USE of something carried, as the route resolved it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +47,170 @@ pub enum CarriedUse {
     Pour(ItemKey, ItemKey),
     /// The handle names nothing any more. Only a repeated command is answered.
     Gone,
+}
+
+/// What memory knows of the shown inventory.
+#[derive(Debug)]
+pub enum Remembered<T> {
+    Known(T),
+    /// Memory has no copy, and everything is saved: the stored rows are right.
+    Stored,
+    /// Something is not saved yet, so the stored rows are behind.
+    Behind,
+}
+
+/// What memory knows of a Quick Loot command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::gameplay_transport) enum QuickLooted {
+    New,
+    /// It went to its transaction. Only the receipt tells whether that committed.
+    Stored,
+    /// The result that the player got.
+    Answered(Vec<u8>),
+}
+
+/// Whether an owner may read and write the stored items of a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoredItems {
+    /// This session has no list: every action was written at once.
+    NothingRemembered,
+    /// Everything is saved, and memory holds no copy any more.
+    Saved,
+    /// The save is late. The command is refused, and nothing has happened.
+    Behind,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Bonus {
+    read: Instant,
+    vintage: bool,
+    colours: bool,
+}
+
+/// The world bonuses of potions on this Channel. A leaf lock.
+#[derive(Debug, Default)]
+pub(in crate::gameplay_transport) struct PotionBonuses(Mutex<(Option<Instant>, Option<Bonus>)>);
+
+impl PotionBonuses {
+    fn known(&self, now: Instant) -> Option<Bonus> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .1
+            .filter(|bonus| now.saturating_duration_since(bonus.read) < BONUS_LIMIT)
+    }
+
+    /// True for the one caller that reads them now.
+    fn claim(&self, now: Instant) -> bool {
+        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let due = state
+            .0
+            .is_none_or(|asked| now.saturating_duration_since(asked) >= BONUS_FRESH);
+        if due {
+            state.0 = Some(now);
+        }
+        due
+    }
+
+    fn keep(&self, bonus: Bonus) {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).1 = Some(bonus);
+    }
+}
+
+impl ItemUseGates {
+    pub(in crate::gameplay_transport) fn last_move(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<u64> {
+        self.0
+            .iter()
+            .find(|(present, held, _)| *present == actor && *held == session)
+            .and_then(|(_, _, gate)| gate.last_move)
+    }
+
+    /// The command of a rune that memory cast, so that its repeat gets the same answer.
+    pub(in crate::gameplay_transport) fn rune_used(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        (actor, session): (ExactActorRef, GameSessionId),
+        command: u64,
+    ) {
+        if let Some(gate) = self.gate(runtime, actor, session) {
+            gate.last = Some((command, UseDisposition::Committed));
+            gate.last_utterance = None;
+        }
+    }
+
+    /// Whether memory may answer a move of `items` now. An item of a use whose commit is unknown
+    /// stays with the owners, and so does a move above the rate.
+    pub(in crate::gameplay_transport) fn admit_move(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        (actor, session): (ExactActorRef, GameSessionId),
+        items: &[[u8; 16]],
+        now_ms: u64,
+    ) -> bool {
+        let Some(gate) = self.gate(runtime, actor, session) else {
+            return false;
+        };
+        gate.moves_ms
+            .retain(|moved| now_ms.saturating_sub(*moved) < 1_000);
+        if gate.moves_ms.len() >= MOVES_PER_SECOND
+            || items.iter().any(|item| gate.unspendable.contains(item))
+        {
+            return false;
+        }
+        gate.moves_ms.push(now_ms);
+        true
+    }
+
+    /// What memory knows of the Quick Loot `command`, if it is the last one.
+    pub(in crate::gameplay_transport) fn quick_looted(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command: u64,
+    ) -> QuickLooted {
+        let last = self
+            .0
+            .iter()
+            .find(|(present, held, _)| *present == actor && *held == session)
+            .and_then(|(_, _, gate)| gate.last_quick_loot.as_ref());
+        match last {
+            Some((last, Some(result))) if *last == command => QuickLooted::Answered(result.clone()),
+            Some((last, None)) if *last == command => QuickLooted::Stored,
+            _ => QuickLooted::New,
+        }
+    }
+
+    /// Keep the result of `command`, or with `None` that its transaction answers it.
+    pub(in crate::gameplay_transport) fn keep_quick_loot(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        (actor, session): (ExactActorRef, GameSessionId),
+        command: u64,
+        result: Option<Vec<u8>>,
+    ) {
+        if let Some(gate) = self.gate(runtime, actor, session) {
+            gate.last_quick_loot = Some((command, result));
+        }
+    }
+
+    pub(in crate::gameplay_transport) fn moved(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command: u64,
+    ) {
+        if let Some((_, _, gate)) = self
+            .0
+            .iter_mut()
+            .find(|(present, held, _)| *present == actor && *held == session)
+        {
+            gate.last_move = Some(command);
+        }
+    }
 }
 
 type Answer = (UseDisposition, Option<PotionUtterance>);
@@ -85,6 +259,20 @@ enum Class<'a> {
     Fluid(u8),
 }
 
+/// An item in a carried bag, at any depth. A worn item is not found.
+pub(in crate::gameplay_transport) fn entry_of(
+    carried: &ItemUseInventory,
+    id: [u8; 16],
+) -> Option<&InventoryItem> {
+    carried
+        .backpack
+        .iter()
+        .flat_map(|backpack| &backpack.entries)
+        .chain(carried.nested.iter().map(|(_, entry)| entry))
+        .map(|entry| &entry.item)
+        .find(|item| item.item_instance_id == id)
+}
+
 /// `None` leaves the item to its own owner. As `use_backpack_consumable_impl`, which goes
 /// directly to the item writer for the same kinds.
 fn class_of<'a>(
@@ -126,6 +314,37 @@ fn class_of<'a>(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// The list of this Channel and the session of `fence` in it.
+    pub(in crate::gameplay_transport) fn journal_of(
+        &self,
+        fence: &CurrentCharacterItemFence,
+    ) -> Option<(&ChannelJournal, SaveSession)> {
+        let journal = self.states.journal.get()?;
+        (journal.is_on() && matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. }))
+            .then(|| (&**journal, SaveSession::of(fence)))
+    }
+
+    pub(in crate::gameplay_transport) async fn carried_copy(
+        &self,
+        journal: &ChannelJournal,
+        session: SaveSession,
+        fence: CurrentCharacterItemFence,
+    ) -> Option<Arc<ItemUseInventory>> {
+        if let Some(known) = journal.carried(session) {
+            return Some(known);
+        }
+        let read = journal.begin_carried_read(session)?;
+        let stored = self
+            .root
+            .read_item_use_inventory(self.character, self.holder, fence)
+            .await
+            .ok()?;
+        let stored = Arc::new(stored);
+        journal
+            .keep_carried(read, Arc::clone(&stored))
+            .then_some(stored)
+    }
+
     /// Before a command reads or writes stored items of this session: everything the player was
     /// shown is saved, and the copy goes, because the owner may change what it holds. From here to
     /// the end of the command its shots are paid by transaction.
@@ -179,6 +398,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         self.states.timed_items.weapon_charges.end_command(session);
+    }
+
+    /// As [`Self::save_before_stored_items`] for an owner that writes nothing.
+    pub(in crate::gameplay_transport) async fn save_before_a_stored_read(
+        &self,
+        fence: &CurrentCharacterItemFence,
+    ) -> StoredItems {
+        let Some((journal, session)) = self.journal_of(fence) else {
+            return StoredItems::NothingRemembered;
+        };
+        if !journal
+            .items_saved(&[session], &[], Instant::now() + SAVED_BEFORE_COMMAND)
+            .await
+        {
+            return StoredItems::Behind;
+        }
+        journal.forget_carried(session.character);
+        StoredItems::Saved
+    }
+
+    /// A worn item of `session` is used up in a fight. The next action reads what is carried.
+    pub(in crate::gameplay_transport) fn worn_item_used_up(&self, session: GameSessionId) {
+        if let Some(journal) = self.states.journal.get()
+            && let Some(saved) = journal.session_of(session)
+        {
+            journal.forget_carried(saved.character);
+        }
+    }
+
+    /// Give the unsaved actions of a session time to be saved, before a writer that takes
+    /// [`ChannelSessionStates::server_item_write`]. The caller holds no lane, lock or slot.
+    ///
+    /// [`ChannelSessionStates::server_item_write`]: crate::gameplay_transport::ChannelSessionStates::server_item_write
+    pub(in crate::gameplay_transport) async fn save_items_of(&self, session: GameSessionId) {
+        if let Some(journal) = self.states.journal.get()
+            && let Some(saved) = journal.session_of(session)
+        {
+            journal
+                .items_saved(&[saved], &[], Instant::now() + SAVED_BEFORE_COMMAND)
+                .await;
+        }
     }
 
     /// One USE of a carried item, answered from memory. `None` leaves it to the owners that read
@@ -250,6 +510,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             potion_utterance,
             refusal_detail: None,
         })
+    }
+
+    pub(in crate::gameplay_transport) async fn repeated_use(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> Option<(UseDisposition, Option<PotionUtterance>)> {
+        let (runtime, mut states) = self.runtime_with_spell_states().await;
+        let gate = states
+            .item_uses
+            .gate(&runtime, actor, command.game_session_id)?;
+        gate.last
+            .filter(|(id, _)| *id == command.command_id)
+            .map(|(_, disposition)| (disposition, gate.last_utterance))
     }
 
     /// Check, plan, record and apply one use, without a wait between the first check and the
@@ -554,6 +828,242 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             colours,
         });
     }
+
+    /// The session of `game_session` in the list, for observers that hold no fence.
+    fn remembered_session(
+        &self,
+        game_session: GameSessionId,
+    ) -> Option<(&ChannelJournal, SaveSession)> {
+        let journal = self.states.journal.get()?;
+        journal
+            .session_of(game_session)
+            .map(|session| (&**journal, session))
+    }
+
+    /// The copy, or whether the stored rows may be read in its place.
+    async fn remembered(&self, game_session: GameSessionId) -> Remembered<Arc<ItemUseInventory>> {
+        let Some((journal, session)) = self.remembered_session(game_session) else {
+            return Remembered::Stored;
+        };
+        if let Some(copy) = journal.carried(session) {
+            return Remembered::Known(copy);
+        }
+        if journal
+            .carried_saved(session, Instant::now() + SAVED_WITHIN)
+            .await
+        {
+            Remembered::Stored
+        } else {
+            Remembered::Behind
+        }
+    }
+
+    /// Domain 9 from memory. The copy has no equipment slots, so the worn items have those of the
+    /// worn copy, and without one they keep the slots that `view` shows; when the two do not hold
+    /// the same items the stored rows decide.
+    pub(in crate::gameplay_transport) async fn inventory_from_memory(
+        &self,
+        game_session: GameSessionId,
+        view: &SessionItemView,
+    ) -> Remembered<InventoryItems> {
+        let copy = match self.remembered(game_session).await {
+            Remembered::Known(copy) => copy,
+            Remembered::Stored => return Remembered::Stored,
+            Remembered::Behind => return Remembered::Behind,
+        };
+        let index = {
+            let runtime = self.runtime.lock().await;
+            super::super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+        };
+        // An equip in memory is newer than the view.
+        let worn = self.states.owner_copies.worn(game_session);
+        let shown = index.and_then(|index| shown_with_worn(&copy, index, view, worn.as_deref()));
+        if let Some(shown) = shown {
+            return Remembered::Known(shown);
+        }
+        let Some((journal, session)) = self.remembered_session(game_session) else {
+            return Remembered::Stored;
+        };
+        if journal
+            .carried_saved(session, Instant::now() + SAVED_WITHIN)
+            .await
+        {
+            Remembered::Stored
+        } else {
+            Remembered::Behind
+        }
+    }
+
+    /// Domain 9 for the first picture of a joined session, when memory holds all of it. Unsaved
+    /// actions are in the copy, so nothing waits for their save. `None`: the stored rows decide.
+    pub(in crate::gameplay_transport) fn joined_from_memory(
+        &self,
+        fence: &CurrentCharacterItemFence,
+        index: &crate::content::item_ref::ItemDefinitionIndex,
+        view: &SessionItemView,
+    ) -> Option<InventoryItems> {
+        let (journal, session) = self.journal_of(fence)?;
+        let copy = journal.carried(session)?;
+        let worn = self.states.owner_copies.worn(session.game_session);
+        // The slots that a resumed view remembers may be older than the copy.
+        if view.equip_drop() && worn.is_none() {
+            return None;
+        }
+        shown_with_worn(&copy, index, view, worn.as_deref())
+    }
+
+    /// Before a stored fact about a carried item is only read: what the player did before is
+    /// saved. The copy stays, because nothing is written. `false` when the save is late.
+    pub(in crate::gameplay_transport) async fn saved_for_a_look(
+        &self,
+        game_session: GameSessionId,
+    ) -> bool {
+        let Some((journal, session)) = self.remembered_session(game_session) else {
+            return true;
+        };
+        journal
+            .items_saved(&[session], &[], Instant::now() + SAVED_BEFORE_COMMAND)
+            .await
+    }
+
+    /// One carried item with what lies in it, from memory.
+    pub(in crate::gameplay_transport) async fn remembered_container(
+        &self,
+        fence: &CurrentCharacterItemFence,
+        container: [u8; 16],
+    ) -> Remembered<crate::durability::item_loop_move::LoopContainer> {
+        let Some((journal, session)) = self.journal_of(fence) else {
+            return Remembered::Stored;
+        };
+        // The copy of the carried items names nothing in a worn quiver.
+        let quiver = || {
+            self.states
+                .owner_copies
+                .worn_quiver(session.game_session, container)
+        };
+        if let Some(found) = journal
+            .carried(session)
+            .and_then(|copy| container_of(&copy, container))
+            .or_else(quiver)
+        {
+            return Remembered::Known(found);
+        }
+        if journal
+            .carried_saved(session, Instant::now() + SAVED_WITHIN)
+            .await
+        {
+            Remembered::Stored
+        } else {
+            Remembered::Behind
+        }
+    }
+}
+
+/// [`shown_inventory`] with the slots of the worn copy, or without one those that `view` shows.
+fn shown_with_worn(
+    copy: &ItemUseInventory,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+    view: &SessionItemView,
+    worn: Option<&crate::durability::character_equipment::MovementEquipmentSnapshot>,
+) -> Option<InventoryItems> {
+    let slot = |item: [u8; 16]| match worn {
+        Some(worn) => {
+            let mut items = worn.equipment().items.iter();
+            let worn = items.find(|worn| worn.item_instance_id == item)?;
+            wire_slot(worn.slot)
+        }
+        None => view.equipped_slot(&ItemKey::Instance(item)),
+    };
+    let holds = worn.map(|worn| worn.equipment().items.len());
+    shown_inventory(copy, index, view, (&slot, holds))
+}
+
+fn shown_inventory(
+    copy: &ItemUseInventory,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+    view: &SessionItemView,
+    // The slot of a worn item, and how many are worn. `None`: as many as `view` shows.
+    (slot, holds): (&dyn Fn([u8; 16]) -> Option<EquipmentSlot>, Option<usize>),
+) -> Option<InventoryItems> {
+    let definition = |definition: &TypedDefinitionRef| {
+        super::super::item_ref_admission::definition_ref(index, definition)
+    };
+    let backpack = copy.backpack.clone().map(|mut backpack| {
+        backpack.fluids.clone_from(&copy.fluids);
+        backpack
+    });
+    let mut shown = inventory_from_backpack(backpack.as_ref(), definition)?;
+    if view.equip_drop() {
+        for item in &copy.equipment {
+            let key = ItemKey::Instance(item.item_instance_id);
+            let slot = slot(item.item_instance_id)?;
+            shown.equipment.push((
+                slot,
+                ViewItem {
+                    appearance_id: appearance_of(&item.definition),
+                    key,
+                    item_definition_ref: definition(&item.definition)?,
+                    count: NonZeroU32::new(item.quantity)?,
+                    sub_type: copy
+                        .fluids
+                        .get(&item.item_instance_id)
+                        .copied()
+                        .map_or(0, u32::from),
+                },
+            ));
+        }
+        let worn = holds.unwrap_or_else(|| {
+            EquipmentSlot::ALL
+                .iter()
+                .filter(|slot| view.equipped_item(**slot).is_some())
+                .count()
+        });
+        if worn != shown.equipment.len() {
+            return None;
+        }
+        shown.equipment.sort_by_key(|(slot, _)| *slot);
+    }
+    Some(shown)
+}
+
+fn container_of(
+    copy: &ItemUseInventory,
+    container: [u8; 16],
+) -> Option<crate::durability::item_loop_move::LoopContainer> {
+    let backpack = copy.backpack.as_ref()?;
+    let (holder, parent, entries) = if backpack.backpack.item_instance_id == container {
+        (&backpack.backpack, None, backpack.entries.clone())
+    } else {
+        let main = backpack.backpack.item_instance_id;
+        let (parent, entry) = backpack
+            .entries
+            .iter()
+            .map(|entry| (main, entry))
+            .chain(copy.nested.iter().map(|(parent, entry)| (*parent, entry)))
+            .find(|(_, entry)| entry.item.item_instance_id == container)?;
+        // The copy keeps the entries of one container newest first.
+        let entries = copy
+            .nested
+            .iter()
+            .filter(|(parent, _)| *parent == container)
+            .map(|(_, entry)| entry.clone())
+            .collect();
+        (&entry.item, Some(parent), entries)
+    };
+    let fluids = entries
+        .iter()
+        .filter_map(|entry: &BackpackEntry| {
+            let id = entry.item.item_instance_id;
+            copy.fluids.get(&id).map(|fluid| (id, *fluid))
+        })
+        .collect();
+    Some(crate::durability::item_loop_move::LoopContainer {
+        container: holder.clone(),
+        parent,
+        entries,
+        capacity_override: None,
+        fluids,
+    })
 }
 
 fn plan_use(

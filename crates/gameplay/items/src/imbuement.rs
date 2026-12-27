@@ -63,15 +63,9 @@ pub fn imbuement_bonus(category: u8, tier: u8) -> Option<ImbuementBonus> {
     let tier = usize::from(tier.checked_sub(1)?);
     let skill = match category {
         FEATHERWEIGHT_CATEGORY => {
-            return Some(ImbuementBonus::CapacityPercent(
-                *tiers::TIERS.capacity_percent.get(tier)?,
-            ));
+            return Some(ImbuementBonus::CapacityPercent(*[3, 8, 15].get(tier)?));
         }
-        9 => {
-            return Some(ImbuementBonus::Speed(i32::from(
-                *tiers::TIERS.speed.get(tier)?,
-            )));
-        }
+        9 => return Some(ImbuementBonus::Speed(*[10, 15, 30].get(tier)?)),
         13 => AbilitySkill::Axe,
         14 => AbilitySkill::Club,
         15 => AbilitySkill::Distance,
@@ -83,7 +77,7 @@ pub fn imbuement_bonus(category: u8, tier: u8) -> Option<ImbuementBonus> {
     };
     Some(ImbuementBonus::Skill {
         skill,
-        points: u32::from(*tiers::TIERS.skill_points.get(tier)?),
+        points: *[1, 2, 4].get(tier)?,
     })
 }
 
@@ -218,110 +212,26 @@ pub struct ImbuementTierRules {
 // Success: IMBUE-FORGE0 §3, architect ruling R2: always succeeds, no protection.
 // Canary's XML percent=90/70/50 is unused by Player::onApplyImbuement:
 // https://github.com/opentibiabr/canary/blob/04b83b51/src/creatures/players/player.cpp
-pub const IMBUEMENT_TIER_RULES: [ImbuementTierRules; 3] = tiers::TIERS.rules;
-
-/// Decoded while the crate compiles, because callers use the rules as a constant. The rows
-/// hold flags, which `content_profile!` does not read.
-mod tiers {
-    use super::{ImbuementTier, ImbuementTierRules};
-    use oteryn_gameplay_domain::domain::const_json::ConstJson;
-
-    pub(super) struct Tiers {
-        pub(super) rules: [ImbuementTierRules; 3],
-        pub(super) capacity_percent: [u8; 3],
-        pub(super) speed: [u8; 3],
-        pub(super) skill_points: [u8; 3],
-    }
-
-    const fn rule(json: &mut ConstJson, tier: ImbuementTier, name: &str) -> ImbuementTierRules {
-        json.token(b'{');
-        json.field("tier");
-        json.literal(name);
-        json.next_field("apply_gold");
-        let apply_gold = json.u64();
-        json.next_field("requires_premium");
-        let requires_premium = json.boolean();
-        json.next_field("success_percent");
-        let success_percent = json.u8();
-        json.token(b'}');
-        ImbuementTierRules {
-            tier,
-            apply_gold,
-            requires_premium,
-            success_percent,
-        }
-    }
-
-    const fn amounts(json: &mut ConstJson) -> [u8; 3] {
-        json.token(b'[');
-        let basic = json.u8();
-        json.token(b',');
-        let intricate = json.u8();
-        json.token(b',');
-        let powerful = json.u8();
-        json.token(b']');
-        [basic, intricate, powerful]
-    }
-
-    pub(super) const TIERS: Tiers = {
-        let mut json = ConstJson::new(include_str!(
-            "../../../../content/items/imbuement-tiers.json"
-        ));
-        json.token(b'{');
-        json.field("tiers");
-        json.token(b'[');
-        let basic = rule(&mut json, ImbuementTier::Basic, "basic");
-        json.token(b',');
-        let intricate = rule(&mut json, ImbuementTier::Intricate, "intricate");
-        json.token(b',');
-        let powerful = rule(&mut json, ImbuementTier::Powerful, "powerful");
-        json.token(b']');
-        json.next_field("capacity_percent");
-        let capacity_percent = amounts(&mut json);
-        json.next_field("speed");
-        let speed = amounts(&mut json);
-        json.next_field("skill_points");
-        let skill_points = amounts(&mut json);
-        json.finish_object();
-        Tiers {
-            rules: [basic, intricate, powerful],
-            capacity_percent,
-            speed,
-            skill_points,
-        }
-    };
-
-    #[test]
-    fn loads_imbuement_tiers() -> Result<(), serde_json::Error> {
-        let json: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../content/items/imbuement-tiers.json"
-        ))?;
-        let names = ["basic", "intricate", "powerful"];
-        let rules: Vec<_> = TIERS
-            .rules
-            .iter()
-            .zip(names)
-            .map(|(rule, tier)| {
-                serde_json::json!({
-                    "tier": tier,
-                    "apply_gold": rule.apply_gold,
-                    "requires_premium": rule.requires_premium,
-                    "success_percent": rule.success_percent,
-                })
-            })
-            .collect();
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "tiers": rules,
-                "capacity_percent": TIERS.capacity_percent,
-                "speed": TIERS.speed,
-                "skill_points": TIERS.skill_points,
-            })
-        );
-        Ok(())
-    }
-}
+pub const IMBUEMENT_TIER_RULES: [ImbuementTierRules; 3] = [
+    ImbuementTierRules {
+        tier: ImbuementTier::Basic,
+        apply_gold: 7_500,
+        requires_premium: false,
+        success_percent: 100,
+    },
+    ImbuementTierRules {
+        tier: ImbuementTier::Intricate,
+        apply_gold: 60_000,
+        requires_premium: true,
+        success_percent: 100,
+    },
+    ImbuementTierRules {
+        tier: ImbuementTier::Powerful,
+        apply_gold: 250_000,
+        requires_premium: true,
+        success_percent: 100,
+    },
+];
 
 /// One applicable family and tier with its cumulative material list
 /// (`IMBUEMENT_RECIPES`, generated from the pinned Canary catalogue).

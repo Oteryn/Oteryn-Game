@@ -499,14 +499,6 @@ fn site_text(site: Option<Site>) -> String {
 enum Blocker {
     Pass(Site),
     State(&'static str),
-    /// Kept idle for an older owner: its last checkout, and whether that one was refused.
-    Reserved(Option<Site>, bool),
-}
-
-impl From<&'static str> for Blocker {
-    fn from(state: &'static str) -> Self {
-        Self::State(state)
-    }
 }
 
 impl std::fmt::Display for Blocker {
@@ -514,12 +506,6 @@ impl std::fmt::Display for Blocker {
         match self {
             Self::Pass(site) => site.fmt(formatter),
             Self::State(state) => formatter.write_str(state),
-            Self::Reserved(site, refused) => write!(
-                formatter,
-                "reserved_for_older_owner:{}:{}",
-                site_text(*site),
-                if *refused { "refused" } else { "between_passes" }
-            ),
         }
     }
 }
@@ -663,7 +649,7 @@ fn holder_stuck_line(owner: Option<(Site, Duration)>) -> oteryn_error_codes::Lin
 fn record_refused_checkout(
     slot: &StdMutex<Option<HolderOwner>>,
     waiter: Site,
-    unowned: impl Into<Blocker>,
+    unowned: &'static str,
 ) {
     let snapshot = slot.lock().ok().and_then(|slot| *slot);
     let _ = CHECKOUT_REFUSAL.try_with(|observed| {
@@ -680,7 +666,7 @@ fn record_refused_checkout(
     });
     let owner = snapshot.map(|o| o.site);
     let _ = REFUSED_CHECKOUT_OWNER.try_with(|observed| observed.set(Some(owner)));
-    let blocker = owner.map_or_else(|| unowned.into(), Blocker::Pass);
+    let blocker = owner.map_or(Blocker::State(unowned), Blocker::Pass);
     record_holder_use(Some(waiter), None, Some(blocker));
     if let Ok(mut waits) = HOLDER_WAITS.lock() {
         note_wait_refused(&mut waits, waiter, blocker, Instant::now());
@@ -2530,7 +2516,6 @@ impl DurabilityRoot {
         {
             queue.taken();
             queue.served(owner);
-            queue.seen_at(owner, site);
             drop(queue);
             record_checkout(site, tracked.since, tracked.trace);
             return CheckoutResult::from_outcome(CheckoutOutcome::Acquired(holder));
@@ -2541,22 +2526,18 @@ impl DurabilityRoot {
         {
             note_holder_contention(true);
         }
-        let (looked, older) = (TokioInstant::now(), queue.older_owner(owner));
-        queue.refused(owner, looked);
-        queue.seen_at(owner, site);
+        queue.refused(owner, TokioInstant::now());
         drop(queue);
         // A holder kept idle for an older owner needs no recovery.
         if !kept {
             self.request_ready();
         }
         let unowned = if reserved {
-            older.map_or(Blocker::Reserved(None, false), |(site, refused)| {
-                Blocker::Reserved(site, refused)
-            })
+            "reserved_for_older_owner"
         } else if !self.holder_priority.foreground_can_attempt(now) {
-            Blocker::State("reserved_for_background")
+            "reserved_for_background"
         } else {
-            Blocker::State(self.unowned_state())
+            self.unowned_state()
         };
         record_refused_checkout(&self.holder_owner, site, unowned);
         CheckoutResult::from_outcome(if self.pool.is_closed() {

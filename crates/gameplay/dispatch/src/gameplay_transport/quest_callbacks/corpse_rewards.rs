@@ -10,7 +10,29 @@ use crate::interaction_chest_use::{ChestUseError, chest_use_disposition, entry_c
 use super::super::bundle_chest::{outcome, reward_occurrence};
 use super::super::item_ref_admission::{NativeItemWeights, generation_item_facts, pinned_index};
 use super::super::item_view::ItemKey;
-use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::corpse_rewards::corpse_reward;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CorpseReward {
+    creature: String,
+    claim: String,
+    item: String,
+    message: String,
+}
+
+fn corpse_reward(key: &str) -> Option<&'static CorpseReward> {
+    static REWARDS: OnceLock<Option<std::collections::BTreeMap<String, CorpseReward>>> =
+        OnceLock::new();
+    REWARDS
+        .get_or_init(|| {
+            serde_json::from_str(include_str!(
+                "../../../../../../content/quests/fathers-burden-corpse-rewards.json"
+            ))
+            .ok()
+        })
+        .as_ref()?
+        .get(key)
+}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn use_quest_corpse_reward(

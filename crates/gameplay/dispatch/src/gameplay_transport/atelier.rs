@@ -11,7 +11,6 @@ mod v2;
 #[path = "atelier/workshop.rs"]
 mod workshop;
 
-pub use oteryn_gameplay_dispatch_core::gameplay_transport::atelier::dispatch_atelier;
 pub use oteryn_gameplay_progression::atelier::{
     AtelierAction, AtelierCommit, AtelierRefusal, AtelierState,
 };
@@ -20,9 +19,70 @@ pub use oteryn_gameplay_progression::atelier::{
 pub(super) mod checkout_probe {
     use crate::durability::{DurabilityRoot, IssuedSemanticPass};
 
-    pub(in  crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::atelier::checkout_probe::BUSY;
-    pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::atelier::checkout_probe::Read;
-    pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::atelier::checkout_probe::{beside, hold, release};
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(in crate::gameplay_transport) enum Read {
+        Fence,
+        Projection,
+        GemBuildProjection,
+    }
+
+    tokio::task_local! {
+        pub(in crate::gameplay_transport) static BUSY: (Read, std::cell::Cell<bool>);
+    }
+
+    pub(super) fn hold(root: &DurabilityRoot, read: Read) -> Option<IssuedSemanticPass> {
+        BUSY.try_with(|(selected, fired)| {
+            if *selected != read || fired.get() {
+                return None;
+            }
+            let crate::durability::CheckoutOutcome::Acquired(pass) =
+                root.checkout_semantic_pass().checkout_outcome()
+            else {
+                return None;
+            };
+            fired.set(true);
+            Some(pass)
+        })
+        .ok()
+        .flatten()
+    }
+
+    pub(super) async fn release(pass: Option<IssuedSemanticPass>) {
+        if let Some(pass) = pass {
+            let _ = pass.run(|_, _| Box::pin(async { Ok(()) })).await;
+        }
+    }
+
+    /// Runs a read that meets the held pass and waits for its turn. The holder
+    /// lets go only after the read had its first poll, so the read parks once
+    /// and must still answer inside its own command budget.
+    pub(super) async fn beside<T>(
+        held: Option<IssuedSemanticPass>,
+        read: impl Future<Output = T>,
+    ) -> T {
+        tokio::pin!(read);
+        if let std::task::Poll::Ready(value) = poll_once(read.as_mut()).await {
+            release(held).await;
+            return value;
+        }
+        tokio::join!(read, release(held)).0
+    }
+
+    async fn poll_once<T>(
+        mut read: std::pin::Pin<&mut impl Future<Output = T>>,
+    ) -> std::task::Poll<T> {
+        std::future::poll_fn(|cx| std::task::Poll::Ready(read.as_mut().poll(cx))).await
+    }
+}
+
+/// Pure state-transition boundary; the wire path below adds the admitted Character fence,
+/// ordinary item/fee custody and immutable durable receipts.
+pub fn dispatch_atelier(
+    state: &mut AtelierState,
+    expected_revision: u64,
+    action: AtelierAction,
+) -> Result<AtelierCommit, AtelierRefusal> {
+    state.commit(expected_revision, action)
 }
 
 /// Server commands on the admitted Character owner, shared by admission and the Wheel wire route.

@@ -7,7 +7,7 @@
 //! entry of the same session is unsaved, because the stored values are behind memory then. For the
 //! same reason a cast writes no build of its own once the list has taken the training of its
 //! caster: it banks its mana, and a level that it reaches is recorded here.
-use super::actor_spell::{PENDING_TRAINING, TrainingSave};
+use super::actor_spell::{ChannelSpellStates, PENDING_TRAINING, TrainingSave};
 use super::channel_journal::{ChannelJournal, Ended, NotRecorded};
 use super::{AdmissionRetryBudget, ComposedFreshAdmission, SecureIdentifiers};
 use crate::domain::CharacterRevision;
@@ -77,6 +77,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
+    /// Whether an entry with training of `session` is unsaved. A writer outside the list asks this
+    /// under the lock of the spell states, and writes nothing then.
+    pub(super) fn owes_training(&self, session: GameSessionId) -> bool {
+        self.states
+            .journal
+            .get()
+            .is_some_and(|journal| journal.owes_training(session))
+    }
+
+    /// Whether the next round of the saver takes the hunting stamina of `session` along with the
+    /// tries and the mana that wait.
+    pub(super) async fn next_round_trains(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        self.training_list(session).is_some()
+            && self
+                .states
+                .spell_states
+                .lock()
+                .await
+                .waits_to_train(actor, session)
+    }
+
     /// The training of every player here, for one round of the saver.
     pub(super) async fn record_everybody_s_training(&self, journal: &ChannelJournal) {
         for (session, actor) in self.states.last_positions.tracked_actors() {
@@ -105,6 +130,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let run = tokio::time::timeout(RUN_WITHIN, self.has_exercise_run(session, actor)).await;
         !matches!(run, Ok(true))
+    }
+
+    fn training_list(&self, session: GameSessionId) -> Option<(&ChannelJournal, SaveSession)> {
+        let journal: &ChannelJournal = self.states.journal.get()?;
+        let owner = self
+            .states
+            .last_positions
+            .listed(session)
+            .or_else(|| journal.session_of(session))?;
+        Some((journal, owner))
     }
 
     async fn record_training(
@@ -231,5 +266,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             journal.save_early();
         }
         Listed::Recorded
+    }
+}
+
+impl ChannelSpellStates {
+    fn waits_to_train(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        self.actors.iter().any(|(owned, played, state)| {
+            *owned == actor && *played == session && state.has_training_to_flush()
+        })
+    }
+
+    /// The last banked stamina and what hunting left of it. `None` while a direct write of the
+    /// stamina is not settled. Stamina that grew is not in the answer.
+    fn listed_stamina(&self, actor: ExactActorRef, session: GameSessionId) -> Option<(u16, u16)> {
+        if self.item_uses.stamina_extension_pending(actor, session) {
+            return None;
+        }
+        self.hunting_stamina
+            .iter()
+            .find_map(|state| state.spent(actor, session))
+    }
+
+    fn stamina_is_listed(&mut self, actor: ExactActorRef, session: GameSessionId, minutes: u16) {
+        for state in &mut self.hunting_stamina {
+            if state.activity_matches(actor, session) {
+                state.bank(minutes);
+            }
+        }
     }
 }
