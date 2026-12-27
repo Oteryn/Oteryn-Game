@@ -16,7 +16,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
 use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item::TimedRuntime;
 use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_content::facts;
 use oteryn_gameplay_items::item_ref_admission::generation_item_facts;
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(test)]
 use oteryn_protocol_oteryn::timed_item::decode_timed_item_result_with_refusal_revision;
 use oteryn_protocol_oteryn::timed_item::{
     TimedAction, TimedDisposition, TimedItemIntent, TimedItemResult, encode_timed_item_result,

@@ -5,10 +5,11 @@ use crate::durability::DurabilityError;
 use crate::durability::activity_handoff::ActivityRefusal;
 use crate::gameplay_transport::host::{ActivitiesHost, ActivitiesOwner};
 use crate::gameplay_transport::soulpit::outcome;
-use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{AdmissionRefusal, UseOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity::NativeActivityOutcome;
+use oteryn_gameplay_dispatch_core::gameplay_transport::{AdmissionOwners, AdmissionRetryBudget};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
+use std::ops::Deref;
 
 // Holder unavailability means the pass failed at checkout. Other failures,
 // including lost current authority and unknown commits, retain their fail-closed path.
@@ -69,7 +70,10 @@ impl SoulpitWake {
     }
 }
 
-impl<'a, H: ActivitiesHost<'a>> ActivitiesOwner<'_, 'a, '_, '_, H> {
+impl<'a, 'f, 's, H> ActivitiesOwner<'_, 'a, 'f, 's, H>
+where
+    H: ActivitiesHost<'a> + Deref<Target = AdmissionOwners<'a, 'f, 's>>,
+{
     #[allow(clippy::result_unit_err)]
     pub fn soulpit_result(&self, result: NativeActivityOutcome) -> Result<Option<UseOutcome>, ()> {
         match result {

@@ -2,8 +2,6 @@
 //! A historical receipt is returned without resetting later spells. Only a retained,
 //! exact PREPARE may apply the instant effect after a known commit, once, in the item lane.
 
-#[cfg(any(test, feature = "test-support"))]
-use crate::durability::DurabilityError;
 use crate::durability::character_authority::SERVER_BUILD_ID;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_use::concoction::kooldown_aid::KOOLDOWN_AID_KEY;
