@@ -2079,7 +2079,8 @@
       "outfit": null,
       "achievement": "oteryn:achievement/nightmare_knight",
       "reply": [
-        "Thank you for your help."
+        "So I welcome you as the latest member of the order of the Nightmare Knights. You entered this place as a stranger, butyou will leave this place as a friend ...",
+        "You can always ask me about your current rank and about the privileges the ranks grant to those who hold them."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7"
@@ -2153,7 +2154,7 @@
       "outfit": null,
       "achievement": "oteryn:achievement/nightmare_walker",
       "reply": [
-        "Thank you for your help."
+        "You advanced to {Dreamer} rank!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7"
@@ -2256,7 +2257,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "You advanced to {Initiate} rank! You are now able to use teleports of second floor of Knightwatch Tower."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7"
@@ -4107,7 +4108,7 @@
       },
       "achievement": "oteryn:achievement/glooth_engineer",
       "reply": [
-        "Thank you for your help."
+        "Receive the first addon."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ezebeth.lua:sha256:280ef0cf3d3342ed33e7f156a029f096e32e7a593981099e522256fe47c14e82"
@@ -4165,7 +4166,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Receive the first addon."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ezebeth.lua:sha256:280ef0cf3d3342ed33e7f156a029f096e32e7a593981099e522256fe47c14e82"
@@ -4211,7 +4212,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Receive the second addon."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ezebeth.lua:sha256:280ef0cf3d3342ed33e7f156a029f096e32e7a593981099e522256fe47c14e82"
@@ -4268,7 +4269,7 @@
       },
       "achievement": "oteryn:achievement/glooth_engineer",
       "reply": [
-        "Thank you for your help."
+        "Receive the second addon."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ezebeth.lua:sha256:280ef0cf3d3342ed33e7f156a029f096e32e7a593981099e522256fe47c14e82"
@@ -6199,7 +6200,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Just in time! Your backpack is finished. Here you go, I hope you like it."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amber.lua:sha256:00a81c0a699f019923ec1d906166c7dae13f7f60b4e3fcc321aff41c9b32a7f9"
@@ -6268,7 +6269,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great! Alright, I need a while to finish this backpack for you. Come ask me later, okay?"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amber.lua:sha256:00a81c0a699f019923ec1d906166c7dae13f7f60b4e3fcc321aff41c9b32a7f9"
@@ -6325,7 +6326,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Alright then, if you bring me 100 pieces of fine minotaur leather I will see what I can do for you. You probably have to kill really many minotaurs though... so good luck!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amber.lua:sha256:00a81c0a699f019923ec1d906166c7dae13f7f60b4e3fcc321aff41c9b32a7f9"
@@ -6395,7 +6396,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great job! That must have taken a lot of work. Okay, you put it like this... then glue like this... here!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/norma.lua:sha256:c1eb0cbfdf9520fe110dd90b07674729d70aeaf69926f8f40a5f65d2983e2105"
@@ -6435,7 +6436,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Okay, here we go, listen closely! I need a few things... a basic hat of course, maybe a legion helmet would do. Then about 100 chicken feathers... and 50 honeycombs as glue.That's it, come back to me once you gathered it!!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/norma.lua:sha256:c1eb0cbfdf9520fe110dd90b07674729d70aeaf69926f8f40a5f65d2983e2105"

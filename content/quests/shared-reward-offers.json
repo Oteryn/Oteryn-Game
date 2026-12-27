@@ -464,7 +464,7 @@
         }
       ],
       "reply": [
-        "Would you bring 100 minotaur leathers for a handmade backpack?"
+        "Ah, you noticed my new accessory? Sorry, this one is not for sale. It's handmade from rare minotaur leather."
       ]
     },
     {
@@ -512,7 +512,7 @@
         }
       ],
       "reply": [
-        "Did you bring 100 minotaur leathers? Your backpack takes two hours to make."
+        "Ah, right, almost forgot about the backpack! Have you brought me 100 pieces of minotaur leather as requested?"
       ]
     },
     {
@@ -539,7 +539,7 @@
         }
       ],
       "reply": [
-        "Would you bring 100 minotaur leathers for a handmade backpack?"
+        "Well, if you really like this backpack, I could make one for you, but minotaur leather is hard to come by these days. Are you willing to put some work into this?"
       ]
     },
     {
@@ -7962,7 +7962,7 @@
         }
       ],
       "reply": [
-        "Have you brought a legion helmet, 50 honeycombs and 100 chicken feathers?"
+        "Oh, you're back already? Did you bring a legion helmet, 100 chicken feathers and 50 honeycombs?"
       ]
     },
     {
@@ -7989,7 +7989,7 @@
         }
       ],
       "reply": [
-        "Shall I teach you how to make a feather hat?"
+        "Pretty, isn't it? I made it myself, but I could teach you how to do that if you like. What do you say?"
       ]
     },
     {
@@ -9875,7 +9875,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "So you want to advance to a {Initiate} rank? Did you bring 500 demonic essences with you?"
       ],
       "requires": [
         {
@@ -9909,7 +9909,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "So you want to advance to a {Dreamer} rank? Did you bring 1000 demonic essences with you?"
       ],
       "requires": [
         {
@@ -10015,7 +10015,9 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "The Nightmare Knights are almost extinct now, and as far as I know I am the only teacher that is left. But you might beright and its time to accept new disciples ...",
+        "After all you have passed the Dream Challenge to reach this place, which used to be the process of initiation in the past...",
+        "So I ask you: do you wish to become a member of the ancient order of the Nightmare Knights, |PLAYERNAME|?"
       ],
       "requires": [
         {
@@ -10052,7 +10054,9 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "The Nightmare Knights are almost extinct now, and as far as I know I am the only teacher that is left. But you might beright and its time to accept new disciples ...",
+        "After all you have passed the Dream Challenge to reach this place, which used to be the process of initiation in the past...",
+        "So I ask you: do you wish to become a member of the ancient order of the Nightmare Knights, |PLAYERNAME|?"
       ],
       "requires": [
         {
@@ -10094,7 +10098,8 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Please know that your decision is irrevocable. You will abandon the opportunity to join any order whose doctrine is incontrast to our own ...",
+        "Do you still want to join our order?"
       ],
       "requires": [
         {
@@ -10131,7 +10136,8 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Please know that your decision is irrevocable. You will abandon the opportunity to join any order whose doctrine is incontrast to our own ...",
+        "Do you still want to join our order?"
       ],
       "requires": [
         {

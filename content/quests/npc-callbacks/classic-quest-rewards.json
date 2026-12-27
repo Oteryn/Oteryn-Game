@@ -2909,7 +2909,8 @@
       "outfit": null,
       "achievement": "oteryn:achievement/nightmare_knight",
       "reply": [
-        "Thank you for your help."
+        "So I welcome you as the latest member of the order of the Nightmare Knights. You entered this place as a stranger, butyou will leave this place as a friend ...",
+        "You can always ask me about your current rank and about the privileges the ranks grant to those who hold them."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7"
