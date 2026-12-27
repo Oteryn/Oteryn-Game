@@ -1,6 +1,7 @@
 //! Authored conditional drops borrow the captured Quest objective and existing corpse MINT.
 
 use crate::combat::LootDefinitionRef;
+use crate::combat::LootTableDefinition;
 use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::PendingKillSettlement;
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -109,4 +110,27 @@ pub fn selected(entry: &PendingKillSettlement) -> Vec<u32> {
             (qualified && seen.insert(rule.item_source_id)).then_some(rule.item_source_id)
         })
         .collect()
+}
+
+/// The tail appended by capture has explicit provenance. An unrelated callback that
+/// selected the very same Item keeps its original chance and source ordinal.
+pub fn append(table: &mut LootTableDefinition, entry: &PendingKillSettlement) {
+    append_with_guaranteed_tail(table, &entry.callback_loot, selected(entry).len());
+}
+
+pub fn append_with_guaranteed_tail(
+    table: &mut LootTableDefinition,
+    items: &[LootDefinitionRef],
+    guaranteed: usize,
+) {
+    let first = table.entries.len();
+    crate::gameplay_transport::echo_warden::drops::append_callback_loot(table, items);
+    if guaranteed > items.len() {
+        return;
+    }
+    for entry in &mut table.entries[first + items.len() - guaranteed..] {
+        // The ordinary planner applies a 95..105% factor below a full chance.
+        // Reuse the tutorial guarantee's admitted 2M rated probability.
+        entry.details.rated_probability_ppm = Some(2_000_000);
+    }
 }

@@ -1,31 +1,10 @@
 //! Authored conditional drops borrow the captured Quest objective and existing corpse MINT.
-use super::kill_reward::PendingKillSettlement;
+#[cfg(test)]
 use crate::combat::{LootDefinitionRef, LootTableDefinition};
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_death_loot::append;
+#[cfg(test)]
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_death_loot::append_with_guaranteed_tail;
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_death_loot::capture;
-use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_death_loot::selected;
-
-/// The tail appended by capture has explicit provenance. An unrelated callback that
-/// selected the very same Item keeps its original chance and source ordinal.
-pub(super) fn append(table: &mut LootTableDefinition, entry: &PendingKillSettlement) {
-    append_with_guaranteed_tail(table, &entry.callback_loot, selected(entry).len());
-}
-
-fn append_with_guaranteed_tail(
-    table: &mut LootTableDefinition,
-    items: &[LootDefinitionRef],
-    guaranteed: usize,
-) {
-    let first = table.entries.len();
-    super::echo_warden::drops::append_callback_loot(table, items);
-    if guaranteed > items.len() {
-        return;
-    }
-    for entry in &mut table.entries[first + items.len() - guaranteed..] {
-        // The ordinary planner applies a 95..105% factor below a full chance.
-        // Reuse the tutorial guarantee's admitted 2M rated probability.
-        entry.details.rated_probability_ppm = Some(2_000_000);
-    }
-}
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {

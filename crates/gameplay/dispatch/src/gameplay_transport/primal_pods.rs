@@ -3,7 +3,6 @@
 use super::ComposedFreshAdmission;
 use super::source_volatile_items::SourceVolatileProjectionOwner as _;
 use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
-use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
 use crate::map::boot::BundleCollisionIndexExt;
 use crate::map::view::{EntrySource, MapFacts};
@@ -11,6 +10,9 @@ use crate::map::view::{EntrySource, MapFacts};
 use oteryn_gameplay_dispatch_core::gameplay_transport::primal_pods::POD_RULES;
 use oteryn_gameplay_dispatch_core::gameplay_transport::primal_pods::{
     Impact, Pin, Pod, Projection, tile,
+};
+use oteryn_gameplay_dispatch_quests::gameplay_transport::primal_pods::{
+    ImpactResult, damage, damage_window, hit,
 };
 
 // Crystal src/utils/utils_definitions.hpp:56,66-67.
@@ -104,23 +106,6 @@ impl ProjectionOwner for Projection {
     }
 }
 
-fn damage(max_health: u32, hazard: u16) -> Option<u32> {
-    // hazard_primal.lua:42-48: ceil each percentage separately, then add500.
-    let base = u64::from(max_health)
-        .checked_mul(POD_RULES.damage_percent)?
-        .div_ceil(100);
-    u32::try_from(
-        base.checked_mul(100 + u64::from(hazard))?
-            .div_ceil(100)
-            .checked_add(POD_RULES.damage_bonus)?,
-    )
-    .ok()
-}
-fn damage_window(created: u64, now: u64) -> Option<bool> {
-    let elapsed = now.checked_sub(created)?;
-    Some((POD_RULES.damage_time_ms..POD_RULES.spawn_time_ms).contains(&elapsed))
-}
-
 pub(super) fn spawn(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     runtime: &mut ChannelRuntimeV1,
@@ -189,53 +174,6 @@ pub(super) fn sparkle(
         .is_some_and(|projection| projection.effect(owner, runtime, position, POD_RULES.teleport))
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum ImpactResult {
-    Deferred,
-    Applied,
-    Stale,
-}
-
-fn hit(
-    runtime: &ChannelRuntimeV1,
-    states: &mut super::actor_spell::ChannelSpellStates,
-    impact: &Impact,
-    now_ms: u64,
-) -> ImpactResult {
-    // An accepted step's delayed impact can never address a reused actor/session
-    // or replacement Character lease. No invented creature is the attacker.
-    if !runtime
-        .bound_attacker_lease(impact.actor, impact.session)
-        .is_ok_and(|lease| {
-            lease.character_id().as_bytes() == &impact.character
-                && lease.generation() == impact.lease
-        })
-        || !runtime
-            .player_control_facts(impact.actor, impact.session)
-            .is_ok_and(|facts| facts.control_loss.is_none())
-        || states.is_dead(impact.actor)
-    {
-        return ImpactResult::Stale;
-    }
-    let Some(now) = now_ms.checked_mul(1000) else {
-        return ImpactResult::Deferred;
-    };
-    if states
-        .apply_creature_damage_kind(
-            runtime,
-            impact.actor,
-            impact.session,
-            impact.amount,
-            crate::player_lethal::PlayerHitKind::LifeDrain,
-            SemanticTimeMicros::from_micros(now),
-            oteryn_protocol_oteryn::analyser::AnalyserDamageSource::None,
-        )
-        .is_none()
-    {
-        return ImpactResult::Deferred;
-    }
-    ImpactResult::Applied
-}
 fn apply_impact(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     runtime: &ChannelRuntimeV1,
@@ -389,10 +327,10 @@ pub(super) fn tick(
 }
 
 pub(super) fn clear(owner: &ComposedFreshAdmission<'_, '_, '_>, runtime: &ChannelRuntimeV1) {
-    if let Ok(mut pods) = owner.states.primal_pods.0.lock() {
-        let scope = runtime.binding().runtime_scope();
-        pods.retain(|pod| pod.pin.scope != scope);
-    }
+    oteryn_gameplay_dispatch_quests::gameplay_transport::primal_pods::clear(
+        &owner.quests(),
+        runtime,
+    );
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

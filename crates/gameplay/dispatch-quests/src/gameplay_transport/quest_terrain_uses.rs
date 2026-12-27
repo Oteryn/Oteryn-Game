@@ -46,7 +46,7 @@ pub async fn after_tool(
             oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(&format!(
                 "quest_terrain_use_observation_refused reason={error:?}"
             ));
-            owner.host.schedule_quest_refresh(command.game_session_id);
+            owner.schedule_quest_refresh(command.game_session_id);
             return false;
         }
     };

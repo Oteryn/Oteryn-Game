@@ -1,14 +1,14 @@
 //! Server-owned scheduled announcement; the player can observe, never activate it.
 use super::ComposedFreshAdmission;
 use super::connection::{FreshAdmissionAuthority, UseCommand};
-use crate::durability::character_progression::CharacterProgressionError;
 use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::EVENT_SOURCES;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::stall_commit;
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::world_event::Reply;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::world_event::STALL_QUERY_COMMIT;
+use oteryn_gameplay_dispatch_quests::gameplay_transport::world_event::memorial_feedback;
 use oteryn_protocol_oteryn::world_event::decode_world_event_query;
-
-/// None is an unknown/unavailable commit: disconnect without a terminal result.
-pub(super) type Reply = Option<Result<Vec<u8>, ()>>;
 
 pub(super) async fn dispatch(
     authority: &impl FreshAdmissionAuthority,
@@ -21,38 +21,15 @@ pub(super) async fn dispatch(
     authority.world_event(command).await
 }
 
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static STALL_QUERY_COMMIT: std::cell::Cell<bool>;
-}
-
 pub(super) async fn query(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,
 ) -> Reply {
-    let Some(fence) = command.item_fence else {
-        return Some(Err(()));
-    };
-    if fence.game_session_id != command.game_session_id
-        || fence.runtime_scope
-            != crate::foundation::RuntimeScopeRefV1::channel(owner.world_id, owner.channel_id)
-    {
-        return Some(Err(()));
-    }
-    let query = owner.root.query_world_event(
-        owner.character,
-        owner.holder,
-        fence,
-        command.command_id,
-        owner.reset_epoch,
-    );
-    #[cfg(test)]
-    let query = stall_commit(&STALL_QUERY_COMMIT, query);
-    match query.await {
-        Ok(bytes) => Some(Ok(bytes)),
-        Err(CharacterProgressionError::Unavailable(_)) => None,
-        Err(_) => Some(Err(())),
-    }
+    oteryn_gameplay_dispatch_quests::gameplay_transport::world_event::query(
+        &owner.quests(),
+        command,
+    )
+    .await
 }
 
 /// A native World Board is a static OTBM object. Resolve the pinned placement
@@ -195,19 +172,4 @@ pub(super) async fn use_board(
         disposition,
         ..UseOutcome::rejected()
     })
-}
-
-fn memorial_feedback(names: &[String]) -> String {
-    if names.is_empty() {
-        return EVENT_SOURCES.empty.into();
-    }
-    let mut line = format!(
-        "Golden Outfit commissioners: {}",
-        names[..names.len().min(20)].join(", ")
-    );
-    if names.len() > 20 {
-        line.push_str(", and others");
-    }
-    line.push('.');
-    line
 }

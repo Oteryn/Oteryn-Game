@@ -1,10 +1,9 @@
 //! Checkpoint a paid movement and restore the paid source scene on a rebuilt map.
 use super::*;
-use crate::durability::character_last_position::LastVitals;
 use crate::durability::quest_world_callback::paid_projection::PaidArrival;
 use crate::foundation::SourceStepCommitProof;
 use crate::gameplay_transport::{AdmissionRetryBudget, serving::read_startup_owner};
-pub(super) const DREAD_LORD_SCROLL: &str = "oteryn:quest-callback/dreamer-dread-lord-scroll";
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::paid_projection::{DREAD_LORD_SCROLL};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn paid_arrival(
@@ -14,22 +13,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         proof: &impl SourceStepCommitProof,
     ) -> Option<PaidArrival> {
-        let (actor, _, destination, _) = proof.parts();
-        let lease = runtime.bound_attacker_lease(actor, session).ok()?;
-        let mut placed = self.placed_record(runtime, destination);
-        let state = states.get(runtime, actor, session);
-        if let Some(state) = state {
-            placed.record.vitals = state
-                .saved_vitals()
-                .and_then(|(health, mana)| LastVitals::new(health, mana));
-            placed.record.rest = Some(state.bed_rest_snapshot(self.owner_now().get()));
-        }
-        Some(PaidArrival {
-            character: *lease.character_id().as_bytes(),
-            lease_generation: lease.generation(),
-            placed,
-            retain_saved_vitals: state.is_none(),
-        })
+        self.quests().paid_arrival(runtime, states, session, proof)
     }
 
     pub(in crate::gameplay_transport) async fn restore_paid_quest_scene(

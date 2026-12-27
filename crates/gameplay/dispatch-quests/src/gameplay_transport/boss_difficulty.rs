@@ -71,14 +71,13 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     let selected_world = if boss_key
                         == crate::durability::quest_world_callback::phosphorus_world::KEY
                     {
-                        self.host
-                            .use_selected_phosphorus_lever(
-                                admitted,
-                                command_id,
-                                context,
-                                selected_difficulty,
-                            )
-                            .await
+                        self.use_selected_phosphorus_lever(
+                            admitted,
+                            command_id,
+                            context,
+                            selected_difficulty,
+                        )
+                        .await
                     } else {
                         None
                     };

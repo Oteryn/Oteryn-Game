@@ -1,8 +1,8 @@
 activity lifecycle pass with	crates/gameplay/dispatch/src/gameplay_transport/activity_lifecycle.rs:23	Needs opposed lifecycle units with observable progress across phase rotation.
 activity room lifecycle pass	crates/gameplay/dispatch/src/gameplay_transport/activity_lifecycle.rs:43	Needs two registered rooms with different lifecycle phases.
 bazaar transport snapshot	crates/gameplay/durability/src/durability/bazaar/publication.rs:205	Needs mixed retained Bazaar decisions with a scripted transport acknowledgement.
-boss respawn claims	crates/gameplay/dispatch/src/gameplay_transport/world_respawns.rs:183	Needs two registered boss timers under the same World fence.
-Channel list saver	crates/gameplay/dispatch/src/gameplay_transport/list_saver.rs:67	Owns the Channel save worker of a served Channel and reports it. Needs a served Channel with background_save on and a save that is refused.
+boss respawn claims	crates/gameplay/dispatch-quests/src/gameplay_transport/world_respawns.rs:53	Needs two registered boss timers under the same World fence.
+Channel list saver	crates/gameplay/dispatch/src/gameplay_transport/list_saver.rs:33	Owns the Channel save worker of a served Channel and reports it. Needs a served Channel with background_save on and a save that is refused.
 Channel save worker	crates/gameplay/dispatch-core/src/gameplay_transport/channel_journal/saver.rs:156	Saves the action list of one Channel. The journal tests cover a refused entry against a store in memory. Needs a refused and a valid entry in one served Channel on PostgreSQL.
 checkpoint native source publication	crates/gameplay/durability/src/durability/native_admission_source.rs:729	Needs independently fenced publication slots and a committed successor checkpoint.
 departed activity ground	crates/gameplay/dispatch/src/gameplay_transport/activity_departed.rs:210	Needs two departed Instances with independently verified Ground custody.
@@ -18,9 +18,9 @@ durability shared group return	crates/gameplay/durability/src/durability/db/writ
 edit guest	crates/gameplay/durability/src/durability/guild_chat/guests.rs:149	Edits one Guild chat guest for one request; SKIP LOCKED skips a target holding its own session fence. No scheduled worker case covers it.
 freeze	crates/gameplay/durability/src/durability/server_save_sweep.rs:606	Censuses one Channel Ground sweep within one server-save occurrence. Needs a caller-level recovery case.
 evaluate stored skull	crates/gameplay/durability/src/durability/pvp_skull_storage.rs:8	Evaluates a player skull history at one read cut. Needs an owning caller fixture.
-grizzly boss pass	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:27	Needs two Grizzly lifecycle phases with independently observable results.
-grizzly entry units	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:97	Needs two entry attempts with retained native and durable entry proofs.
-grizzly return units	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:49	Needs two return attempts and distinct successor placement receipts.
+grizzly boss pass	crates/gameplay/dispatch-quests/src/gameplay_transport/grizzly_boss/cleanup.rs:14	Needs two Grizzly lifecycle phases with independently observable results.
+grizzly entry units	crates/gameplay/dispatch-quests/src/gameplay_transport/grizzly_boss/cleanup.rs:85	Needs two entry attempts with retained native and durable entry proofs.
+grizzly return units	crates/gameplay/dispatch-quests/src/gameplay_transport/grizzly_boss/cleanup.rs:34	Needs two return attempts and distinct successor placement receipts.
 market projection by	crates/gameplay/durability/src/durability/market/projection.rs:35	Reads a request-scoped market projection. Needs a composed pagination case.
 monster turn facts	crates/gameplay/dispatch/src/gameplay_transport/monster_profile_cycle/memory_turn.rs:108	Refreshes one copy for one room and takes no queued rows. Needs a failed refresh followed by a successful one.
 Platform stream transport	crates/gameplay/social/src/platform_streams.rs:948	Needs a scripted signed Platform stream spanning a refusal and a later page.
@@ -34,17 +34,17 @@ read tibiadrome characters	crates/gameplay/durability/src/durability/highscore_s
 read world catalogue	crates/gameplay/durability/src/durability/highscores_catalogue.rs:29	Reads a request-scoped world catalogue. No scheduled worker case covers its paging.
 recall lost houses	crates/gameplay/dispatch-npc/src/gameplay_transport/hireling.rs:649	Needs two hireling recall records with independent House ownership fences.
 recover departed activity pass	crates/gameplay/dispatch/src/gameplay_transport/activity_departed.rs:27	Needs isolated participant and Ground retirement failures in the same owner pass.
-refresh due quest sessions	crates/gameplay/dispatch/src/gameplay_transport/composed_admission/quest.rs:23	Needs two positioned sessions with independent pending refresh registrations.
+refresh due quest sessions	crates/gameplay/dispatch/src/gameplay_transport/composed_admission/quest.rs:24	Needs two positioned sessions with independent pending refresh registrations.
 release retired holder sessions	crates/gameplay/durability/src/durability/fresh_admission/retired_holder_release.rs:76	Needs a retired registration with two independently fenced sessions.
 remaining	crates/gameplay/durability/src/durability/reward_claim_mint/boss_reward/store.rs:263	Reads the remaining entries of one private reward. Needs a reward claim caller fixture.
 retained activity returns	crates/gameplay/dispatch/src/gameplay_transport/native_activity_return.rs:221	Needs two retained transfer attempts with independent commit receipts.
 retire registered activity units	crates/gameplay/dispatch/src/gameplay_transport/activity_lifecycle.rs:178	Needs one permanently ineligible room and an independently retireable room.
-return shared soulpit	crates/gameplay/dispatch/src/gameplay_transport/soulpit/handoff_owner.rs:517	Needs two participants in one Instance with separate Channel return outcomes.
+return shared soulpit	crates/gameplay/dispatch/src/gameplay_transport/soulpit/handoff_owner.rs:518	Needs two participants in one Instance with separate Channel return outcomes.
 run	apps/game-server/src/node/recovery_locator.rs:119	Needs two independently recoverable Characters under the node recovery locator.
-run raid effects with clock	crates/gameplay/dispatch/src/gameplay_transport/raid_live.rs:930	Needs scripted clock ticks over two separately acknowledged raid firings.
+run raid effects with clock	crates/gameplay/dispatch-quests/src/gameplay_transport/raid_live.rs:951	Needs scripted clock ticks over two separately acknowledged raid firings.
 Store purchase answer recovery	crates/gameplay/dispatch-store/src/gameplay_transport/store/receipt_outbox.rs:404	Needs retained purchase and Platform answer fixtures crossing a page boundary.
 Store receipts	crates/gameplay/dispatch-store/src/gameplay_transport/store/receipt_outbox.rs:35	Needs a peer that returns distinct terminal answers for two retained receipt publications.
-Store reopened services	crates/gameplay/dispatch-store/src/gameplay_transport/store/service_worker.rs:785	Reads the reopened services for the operator restore tool and decides nothing. No scheduled worker calls it.
+Store reopened services	crates/gameplay/dispatch-store/src/gameplay_transport/store/service_worker.rs:806	Reads the reopened services for the operator restore tool and decides nothing. No scheduled worker calls it.
 Store restore reconciliation	crates/gameplay/dispatch-store/src/gameplay_transport/store/receipt_outbox.rs:123	Needs a restored generation with two independently retained decisions.
 training login clock locked	crates/gameplay/durability/src/durability/fresh_admission/training_lineage.rs:34	Resolves one Character training lineage. Needs a caller-level recovery case.
 transferred loss history locked	crates/gameplay/durability/src/durability/fresh_admission/house_lifecycle.rs:208	Reads one transferred session history under its fence. Needs a caller-level recovery case.

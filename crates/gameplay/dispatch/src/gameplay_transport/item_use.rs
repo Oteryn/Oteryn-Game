@@ -1221,7 +1221,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if gate.in_flight_since_ms.is_some() || gate.unspendable.contains(&source) {
                 return Err(UseDisposition::Rejected);
             }
-            let disposition = rule.open(self, index, session, at.position());
+            let disposition = rule.open(&self.quests(), index, session, at.position());
             gate.settle(command.command_id, disposition, &[]);
             if disposition == UseDisposition::Committed {
                 states.owner_wake.notify_one();
@@ -1767,7 +1767,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if gate.in_flight_since_ms.is_some() || gate.unspendable.contains(&source) {
                 return Err(UseDisposition::Rejected);
             }
-            let disposition = rule.open(self, index, session, at.position());
+            let disposition = rule.open(&self.quests(), index, session, at.position());
             gate.settle(command.command_id, disposition, &[]);
             if disposition == UseDisposition::Committed {
                 states.owner_wake.notify_one();

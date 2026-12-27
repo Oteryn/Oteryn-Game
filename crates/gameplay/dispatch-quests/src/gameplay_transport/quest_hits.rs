@@ -65,11 +65,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                             | QuestTransitionOutcome::ObligationClosed,
                         ) => {}
                         Err(CharacterProgressionError::Unavailable(error)) => {
-                            self.host.schedule_quest_refresh(pending.session);
+                            self.schedule_quest_refresh(pending.session);
                             return error.holder_busy().map_or(Ok(false), Err);
                         }
                         Err(CharacterProgressionError::CharacterRevisionMismatch) => {
-                            self.host.schedule_quest_refresh(pending.session);
+                            self.schedule_quest_refresh(pending.session);
                             return Ok(false);
                         }
                         Err(error) => {
@@ -92,7 +92,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     .refresh_quest_session(pending.session, false)
                     .await;
             } else {
-                self.host.schedule_quest_refresh(pending.session);
+                self.schedule_quest_refresh(pending.session);
             }
         }
         let attack = self.states.attack.lock().await;

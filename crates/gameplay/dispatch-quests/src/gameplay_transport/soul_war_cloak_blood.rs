@@ -17,7 +17,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         for event in events {
             let callback = {
                 let runtime = self.runtime.lock().await;
-                let Some(room) = self.host.effective_rooms().gate_monster_ai() else {
+                let Some(room) = self.effective_rooms().gate_monster_ai() else {
                     return Ok(false);
                 };
                 let Some(native) = self

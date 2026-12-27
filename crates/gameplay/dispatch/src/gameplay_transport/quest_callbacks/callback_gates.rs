@@ -1,21 +1,12 @@
 //! The World time and the boss fight that a USE row waits for.
 use super::*;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
-use crate::world_clock::{DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS, WorldClockSource, in_world_time};
-use oteryn_gameplay_quests::quest::callback_gates::{self, FightPart, WorldTime};
-
-fn on_time(time: WorldTime, utc_ms: Option<u64>) -> bool {
-    utc_ms
-        .and_then(|now| WorldClockSource::new(DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS).tibian_minute(now))
-        .is_some_and(|minute| in_world_time(minute, time.from.into(), time.to.into()))
-}
-
-/// Whether a row with a tool takes the place of the bare desk.
-pub(super) fn replaces_bare_desk() -> bool {
-    callback_gates::rows()
-        .iter()
-        .any(|gate| gate.fight == Some(FightPart::LibraryDesk))
-}
+use oteryn_gameplay_quests::quest::callback_gates;
+use oteryn_gameplay_quests::quest::callback_gates::FightPart;
+#[cfg(test)]
+use oteryn_gameplay_quests::quest::callback_gates::WorldTime;
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::callback_gates::{on_time};
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::callback_gates::{replaces_bare_desk};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Asked before anything of the row is written. A refused player reads the message.
@@ -53,23 +44,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted
     }
 
-    /// The committed row moves the fight on. A fight that ended meanwhile stays as it is.
     pub(super) async fn settle_gate(
         &self,
         callback: &Callback,
-        (actor, session): (ExactActorRef, GameSessionId),
+        arg2: (ExactActorRef, GameSessionId),
         at: Position,
     ) {
-        if callback_gates::of(&callback.key).and_then(|gate| gate.fight)
-            != Some(FightPart::LibraryDesk)
-        {
-            return;
-        }
-        let runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
-        states
-            .encounter_phases
-            .unleash_library_desk(&runtime, actor, session, local(at));
+        self.quests().settle_gate(callback, arg2, at).await;
     }
 }
 

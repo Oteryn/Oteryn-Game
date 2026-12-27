@@ -1,196 +1,35 @@
 //! Echo callbacks composed with the existing Channel actor, map and kill owners.
-use super::{ComposedFreshAdmission, operator_event};
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
+use super::ComposedFreshAdmission;
+#[cfg(test)]
+use crate::foundation::MovementLocalPosition;
+use crate::foundation::{ExactActorRef, GameSessionId};
+#[cfg(test)]
 use crate::map::overlay::TilePos;
 use crate::monster_owner_cycle::respawn_job::RespawnExit;
 use oteryn_foundation::CancellationToken;
-use oteryn_gameplay_domain::domain::echo_warden::{EchoRaidPlan, SPAWN_STEP_MS, WARDEN_ADDS};
-use oteryn_simulation_determinism::{
-    DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
-};
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::echo_warden::{portal_key, tile};
+#[cfg(test)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::echo_warden::tile;
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::echo_warden::draw;
 
-/// Server-owned draws use the physical death occurrence and the admitted generation.
-pub(super) fn draw(
-    runtime: &ChannelRuntimeV1,
-    occurrence: [u8; 16],
-    purpose: &str,
-    minimum: u32,
-    maximum: u32,
-) -> Option<u32> {
-    let entropy = deterministic_decision_u64(
-        &GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest()),
-        DecisionOccurrenceId::from_bytes(occurrence),
-        purpose,
-        0,
-    )
-    .ok()?;
-    u32::try_from(oteryn_gameplay_domain::domain::uniform_draw::uniform_draw(
-        entropy,
-        i64::from(minimum),
-        i64::from(maximum),
-    ))
-    .ok()
-}
-
-fn has_ground(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    position: MovementLocalPosition,
-) -> bool {
-    // A bound world portal needs an admitted Item identity, not carried-item custody facts.
-    if admission
-        .active_generation
-        .and_then(|generation| generation.native_gameplay())
-        .and_then(|native| native.item_index())
-        .and_then(|index| index.revision(portal_key()))
-        .is_none()
-    {
-        return false;
-    }
-    let Some(position) = tile(position) else {
-        return false;
-    };
-    admission
-        .bundle_map()
-        .and_then(|map| {
-            map.overlay
-                .base()
-                .tile(position.x, position.y, position.floor)
-        })
-        .is_some_and(|tile| tile.ground().is_some())
-}
-
-/// Called inside the existing successful movement work item, never from item USE.
 pub(super) async fn step_in(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     session: GameSessionId,
     now_ms: u64,
 ) {
-    let (occurrence, creature, character) = {
-        let runtime = admission.runtime.lock().await;
-        let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
-            return;
-        };
-        let Ok(position) = runtime.read_actor_position(actor) else {
-            return;
-        };
-        let Some(portal) = runtime
-            .echo_portals(now_ms)
-            .find(|portal| portal.position == position.position())
-        else {
-            return;
-        };
-        (
-            portal.occurrence,
-            portal.creature.clone(),
-            lease.character_id(),
-        )
-    };
-    let Ok(character) = crate::domain::CharacterId::from_bytes(*character.as_bytes()) else {
-        return;
-    };
-    // Read through the existing Bestiary owner without holding the Channel runtime lock.
-    let race = admission
-        .active_generation
-        .and_then(|active| active.native_gameplay())
-        .and_then(|native| native.reward_table().row(&creature).ok())
-        .and_then(|row| row.race.clone());
-    let completed = if let Some(race) = race {
-        match admission
-            .root
-            .read_bestiary_progress(admission.character, character, race.key())
-            .await
-        {
-            Ok(progress) => {
-                progress.is_some_and(|progress| progress.kill_count >= race.final_kill_threshold())
-            }
-            Err(error) => {
-                operator_event(&format!("echo_bestiary_read_failed reason={error:?}"));
-                return;
-            }
-        }
-    } else {
-        false
-    };
-    #[cfg(any(test, feature = "qualification-clock"))]
-    let queue = admission.states.attack.lock().await.kills().clone();
-    let mut runtime = admission.runtime.lock().await;
-    let now_ms = now_ms.max(admission.owner_now().get() / 1000);
-    #[cfg(any(test, feature = "qualification-clock"))]
-    let forced = queue.qualification_echo_raid(occurrence);
-    #[cfg(not(any(test, feature = "qualification-clock")))]
-    let forced = false;
-    let Some(plan) = (if forced {
-        EchoRaidPlan::new(WARDEN_ADDS).ok()
-    } else {
-        ordinary_raid_plan(&runtime, occurrence, completed)
-    }) else {
-        return;
-    };
-    if runtime.activate_echo_portal_with_plan(actor, session, occurrence, now_ms, plan) == Ok(true)
-    {
-        #[cfg(any(test, feature = "qualification-clock"))]
-        if forced {
-            queue.consume_qualification_echo_portal();
-        }
-        admission.states.loop_ground.invalidate();
-        if let Err(error) = runtime.drive_echo_wardens(now_ms, |at| has_ground(admission, at)) {
-            operator_event(&format!("echo_warden_step_failed reason={error:?}"));
-        }
-    }
-}
-
-fn ordinary_raid_plan(
-    runtime: &ChannelRuntimeV1,
-    occurrence: [u8; 16],
-    completed: bool,
-) -> Option<EchoRaidPlan> {
-    let warden_roll = draw(runtime, occurrence, "ECHO_WARDEN_OUTCOME", 1, 100)
-        .and_then(|roll| u8::try_from(roll).ok())?;
-    // Equal non-Warden family weights are an explicit SV16 assumption: the wiki
-    // documents both families and their counts, but does not publish their split.
-    let family = draw(runtime, occurrence, "ECHO_RAID_FAMILY", 0, 1)?;
-    EchoRaidPlan::select(warden_roll, completed, family == 1, WARDEN_ADDS).ok()
+    oteryn_gameplay_dispatch_quests::gameplay_transport::echo_warden::step_in(
+        &admission.quests(),
+        actor,
+        session,
+        now_ms,
+    )
+    .await;
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Runs beside World respawns, including when every player has left the area.
     pub(super) async fn run_echo_wardens(&self, shutdown: &CancellationToken) -> RespawnExit {
-        loop {
-            let pass = async {
-                let mut runtime = self.runtime.lock().await;
-                runtime.owner_fence().map_err(|_| RespawnExit::StaleOwner)?;
-                let now_ms = self.owner_now().get() / 1000;
-                if runtime
-                    .drive_echo_wardens(now_ms, |at| has_ground(self, at))
-                    .map_err(|_| RespawnExit::StaleOwner)?
-                {
-                    self.states.loop_ground.invalidate();
-                }
-                // At most one source trickle interval before noticing a newly queued death;
-                // existing deadlines wake exactly, without a player-session timer owner.
-                let delay = runtime.next_echo_due_ms().map_or(SPAWN_STEP_MS, |due| {
-                    due.saturating_sub(now_ms).min(SPAWN_STEP_MS)
-                });
-                Ok::<_, RespawnExit>(delay)
-            };
-            let delay = match super::world_respawns::stopping_first(pass, shutdown).await {
-                None => return RespawnExit::Shutdown,
-                Some(Err(exit)) => return exit,
-                Some(Ok(delay)) => delay,
-            };
-            if super::world_respawns::stopping_first(
-                tokio::time::sleep(std::time::Duration::from_millis(delay)),
-                shutdown,
-            )
-            .await
-            .is_none()
-            {
-                return RespawnExit::Shutdown;
-            }
-        }
+        self.quests().run_echo_wardens(shutdown).await
     }
 }
 
@@ -198,42 +37,14 @@ pub(super) mod drops;
 pub(super) mod rewards;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Bestiary mirrors the first-species Warden earning, independently of discovery kills.
     pub(super) async fn echo_warden_bestiary_page(
         &self,
         admitted: super::connection::AdmittedSession,
-        mut page: oteryn_protocol_oteryn::charm_progression::catalogue::Page,
+        page: oteryn_protocol_oteryn::charm_progression::catalogue::Page,
     ) -> super::guild_intent::GuildReply {
-        use super::guild_intent::GuildReply;
-        use oteryn_protocol_oteryn::charm_progression::catalogue;
-        let Some(fence) = admitted.item_fence else {
-            return GuildReply::Rejected;
-        };
-        let Ok(completed) = self
-            .root
-            .read_current_echo_warden_completions(self.character, self.holder, fence)
+        self.quests()
+            .echo_warden_bestiary_page(admitted, page)
             .await
-        else {
-            return GuildReply::Unavailable;
-        };
-        let Some(races) = super::charm_progression::canonical_races() else {
-            return GuildReply::Rejected;
-        };
-        for card in &mut page.cards {
-            let Some(race) = card
-                .race
-                .checked_sub(1)
-                .and_then(|i| races.get(usize::from(i)))
-            else {
-                return GuildReply::Rejected;
-            };
-            card.echo_warden_completed = Some(
-                completed
-                    .binary_search_by(|key| key.as_str().cmp(race.key()))
-                    .is_ok(),
-            );
-        }
-        catalogue::encode_page(&page).map_or(GuildReply::Rejected, GuildReply::Payload)
     }
 }
 
