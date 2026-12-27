@@ -1,6 +1,5 @@
 //! Everything that the monsters use from the rest of the transport. The other files of this feature
 //! name no module outside it, except in tests.
-use crate::content::creature_reward::CreatureRewardTable;
 use crate::durability::{DurabilityError, DurabilityRoot, HolderBusy};
 use crate::movement::monster_map::CurrentMonsterMap;
 use oteryn_gameplay_dispatch_core::gameplay_transport::creature_death::CreatureDeathSubscribers;
