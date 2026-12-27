@@ -2,18 +2,29 @@
 //! A historical receipt is returned without resetting later spells. Only a retained,
 //! exact PREPARE may apply the instant effect after a known commit, once, in the item lane.
 
+#[cfg(any(test, feature = "test-support"))]
+use crate::durability::DurabilityError;
 use crate::durability::character_authority::SERVER_BUILD_ID;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_use::concoction::kooldown_aid::KOOLDOWN_AID_KEY;
 use crate::durability::item_use::{ItemUseError, ItemUseFlaskPlan, ItemUseKind, ItemUseRequest};
+use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::host::{ItemsHost, ItemsOwner};
 use crate::gameplay_transport::item_craft::retry_item_use_holder;
+use crate::gameplay_transport::item_use::ConsumableSettlement;
 use crate::gameplay_transport::item_use::drome_cube::outcome;
+#[cfg(any(test, feature = "test-support"))]
+use crate::gameplay_transport::item_use::fail_consumable_lookup;
 use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
-use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
+    UseCommand, UseOutcome, reject_unavailable_use,
+};
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::pinned_index;
-use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::drome_cube::retry_cube_read;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::ConsumableReceipt;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::drome_cube::{
+    item_use_commit_unknown, retry_cube_read,
+};
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
 use oteryn_protocol_oteryn::world_object::{
     UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
@@ -116,7 +127,6 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 return Err(());
             }
             return self
-                .host
                 .commit_kooldown_attempt(actor, command, pending.request.clone(), &wire, permit)
                 .await
                 .map(Some);
@@ -259,14 +269,106 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 return Ok(Some(outcome(refusal)));
             }
         }
-        self.host
-            .commit_kooldown_attempt(actor, command, request, &wire, permit)
+        self.commit_kooldown_attempt(actor, command, request, &wire, permit)
             .await
             .map(Some)
     }
 
     /// No await between applying the runtime effect and releasing its retained PREPARE.
     /// Historical reads alone never reset later spells or release another command's source.
+    #[allow(clippy::result_unit_err)]
+    pub async fn commit_kooldown_attempt(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: ItemUseRequest,
+        wire: &[u8],
+        mut permit: SpellLanePermit,
+    ) -> Result<UseOutcome, ()> {
+        let fence = command.item_fence.ok_or(())?;
+        let command_ref = CommandRef::new(
+            command.game_session_id,
+            CommandId::new(command.command_id).map_err(|_| ())?,
+        );
+        self.retain_consumable(command, fence, ConsumableReceipt::KooldownAid);
+        let retry = AdmissionRetryBudget::for_command(self.root);
+        let commit = retry_item_use_holder(&retry, async || {
+            self.root
+                .commit_kooldown_aid(
+                    self.character,
+                    self.holder,
+                    fence,
+                    request.clone(),
+                    wire.to_vec(),
+                )
+                .await
+        });
+        #[cfg(any(test, feature = "test-support"))]
+        let commit = async {
+            if test_faults::STALL_ACK.replace(false) {
+                let (outcome, reached_commit) =
+                    crate::durability::with_stalled_commit_response(commit).await;
+                assert!(reached_commit);
+                if test_faults::WAIT_FOR_ROUTE_DEADLINE.replace(false) {
+                    std::future::pending::<()>().await;
+                }
+                if test_faults::NO_HOLDER_EVIDENCE.replace(false) {
+                    return Err(ItemUseError::Unavailable(
+                        DurabilityError::InvalidStoredState,
+                    ));
+                }
+                return outcome;
+            }
+            if test_faults::INTERRUPT_COMMIT.replace(false) {
+                let armed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+                return crate::durability::with_commit_transport_loss(armed, commit).await;
+            }
+            commit.await
+        };
+        let written = commit.await;
+        let reply = match written {
+            Ok(_) => outcome(UseDisposition::Committed),
+            Err(error) if item_use_commit_unknown(&error) => {
+                // Keep the spell lane across the receipt and reset so another cast
+                // cannot arm a new cooldown between the activation and its effect.
+                #[cfg(any(test, feature = "test-support"))]
+                if test_faults::HOLD_FINISH.get() {
+                    assert!(
+                        self.spell_lane.try_acquire().is_none(),
+                        "the competing cast got the lane before the reset"
+                    );
+                }
+                // The COMMIT may have retired the holder. Keep the logical lane
+                // reserved while releasing its no-holder-wait permit for the read.
+                let lane = permit.detach_receipt((), H::park_kooldown_aid_read);
+                let retry = AdmissionRetryBudget::for_command(self.root);
+                let receipt = self
+                    .current_kooldown_aid_receipt(&retry, fence, command_ref, wire)
+                    .await;
+                drop(retry);
+                (permit, ()) = lane.resume().await.ok_or(())?;
+                #[cfg(any(test, feature = "test-support"))]
+                let receipt = fail_consumable_lookup(receipt);
+                match ConsumableSettlement::from(receipt) {
+                    ConsumableSettlement::Committed => outcome(UseDisposition::Committed),
+                    ConsumableSettlement::NotCommitted => reject_unavailable_use(),
+                    ConsumableSettlement::IssuedUnknown => return Err(()),
+                }
+            }
+            Err(ItemUseError::Unavailable(_)) => reject_unavailable_use(),
+            Err(ItemUseError::Cooldown) => outcome(UseDisposition::Exhausted),
+            Err(ItemUseError::StaleState) => outcome(UseDisposition::StaleState),
+            Err(_) => outcome(UseDisposition::Rejected),
+        };
+        let settled = self
+            .finish_kooldown_aid(actor, command, wire, reply.disposition)
+            .await;
+        drop(permit);
+        settled?;
+        self.complete_consumable(command, reply.disposition);
+        Ok(reply)
+    }
+
     #[allow(clippy::result_unit_err)]
     pub async fn finish_kooldown_aid(
         &self,
