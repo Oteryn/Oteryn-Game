@@ -6,7 +6,9 @@ use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
 use oteryn_gameplay_quests::quest::{
-    loader::load_embedded_quest_state, podzilla, reward_callbacks,
+    loader::load_embedded_quest_state,
+    log::{JournalText, QuestJournal, loader::load_embedded_quest_log},
+    podzilla, reward_callbacks,
 };
 use std::sync::Arc;
 
@@ -71,10 +73,24 @@ async fn expedition(h: &Harness) -> TestResult {
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(controller.active().ok_or("active generation")?);
     owner.premium_coordinator = Some(&premium);
-    let catalogue = load_embedded_quest_state("content-1")
-        .map_err(debug)?
-        .catalogue()
-        .clone();
+    let state = load_embedded_quest_state("content-1").map_err(debug)?;
+    let log = load_embedded_quest_log(&state)?.content;
+    let mission = log
+        .active()
+        .quests()
+        .iter()
+        .find(|row| row.key == podzilla::QUEST && row.shown_in_quest_log)
+        .and_then(|quest| {
+            quest
+                .missions
+                .iter()
+                .find(|mission| mission.track == podzilla::TRACK)
+        })
+        .ok_or("Podzilla journal")?;
+    let QuestJournal::PerStage(entries) = &mission.journal else {
+        return Err("expected a Podzilla objective for each stage".into());
+    };
+    let catalogue = state.catalogue().clone();
     let minimum_level = catalogue
         .authored_bindings()
         .and_then(|bindings| {
@@ -99,6 +115,12 @@ async fn expedition(h: &Harness) -> TestResult {
     assert!(blossom.keywords.iter().any(|word| word == "help"));
     let leader = stage("/leader")?;
     let crusher = &leader.give.as_ref().ok_or("Amber Crusher")?.item;
+    assert!(
+        matches!(entries.get(&passage.storage[0].set), Some(JournalText::Text(text)) if text.contains("deck planks"))
+    );
+    assert!(
+        matches!(entries.get(&leader.storage[0].set), Some(JournalText::Text(text)) if text.contains("Rootwalker") && text.contains("Amber Crusher"))
+    );
     owner.quest_catalogue = Some(Arc::new(catalogue));
     let mut admitted = deps.admitted;
     admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
@@ -215,9 +237,17 @@ async fn expedition(h: &Harness) -> TestResult {
     let receipts: Vec<String> = sqlx::query_scalar("SELECT transition_key FROM game_character_quest_receipts WHERE quest_key=$1 ORDER BY transition_key")
         .bind(podzilla::QUEST).fetch_all(&h.pool).await?;
     assert_eq!(receipts, [accept.key.as_str(), passage.key.as_str()]);
-    let rewards: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1) OR EXISTS(SELECT 1 FROM game_account_appearance_unlocks WHERE unlock_key LIKE 'oteryn:outfit.rootwalker/quest-grant/%')")
-        .bind(crusher).fetch_one(&h.pool).await?;
-    assert!(!rewards);
+    assert_eq!(
+        super::qengine_outfit_stories_fixtures::quantity(h, crusher).await?,
+        0
+    );
+    let unlocked: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_account_appearance_unlocks
+         WHERE unlock_key LIKE 'oteryn:outfit.rootwalker/quest-grant/%')",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(!unlocked);
     Ok(())
 }
 
