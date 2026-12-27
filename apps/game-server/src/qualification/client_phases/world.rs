@@ -3749,7 +3749,7 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
-            if e2e_row_selected(307) {
+            if e2e_row_selected(318) {
                 verdict::indexed("A03.full", async {
                     full_row_a03::run_packet(clients).await;
                     release_row_characters(clients).await
