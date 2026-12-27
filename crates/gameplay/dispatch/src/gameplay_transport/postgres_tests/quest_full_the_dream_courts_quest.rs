@@ -164,7 +164,7 @@ async fn play(h: &Harness) -> TestResult {
         1,
         1,
         "runtime-scope-assignment:1",
-        2,
+        1 + npcs.len(),
         pin,
     )
     .map_err(debug)?;
