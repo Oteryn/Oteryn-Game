@@ -1,12 +1,10 @@
 //! Channel composition: current Item/Map reads, one native think and synchronous summons.
-use super::{
-    CheckoutOutcome, ComposedFreshAdmission, actor_spell::ChannelSpellStates,
-    attack::ChannelAttackStates,
-};
-use crate::ai_think::summon_plan::summon_path::NativeMonsterThinkRead;
+use super::ComposedFreshAdmission;
+use super::actor_spell::ChannelSpellStates;
+#[cfg(test)]
+use super::attack::ChannelAttackStates;
 use crate::content::{QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState};
 use crate::foundation::ChannelRuntimeV1;
-use crate::movement::monster_map::CurrentMonsterMap;
 #[cfg(test)]
 use oteryn_simulation_determinism::GameplayDecisionRoot;
 use std::sync::Arc;
@@ -15,29 +13,26 @@ pub(super) mod memory_turn;
 pub(super) mod native_callbacks;
 pub(super) mod physical_spell;
 pub(in crate::gameplay_transport) mod retained;
-pub(in crate::gameplay_transport) mod rotten_area;
 pub(super) mod source_items;
-mod turn;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_profile_cycle::PROFILE_CHECKOUT_BARRIER;
-use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_profile_cycle::ProfileSqlResult;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_profile_cycle::{
-    PROFILES_PER_PASS, ProfileProgress, ProfileTurnStop,
+    PROFILES_PER_PASS, ProfileTurnStop,
 };
-use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_profile_cycle::{
-    accepts_source_overlay, bloodjaw_targeting,
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_profile_cycle::{
+    rotten_waves, source_heals,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_profile_cycle::{
-    native_owner_turn, with_main_native_ai_seed, with_native_ai_seed,
-};
-pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_profile_cycle::{
-    native_think_root, publish_native_facing, rotten_waves, source_heals,
+    with_main_native_ai_seed, with_native_ai_seed,
 };
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(clippy::too_many_arguments)]
+    #[cfg(test)]
     pub(super) async fn drive_monster_profiles(
         &self,
         runtime: &mut ChannelRuntimeV1,
@@ -51,288 +46,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         now: u64,
         native_health_names: &super::source_names::NativeHealthNamesData,
     ) -> Result<(Option<u64>, Vec<crate::foundation::ExactActorRef>, bool), ProfileTurnStop> {
-        #[cfg(test)]
-        native_owner_turn(room, "profile_start", "entered");
-        let execution_now = now;
-        runtime.drive_protected_boss(now).map_err(|_| ())?;
-        let native_pending = states.native_profile_pass.pending();
-        let primal_pending = states.primal_callbacks.normal_pending();
-        let _ = states
-            .native_profile_pass
-            .next_due(runtime)
-            .inspect_err(|_| {
-                #[cfg(test)]
-                native_owner_turn(room, "profile_start", "pending_due_refused");
-            })?;
-        let now = native_pending.as_ref().map_or_else(
-            || {
-                primal_pending
-                    .as_ref()
-                    .map_or(now, |pending| pending.batch().observed_at_us())
-            },
-            |pending| pending.batch().observed_at_us(),
-        );
-        if now > execution_now {
-            #[cfg(test)]
-            native_owner_turn(room, "profile_time", "future_original");
-            return Err(ProfileTurnStop::Unavailable);
-        }
-        if primal_pending
-            .as_ref()
-            .is_some_and(|pending| !pending.source_ready() || !pending.batch().current_for(runtime))
-        {
-            #[cfg(test)]
-            native_owner_turn(room, "profile_start", "primal_pending_refused");
-            return Err(ProfileTurnStop::Unavailable);
-        }
-        runtime
-            .note_rotten_movement_time(execution_now)
-            .inspect_err(|_| {
-                #[cfg(test)]
-                native_owner_turn(room, "profile_time", "movement_monotonic");
-            })
-            .map_err(|_| ())?;
-        let resume_profile = self
-            .source_profile_pass_can_resume(runtime, states, native, execution_now)
-            .inspect(|_resume| {
-                #[cfg(test)]
-                native_owner_turn(
-                    room,
-                    "profile_source",
-                    if *_resume { "resume" } else { "fresh" },
-                );
-            })
-            .inspect_err(|_| {
-                #[cfg(test)]
-                native_owner_turn(room, "profile_source", "resume_refused");
-            })?;
-        let has_due_source = super::source_death::next_source_work(runtime, states, native)
-            .inspect(|_work| {
-                #[cfg(test)]
-                native_owner_turn(
-                    room,
-                    "profile_source",
-                    if _work.is_some() {
-                        "work_present"
-                    } else {
-                        "work_absent"
-                    },
-                );
-            })
-            .inspect_err(|_| {
-                #[cfg(test)]
-                native_owner_turn(room, "profile_source", "work_refused");
-            })?
-            .is_some_and(|(_, due)| due <= execution_now);
-        if native_pending.is_none()
-            && self
-                .source_death_can_begin_without_timer_read(runtime, states, execution_now)
-                .inspect(|_selected| {
-                    #[cfg(test)]
-                    native_owner_turn(
-                        room,
-                        "profile_source",
-                        if *_selected {
-                            "death_selected"
-                        } else {
-                            "death_absent"
-                        },
-                    );
-                })
-                .inspect_err(|_| {
-                    #[cfg(test)]
-                    native_owner_turn(room, "profile_source", "death_selection_refused");
-                })?
-        {
-            return if self
-                .prepare_source_death_head(runtime, states, attack, room, native, execution_now)
-                .inspect(|_prepared| {
-                    #[cfg(test)]
-                    native_owner_turn(
-                        room,
-                        "profile_source",
-                        if *_prepared {
-                            "death_prepared"
-                        } else {
-                            "death_retained"
-                        },
-                    );
-                })
-                .inspect_err(|_| {
-                    #[cfg(test)]
-                    native_owner_turn(room, "profile_source", "death_prepare_refused");
-                })? {
-                Ok((Some(execution_now), Vec::new(), false))
-            } else {
-                // The outer native loop drops its guards before executing the
-                // exact retained copied action, including all physical SQL.
-                Err(ProfileTurnStop::Unavailable)
-            };
-        }
-        if resume_profile
-            && let Some(pending) = native_pending.as_ref()
-            && physical_spell::is_detached_ghulosh_beam(runtime, states, native, pending)?
-        {
-            return Err(ProfileTurnStop::GhuloshBeam(None));
-        }
-        // Checked against this exact owner: a copy read for another one is no fact here.
-        let facts = states
-            .native_profile_pass
-            .turn_facts()
-            .filter(|facts| facts.matches(runtime) && !facts.database_required())
-            .filter(|_| !runtime.activity_herald_is_alive());
-        let memory_turn = facts.is_some();
-        // Read before the turn takes the guards; a refused checkout asks for these.
-        let retry_reserved = has_due_source
-            || states.primal_callbacks.has_native_due(execution_now)
-            || states.soul_war_callbacks.has_native_due(execution_now)
-            || states.native_callbacks.has_native_due(execution_now)
-            || states.rotten_blood_callbacks.has_native_due(execution_now)
-            || native_pending.is_some()
-            || primal_pending.is_some()
-            || runtime.has_pending_source_creature_deaths()
-            || runtime.rotten_movement_pending()
-            || states.spite_steps.creatures.is_pending()
-            || states.rotten_area.pending()
-            || states.source_death_action.is_some();
-        let mut turn = turn::ProfileTurn {
-            owner: self,
-            runtime: &mut *runtime,
-            states: &mut *states,
-            attack,
-            room,
-            native,
-            permit,
-            revisions,
-            candidates,
-            primal_pending: primal_pending.as_ref(),
-            native_pending: native_pending.as_ref(),
-            native_health_names,
-            now,
-            execution_now,
-            has_due_source,
-            resume_profile,
-        };
-        let outcome = if facts.is_some() {
-            match Box::pin(turn::run(&mut turn, None, facts)).await {
-                Ok(Some(outcome)) => outcome,
-                Ok(None) => return Err(ProfileTurnStop::GhuloshBeam(None)),
-                Err(_) => return Err(ProfileTurnStop::Unavailable),
-            }
-        } else {
-            // The coalesced monster scheduler must not retake the returned holder
-            // ahead of a waiting foreground owner (notably logout during world boot).
-            // Leave part of the command window for the foreground owner to recover
-            // a holder retired while the background profile transaction was blocked.
-            let deadline = tokio::time::Instant::now() + super::COMMAND_HOLDER_WINDOW / 2;
-            let pass = match self
-                .root
-                .checkout_background_semantic_pass_by(deadline)
-                .checkout_outcome()
-            {
-                CheckoutOutcome::Acquired(pass) => pass,
-                CheckoutOutcome::Busy(busy) => {
-                    #[cfg(test)]
-                    native_owner_turn(room, "profile_checkout", "refused");
-                    if !retry_reserved {
-                        return Err(ProfileTurnStop::FreshCheckoutBusy(busy));
-                    }
-                    return Err(ProfileTurnStop::Retry(busy));
-                }
-                CheckoutOutcome::Failed(error) => {
-                    crate::gameplay_transport::report_checkout_failure(&error);
-                    #[cfg(test)]
-                    native_owner_turn(room, "profile_checkout", "refused");
-                    return Err(ProfileTurnStop::Unavailable);
-                }
-            };
-            #[cfg(test)]
-            native_owner_turn(room, "profile_checkout", "acquired");
-            #[cfg(test)]
-            if let Ok(barrier) = PROFILE_CHECKOUT_BARRIER.try_with(Arc::clone) {
-                barrier.0.notify_one();
-                barrier.1.notified().await;
-            }
-            let returning = pass
-                .run_before_pool_return(&mut turn, |holder, deadline, turn| {
-                    Box::pin(turn::run(turn, Some((holder, deadline)), None))
-                })
-                .await;
-            if matches!(returning.result(), Ok(None)) {
-                return Err(ProfileTurnStop::GhuloshBeam(Some(Box::new(returning))));
-            }
-            let result = returning.finish().await.inspect_err(|_| {
-                #[cfg(test)]
-                native_owner_turn(room, "profile_transaction", "pass_refused");
-            });
-            match super::CheckoutResult::classify(result).checkout_outcome() {
-                CheckoutOutcome::Acquired(Some(turn)) => turn,
-                CheckoutOutcome::Busy(busy) => return Err(ProfileTurnStop::Retry(busy)),
-                CheckoutOutcome::Acquired(None) => return Err(ProfileTurnStop::Unavailable),
-                CheckoutOutcome::Failed(error) => {
-                    crate::gameplay_transport::report_checkout_failure(&error);
-                    return Err(ProfileTurnStop::Unavailable);
-                }
-            }
-        };
-        let (next_due, proposals, native_actors, progress) = outcome;
-        // A due-only turn can finish while an older cancelled pass already owns
-        // its Item suffix. Do not acknowledge that suffix with empty results.
-        match progress {
-            ProfileProgress::MonsterPushCommitted => {
-                return Err(ProfileTurnStop::MonsterPushCommitted);
-            }
-            ProfileProgress::MonsterPushPlanned(plan) => {
-                return Err(ProfileTurnStop::MonsterPushPlanned(plan));
-            }
-            ProfileProgress::Deferred => return Ok((next_due, native_actors, false)),
-            ProfileProgress::Complete => {}
-        }
-        if states.rotten_blood_callbacks.critical_scope_pending() {
-            return Err(ProfileTurnStop::Unavailable);
-        }
-        let Some(pending) = states
-            .native_profile_pass
-            .pending()
-            .filter(|pending| pending.items_ready())
-        else {
-            return Ok((next_due, native_actors, false));
-        };
-        if memory_turn {
-            // The fields these casts create or remove are written after the turn,
-            // when no guard is held.
-            let casts = source_items::capture(runtime, room, native, &proposals);
-            states.native_profile_pass.queue_source_casts(casts);
-        } else {
-            // End the movement transaction and semantic pass before the existing durable Item
-            // owner opens its own fenced write transaction for the same source occurrence.
-            let results = source_items::execute(self, runtime, room, native, permit, &proposals)
-                .await
-                .map_err(super::spell_item_durability_error);
-            let results = match super::CheckoutResult::classify(results).checkout_outcome() {
-                CheckoutOutcome::Acquired(results) => results,
-                CheckoutOutcome::Busy(busy) => return Err(ProfileTurnStop::Retry(busy)),
-                CheckoutOutcome::Failed(error) => {
-                    crate::gameplay_transport::report_checkout_failure(&error);
-                    return Err(ProfileTurnStop::Unavailable);
-                }
-            };
-            for (_, result) in results {
-                if let Err(error) = result
-                    && let Some(busy) =
-                        super::checkout_outcome(&super::spell_item_durability_error(error))
-                {
-                    return Err(ProfileTurnStop::Retry(busy));
-                }
-            }
-        }
-        if !pending.batch().current_for(runtime) {
-            return Err(ProfileTurnStop::Unavailable);
-        }
-        if let Some(pending) = primal_pending.as_ref() {
-            states.primal_callbacks.complete_normal(pending)?;
-        }
-        states.native_profile_pass.complete(&pending)?;
-        Ok((next_due, native_actors, true))
+        self.monsters()
+            .drive_monster_profiles(
+                runtime,
+                states,
+                attack,
+                room,
+                native,
+                permit,
+                revisions,
+                candidates,
+                now,
+                native_health_names,
+            )
+            .await
     }
 }

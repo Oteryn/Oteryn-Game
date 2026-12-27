@@ -3,7 +3,6 @@
 use super::*;
 mod bog;
 mod conditions;
-mod death_items;
 pub(in crate::gameplay_transport) mod ghulosh;
 mod outburst_state;
 #[cfg(test)]

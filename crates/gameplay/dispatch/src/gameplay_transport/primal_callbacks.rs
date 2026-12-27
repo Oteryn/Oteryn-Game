@@ -18,6 +18,8 @@ mod retention_tests;
 #[cfg(test)]
 #[allow(unused_imports)]
 use deferred::DeferredCallbacks;
+#[cfg(test)]
+#[allow(unused_imports)]
 pub(super) use normal::PendingNormalPrimal;
 
 #[cfg(test)]
