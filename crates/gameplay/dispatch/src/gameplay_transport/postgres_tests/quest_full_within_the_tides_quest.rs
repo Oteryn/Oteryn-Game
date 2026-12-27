@@ -363,6 +363,8 @@ async fn play(
     .await?;
     assert_eq!(track(h, "story").await?, 5);
     eprintln!("Reached Marapur");
+    make_space(owner, admitted, h, 94000, &[38844]).await?;
+    select_reef_loot(owner, admitted).await?;
     Box::pin(coastal(owner, admitted, h, nilavarna, dhira)).await?;
     eprintln!("Timira redeemed");
     let [candra, tarisu, vrisaki, udu, nihaka, saraki, kaumudi] = install_published(
@@ -380,6 +382,7 @@ async fn play(
         &npcs,
     )
     .await?;
+    make_space(owner, admitted, h, 94100, &[39548]).await?;
     Box::pin(observatory(
         owner,
         admitted,
@@ -388,7 +391,9 @@ async fn play(
     ))
     .await?;
     Box::pin(omens(owner, admitted, h, candra, tarisu)).await?;
+    make_space(owner, admitted, h, 94200, &[39548]).await?;
     Box::pin(wedding(owner, admitted, h, nihaka, vrisaki)).await?;
+    make_space(owner, admitted, h, 94300, &[39548, 39754, 39573]).await?;
     Box::pin(eggs(owner, admitted, h, [saraki, kaumudi, vrisaki])).await?;
     assert_eq!(track(h, "story").await?, 11);
     let completed: i64 = sqlx::query_scalar(
@@ -1536,5 +1541,151 @@ async fn eggs(
     )
     .await?;
     assert!(journal.contains("redeeming Timira"), "{journal}");
+    Ok(())
+}
+
+// Use real ground drops to free the starter bag between missions.
+async fn make_space(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    mut next: u64,
+    keep: &[u32],
+) -> TestResult {
+    let items: Vec<(sqlx::types::Uuid,String)> = sqlx::query_as(
+       "SELECT item_instance_id, definition_production_key FROM game_item_container_entries
+        JOIN game_item_instances USING(item_instance_id) WHERE lifecycle=1 ORDER BY item_instance_id"
+    ).fetch_all(&h.pool).await?;
+    for (uuid, definition) in items {
+        if keep
+            .iter()
+            .any(|id| definition == format!("oteryn:item.tibia.i{id}"))
+        {
+            continue;
+        }
+        let item = *uuid.as_bytes();
+        let fence = owner
+            .current_quest_fence(admitted.game_session_id)
+            .await
+            .map_err(|()| "fence")?
+            .ok_or("fence")?;
+        let (at, digest, frame) = {
+            let runtime = owner.runtime.lock().await;
+            (
+                runtime
+                    .read_actor_position(admitted.runtime_actor.ok_or("actor")?)
+                    .map_err(debug)?
+                    .position(),
+                runtime.content_pin().server_artifact_digest(),
+                runtime.content_pin().frame_binding_digest(),
+            )
+        };
+        let map = owner.bundle_map().ok_or("map")?;
+        let native = owner
+            .active_generation
+            .and_then(|g| g.native_gameplay())
+            .ok_or("native")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
+        let result = owner
+            .root
+            .commit_item_loop_move(
+                &permit,
+                owner.character,
+                owner.holder,
+                &fence.item_fence(),
+                crate::foundation::CommandRef::new(
+                    admitted.game_session_id,
+                    crate::foundation::CommandId::new(next).map_err(debug)?,
+                ),
+                &crate::gameplay_transport::item_ref_admission::NativeItemWeights(native),
+                LoopMoveRequest {
+                    item,
+                    count: None,
+                    pickup_cell: None,
+                    destination: LoopDestination::Ground(LoopGround {
+                        spatial_position:
+                            crate::durability::map_item_mint_audit::map_item_spatial_position(
+                                u16::try_from(at.x)?,
+                                u16::try_from(at.y)?,
+                                -i8::try_from(at.floor)?,
+                            ),
+                        map_revision: crate::map::overlay::map_revision(map.overlay.base()),
+                        content_revision: format!(
+                            "sha256:{}",
+                            digest
+                                .iter()
+                                .map(|b| format!("{b:02x}"))
+                                .collect::<String>()
+                        ),
+                        placement_context: frame.to_vec(),
+                    }),
+                },
+            )
+            .await
+            .map_err(debug)?;
+        next += 1;
+        assert!(result.is_ok(), "drop {definition}: {result:?}");
+    }
+    Ok(())
+}
+
+async fn select_reef_loot(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult {
+    use crate::durability::item_loop_move::QuickLootInput;
+    use crate::foundation::CommandStatus;
+    use crate::gameplay_transport::connection::UseCommand;
+    use oteryn_protocol_oteryn::quick_loot::{
+        QuickLootAction, QuickLootFilterMode, QuickLootRequest,
+    };
+    let index = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .and_then(|n| n.item_index())
+        .ok_or("item index")?;
+    let fence =
+        super::death_ml_loss_composed_fixtures::current_fence(owner, admitted.game_session_id)
+            .await?;
+    for (command_id, key) in [
+        (91080, Some("oteryn:item.tibia.i39406")),
+        (91081, Some("oteryn:item.tibia.i39240")),
+        (91082, None),
+    ] {
+        let filter_definition_ref = key
+            .map(|k| {
+                index
+                    .definition_ref("Item", k, "definition-r1")
+                    .ok_or("reef loot")
+                    .map(|r| r.get())
+            })
+            .transpose()?;
+        let (status, _) = owner
+            .execute_quick_loot(
+                *admitted,
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id,
+                    item_fence: Some(fence.item_fence()),
+                },
+                QuickLootInput::Legacy(QuickLootRequest {
+                    action: if key.is_some() {
+                        QuickLootAction::FilterAdd
+                    } else {
+                        QuickLootAction::FilterSelect
+                    },
+                    corpse: None,
+                    category: None,
+                    recipient: None,
+                    recipient_id: None,
+                    fallback_to_main: false,
+                    filter_mode: Some(QuickLootFilterMode::Accept),
+                    filter_definition_ref,
+                }),
+            )
+            .await
+            .ok_or("reef filter")?;
+        assert_eq!(status, CommandStatus::Accepted);
+    }
     Ok(())
 }
