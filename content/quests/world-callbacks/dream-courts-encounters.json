@@ -195,7 +195,7 @@
                   "presses": 6,
                   "reuse_ms": 10000,
                   "window_ms": 60000,
-                  "resets": 4,
+                  "resets": 2,
                   "reset_percent": 20
                 }
               }
