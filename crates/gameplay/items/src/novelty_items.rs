@@ -150,7 +150,7 @@ impl NoveltyEffects {
         Some(Self {
             blessing: None,
             cues: Vec::new(),
-            speech: Some("You already possess this blessing.".into()),
+            speech: Some(item_uses::BLESSING_ALREADY_HELD.into()),
             private_speech: false,
             ..self.clone()
         })

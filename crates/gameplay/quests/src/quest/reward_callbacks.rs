@@ -665,6 +665,9 @@ pub struct RewardCallback {
     /// Remove the exact living target only after its tool/progress receipt commits.
     #[serde(default, skip_serializing_if = "is_false")]
     pub capture_creature: bool,
+    /// How the captured creature goes. It earns no reply: its own line is the answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driven_out: Option<DrivenOut>,
     /// Sample the exact original fresh Ground corpse instead of a live creature.
     #[serde(default, skip_serializing_if = "is_false")]
     pub fresh_corpse: bool,
@@ -771,6 +774,28 @@ pub struct RewardCallback {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure_topic: Option<u16>,
     pub sources: Vec<String>,
+}
+
+/// The longest line that a creature says as it goes.
+const CREATURE_LINE_BYTES: usize = 255;
+
+/// Crystal `target:say(...)` and `target:remove()` of an item used on a monster.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct DrivenOut {
+    /// Said aloud by the creature as it goes.
+    pub says: String,
+    /// The creature may serve a monster.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub summoned: bool,
+}
+
+impl DrivenOut {
+    fn valid(&self) -> bool {
+        !self.says.is_empty()
+            && self.says.len() <= CREATURE_LINE_BYTES
+            && !self.says.chars().any(char::is_control)
+    }
 }
 
 /// Crystal stores a deadline and refuses while deadline >= now. Native
@@ -2458,6 +2483,13 @@ fn validate_document_with_capacity(
                         .iter()
                         .all(|s| s.preserve || (s.minimum..=s.maximum).contains(&s.set))))
             || (c.capture_creature && (c.fresh_corpse || c.creature_target.is_none()))
+            || c.driven_out
+                .as_ref()
+                .is_some_and(|out| !c.capture_creature || !out.valid())
+            || (c.driven_out.is_none()
+                && c.magic_effects
+                    .iter()
+                    .any(|cue| cue.target == super::npc_magic::Target::Creature))
             || c.creature_target.as_ref().is_some_and(|key| {
                 (c.carried_item.is_none() && !c.direct_corpse_use())
                     || c.peer_requires.is_some()
@@ -2783,7 +2815,7 @@ fn validate_document_with_capacity(
             || c.failure_reply.iter().any(|line| {
                 line.is_empty() || line.len() > 512 || line.chars().any(char::is_control)
             })
-            || (c.reply.is_empty() && c.weighted_exchange.is_none())
+            || (c.reply.is_empty() && c.weighted_exchange.is_none() && c.driven_out.is_none())
             || c.achievement_progress.len() > 8
             || c.achievement_progress
                 .iter()

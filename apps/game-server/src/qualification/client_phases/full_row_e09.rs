@@ -519,7 +519,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .map_err(|e| format!("recipient name: {e:?}"))?
         .to_owned();
     let path = route(world, tile(recipient.world_spatial().actor_position)?, |at| near_locker(world, at))
-        .ok_or("step=recipient-locker need=reachable-authored-locker-for-inbox-search; source:crates/gameplay/dispatch/src/gameplay_transport/depot_search.rs:93")?;
+        .ok_or("step=recipient-locker need=reachable-authored-locker-for-inbox-search; source:crates/gameplay/dispatch-items/src/gameplay_transport/depot_search.rs:28")?;
     super::full_e2ef4::keep_alive(&mut client, walk(&mut recipient, world, &path)).await?;
     let letters_before = inbox(&depot_search(&mut recipient, 3506).await?);
     let parcels_before = inbox(&depot_search(&mut recipient, 3504).await?);
