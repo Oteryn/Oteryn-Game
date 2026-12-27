@@ -150,6 +150,8 @@ pub enum Trigger {
 
 #[cfg(test)]
 mod admission_tests;
+mod ambush;
+pub use ambush::Ambush;
 mod arbaziloth;
 mod asura_authored;
 mod character_requirements;

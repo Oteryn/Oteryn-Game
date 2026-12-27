@@ -3347,6 +3347,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     if fresh && let Some(spawn) = &callback.effects.actor_relative_spawn {
                         self.spawn_relative_quest_creature(runtime, map, actor, spawn);
                     }
+                    if fresh && let QuestCause::Use(command) = cause {
+                        self.spawn_quest_ambush(runtime, map, actor, command, &callback.effects.ambush);
+                    }
                     if fresh_effects
                         && let Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::MakeBelieveGong { interaction }) = callback.native_rule
                         && let Some(pattern) = interaction.commit_pattern(&committed.changes)
