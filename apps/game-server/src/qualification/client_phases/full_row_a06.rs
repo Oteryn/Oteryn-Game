@@ -199,13 +199,17 @@ async fn use_fixture(
         expected_revision: world.facts().object_revision(key),
     })
     .map_err(|error| format!("fixture USE encode: {error:?}"))?;
-    let reply = character_prep::command_unless_busy(
-        client,
-        world_object::CAPABILITY_WORLD_INTERACTION_V1,
-        world_object::COMMAND_TYPE_USE_INTENT,
-        &payload,
-    )
-    .await?;
+    // The session sends USE under the interaction version that it negotiated.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let reply = loop {
+        let reply = client.session_mut().world_context_use(&payload).await?;
+        if !character_prep::is_busy_refusal(reply.status, &reply.payload)
+            || tokio::time::Instant::now() >= deadline
+        {
+            break reply;
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    };
     if reply.status != CommandStatus::Accepted
         || client
             .session_mut()

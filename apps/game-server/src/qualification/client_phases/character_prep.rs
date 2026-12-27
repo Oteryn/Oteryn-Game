@@ -479,6 +479,24 @@ pub(super) async fn place_released_character(
     purpose: &str,
 ) -> TestResult {
     wait_character_released(clients, index).await?;
+    // A character that has never played has no saved position. One login and logout writes it.
+    let saved = async {
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM game_character_last_positions
+             WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid)",
+        )
+        .bind(clients.characters[index].as_slice())
+        .bind(clients.world.as_slice())
+        .fetch_one(&mut db)
+        .await
+    };
+    if !within_fixture_database(&format!("{row} position read"), saved).await?? {
+        let mut first = connect_character(clients, 0xd6, index).await?;
+        harness_support::seed_logout(&mut first).await?;
+        drop(first);
+        wait_character_released(clients, index).await?;
+    }
     write_released_position(clients, index, row, at, purpose).await
 }
 

@@ -50,6 +50,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     };
     let pages = async {
         let mut client = connect_world(clients, 0xac).await?;
+        // A granted Item reaches the inventory view of the next login.
+        if fill_first_page(&mut client).await? {
+            logout(&mut client).await?;
+            drop(client);
+            client = connect_world(clients, 0xad).await?;
+        }
         let result = container_next(&mut client).await;
         let end = logout(&mut client).await;
         result.and(end)
@@ -90,13 +96,12 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn container_next(client: &mut DevClientSession) -> TestResult {
-    use container_tree as wire;
-    // The desktop's ordinary container seek uses twelve entries per page.
-    const SIZE: u8 = 12;
+// The desktop's ordinary container seek uses twelve entries per page.
+const SIZE: u8 = 12;
+
+async fn fill_first_page(client: &mut DevClientSession) -> TestResult<bool> {
     let first_page_len = usize::from(SIZE);
     let initial = client.inventory().ok_or("inventory snapshot missing")?;
-    let handle = initial.main_backpack.ok_or("main backpack missing")?.handle;
     let needed = (first_page_len + 1).saturating_sub(initial.entries.len());
     if needed != 0 {
         character_prep::declare_seeded(
@@ -106,6 +111,14 @@ async fn container_next(client: &mut DevClientSession) -> TestResult {
         );
         character_prep::grant_item(client, 3003, u32::try_from(needed)?).await?;
     }
+    Ok(needed != 0)
+}
+
+async fn container_next(client: &mut DevClientSession) -> TestResult {
+    use container_tree as wire;
+    let first_page_len = usize::from(SIZE);
+    let initial = client.inventory().ok_or("inventory snapshot missing")?;
+    let handle = initial.main_backpack.ok_or("main backpack missing")?.handle;
     // CharacterInventory independently publishes the direct entries in display order.
     let entries =
         character_prep::await_state(client, "inventory spanning two pages", |client, _| {
