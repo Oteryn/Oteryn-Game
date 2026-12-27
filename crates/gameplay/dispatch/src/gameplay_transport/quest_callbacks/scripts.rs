@@ -33,8 +33,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts:
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Scripts;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::lock_key;
-#[cfg(test)]
-use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::spawn_on_entry;
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{
     BossWaits, Guards,
 };
@@ -49,6 +47,10 @@ use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::script
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{
     inside, shows,
+};
+#[cfg(test)]
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{
+    place_of, spawn_on_entry,
 };
 
 impl ComposedFreshAdmission<'_, '_, '_> {

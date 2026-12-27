@@ -2,21 +2,17 @@
 use super::ComposedFreshAdmission;
 use crate::ability::creature_bite::CreatureBiteVitals;
 use crate::content::QualifiedNativeEntryRoom;
-use crate::content::QualifiedPublishedWorldContext;
 use crate::content::creature_reward::CreatureRewardTable;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{NativeEntryMovementCells, QualifiedPublishedWorldContext};
 use crate::durability::monster_turn_facts::MonsterTurnFactsRequest;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{DurabilityError, DurabilityRoot};
-use crate::durability::{DurabilityError, DurabilityRoot};
-use crate::foundation::GameSessionId;
 use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
 use crate::foundation::{GameSessionId, MovementLocalPosition};
 use crate::map::boot::BundleMap;
 use crate::map::floor::CellBlocker;
-use crate::movement::monster_map::CurrentMonsterMap;
 use crate::movement::monster_map::CurrentMonsterMap;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::training_save::TrainingSave;
@@ -112,19 +108,6 @@ impl MonsterHost for ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<(), ()> {
         crate::gameplay_transport::soul_war_callbacks::taints::refresh(
             root, runtime, states, room, native, map, now, published,
-        )
-        .await
-    }
-
-    async fn refresh_taints(
-        &self,
-        root: &DurabilityRoot,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        map: &mut CurrentMonsterMap<'_, '_>,
-    ) -> Result<(), ()> {
-        oteryn_gameplay_dispatch_quests::gameplay_transport::rotten_blood_callbacks::refresh_taints(
-            root, runtime, states, map,
         )
         .await
     }
