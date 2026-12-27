@@ -94,6 +94,7 @@ async fn climb_twice(h: &Harness) -> TestResult {
     let ladder = appearance_key(map, spot, 1948)?;
     remember(&owner, command(1), actor).await?;
 
+    let below = position(&owner, actor).await?;
     let climb = object(&owner, ladder)?;
     assert_eq!(
         used(&owner, actor, command(1), &climb).await?,
@@ -101,16 +102,25 @@ async fn climb_twice(h: &Harness) -> TestResult {
     );
     let above = position(&owner, actor).await?;
     assert_eq!(above.floor, 6);
+    // Back at the foot of the ladder, in its reach, the cooldown alone refuses.
+    {
+        let mut runtime = owner.runtime.lock().await;
+        let at = runtime.read_actor_position(actor).map_err(debug)?;
+        runtime
+            .relocate_arena_player(actor, session, at, below)
+            .map_err(debug)?;
+    }
     assert_eq!(
         used(&owner, actor, command(2), &climb).await?,
         UseDisposition::Exhausted
     );
-    assert_eq!(position(&owner, actor).await?, above);
+    assert_eq!(position(&owner, actor).await?, below);
     // After the cooldown the ladder itself answers again.
     owner.clock_origin -= std::time::Duration::from_secs(1);
-    assert_ne!(
+    assert_eq!(
         used(&owner, actor, command(3), &climb).await?,
-        UseDisposition::Exhausted
+        UseDisposition::Committed
     );
+    assert_eq!(position(&owner, actor).await?, above);
     Ok(())
 }

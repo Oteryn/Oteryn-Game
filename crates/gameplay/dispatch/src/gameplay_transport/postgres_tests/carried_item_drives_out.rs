@@ -89,7 +89,12 @@ async fn drive_out(walk: &mut Walk<'_, '_, '_, '_>) -> TestResult {
 async fn place(
     walk: &Walk<'_, '_, '_, '_>,
 ) -> TestResult<(ExactActorRef, ExactActorRef, ExactActorRef)> {
+    let active = walk.owner.active_generation.as_ref().ok_or("content")?;
+    let native = active.native_gameplay().ok_or("native gameplay")?;
     let mut runtime = walk.owner.runtime.lock().await;
+    native
+        .install_companion_policies(&mut runtime)
+        .map_err(debug)?;
     let actor = walk.admitted.runtime_actor.ok_or("actor")?;
     let at = runtime
         .read_actor_position(actor)
