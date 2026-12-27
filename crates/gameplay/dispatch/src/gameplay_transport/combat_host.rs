@@ -276,7 +276,7 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn movement_cells(&self) -> &NativeEntryMovementCells {
-        ComposedFreshAdmission::movement_cells(self)
+        self.owners.movement_cells()
     }
 
     async fn next_round_trains(&self, actor: ExactActorRef, session: GameSessionId) -> bool {

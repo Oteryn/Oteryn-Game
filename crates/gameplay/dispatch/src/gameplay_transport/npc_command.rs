@@ -244,7 +244,7 @@ impl NpcHost for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn movement_cells(&self) -> &NativeEntryMovementCells {
-        ComposedFreshAdmission::movement_cells(self)
+        self.owners.movement_cells()
     }
 
     fn monster_turn_facts_due(

@@ -213,7 +213,7 @@ impl HouseHost for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn movement_cells(&self) -> &NativeEntryMovementCells {
-        ComposedFreshAdmission::movement_cells(self)
+        self.owners.movement_cells()
     }
 
     fn original_wire(&self, reference: CommandRef, command_type: u32) -> Option<Vec<u8>> {
