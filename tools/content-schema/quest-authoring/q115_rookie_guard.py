@@ -296,7 +296,7 @@ def dialogue():
         npc("trolls-report", "yes", [state(9, 8, 9)], "The tunnel is secure. Confirm to claim your helmet.", experience=50),
         npc("trolls-done", "yes", [state(9, 9, 10)], "Take this helmet. Ask me about the tomb.",
             give=reward(3354)),
-        npc("tomb", "tomb", [state(9, 10), state(10, -1, 1), state("unholy_crypt_door", -1, 1)],
+        npc("tomb", "tomb", [state(9, 10), state(10, -1, 1), state("unholy_crypt_door", 0, 1)],
             "Search the sarcophagus in the crypt and bring me the bone.", give=reward(3083)),
         npc("tomb-report", "yes", [state(10, 1, 2), state("sarcophagus", 1)], "This bone will distract the guard.",
             take=(12674,), experience=150, inventory=inventory(12674, 1, 2147483647)),
