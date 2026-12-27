@@ -15,7 +15,9 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clo
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::clock_ms;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::track_item;
+use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::{
+    runs_out_by_time, track_item,
+};
 
 #[test]
 fn holder_fifo_equipment_checkpoint_distinguishes_busy_and_failure() {

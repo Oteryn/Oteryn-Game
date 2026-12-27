@@ -169,7 +169,7 @@ impl ChannelJournal {
     }
 
     /// Whether somebody waits for the save of everything, so that a look leaves nothing for later.
-    pub(in crate::gameplay_transport) fn wants_values(&self) -> bool {
+    pub fn wants_values(&self) -> bool {
         self.with(|list| list.wants_values()).unwrap_or(false)
     }
 

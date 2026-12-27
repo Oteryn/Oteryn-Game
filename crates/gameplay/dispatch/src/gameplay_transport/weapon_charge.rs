@@ -34,7 +34,9 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_charge:
 use oteryn_protocol_oteryn::timed_item::TimedDisposition;
 use sha2::{Digest, Sha256};
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_charge::{ChargedWeapon, Due, Lane};
+use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_charge::{
+    ChargedWeapon, Due, LOOK_AGAIN, Lane, UsedWeapons, WRITES_BEFORE_COMMAND,
+};
 
 /// The melee weapon that swings, when its definition has charges. The hands are asked as by
 /// `resolution::swing_weapon`.

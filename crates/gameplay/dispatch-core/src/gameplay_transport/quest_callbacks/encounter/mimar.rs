@@ -48,7 +48,7 @@ pub struct Attempt {
     pub battery: Battery,
     roster_clock: u64,
     /// The time of the visit is over; it only waits for the loads that are still open.
-    closing: bool,
+    pub closing: bool,
     miners: Vec<ExactActorRef>,
     souls: super::mimar_souls::Roster,
 }
