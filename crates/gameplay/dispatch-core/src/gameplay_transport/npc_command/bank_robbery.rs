@@ -1,5 +1,6 @@
 //! Core part of `gameplay_transport::npc_command::bank_robbery`, moved unchanged from `oteryn-gameplay-dispatch-npc`.
 
+#[cfg(any(test, feature = "test-support"))]
 use super::*;
 
 #[cfg(any(test, feature = "test-support"))]

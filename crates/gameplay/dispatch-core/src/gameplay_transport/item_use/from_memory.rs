@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::item_use::from_memory`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::Digest;
 use super::*;
 use crate::durability::channel_batch::SaveSession;
 use crate::durability::item_transfer::InventoryItem;

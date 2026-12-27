@@ -233,7 +233,6 @@ pub(super) use crate::durability::CheckoutOutcome;
 pub use crate::durability::CheckoutResult;
 use crate::durability::DurabilityRoot;
 pub(super) use crate::durability::HolderBusy;
-use crate::durability::character_authority::CharacterAuthorityError;
 use crate::durability::fresh_admission::ExpiredLossReleaseV1;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::fresh_admission::FreshLossReconciliation;

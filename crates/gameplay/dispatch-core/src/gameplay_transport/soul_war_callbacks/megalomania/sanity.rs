@@ -1,7 +1,6 @@
 //! Crystal mechanics.lua966–1012: retain the original name lookup and publish
 //! the shared defense clock only after the canonical Sanity Item/Quest outcome.
 
-use super::super::Digest;
 use super::*;
 use crate::gameplay_transport::source_names::SourceNameRole;
 use crate::gameplay_transport::source_names::SourceNamedActor;

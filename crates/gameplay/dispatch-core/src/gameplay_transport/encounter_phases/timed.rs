@@ -1,7 +1,6 @@
 //! Core part of `gameplay_transport::encounter_phases::timed`, moved unchanged from `oteryn-gameplay-dispatch`.
 
 use super::BundleCollisionIndexExt;
-use super::MapFacts;
 use super::*;
 use crate::gameplay_transport::npc_command::dialogue::encounters::TEXT as LINES;
 use oteryn_gameplay_encounters::bosses::phase_controller::NativePhaseOwner;

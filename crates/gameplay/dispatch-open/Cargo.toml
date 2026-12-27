@@ -18,8 +18,8 @@ release-role = "test-only"
 # Without this feature the library is empty, so workspace builds do not compile dispatch twice.
 scenarios = []
 # Names that dispatch sources test; production builds of dispatch declare the same ones.
-qualification-cast-evidence = ["oteryn-gameplay-dispatch-core/qualification-cast-evidence", "oteryn-gameplay-spell/qualification-cast-evidence"]
-qualification-clock = ["oteryn-gameplay-dispatch-core/qualification-clock", "oteryn-gameplay-world/qualification-clock"]
+qualification-cast-evidence = ["oteryn-gameplay-dispatch-combat/qualification-cast-evidence", "oteryn-gameplay-dispatch-core/qualification-cast-evidence", "oteryn-gameplay-spell/qualification-cast-evidence"]
+qualification-clock = ["oteryn-gameplay-dispatch-core/qualification-clock", "oteryn-gameplay-dispatch-quests/qualification-clock", "oteryn-gameplay-world/qualification-clock"]
 qualification-taming = []
 test-support = ["oteryn-gameplay-dispatch-core/test-support", "oteryn-gameplay-encounters/test-support", "oteryn-gameplay-entities/test-support"]
 

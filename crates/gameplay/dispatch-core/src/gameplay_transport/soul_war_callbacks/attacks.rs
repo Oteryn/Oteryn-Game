@@ -2,7 +2,6 @@
 
 pub mod area;
 
-use super::Digest;
 use super::*;
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom as Room;
 use crate::content::native_soul_war::QualifiedSoulWarAttackKind as Kind;

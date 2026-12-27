@@ -1,5 +1,6 @@
 //! Core part of `gameplay_transport::npc_command::benevola`, moved unchanged from `oteryn-gameplay-dispatch-npc`.
 
+#[cfg(any(test, feature = "test-support"))]
 use super::*;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::world_event::changes::counters::benevola::BenevolaHandover;

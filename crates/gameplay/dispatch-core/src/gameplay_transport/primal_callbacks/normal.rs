@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::primal_callbacks::normal`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::Digest;
 use super::*;
 use crate::ai_think::profile_schedule::ProfileAbilityProposal;
 use crate::ai_think::summon_plan::ReservedNativeThinkBatch;

@@ -4,7 +4,6 @@ use crate::content::LogicalCell;
 use crate::durability::raid_runner::RaidStepIdentity;
 use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
-use crate::map::boot::BundleCollisionIndexExt;
 use crate::map::floor::{BundleDoors, CellBlocker, prepare_quest_encounter_ejection};
 use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::pale_count::PaleCountAccess;
 use oteryn_gameplay_encounter_rules::raid::{

@@ -2,7 +2,6 @@
 
 use super::ChannelSpellStates;
 use super::SpellCastIntent;
-use crate::durability::character_familiar::FamiliarStateOccurrence;
 use crate::durability::character_familiar::FamiliarStateRequest;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::foundation::ExactActorRef;

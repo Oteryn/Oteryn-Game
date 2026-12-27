@@ -5,7 +5,6 @@ use super::capabilities::SelectedCapabilities;
 use super::connection::AdmittedSession;
 use crate::durability::raid_runner::RaidStepIdentity;
 use crate::foundation::GameSessionId;
-use crate::map::boot::BundleCollisionIndexExt;
 use oteryn_gameplay_encounter_rules::raid::MAX_ANNOUNCEMENTS;
 use oteryn_gameplay_encounter_rules::raid::MAX_CANDIDATES;
 use oteryn_protocol_oteryn::zones_nologout::CAPABILITY_BOSS_DEFEATED_V1;

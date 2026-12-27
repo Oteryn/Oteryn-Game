@@ -2175,7 +2175,7 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::{
     NpcConversations, PendingBank,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::{
-    SessionNpc, TradeWindowSelection, end,
+    SessionNpc, TradeWindowSelection,
 };
 
 #[cfg(test)]

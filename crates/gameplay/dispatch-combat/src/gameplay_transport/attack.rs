@@ -49,7 +49,7 @@ pub fn cruelty_health_component(component: i64, drain: Option<u64>) -> Option<i6
     (scaled.is_finite() && scaled >= 0.0 && scaled < i64::MAX as f64).then(|| scaled.trunc() as i64)
 }
 
-pub const _: () = assert!(
+const _: () = assert!(
     MAX_INTENTS_PER_WINDOW as u32 == MAX_ATTACK_TARGET_CHANGES_PER_SECOND
         && MAX_INTENTS_PER_WINDOW as u32 == MAX_FIGHT_MODE_CHANGES_PER_SECOND
 );

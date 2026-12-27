@@ -6,7 +6,6 @@ use crate::foundation::CharacterId;
 use crate::foundation::ConnectionGeneration;
 use crate::foundation::GameSessionId;
 use crate::foundation::WorldId;
-use crate::gameplay_transport::AdmissionOwners;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ed25519_dalek::Signature;

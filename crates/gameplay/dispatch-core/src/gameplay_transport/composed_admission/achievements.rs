@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::composed_admission::achievements`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::super::ConnectionIdentifiers;
 use super::*;
 use crate::durability::account_achievement::AccountAchievementReadError;
 use crate::durability::account_achievement::EarnedAchievement;

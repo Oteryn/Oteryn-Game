@@ -1,7 +1,5 @@
 //! Core part of `gameplay_transport::composed_admission::wheel::house`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::super::super::BundleCollisionIndexExt;
-use super::super::super::ConnectionIdentifiers;
 use super::*;
 
 impl AdmissionOwners<'_, '_, '_> {

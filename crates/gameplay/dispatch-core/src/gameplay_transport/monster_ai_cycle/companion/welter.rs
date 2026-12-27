@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::monster_ai_cycle::companion::welter`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::super::Digest;
 use super::*;
 use oteryn_gameplay_encounters::bosses::the_welter::native_owner::WelterConsumeLedger;
 

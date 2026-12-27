@@ -1,5 +1,4 @@
 //! Selected SpellAugment and SkillBonus rewards follow the currently worn weapon.
-use super::*;
 use crate::spell::{SpellDefinition, owned_cast_facts::OwnedCastFacts};
 #[cfg(test)]
 use oteryn_gameplay_content::content::item_spell_augments::ItemSpellAugmentKind as K;

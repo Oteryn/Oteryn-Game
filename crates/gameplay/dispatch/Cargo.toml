@@ -14,9 +14,9 @@ release-role = "production"
 [features]
 # Disposable node-boot builds only; absent from production binaries.
 qualification-cast-evidence = ["oteryn-gameplay-dispatch-combat/qualification-cast-evidence", "oteryn-gameplay-dispatch-core/qualification-cast-evidence", "oteryn-gameplay-spell/qualification-cast-evidence"]
-qualification-clock = ["oteryn-gameplay-dispatch-core/qualification-clock", "oteryn-gameplay-world/qualification-clock"]
+qualification-clock = ["oteryn-gameplay-dispatch-core/qualification-clock", "oteryn-gameplay-dispatch-quests/qualification-clock", "oteryn-gameplay-world/qualification-clock"]
 qualification-taming = []
-test-support = ["oteryn-gameplay-dispatch-combat/test-support", "oteryn-gameplay-dispatch-core/test-support", "oteryn-gameplay-dispatch-monsters/test-support", "oteryn-gameplay-dispatch-quests/test-support", "oteryn-gameplay-encounters/test-support", "oteryn-gameplay-entities/test-support"]
+test-support = ["oteryn-gameplay-dispatch-combat/test-support", "oteryn-gameplay-dispatch-core/test-support", "oteryn-gameplay-dispatch-monsters/test-support", "oteryn-gameplay-dispatch-npc/test-support", "oteryn-gameplay-dispatch-quests/test-support", "oteryn-gameplay-encounters/test-support", "oteryn-gameplay-entities/test-support"]
 
 [dependencies]
 oteryn-gameplay-world-change = { version = "=0.1.0", path = "../world-change" }

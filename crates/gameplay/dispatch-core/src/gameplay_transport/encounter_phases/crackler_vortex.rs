@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::encounter_phases::crackler_vortex`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::BundleCollisionIndexExt;
 use super::stage::Cue;
 use super::stage::Stage;
 use super::stage::YELL;

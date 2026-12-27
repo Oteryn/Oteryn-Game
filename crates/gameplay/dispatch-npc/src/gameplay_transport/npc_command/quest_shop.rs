@@ -8,11 +8,9 @@ use crate::content::{
     ProjectV2DefinitionRef, ProjectV2ServiceOffer, ProjectV2ServiceOfferDirection,
 };
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::quest_shop::protected_offer_id;
 use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::quest_shop::{
     Visible, ordinary_offer_id,
-};
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::quest_shop::{
-    protected_offer_id, visible,
 };
 
 /// Preserve the blank scroll's additional completion and backpack requirement in the quote.

@@ -10,7 +10,7 @@ use crate::map::facts::QuestCallbackProjection;
 use crate::map::view::{EntryFacts, MapFacts};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::timed_encounter::TimedEncounter;
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{local, matches, tile};
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{local, tile};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::{
     Callback, EncounterMonster, Position, SharedRitual,

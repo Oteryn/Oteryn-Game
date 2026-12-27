@@ -14,7 +14,7 @@ use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
 use crate::map::view::MapFacts;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{matches, native};
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::native;
 use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::MapObjectTarget;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 

@@ -7,7 +7,6 @@ use super::super::timed_item_clock::ClockCheckpointError;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::imbuement::EquippedImbuement;
-use crate::gameplay_transport::AdmissionOwners;
 use crate::gameplay_transport::timed_item_content;
 use crate::spell::cast::TimedEquipment;
 use crate::spell::cast::TimedEquipmentSource;

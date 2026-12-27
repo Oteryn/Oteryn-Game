@@ -3,7 +3,6 @@
 use super::BundleCollisionIndexExt;
 use super::*;
 use crate::foundation::MovementLocalPosition;
-use crate::map::view::MapFacts;
 
 oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/services/travel/premium-tiles.json"),
     adventurers_guild_return_action: u16,

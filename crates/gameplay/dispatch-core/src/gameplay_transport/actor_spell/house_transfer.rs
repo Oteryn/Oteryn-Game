@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::actor_spell::house_transfer`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::Digest;
 use super::*;
 use crate::foundation::CharacterLease;
 use crate::foundation::LocalPosition;

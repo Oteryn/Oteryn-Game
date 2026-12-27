@@ -3,7 +3,6 @@
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use crate::map::boot::BundleMap;
-use crate::map::view::MapFacts;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::UseCommand;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::mummy::Pending;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::native;

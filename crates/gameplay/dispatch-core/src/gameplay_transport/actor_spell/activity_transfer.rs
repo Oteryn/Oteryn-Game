@@ -2,7 +2,6 @@
 //! The held value survives an unknown durable outcome. No health, mana, cooldown,
 //! food, training, stamina or Prey state is recreated from admission defaults.
 
-use super::Digest;
 use super::*;
 use crate::foundation::ActivityTransferMember;
 use crate::foundation::ActivityTransferredActor;

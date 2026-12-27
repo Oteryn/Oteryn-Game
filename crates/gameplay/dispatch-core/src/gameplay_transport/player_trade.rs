@@ -2,11 +2,15 @@
 
 use super::connection::AdmittedSession;
 use super::item_ref_admission::NativeItemWeights;
-use crate::durability::item_transfer::{CharacterBackpack, CurrentCharacterItemFence};
+use crate::durability::item_transfer::CharacterBackpack;
+#[cfg(any(test, feature = "test-support"))]
+use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::player_trade::{
     PlayerTradeContent, PlayerTradeRequest, TradeLeaf, TradeParticipant,
 };
-use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, GameSessionId};
+#[cfg(any(test, feature = "test-support"))]
+use crate::foundation::{ChannelRuntimeV1, CommandId};
+use crate::foundation::{CommandRef, ExactActorRef, GameSessionId};
 use oteryn_gameplay_economy::player_trade::{Phase, Refusal, Trade, TradeFlag};
 use oteryn_gameplay_entities::carrier::ChannelRuntimeAssignmentBinding;
 use oteryn_protocol_oteryn::player_trade::{self as wire, ResultCode, State};

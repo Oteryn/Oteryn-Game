@@ -13,9 +13,9 @@ use crate::gameplay_transport::host::{
     PreyActivity, retained, wire_position,
 };
 use crate::gameplay_transport::host::{
-    CurrentTarget, PreparationError, ReferenceParties, SourceShape, area_sight_origin,
-    current_player_combat_facts, current_registered_player_combat_facts, phosphorus_field,
-    prepare_source_reader_checked, record_hits,
+    CurrentTarget, PreparationError, ReferenceParties, SourceShape, current_player_combat_facts,
+    current_registered_player_combat_facts, phosphorus_field, prepare_source_reader_checked,
+    record_hits,
 };
 use crate::movement::monster_map::CurrentMonsterMap;
 use oteryn_gameplay_content::content::creature_attack_geometry::Facing;

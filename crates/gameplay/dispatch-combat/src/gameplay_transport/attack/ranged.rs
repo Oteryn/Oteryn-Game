@@ -39,7 +39,6 @@ use oteryn_gameplay_durability::durability::native_world_read::{
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, SemanticTimeMicros,
 };
-use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]

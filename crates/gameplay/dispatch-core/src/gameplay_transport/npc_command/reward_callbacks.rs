@@ -157,6 +157,7 @@ pub mod offer_topic;
 
 use super::quest_dialogue::Choice;
 use super::quest_dialogue::Topic;
+#[cfg(any(test, feature = "test-support"))]
 use super::*;
 use oteryn_gameplay_quests::quest::dark_trails::message_contains;
 use oteryn_gameplay_quests::quest::reward_callbacks;

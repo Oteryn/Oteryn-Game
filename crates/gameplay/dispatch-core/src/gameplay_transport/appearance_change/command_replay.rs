@@ -1,6 +1,5 @@
 //! Translate the admitted command into one stable native intent for APP-1 reconciliation.
 
-use super::super::ConnectionIdentifiers;
 use super::*;
 use sha2::Digest;
 use sha2::Sha256;

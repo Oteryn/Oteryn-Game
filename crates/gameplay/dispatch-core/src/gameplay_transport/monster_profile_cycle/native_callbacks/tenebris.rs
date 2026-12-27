@@ -1,7 +1,6 @@
 //! Immediate source prelude, retained across a cancelled current-map read.
 //! Its delayed Combat remains on the original CallbackCastOwner timer.
 
-use super::Digest;
 use super::*;
 use oteryn_gameplay_encounters::bosses::source_callbacks::source_callback_cast::CallbackStagePlan;
 use oteryn_gameplay_encounters::bosses::source_callbacks::source_callback_cast::SourceCallbackCast;

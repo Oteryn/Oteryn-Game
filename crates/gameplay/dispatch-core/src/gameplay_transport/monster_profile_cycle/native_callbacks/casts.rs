@@ -3,7 +3,6 @@
 
 use super::super::physical_spell;
 use super::super::physical_spell::ReferenceParties;
-use super::Digest;
 use super::*;
 use crate::creature_damage_spell::SpellWorldReader;
 use crate::foundation::owner_timer::OwnerClock;

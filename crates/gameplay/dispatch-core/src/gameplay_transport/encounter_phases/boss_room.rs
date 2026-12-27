@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::encounter_phases::boss_room`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::BundleCollisionIndexExt;
 use super::grave_danger::Hit;
 use super::grave_danger::mix;
 use super::grave_danger::relocate;

@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::paced_movement`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use crate::durability::HolderBusy;
 pub use blocking::BlockedStepLog;
 use std::sync::Mutex;
 use std::sync::Weak;

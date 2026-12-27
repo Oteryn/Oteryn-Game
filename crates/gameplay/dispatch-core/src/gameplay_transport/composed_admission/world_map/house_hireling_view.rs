@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::composed_admission::world_map::house_hireling_view`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::super::super::BundleCollisionIndexExt;
 use super::*;
 
 impl AdmissionOwners<'_, '_, '_> {

@@ -22,7 +22,6 @@ use crate::durability::item_timed_state::TimedDefinitionFacts;
 use crate::durability::item_timed_state::TimedExpiryTarget;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::GameSessionId;
-use sha2::Digest;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Mutex;

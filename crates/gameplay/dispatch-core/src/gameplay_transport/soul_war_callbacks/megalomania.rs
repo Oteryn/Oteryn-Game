@@ -32,7 +32,6 @@ pub mod phases;
 pub mod sanity;
 pub mod splinter;
 
-use super::Digest;
 use super::*;
 use crate::durability::creature_source_items::MegalomaniaFloodCleanup;
 use oteryn_gameplay_encounters::bosses::goshnars_megalomania::WhiteClock;

@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::composed_admission::death`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::super::BundleCollisionIndexExt;
 use super::*;
 
 impl AdmissionOwners<'_, '_, '_> {

@@ -5,7 +5,7 @@ use crate::foundation::{
 };
 use crate::map::door::DoorUse;
 use crate::map::overlay::TilePos;
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{local, matches};
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::local;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 

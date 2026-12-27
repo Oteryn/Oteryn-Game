@@ -19,7 +19,6 @@ use crate::content::{
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::BackpackEntry;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::durability::item_use::ItemUseInventory;
 use crate::durability::item_use::ItemUseKind;
 use crate::durability::item_use::ItemUseRequest;
 use crate::durability::item_use::fluid::ItemFluidRequest;

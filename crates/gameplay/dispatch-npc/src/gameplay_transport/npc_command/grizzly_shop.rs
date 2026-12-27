@@ -1,6 +1,5 @@
 //! Source rank filtering for the existing NPC window. The window retains exactly the
 //! offers it displayed; later rank changes cannot reinterpret an old offer index.
-use super::*;
 
 /// The Item index is a wire identity, not inventory admission. Keep a rejected or
 /// absent bounded source profile out of the shop even when its canonical key exists.

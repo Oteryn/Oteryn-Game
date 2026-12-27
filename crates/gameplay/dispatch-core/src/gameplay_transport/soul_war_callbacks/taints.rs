@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::soul_war_callbacks::taints`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::Digest;
 use super::*;
 use crate::content::PublishedWorldSourceFrame;
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom as Room;

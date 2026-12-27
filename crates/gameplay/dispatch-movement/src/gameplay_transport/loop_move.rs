@@ -44,7 +44,6 @@ use crate::durability::item_loop_move::{
     ItemLoopContent, LoopDestination, LoopGround, LoopGroundItem, LoopMoveRequest,
 };
 use crate::durability::item_loop_move::{LoopMoveRefusal, LoopMoveReplay};
-use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef};
 use crate::map::WorldBase;
