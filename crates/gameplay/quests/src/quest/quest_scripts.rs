@@ -20,6 +20,8 @@ const MAX_NAMES: usize = 32;
 const MAX_TEXT: usize = 255;
 /// The callback rows that one `credit` with dice can choose from.
 const MAX_CHOICES: usize = 4_096;
+/// How far a wave reaches.
+const MAX_WAVE: usize = 14;
 /// The longest side of an area.
 const MAX_SIDE: u16 = 256;
 /// The latest delayed step, and the longest lock.
@@ -322,6 +324,7 @@ pub enum Action {
         #[serde(default)]
         area: Option<Area>,
     },
+    Wave(Wave),
     /// Holds the lock from now on. Zero opens it.
     Lock {
         lock: String,
@@ -372,7 +375,9 @@ pub enum Action {
         killers: Option<Killers>,
     },
     /// One of these items that the player wears falls to the tile under the player.
-    DropWorn { items: Vec<String> },
+    DropWorn {
+        items: Vec<String>,
+    },
     /// Takes the player, or every player in the area, to another tile on any floor.
     Move {
         to: Landing,
@@ -433,7 +438,10 @@ pub enum Action {
     },
     /// The player looks like this creature look for a while, as a costume does. An earlier
     /// temporary look is replaced.
-    Disguise { look: u16, for_ms: u32 },
+    Disguise {
+        look: u16,
+        for_ms: u32,
+    },
     /// Ends the temporary look of the player.
     Undisguise {},
     /// Another picture of the map for a while: every listed tile shows its new stack in one
@@ -558,6 +566,74 @@ impl Landing {
                 (x, y, floors) != (0, 0, 0) && floors.unsigned_abs() <= 15
             }
         }
+    }
+}
+
+/// Every living creature of this kind in the area strikes the players in the shape before it.
+/// Something that stops a missile also stops the wave.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wave {
+    pub creature: String,
+    pub area: Area,
+    /// How many tiles wide the wave is, from the tile before the creature on. Odd numbers.
+    pub widths: Vec<u8>,
+    /// The magic effect on every tile that the wave reaches.
+    #[serde(default)]
+    pub effect: Option<u16>,
+    pub harm: Harm,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub guard: Option<WaveGuard>,
+}
+
+/// What a wave does to a player who holds this player lock.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WaveGuard {
+    pub lock: String,
+    /// Each strike uses the lock once. The strike that uses it up is not weakened any more.
+    pub uses: u16,
+    pub harm: Harm,
+    #[serde(default)]
+    pub text: Option<String>,
+}
+
+impl Wave {
+    fn valid(&self) -> bool {
+        name(&self.creature, "oteryn:creature.")
+            && self.area.valid()
+            && (1..=MAX_WAVE).contains(&self.widths.len())
+            && self
+                .widths
+                .iter()
+                .all(|width| width % 2 == 1 && usize::from(*width) <= 2 * MAX_WAVE + 1)
+            && magic(self.effect)
+            && self.harm.valid()
+            && self.text.as_deref().is_none_or(text)
+            && self.guard.as_ref().is_none_or(|guard| {
+                lock_name(&guard.lock)
+                    && guard.uses != 0
+                    && guard.harm.valid()
+                    && guard.text.as_deref().is_none_or(text)
+            })
+    }
+
+    /// The tiles of the shape for a creature that stands here and looks this way.
+    pub fn tiles(&self, from: Position, look: Direction) -> impl Iterator<Item = Position> {
+        (1_i16..).zip(&self.widths).flat_map(move |(ahead, width)| {
+            let side = i16::from(*width / 2);
+            (-side..=side).filter_map(move |across| {
+                let (x, y) = match look {
+                    Direction::North => (across, -ahead),
+                    Direction::East => (ahead, across),
+                    Direction::South => (across, ahead),
+                    Direction::West => (-ahead, across),
+                };
+                Landing::Shift { x, y, floors: 0 }.resolve(from)
+            })
+        })
     }
 }
 
@@ -990,6 +1066,7 @@ impl Action {
                 area,
                 ..
             } => (1..=100).contains(percent) && magic(*effect) && area_or_none(area),
+            Self::Wave(wave) => wave.valid(),
             Self::Lock { lock, for_ms, .. } => lock_name(lock) && *for_ms <= MAX_LOCK_MS,
             Self::Credit {
                 callback,

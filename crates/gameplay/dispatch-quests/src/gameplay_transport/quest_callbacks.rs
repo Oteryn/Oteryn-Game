@@ -93,6 +93,7 @@ pub mod scheduler;
 pub mod script_actors;
 pub mod script_debts;
 pub mod script_players;
+pub mod script_wave;
 pub mod scripts;
 pub mod serpentine_lever;
 pub mod shared_gate;

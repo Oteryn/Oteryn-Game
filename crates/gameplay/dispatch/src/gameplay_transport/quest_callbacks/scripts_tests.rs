@@ -96,6 +96,28 @@ fn a_talk_that_ends_before_its_commit_opens_the_locks_it_took() -> TestResult {
 }
 
 #[test]
+fn a_lock_with_uses_opens_with_the_last_one() -> TestResult {
+    let first = turn(0x76, 1)?;
+    let water = lock_key("water", LockScope::Player, &first);
+    let mut scripts = Scripts::default();
+    assert!(!scripts.use_lock(&water, 3, 0), "nobody took the lock");
+    scripts.lock(water.clone(), 1_000, 0);
+    assert_eq!(
+        [1, 2, 3].map(|at| scripts.use_lock(&water, 3, at)),
+        [true, true, false]
+    );
+    assert!(!scripts.is_locked(&water, 4), "it can be taken again");
+    // A renewed lock does not remember the uses of the one before.
+    scripts.lock(water.clone(), 1_000, 10);
+    assert!(scripts.use_lock(&water, 3, 11));
+    assert!(scripts.use_lock(&water, 3, 12));
+    scripts.lock(water.clone(), 2_000, 13);
+    assert!(scripts.use_lock(&water, 3, 14));
+    assert!(!scripts.use_lock(&water, 3, 5_000_000), "its time is over");
+    Ok(())
+}
+
+#[test]
 fn a_repeated_command_runs_its_steps_once() -> TestResult {
     let (script, first) = (script()?, turn(0x75, 1)?);
     let mut scripts = Scripts::default();

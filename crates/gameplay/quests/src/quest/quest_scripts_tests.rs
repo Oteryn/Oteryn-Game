@@ -681,3 +681,90 @@ fn unsafe_release_step_spawn_requires_a_creature_key() {
     script["on"]["step"]["spawn"] = json!("oteryn:creature.rat");
     assert!(read(script).is_ok());
 }
+
+fn wave() -> Value {
+    json!({
+        "key": "oteryn:quest-script/test/wave",
+        "on": {"every": {"every_ms": 2000, "near": {"from": at(1000), "to": at(1010)}}},
+        "then": [{"do": [{"wave": {
+            "creature": "oteryn:creature.test",
+            "area": {"from": at(1000), "to": at(1010)},
+            "widths": [1, 3],
+            "effect": 37,
+            "harm": {"element": "fire", "minimum": 1000, "maximum": 1500},
+            "text": "Hit.",
+            "guard": {
+                "lock": "test/water",
+                "uses": 6,
+                "harm": {"element": "fire", "minimum": 500, "maximum": 1000}
+            }
+        }}]}],
+        "sources": ["fixture"]
+    })
+}
+
+#[test]
+fn a_wave_opens_before_the_face_of_its_creature() -> TestResult {
+    let script = read(wave())?;
+    let [Action::Wave(wave)] = script.then[0].actions.as_slice() else {
+        return Err("wave".into());
+    };
+    let from = Position {
+        x: 100,
+        y: 200,
+        floor: -14,
+    };
+    for (look, expected) in [
+        (
+            Direction::North,
+            [(100, 199), (99, 198), (100, 198), (101, 198)],
+        ),
+        (
+            Direction::East,
+            [(101, 200), (102, 199), (102, 200), (102, 201)],
+        ),
+        (
+            Direction::South,
+            [(100, 201), (99, 202), (100, 202), (101, 202)],
+        ),
+        (
+            Direction::West,
+            [(99, 200), (98, 199), (98, 200), (98, 201)],
+        ),
+    ] {
+        let tiles: Vec<_> = wave
+            .tiles(from, look)
+            .map(|tile| (tile.x, tile.y))
+            .collect();
+        assert_eq!(tiles, expected, "{look:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_wave_that_cannot_strike_as_written_is_refused() {
+    for (field, value) in [
+        ("creature", json!("oteryn:item.tibia.i1")),
+        ("widths", json!([])),
+        ("widths", json!([2])),
+        ("widths", json!(vec![1; 15])),
+        ("effect", json!(256)),
+        (
+            "harm",
+            json!({"element": "fire", "minimum": 0, "maximum": 1}),
+        ),
+        ("text", json!(" ")),
+        (
+            "guard",
+            json!({"lock": "Water", "uses": 6, "harm": {"element": "fire", "minimum": 1, "maximum": 1}}),
+        ),
+        (
+            "guard",
+            json!({"lock": "water", "uses": 0, "harm": {"element": "fire", "minimum": 1, "maximum": 1}}),
+        ),
+    ] {
+        let mut row = wave();
+        row["then"][0]["do"][0]["wave"][field] = value.clone();
+        assert!(read(row).is_err(), "{field} {value}");
+    }
+}
