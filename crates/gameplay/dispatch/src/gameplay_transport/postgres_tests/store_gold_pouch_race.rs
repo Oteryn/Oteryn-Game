@@ -81,7 +81,7 @@ async fn attempt(
 ) -> TestResult<wire::StorePurchaseResult> {
     let result = purchase(owner, admitted, purchase_request(seed, OFFER, 900)?).await;
     answered.notify_one();
-    Ok(result?)
+    result
 }
 
 async fn exercise(harness: &Harness, join_pending: bool) -> TestResult {
