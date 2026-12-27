@@ -53,31 +53,37 @@ async fn play(h: &Harness) -> TestResult {
     let data = phase::membership().ok_or("Shadowthorn membership")?;
     let area: Vec<_> = data.stations.iter().map(|&((x, y, _), _)| (x, y)).collect();
     let world = super::qc_pinned_world::world_near(native, &area)?;
-    let station = |bog: bool| {
-        data.stations.iter().find_map(|&((x, y, z), appearance)| {
-            if (appearance == phase::BOG) != bog {
-                return None;
-            }
-            let floor = -z;
-            let ordinal =
-                super::qc_pinned_world::ordinal(world.base().tile(x, y, floor)?, appearance, None)
-                    .ok()?;
-            let approach = [x - 1, x + 1]
-                .into_iter()
-                .find(|&x| world.enterable(crate::map::overlay::TilePos { x, y, floor }))?;
-            Some((
-                Position {
-                    x: approach,
-                    y,
-                    floor,
-                },
-                Position { x, y, floor },
-                ordinal,
-            ))
-        })
+    let map = &world;
+    let stations = |bog: bool| {
+        data.stations
+            .iter()
+            .filter_map(move |&((x, y, z), appearance)| {
+                if (appearance == phase::BOG) != bog {
+                    return None;
+                }
+                let floor = -z;
+                let ordinal = super::qc_pinned_world::ordinal(
+                    map.base().tile(x, y, floor)?,
+                    appearance,
+                    None,
+                )
+                .ok()?;
+                let approach = [x - 1, x + 1]
+                    .into_iter()
+                    .find(|&x| map.enterable(crate::map::overlay::TilePos { x, y, floor }))?;
+                Some((
+                    Position {
+                        x: approach,
+                        y,
+                        floor,
+                    },
+                    Position { x, y, floor },
+                    ordinal,
+                ))
+            })
     };
-    let bog = station(true).ok_or("published bog")?;
-    let fire = station(false).ok_or("published flame")?;
+    let bog = stations(true).next().ok_or("published bog")?;
+    let fires = stations(false);
     let origin = local(bog.0);
     let cells = world
         .movement_cells(activated.qualified_room().movement_cells())
@@ -207,8 +213,18 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(counter(h).await?.counts, [0; 3]);
 
     // Purchased elsewhere. Crystal 201189f8 prepared_bucket.lua and content/craft/recipes.json.
-    super::nihaka_fixtures::carried_prerequisites(&owner, &admitted, bog.0, &[11466, 2873]).await?;
-    super::qd_world_fixtures::select_talk_capabilities(&owner, &mut admitted, &[4, 6, 11, 15, 18])?;
+    super::nihaka_fixtures::carried_prerequisites(
+        &owner,
+        &admitted,
+        bog.0,
+        &[11466, 2873, 12547, 12547],
+    )
+    .await?;
+    super::qd_world_fixtures::select_talk_capabilities(
+        &owner,
+        &mut admitted,
+        &[4, 6, 11, 14, 15, 18],
+    )?;
     let refused = interact_from(&mut owner, &mut admitted, 2873, bog.0, bog.1, bog.2).await?;
     assert_eq!(refused, UseDisposition::NothingToUse);
     assert_eq!(quantity(h, &owner, 2873).await?, 1);
@@ -241,26 +257,58 @@ async fn play(h: &Harness) -> TestResult {
     let empty = u32::from(phase::EMPTY_BUCKET);
     let filled = u32::from(phase::FILLED_BUCKET);
     assert_eq!(quantity(h, &owner, empty).await?, 1);
+    let mut attempts = 0;
+    for (n, fire) in (1_u64..).zip(fires) {
+        assert_eq!(
+            interact_from(&mut owner, &mut admitted, empty, bog.0, bog.1, bog.2).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(quantity(h, &owner, filled).await?, 1);
+        assert_eq!(quantity(h, &owner, empty).await?, 0);
+        let lifetime:i64 = sqlx::query_scalar("SELECT duration_millis FROM game_spell_item_temporal_schedules WHERE definition_production_key=$1").bind(format!("oteryn:item.tibia.i{filled}")).fetch_one(&h.pool).await?;
+        let craft: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../content/items/thornfire-craft.json"
+        ))?;
+        assert_eq!(craft["decay_ms"], lifetime);
+        assert_eq!(
+            interact_from(&mut owner, &mut admitted, filled, fire.0, fire.1, fire.2).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(quantity(h, &owner, empty).await?, 1);
+        assert_eq!(quantity(h, &owner, filled).await?, 0);
+        assert_eq!(counter(h).await?.counts, [0, n, 0]);
+        let personal:i64=sqlx::query_scalar("SELECT progress FROM game_character_achievement_progress WHERE achievement_key='oteryn:achievement/firefighter'").fetch_one(&h.pool).await?;
+        assert_eq!(personal, i64::try_from(n)?);
+
+        let wolf = {
+            let rt = owner.runtime.lock().await;
+            rt.visible_entities()
+                .creatures
+                .iter()
+                .find(|c| rt.matches_live_creature_identity(c.actor, phase::WOLF.as_bytes()))
+                .map(|c| c.actor)
+        };
+        if let Some(wolf) = wolf {
+            tame(
+                h,
+                &mut owner,
+                &mut admitted,
+                bog.0,
+                bog.1,
+                wolf,
+                attempts == 0,
+            )
+            .await?;
+            attempts += 1;
+            if attempts == 2 {
+                break;
+            }
+        }
+    }
     assert_eq!(
-        interact_from(&mut owner, &mut admitted, empty, bog.0, bog.1, bog.2).await?,
-        UseDisposition::Committed
+        attempts, 2,
+        "a second genuine wolf must refuse the owned mount"
     );
-    assert_eq!(quantity(h, &owner, filled).await?, 1);
-    assert_eq!(quantity(h, &owner, empty).await?, 0);
-    let lifetime:i64 = sqlx::query_scalar("SELECT duration_millis FROM game_spell_item_temporal_schedules WHERE definition_production_key=$1").bind(format!("oteryn:item.tibia.i{filled}")).fetch_one(&h.pool).await?;
-    let craft: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../content/items/thornfire-craft.json"
-    ))?;
-    assert_eq!(craft["decay_ms"], lifetime);
-    assert_eq!(
-        interact_from(&mut owner, &mut admitted, filled, fire.0, fire.1, fire.2).await?,
-        UseDisposition::Committed
-    );
-    assert_eq!(quantity(h, &owner, empty).await?, 1);
-    assert_eq!(quantity(h, &owner, filled).await?, 0);
-    assert_eq!(counter(h).await?.counts, [0, 1, 0]);
-    let personal:i64=sqlx::query_scalar("SELECT progress FROM game_character_achievement_progress WHERE achievement_key='oteryn:achievement/firefighter'").fetch_one(&h.pool).await?;
-    assert_eq!(personal, 1);
     Ok(())
 }
 
@@ -331,4 +379,100 @@ async fn counter(h: &Harness) -> TestResult<oteryn_gameplay_world_change::counte
             .fetch_one(&h.pool)
             .await?;
     Ok(state)
+}
+
+async fn tame(
+    h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    approach: Position,
+    bog: Position,
+    wolf: crate::foundation::ExactActorRef,
+    first: bool,
+) -> TestResult {
+    use super::quest_world_callbacks_fixtures::wire;
+    use oteryn_protocol_oteryn::world_object::{COMMAND_TYPE_USE_INTENT, decode_use_result};
+    let rule = crate::content::native_gameplay::mount_taming::rules()
+        .iter()
+        .find(|rule| rule.item_key == "oteryn:item.tibia.i12547")
+        .ok_or("Diapason")?;
+    let entity = {
+        let mut rt = owner.runtime.lock().await;
+        let before = rt.read_actor_position(wolf).map_err(debug)?;
+        let pad = before.position();
+        assert!(phase::WOLF_PADS.contains(&(
+            u16::try_from(pad.x)?,
+            u16::try_from(pad.y)?,
+            i8::try_from(pad.floor)?
+        )));
+        // Prepare the end of the lure. Commit the final adjacent step and run its real tile callback.
+        let edge = rt
+            .borrow_movement_position()
+            .commit_creature_relocation(wolf, before, local(approach))
+            .map_err(debug)?;
+        let moved = rt
+            .borrow_movement_position()
+            .commit_cardinal(edge, local(bog))
+            .map_err(debug)?;
+        crate::movement::monster_map::apply_committed_step_in(
+            &mut rt,
+            owner.movement_cells(),
+            wolf,
+            moved.position(),
+        );
+        assert!(!rt.contains_live_creature(wolf));
+        let visible = rt.visible_entities();
+        let crystal = visible
+            .creatures
+            .iter()
+            .find(|c| rt.matches_live_creature_identity(c.actor, rule.creature_key.as_bytes()))
+            .ok_or("transformed Crystal Wolf")?;
+        let snapshot = rt.companion_snapshot(crystal.actor).map_err(debug)?;
+        assert_eq!(snapshot.position, local(bog));
+        assert_eq!(snapshot.health, snapshot.state.policy.maximum_health);
+        oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+            identity: crystal.actor.placement_identity(),
+            generation: crystal.generation,
+        }
+    };
+    super::classic_quests_fixtures::travel(owner, admitted, approach).await?;
+    let tool = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .and_then(|n| n.item_index())
+        .and_then(|i| i.definition_ref("Item", &rule.item_key, "definition-r1"))
+        .ok_or("Diapason definition")?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(tool),
+        use_with: Some(entity),
+        use_with_map_item: None,
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let command = admitted.continuity.next_command_id;
+    crate::gameplay_transport::mount_taming::test_draw::set(0);
+    let reply = wire(owner, admitted, command, COMMAND_TYPE_USE_INTENT, payload).await?;
+    assert_eq!(
+        decode_use_result(&reply).map_err(debug)?,
+        if first {
+            UseDisposition::Committed
+        } else {
+            UseDisposition::RequirementNotMet
+        }
+    );
+    assert_eq!(quantity(h, owner, 12547).await?, 1);
+    let grants: Vec<String> =
+        sqlx::query_scalar("SELECT unlock_key FROM game_account_appearance_unlocks")
+            .fetch_all(&h.pool)
+            .await?;
+    assert_eq!(grants, [rule.grant_key.as_str()]);
+    let achievements:Vec<String>=sqlx::query_scalar("SELECT achievement_key FROM game_account_achievements WHERE achievement_key IN ('oteryn:achievement/natural_born_cowboy','oteryn:achievement/the_right_tone') ORDER BY achievement_key").fetch_all(&h.pool).await?;
+    assert_eq!(
+        achievements,
+        [
+            "oteryn:achievement/natural_born_cowboy",
+            "oteryn:achievement/the_right_tone"
+        ]
+    );
+    Ok(())
 }
