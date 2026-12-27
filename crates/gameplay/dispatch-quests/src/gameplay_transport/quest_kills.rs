@@ -289,7 +289,7 @@ pub async fn settle(
                 error @ (CharacterProgressionError::Unavailable(_)
                 | CharacterProgressionError::CharacterRevisionMismatch),
             ) => {
-                owner.host.schedule_quest_refresh(recipient.session);
+                owner.schedule_quest_refresh(recipient.session);
                 return Err(oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::progression_failure(error));
             }
             Err(error) => oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(

@@ -7,7 +7,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::stage::
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::tile_entries;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
-use oteryn_gameplay_world::map::boot::BundleCollisionIndexExt;
 use oteryn_gameplay_world::map::view::MapFacts;
 
 /// Hide the object of the map with one of these looks, together with its collision.

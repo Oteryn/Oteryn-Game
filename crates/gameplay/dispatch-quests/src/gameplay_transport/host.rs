@@ -1,17 +1,20 @@
 //! What the quest features use from the rest of the transport.
 
 use crate::content::QualifiedNativeEntryRoom;
+use crate::content::bosses::activity_template::{PinnedActivitySourceRoom, QualifiedActivityRoomTemplate};
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::{CheckoutResult, DurabilityError, HolderBusy};
+use crate::durability::activity_handoff::ActivityRefusal;
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::character_last_position::FinalLastPosition;
+use crate::durability::command_replay::CommandReceipt;
 use crate::durability::item_loop_move::HouseMoveBinding;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::monster_turn_facts::{FactArea, MonsterTurnFacts};
 use crate::durability::quest_world_callback::QuestWorldContext;
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot};
+use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot};
 use crate::gameplay_transport::boss_activity::BossActivityResult;
 use crate::gameplay_transport::quest_callbacks::{CallbackGuards, QuestToolUse};
 use crate::gameplay_transport::quest_callbacks::scene_items::{PreparedSceneItems, SceneItem};
@@ -19,7 +22,10 @@ use crate::gameplay_transport::quest_callbacks::scripts::{BossWaits, Guards};
 use crate::gameplay_transport::raid_live::RaidEffectProgress;
 use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
+use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::RegisteredRuntime;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::adventurers_stone::StoneMove;
+use oteryn_gameplay_dispatch_core::gameplay_transport::combat_lock_fact::CombatLockFact;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{AdmittedSession, UseCommand, UseOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{LoopMove, LoopMoveResult};
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::LoopGroundOverlay;
@@ -72,12 +78,26 @@ pub trait QuestHost: Sync {
 
     fn callback_content(&self) -> &[Callback];
 
+    fn combat_lock_fact(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = CombatLockFact>;
+
     fn command_special_movement_policy(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
         refresh_locks: bool,
     ) -> impl Future<Output = Option<(SpellLanePermit, Option<bool>)>>;
+
+    fn commit_stone_move(
+        &self,
+        map: &BundleMap,
+        movement: StoneMove,
+    ) -> impl Future<Output = Option<MovementPositionSnapshot>>;
+
+    fn drain_released_boss_clocks(&self) -> impl Future<Output = ()>;
 
     fn drive_claustrophobic_raid(
         &self,
@@ -86,6 +106,13 @@ pub trait QuestHost: Sync {
         now_ms: i64,
         progress: &mut RaidEffectProgress,
     ) -> impl Future<Output = Result<(), ()>>;
+
+    fn ensure_pinned_source_runtime(
+        &self,
+        source: PinnedActivitySourceRoom,
+        initial_boss: Option<(&str, MovementLocalPosition)>,
+        capacity: usize,
+    ) -> impl Future<Output = Result<RegisteredRuntime<'a>, ActivityRefusal>>;
 
     fn final_last_position(
         &self,
@@ -115,6 +142,11 @@ pub trait QuestHost: Sync {
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>;
 
+    fn outburst_template(
+        &self,
+        key: &str,
+    ) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal>;
+
     fn play(&self, arg1: Guards<'_, '_>, map: &BundleMap, running: Running);
 
     #[allow(clippy::too_many_arguments)]
@@ -132,6 +164,16 @@ pub trait QuestHost: Sync {
         close: bool,
     ) -> impl Future<Output = Result<PreparedSceneItems, UseDisposition>>;
 
+    fn primal_template(&self) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal>;
+
+    fn probe_owner_receipt(
+        &self,
+        reference: CommandRef,
+        command_type: u32,
+        payload: &[u8],
+        fence: CurrentCharacterItemFence,
+    ) -> impl Future<Output = Result<Option<CommandReceipt>, DurabilityError>>;
+
     fn quest_turn_with<'a, T>(
         &'a self,
         other: &'a tokio::sync::Mutex<T>,
@@ -148,6 +190,14 @@ pub trait QuestHost: Sync {
         session: GameSessionId,
     ) -> impl Future<Output = Arc<RegisteredSpellAccessOwner>>;
 
+    fn refresh_herald_rune_fields(&self) -> impl Future<Output = Option<()>>;
+
+    fn refresh_pvp_locks_for_use(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = bool>;
+
     fn refresh_quest_session(
         &self,
         session: GameSessionId,
@@ -163,7 +213,15 @@ pub trait QuestHost: Sync {
         destination: Position,
     ) -> bool;
 
-    fn schedule_quest_refresh(&self, session: GameSessionId);
+    fn rotten_blood_template(
+        &self,
+        key: &str,
+    ) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal>;
+
+    fn soul_war_template(
+        &self,
+        key: &str,
+    ) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal>;
 
     fn sparkle(
         &self,

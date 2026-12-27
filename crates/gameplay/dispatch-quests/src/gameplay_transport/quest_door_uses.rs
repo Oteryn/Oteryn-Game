@@ -141,7 +141,7 @@ pub async fn after_opening(
             oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(&format!(
                 "quest_door_observation_refused reason={refused:?}"
             ));
-            owner.host.schedule_quest_refresh(command.game_session_id);
+            owner.schedule_quest_refresh(command.game_session_id);
             UseDisposition::Rejected
         }
     }

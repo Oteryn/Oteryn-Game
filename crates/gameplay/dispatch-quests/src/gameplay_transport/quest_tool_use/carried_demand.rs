@@ -140,7 +140,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             );
         }
         if outcome.disposition == UseDisposition::Committed {
-            self.host.schedule_quest_refresh(command.game_session_id);
+            self.schedule_quest_refresh(command.game_session_id);
         }
         Ok(Some(UseOutcome {
             disposition: outcome.disposition,

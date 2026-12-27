@@ -787,7 +787,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         error @ (CharacterProgressionError::Unavailable(_)
                         | CharacterProgressionError::CharacterRevisionMismatch),
                     ) => {
-                        self.host.schedule_quest_refresh(recipient.session);
+                        self.schedule_quest_refresh(recipient.session);
                         return Err(progression_failure(error));
                     }
                     Err(error) => {
@@ -825,7 +825,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         error @ (CharacterProgressionError::Unavailable(_)
                         | CharacterProgressionError::CharacterRevisionMismatch),
                     ) => {
-                        self.host.schedule_quest_refresh(recipient.session);
+                        self.schedule_quest_refresh(recipient.session);
                         return Err(progression_failure(error));
                     }
                     Err(error) => {

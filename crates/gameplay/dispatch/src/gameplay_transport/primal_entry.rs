@@ -1,21 +1,20 @@
 //! Source-qualified Primal lever admission through the shared W02 handoff owner.
+#[cfg(test)]
 use crate::content::bosses::activity_template::primal;
 
-use super::{AdmissionRetryBudget, ComposedFreshAdmission, connection::AdmittedSession};
+use super::ComposedFreshAdmission;
+use super::connection::AdmittedSession;
 use crate::content::bosses::activity_template::{
     PinnedActivitySourceRoom, QualifiedActivityRoomTemplate,
 };
+use crate::durability::activity_handoff::ActivityRefusal;
 use crate::durability::activity_handoff::boss_room::BossRoomDefinition;
-use crate::durability::activity_handoff::{ActivityHandoffOwner, ActivityRefusal};
-use crate::foundation::MovementLocalPosition;
-
-pub(super) const BOSS: &str = primal::BOSS_KEY;
-pub(super) fn is_primal(key: &str) -> bool {
-    key == BOSS || key == primal::PRIMAL_CREATURE
-}
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::primal_entry::{
+    BOSS, is_primal,
+};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    fn primal_template(&self) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal> {
+    pub(super) fn primal_template(&self) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal> {
         let active = self
             .active_generation
             .ok_or(ActivityRefusal::ContentUnavailable)
@@ -64,144 +63,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         command_id: u64,
     ) -> Result<(), ActivityRefusal> {
-        let template = self.primal_template()?;
-        let active = self
-            .active_generation
-            .ok_or(ActivityRefusal::ContentUnavailable)?;
-        let origin = self
-            .effective_rooms()
-            .gate_field_step_ingress()
-            .ok_or(ActivityRefusal::ContentUnavailable)
-            .inspect_err(|_| {
-                #[cfg(test)]
-                eprintln!("PR3056_PRIMAL_ENTRY stage=source_lobby_room refusal=ContentUnavailable");
-            })?;
-        let origin_pin = {
-            let runtime = self.runtime.lock().await;
-            let pin = runtime.content_pin();
-            let start = pin.entry_start();
-            crate::foundation::ChannelContentPin::from_activation(
-                pin.world_id(),
-                pin.activation_sequence(),
-                pin.server_artifact_digest(),
-                pin.client_artifact_digest(),
-                pin.frame_binding_digest(),
-                pin.map_revision_digest(),
-                (start.x, start.y, start.floor),
-            )
-        };
-        let world_origin = active
-            .qualify_published_world_context(origin, &origin_pin)
-            .map(|_| (origin, &origin_pin));
-        // The published World has its own pinned bundle. Only private lobbies
-        // use the captured source cells as their origin proof.
-        if world_origin.is_none() && !active.qualifies_primal_source_lobby(origin, &template) {
-            #[cfg(test)]
-            eprintln!(
-                "PR3056_PRIMAL_ENTRY stage=source_lobby_qualification refusal=ContentUnavailable"
-            );
-            return Err(ActivityRefusal::ContentUnavailable);
-        }
-        let fence = admitted
-            .item_fence
-            .ok_or(ActivityRefusal::AuthorityRejected)?;
-        let owner = ActivityHandoffOwner::new(self.root.clone());
-        let budget = AdmissionRetryBudget::for_root(&admitted.game_session_id, self.root);
-        let activated = budget
-            .retry_preparation(async || {
-                owner.activate_primal_boss_catalogue(self.character, self.holder, fence, active, &template, origin, world_origin).await
-            })
+        self.quests()
+            .prepare_primal_catalogue(admitted, command_id)
             .await
-            .map_err(|error| {
-                super::operator_event(&format!(
-                    "event=boss_activity_refused phase=primal_catalogue error={error:?} command_id={command_id}",
-                ));
-                if super::transient_preparation(&error) {
-                    ActivityRefusal::ContentUnavailable
-                } else {
-                    ActivityRefusal::AuthorityRejected
-                }
-            })?;
-        if !activated {
-            #[cfg(test)]
-            eprintln!("PR3056_PRIMAL_ENTRY stage=catalogue_activation refusal=ContentChanged");
-            return Err(ActivityRefusal::ContentChanged);
-        }
-        #[cfg(test)]
-        eprintln!("PR3056_PRIMAL_ENTRY stage=catalogue_activation accepted");
-        Ok(())
     }
     pub(super) async fn ensure_primal_definition_runtime(
         &self,
         definition: &BossRoomDefinition,
     ) -> Result<(), ActivityRefusal> {
-        let template = self.primal_template()?;
-        let cell = |p: crate::content::LogicalCell| {
-            crate::durability::character_last_position::LastPositionCell {
-                x: p.x,
-                y: p.y,
-                floor: p.z as i16,
-            }
-        };
-        if definition.boss_key != template.boss_key()
-            || definition.boss_creature_key != template.creature_key()
-            || definition.content_revision != template.content_revision()
-            || definition.room_template_key != template.template_key()
-            || definition.template_revision != template.template_revision()
-            || definition.policy.minimum_players != primal::MINIMUM_PLAYERS as usize
-            || definition.policy.maximum_players != primal::PRIMAL_SLOTS
-            || definition.policy.minimum_level != primal::MINIMUM_LEVEL
-            || definition.policy.cooldown_ms != u64::from(template.cooldown_seconds()) * 1000
-            || definition.policy.time_limit_ms != u64::from(primal::TIME_LIMIT_SECONDS) * 1000
-            || definition.after_kill_ms != u64::from(primal::AFTER_KILL_SECONDS) * 1000
-            || definition.lever_positions
-                != template
-                    .lever_positions()
-                    .iter()
-                    .copied()
-                    .map(cell)
-                    .collect::<Vec<_>>()
-            || definition.entry_positions
-                != template
-                    .entry_positions()
-                    .iter()
-                    .copied()
-                    .map(cell)
-                    .collect::<Vec<_>>()
-            || definition.boss_position != cell(template.boss_position())
-            || definition.exit_position != cell(template.exit_position())
-        {
-            return Err(ActivityRefusal::ContentChanged);
-        }
-        let boss = definition.boss_position;
-        // At12hazard and maximum missingHP, the source's minimum interval is
-        // >20s. Twenty minutes admits at most60 waves of6beasts+4Pods. A
-        // generous768 fixed slots includes those surviving Fungosaurus and5players.
-        self.ensure_pinned_source_runtime(
-            PinnedActivitySourceRoom::Primal,
-            Some((
-                primal::PRIMAL_CREATURE,
-                MovementLocalPosition {
-                    x: boss.x,
-                    y: boss.y,
-                    floor: boss.floor,
-                },
-            )),
-            768,
-        )
-        .await
-        .inspect_err(|_error| {
-            #[cfg(test)]
-            eprintln!("PR3056_PRIMAL_ENTRY stage=pinned_runtime refusal={_error:?}");
-        })?;
-        #[cfg(test)]
-        eprintln!("PR3056_PRIMAL_ENTRY stage=pinned_runtime accepted");
-        Ok(())
+        self.quests()
+            .ensure_primal_definition_runtime(definition)
+            .await
     }
-}
-
-#[test]
-fn loads_primal_entry() {
-    assert!(primal::PRIMAL_CREATURE.starts_with("oteryn:creature."));
-    assert!(primal::MINIMUM_PLAYERS as usize <= primal::PRIMAL_SLOTS);
 }

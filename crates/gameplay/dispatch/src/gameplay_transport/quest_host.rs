@@ -1,19 +1,25 @@
 //! Gives `oteryn-gameplay-dispatch-quests` what it needs from the composed admission.
 use crate::content::QualifiedNativeEntryRoom;
+use crate::content::bosses::activity_template::{PinnedActivitySourceRoom, QualifiedActivityRoomTemplate};
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::{CheckoutResult, DurabilityError, HolderBusy};
+use crate::durability::activity_handoff::ActivityRefusal;
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::character_last_position::FinalLastPosition;
+use crate::durability::command_replay::CommandReceipt;
 use crate::durability::item_loop_move::HouseMoveBinding;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::monster_turn_facts::{FactArea, MonsterTurnFacts};
 use crate::durability::quest_world_callback::QuestWorldContext;
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot};
+use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot};
 use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
+use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::RegisteredRuntime;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::adventurers_stone::StoneMove;
+use oteryn_gameplay_dispatch_core::gameplay_transport::combat_lock_fact::CombatLockFact;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{AdmittedSession, UseCommand, UseOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{LoopMove, LoopMoveResult};
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::LoopGroundOverlay;
@@ -78,6 +84,14 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::callback_content(self)
     }
 
+    async fn combat_lock_fact(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> CombatLockFact {
+        ComposedFreshAdmission::combat_lock_fact(self, actor, session).await
+    }
+
     async fn command_special_movement_policy(
         &self,
         actor: ExactActorRef,
@@ -88,6 +102,18 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    async fn commit_stone_move(
+        &self,
+        map: &BundleMap,
+        movement: StoneMove,
+    ) -> Option<MovementPositionSnapshot> {
+        ComposedFreshAdmission::commit_stone_move(self, map, movement).await
+    }
+
+    async fn drain_released_boss_clocks(&self) {
+        ComposedFreshAdmission::drain_released_boss_clocks(self).await;
+    }
+
     async fn drive_claustrophobic_raid(
         &self,
         firing: [u8; 16],
@@ -96,6 +122,16 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         progress: &mut RaidEffectProgress,
     ) -> Result<(), ()> {
         ComposedFreshAdmission::drive_claustrophobic_raid(self, firing, raid, now_ms, progress)
+            .await
+    }
+
+    async fn ensure_pinned_source_runtime(
+        &self,
+        source: PinnedActivitySourceRoom,
+        initial_boss: Option<(&str, MovementLocalPosition)>,
+        capacity: usize,
+    ) -> Result<RegisteredRuntime<'a>, ActivityRefusal> {
+        ComposedFreshAdmission::ensure_pinned_source_runtime(self, source, initial_boss, capacity)
             .await
     }
 
@@ -147,6 +183,13 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::optional_spell_lane_permit(self)
     }
 
+    fn outburst_template(
+        &self,
+        key: &str,
+    ) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal> {
+        ComposedFreshAdmission::outburst_template(self, key)
+    }
+
     fn play(&self, arg1: Guards<'_, '_>, map: &BundleMap, running: Running) {
         ComposedFreshAdmission::play(self, arg1, map, running);
     }
@@ -180,6 +223,21 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         .await
     }
 
+    fn primal_template(&self) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal> {
+        ComposedFreshAdmission::primal_template(self)
+    }
+
+    async fn probe_owner_receipt(
+        &self,
+        reference: CommandRef,
+        command_type: u32,
+        payload: &[u8],
+        fence: CurrentCharacterItemFence,
+    ) -> Result<Option<CommandReceipt>, DurabilityError> {
+        ComposedFreshAdmission::probe_owner_receipt(self, reference, command_type, payload, fence)
+            .await
+    }
+
     async fn quest_turn_with<'a, T>(
         &'a self,
         other: &'a tokio::sync::Mutex<T>,
@@ -198,6 +256,18 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::refresh_and_apply_spell_access(self, actor, session).await
     }
 
+    async fn refresh_herald_rune_fields(&self) -> Option<()> {
+        super::loop_move::refresh_herald_rune_fields(self).await
+    }
+
+    async fn refresh_pvp_locks_for_use(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        ComposedFreshAdmission::refresh_pvp_locks_for_use(self, actor, session).await
+    }
+
     async fn refresh_quest_session(&self, session: GameSessionId, insert: bool) {
         ComposedFreshAdmission::refresh_quest_session(self, session, insert).await;
     }
@@ -213,8 +283,18 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::relocate_trial_players(self, runtime, states, map, run, destination)
     }
 
-    fn schedule_quest_refresh(&self, session: GameSessionId) {
-        ComposedFreshAdmission::schedule_quest_refresh(self, session);
+    fn rotten_blood_template(
+        &self,
+        key: &str,
+    ) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal> {
+        ComposedFreshAdmission::rotten_blood_template(self, key)
+    }
+
+    fn soul_war_template(
+        &self,
+        key: &str,
+    ) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal> {
+        ComposedFreshAdmission::soul_war_template(self, key)
     }
 
     fn sparkle(

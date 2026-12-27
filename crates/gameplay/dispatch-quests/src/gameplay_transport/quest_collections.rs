@@ -197,7 +197,7 @@ pub async fn after_inventory_change(
         .await
     {
         Ok(true) => {}
-        Ok(false) => owner.host.schedule_quest_refresh(command.game_session_id),
+        Ok(false) => owner.schedule_quest_refresh(command.game_session_id),
         Err(error) => {
             defer_payment(owner, command.game_session_id, &error);
             if park_on_busy && error.is_holder_unavailable() {
@@ -229,7 +229,7 @@ pub fn defer_payment(
     oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(&format!(
         "quest_collect_owed_kept reason={error:?}"
     ));
-    owner.host.schedule_quest_refresh(session);
+    owner.schedule_quest_refresh(session);
 }
 
 pub async fn settle_owed_collects_inner(
@@ -292,7 +292,7 @@ pub async fn settle_owed_collects_inner(
             }
             QuestTransitionOutcome::Refused(_) => {}
             QuestTransitionOutcome::ObligationClosed => {
-                owner.host.schedule_quest_refresh(session);
+                owner.schedule_quest_refresh(session);
                 return Ok(false);
             }
         }
@@ -301,7 +301,7 @@ pub async fn settle_owed_collects_inner(
         owner.host.refresh_quest_session(session, false).await;
     }
     if owed.len() == 64 {
-        owner.host.schedule_quest_refresh(session);
+        owner.schedule_quest_refresh(session);
     }
     Ok(true)
 }

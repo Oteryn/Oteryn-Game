@@ -126,7 +126,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             )
             .await;
         drop(slot);
-        self.host.schedule_quest_refresh(session);
+        self.schedule_quest_refresh(session);
         match outcome {
             Ok(
                 QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_),

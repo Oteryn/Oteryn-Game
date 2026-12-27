@@ -2,6 +2,7 @@
 //! committed lethal projection can open the next pit. Commands take the spell
 //! lane before the gate. Polls use a short gate check after reading durable state.
 
+use oteryn_gameplay_dispatch_quests::gameplay_transport::arena_match::position;
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Backpack {
@@ -133,13 +134,6 @@ struct ArenaCaller {
 
 struct ArenaGroundBusy;
 
-fn position(point: (i32, i32, i16)) -> MovementLocalPosition {
-    MovementLocalPosition {
-        x: point.0,
-        y: point.1,
-        floor: point.2,
-    }
-}
 fn center(pit: u8) -> Option<MovementLocalPosition> {
     let (x, y) = *donor::CENTERS.get(usize::from(pit.checked_sub(1)?))?;
     Some(position((x, y, ARENA.pit_floor)))
@@ -178,62 +172,11 @@ pub(super) fn walkable(
     runtime: &ChannelRuntimeV1,
     at: MovementLocalPosition,
 ) -> bool {
-    use crate::content::{CollisionClass, LogicalCell};
-    let cell = LogicalCell {
-        x: at.x,
-        y: at.y,
-        z: i32::from(at.floor),
-    };
-    let cells = owner.movement_cells();
-    cells.scope().generation_digest == runtime.content_pin().server_artifact_digest()
-        && cells.index().lookup(cells.scope(), cell) == Ok(CollisionClass::Walkable)
-        && (at != position(donor::KICK)
-            || owner
-                .bundle_map()
-                .is_none_or(|map| bundle_landing_clear(owner, runtime, map, at)))
-        && owner
-            .door
-            .try_lock()
-            .is_ok_and(|doors| !doors.blocking_cells().contains(&cell))
-}
-
-fn bundle_landing_clear(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    runtime: &ChannelRuntimeV1,
-    map: &crate::map::boot::BundleMap,
-    at: MovementLocalPosition,
-) -> bool {
-    use crate::map::{overlay::TilePos, view::MapFacts};
-    use oteryn_protocol_oteryn::world_map::MapDefinition;
-
-    if map.overlay.runtime_scope() != runtime.binding().runtime_scope() {
-        return false;
-    }
-    let (Ok(x), Ok(y), Some(floor)) = (
-        u16::try_from(at.x),
-        u16::try_from(at.y),
-        i8::try_from(at.floor).ok().and_then(i8::checked_neg),
-    ) else {
-        return false;
-    };
-    // Movement callback items sit above the bundle's collision index.
-    map.facts
-        .movement_items(TilePos { x, y, floor })
-        .iter()
-        .all(|entry| {
-            let MapDefinition::Item(reference) = entry.facts.definition else {
-                return false;
-            };
-            let policy = super::item_ref_admission::pinned_index(runtime, owner.active_generation)
-                .and_then(|index| index.definition_at(reference))
-                .and_then(|(key, revision)| {
-                    owner
-                        .active_generation?
-                        .native_gameplay()?
-                        .item_policy(key, revision)
-                });
-            policy.is_some_and(|policy| policy.record().attributes.blocks_movement == Some(false))
-        })
+    oteryn_gameplay_dispatch_quests::gameplay_transport::arena_match::walkable(
+        &owner.quests(),
+        runtime,
+        at,
+    )
 }
 
 fn admits(

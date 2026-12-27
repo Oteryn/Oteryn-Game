@@ -65,11 +65,11 @@ const MEMORY_LOCKS_IN_A_PASS: &[(&str, usize)] = &[
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/primal_callbacks.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/primal_callbacks.rs",
         2,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/primal_callbacks/normal.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/primal_callbacks/normal.rs",
         1,
     ),
     (

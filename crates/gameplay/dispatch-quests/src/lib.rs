@@ -10,6 +10,8 @@ use oteryn_gameplay_combat::player_lethal;
 use oteryn_gameplay_content::content;
 use oteryn_gameplay_domain::domain;
 use oteryn_gameplay_durability::durability;
+use oteryn_gameplay_encounters::bosses::crystal_deaths::crystal_death_composition;
+use oteryn_gameplay_encounters::bosses::herald_of_fire::crystal_herald_quest;
 use oteryn_gameplay_entities as foundation;
 use oteryn_gameplay_monster_ai::ai_think;
 use oteryn_gameplay_monster_ai::monster_owner_cycle;
