@@ -365,7 +365,12 @@ impl Walk<'_, '_, '_, '_> {
             &tracks,
             199,
         )
-        .await
+        .await?;
+        // A row for the rest is chosen by the copy that the session keeps.
+        self.owner
+            .refresh_quest_session(self.admitted.game_session_id, false)
+            .await;
+        Ok(())
     }
 
     /// The private lines that the player got since the last call.
