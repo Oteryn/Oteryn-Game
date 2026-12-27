@@ -284,7 +284,7 @@ fn warpath_guards_bibby_and_reentry() -> TestResult {
             assert_eq!(dormant.1, local(boss.position));
             assert!(dormant.2.is_none());
             assert_eq!(live.len(), guards.len());
-            for ((command, (_, home, actor)), guard) in (3..).zip(live).zip(guards) {
+            for ((command, (_, home, actor)), guard) in (100..).zip(live).zip(guards) {
                 let actor = actor.ok_or("live guard")?;
                 {
                     let rt = owner.runtime.lock().await;
@@ -331,7 +331,7 @@ fn warpath_guards_bibby_and_reentry() -> TestResult {
                 );
                 actor
             };
-            let command = u64::try_from(guards.len())? + 3;
+            let command = u64::try_from(guards.len())? + 100;
             kill_actor(&owner, &player, bibby, command).await?;
             assert!(
                 owner
@@ -349,7 +349,8 @@ fn warpath_guards_bibby_and_reentry() -> TestResult {
                 "oteryn:quest-progress/authored/warpath_mini_world_change/s4",
             )
             .await?;
-            for (id, direction, refused) in [(command + 1, North, 0), (command + 2, South, 1)] {
+            // Only wire steps consume the transport sequence. Kill commands use the combat owner.
+            for (id, direction, refused) in [(3, North, 0), (4, South, 1)] {
                 step(&owner, &mut player, id, direction).await?;
                 let at = owner
                     .runtime
