@@ -102,7 +102,6 @@ async fn exercise(h: &Harness) -> TestResult {
         .filter(|c| {
             c.quest == issue.quest && c.selector.position.is_some_and(|p| p.floor == marker.floor)
         })
-        .take(4)
         .collect();
     let mut patches = positions
         .map(|p| (p.x - 3, p.y - 3, p.x + 3, p.y + 3, p.floor))
@@ -117,7 +116,7 @@ async fn exercise(h: &Harness) -> TestResult {
         area.3 = area.3.max(p.y);
     }
     patches.push((area.0 - 3, area.1 - 3, area.2 + 3, area.3 + 3, marker.floor));
-    let world = super::questpc8_native_slice::world(
+    let world = super::questpc8_native_slice::world_with_production_items(
         native,
         &patches,
         &[5993, 4094, 9001, 9002, 11675, 11676],
@@ -152,15 +151,25 @@ async fn exercise(h: &Harness) -> TestResult {
             .find(|p| {
                 open(*p)
                     && spawn.resolve(*p).is_some_and(open)
-                    && open(Position {
-                        x: p.x + 1,
-                        y: p.y + 1,
-                        ..*p
-                    })
-            })
-            .ok_or_else(|| format!("no open approach for {stone:?}"))?;
-        stops.push((callback, approach));
+                    && (!matches!(stops.len(), 0 | 3)
+                        || open(Position {
+                            x: p.x + 1,
+                            y: p.y + 1,
+                            ..*p
+                        }))
+            });
+        if let Some(at) = approach {
+            stops.push((callback, at));
+            if stops.len() == 4 {
+                break;
+            }
+        }
     }
+    assert_eq!(
+        stops.len(),
+        4,
+        "four graves need room for the player and slime"
+    );
     let cells = world
         .movement_cells(activated.qualified_room().movement_cells())
         .map_err(debug)?;
