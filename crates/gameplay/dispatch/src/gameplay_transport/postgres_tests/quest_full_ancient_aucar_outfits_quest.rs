@@ -1,5 +1,5 @@
-//! Premium and arena arrival are prepared. Earn the Idol, then try the four
-//! externally acquired Broken Iks pieces through the normal equipment owner.
+//! Prepare Premium, level, arena arrivals and four externally acquired pieces.
+//! Earn the base and both addons through production reward and equipment owners.
 use super::fixture::{Harness, debug};
 use super::m39_bone_journey_fixtures::carried;
 use super::quest_world_callbacks_fixtures::{input_item, scenario::quest_npc_scenario};
@@ -28,7 +28,7 @@ const QUEST: &str = "oteryn:quest.ancient_aucar_outfits_quest";
 const IDOL: u32 = 40578;
 const BASE: &str = "oteryn:item-grant.outfit.1597-1598.base";
 
-fn ahau() -> TestResult<Position> {
+fn boss_position(creature: &str) -> TestResult<Position> {
     let rooms: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../../content/encounters/bosses/crystal-lever-candidates.json"
     ))?;
@@ -36,8 +36,8 @@ fn ahau() -> TestResult<Position> {
         .as_array()
         .ok_or("lever records")?
         .iter()
-        .find(|r| r["creature_key"] == "oteryn:creature.ahau")
-        .ok_or("Ahau room")?;
+        .find(|r| r["creature_key"] == creature)
+        .ok_or("boss room")?;
     let [x, y, z]: [u16; 3] = serde_json::from_value(room["boss_position"].clone())?;
     Ok(Position {
         x,
@@ -53,9 +53,13 @@ fn ancient_aucar_idol_and_broken_iks_equipment() -> TestResult {
     }
     let start = Instant::now();
     let result = super::scenario_thread::run_with_stack(NAME, 256 << 20, || {
-        quest_npc_scenario(ahau()?, Some(250), true, 16, |owner, admitted, h| {
-            Box::pin(play(owner, admitted, h))
-        })
+        quest_npc_scenario(
+            boss_position("oteryn:creature.ahau")?,
+            Some(250),
+            true,
+            16,
+            |owner, admitted, h| Box::pin(play(owner, admitted, h)),
+        )
     });
     eprintln!(
         "POSTGRES_CASE_COMPLETED {NAME} duration={:?} success={}",
@@ -168,7 +172,7 @@ async fn play(
     assert_eq!(grants().await?, [BASE]);
     eprintln!("POSTGRES_IDOL_CONSUMED {NAME}");
 
-    let position = ahau()?;
+    let position = boss_position(&route.creature)?;
     let slots = [
         EquipmentSlot::Head,
         EquipmentSlot::Armor,
@@ -176,7 +180,7 @@ async fn play(
         EquipmentSlot::Feet,
     ];
     assert_eq!(reward.consume_equipped.len(), slots.len());
-    let mut moves = Vec::new();
+    let mut equipped = Vec::new();
     for (i, (input, to)) in reward.consume_equipped.iter().zip(slots).enumerate() {
         let n = u64::try_from(i)?;
         let fence = owner
@@ -223,12 +227,66 @@ async fn play(
             },
         )
         .await;
-        eprintln!("{} {result:?}", input.item);
-        moves.push(result);
+        assert_eq!(result, EquipmentMoveResult::Committed, "{}", input.item);
+        equipped.push(item);
     }
-    assert_eq!(moves, [EquipmentMoveResult::Committed; 4]);
     assert_eq!(receipts().await?, [route.key.as_str()]);
     assert_eq!(grants().await?, [BASE]);
+    let first_key = reward.outfit.grant_key(1);
+    let second_key = second_addon
+        .outfit_reward
+        .as_ref()
+        .ok_or("Vanguard reward")?
+        .outfit
+        .grant_key(2);
+    assert_eq!(first_key, "oteryn:outfit.ancient_aucar/quest-grant/1");
+    assert_eq!(second_key, "oteryn:outfit.ancient_aucar/quest-grant/2");
+    super::creature_death_fixtures::death(owner, admitted, &first_addon.creature, 62_000).await?;
+    assert_eq!(grants().await?, [BASE, first_key.as_str()]);
+    assert_eq!(
+        receipts().await?,
+        [first_addon.key.as_str(), route.key.as_str()]
+    );
+    let consumed: Vec<sqlx::types::Uuid> = sqlx::query_scalar(
+        "SELECT c.item_instance_id FROM game_quest_callback_consumptions c
+         JOIN game_item_instances i USING(item_instance_id)
+         LEFT JOIN game_character_equipment_slots s USING(item_instance_id)
+         WHERE c.transition_key=$1 AND c.quantity=1 AND c.location_kind='equipment'
+         AND i.lifecycle=2 AND i.quantity=0 AND s.item_instance_id IS NULL
+         ORDER BY c.item_instance_id",
+    )
+    .bind(&first_addon.key)
+    .fetch_all(&h.pool)
+    .await?;
+    equipped.sort_unstable();
+    assert_eq!(consumed, equipped);
+
+    // The authored arena checkpoint stands for the parent City of Gold chapter.
+    let mut at = boss_position(&second_addon.creature)?;
+    at.x = at.x.checked_sub(1).ok_or("Vanguard approach")?;
+    super::qengine_kill_stories_fixtures::move_actor(
+        owner,
+        actor,
+        super::quest_world_callbacks_fixtures::local(at),
+    )
+    .await?;
+    for command in [62_001, 62_002] {
+        super::creature_death_fixtures::death(owner, admitted, &second_addon.creature, command)
+            .await?;
+        assert_eq!(
+            grants().await?,
+            [BASE, first_key.as_str(), second_key.as_str()]
+        );
+        assert_eq!(
+            receipts().await?,
+            [
+                first_addon.key.as_str(),
+                second_addon.key.as_str(),
+                route.key.as_str()
+            ]
+        );
+    }
+    // The binding ends here. No completion transition or Warrior of the Iks award is authored.
     Ok(())
 }
 
