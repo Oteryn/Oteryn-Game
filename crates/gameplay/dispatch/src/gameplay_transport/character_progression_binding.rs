@@ -32,7 +32,6 @@ pub use oteryn_gameplay_dispatch_progression::gameplay_transport::character_prog
 #[cfg(test)]
 pub mod seam {
     use std::cell::RefCell;
-    use std::collections::VecDeque;
     use std::future::Future;
 
     use oteryn_gameplay_dispatch_core::gameplay_transport::character_progression_binding::seam::{SCRIPT, Script};
