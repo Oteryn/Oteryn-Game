@@ -8,6 +8,9 @@ use crate::foundation::WorldId;
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
+use oteryn_gameplay_quests::quest::log::{
+    JournalText, QuestJournal, loader::load_embedded_quest_log,
+};
 use oteryn_gameplay_quests::quest::{loader::load_embedded_quest_state, podzilla};
 use oteryn_gameplay_quests::quest::{reward_callbacks, world_callbacks};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -15,7 +18,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 #[test]
-fn expedition_to_landfall() -> TestResult {
+fn expedition_to_voyage_gate() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -54,10 +57,24 @@ async fn journey(h: &Harness) -> TestResult {
     let world = WorldId::decode(&id(42)).map_err(debug)?;
     let (controller, pin) =
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
-    let catalogue = load_embedded_quest_state("content-1")
-        .map_err(debug)?
-        .catalogue()
-        .clone();
+    let state = load_embedded_quest_state("content-1").map_err(debug)?;
+    let log = load_embedded_quest_log(&state)?.content;
+    let mission = log
+        .active()
+        .quests()
+        .iter()
+        .find(|row| row.key == podzilla::QUEST && row.shown_in_quest_log)
+        .and_then(|quest| {
+            quest
+                .missions
+                .iter()
+                .find(|mission| mission.track == podzilla::TRACK)
+        })
+        .ok_or("Podzilla journal")?;
+    let QuestJournal::PerStage(entries) = &mission.journal else {
+        return Err("expected a Podzilla objective for each stage".into());
+    };
+    let catalogue = state.catalogue().clone();
     let minimum_level = catalogue
         .authored_bindings()
         .and_then(|bindings| {
@@ -69,7 +86,25 @@ async fn journey(h: &Harness) -> TestResult {
         .and_then(|quest| quest.admission.as_ref())
         .ok_or("Podzilla admission")?
         .minimum_level;
-
+    let callbacks = reward_callbacks::offered_for(&catalogue)?;
+    let stage = |suffix: &str| {
+        callbacks
+            .iter()
+            .find(|row| row.quest == podzilla::QUEST && row.key.ends_with(suffix))
+            .ok_or("Podzilla callback")
+    };
+    let accept = stage("/accept")?;
+    let passage = stage("/passage")?;
+    let blossom = stage("/blossom")?;
+    assert!(blossom.keywords.iter().any(|word| word == "help"));
+    let leader = stage("/leader")?;
+    let crusher = &leader.give.as_ref().ok_or("Amber Crusher")?.item;
+    assert!(
+        matches!(entries.get(&passage.storage[0].set), Some(JournalText::Text(text)) if text.contains("deck planks"))
+    );
+    assert!(
+        matches!(entries.get(&leader.storage[0].set), Some(JournalText::Text(text)) if text.contains("Rootwalker") && text.contains("Amber Crusher"))
+    );
     let generation = controller.active().ok_or("active generation")?;
     let landfall = world_callbacks::load_for(&catalogue)?
         .into_iter()
@@ -121,13 +156,6 @@ async fn journey(h: &Harness) -> TestResult {
         (at.x, at.y, at.floor),
     );
     super::e2e_mkt_rows::record_activation(h, &channel_pin).await?;
-    let rows = reward_callbacks::offered_for(&catalogue)?;
-    let npc = |suffix: &str| {
-        rows.iter()
-            .find(|row| row.quest == podzilla::QUEST && row.key.ends_with(suffix))
-            .map(|row| row.npc.as_str())
-            .ok_or("Podzilla NPC")
-    };
     let deps = Dependencies::with_content_and_capacity(
         channel_pin,
         pin.qualified_room().clone(),
@@ -181,6 +209,7 @@ async fn journey(h: &Harness) -> TestResult {
             .map_err(debug)?;
     }
     owner.admit_premium(id(40), admitted.game_session_id);
+    super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
     // An offer reads Premium from memory, so settle its activation as admission does.
     assert!(owner.premium_gate(id(40)).await.premium_current());
     // The harness row carries fixture revisions, which a progression binding refuses.
@@ -202,10 +231,11 @@ async fn journey(h: &Harness) -> TestResult {
     owner
         .refresh_quest_session(admitted.game_session_id, true)
         .await;
-    let [gunther, seahorse] = super::classic_quests_fixtures::install(
+
+    let [gunther, captain, two_lips] = super::classic_quests_fixtures::install(
         &owner,
         &admitted,
-        [npc("/accept")?, npc("/passage")?],
+        [&accept.npc, &passage.npc, &leader.npc],
     )
     .await?;
     super::qd_world_fixtures::select_talk_capabilities(
@@ -213,41 +243,73 @@ async fn journey(h: &Harness) -> TestResult {
         &mut admitted,
         &[3, 4, 6, 11, 18, 25],
     )?;
-
     let talk = super::classic_quests_fixtures::talk;
-    talk(&mut owner, &admitted, gunther, 601, "hi").await?;
-    talk(&mut owner, &admitted, gunther, 602, "yes").await?;
+    talk(&mut owner, &admitted, captain, 601, "hi").await?;
+    let early = talk(&mut owner, &admitted, captain, 602, "gunther").await?;
+    assert_ne!(early, passage.reply);
     assert_eq!(progress(h).await?, None);
+    talk(&mut owner, &admitted, captain, 603, "bye").await?;
 
-    let offer = talk(&mut owner, &admitted, gunther, 603, "mission").await?;
+    talk(&mut owner, &admitted, gunther, 604, "hi").await?;
+    let offer = talk(&mut owner, &admitted, gunther, 605, "mission").await?;
     assert!(offer.iter().any(|line| line.contains("giant plant")));
-    let refusal = talk(&mut owner, &admitted, gunther, 604, "no").await?;
-    assert_eq!(refusal, ["Very well."]);
-    talk(&mut owner, &admitted, gunther, 605, "yes").await?;
+    assert_eq!(
+        talk(&mut owner, &admitted, gunther, 606, "no").await?,
+        ["Very well."]
+    );
+    talk(&mut owner, &admitted, gunther, 607, "yes").await?;
     assert_eq!(progress(h).await?, None);
-
-    let offer = talk(&mut owner, &admitted, gunther, 606, "adventurer").await?;
-    assert!(offer.iter().any(|line| line.contains("giant plant")));
-    let acceptance = talk(&mut owner, &admitted, gunther, 607, "yes").await?;
     assert_eq!(
-        acceptance,
-        ["Speak to Captain Seahorse about Gunther at the Edron ship."]
+        talk(&mut owner, &admitted, gunther, 608, "adventurer").await?,
+        offer
     );
-    assert_eq!(progress(h).await?, Some(1));
-    talk(&mut owner, &admitted, gunther, 608, "yes").await?;
-    assert_eq!(progress(h).await?, Some(1));
-
-    talk(&mut owner, &admitted, gunther, 609, "bye").await?;
-    talk(&mut owner, &admitted, seahorse, 610, "hi").await?;
-    let passage = talk(&mut owner, &admitted, seahorse, 611, "gunther").await?;
     assert_eq!(
-        passage,
-        ["Use the deck planks beside me to board the expedition."]
+        talk(&mut owner, &admitted, gunther, 609, "yes").await?,
+        accept.reply
     );
-    assert_eq!(progress(h).await?, Some(2));
-    talk(&mut owner, &admitted, seahorse, 612, "gunther").await?;
-    assert_eq!(progress(h).await?, Some(2));
-    talk(&mut owner, &admitted, seahorse, 613, "bye").await?;
+    assert_eq!(progress(h).await?, Some(accept.storage[0].set));
+    talk(&mut owner, &admitted, gunther, 610, "bye").await?;
+
+    talk(&mut owner, &admitted, captain, 611, "hi").await?;
+    assert_eq!(
+        talk(&mut owner, &admitted, captain, 612, "gunther").await?,
+        passage.reply
+    );
+    assert_eq!(progress(h).await?, Some(passage.storage[0].set));
+    assert_ne!(
+        talk(&mut owner, &admitted, captain, 613, "gunther").await?,
+        passage.reply
+    );
+    talk(&mut owner, &admitted, captain, 614, "bye").await?;
+
+    // Neither a premature claim nor a second attempt should deliver either reward.
+    talk(&mut owner, &admitted, two_lips, 615, "hi").await?;
+    for command in [616, 617] {
+        super::qengine_rewards_fixtures::talk(
+            &mut owner,
+            &mut admitted,
+            two_lips,
+            command,
+            "leader",
+        )
+        .await?;
+        assert_eq!(progress(h).await?, Some(passage.storage[0].set));
+    }
+    let receipts: Vec<String> = sqlx::query_scalar("SELECT transition_key FROM game_character_quest_receipts WHERE quest_key=$1 ORDER BY transition_key")
+        .bind(podzilla::QUEST).fetch_all(&h.pool).await?;
+    assert_eq!(receipts, [accept.key.as_str(), passage.key.as_str()]);
+    assert_eq!(
+        super::qengine_outfit_stories_fixtures::quantity(h, crusher).await?,
+        0
+    );
+    let unlocked: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_account_appearance_unlocks
+         WHERE unlock_key LIKE 'oteryn:outfit.rootwalker/quest-grant/%')",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(!unlocked);
+    talk(&mut owner, &admitted, two_lips, 618, "bye").await?;
     use_placement(
         &mut owner,
         &mut admitted,
@@ -258,13 +320,15 @@ async fn journey(h: &Harness) -> TestResult {
     .await?;
     assert_eq!(position(&owner, admitted).await?, local(arrival));
     assert_eq!(progress(h).await?, Some(3));
-    let receipts:Vec<String>=sqlx::query_scalar("SELECT transition_key FROM game_character_quest_receipts WHERE quest_key=$1 ORDER BY transition_key").bind(podzilla::QUEST).fetch_all(&h.pool).await?;
+    let receipts: Vec<String> = sqlx::query_scalar(
+    "SELECT transition_key FROM game_character_quest_receipts WHERE quest_key=$1 ORDER BY transition_key"
+).bind(podzilla::QUEST).fetch_all(&h.pool).await?;
     assert_eq!(
         receipts,
         [
             landfall.key.as_str(),
-            "oteryn:quest-reward/podzilla/accept",
-            "oteryn:quest-reward/podzilla/passage"
+            accept.key.as_str(),
+            passage.key.as_str()
         ]
     );
     Ok(())
