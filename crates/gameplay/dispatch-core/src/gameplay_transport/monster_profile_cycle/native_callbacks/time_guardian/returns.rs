@@ -1,7 +1,6 @@
 //! Literal retained-position return. Current occupants and current HP replace
 //! historical actor references exactly as the donor's Tile/getSpectators reads do.
 
-use super::super::Digest;
 use super::*;
 
 oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../../../content/encounters/bosses/time-guardian-returns.json"),

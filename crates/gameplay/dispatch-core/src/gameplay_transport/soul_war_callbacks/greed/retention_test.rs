@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::soul_war_callbacks::greed::retention_test`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::super::Digest;
 use super::*;
 
 #[derive(Debug)]

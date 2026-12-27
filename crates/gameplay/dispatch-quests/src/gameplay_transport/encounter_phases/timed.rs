@@ -9,8 +9,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::timed::
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::dialogue::encounters::TEXT as LINES;
 use oteryn_gameplay_quests::quest::world_callbacks::{Position, TimedMechanic};
-use oteryn_gameplay_world::map::boot::BundleCollisionIndexExt;
-use oteryn_gameplay_world::map::view::MapFacts;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 pub fn reaches(a: MovementLocalPosition, b: MovementLocalPosition) -> bool {

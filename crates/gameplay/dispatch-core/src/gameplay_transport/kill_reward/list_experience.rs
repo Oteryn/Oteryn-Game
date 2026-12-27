@@ -3,6 +3,7 @@
 use super::super::party_kill_settlement::SharedLootRecipients;
 use super::PendingKillSettlement;
 use crate::domain::CharacterId;
+#[cfg(any(test, feature = "test-support"))]
 use std::sync::Arc;
 
 /// Where the experience of a death goes. Chosen once.

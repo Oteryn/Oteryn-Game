@@ -1,7 +1,6 @@
 //! Crystal201189f mechanics.lua:862-911. The exact source USE retains its
 //! original name resolution and clock through the fused Item/Quest receipt.
 
-use super::super::Digest;
 use super::*;
 use crate::gameplay_transport::source_names::SourceNameRole;
 use crate::gameplay_transport::source_names::SourceNamedActor;

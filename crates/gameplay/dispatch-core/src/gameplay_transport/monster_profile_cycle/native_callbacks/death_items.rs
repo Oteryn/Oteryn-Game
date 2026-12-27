@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::monster_profile_cycle::native_callbacks::death_items`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::Digest;
 use super::*;
 use crate::durability::creature_source_items::W01DeathGroundCallback as Callback;
 use crate::foundation::owner_timer::CatchUpPolicy;

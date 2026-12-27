@@ -1,7 +1,5 @@
 //! Core part of `gameplay_transport::composed_admission::objects`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::super::BundleCollisionIndexExt;
-use super::super::ConnectionIdentifiers;
 use super::*;
 use crate::gameplay_transport::connection::UseCommand;
 use crate::map::overlay::TilePos;

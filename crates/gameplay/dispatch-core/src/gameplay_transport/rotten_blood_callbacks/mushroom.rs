@@ -3,7 +3,6 @@
 use super::*;
 use crate::creature_damage_spell::native_event::MushroomThinkSource;
 use crate::creature_damage_spell::native_event::NativeCreatureEventDamagePlan;
-use crate::map::boot::BundleCollisionIndexExt;
 use oteryn_gameplay_encounters::bosses::rotten_blood::mushroom_think as rule;
 
 #[derive(Debug)]

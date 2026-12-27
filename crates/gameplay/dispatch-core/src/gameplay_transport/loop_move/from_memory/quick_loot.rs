@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::loop_move::from_memory::quick_loot`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::super::Digest;
 use super::*;
 use crate::durability::character_quick_loot::DurableQuickLootSettings;
 use crate::durability::item_transfer::queued::CorpseCopy;

@@ -9,7 +9,6 @@ use oteryn_error_codes::FieldValue;
 use oteryn_error_codes::Level;
 use oteryn_error_codes::Line;
 use oteryn_protocol_oteryn::logout::LogoutResult;
-use std::fmt::Write as _;
 use std::time::Duration;
 
 tokio::task_local! {

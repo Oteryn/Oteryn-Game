@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::control_loss`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::ConnectionIdentifiers;
 use super::*;
 use crate::foundation::ControlLossOperationV1;
 

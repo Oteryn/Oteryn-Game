@@ -59,8 +59,6 @@ use oteryn_simulation_determinism::DecisionOccurrenceId;
 use oteryn_simulation_determinism::GameplayDecisionRoot;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 pub use player_block::PvpBlock;
-#[cfg(any(test, feature = "test-support"))]
-use sha2::Digest;
 use std::sync::Arc;
 use std::sync::Weak;
 use tokio::time::Duration;

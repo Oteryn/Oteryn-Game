@@ -4,6 +4,7 @@ pub mod modifiers;
 
 #[cfg(any(test, feature = "test-support"))]
 use crate::durability::tibiadrome as rules;
+#[cfg(any(test, feature = "test-support"))]
 use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;

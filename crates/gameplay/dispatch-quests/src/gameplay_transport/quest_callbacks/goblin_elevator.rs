@@ -6,7 +6,7 @@ use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use crate::map::boot::BundleMap;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::underwater_drown::underwater;
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{local, matches, tile};
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{local, tile};
 use oteryn_gameplay_quests::quest::goblin_merchant as elevator;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_protocol_oteryn::world_object::UseDisposition;

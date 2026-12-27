@@ -14,8 +14,6 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::npc_trade_command::{
     Mode, derived, occurrence, unix_ms_now,
 };
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTradeIntent, NpcTradeSide};
-#[cfg(test)]
-use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 use super::npc_command::NpcTradeRefusal;
 use super::npc_command::host::UseCommand;

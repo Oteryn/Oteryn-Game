@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::encounter_phases::grave_danger`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::BundleCollisionIndexExt;
 use super::stage::Cue;
 use super::stage::Player;
 use super::stage::SAY;

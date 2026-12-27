@@ -1,7 +1,6 @@
 //! Core part of `gameplay_transport::item_use::soul_war_source`, moved unchanged from `oteryn-gameplay-dispatch`.
 
 use super::*;
-use crate::durability::item_use::soul_war_source::SoulWarUseTargetRead;
 use crate::foundation::SourceActorReservation;
 use crate::foundation::SourceActorReservationProof;
 use crate::foundation::source_reservation_seal;

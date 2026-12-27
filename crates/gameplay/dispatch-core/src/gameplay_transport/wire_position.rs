@@ -5,7 +5,6 @@ use crate::content::QualifiedNativeEntryRoom;
 use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
 use crate::foundation::ChannelContentPin;
 use crate::foundation::MovementLocalPosition;
-use crate::gameplay_transport::AdmissionOwners;
 use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 
 #[derive(Clone, Copy)]

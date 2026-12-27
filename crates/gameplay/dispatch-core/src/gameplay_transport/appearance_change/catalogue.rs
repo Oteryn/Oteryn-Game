@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::appearance_change::catalogue`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::super::BundleCollisionIndexExt;
 use super::AppearanceContent;
 use super::*;
 use crate::domain::appearance::AccountUnlocks;

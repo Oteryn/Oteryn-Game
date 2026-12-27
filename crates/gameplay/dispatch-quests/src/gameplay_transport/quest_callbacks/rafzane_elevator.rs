@@ -204,6 +204,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
 }
 
 #[test]
+#[allow(
+    clippy::assertions_on_constants,
+    reason = "the embedded content is a constant"
+)]
 pub fn loads_winch() {
     assert!(elevator::UPPER.floor != elevator::LOWER.floor);
 }

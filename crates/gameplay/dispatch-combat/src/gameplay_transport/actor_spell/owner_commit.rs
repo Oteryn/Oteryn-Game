@@ -5,7 +5,7 @@
 
 use crate::foundation::ChannelRuntimeV1;
 use crate::spell::cast::PlayerSpellState;
-use crate::spell::combat_batch::{CombatBatchReceipt, Error, OwnerCombatBatch};
+use crate::spell::combat_batch::{CombatBatchReceipt, OwnerCombatBatch};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::owner_commit::{
     PlayerBatchPreflight, commit_due_batch, stage_player_batch_inner,

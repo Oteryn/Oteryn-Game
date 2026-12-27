@@ -1,6 +1,5 @@
 //! A source-only condition transaction, composing the two existing native owners.
 
-use super::super::Digest;
 use super::*;
 use crate::player_lethal::SourceAppearanceReceipt;
 use crate::player_lethal::SourceAppearanceTarget;

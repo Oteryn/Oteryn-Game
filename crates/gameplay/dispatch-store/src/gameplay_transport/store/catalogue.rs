@@ -530,7 +530,7 @@ impl RuntimeCatalogue {
         self.titles.get(offer).map_or("", String::as_str)
     }
 
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(test)]
     pub(super) fn item_revision(&self, offer: &str) -> Option<&str> {
         self.item_units(offer)
             .first()

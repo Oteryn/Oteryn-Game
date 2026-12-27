@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::composed_admission::items`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::super::ConnectionIdentifiers;
 use super::*;
 
 impl AdmissionOwners<'_, '_, '_> {

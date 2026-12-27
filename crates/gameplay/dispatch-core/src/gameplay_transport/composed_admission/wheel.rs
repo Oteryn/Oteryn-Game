@@ -2,7 +2,6 @@
 
 pub mod house;
 
-use super::super::BundleCollisionIndexExt;
 use super::*;
 
 impl AdmissionOwners<'_, '_, '_> {

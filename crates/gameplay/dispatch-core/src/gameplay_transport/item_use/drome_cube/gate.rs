@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::item_use::drome_cube::gate`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::Digest;
 use super::*;
 
 #[derive(Debug, Clone)]

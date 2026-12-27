@@ -17,9 +17,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scene_items::{
     SceneKey, SceneReceiptIntent,
 };
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{
-    local, matches, native, tile,
-};
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{local, native, tile};
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 use oteryn_protocol_oteryn::world_object::UseDisposition;

@@ -175,6 +175,10 @@ use crate::content::{
 use crate::foundation::MovementFacing;
 
 #[cfg(test)]
+#[allow(
+    hidden_glob_reexports,
+    reason = "the tests call it with a think occurrence"
+)]
 fn shuffled_directions(
     root: &GameplayDecisionRoot,
     occurrence: ThinkOccurrence,

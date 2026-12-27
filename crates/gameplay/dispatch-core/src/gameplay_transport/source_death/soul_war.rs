@@ -1,7 +1,5 @@
 //! Core part of `gameplay_transport::source_death::soul_war`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::super::BundleCollisionIndexExt;
-use super::super::ConnectionIdentifiers;
 use super::*;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal;

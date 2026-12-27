@@ -3,7 +3,6 @@ pub mod catalogue;
 pub mod command_replay;
 pub mod familiar;
 
-use super::ConnectionIdentifiers;
 use super::connection::UseCommand;
 use super::*;
 use crate::content::native_gameplay::NativeCosmeticsView;

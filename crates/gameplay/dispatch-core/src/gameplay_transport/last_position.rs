@@ -21,7 +21,6 @@ use crate::foundation::GameSessionId;
 use crate::foundation::MovementLocalPosition;
 use crate::foundation::WorldId;
 use crate::gameplay_transport::AdmissionOwners;
-use crate::map::boot::BundleCollisionIndexExt;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;

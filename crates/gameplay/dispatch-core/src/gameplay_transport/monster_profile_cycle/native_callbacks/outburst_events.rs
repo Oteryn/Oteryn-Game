@@ -1,7 +1,6 @@
 //! Pinned creaturescripts_outburst_charge.lua:1-36. Shared Lua DATA stays in
 //! OutburstState; source birth proofs and the physical carrier survive removal.
 
-use super::Digest;
 use super::*;
 use crate::content::native_monster_callbacks::NativeOutburstEvent;
 use crate::content::native_monster_callbacks::QualifiedNativeOutburstEvents;

@@ -14,15 +14,15 @@ pub mod tutorial_movement;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::{CheckoutOutcome, HolderBusy};
 use crate::foundation::GameSessionState;
-#[cfg(any(test, feature = "test-support"))]
-use host::fixture_checkout;
 use host::{
     AdmissionRefusal, AdmissionRetryBudget, ReceiptOutcome, ReceiptReadFailure, checkout_outcome,
     command_refused, flag_busy, flag_checkout, flag_lane_checkout, holder_wait_guarded,
-    item_command_retry_deadline, item_fence_of, operator_event, park_command, park_step,
-    record_committed, record_unresolved, repeatable_read_refusal, report_checkout_failure,
-    transient_preparation, within_operation, without_holder_wait,
+    item_fence_of, operator_event, park_command, park_step, record_committed, record_unresolved,
+    repeatable_read_refusal, report_checkout_failure, transient_preparation, within_operation,
+    without_holder_wait,
 };
+#[cfg(any(test, feature = "test-support"))]
+use host::{fixture_checkout, item_command_retry_deadline};
 use oteryn_gameplay_dispatch_core::gameplay_transport::{
     actor_spell, browse_field, bundle_map_position, connection, container_view, echo_warden,
     hotkey_equip, item_craft, item_look, item_move, item_ref_admission, item_use, item_view,

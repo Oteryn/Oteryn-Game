@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::composed_admission::premium`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::super::BundleCollisionIndexExt;
 use super::*;
 use crate::durability::fresh_admission::FreshAdmissionCheck;
 use crate::durability::fresh_admission::FreshAdmissionDecision;

@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::item_craft::dispenser`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::Digest;
 use super::MapFacts;
 use super::*;
 use crate::durability::item_loop_move::LoopGround;

@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::source_death::uncredited`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::super::BundleCollisionIndexExt;
 use crate::durability::item_mint::BakragoreDeathLoot;
 use crate::durability::item_mint::CORPSE_MATERIALIZATION_PURPOSE_KEY;
 use crate::durability::item_mint::CommittedItemMint;

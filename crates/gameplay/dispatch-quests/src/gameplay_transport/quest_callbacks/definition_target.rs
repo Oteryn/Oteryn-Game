@@ -14,7 +14,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::definiti
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::definition_target::{
     GroundUseProof, GroundUseTurn, PendingGroundUse,
 };
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{matches, native};
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::native;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseIntent};

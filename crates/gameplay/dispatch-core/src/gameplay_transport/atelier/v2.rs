@@ -1,7 +1,6 @@
 //! Core part of `gameplay_transport::atelier::v2`, moved unchanged from `oteryn-gameplay-dispatch`.
 
 use crate::durability::character_wheel::WheelPresentationRead;
-use crate::gameplay_transport::AdmissionOwners;
 
 impl crate::gameplay_transport::AdmissionOwners<'_, '_, '_> {
     pub async fn atelier_wheel_read(

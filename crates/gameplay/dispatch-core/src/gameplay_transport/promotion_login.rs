@@ -2,7 +2,6 @@
 
 pub mod house_transfer;
 
-use super::ConnectionIdentifiers;
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

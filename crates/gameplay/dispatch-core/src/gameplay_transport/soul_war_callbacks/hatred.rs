@@ -1,6 +1,5 @@
 //! Core part of `gameplay_transport::soul_war_callbacks::hatred`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::Digest;
 use super::*;
 use crate::foundation::GameSessionId;
 use oteryn_gameplay_encounters::bosses::goshnars_hatred::BurningForm;

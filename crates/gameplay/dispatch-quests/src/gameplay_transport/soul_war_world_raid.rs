@@ -7,7 +7,6 @@ use crate::durability::raid_runner::ClaustrophobicRaidCue;
 use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
-use crate::map::boot::BundleCollisionIndexExt;
 use crate::movement::monster_map::CurrentMonsterMap;
 use oteryn_gameplay_encounter_rules::raid::source_claustrophobic::Position;
 use oteryn_gameplay_encounter_rules::raid::source_claustrophobic::{Effect, spec};

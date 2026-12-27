@@ -6,7 +6,6 @@ use crate::foundation::{
 };
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use crate::gameplay_transport::raid_live_world::GRIMVALE;
-use crate::map::boot::BundleCollisionIndexExt;
 
 pub struct SavedReturn {
     pub actor: ExactActorRef,

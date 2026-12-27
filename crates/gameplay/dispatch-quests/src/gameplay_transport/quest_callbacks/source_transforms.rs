@@ -10,7 +10,7 @@ use crate::map::facts::QuestCallbackProjection;
 use crate::map::overlay::TilePos;
 use crate::map::view::{MapFacts, placement_key};
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{matches, tile};
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::tile;
 use oteryn_gameplay_quests::quest::world_callbacks;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position, TargetTransform};
 use oteryn_protocol_oteryn::world_object::UseDisposition;

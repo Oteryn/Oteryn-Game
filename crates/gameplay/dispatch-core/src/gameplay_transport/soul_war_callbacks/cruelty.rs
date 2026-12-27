@@ -25,7 +25,6 @@ fn loads_cruelty_rules() {
 
 pub mod maw;
 
-use super::Digest;
 use super::*;
 
 #[derive(Debug)]
