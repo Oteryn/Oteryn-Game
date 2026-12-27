@@ -42,7 +42,7 @@ pub(super) fn spawn(
 }
 
 #[test]
-fn narrow_icons_leave_the_whole_button_clickable() {
+fn narrow_icons_leave_the_whole_button_clickable() -> Result<(), &'static str> {
     let mut world = World::new();
     let button = spawn(
         &mut world.commands(),
@@ -52,12 +52,16 @@ fn narrow_icons_leave_the_whole_button_clickable() {
         20.,
     );
     world.flush();
-    let frame = world.get::<Node>(button).unwrap();
+    let frame = world.get::<Node>(button).ok_or("button node")?;
     assert_eq!((frame.width, frame.height), (px(20.), px(20.)));
-    let child = world.get::<Children>(button).unwrap()[0];
-    let icon = world.get::<Node>(child).unwrap();
+    let child = *world
+        .get::<Children>(button)
+        .and_then(|children| children.first())
+        .ok_or("icon")?;
+    let icon = world.get::<Node>(child).ok_or("icon node")?;
     assert_eq!((icon.width, icon.height), (px(13.), px(16.)));
     assert_eq!(icon.margin.right, px(1.));
-    let picking = world.get::<Pickable>(child).unwrap();
+    let picking = world.get::<Pickable>(child).ok_or("icon picking")?;
     assert!(!picking.is_hoverable && !picking.should_block_lower);
+    Ok(())
 }
