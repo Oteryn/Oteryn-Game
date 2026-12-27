@@ -614,6 +614,9 @@ pub struct ToolOnOther {
     pub targets: Vec<u16>,
     #[serde(default)]
     pub area: Option<Area>,
+    /// The item answers only while it holds this fluid. None means full or empty.
+    #[serde(default, deserialize_with = "written")]
+    pub fluid: Option<u8>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -1225,6 +1228,7 @@ impl On {
                     && tool.targets.len() <= MAX_POSITIONS
                     && area_or_none(&tool.area)
                     && (tool.area.is_some() || !tool.targets.is_empty())
+                    && tool.fluid.is_none_or(|fluid| (1..=20).contains(&fluid))
             }
             Self::Step(step) => {
                 tiles_of(&step.positions, &step.area, step.appearance)
@@ -1493,6 +1497,12 @@ impl ToolOnOther {
     pub fn answers(&self, at: Position, appearance: u16) -> bool {
         self.area.is_none_or(|area| area.contains(at))
             && (self.targets.is_empty() || self.targets.contains(&appearance))
+    }
+
+    /// Whether an item that holds this fluid, or none, may answer.
+    #[must_use]
+    pub fn accepts_fluid(&self, held: Option<u8>) -> bool {
+        self.fluid.is_none() || self.fluid == held
     }
 }
 

@@ -1056,9 +1056,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 )
             })
             .find_map(|item| {
-                quest_scripts::of_tools()
-                    .iter()
-                    .find(|(tool, _)| tool.takes(&item.definition.production_key, at, shown))
+                let fluid = inventory.fluids.get(&item.item_instance_id).copied();
+                quest_scripts::of_tools().iter().find(|(tool, _)| {
+                    tool.takes(&item.definition.production_key, at, shown)
+                        && tool.accepts_fluid(fluid)
+                })
             })
             .map(|(_, script)| *script)?;
         let session = command.game_session_id;

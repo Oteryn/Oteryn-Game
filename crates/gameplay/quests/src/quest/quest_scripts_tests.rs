@@ -120,6 +120,22 @@ fn an_item_answers_only_the_objects_of_its_row() -> TestResult {
     assert!(!tool.takes("oteryn:item.tibia.i22255", near, 500));
     assert!(!tool.takes("oteryn:item.tibia.i22254", near, 501));
     assert!(!tool.takes("oteryn:item.tibia.i22254", below, 500));
+    assert!(tool.accepts_fluid(None) && tool.accepts_fluid(Some(5)));
+
+    let vial = |fluid: u8| {
+        let mut row = row();
+        row["on"] = json!({"tool": {
+            "items": ["oteryn:item.tibia.i2874"], "targets": [500], "fluid": fluid
+        }});
+        read(row)
+    };
+    let blood = vial(5)?;
+    let On::Tool(tool) = &blood.on else {
+        return Err("vial".into());
+    };
+    assert!(tool.accepts_fluid(Some(5)));
+    assert!(!tool.accepts_fluid(Some(1)) && !tool.accepts_fluid(None));
+    assert!(vial(0).is_err() && vial(21).is_err());
     Ok(())
 }
 
