@@ -68,6 +68,7 @@ oteryn-gameplay-entities = { version = "=0.1.0", path = "../entities", features 
 oteryn-gameplay-foundation = { version = "=0.1.0", path = "../foundation", features = ["test-support"] }
 oteryn-gameplay-monster-ai = { version = "=0.1.0", path = "../monster-ai", features = ["test-support"] }
 oteryn-gameplay-quests = { version = "=0.1.0", path = "../quests", features = ["test-support"] }
+tokio = { workspace = true, features = ["test-util", "macros"] }
 oteryn-gameplay-social = { version = "=0.1.0", path = "../social", features = ["test-support"] }
 oteryn-gameplay-spell = { version = "=0.1.0", path = "../spell", features = ["test-support"] }
 oteryn-gameplay-world = { version = "=0.1.0", path = "../world", features = ["test-support"] }
