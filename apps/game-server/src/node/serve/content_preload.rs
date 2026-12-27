@@ -1,0 +1,199 @@
+//! Parses the large embedded content before the node is ready.
+//!
+//! The content is compiled in, and each owner keeps it behind a `LazyLock`. Without this step the
+//! first player action that needs a large document would parse it under the runtime lock or
+//! inside an open transaction.
+
+type Preload = (&'static str, fn());
+
+/// One entry per owner of an embedded document of at least [`tests::LARGE`] bytes.
+const PRELOADS: [Preload; 15] = [
+    ("map facts", crate::map::facts::preload_content),
+    ("rope spots", crate::map::floor::preload_content),
+    (
+        "primal pool",
+        oteryn_gameplay_content::content::bosses::primal_closure::preload_content,
+    ),
+    (
+        "callback areas",
+        oteryn_gameplay_content::content::native_monster_callbacks::preload_content,
+    ),
+    (
+        "daily layers",
+        oteryn_gameplay_world_change::daily::preload_content,
+    ),
+    ("world changes", || {
+        oteryn_gameplay_world_change::owner::encounters::definitions();
+    }),
+    (
+        "ice seals",
+        oteryn_gameplay_quests::quest::ice_islands_seals::callbacks::preload_content,
+    ),
+    (
+        "area heals",
+        oteryn_gameplay_combat::creature_area_heal::preload_content,
+    ),
+    (
+        "imbuements",
+        oteryn_gameplay_items::imbuement::preload_content,
+    ),
+    (
+        "tentacle health",
+        oteryn_gameplay_encounters::bosses::tentacles::native_death::preload_content,
+    ),
+    (
+        "taint zones",
+        oteryn_gameplay_encounters::soul_war_taint_teleport::preload_content,
+    ),
+    (
+        "creature source items",
+        oteryn_gameplay_durability::durability::creature_source_items::preload_content,
+    ),
+    (
+        "dispatch",
+        oteryn_gameplay_dispatch::gameplay_transport::preload_content,
+    ),
+    ("timed NPCs", super::bundle_npcs::preload_content),
+    ("raids", super::super::raid_scheduler::preload_content),
+];
+
+/// The running parses. Boot continues meanwhile and joins them before the Channel starts.
+pub(super) struct Running(Vec<std::io::Result<std::thread::JoinHandle<()>>>);
+
+pub(super) fn start() -> Running {
+    Running(
+        PRELOADS
+            .iter()
+            .map(|(name, load)| {
+                std::thread::Builder::new()
+                    .name(format!("preload {name}"))
+                    .stack_size(8 * 1024 * 1024)
+                    .spawn(load)
+            })
+            .collect(),
+    )
+}
+
+impl Running {
+    /// Content that does not parse refuses the boot instead of a later player action.
+    pub(super) fn finish(self) -> Result<(), super::BootError> {
+        // Join every thread, also after a failure.
+        let loaded = self
+            .0
+            .into_iter()
+            .map(|thread| thread.is_ok_and(|thread| thread.join().is_ok()))
+            .fold(true, |all, loaded| all && loaded);
+        if loaded {
+            Ok(())
+        } else {
+            Err(super::BootError::Readiness("embedded content"))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    /// A smaller document parses in well under a millisecond.
+    pub(super) const LARGE: u64 = 64 * 1024;
+
+    /// Large statics that need no preload, with the reason.
+    const EXEMPT: [(&str, &str); 6] = [
+        // Read by the preloaded values of the same module.
+        ("daily.rs", "MAP"),
+        ("bundle_npcs.rs", "CELLS"),
+        ("phosphorus.rs", "JOURNEY"),
+        // Forced through `definitions()`.
+        ("encounters.rs", "SOURCE"),
+        // Read while the Channel admits its NPCs, before readiness.
+        ("conditional.rs", "PLACEMENTS"),
+        // An offline import tool, not part of the node.
+        ("cw2_b1_import.rs", "NATIVE_ITEM_BATCH"),
+    ];
+
+    #[test]
+    fn embedded_content_preloads() {
+        assert!(super::start().finish().is_ok());
+    }
+
+    fn sources(directory: &Path, found: &mut Vec<PathBuf>) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(directory)? {
+            let path = entry?.path();
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            if path.is_dir() {
+                if !name.contains("tests") && name != "target" {
+                    sources(&path, found)?;
+                }
+            } else if name.ends_with(".rs") && !name.ends_with("tests.rs") {
+                found.push(path);
+            }
+        }
+        Ok(())
+    }
+
+    /// The size of the documents that one static's text includes.
+    fn included(text: &str, file: &Path) -> u64 {
+        text.split("include_str!(")
+            .skip(1)
+            .chain(text.split("include_bytes!(").skip(1))
+            .filter_map(|rest| {
+                let path = rest.trim_start().strip_prefix('"')?.split('"').next()?;
+                Some(std::fs::metadata(file.parent()?.join(path)).ok()?.len())
+            })
+            .sum()
+    }
+
+    /// A new large embedded document needs an entry here or a recorded reason.
+    #[test]
+    fn every_large_embedded_document_is_preloaded() -> std::io::Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut files = Vec::new();
+        sources(&root.join("crates/gameplay"), &mut files)?;
+        sources(&root.join("apps/game-server/src"), &mut files)?;
+        let (mut large, mut missing) = (0, Vec::new());
+        for file in files {
+            let source = std::fs::read_to_string(&file)?;
+            let mut rest = source.as_str();
+            while let Some(at) = rest.find("static ") {
+                let indent = rest[..at].len() - rest[..at].trim_end_matches([' ', '\t']).len();
+                rest = &rest[at + "static ".len()..];
+                let name = rest.split(':').next().unwrap_or_default();
+                if name.is_empty()
+                    || !name
+                        .bytes()
+                        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+                {
+                    continue;
+                }
+                // The item ends at the first line of its own indentation that ends with `;`.
+                let end = rest
+                    .match_indices(";\n")
+                    .map(|(end, _)| end)
+                    .find(|end| {
+                        let line = rest[..*end]
+                            .rfind('\n')
+                            .map_or("", |start| &rest[start + 1..*end]);
+                        line.len() - line.trim_start().len() <= indent + 4
+                            && rest[..*end].matches('{').count()
+                                == rest[..*end].matches('}').count()
+                    })
+                    .unwrap_or(rest.len());
+                let item = &rest[..end];
+                if !item.contains("LazyLock") || included(item, &file) < LARGE {
+                    continue;
+                }
+                large += 1;
+                let short = file.file_name().unwrap_or_default().to_string_lossy();
+                let forced = source.contains(&format!("LazyLock::force(&{name});"))
+                    && source.contains("fn preload_content()");
+                if !forced && !EXEMPT.contains(&(&short, name)) {
+                    missing.push(format!("{}: {name}", file.display()));
+                }
+            }
+        }
+        assert!(large >= 15, "the scan found only {large} large documents");
+        assert!(missing.is_empty(), "no preload for {missing:#?}");
+        Ok(())
+    }
+}

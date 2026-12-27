@@ -46,6 +46,11 @@ struct RaidProjection<'a> {
     serpent_stage: u8,
 }
 
+/// Checks the raid projection before the node serves.
+pub(super) fn preload_content() {
+    std::sync::LazyLock::force(&RAID_PROJECTION);
+}
+
 // Invalid embedded content is a build defect. Never use a partial catalogue.
 #[allow(clippy::expect_used)]
 static RAID_PROJECTION: std::sync::LazyLock<RaidProjection<'static>> =

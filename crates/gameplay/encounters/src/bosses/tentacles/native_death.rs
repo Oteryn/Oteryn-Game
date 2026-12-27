@@ -97,29 +97,33 @@ mod tests;
 
 // Read the existing Creature profiles once, keeping the callback's exact identity check.
 #[allow(clippy::expect_used)] // Malformed embedded creature definitions are a build defect.
+static HEALTH: std::sync::LazyLock<std::collections::HashMap<String, i64>> =
+    std::sync::LazyLock::new(|| {
+        let shard: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../content/creatures/definitions/creatures-01500-01999.json"
+        ))
+        .expect("creature definitions");
+        shard["records"]
+            .as_array()
+            .expect("creature records")
+            .iter()
+            .filter_map(|record| {
+                let key = record["definition"]["identity"]["key"].as_str()?;
+                crystal_tentacle_line(key.as_bytes()).ok()?;
+                Some((
+                    key.to_owned(),
+                    record["authoring"]["profile"]["health"].as_i64()?,
+                ))
+            })
+            .collect()
+    });
 fn tentacle_health(key: &str) -> Result<i64, CarrierError> {
-    static HEALTH: std::sync::LazyLock<std::collections::HashMap<String, i64>> =
-        std::sync::LazyLock::new(|| {
-            let shard: serde_json::Value = serde_json::from_str(include_str!(
-                "../../../../../../content/creatures/definitions/creatures-01500-01999.json"
-            ))
-            .expect("creature definitions");
-            shard["records"]
-                .as_array()
-                .expect("creature records")
-                .iter()
-                .filter_map(|record| {
-                    let key = record["definition"]["identity"]["key"].as_str()?;
-                    crystal_tentacle_line(key.as_bytes()).ok()?;
-                    Some((
-                        key.to_owned(),
-                        record["authoring"]["profile"]["health"].as_i64()?,
-                    ))
-                })
-                .collect()
-        });
     HEALTH
         .get(key)
         .copied()
         .ok_or(CarrierError::CreatureTargetMismatch)
+}
+/// Parses the large embedded content of this module before the node serves.
+pub fn preload_content() {
+    std::sync::LazyLock::force(&HEALTH);
 }

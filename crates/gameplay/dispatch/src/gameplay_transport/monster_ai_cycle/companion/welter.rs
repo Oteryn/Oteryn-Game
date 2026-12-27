@@ -115,6 +115,10 @@ struct BroodEffects {
     egg: u16,
     hatch: u16,
 }
+/// Parses the large embedded content of this module before the node serves.
+pub(in crate::gameplay_transport) fn preload_content() {
+    std::sync::LazyLock::force(&CUES);
+}
 // Resolve the same client bindings once, outside the per-creature loop.
 #[allow(clippy::expect_used)]
 static CUES: std::sync::LazyLock<BroodEffects> = std::sync::LazyLock::new(|| {

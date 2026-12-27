@@ -406,6 +406,13 @@ use {
     oteryn_gameplay_domain::domain::carrier_values::CarrierError,
 };
 
+/// Parses this crate's large embedded documents before the node serves.
+pub fn preload_content() {
+    monster_ai_cycle::companion::welter::preload_content();
+    quest_callbacks::phosphorus::preload_content();
+    world_respawns::secret_chamber_blooms::preload_content();
+}
+
 /// Registered Server Seam hard maximum of pre-admission connections
 /// (`NET03-PREADMISSION-CONNECTIONS`). A player who is online holds none of them.
 pub const MAX_CONNECTIONS: usize = 256;
