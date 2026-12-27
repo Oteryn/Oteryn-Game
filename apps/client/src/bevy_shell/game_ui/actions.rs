@@ -35,6 +35,7 @@ use bevy::{
 use oteryn_client_ui_bevy as source;
 
 mod arrows;
+mod skin;
 mod cooldown;
 #[cfg(test)]
 mod cooldown_tests;
@@ -109,6 +110,7 @@ struct CooldownLine;
 
 pub(super) fn install(app: &mut App) {
     editor::install(app);
+    skin::install(app);
     app.init_resource::<editor::EditorState>()
         .init_resource::<SlotMenu>()
         .init_resource::<BarCapacities>()

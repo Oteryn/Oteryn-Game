@@ -21,6 +21,17 @@ impl Icons {
         self.0.get(key)
     }
 }
+const ARROWS: &[(&str, &str)] = &[
+    ("arrow-left", "arrow-left"),
+    ("arrow-right", "arrow-right"),
+    ("arrow-up", "arrow-up"),
+    ("arrow-down", "arrow-down"),
+    ("double-arrow-left", "double-arrow-left"),
+    ("double-arrow-right", "double-arrow-right"),
+    ("double-arrow-up", "double-arrow-up"),
+    ("double-arrow-down", "double-arrow-down"),
+];
+const LOCKS: &[(&str, &str)] = &[("locked", "locked"), ("unlocked", "unlocked")];
 const SKILLS: &[(&str, &str)] = &[
     ("Magic", "magic"),
     ("Fist", "fist"),
@@ -144,6 +155,8 @@ pub(super) fn setup(mut commands: Commands, mut images: Option<ResMut<Assets<Ima
     };
     let mut map = Icons::default();
     for (keys, prefix, path, mode) in [
+        (ARROWS, "bar-", "game/actionbar/", 7),
+        (LOCKS, "bar-", "game/actionbar/", 8),
         (SKILLS, "", "icons/icon_", 0),
         (BUTTONS, "control-", "options/", 1),
         (FILTERS, "battle-filter-", "game/battle/icon-battlelist-", 0),
@@ -165,6 +178,8 @@ pub(super) fn setup(mut commands: Commands, mut images: Option<ResMut<Assets<Ima
                     4 => dim == UVec2::new(12, 11),
                     5 => dim == UVec2::splat(16),
                     6 => dim == UVec2::new(24, 12),
+                    7 => dim == UVec2::new(17, 51),
+                    8 => dim == UVec2::new(8, 12),
                     _ => dim.max_element() <= 20,
                 } {
                     return None;

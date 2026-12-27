@@ -50,6 +50,12 @@ F10 opens the live inspector. Select a widget and check its source file, line, g
 
 Repeat at 1280 x 720, 1920 x 1080 and 2560 x 1440. Check bottom chat, toolbar, unclipped glyphs and both states of a filter. Collapse and restore Battle List by clicking its scaled header control. Recheck after returning to the baseline. Record the commit, backend, resolution, zoom and reference revision with each result. Keep captures, local profiles, scratch files and credentials out of Git.
 
+## Checking action bar controls
+
+The local game/actionbar folder under OTERYN_UI_ICON_ROOT is optional. The arrow-left, arrow-right, arrow-up and arrow-down PNG files and their double-arrow counterparts are one set. Each 17 by 51 sheet contains three stacked frames for normal, pressed and disabled states. If any direction is missing, the preview keeps the text arrows for all orientations. The 8 by 12 locked.png and unlocked.png files are a separate pair.
+
+Start at the first slot and check that the previous and first controls are disabled. Move one slot, jump to the end and return to the start. Check the same sequence on a vertical bar. Toggle the lock twice to preserve the original state. Empty slots are expected without assigned actions. The numbers are key bindings and do not supply item or spell artwork.
+
 ## Checking console icons
 
 The optional local icon directory supplies ui/console_buttons.png for the channel list, close and ignore buttons. The tab arrows use ui/console_flash_left.png and ui/console_flash_right.png. The voice selector switches to local art only when console_say.png, console_yell.png and console_whisper.png are all present under ui/. The preview retains the existing controls and text when a sheet is missing or has unexpected dimensions.
