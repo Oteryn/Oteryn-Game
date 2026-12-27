@@ -556,6 +556,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     }
                 }
             }
+            Action::Wave(wave) => {
+                self.strike_before((&*runtime, &mut *states), map, (turn, place), wave);
+            }
             Action::Lock {
                 lock,
                 scope,

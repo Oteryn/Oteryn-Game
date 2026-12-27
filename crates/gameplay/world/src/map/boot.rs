@@ -2845,6 +2845,24 @@ pub mod tests {
         door_world_with(door_items)
     }
 
+    /// [`door_world`] whose door tile belongs to `house`.
+    pub fn door_world_of_house(house: u32) -> Result<BundleWorld, Box<dyn Error>> {
+        let (bytes, load) = bundle_with_house(
+            "oteryn:item.tibia.i1629",
+            0,
+            "oteryn:item.tibia.i1000",
+            1,
+            house,
+        );
+        Ok(boot(
+            &bytes,
+            &pins(load, 2),
+            WorldId::decode(&id(1))?,
+            ChannelId::decode(&id(2))?,
+            door_items,
+        )?)
+    }
+
     #[test]
     fn soulpit_private_bundle_forks_scope_overlay_and_door_facts() -> Result<(), Box<dyn Error>> {
         let source = door_world()?;

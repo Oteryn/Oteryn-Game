@@ -4,6 +4,7 @@ use crate::foundation::WorldId;
 use crate::gameplay_transport::actor_spell::tests::{FACTS, runtime_with_player};
 use crate::map::boot::BundleCollisionIndexExt;
 use crate::map::boot::tests::{DOOR_AT, door_key, door_world};
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::script_actors::RewardScripts;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use serde_json::json;
 
@@ -58,6 +59,61 @@ fn a_lock_is_taken_before_the_commit_and_opens_when_the_row_fails() -> TestResul
     scripts.lock(shared.clone(), 5_000, 40);
     scripts.fail(ROW, &first);
     assert!(scripts.is_locked(&shared, 50), "a renewed lock stays");
+    Ok(())
+}
+
+#[test]
+fn a_talk_that_ends_before_its_commit_opens_the_locks_it_took() -> TestResult {
+    const TALK: &str = "oteryn:quest-reward/test/seance";
+    let (script, first) = (script()?, turn(0x75, 1)?);
+    let shared = lock_key("test", LockScope::Shared, &first);
+    let registry = std::sync::Mutex::new(Scripts::default());
+    let locked = |at| -> Result<bool, String> {
+        let registry = registry.lock().map_err(|error| error.to_string())?;
+        Ok(registry.is_locked(&shared, at))
+    };
+    registry.lock().map_err(|error| error.to_string())?.pass(
+        TALK,
+        &first,
+        std::iter::once(script),
+        10,
+    );
+    let mut scripts = RewardScripts {
+        registry: &registry,
+        pending: Some((TALK.to_owned(), first.clone())),
+    };
+    assert!(locked(20)?);
+    // The commit takes them out, and the lock runs its time.
+    let pending = scripts.pending.take();
+    drop(scripts);
+    assert!(locked(20)?);
+    drop(RewardScripts {
+        registry: &registry,
+        pending,
+    });
+    assert!(!locked(20)?);
+    Ok(())
+}
+
+#[test]
+fn a_lock_with_uses_opens_with_the_last_one() -> TestResult {
+    let first = turn(0x76, 1)?;
+    let water = lock_key("water", LockScope::Player, &first);
+    let mut scripts = Scripts::default();
+    assert!(!scripts.use_lock(&water, 3, 0), "nobody took the lock");
+    scripts.lock(water.clone(), 1_000, 0);
+    assert_eq!(
+        [1, 2, 3].map(|at| scripts.use_lock(&water, 3, at)),
+        [true, true, false]
+    );
+    assert!(!scripts.is_locked(&water, 4), "it can be taken again");
+    // A renewed lock does not remember the uses of the one before.
+    scripts.lock(water.clone(), 1_000, 10);
+    assert!(scripts.use_lock(&water, 3, 11));
+    assert!(scripts.use_lock(&water, 3, 12));
+    scripts.lock(water.clone(), 2_000, 13);
+    assert!(scripts.use_lock(&water, 3, 14));
+    assert!(!scripts.use_lock(&water, 3, 5_000_000), "its time is over");
     Ok(())
 }
 

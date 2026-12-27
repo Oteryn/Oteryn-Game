@@ -3015,10 +3015,14 @@ impl BundleFacts {
     /// Match an exact authored counterpart only while the retained base object is bare.
     /// Sparse placements and plain palette entries share the same original appearance proof.
     pub fn quest_callback_native_object(&self, key: u64, id: u32, appearance: u16) -> bool {
-        let Some((pos, _)) = view::placement_of(key) else {
-            return false;
-        };
-        if self.house_tile(pos) || self.base_hidden(key) {
+        view::placement_of(key).is_some_and(|(pos, _)| !self.house_tile(pos))
+            && self.quest_callback_bare_object(key, id, appearance)
+    }
+
+    /// [`Self::quest_callback_native_object`] of a house tile too. Only for a callback that
+    /// leaves the map as it is, such as the ore wagon inside the Lost Cavern.
+    pub fn quest_callback_bare_object(&self, key: u64, id: u32, appearance: u16) -> bool {
+        if self.base_hidden(key) {
             return false;
         }
         let index = match self.placements.binary_search_by_key(&key, |(k, _)| *k) {
