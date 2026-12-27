@@ -2044,6 +2044,15 @@
     },
     {
       "kind": "gameplay",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "current": "ea43589a7e4f40c773a630173d639c013e7ef1c751f19273dcdb33c50f05df5c",
+      "previous": [
+        "331926c8de6656860588d4d5afddc54b626bc68729a1a53332d19f57d3ec7dad"
+      ],
+      "note": "Final fight without the guardian phase. Measured with quest_definition_hashes on e659312230 and 86201f852f."
+    },
+    {
+      "kind": "gameplay",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "current": "a28bdf3cb4ad3b9f5d3b0a404710b73e0aed113d11072f092615c7676840843d",
       "previous": [
@@ -3458,6 +3467,48 @@
       "unit": "f8af03dc54dafba9eabf82270507f9950e1d228aa7f4a3d8a030493f8f8419d6",
       "train": "331926c8de6656860588d4d5afddc54b626bc68729a1a53332d19f57d3ec7dad",
       "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "2c5453b476d04277fef5fcb9a0816805c039d3361eea70bf28ffda1846693c8f",
+      "train": "ea43589a7e4f40c773a630173d639c013e7ef1c751f19273dcdb33c50f05df5c",
+      "note": "Final fight without the guardian phase. Measured with quest_definition_hashes on e659312230 and 86201f852f."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "69a1b3cfaa0d7f3b921da0ea7bb3bafd1de62a22e484e4c333541ba29c9b2a79",
+      "train": "ea43589a7e4f40c773a630173d639c013e7ef1c751f19273dcdb33c50f05df5c",
+      "note": "Final fight without the guardian phase. Measured with quest_definition_hashes on e659312230 and 86201f852f."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620",
+      "train": "ea43589a7e4f40c773a630173d639c013e7ef1c751f19273dcdb33c50f05df5c",
+      "note": "Final fight without the guardian phase. Measured with quest_definition_hashes on e659312230 and 86201f852f."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "e7b93071256675e0761e1f327fdedbd5aa17626185b4c01dec3d8dfe505cb6a9",
+      "train": "ea43589a7e4f40c773a630173d639c013e7ef1c751f19273dcdb33c50f05df5c",
+      "note": "Final fight without the guardian phase. Measured with quest_definition_hashes on e659312230 and 86201f852f."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "f8af03dc54dafba9eabf82270507f9950e1d228aa7f4a3d8a030493f8f8419d6",
+      "train": "ea43589a7e4f40c773a630173d639c013e7ef1c751f19273dcdb33c50f05df5c",
+      "note": "Final fight without the guardian phase. Measured with quest_definition_hashes on e659312230 and 86201f852f."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "331926c8de6656860588d4d5afddc54b626bc68729a1a53332d19f57d3ec7dad",
+      "train": "ea43589a7e4f40c773a630173d639c013e7ef1c751f19273dcdb33c50f05df5c",
+      "note": "Final fight without the guardian phase. Measured with quest_definition_hashes on e659312230 and 86201f852f."
     },
     {
       "kind": "content_train_successor",
