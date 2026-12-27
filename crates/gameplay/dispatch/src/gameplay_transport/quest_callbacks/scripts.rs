@@ -26,6 +26,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Turn;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_debts::Owed;
 
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_debts::Debt;

@@ -51,10 +51,10 @@ pub fn spell_uses_a_charge(key: &str) -> bool {
 /// The least time between two writes of a player's count without a list, as the list is saved.
 const UNLISTED_EVERY: Duration = Duration::from_secs(5);
 /// The pause before the end of a session looks at its weapon again.
-const LOOK_AGAIN: Duration = Duration::from_millis(50);
+pub const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
 /// How often a command without a list writes the count again because a swing came after the write.
-const WRITES_BEFORE_COMMAND: usize = 3;
+pub const WRITES_BEFORE_COMMAND: usize = 3;
 
 #[derive(Debug, Clone)]
 pub struct ChargedWeapon {
@@ -203,7 +203,7 @@ pub enum Due {
 
 /// What a look at the rows of used weapons brought.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum UsedWeapons {
+pub enum UsedWeapons {
     Read,
     /// The store is busy or behind the list: try again.
     Later,

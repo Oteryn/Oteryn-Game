@@ -113,7 +113,7 @@ impl ClockCheckpointError {
 }
 
 /// The list saves the wear of what only runs out by time. What has charges too is for the clock.
-fn runs_out_by_time(definition: TimedDefinitionFacts) -> Option<TimedDefinitionFacts> {
+pub fn runs_out_by_time(definition: TimedDefinitionFacts) -> Option<TimedDefinitionFacts> {
     definition.full.charges().is_none().then_some(definition)
 }
 

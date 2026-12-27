@@ -40,7 +40,7 @@ impl Battery {
     }
 
     /// Whether the cannon still takes a Crystal after the loads that wait for their answer.
-    pub(super) fn can_load(&self, cannon: ExactActorRef, waiting: usize) -> bool {
+    pub fn can_load(&self, cannon: ExactActorRef, waiting: usize) -> bool {
         self.exposed_through.is_none()
             && self.index(cannon).is_some_and(|index| {
                 usize::from(self.charge[index]) + waiting * usize::from(CHARGE_PER_CRYSTAL)

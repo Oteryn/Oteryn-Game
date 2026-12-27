@@ -6,6 +6,7 @@ use crate::durability::channel_batch::SaveSession;
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::channel_journal::{ChannelJournal, NotRecorded};
 use crate::gameplay_transport::condition_persistence::is_bare;
+use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::Saved;
 use std::time::Instant;
 
 impl ComposedFreshAdmission<'_, '_, '_> {

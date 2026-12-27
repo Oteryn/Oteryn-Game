@@ -47,11 +47,11 @@ impl InputGate {
     }
 
     /// The Channel settles what is owed before it stops: from now on nobody hits or is hurt.
-    pub(super) fn stand_still(&self) {
+    pub fn stand_still(&self) {
         self.still.cancel();
     }
 
-    pub(super) fn stands_still(&self) -> bool {
+    pub fn stands_still(&self) -> bool {
         self.still.is_cancelled()
     }
 
