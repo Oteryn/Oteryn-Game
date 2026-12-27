@@ -10968,7 +10968,16 @@
         "position": null,
         "unique": 40031,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33956,
+            "y": 31504,
+            "floor": -3
+          },
+          "ordinal": 2,
+          "appearance": 644
+        }
       },
       "lever": null,
       "reversible": false,
@@ -11038,7 +11047,16 @@
         "position": null,
         "unique": 40029,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33955,
+            "y": 31502,
+            "floor": -4
+          },
+          "ordinal": 3,
+          "appearance": 31364
+        }
       },
       "lever": null,
       "reversible": false,
@@ -11073,7 +11091,16 @@
         "position": null,
         "unique": 40030,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33955,
+            "y": 31501,
+            "floor": -3
+          },
+          "ordinal": 3,
+          "appearance": 31365
+        }
       },
       "lever": null,
       "reversible": false,
