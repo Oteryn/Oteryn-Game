@@ -148,6 +148,7 @@ impl Run {
             screen_ready: false,
             step_replies: 0,
             survey: None,
+            escaped: None,
             broken: false,
             leaving: false,
         })
@@ -255,6 +256,8 @@ struct Runner {
     /// The latest step reply already checked for a refusal.
     step_replies: u64,
     survey: Option<survey::Survey>,
+    /// When the logout step last pressed Escape to uncover its button.
+    escaped: Option<Instant>,
     /// A survey found something that does not work.
     broken: bool,
     /// The run already failed and only logs the character out.
@@ -338,6 +341,7 @@ impl Runner {
                 }
             }),
             logged_out: Milestone::LoggedOut.observed(flags),
+            surveyed: self.survey.as_ref().is_some_and(survey::Survey::done),
             failure: if Milestone::AdmissionFailed.observed(flags) {
                 Some("admission_failed")
             } else if Milestone::SessionEnded.observed(flags) {
@@ -529,6 +533,17 @@ fn drive(
             .iter()
             .filter_map(|(entity, reply)| reply.confirms_logout().then_some(entity)),
     );
+    if runner.driver.logging_out()
+        && targets[Input::RequestLogout as usize].is_none()
+        && targets[Input::ConfirmLogout as usize].is_none()
+        && runner
+            .escaped
+            .is_none_or(|last| last.elapsed() >= survey::SETTLE)
+    {
+        // A window left open covers the logout button; the player closes it with Escape.
+        survey::press_escape(&mut controls);
+        runner.escaped = Some(Instant::now());
+    }
     if runner.driver.surveying() {
         let mut survey = runner
             .survey

@@ -22,11 +22,16 @@ pub(super) use screen::Screen;
 use screen::{Shown, id};
 
 /// How long a window gets to appear or to go away.
-const SETTLE: Duration = Duration::from_millis(1_500);
+pub(super) const SETTLE: Duration = Duration::from_millis(1_500);
 /// How long the server gets to confirm an attack.
 const TARGET: Duration = Duration::from_secs(5);
 /// How long an attacked monster next to the character may stay unhurt.
 const HURT: Duration = Duration::from_secs(15);
+/// How long the character may take to get next to the attacked monster.
+const REACH: Duration = Duration::from_secs(30);
+/// How long the actors around are watched after the last check, and how long the survey waits
+/// for a monster when there was none.
+const WATCH: Duration = Duration::from_secs(20);
 
 enum Stage {
     Press,
@@ -41,17 +46,20 @@ enum Stage {
         since: Instant,
         escaped: bool,
     },
-    Choose,
     Attack {
         since: Instant,
         target: EntityRef,
     },
     Fight {
+        since: Instant,
         target: EntityRef,
         adjacent: Option<Instant>,
         health: Option<u8>,
     },
-    Watch,
+    Watch {
+        since: Instant,
+    },
+    Done,
 }
 
 pub(super) struct Survey {
@@ -61,11 +69,13 @@ pub(super) struct Survey {
     base: Shown,
     opened: Option<String>,
     stage: Stage,
+    /// The attack was tried, so the survey looks for no other monster.
+    fought: bool,
     motion: Motion,
     findings: Vec<Finding>,
 }
 
-fn press_escape(controls: &mut Controls<'_, '_>) {
+pub(super) fn press_escape(controls: &mut Controls<'_, '_>) {
     let Some(window) = controls.windows.iter().next() else {
         return;
     };
@@ -96,6 +106,7 @@ impl Survey {
             base: Shown::default(),
             opened: None,
             stage: Stage::Press,
+            fought: false,
             motion: Motion::default(),
             findings: Vec::new(),
         }
@@ -137,8 +148,17 @@ impl Survey {
         };
         let entities = play.view.visible_entities();
         self.motion.observe(entities);
+        // Monsters come and go, so the first one in view is attacked between two windows.
+        if !self.fought
+            && matches!(self.stage, Stage::Press | Stage::Watch { .. })
+            && self.attack(now, play)
+        {
+            return;
+        }
         match self.stage {
-            Stage::Press if self.next >= self.windows.len() => self.stage = Stage::Choose,
+            Stage::Press if self.next >= self.windows.len() => {
+                self.stage = Stage::Watch { since: now };
+            }
             Stage::Press => {
                 if let Some(entity) = self.button(controls) {
                     self.base = controls.screen.shown();
@@ -188,20 +208,12 @@ impl Survey {
                 } else {
                     match (self.opened.take(), left) {
                         (None, _) => self.window(Verdict::Broken, "nothing opened"),
-                        (_, Some(left)) => {
-                            self.window(Verdict::Broken, format!("stays open: {left}"));
-                        }
+                        (Some(opened), Some(left)) => self.window(
+                            Verdict::Broken,
+                            format!("{opened} after the first press, stays: {left}"),
+                        ),
                         (Some(opened), None) => self.window(Verdict::Works, opened),
                     }
-                }
-            }
-            Stage::Choose => {
-                let own = play.view.own_position();
-                if let Some(target) = nearest_monster(entities, own)
-                    && let Some((_, false)) = play.view.row_attack_target(target, &play.link)
-                    && play.link.request_context_combat(target, false)
-                {
-                    self.stage = Stage::Attack { since: now, target };
                 }
             }
             Stage::Attack { since, target } => {
@@ -213,31 +225,36 @@ impl Survey {
                             "the server confirmed the target",
                         ));
                         self.stage = Stage::Fight {
+                            since: now,
                             target,
                             adjacent: None,
                             health: None,
                         };
                     }
                     // The monster left the view: this says nothing about the attack.
-                    None => self.stage = Stage::Choose,
+                    None => {
+                        self.fought = false;
+                        self.stage = Stage::Press;
+                    }
                     Some((_, false)) if now.duration_since(since) >= TARGET => {
                         self.findings.push(Finding::new(
                             "attack_target",
                             Verdict::Broken,
                             "no confirmed target after 5 s",
                         ));
-                        self.stage = Stage::Watch;
+                        self.stage = Stage::Press;
                     }
                     Some(_) => {}
                 }
             }
             Stage::Fight {
+                since,
                 target,
                 mut adjacent,
                 health: first,
             } => {
                 let Some(row) = entities.iter().find(|row| row.entity == target) else {
-                    self.stage = Stage::Watch;
+                    self.stage = Stage::Press;
                     return;
                 };
                 let current = health(row);
@@ -247,30 +264,58 @@ impl Survey {
                     adjacent.get_or_insert(now);
                 }
                 let unhurt = adjacent.is_some_and(|since| now.duration_since(since) >= HURT);
-                if hurt || unhurt {
+                let unreached = adjacent.is_none() && now.duration_since(since) >= REACH;
+                if hurt || unhurt || unreached {
                     self.findings.push(Finding::new(
                         "attack_hurts",
                         if hurt {
                             Verdict::Works
-                        } else if current.is_none() {
+                        } else if current.is_none() || unreached {
                             Verdict::NotTested
                         } else {
                             Verdict::Broken
                         },
-                        format!("health {first:?} -> {current:?}"),
+                        if unreached {
+                            "the character did not get next to the monster".into()
+                        } else {
+                            format!("health {first:?} -> {current:?}")
+                        },
                     ));
                     play.link.request_context_combat(target, true);
-                    self.stage = Stage::Watch;
+                    self.stage = Stage::Press;
                 } else {
                     self.stage = Stage::Fight {
+                        since,
                         target,
                         adjacent,
                         health: first,
                     };
                 }
             }
-            Stage::Watch => {}
+            Stage::Watch { since } => {
+                if now.duration_since(since) >= WATCH {
+                    self.stage = Stage::Done;
+                }
+            }
+            Stage::Done => {}
         }
+    }
+
+    /// Attacks the nearest monster that the client offers as a target.
+    fn attack(&mut self, now: Instant, play: &crate::bevy_shell::owner::ActivePlay) -> bool {
+        let own = play.view.own_position();
+        if let Some(target) = nearest_monster(play.view.visible_entities(), own)
+            && let Some((_, false)) = play.view.row_attack_target(target, &play.link)
+            && play.link.request_context_combat(target, false)
+        {
+            self.fought = true;
+            self.stage = Stage::Attack { since: now, target };
+        }
+        matches!(self.stage, Stage::Attack { .. })
+    }
+
+    pub fn done(&self) -> bool {
+        matches!(self.stage, Stage::Done)
     }
 
     /// Every check with its result; a check that the step had no time for is `not_tested`.
@@ -283,7 +328,7 @@ impl Survey {
                 self.findings.push(Finding::new(
                     name,
                     Verdict::NotTested,
-                    "no monster to attack",
+                    "no monster to attack, or it left the view",
                 ));
             }
         }

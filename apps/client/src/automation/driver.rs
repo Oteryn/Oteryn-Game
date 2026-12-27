@@ -44,6 +44,8 @@ pub(crate) struct Observation {
     pub snapshot_committed: bool,
     pub move_replies: MoveReplies,
     pub logged_out: bool,
+    /// The survey went through all its checks.
+    pub surveyed: bool,
     pub failure: Option<&'static str>,
 }
 
@@ -99,6 +101,12 @@ impl Driver {
     }
 
     #[cfg(bevy_shell)]
+    pub fn logging_out(&self) -> bool {
+        let step = self.scenario.steps.get(self.next);
+        step.is_some_and(|step| step.kind == StepKind::Logout)
+    }
+
+    #[cfg(bevy_shell)]
     pub fn surveying(&self) -> bool {
         let step = self.scenario.steps.get(self.next);
         step.is_some_and(|step| step.kind == StepKind::Survey)
@@ -137,7 +145,8 @@ impl Driver {
                     .get_or_insert(observation.move_replies.count);
                 observation.move_replies.count > baseline && observation.move_replies.accepted_move
             }
-            Some(StepKind::Wait | StepKind::Survey) => elapsed,
+            Some(StepKind::Wait) => elapsed,
+            Some(StepKind::Survey) => elapsed || observation.surveyed,
             Some(StepKind::Logout) => observation.logged_out,
         };
         if complete {

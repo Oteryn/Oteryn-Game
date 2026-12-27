@@ -395,13 +395,27 @@ fn automation_wait_ends_after_its_time_or_on_a_session_failure() {
 }
 
 #[test]
-fn automation_survey_lasts_its_whole_time() {
+fn automation_survey_ends_with_its_checks_or_after_its_time() {
     let start = Instant::now();
-    let steps = vec![Step {
-        kind: StepKind::Survey,
-        timeout_seconds: 10,
-    }];
-    let mut driver = Driver::new(Scenario { steps }, start);
+    let survey = || {
+        let steps = vec![Step {
+            kind: StepKind::Survey,
+            timeout_seconds: 10,
+        }];
+        Driver::new(Scenario { steps }, start)
+    };
+    let done = Observation {
+        surveyed: true,
+        ..Observation::default()
+    };
+    assert_eq!(
+        survey().advance(start + Duration::from_secs(1), &done),
+        Transition::StepOk {
+            index: 1,
+            kind: StepKind::Survey
+        },
+    );
+    let mut driver = survey();
     let observation = Observation::default();
     assert_eq!(
         driver.advance(start + Duration::from_secs(9), &observation),
