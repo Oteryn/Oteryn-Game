@@ -164,7 +164,24 @@ async fn play(
     let trees = (1..=3)
         .map(|i| pos(&format!("authored-new-frontier/bait-tree-{i}")))
         .collect::<Result<Vec<_>, _>>()?;
-    let mut places = vec![scout, bone, ray.position, chest];
+    let doors: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../tools/content-schema/world-authoring/samples/quest-door-bindings.json"
+    )))?;
+    let door = |mission: &str| -> TestResult<Position> {
+        let key = dance::QUESTLINE_TRACK.replace("questline", mission);
+        let binding = doors["bindings"]
+            .as_array()
+            .ok_or("doors")?
+            .iter()
+            .find(|r| r["track"] == key)
+            .ok_or("mission door")?;
+        let (x, y, z): (u16, u16, i8) = serde_json::from_value(binding["position"].clone())?;
+        Ok(Position { x, y, floor: -z })
+    };
+    let cave = door("mission01")?;
+    let stairs = door("mission05")?;
+    let mut places = vec![scout, bone, ray.position, chest, cave, stairs];
     places.extend(&peaks);
     places.extend(&trees);
     places.extend(dance::TILES.map(|(x, y, floor)| Position { x, y, floor }));
@@ -273,6 +290,7 @@ async fn play(
     let accept = ["mission", "yes"];
     say(o, a, lazaran, &["help", "yes", "mission", "yes"]).await?;
     state(h, 1, 1, 1).await?;
+    activate(o, a, cave, 1).await?;
     activate(
         o,
         a,
@@ -299,7 +317,7 @@ async fn play(
     assert_eq!(carried(h, 10159).await?, 0);
     say(o, a, lazaran, &accept).await?;
     state(h, 5, 3, 1).await?;
-    say(o, a, ulala, &accept).await?;
+    say(o, a, ulala, &["mission", "krunus"]).await?;
     state(h, 6, 3, 2).await?;
     assert_eq!(counts(h).await?, (0, 0, 0));
     let (mut x, mut y, floor) = dance::TILES[7];
@@ -339,6 +357,7 @@ async fn play(
     }
     say(o, a, ulala, &["mission"]).await?;
     state(h, 10, 5, 1).await?;
+    activate(o, a, stairs, 1).await?;
     activate(o, a, ray.position, ray.ordinal).await?;
     state(h, 11, 5, 2).await?;
     activate(o, a, chest, 1).await?;
