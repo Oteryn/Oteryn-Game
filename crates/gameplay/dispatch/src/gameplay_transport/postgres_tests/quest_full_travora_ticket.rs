@@ -1,10 +1,11 @@
 //! Buy the daily entitlement, sail to Travora and return through the remembered port.
-use super::classic_quests_fixtures::{install_published, talk};
+use super::classic_quests_fixtures::{install_published, talk, talk_expecting};
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::npc_catalogue::travel::TravelRoute;
 use crate::foundation::{ChannelContentPin, WorldId};
 use crate::gameplay_transport::npc_talk::NpcTalkBook;
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use std::{sync::Arc, time::Instant};
 
 const NAME: &str = "travora_ticket_journey";
@@ -193,7 +194,15 @@ async fn journey(h: &Harness) -> TestResult {
     assert!(stamp >= now);
     assert_eq!(balance, fee);
     talk(&mut owner, a, petros, 7, "ticket").await?;
-    let refused = talk(&mut owner, a, petros, 8, "yes").await?;
+    let refused = talk_expecting(
+        &mut owner,
+        a,
+        petros,
+        8,
+        "yes",
+        NpcIntentDisposition::Rejected,
+    )
+    .await?;
     assert!(
         refused.iter().any(|line| sale.failure_reply.contains(line)),
         "{refused:?}"
@@ -205,7 +214,13 @@ async fn journey(h: &Harness) -> TestResult {
     ] {
         if npc == tiberius {
             // Let the server's three-second travel lock expire on its database clock.
-            sqlx::query("SELECT pg_sleep(GREATEST(0,extract(epoch FROM arrived_at + interval '3 seconds' - clock_timestamp()))) FROM game_newhaven_travel_receipts WHERE command_id=10").execute(&h.pool).await?;
+            sqlx::query(
+                "SELECT pg_sleep(GREATEST(0, extract(epoch FROM
+                   arrived_at + interval '3 seconds' - clock_timestamp())))
+                 FROM game_newhaven_travel_receipts WHERE command_id = 10",
+            )
+            .execute(&h.pool)
+            .await?;
             talk(&mut owner, a, npc, 11, "hi").await?;
         }
         let quote = talk(&mut owner, a, npc, command, keyword).await?;
@@ -232,7 +247,13 @@ async fn journey(h: &Harness) -> TestResult {
             (position.x, position.y, position.floor),
             (destination.x, destination.y, destination.floor)
         );
-        let fare: i64 = sqlx::query_scalar("SELECT fare_gold_units FROM game_newhaven_travel_receipts WHERE command_id=$1::bigint AND arrived_at IS NOT NULL").bind(i64::try_from(command+1)?).fetch_one(&h.pool).await?;
+        let fare: i64 = sqlx::query_scalar(
+            "SELECT fare_gold_units FROM game_newhaven_travel_receipts
+             WHERE command_id = $1::bigint AND arrived_at IS NOT NULL",
+        )
+        .bind(i64::try_from(command + 1)?)
+        .fetch_one(&h.pool)
+        .await?;
         assert_eq!(fare, 0);
         assert_eq!(state(h, track).await?, (Some(stamp), fee));
     }
