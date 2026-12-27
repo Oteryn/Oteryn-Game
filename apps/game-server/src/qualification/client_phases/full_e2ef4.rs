@@ -2799,6 +2799,7 @@ async fn party(
             let reply = runtime::send(client.session_mut(), &command).await?;
             // The client empties a busy body; every other refusal names its disposition.
             let busy = reply.status == CommandStatus::Rejected && reply.operation.is_empty();
+            character_prep::note_busy_answer(busy);
             if !busy || started.elapsed() >= Duration::from_secs(15) {
                 let operation = runtime::party::decode_party_result(&reply.operation)
                     .map_err(|e| {
@@ -3667,8 +3668,12 @@ async fn guild_send(
             GuildReply::Intent { status: CommandStatus::Rejected, result: None }
                 | GuildReply::Query { status: CommandStatus::Rejected, result: None }
         );
-        if !busy || tokio::time::Instant::now() >= deadline {
+        character_prep::note_busy_answer(busy);
+        if !busy {
             return Ok(reply);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("guild command still answered busy after 15 s".into());
         }
         client.service_liveness(Duration::from_millis(250)).await?;
     }

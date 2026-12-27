@@ -231,7 +231,7 @@ async fn transfer(
     let previous = client.join_snapshot().game_session_id;
     let reply = client
         .session_mut()
-        .settled_reply(
+        .gated_command(
             house_transfer::CAPABILITY_HOUSE_TRANSFER_V1,
             house_transfer::COMMAND_TYPE_HOUSE_TRANSFER,
             &request,

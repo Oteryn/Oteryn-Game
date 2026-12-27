@@ -139,18 +139,52 @@ pub(super) async fn await_state<T>(
 /// `SpellCastDisposition::Rejected`, `UseDisposition::NoTarget` or `ItemMoveOutcome::SlotMismatch`.
 pub(super) fn is_busy_refusal(status: CommandStatus, payload: &[u8]) -> bool {
     use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, split_command_refusal_detail};
-    status == CommandStatus::Rejected
+    let busy = status == CommandStatus::Rejected
         && (payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
             || matches!(
                 split_command_refusal_detail(payload),
                 Ok((_, Some(RefusalDetail::Busy)))
-            ))
+            ));
+    note_busy_answer(busy);
+    busy
+}
+
+/// Busy answers since the last row verdict: how many, the longest time that they went on without
+/// another answer between them, and since when they go on now.
+static BUSY_ANSWERS: std::sync::Mutex<(u64, Duration, Option<tokio::time::Instant>)> =
+    std::sync::Mutex::new((0, Duration::ZERO, None));
+
+/// Records whether one command met a busy server. `is_busy_refusal` calls it for every reply
+/// that it judges; a caller that sees the emptied typed reply calls it itself.
+pub(super) fn note_busy_answer(busy: bool) {
+    let mut answers = BUSY_ANSWERS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(since) = answers.2 {
+        answers.1 = answers.1.max(since.elapsed());
+    }
+    if busy {
+        answers.0 += 1;
+        answers.2.get_or_insert_with(tokio::time::Instant::now);
+    } else {
+        answers.2 = None;
+    }
+}
+
+/// The busy answers for the verdict of the row that ends here; the next row starts from zero.
+pub(in crate::qualification) fn take_busy_answers() -> (u64, Duration) {
+    let mut answers = BUSY_ANSWERS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (resends, longest, _) = std::mem::replace(&mut *answers, (0, Duration::ZERO, None));
+    (resends, longest)
 }
 
 /// The client session empties the body of a busy reply (session `gated_command.rs`), so a row
 /// that reads only the typed reply takes a busy owner for a plain refusal. Busy changed nothing:
-/// the same command is sent again, within the bound that fixture logout gives a Busy reply. An
-/// answer that stays busy comes back with its busy body; any other reply comes back as it came.
+/// the same command is sent again, within the bound that fixture logout gives a Busy reply. A
+/// server that stays busy is an error, so no row can take it for the refusal that it expects;
+/// any other reply comes back as it came.
 pub(in crate::qualification) trait SettledReply {
     async fn settled_reply(
         &mut self,
@@ -190,7 +224,11 @@ impl<S: oteryn_dev_client::native_session::SessionStream> SettledReply
                 sent.elapsed().as_millis()
             ));
             if sent.elapsed() >= Duration::from_secs(15) {
-                return Ok(raw);
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!("command type {command_type} still answered busy after 15 s"),
+                )
+                .into());
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
