@@ -120,6 +120,7 @@
     },
     {
       "key": "oteryn:quest-reward/efreet-passage",
+      "completes": true,
       "quest": "oteryn:quest.factions",
       "npc": "oteryn:npc.ubaid",
       "keywords": [
