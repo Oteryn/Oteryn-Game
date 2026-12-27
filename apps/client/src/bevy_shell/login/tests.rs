@@ -254,7 +254,7 @@ fn opening_and_reopening_form_preserves_upstream_editor_styles() -> TestResult {
 }
 
 // Help opens a quick dialog first. Its account action opens the menu under test.
-fn open_help_account_menu(app: &mut App) -> TestResult {
+pub(super) fn open_help_account_menu(app: &mut App) -> TestResult {
     // MinimalPlugins lacks UiPlugin's ordering. Commit the replacement Help modal
     // before finish_frame snapshots the stack for the next native activation.
     app.configure_sets(

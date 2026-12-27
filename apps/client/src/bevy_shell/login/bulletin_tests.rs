@@ -47,9 +47,7 @@ fn find(app: &mut App, key: &str) -> Result<Entity, Box<dyn std::error::Error>> 
 
 fn open_menu(app: &mut App) -> Result<Entity, Box<dyn std::error::Error>> {
     let bar = find(app, "login.top_bar")?;
-    let entity = find(app, "login.toggle_top_bar")?;
-    app.world_mut().trigger(Activate { entity });
-    app.update();
+    login::tests::open_help_account_menu(app)?;
     assert_eq!(
         app.world().get::<Node>(bar).ok_or("bar")?.display,
         Display::Flex
@@ -334,14 +332,12 @@ fn login_shows_a_gameplay_hint_with_its_matching_control_icon() -> TestResult {
 fn review_login_menu_handle_hides_and_restores_the_account_actions() -> TestResult {
     let mut app = app()?;
     let bar = find(&mut app, "login.top_bar")?;
-    let toggle = find(&mut app, "login.toggle_top_bar")?;
     assert_eq!(
         app.world().get::<Node>(bar).ok_or("bar")?.display,
         Display::None
     );
     for expected in [Display::Flex, Display::None, Display::Flex] {
-        app.world_mut().trigger(Activate { entity: toggle });
-        app.update();
+        login::tests::open_help_account_menu(&mut app)?;
         assert_eq!(app.world().get::<Node>(bar).ok_or("bar")?.display, expected);
     }
     Ok(())

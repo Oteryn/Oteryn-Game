@@ -542,7 +542,7 @@ fn scaled_picker_keeps_footer_inside_frame_and_selected_row_on_resize()
             app.update();
         }
     };
-    for (width, stacked) in [(1024, false), (390, true)] {
+    for width in [1024, 390] {
         resize(&mut app, width, 720, 1.);
         let mut query = app
             .world_mut()
@@ -559,12 +559,8 @@ fn scaled_picker_keeps_footer_inside_frame_and_selected_row_on_resize()
         let (c0, c1) = pane("selection.channels").ok_or("channel list")?;
         assert!(w1.x > w0.x && w1.y > w0.y && c1.x > c0.x && c1.y > c0.y);
         assert!(
-            if stacked {
-                w1.y <= c0.y + 1.
-            } else {
-                w1.x <= c0.x + 1.
-            },
-            "world/channel placement for {width}"
+            w1.y <= c0.y + 1.,
+            "the channels sit under the worlds at {width}"
         );
     }
     resize(&mut app, 1024, 720, 1.);

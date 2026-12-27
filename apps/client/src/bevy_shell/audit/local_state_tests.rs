@@ -26,6 +26,7 @@ fn audit_app(root: &Path, enabled: bool) -> Result<App, Box<dyn std::error::Erro
     let options = Options::parse(args)?;
     let mut app = App::new();
     app.insert_non_send(HostOwner::new(options.preferences)?)
+        .init_resource::<Assets<Image>>()
         .insert_resource(AuditOutput::new(options.ui_audit))
         .add_systems(PostUpdate, write);
     health_circle::install(&mut app);

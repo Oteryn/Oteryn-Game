@@ -188,7 +188,7 @@ fn character_roster_scrolls_and_shows_server_names_and_optional_emblems()
             })
             .ok_or(format!("{name} absent"))
     };
-    assert_eq!(node(&mut app, "selection.window")?.1.width, px(772.));
+    assert_eq!(node(&mut app, "selection.window")?.1.width, px(484.));
     let (list, list_node) = node(&mut app, "selection.list")?;
     assert!(list_node.flex_grow > 0.);
     assert_eq!(list_node.overflow, Overflow::scroll_y());
