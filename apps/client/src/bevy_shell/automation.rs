@@ -149,6 +149,7 @@ impl Run {
             step_replies: 0,
             survey: None,
             broken: false,
+            leaving: false,
         })
         .add_systems(Last, drive);
     }
@@ -256,6 +257,8 @@ struct Runner {
     survey: Option<survey::Survey>,
     /// A survey found something that does not work.
     broken: bool,
+    /// The run already failed and only logs the character out.
+    leaving: bool,
 }
 
 impl Runner {
@@ -368,7 +371,9 @@ impl Runner {
                     self.report(Event::MoveAccepted { receipt })?;
                 }
                 self.finish_survey()?;
-                self.report(Event::StepOk { index, step: kind })?;
+                if !self.leaving {
+                    self.report(Event::StepOk { index, step: kind })?;
+                }
                 Ok(None)
             }
             Transition::Failed {
@@ -377,6 +382,9 @@ impl Runner {
                 reason,
             } => {
                 self.finish_survey()?;
+                if self.leaving {
+                    return Ok(Some(Status::Failed));
+                }
                 let class = (reason == "admission_failed")
                     .then(|| self.trace.admission_failure())
                     .flatten();
@@ -389,8 +397,15 @@ impl Runner {
                     },
                     None => Event::ScenarioFailed { reason, class },
                 })?;
-                Ok(Some(Status::Failed))
+                // A character left in the world blocks the next run until its session expires.
+                if owner.play.is_none() || kind == Some(StepKind::Logout) {
+                    return Ok(Some(Status::Failed));
+                }
+                self.leaving = true;
+                self.driver = Driver::logout(Instant::now());
+                Ok(None)
             }
+            Transition::Finished if self.leaving => Ok(Some(Status::Failed)),
             Transition::Finished if self.broken => {
                 self.report(Event::ScenarioFailed {
                     reason: "survey_found_broken_checks",

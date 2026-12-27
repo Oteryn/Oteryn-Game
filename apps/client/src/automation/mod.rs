@@ -234,6 +234,16 @@ impl Driver {
         }
     }
 
+    /// Only the logout, for a run that failed with the character in the world.
+    #[cfg(bevy_shell)]
+    pub fn logout(now: Instant) -> Self {
+        let step = Step {
+            kind: StepKind::Logout,
+            timeout_seconds: 30,
+        };
+        Self::new(Scenario { steps: vec![step] }, now)
+    }
+
     #[cfg(bevy_shell)]
     pub fn surveying(&self) -> bool {
         let step = self.scenario.steps.get(self.next);

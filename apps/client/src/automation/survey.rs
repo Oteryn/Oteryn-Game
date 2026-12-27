@@ -1,5 +1,6 @@
 //! What the `survey` step has seen in the world: which actors moved and how they faced. It reads
 //! the server's entities as the play view received them, never the drawn picture.
+pub(crate) use oteryn_client_ui::creature_health_hidden::health;
 use oteryn_session::{
     ActorPosition, EntityDetail, EntityKind, EntityRef, StepDirection, WorldSpatialEntity,
 };
@@ -159,14 +160,6 @@ pub(crate) fn nearest_monster(
 
 pub(crate) fn distance(a: ActorPosition, b: ActorPosition) -> u32 {
     a.x.abs_diff(b.x).max(a.y.abs_diff(b.y))
-}
-
-pub(crate) fn health(row: &WorldSpatialEntity) -> Option<u8> {
-    match &row.detail {
-        EntityDetail::Actor { health_percent, .. }
-        | EntityDetail::ActorWithIcons { health_percent, .. } => Some(*health_percent),
-        _ => None,
-    }
 }
 
 #[cfg(test)]

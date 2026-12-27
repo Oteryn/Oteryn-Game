@@ -256,6 +256,8 @@ impl Survey {
                         "attack_hurts",
                         if hurt {
                             Verdict::Works
+                        } else if current.is_none() {
+                            Verdict::NotTested
                         } else {
                             Verdict::Broken
                         },

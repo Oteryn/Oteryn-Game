@@ -343,11 +343,11 @@ pub(super) fn setup(
             LoginProgress,
             Node {
                 display: Display::None,
+                margin: UiRect::vertical(px(8.)),
                 ..default()
             },
-            source::text("", source::font(skins.font.clone(), false)),
+            front_page::label("", &page.sans, 13., Role::LoginNote),
         ))
-        .insert(TextLayout::default())
         .id();
     commands.entity(panel).add_children(&[footer, progress]);
     if launcher.is_none() {
