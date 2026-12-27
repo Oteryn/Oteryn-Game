@@ -46,6 +46,19 @@
         "width": 688,
         "height": 520
       }
+    },
+    {
+      "names": [
+        "prey.details"
+      ],
+      "style": {
+        "background": [
+          73,
+          73,
+          73,
+          255
+        ]
+      }
     }
   ]
 }

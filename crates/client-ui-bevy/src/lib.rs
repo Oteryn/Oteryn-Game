@@ -10,7 +10,7 @@ use bevy::{
 };
 
 mod frames;
-pub use frames::{Frame, FramePalette, frame};
+pub use frames::{Frame, FrameFill, FramePalette, frame};
 mod presentation;
 pub use presentation::{DialogCaption, dialog_caption, layout_child};
 
