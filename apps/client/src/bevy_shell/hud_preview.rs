@@ -3,6 +3,92 @@ use super::*;
 #[derive(Resource)]
 pub(super) struct Preview;
 
+/// The fixture is independent of every saved character. All IDs are native actions.
+pub(super) const COMPACT: [&str; 8] = [
+    "shell.skills",
+    "battle",
+    "shell.spells",
+    "vip",
+    "shell.quests",
+    "tibia.quest_tracker",
+    "prey",
+    "shell.analysers",
+];
+
+fn parse_toolbar(raw: &str) -> Option<Vec<String>> {
+    let ids: Vec<String> = serde_json::from_str(raw).ok()?;
+    if ids.len() > 64
+        || ids.iter().enumerate().any(|(i, id)| {
+            ids[..i].contains(id)
+                || !ui::toolbar::grid::entries().any(|(_, key, _)| key == id.as_str())
+        })
+    {
+        return None;
+    }
+    Some(ids)
+}
+
+/// Poll alongside the UI inspector, never on the render thread.
+fn watch_toolbar(app: &mut App, path: std::path::PathBuf) {
+    use std::{
+        io::Read,
+        sync::{Arc, Mutex},
+        time::Duration,
+    };
+    let inbox = Arc::new(Mutex::new(None::<Vec<String>>));
+    let weak = Arc::downgrade(&inbox);
+    let worker = std::thread::Builder::new()
+        .name("offline-toolbar".into())
+        .spawn(move || {
+            let mut previous = String::new();
+            while weak.strong_count() > 0 {
+                let mut raw = String::new();
+                if let Ok(file) = std::fs::File::open(&path)
+                    && file.take(8193).read_to_string(&mut raw).is_ok()
+                    && raw != previous
+                {
+                    if let Some(ids) = (raw.len() <= 8192).then(|| parse_toolbar(&raw)).flatten() {
+                        let Some(queue) = weak.upgrade() else { break };
+                        if let Ok(mut slot) = queue.lock() {
+                            *slot = Some(ids);
+                        }
+                    } else {
+                        eprintln!(
+                            "Invalid offline toolbar in {}, keeping previous order",
+                            path.display()
+                        );
+                    }
+                    previous = raw;
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        });
+    if worker.is_ok() {
+        app.add_systems(PreUpdate, move |mut owner: NonSendMut<HostOwner>| {
+            if let Ok(mut slot) = inbox.try_lock()
+                && let Some(ids) = slot.take()
+            {
+                owner.settings.preferences.toolbar_order = Some(ids);
+            }
+        });
+    }
+}
+
+#[test]
+fn preview_buttons_are_unique_native_actions() {
+    let raw = include_str!("../../build_support/preview-toolbar.json");
+    assert_eq!(
+        parse_toolbar(raw),
+        Some(COMPACT.map(str::to_owned).to_vec())
+    );
+    assert_eq!(parse_toolbar(r#"["vip","vip"]"#), None);
+    assert_eq!(parse_toolbar(r#"["missing"]"#), None);
+    assert_eq!(
+        parse_toolbar(r#"["vip","battle"]"#),
+        Some(vec!["vip".to_owned(), "battle".to_owned()])
+    );
+}
+
 pub(super) fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>> {
     let (mut options, screen) = Options::parse_startup(args)?;
     if options.smoke || options.no_gui || screen != StartupScreen::Login {
@@ -16,6 +102,12 @@ pub(super) fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>>
     let plugins = render_settings::plugins(false, host.settings.preferences.graphics.engine);
     let mut app = build_app(options, host, plugins);
     app.insert_resource(Preview);
+    if let Some(sidebar) = std::env::var_os("OTERYN_LIVE_SIDEBAR") {
+        watch_toolbar(
+            &mut app,
+            std::path::PathBuf::from(sidebar).with_file_name("preview-toolbar.json"),
+        );
+    }
     app.world_mut()
         .resource_mut::<game_ui::hud_panes::SidebarWidgets>()
         .preview_layout();
