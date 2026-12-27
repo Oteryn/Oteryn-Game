@@ -11,10 +11,10 @@ use crate::durability::item_loop_move::QuickLootInput;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::{ItemUseInventory, ItemUseRequest};
-use crate::durability::map_item_mint::MapItemMintRequest;
+use crate::durability::map_item_mint::{MapItemMintError, MapItemMintRequest};
 use crate::durability::quest_state::collect_outcome::{CollectProbe, RecoverableCollectReceipt};
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::durability::{CheckoutResult, DurabilityError};
+use crate::durability::{CheckoutOutcome, CheckoutResult, DurabilityError};
 use crate::foundation::{
     ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
@@ -32,6 +32,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
 use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::{Hosted, ImbuementHost};
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::FishingTry;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::enchanting::PendingEnchanting;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{
     EquipmentMove, EquipmentMoveResult, LoopMoveResult,
 };
@@ -44,6 +45,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 use oteryn_protocol_oteryn::world_object::{UseIntent, WorldObjectTarget};
+use std::any::Any;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -128,12 +130,6 @@ pub trait ItemsHost: ImbuementHost + Sync {
         session: GameSessionId,
     ) -> impl Future<Output = ()>;
 
-    fn finish_dispenser(
-        &self,
-        session: GameSessionId,
-        receipt: Option<ConsumeTransformResult>,
-    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>>;
-
     fn finish_gem_build(
         &self,
         session: GameSessionId,
@@ -212,6 +208,8 @@ pub trait ItemsHost: ImbuementHost + Sync {
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>;
 
+    fn park_enchanting(pending: PendingEnchanting) -> Box<dyn Any + Send>;
+
     fn press_hotkey_from_memory(
         &self,
         actor: ExactActorRef,
@@ -265,6 +263,10 @@ pub trait ItemsHost: ImbuementHost + Sync {
         tool: [u8; 16],
         binding: [u8; 32],
     ) -> impl Future<Output = Option<bool>>;
+
+    fn reconcile_cask_collision(
+        &self,
+    ) -> impl Future<Output = CheckoutOutcome<(), MapItemMintError>>;
 
     fn recover_mint_origin(
         &self,

@@ -1,9 +1,12 @@
 //! Flask-on-dispenser is an ordinary USE_WITH, composed with the item action owner.
 
-use crate::durability::consume_transform::{ConsumeTransformRequest, DispenserActionContext};
+use crate::durability::CheckoutOutcome;
+use crate::durability::consume_transform::{
+    ConsumeTransformRequest, ConsumeTransformResult, DispenserActionContext,
+};
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::map_item_mint::MapItemMintError;
-use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef};
+use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::host::{ItemsHost, ItemsOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::{
@@ -168,7 +171,6 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 return Ok(None);
             }
             return self
-                .host
                 .finish_dispenser(command.game_session_id, Some(receipt))
                 .await;
         }
@@ -191,8 +193,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         };
         if let Some(receipt) = receipt {
             return if receipt.recipe.as_deref() == Some("oteryn:dispenser.fill") {
-                self.host
-                    .finish_dispenser(command.game_session_id, Some(receipt))
+                self.finish_dispenser(command.game_session_id, Some(receipt))
                     .await
             } else {
                 self.mark_use_receipt(command, None);
@@ -309,7 +310,6 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 self.mark_use_receipt(command, None);
             }
             return self
-                .host
                 .finish_dispenser(command.game_session_id, receipt)
                 .await;
         }
@@ -407,12 +407,11 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         if receipt.as_ref().is_ok_and(Option::is_none) && owns_receipt {
             self.mark_use_receipt(command, None);
         }
-        self.host
-            .finish_dispenser(
-                command.game_session_id,
-                self.transform_use_result(command, receipt)?,
-            )
-            .await
+        self.finish_dispenser(
+            command.game_session_id,
+            self.transform_use_result(command, receipt)?,
+        )
+        .await
     }
 }
 
@@ -438,4 +437,62 @@ pub fn matching_flask(dispenser: &TypedDefinitionRef, flask: &TypedDefinitionRef
             oteryn_gameplay_items::remaining_consumables::keg_fill(keg, flask, 1, 1)
         })
         .is_some()
+}
+
+impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
+    #[allow(clippy::result_unit_err)]
+    pub async fn finish_dispenser(
+        &self,
+        session: GameSessionId,
+        receipt: Option<ConsumeTransformResult>,
+    ) -> Result<Option<UseOutcome>, ()> {
+        let Some(receipt) = receipt else {
+            return Ok(None);
+        };
+        if receipt.disposition == UseDisposition::Committed {
+            #[cfg(any(test, feature = "test-support"))]
+            if receipt.fresh && DISPENSER_LOST_ACK.try_with(|()| ()).is_ok() {
+                return Err(());
+            }
+            let dispenser = &receipt.effects["dispenser"];
+            let remaining = dispenser["after"].as_u64();
+            #[cfg(any(test, feature = "test-support"))]
+            if receipt.fresh
+                && DISPENSER_ACK_BARRIER
+                    .try_with(|ready| ready.notify_one())
+                    .is_ok()
+            {
+                std::future::pending::<()>().await;
+            }
+            if remaining == Some(0) && dispenser["source_kind"].as_i64() == Some(3) {
+                #[cfg(any(test, feature = "test-support"))]
+                if let Ok(barrier) = DISPENSER_COLLISION_BARRIER.try_with(std::sync::Arc::clone) {
+                    barrier.0.notify_one();
+                    barrier.1.notified().await;
+                }
+                self.states.loop_ground.invalidate();
+                match self.host.reconcile_cask_collision().await {
+                    // The invalidated collision pin is rebuilt by the next movement preflight.
+                    CheckoutOutcome::Acquired(()) | CheckoutOutcome::Busy(_) => {}
+                    CheckoutOutcome::Failed(error) => {
+                        oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(
+                            &format!("event=dispenser_cask_collision_failed error={error:?}"),
+                        );
+                    }
+                }
+            }
+            if receipt.fresh
+                && let Some(charges) = remaining
+            {
+                self.states.loop_ground.invalidate();
+                self.states
+                    .chat
+                    .push_quest_feedback(session, &format!("Remaining {charges} charges."));
+            }
+        }
+        Ok(Some(UseOutcome {
+            disposition: receipt.disposition,
+            ..UseOutcome::rejected()
+        }))
+    }
 }

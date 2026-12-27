@@ -1,5 +1,6 @@
 //! CRAFT-1: existing bounded USE/use-with → current map station → atomic item owner.
 
+pub mod conversion;
 pub mod dispenser;
 pub mod enchanting;
 pub mod harvest;

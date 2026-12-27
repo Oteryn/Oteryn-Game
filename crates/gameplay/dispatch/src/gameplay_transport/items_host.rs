@@ -10,10 +10,10 @@ use crate::durability::item_loop_move::QuickLootInput;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::{ItemUseInventory, ItemUseRequest};
-use crate::durability::map_item_mint::MapItemMintRequest;
+use crate::durability::map_item_mint::{MapItemMintError, MapItemMintRequest};
 use crate::durability::quest_state::collect_outcome::{CollectProbe, RecoverableCollectReceipt};
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::durability::{CheckoutResult, DurabilityError};
+use crate::durability::{CheckoutOutcome, CheckoutResult, DurabilityError};
 use crate::foundation::{
     ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
@@ -28,6 +28,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
 use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::FishingTry;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::enchanting::PendingEnchanting;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{
     EquipmentMove, EquipmentMoveResult, LoopMoveResult,
 };
@@ -48,6 +49,7 @@ use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::from_memory::{
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 use oteryn_protocol_oteryn::world_object::{UseIntent, WorldObjectTarget};
+use std::any::Any;
 use std::sync::Arc;
 
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
@@ -150,14 +152,6 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn drain_quest_timers(&self, actor: ExactActorRef, session: GameSessionId) {
         ComposedFreshAdmission::drain_quest_timers(self, actor, session).await;
-    }
-
-    async fn finish_dispenser(
-        &self,
-        session: GameSessionId,
-        receipt: Option<ConsumeTransformResult>,
-    ) -> Result<Option<UseOutcome>, ()> {
-        ComposedFreshAdmission::finish_dispenser(self, session, receipt).await
     }
 
     async fn finish_gem_build(
@@ -277,6 +271,10 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::optional_spell_lane_permit(self)
     }
 
+    fn park_enchanting(pending: PendingEnchanting) -> Box<dyn Any + Send> {
+        super::item_craft::enchanting::park(pending)
+    }
+
     async fn press_hotkey_from_memory(
         &self,
         actor: ExactActorRef,
@@ -347,6 +345,10 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<bool> {
         ComposedFreshAdmission::read_field_removal_receipt(self, fence, command, tool, binding)
             .await
+    }
+
+    async fn reconcile_cask_collision(&self) -> CheckoutOutcome<(), MapItemMintError> {
+        super::loop_move::reconcile_cask_collision(self).await
     }
 
     async fn recover_mint_origin(
