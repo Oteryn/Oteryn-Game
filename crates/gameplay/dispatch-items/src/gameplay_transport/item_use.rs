@@ -620,7 +620,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         })
     }
 
-    async fn use_carried_item(
+    pub async fn use_carried_item(
         &self,
         actor: ExactActorRef,
         command: UseCommand,

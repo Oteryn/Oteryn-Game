@@ -3,6 +3,7 @@ use super::ComposedFreshAdmission;
 use super::actor_spell::native_combat_cast::UnresolvedSpellCommit;
 use super::quest_callbacks::temporary_portal::CARRIED_PORTALS;
 use crate::content::item_ref::ItemDefinitionIndex;
+use crate::content::native_gameplay::{ItemProfileRecord, NativeGameplayState};
 use crate::domain::premium::PremiumGate;
 use crate::durability::character_equipment::{EquipmentSnapshot, HotkeyPress};
 use crate::durability::command_replay::CommandReceipt;
