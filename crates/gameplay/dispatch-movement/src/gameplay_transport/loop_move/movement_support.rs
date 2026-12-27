@@ -205,7 +205,7 @@ fn loop_move_commit_result(
 pub fn item_move_current(
     admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     runtime: &ChannelRuntimeV1,
-    states: &super::actor_spell::ChannelSpellStates,
+    states: &oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates,
     actor: ExactActorRef,
     fence: CurrentCharacterItemFence,
     native: &crate::content::native_gameplay::NativeGameplayState,

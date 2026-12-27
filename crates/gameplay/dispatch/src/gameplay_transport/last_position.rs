@@ -70,7 +70,6 @@ use super::{ComposedFreshAdmission, operator_event, respawn_cell, respawn_cell_a
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::domain::CharacterRevision;
-use crate::durability::DB_PASS_DEADLINE;
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::durability::character_death::ConsumedRespawn;
@@ -110,49 +109,17 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::last_position:
 use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::cell_of;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::Capture;
-
-/// The batches of a pass in which every tracked session of a Channel is due.
-const MAX_WRITE_BATCHES: usize = MAX_TRACKED_SESSIONS.div_ceil(LAST_POSITION_WRITE_BATCH);
-
-/// The most durability work of one batch: one root pass reading the sessions' fences and one
-/// write transaction, each bounded by [`DB_PASS_DEADLINE`] (a pass whose holder is busy fails at
-/// once rather than waits).
-const MAX_BATCH_WORK: Duration = DB_PASS_DEADLINE.saturating_mul(2);
-
-/// The most durability work of one write pass, every tracked session due in it.
-const MAX_WRITE_PASS: Duration = MAX_BATCH_WORK.saturating_mul(MAX_WRITE_BATCHES as u32);
-
-/// The latest a due session's batch completes after its deadline: the rest of the pass running
-/// at that deadline, [`WRITER_MIN_PAUSE`], then the pass that takes the session, up to its own
-/// batch. A deadline recurs only [`NEXT_DUE`] after a capture, so no session is in both passes:
-/// together they hold at most [`MAX_TRACKED_SESSIONS`] sessions, in at most
-/// `MAX_WRITE_BATCHES + 1` batches. It must fit in [`WRITE_PASS_SLACK`], so every due session
-/// is captured and written (or its batch failed) within [`LAST_POSITION_WRITE_INTERVAL`].
-const MAX_WRITE_LAG: Duration = MAX_BATCH_WORK
-    .saturating_mul(MAX_WRITE_BATCHES as u32 + 1)
-    .saturating_add(WRITER_MIN_PAUSE);
-
-// `CHARPOS0-RL-01` under load, at compile time: a pass of every tracked session, and the lag of
-// any due session behind its deadline, fit in the slack the deadline leaves.
-const _: () = assert!(MAX_WRITE_PASS.as_millis() <= WRITE_PASS_SLACK.as_millis());
-const _: () = assert!(MAX_WRITE_LAG.as_millis() <= WRITE_PASS_SLACK.as_millis());
-// A track outlives its socket, so the tracked sessions may exceed the open connections.
-const _: () = assert!(MAX_TRACKED_SESSIONS > super::MAX_CONNECTIONS);
-// The spawns leave a slot free for every player the Channel may be configured for.
-const _: () = assert!(
-    MAX_TRACKED_SESSIONS <= oteryn_gameplay_entities::carrier::SPAWN_ACTIVATION_PLAYER_HEADROOM
-);
-
-/// The longest the writer sleeps, so a newly tracked session is seen without a wake-up.
-const WRITER_MAX_SLEEP: Duration = super::QUEST_RETRY_CADENCE;
-
-/// The shortest pause between passes, so a failing store is not retried in a tight loop.
-const WRITER_MIN_PAUSE: Duration = Duration::from_secs(1);
-
-/// The shutdown flush's passes and the pause between them; the node's own flush budget
-/// (3 s) normally ends the wait first.
-const FLUSH_ATTEMPTS: usize = 8;
-const FLUSH_RETRY_PAUSE: Duration = Duration::from_millis(250);
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::RETAINED_CAPTURE_PAUSE;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::RetainedCaptureBoundary;
+#[cfg(test)]
+use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::retained_capture_pause;
+use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::{
+    Captured, FLUSH_ATTEMPTS, FLUSH_RETRY_PAUSE, MAX_BATCH_WORK, MAX_WRITE_BATCHES, MAX_WRITE_LAG,
+    MAX_WRITE_PASS, RetainedPosition, VocationCapture, WRITER_MAX_SLEEP, WRITER_MIN_PAUSE,
+    position_of,
+};
 
 /// The node's shutdown write of every tracked last position: requested by the node before it
 /// withdraws readiness (which fences every session write), and marked done by the gameplay seam
@@ -254,61 +221,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         failed
-    }
-}
-
-#[cfg(test)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum RetainedCaptureBoundary {
-    BeforeSlot,
-    AfterCapture,
-}
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static RETAINED_CAPTURE_PAUSE: (RetainedCaptureBoundary, std::sync::Arc<tokio::sync::Notify>, std::sync::Arc<tokio::sync::Notify>);
-}
-
-#[cfg(test)]
-async fn retained_capture_pause(at: RetainedCaptureBoundary) {
-    if RETAINED_CAPTURE_PAUSE.try_with(|pause| pause.0 == at) == Ok(true) {
-        RETAINED_CAPTURE_PAUSE.with(|pause| pause.1.notify_one());
-        let proceed = RETAINED_CAPTURE_PAUSE.with(|pause| pause.2.clone());
-        proceed.notified().await;
-    }
-}
-
-#[derive(Clone, Copy)]
-enum VocationCapture {
-    Hold,
-    Recheck(crate::durability::character_build::BuildOccurrence),
-    Final,
-}
-
-#[derive(Clone, Copy)]
-struct RetainedPosition {
-    character: crate::domain::CharacterId,
-    occurrence: crate::durability::character_build::BuildOccurrence,
-}
-
-/// One capture attempt under the runtime lock.
-enum Captured {
-    At(Box<Capture>),
-    /// The actor is dead: the placement of its respawn writes the respawn cell.
-    Dead,
-    /// A retained vocation commit awaits live installation.
-    Vocation(RetainedPosition),
-    /// Another gameplay owner is still settling this actor: the fixed log token of that owner.
-    Held(&'static str),
-    /// The actor has no current position in the pinned context.
-    Gone,
-}
-
-const fn position_of(cell: LastPositionCell) -> MovementLocalPosition {
-    MovementLocalPosition {
-        x: cell.x,
-        y: cell.y,
-        floor: cell.floor,
     }
 }
 

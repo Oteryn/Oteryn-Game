@@ -1,7 +1,6 @@
 //! PUSH-ROUTE-1: one admitted player pushes one adjacent creature or player one cell.
 //! Canary `Game::playerMoveCreature` order: movability, throw range, adjacency, zones, room.
 //! A refusal returns before any position commit, so nothing moves.
-use super::actor_spell::ChannelSpellStates;
 use super::host::{
     ActorPosition, ChannelAttackStates, MovementHost, MovementOwner, MovementWitness, PUSH_DELAY,
     StepDirection, StepDisposition,
@@ -13,6 +12,7 @@ use crate::durability::spell_item_transaction::run_detached_spell_map_read;
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
 };
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_protocol_oteryn::creature_push::CreaturePushDisposition;
 #[cfg(any(test, feature = "test-support"))]
 use oteryn_protocol_oteryn::creature_push::CreaturePushIntent;

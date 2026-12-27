@@ -84,7 +84,10 @@ pub async fn move_guards<'a>(
     admission: &'a MovementOwner<'_, '_, '_, '_, impl MovementHost>,
 ) -> (
     tokio::sync::MutexGuard<'a, crate::foundation::ChannelRuntimeV1>,
-    tokio::sync::MutexGuard<'a, super::super::actor_spell::ChannelSpellStates>,
+    tokio::sync::MutexGuard<
+        'a,
+        oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates,
+    >,
 ) {
     loop {
         let runtime = admission.runtime.lock().await;
@@ -306,7 +309,7 @@ fn ground_teleport_drop_uses_landing_without_extending_reach() -> Result<(), Str
         tests::{floor_items, floor_pins, teleport_bundle},
     };
 
-    let (runtime, _, _) = super::super::actor_spell::test_runtime::runtime_with_player(0xbd);
+    let (runtime, _, _) = oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::test_runtime::runtime_with_player(0xbd);
     let world = runtime.binding().world_id();
     let channel = runtime.binding().channel_id().ok_or("channel fixture")?;
     let room =

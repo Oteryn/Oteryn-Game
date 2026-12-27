@@ -8,17 +8,20 @@ use crate::content::daily_reward::DailyRewardContent;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::CheckoutResult;
 use crate::durability::DurabilityError;
+use crate::durability::channel_batch::SaveSession;
 use crate::durability::character_equipment::MovementEquipmentSnapshot;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::imbuement::ImbuementElapsed;
 use crate::durability::item_loop_move::MailInboxRead;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::item_use::ItemUseInventory;
 use crate::durability::mail::MailPostTarget;
 use crate::durability::quest_state::collect_outcome::CollectProbe;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{CheckoutOutcome, HolderBusy, IssuedSemanticPass};
 use crate::foundation::CommandRef;
 use crate::foundation::ScopeOwnershipGeneration;
+use crate::foundation::VisibleRuntimeCorpse;
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
 };
@@ -26,8 +29,11 @@ use crate::map::boot::BundleMap;
 use crate::map::floor::CellBlocker;
 use crate::map::overlay::TilePos;
 use crate::movement::{CardinalStep, MovementError};
+use crate::spell::Vocation;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_movement::StepInChannel;
+use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::ChannelJournal;
 use oteryn_gameplay_dispatch_core::gameplay_transport::container_view::ContainerObservation;
+use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::{Hosted, ImbuementHost};
 use oteryn_gameplay_dispatch_core::gameplay_transport::logout::LogoutZones;
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::elemental_arrival::PendingElementalArrival;
@@ -545,4 +551,31 @@ pub trait MovementHost: ImbuementHost + Sync {
     ) -> impl Future<Output = ()>;
     fn refresh_terrain_tools(&self) -> impl Future<Output = ()>;
     fn schedule_quest_refresh(&self, session: GameSessionId);
+
+    fn bound_corpse_for_key(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        key: ItemKey,
+    ) -> Option<VisibleRuntimeCorpse>;
+
+    fn carried_up_to(
+        &self,
+        journal: &ChannelJournal,
+        saved: SaveSession,
+        fence: CurrentCharacterItemFence,
+    ) -> impl Future<Output = Option<(Arc<ItemUseInventory>, u64)>>;
+
+    fn carries_a_collection(&self, carried: &ItemUseInventory) -> bool;
+
+    fn install_admission_suppressions(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        effects: Option<AdmissionEffects>,
+    ) -> impl Future<Output = Option<()>>;
+
+    fn owner_ms(&self) -> u64;
+
+    fn vocation_key(&self, vocation: Vocation) -> &'static str;
 }

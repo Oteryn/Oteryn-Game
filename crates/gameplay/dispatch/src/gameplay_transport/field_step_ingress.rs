@@ -4,13 +4,6 @@ use super::super::ComposedFreshAdmission;
 use super::ChannelSpellStates;
 use crate::gameplay_transport::paced_movement::MovementWitness;
 
-#[cfg(test)]
-tokio::task_local! {
-    pub(in crate::gameplay_transport) static FIELD_STEP_BEFORE_RESUME:
-        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-    pub(in crate::gameplay_transport) static FIELD_STEP_READ:
-        std::cell::Cell<Option<(std::sync::Arc<tokio::sync::Notify>, std::sync::Arc<tokio::sync::Notify>)>>;
-}
 use crate::content::{ReferenceItemField, ReferenceItemType};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -26,87 +19,12 @@ use oteryn_gameplay_durability::durability::native_world_items::SpellGroundTarge
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::field_step_ingress::destination;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_movement::gameplay_transport::paced_movement::FieldStepTurn;
 use oteryn_gameplay_dispatch_movement::gameplay_transport::paced_movement::return_unused_field_step_pass;
-
-fn atrad_fire() -> MovementLocalPosition {
-    let (x, y, floor) = CONTACT.atrad;
-    MovementLocalPosition { x, y, floor }
-}
-
-fn environment_contact(
-    source: &crate::content::native_gameplay::NativeGameplayState,
-    recipe: &crate::content::field_condition::QualifiedFieldCondition,
-    external_id: &str,
-    identity: &str,
-) -> Option<super::NonPlayerFieldContact> {
-    let definition = oteryn_gameplay_foundation::foundation::condition::ConditionDefinition::new(
-        &format!("native.field.i{external_id}"),
-        1,
-        recipe.condition_values().ok()??,
-    )?;
-    Some(super::NonPlayerFieldContact {
-        origin: super::NonPlayerFieldOrigin::Environment,
-        source: format!("environment:field:{identity}"),
-        definition,
-        element: recipe.element().ok()?,
-        content: source.source_digest(),
-    })
-}
-
-/// Bundle base placements have no durable Ground receipt. Qualify the fixed field
-/// from the visible, top-level stack of the current bundle and its pinned Item profile.
-pub(in crate::gameplay_transport) fn bundle_environment_contact(
-    cells: &crate::content::NativeEntryMovementCells,
-    runtime: &ChannelRuntimeV1,
-    source: &crate::content::native_gameplay::NativeGameplayState,
-    destination: MovementLocalPosition,
-) -> Option<super::NonPlayerFieldContact> {
-    use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
-    use crate::map::boot::BundleCollisionIndexExt;
-    use crate::map::view::{EntrySource, compose_tile};
-    use oteryn_protocol_oteryn::world_map::MapDefinition;
-
-    let NativeMovementCollisionIndex::Bundle(index) = cells.index() else {
-        return None;
-    };
-    if source.source_digest() != runtime.content_pin().server_artifact_digest() {
-        return None;
-    }
-    let map = index.map();
-    let pos = crate::content::bundle_spell_tiles::tile_pos(crate::content::LogicalCell {
-        x: destination.x,
-        y: destination.y,
-        z: destination.floor.into(),
-    })?;
-    if map.zone_flags(pos)?.1 {
-        return None;
-    }
-    // Atrad's hideout uses the permanent fire from the native base map.
-    let field = if destination == atrad_fire() {
-        CONTACT.fire
-    } else {
-        CONTACT.environment_energy_field
-    };
-    let external_id = field.strip_prefix("oteryn:item.tibia.i")?;
-    let index = source.item_index()?;
-    let revision = index.revision(field)?;
-    let definition_ref = index.definition_ref("Item", field, revision)?;
-    let tile = compose_tile(&map.overlay, &map.facts, pos).ok()??;
-    let placement = tile.entries.iter().find_map(|entry| match entry.source {
-        EntrySource::Base {
-            placement_key,
-            movable: false,
-            ..
-        } if entry.facts.definition == MapDefinition::Item(definition_ref) => Some(placement_key),
-        _ => None,
-    })?;
-    let policy = source.item_policy(field, revision)?;
-    environment_contact(
-        source,
-        policy.record().attributes.field_condition.as_ref()?,
-        external_id,
-        &format!("bundle:{placement}"),
-    )
-}
+use oteryn_gameplay_dispatch_movement::gameplay_transport::actor_spell::field_step_ingress::{
+    CONTACT, CurrentFieldCreator, atrad_fire, environment_contact,
+};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_movement::gameplay_transport::actor_spell::field_step_ingress::bundle_environment_contact;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_movement::gameplay_transport::actor_spell::field_step_ingress::{FIELD_STEP_BEFORE_RESUME, FIELD_STEP_READ};
 
 /// Detached read evidence grants no movement or damage authority. The private
 /// constructor binds actual origin, source destination and predecessor owner.
@@ -123,12 +41,6 @@ struct StepIngressRead<'read, 'holder> {
     creator: Option<CurrentFieldCreator>,
     player_fields_current: bool,
     now_us: u64,
-}
-struct CurrentFieldCreator {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    lease: u64,
-    level: u32,
 }
 
 impl StepIngressRead<'_, '_> {
@@ -417,31 +329,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         crate::durability::IssuedSemanticPass,
         crate::gameplay_transport::connection::AdmissionRefusal,
     > {
-        super::super::AdmissionRetryBudget::for_command(self.root)
-            .retry_unavailable(async || {
-                use crate::durability::CheckoutOutcome;
-                use crate::gameplay_transport::connection::AdmissionRefusal;
-                match self
-                    .movement()
-                    .checkout_field_step_pass()
-                    .checkout_outcome()
-                {
-                    CheckoutOutcome::Acquired(pass) => Ok(pass),
-                    CheckoutOutcome::Busy(_) => Err(AdmissionRefusal::Unavailable),
-                    CheckoutOutcome::Failed(error) => {
-                        crate::gameplay_transport::report_checkout_failure(&error);
-                        Err(AdmissionRefusal::Rejected)
-                    }
-                }
-            })
-            .await
+        self.movement().acquire_field_step_pass().await
     }
 
+    #[allow(clippy::too_many_arguments)]
     #[cfg(test)]
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "preserves the field-only test entry point"
-    )]
     pub(in crate::gameplay_transport) async fn step_with_field_ingress<'owner>(
         &'owner self,
         turn: &mut Option<FieldStepTurn<'owner>>,
@@ -457,19 +349,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         equipment_delta: Option<i32>,
         witness: Option<MovementWitness>,
     ) -> super::actor_movement::StepInChannel {
-        self.step_with_field_publication(
-            turn,
-            pass,
-            actor,
-            session,
-            now_us,
-            direction,
-            blocking,
-            equipment_delta,
-            witness,
-            None,
-        )
-        .await
+        self.movement()
+            .step_with_field_ingress(
+                turn,
+                pass,
+                actor,
+                session,
+                now_us,
+                direction,
+                blocking,
+                equipment_delta,
+                witness,
+            )
+            .await
     }
 
     #[allow(
@@ -1197,30 +1089,4 @@ mod tests {
         assert_eq!(runtime.read_actor_position(actor)?, origin);
         Ok(())
     }
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ContactContent {
-    environment_energy_field: &'static str,
-    atrad: (i32, i32, i16),
-    fire: &'static str,
-    #[serde(borrow)]
-    safe: Vec<&'static str>,
-    #[serde(borrow)]
-    no_pvp_removal: Vec<&'static str>,
-}
-
-// Invalid embedded content is a build defect.
-#[allow(clippy::expect_used)]
-static CONTACT: std::sync::LazyLock<ContactContent> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../content/combat/field-contact.json"
-    ))
-    .expect("invalid combat/field-contact content")
-});
-
-#[test]
-fn load_contact_content() {
-    assert!(!CONTACT.environment_energy_field.is_empty());
 }

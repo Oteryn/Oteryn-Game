@@ -23,6 +23,8 @@ use crate::movement::CardinalStep;
 #[cfg(test)]
 #[allow(unused_imports)]
 use self::test_names::*;
+#[cfg(test)]
+pub use oteryn_gameplay_dispatch_movement::gameplay_transport::actor_spell::actor_movement::step_in_channel;
 
 /// The names the tests of this file read through `use super::*`.
 #[cfg(test)]
@@ -37,41 +39,6 @@ mod test_names {
     };
     pub(super) use oteryn_simulation_determinism::SemanticTimeMicros;
     pub(super) use std::time::Duration;
-}
-
-/// Equipment delta is supplied only by the actual persisted-equipment owner. An actor without
-/// spell state keeps the established baseline Movement path. Every step is paced (SPEED-1
-/// §4.3): its duration onto the destination is computed before the commit, and a step whose
-/// duration cannot be computed is refused.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the owner turn binds every independently resolved fact explicitly"
-)]
-#[cfg(test)]
-pub fn step_in_channel(
-    runtime: &mut ChannelRuntimeV1,
-    states: &mut ChannelSpellStates,
-    cells: &NativeEntryMovementCells,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    now_us: u64,
-    direction: CardinalStep,
-    blocking: &dyn crate::map::floor::CellBlocker,
-    equipment_delta: Option<i32>,
-) -> StepInChannel {
-    step_in_channel_with_source_step(
-        runtime,
-        states,
-        cells,
-        actor,
-        session,
-        now_us,
-        direction,
-        blocking,
-        equipment_delta,
-        None,
-        &|| now_us,
-    )
 }
 
 #[cfg(test)]

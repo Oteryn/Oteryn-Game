@@ -5436,6 +5436,7 @@ dependencies = [
  "oteryn-gameplay-entities",
  "oteryn-gameplay-foundation",
  "oteryn-gameplay-items",
+ "oteryn-gameplay-node-files",
  "oteryn-gameplay-quests",
  "oteryn-gameplay-social",
  "oteryn-gameplay-spell",

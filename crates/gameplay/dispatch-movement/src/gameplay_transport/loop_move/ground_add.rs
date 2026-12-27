@@ -5,9 +5,9 @@ use crate::durability::{
     item_loop_move::{GroundAddRecipient, GroundAddTarget, LoopMoveReceipt},
 };
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition, MovementPositionSnapshot};
-use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use crate::gameplay_transport::host::tile_entries;
 use crate::map::boot::BundleMap;
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_quests::quest::world_callbacks::{Position, ground_add};
 
 struct Recipient {
