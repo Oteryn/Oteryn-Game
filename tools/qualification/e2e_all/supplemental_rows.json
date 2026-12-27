@@ -80,7 +80,9 @@
     ["A05", "NPC dialogue, range, shop quote and bank refusals"],
     ["A07", "Social refusals and visible replies"],
     ["A03", "Casts by vocation, observer cues and a gem reshape"],
-    ["A10", "House access, transfer offers, furniture, mailbox and reward wall"]
+    ["A10", "House access, transfer offers, furniture, mailbox and reward wall"],
+    ["A12", "Market sell offer, partial fill, coin buy offer and Store claims"],
+    ["A13", "Clock, rain, personal light and damage number in the desktop scene"]
   ],
   "client": [
     ["N01", "House guest list capture"],
