@@ -536,7 +536,13 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         // ITEM-USE-0: reconciliation proves the spend, but never grants a late
         // food regeneration or restore-potion effect.
         if let (Some(actor), ConsumableReceipt::RottenEssence(_, input)) = (actor, receipt) {
-            let gate = rotten_essence::gate(&mut states, &runtime, actor, command.game_session_id);
+            let gate =
+                oteryn_gameplay_dispatch_core::gameplay_transport::item_use::rotten_essence::gate(
+                    &mut states,
+                    &runtime,
+                    actor,
+                    command.game_session_id,
+                );
             gate.essence_pending = None;
             gate.settle_consumable(
                 command.command_id,

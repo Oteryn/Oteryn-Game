@@ -1044,11 +1044,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             self.finish_soul_war_source_use(&runtime, &mut states, &pending, disposition)?;
         }
         if known_transition {
-            Box::pin(
-                self.host
-                    .refresh_quest_session(command.game_session_id, false),
-            )
-            .await;
+            Box::pin(self.refresh_quest_session(command.game_session_id, false)).await;
         }
         Ok(UseOutcome {
             disposition,
