@@ -2047,7 +2047,8 @@
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "current": "953ce46ce85a988c0ccac79e1e259c2f22c760c57fce0b10f7f5af76483232ff",
       "previous": [
-        "39800538b3c20a790038acdaa408a97c5a082006d8a7aad33e5dff54720024bb"
+        "39800538b3c20a790038acdaa408a97c5a082006d8a7aad33e5dff54720024bb",
+        "6fab101ececa5d8f2672f1cb05dcf595c9d56d2795e6fcd12f10205ad09a7395"
       ],
       "note": "Quest state machine batch. Measured with load_embedded_quest_state on 8e32fe81cf and 922beb2a05."
     },
