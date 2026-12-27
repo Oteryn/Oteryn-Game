@@ -31,6 +31,7 @@ const _: () = assert!(
 
 #[derive(Clone, Debug)]
 struct ActorDraw {
+    residual: [f32; 2],
     #[cfg(bevy_shell)]
     entity: oteryn_session::EntityRef,
     floor: i16,
@@ -67,6 +68,9 @@ pub struct Scene {
     view: TileView,
     tiles: TileBatch,
     sprites: SpriteBatch,
+    pub(crate) defer_sprites: bool,
+    #[cfg(test)]
+    pub(crate) sprite_passes: usize,
     visible: Vec<Targetable>,
     pub(crate) target_frame: bool,
     target: Option<Targetable>,
@@ -80,6 +84,7 @@ pub struct Scene {
     pub(crate) floor_visuals: Vec<(i16, Vec<oteryn_renderer::QuadInstance>, u8)>,
     names: Vec<(TileCoord, appearance_cache::NameLabel)>,
     name_entities: Vec<oteryn_session::EntityRef>,
+    name_slots: Vec<name_layout::Slot>,
     name_visibility: [bool; 3],
     name_marks: bool,
     npc_names: bool,
@@ -156,6 +161,9 @@ impl Scene {
             view,
             tiles,
             sprites: SpriteBatch::new(),
+            defer_sprites: false,
+            #[cfg(test)]
+            sprite_passes: 0,
             visible,
             target_frame: true,
             target: None,
@@ -170,6 +178,7 @@ impl Scene {
             floor_visuals: Vec::new(),
             names: Vec::new(),
             name_entities: Vec::new(),
+            name_slots: Vec::new(),
             name_visibility: [true; 3],
             name_marks: true,
             npc_names: true,
@@ -177,6 +186,13 @@ impl Scene {
         };
         scene.rebuild_sprites()?;
         Ok(scene)
+    }
+
+    /// Animation samples only replace tile draws. The next presentation pass
+    /// paints these using the same atlas, camera, entity poses and visible set.
+    pub(crate) fn set_animation_world(&mut self, world: Arc<World>) {
+        debug_assert!(std::ptr::eq(self.world.atlas(), world.atlas()));
+        self.world = world;
     }
 
     pub fn set_weather(&mut self, color: [u8; 3], strength: u8) {
@@ -206,6 +222,29 @@ impl Scene {
     }
 
     pub(crate) fn set_lights(&mut self, sources: Vec<oteryn_renderer::lighting::PointLight>) {
+        self.sprites.lighting.world_tile_px = Some(self.view.tile_px() as f32);
+        let cover = &mut self.sprites.lighting.cover;
+        cover.clear();
+        if let Some(anchor) = self.anchor
+            && !self.world.covering_tiles.is_empty()
+            && let Some(deepest) = sources.iter().map(|light| light.floor).max()
+            && deepest > self.world.first_visible_floor
+        {
+            cover.reset(&self.view);
+            let origin = self.view.origin();
+            let center = i64::from(self.world.center().2);
+            let left = i64::from(origin.x) + i64::from(anchor.x);
+            let top = i64::from(origin.y) + i64::from(anchor.y);
+            // The same perspective shift as World::project_floor_tile. Hidden
+            // roofs do not cast a shadow. A light on the roof itself survives.
+            for &(floor, x, y) in &self.world.covering_tiles {
+                if floor < self.world.first_visible_floor || floor >= deepest {
+                    continue;
+                }
+                let shift = i64::from(floor) - center;
+                cover.cover(i64::from(x) + shift - left, i64::from(y) + shift - top, floor);
+            }
+        }
         self.sprites.lighting.sources = sources;
     }
 
@@ -236,6 +275,13 @@ impl Scene {
 
     /// Painter order over the scrolled viewport and guard tiles; the target is drawn last.
     fn rebuild_sprites(&mut self) -> Result<(), BatchError> {
+        if self.defer_sprites {
+            return Ok(());
+        }
+        #[cfg(test)]
+        {
+            self.sprite_passes += 1;
+        }
         let (mut sprites, dimmed, floor_quads, player_quads) = self.world_sprites()?;
         #[cfg(bevy_shell)]
         {
@@ -243,23 +289,18 @@ impl Scene {
         }
         #[cfg(not(bevy_shell))]
         let _ = floor_quads;
+        self.layout_names();
         let atlas = self.atlas();
         self.draw_drome_hazards(&mut sprites, atlas)?;
         let mut player_quads: Vec<_> = player_quads.into_iter().collect();
-        for (index, (tile, label)) in self.names.iter().enumerate() {
-            let [dx, dy] = self
-                .name_entities
-                .get(index)
-                .map_or([0.; 2], |entity| self.actor_offset(*entity));
-            let [x, y] = self.view.tile_to_screen(*tile);
-            let (x, y) = (x + dx, y + dy);
+        let scale = f32::from(self.label_scale) / 100.0;
+        if !self.names.is_empty() && !(1..=200).contains(&self.label_scale) {
+            return Err(BatchError::InvalidView);
+        }
+        for ((tile, label), slot) in self.names.iter().zip(&self.name_slots) {
             let name_start = sprites.len();
-            let scale = f32::from(self.label_scale) / 100.0;
-            if !(1..=200).contains(&self.label_scale) {
-                return Err(BatchError::InvalidView);
-            }
-            let left = (x + self.view.tile_px() as f32 / 2.0 - label.width / 2.0 * scale).max(0.0);
-            let top = (y - 14.0 * scale).max(0.0);
+            let left = slot.left;
+            let top = slot.top;
             for glyph in &label.glyphs {
                 sprites.push_quad(oteryn_renderer::QuadInstance {
                     position: [left + glyph.at[0] * scale, top + glyph.at[1] * scale],
@@ -354,6 +395,7 @@ mod actor_motion;
 
 #[path = "features/0006-world-spatial-entities/scene.rs"]
 mod live_entities;
+mod name_layout;
 #[path = "features/local-minimap/scene.rs"]
 mod minimap;
 #[path = "features/local-reference-preferences/scene_hud.rs"]

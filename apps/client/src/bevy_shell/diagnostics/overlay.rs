@@ -31,6 +31,7 @@ pub(in crate::bevy_shell) struct Overlay;
 pub(in crate::bevy_shell) struct OverlayBody;
 #[derive(Component, Clone, Copy)]
 pub(super) enum DiagnosticsButton {
+    Console,
     OpenLogFolder,
     CopyDiagnostics,
 }
@@ -370,6 +371,11 @@ pub(in crate::bevy_shell) fn options_section(
 ) {
     for (action, caption, name) in [
         (
+            DiagnosticsButton::Console,
+            "Debug Info   Ctrl+Alt+D",
+            "diagnostics.console.open",
+        ),
+        (
             DiagnosticsButton::OpenLogFolder,
             "Open log folder",
             "diagnostics.open-log-folder",
@@ -399,6 +405,7 @@ pub(in crate::bevy_shell) fn options_section(
 fn activate(
     event: On<Activate>,
     buttons: Query<&DiagnosticsButton>,
+    view: Option<ResMut<super::panel::View>>,
     guard: ModalGuard,
     text: Res<DiagnosticsText>,
     clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
@@ -407,6 +414,11 @@ fn activate(
         return;
     }
     match buttons.get(event.entity) {
+        Ok(DiagnosticsButton::Console) => {
+            if let Some(mut view) = view {
+                view.open = true;
+            }
+        }
         Ok(DiagnosticsButton::OpenLogFolder) => open_log_folder(),
         Ok(DiagnosticsButton::CopyDiagnostics) => {
             let Some(mut clipboard) = clipboard else {

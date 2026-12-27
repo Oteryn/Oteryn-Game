@@ -317,7 +317,8 @@ fn loyalty_v2_selected_when_server_offers_667() -> Result {
             offers_v2,
             vec![page(1, 0, 0, vec![score(7, "World Hero")], false)],
             move |app| {
-                assert!(has_text(app, "Category: Loyalty points"));
+                assert!(has_text(app, "Category:"));
+                assert!(has_text(app, "Loyalty points"));
                 let message = if offers_v2 {
                     "Your account is not ranked in this list"
                 } else {

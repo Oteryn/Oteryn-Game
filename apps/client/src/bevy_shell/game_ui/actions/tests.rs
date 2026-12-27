@@ -403,6 +403,7 @@ fn nonprimary_clicks_leave_lock_and_scroll_arrows_alone() -> TestResult {
         .ok_or("play")?
         .link
         .bar_gesture(BarGesture::Scroll { bar: 0, by: 5 });
+    app.update(); // Project the changed arrow availability before pointer events.
     for entity in controls {
         let before = layout(&app);
         let click = secondary_click(entity);
@@ -866,9 +867,20 @@ fn each_bar_has_a_twelve_by_sixteen_lock_and_no_configuration_row() -> TestResul
 #[test]
 fn hotkey_labels_abbreviate_modifiers_like_the_tibia_bar() {
     assert_eq!(projection::hotkey_label("F1"), "F1");
-    assert_eq!(projection::hotkey_label("CTRL+F2"), "C+F2");
-    assert_eq!(projection::hotkey_label("SHIFT+ALT+3"), "S+A+3");
-    assert_eq!(projection::hotkey_label("SUPER+J"), "M+J");
+    assert_eq!(projection::hotkey_label("CTRL+F2"), "CF2");
+    assert_eq!(projection::hotkey_label("SHIFT+F12"), "SF12");
+    assert_eq!(projection::hotkey_label("ALT+PAGEUP"), "APgUp");
+    assert_eq!(projection::hotkey_label("DELETE"), "Del");
+    assert_eq!(projection::hotkey_label("SHIFT+ALT+3"), "...t+3");
+    assert_eq!(projection::hotkey_label("ALT+SHIFT+3"), "...t+3");
+    assert_eq!(projection::hotkey_label("CTRL+F12"), "CF12");
+    assert_eq!(projection::hotkey_label("ALT+F12"), "...F12");
+    assert_eq!(projection::hotkey_label("ALT+A"), "Alt+A");
+    assert_eq!(projection::hotkey_label("CTRL+A"), "...l+A");
+    assert_eq!(projection::hotkey_label("KEYPADENTER"), "NEnter");
+    assert_eq!(projection::hotkey_label("KEYPAD5"), projection::hotkey_label("NUMPAD5"));
+    assert_eq!(projection::hotkey_label("MOUSE5"), "MB5");
+    assert_eq!(projection::hotkey_label("SUPER+J"), if cfg!(target_os = "windows") { "Win+J" } else { "...r+J" });
     assert_eq!(projection::hotkey_label(""), "");
 }
 
@@ -892,7 +904,7 @@ fn slots_show_their_bound_hotkey_and_follow_a_150_percent_bar_zoom() -> TestResu
         .iter(app.world())
         .find_map(|(hotkey, text)| (hotkey.0 == 0).then(|| text.0.clone()))
         .ok_or("slot hotkey")?;
-    assert_eq!(label, "C+F1");
+    assert_eq!(label, "CF1");
     let first = slot(&mut app, 0)?;
     let node = app.world().get::<Node>(first).ok_or("slot node")?;
     assert_eq!((node.width, node.height), (px(51.), px(51.)));

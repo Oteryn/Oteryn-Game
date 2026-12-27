@@ -16,13 +16,15 @@ impl PlayView {
         }
         let graphics = self.preferences().graphics;
         let underground = self.floor.saturating_abs() > oteryn_session::world_map::SURFACE_FLOOR;
+        let indoors = underground || self.scene.has_roof();
+        // A neutral palette entry stays neutral at night. Apply weather and
+        // user brightness below, independently of local light sources.
+        let server = self.world_clock.map_or([255; 3], oteryn_client_ui::world_light::ambient_rgb);
+        let minimum = (u16::from(self.preferences().ambient_brightness) * 255 / 100) as u8;
         self.scene.set_ambient(
-            graphics.ambient_rgb(
-                self.world_clock
-                    .map_or([255; 3], oteryn_client_ui::world_light::ambient_rgb),
-                underground || self.scene.has_roof(),
-                self.world_weather,
-            ).map(|channel| channel.max((u16::from(self.preferences().ambient_brightness) * 255 / 100) as u8)),
+            graphics
+                .ambient_rgb(server, indoors, self.world_weather)
+                .map(|channel| channel.max(minimum)),
         )?;
         self.scene.set_floor_separator(graphics.separator)?;
         let view = self.scene.view();
@@ -57,10 +59,14 @@ impl PlayView {
                 }
                 let (level, color) = if minimum_personal_light && is_own {
                     let (level, color) = entry.light.unwrap_or((0, 0));
-                    (level.max(3), if color == 0 || color > 215 { 215 } else { color })
+                    (
+                        if level == 0 { 2 } else { level },
+                        if color == 0 || color > 215 { 215 } else { color },
+                    )
                 } else {
                     entry.light?
                 };
+                if level == 0 { return None; }
                 let shift = i32::from(self.floor) - i32::from(at.floor);
                 let [x, y] = view.tile_to_screen(oteryn_renderer::TileCoord::new(
                     at.x.checked_sub(shift)?,
@@ -72,6 +78,7 @@ impl PlayView {
                     self.scene.actor_offset(entry.entity.entity)
                 };
                 Some(oteryn_renderer::lighting::PointLight {
+                    floor: draw_floor,
                     position: [x + dx + tile_px / 2.0, y + dy + tile_px / 2.0],
                     radius: f32::from(level) * tile_px,
                     color: oteryn_renderer::lighting::light_color(color),
@@ -79,20 +86,36 @@ impl PlayView {
             })
             .collect();
         for &(at, level, color) in &world.item_lights {
-            if at.floor != self.floor { continue; }
-            let [x, y] = view.tile_to_screen(oteryn_renderer::TileCoord::new(at.x, at.y));
+            let relative = at.floor.saturating_sub(self.floor);
+            let floor = world.center().2.saturating_add(relative);
+            if level == 0 || !visible_floors.contains(&floor) { continue; }
+            let Some((tx, ty)) = at.x.checked_add(i32::from(relative))
+                .zip(at.y.checked_add(i32::from(relative))) else { continue; };
+            // Cover is evaluated at each receiving tile, not at the lamp.
+            let [x, y] = view.tile_to_screen(oteryn_renderer::TileCoord::new(tx, ty));
             sources.push(oteryn_renderer::lighting::PointLight {
+                floor,
                 position: [x + tile_px / 2., y + tile_px / 2.], radius: f32::from(level) * tile_px,
                 color: oteryn_renderer::lighting::light_color(color),
             });
         }
+        // Consecutive co-located lights of the same colour have the same maximum
+        // as their strongest member, even before the ambient floor is applied.
+        sources.dedup_by(|next, kept| {
+            if next.floor != kept.floor || next.position != kept.position || next.color != kept.color { return false; }
+            kept.radius = kept.radius.max(next.radius);
+            true
+        });
         if self.preferences().show_effects {
             let visibility = self.preferences().game_window;
             let visible = self
                 .visuals
                 .iter()
-                .filter(|cue| visibility.visible(&cue.kind));
-            sources.extend(self.scene.presentation_lights(visible, now, self.floor));
+                .filter(|cue| visibility.visible(&cue.kind) && cue.effect_alpha(
+                    self.preferences().effect_opacity, self.preferences().boss_area_opacity,
+                    world.effects(),
+                ) > 0);
+            sources.extend(self.scene.presentation_lights(visible, now, self.floor, &visible_floors));
         }
         self.scene.set_lights(sources);
         Ok(())

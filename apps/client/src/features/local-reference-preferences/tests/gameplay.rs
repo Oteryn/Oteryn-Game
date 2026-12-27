@@ -8,12 +8,15 @@ fn gameplay_options_cancel_chase_before_manual_step() -> Result<(), Box<dyn std:
     let (link, mut commands, outbox) = play_channel();
     outbox.battle_publish(
         Some(ActorCombatState {
-            target: None,
+            target: Some(oteryn_session::EntityRef {
+                identity: [7; 16],
+                generation: 1,
+            }),
             modes: FightModes {
                 chase: ChaseMode::Chase,
                 ..FightModes::DEFAULT
             },
-            in_fight: false,
+            in_fight: true,
         }),
         Some(0),
         &[],
@@ -35,11 +38,9 @@ fn gameplay_options_cancel_chase_before_manual_step() -> Result<(), Box<dyn std:
 }
 
 #[test]
-fn a_waiting_step_cancels_the_chase_once() -> Result<(), Box<dyn std::error::Error>> {
-    use crate::combat_input::{CombatCommand, PlayCommand};
-    use crate::play::play_channel;
+fn manual_step_keeps_chase_without_an_attack_target() -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_session::{ActorCombatState, ChaseMode, FightModes};
-    let (link, mut commands, outbox) = play_channel();
+    let (link, mut commands, outbox) = crate::play::play_channel();
     outbox.battle_publish(
         Some(ActorCombatState {
             target: None,
@@ -48,6 +49,41 @@ fn a_waiting_step_cancels_the_chase_once() -> Result<(), Box<dyn std::error::Err
                 ..FightModes::DEFAULT
             },
             in_fight: false,
+        }),
+        Some(0),
+        &[],
+    );
+    let mut play = view()?;
+    let mut preferences = play.preferences().clone();
+    preferences.gameplay.cancel_chase_on_walk = true;
+    play.set_preferences(preferences)?;
+    play.arrow(crate::input::StepDir::North);
+    play.tick(&link).map_err(|_| "tick failed")?;
+    assert_eq!(
+        link.fixture_step_command(commands.try_recv()?),
+        Some(crate::input::StepDir::North)
+    );
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
+fn a_waiting_step_cancels_the_chase_once() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::{CombatCommand, PlayCommand};
+    use crate::play::play_channel;
+    use oteryn_session::{ActorCombatState, ChaseMode, FightModes};
+    let (link, mut commands, outbox) = play_channel();
+    outbox.battle_publish(
+        Some(ActorCombatState {
+            target: Some(oteryn_session::EntityRef {
+                identity: [7; 16],
+                generation: 1,
+            }),
+            modes: FightModes {
+                chase: ChaseMode::Chase,
+                ..FightModes::DEFAULT
+            },
+            in_fight: true,
         }),
         Some(0),
         &[],
@@ -234,5 +270,22 @@ fn loot_click_finds_the_corpse_under_a_creature() -> Result<(), Box<dyn std::err
     outbox.entities(vec![row(1, EntityKind::Corpse), row(2, EntityKind::Creature)]);
     play.tick(&link).map_err(|_| "tick")?;
     assert!(play.loot_click(&link, tile, true, Some(oteryn_input_actions::Modifier::Shift)));
+    Ok(())
+}
+
+#[test]
+fn stow_prompt_defaults_on_for_old_files_and_round_trips_off()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::ReferencePreferences;
+    let mut old = serde_json::to_value(ReferencePreferences::default())?;
+    old["gameplay"]
+        .as_object_mut()
+        .ok_or("gameplay")?
+        .remove("confirm_stow_container");
+    let mut loaded: ReferencePreferences = serde_json::from_value(old)?;
+    assert!(loaded.gameplay.confirm_stow_container);
+    loaded.gameplay.confirm_stow_container = false;
+    let saved: ReferencePreferences = serde_json::from_value(serde_json::to_value(&loaded)?)?;
+    assert!(!saved.gameplay.confirm_stow_container);
     Ok(())
 }

@@ -1,11 +1,15 @@
 use super::*;
-// Tibia Global console QML: 16 px tab bar plus a 2 px overlap, 96 x 18 tabs, 18 x 18 tab
-// scroll buttons; the input row is one 16 px line.
-pub(super) const TAB_HEIGHT: f32 = 18.;
-pub(super) const TAB_WIDTH: f32 = 96.;
-pub(super) const TAB_BUTTON: f32 = 18.;
-pub(super) const INPUT_HEIGHT: f32 = 16.;
-pub(super) const INPUT_SPACING: f32 = 2.;
+// OTClient 4.2 console.otui overlays the 28px tab host on the frame.
+// Its buttons occupy 18px and the framed buffer starts at y = 20.
+pub(super) const BUFFER_GAP: f32 = 2.;
+pub(super) const INPUT_BOTTOM: f32 = super::super::otui::CHAT_INPUT_BOTTOM;
+const TOOL_SIZE: f32 = super::super::otui::CHAT_TOOL_SIZE;
+pub(super) const TAB_HEIGHT: f32 = super::super::otui::CHAT_TAB_HEIGHT;
+pub(super) const TAB_WIDTH: f32 = super::super::otui::CHAT_TAB_WIDTH;
+pub(super) const TAB_BUTTON: f32 = super::super::otui::CHAT_TAB_BUTTON;
+const FLOAT_ROOM: f32 = 16.;
+pub(super) const INPUT_HEIGHT: f32 = super::super::otui::CHAT_INPUT_HEIGHT;
+pub(super) const INPUT_SPACING: f32 = 5.;
 pub(super) const CHAT_MODE_WIDTH: f32 = 64.;
 use crate::bevy_shell::gameplay_dialogs::{
     art::{self, ArtSlot},
@@ -35,7 +39,14 @@ use bevy::ui_widgets::{ScrollArea, TextInput};
 pub(super) struct CopyText(pub(super) String);
 
 pub(super) mod copy_link;
-pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Res<Skins>) {
+pub(super) fn setup(
+    mut commands: Commands,
+    regions: Res<GameRegions>,
+    skins: Res<Skins>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
+    #[cfg(feature = "live-ui")] assets: Option<Res<AssetServer>>,
+    #[cfg(feature = "live-ui")] catalog: Option<Res<crate::bevy_shell::ui::OptionalArt>>,
+) {
     commands.add_observer(
         |request: On<CopyText>, clipboard: Option<Res<crate::bevy_shell::game_ui::clipboard_writer::ClipboardWriter>>| {
             if let Some(clipboard) = clipboard { clipboard.write(request.0.clone()); }
@@ -65,6 +76,9 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
                 min_height: px(TAB_HEIGHT),
                 height: px(TAB_HEIGHT),
                 flex_shrink: 0.,
+                // The chat float button lies over the row's right end.
+                padding: UiRect::right(px(FLOAT_ROOM)),
+                align_items: AlignItems::Center,
                 ..default()
             },
         ))
@@ -79,7 +93,8 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
                 min_width: px(0.),
                 height: px(TAB_HEIGHT),
                 overflow: Overflow::scroll_x(),
-                column_gap: px(1.),
+                // ConsoleTabBar.tab-spacing in OTClient 4.2, distinct from button padding.
+                column_gap: px(2.),
                 ..default()
             },
         ))
@@ -102,39 +117,108 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
         &mut commands,
         &skins,
         "+",
-        Vec2::splat(TAB_BUTTON),
-        Action::Channels,
+        Vec2::splat(TOOL_SIZE),
+        console_clicks::bind("channelsButton", Action::Channels),
     );
     let close = sized_button(
         &mut commands,
         &skins,
         "x",
-        Vec2::splat(TAB_BUTTON),
-        Action::Close,
+        Vec2::splat(TOOL_SIZE),
+        console_clicks::bind("closeChannelButton", Action::Close),
     );
-    commands
-        .entity(tab_row)
-        .add_children(&[previous, tabs, next, channels, close]);
+    let server_messages = link_button(&mut commands, &skins, ChatLink::ServerMessages);
+    let ignore_list = link_button(&mut commands, &skins, ChatLink::IgnoreList);
+    let split = link_button(&mut commands, &skins, ChatLink::Split);
+    let [first, second, third] = super::super::otui::CONSOLE_ORDER
+        .map(|ids| {
+            ids.map(|id| match id {
+                "closeChannelButton" => close,
+                "channelsButton" => channels,
+                "ignoreButton" => ignore_list,
+                _ => unreachable!("validated console anchors"),
+            })
+        })
+        .unwrap_or([close, channels, ignore_list]);
+    // Keep the extra Oteryn server-message toggle beside the channel utilities.
+    commands.entity(tab_row).add_children(&[
+        previous,
+        tabs,
+        next,
+        first,
+        second,
+        third,
+        server_messages,
+        split,
+    ]);
+    for tool in [close, channels, ignore_list, server_messages, split] {
+        commands
+            .entity(tool)
+            .entry::<Node>()
+            .and_modify(|mut node| {
+                node.margin = UiRect::horizontal(px(1.));
+            });
+    }
     let history = commands
         .spawn((
             HistoryScroll,
             ScrollArea,
             ScrollPosition::default(),
-            source::frame(skins.inset.clone(), [1.; 4]),
+            BackgroundColor(Color::srgb_u8(26, 26, 26)),
+            BorderColor::all(Color::srgb_u8(10, 10, 10)),
             Node {
                 width: percent(100.),
                 min_height: px(0.),
                 flex_grow: 1.,
-                overflow: Overflow::scroll(),
-                padding: UiRect::all(px(2.)),
+                border: UiRect::all(px(1.)),
+                margin: UiRect::top(px(BUFFER_GAP)),
+                overflow: Overflow::scroll_y(),
+                padding: UiRect {
+                    left: px(4.),
+                    right: px(12.),
+                    top: px(4.),
+                    bottom: px(4.),
+                },
                 ..default()
             },
         ))
         .id();
+    #[cfg(feature = "live-ui")]
+    if preview.is_some() {
+        // Only seed the offline dock. Never write the player's persisted size.
+        commands
+            .entity(regions.chat)
+            .entry::<Node>()
+            .and_modify(|mut node| {
+                node.height = px(176.);
+            });
+        commands
+            .entity(history)
+            .insert(BackgroundColor(Color::srgb_u8(67, 67, 66)));
+        if let Some(texture) = assets
+            .as_deref()
+            .and_then(|assets| super::super::viewport::sidebar_texture(assets, catalog.as_deref()))
+        {
+            commands.entity(history).insert(ImageNode {
+                image: texture,
+                rect: Some(Rect::new(4., 19., 100., 111.)),
+                image_mode: NodeImageMode::Tiled {
+                    tile_x: true,
+                    tile_y: true,
+                    stretch_value: 1.,
+                },
+                ..default()
+            });
+        }
+    }
     let transcript = commands
         .spawn((
             TranscriptRoot,
             Node {
+                min_height: percent(100.),
+                flex_shrink: 0.,
+                justify_content: JustifyContent::End,
+                align_self: AlignSelf::FlexStart,
                 width: percent(100.),
                 flex_direction: FlexDirection::Column,
                 ..default()
@@ -165,6 +249,12 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
                 min_height: px(INPUT_HEIGHT),
                 flex_shrink: 0.,
                 column_gap: px(INPUT_SPACING),
+                padding: UiRect {
+                    left: px(5.),
+                    right: px(3.),
+                    ..default()
+                },
+                margin: UiRect::bottom(px(INPUT_BOTTOM)),
                 align_items: AlignItems::Center,
                 ..default()
             },
@@ -175,7 +265,7 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
         .spawn((
             source::button(skins.buttons.clone(), INPUT_HEIGHT),
             Control {
-                action: Action::Mode,
+                action: console_clicks::bind("sayModeButton", Action::Mode),
                 generation: 0,
             },
             ModeButton,
@@ -196,9 +286,11 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
     let frame = commands
         .spawn((
             InputArea,
-            source::frame(skins.inset.clone(), [1.; 4]),
+            BackgroundColor(Color::srgb_u8(20, 20, 20)),
+            BorderColor::all(Color::srgb_u8(85, 85, 84)),
             chat_size(0., INPUT_HEIGHT),
             Node {
+                border: UiRect::all(px(1.)),
                 flex_grow: 1.,
                 min_width: px(0.),
                 height: px(INPUT_HEIGHT),
@@ -216,7 +308,7 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
             Node {
                 position_type: PositionType::Absolute,
                 left: px(3.),
-                top: px(1.),
+                top: px(2.),
                 ..default()
             },
         ))
@@ -228,7 +320,7 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
         &skins,
         "Chat On",
         Vec2::new(CHAT_MODE_WIDTH, INPUT_HEIGHT),
-        Action::ComposerMode,
+        console_clicks::bind("toggleChat", Action::ComposerMode),
     );
     commands.entity(chat_mode).try_insert(ChatModeButton);
     let typing = commands
@@ -257,11 +349,16 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
                 display: Display::None,
                 position_type: PositionType::Absolute,
                 right: px(0.),
-                top: px(TAB_HEIGHT),
-                bottom: px(INPUT_HEIGHT),
+                top: px(TAB_HEIGHT + BUFFER_GAP),
+                bottom: px(INPUT_HEIGHT + INPUT_BOTTOM),
                 width: percent(100. / 3.),
                 overflow: Overflow::scroll(),
-                padding: UiRect::all(px(2.)),
+                padding: UiRect {
+                    left: px(4.),
+                    right: px(12.),
+                    top: px(4.),
+                    bottom: px(4.),
+                },
                 ..default()
             },
             BackgroundColor(Color::srgb_u8(20, 20, 20)),
@@ -286,37 +383,116 @@ pub(super) const PLACEHOLDER: &str = "Type here to chat";
 /// The hint of Chat Auto, where keys reach the chat only after a click into the input.
 pub(super) const AUTO_PLACEHOLDER: &str = "Click here to chat";
 pub(super) const ACTIVE_TAB: Color = Color::WHITE;
-pub(super) const INACTIVE_TAB: Color = Color::srgb(0.56, 0.56, 0.56);
+pub(super) const INACTIVE_TAB: Color = Color::srgb_u8(127, 127, 127);
 const UNREAD_ARROW: Color = Color::srgb_u8(255, 70, 70);
 
-/// Scrolls the strip once to a newly selected tab that lies outside it.
+/// Reveal after selection, tab rebuild, zoom or dock resize. Scrolling alone must
+/// not snap back to the selected channel while the user is browsing other tabs.
 pub(super) fn reveal_tab(
     mut strips: Query<(&ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<Tabs>>,
-    selected: Query<(&Control, &ComputedNode, &UiGlobalTransform), With<bevy::ui::Checked>>,
-    mut revealed: Local<Option<super::commands::Tab>>,
+    selected: Query<(Entity, &Control, &ComputedNode, &UiGlobalTransform), With<bevy::ui::Checked>>,
+    mut revealed: Local<Option<(Entity, Vec2, f32)>>,
 ) {
     let Ok((strip, strip_at, mut position)) = strips.single_mut() else {
         return;
     };
-    for (control, size, at) in &selected {
-        let Action::Tab(tab) = &control.action else {
+    for (entity, control, size, at) in &selected {
+        if !matches!(control.action, Action::Tab(_)) {
             continue;
-        };
-        // Wait until both are laid out.
-        if revealed.as_ref() == Some(tab) || strip.size().x <= 0. || size.size().x <= 0. {
+        }
+        let widths = Vec2::new(strip.size().x, size.size().x);
+        if widths.min_element() <= 0. {
+            *revealed = None;
+            continue;
+        }
+        let layout = (entity, widths, strip.inverse_scale_factor);
+        if *revealed == Some(layout) {
             continue;
         }
         let left = (at.translation.x - size.size().x / 2.)
             - (strip_at.translation.x - strip.size().x / 2.);
         let right = (at.translation.x + size.size().x / 2.)
             - (strip_at.translation.x + strip.size().x / 2.);
-        let shift = if left < 0. { left } else { right.max(0.) };
-        position.x = (position.x + shift * strip.inverse_scale_factor).max(0.);
-        *revealed = Some(tab.clone());
+        // For an oversized translated label, show its beginning rather than its suffix.
+        let shift = if left < 0. || size.size().x >= strip.size().x {
+            left
+        } else {
+            right.max(0.)
+        };
+        let offset = (position.x + shift * strip.inverse_scale_factor).max(0.);
+        if position.x != offset {
+            position.x = offset;
+        }
+        *revealed = Some(layout);
     }
 }
 
+/// A tab row button for a chat function that the message menu or a hotkey also offers.
+#[derive(Component, Clone, Copy)]
+pub(super) enum ChatLink {
+    ServerMessages,
+    IgnoreList,
+    Split,
+}
+
+fn link_button(commands: &mut Commands, skins: &Skins, link: ChatLink) -> Entity {
+    let (name, caption) = match link {
+        ChatLink::ServerMessages => ("chat.server-messages", "S"),
+        ChatLink::IgnoreList => ("chat.ignore-list", "I"),
+        ChatLink::Split => ("chat.split", "||"),
+    };
+    let size = Vec2::splat(TOOL_SIZE);
+    let entity = commands
+        .spawn((
+            Name::new(name),
+            source::button(skins.buttons.clone(), size.x),
+            link,
+            Control {
+                action: match link {
+                    ChatLink::IgnoreList => {
+                        console_clicks::bind("ignoreButton", Action::Link(link))
+                    }
+                    _ => Action::Link(link),
+                },
+                generation: 0,
+            },
+        ))
+        .observe(activate)
+        .id();
+    commands.entity(entity).try_insert(fixed(size));
+    let icon = crate::bevy_shell::game_ui::art::spawn(
+        commands,
+        &skins.font,
+        name.replace('.', "-"),
+        caption,
+        Vec2::splat(14.),
+    );
+    commands.entity(icon).insert(Pickable::IGNORE);
+    commands.entity(entity).add_child(icon);
+    entity
+}
+
+fn activate_link(play: &crate::play::PlayLink, link: ChatLink) {
+    match link {
+        ChatLink::ServerMessages => {
+            let _ = play.utility_action(crate::play::UtilityAction::ToggleServerMessages);
+        }
+        ChatLink::IgnoreList => play.chat_lists_open(None),
+        ChatLink::Split => {
+            if play.chat_panel().console.mirror.is_some() {
+                play.chat_console_mirror_close();
+            } else {
+                let _ = play.chat_console_mirror();
+            }
+        }
+    }
+}
+
+/// Marks the scroll arrows that have unread tabs beyond them, and dims the server messages
+/// button while those messages are hidden.
 pub(super) fn overflow_colors(
+    owner: Option<NonSend<HostOwner>>,
+    links: Query<(&ChatLink, &Children)>,
     strips: Query<(&ComputedNode, &UiGlobalTransform, &Children), With<Tabs>>,
     unread_tabs: Query<(&ComputedNode, &UiGlobalTransform), With<UnreadTab>>,
     controls: Query<(&Control, &Children)>,
@@ -348,6 +524,27 @@ pub(super) fn overflow_colors(
             UNREAD_ARROW
         } else {
             source::TEXT_COLOR
+        };
+        for child in children {
+            if let Ok(mut caption) = captions.get_mut(*child)
+                && caption.0 != color
+            {
+                caption.0 = color;
+            }
+        }
+    }
+    let shown = owner
+        .as_ref()
+        .and_then(|owner| owner.play.as_ref())
+        .is_none_or(|play| play.link.chat_panel().console.show_server_messages);
+    for (link, children) in &links {
+        if !matches!(link, ChatLink::ServerMessages) {
+            continue;
+        }
+        let color = if shown {
+            source::TEXT_COLOR
+        } else {
+            INACTIVE_TAB
         };
         for child in children {
             if let Ok(mut caption) = captions.get_mut(*child)
@@ -432,6 +629,7 @@ pub(super) fn button(
     action: Action,
     generation: u64,
 ) -> Entity {
+    let tab = matches!(&action, Action::Tab(_));
     let entity = commands
         .spawn((
             source::button(skins.buttons.clone(), width),
@@ -442,9 +640,21 @@ pub(super) fn button(
     let caption = commands
         .spawn((
             source::button_caption(caption, skins.font.clone()),
-            chat_font(8.),
+            chat_font(if tab { 11. } else { 8. }),
         ))
         .id();
+    if tab {
+        commands.entity(caption).insert(source::CustomCaption);
+        if let Some(table) = &crate::bevy_shell::game_ui::otui::TAB_CAPTIONS {
+            let (_, [x, y]) = source::caption_state(table, false, false, false, false, false);
+            commands.entity(caption).insert(Node {
+                left: px(x as f32),
+                top: px(y as f32),
+                flex_shrink: 0.,
+                ..default()
+            });
+        }
+    }
     commands.entity(entity).add_child(caption);
     entity
 }
@@ -503,7 +713,7 @@ pub(super) fn activate(
     let Some(play) = &owner.play else {
         return;
     };
-    if !matches!(control.action, Action::Conversation) {
+    if !matches!(control.action, Action::Conversation | Action::Link(_)) {
         state.pending = None;
     }
     match &control.action {
@@ -527,6 +737,7 @@ pub(super) fn activate(
             play.link.chat_open_entry(entry);
             play.link.chat_channel_dialog_cancel();
         }
+        Action::Link(link) => activate_link(&play.link, *link),
         Action::Mode => state.mode = next_mode(state.mode),
         Action::PreviousTab => play.link.chat_channel_cycle(false),
         Action::NextTab => play.link.chat_channel_cycle(true),
@@ -553,14 +764,42 @@ pub(super) fn activate(
     }
 }
 
-/// The mode button cycles Say, Whisper and Yell, as in Tibia Global.
+// Generated offline by executing OTClient 4.2 console.lua (MIT), without Lua at runtime.
+struct SpeechTransitions {
+    clicked: Mode,
+    local: Mode,
+    whisper: Mode,
+    say: Mode,
+    yell: Mode,
+}
+
+fn transitions(mode: Mode) -> Option<SpeechTransitions> {
+    Some(include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/build_support/otclient/console/speech.rs"
+    )))
+}
+
 pub(super) fn next_mode(mode: Mode) -> Mode {
-    match mode {
-        Mode::Say => Mode::Whisper,
-        Mode::Whisper => Mode::Yell,
-        _ => Mode::Say,
+    transitions(mode).map_or(Mode::Say, |row| row.clicked)
+}
+
+/// Preserve the selected local voice when addressing a private recipient or channel.
+pub(super) fn after_local_send(mode: Mode, text: &str) -> Mode {
+    let Some(row) = transitions(mode) else {
+        return mode;
+    };
+    if !oteryn_client_ui::chat::inline_text(text) {
+        return row.local;
+    }
+    match text.as_bytes() {
+        [b'#', b'w' | b'W', b' ', ..] => row.whisper,
+        [b'#', b's' | b'S', b' ', ..] => row.say,
+        [b'#', b'y' | b'Y', b' ', ..] => row.yell,
+        _ => mode,
     }
 }
+
 /// The mode button's icon.
 pub(super) fn mode_art(mode: Mode) -> ArtSlot {
     match mode {

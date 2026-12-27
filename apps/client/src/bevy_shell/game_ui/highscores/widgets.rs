@@ -12,20 +12,20 @@ pub(super) fn frame(commands: &mut Commands, skin: &Skins, parent: Entity) -> En
                 order: 3,
                 modal: true,
             },
-            source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
             Node {
-                width: px(1050.),
-                height: px(620.),
+                width: px(super::super::otui::HIGHSCORES[0]),
+                height: px(super::super::otui::HIGHSCORES[1]),
                 max_width: percent(96.),
                 max_height: percent(94.),
                 padding: UiRect {
-                    top: px(24.),
-                    bottom: px(10.),
-                    left: px(10.),
-                    right: px(10.),
+                    top: px(36.),
+                    bottom: px(14.),
+                    left: px(16.),
+                    right: px(16.),
                 },
                 flex_direction: FlexDirection::Column,
-                row_gap: px(8.),
+                row_gap: px(4.),
                 ..default()
             },
         ))
@@ -34,7 +34,7 @@ pub(super) fn frame(commands: &mut Commands, skin: &Skins, parent: Entity) -> En
     source::dialog_caption(
         commands,
         frame,
-        "Highscores — Ctrl+Shift+F9",
+        local("Highscores", "Ranking"),
         skin.font.clone(),
     );
     frame
@@ -47,8 +47,10 @@ pub(super) fn body(
     action: Action,
     panel: &HighscoresPanel,
     worlds: &[(oteryn_client_runtime::highscores::wire::WorldId, String)],
+    protection: Option<Protection>,
     feedback: Option<&str>,
     now: i64,
+    reveal_own: bool,
 ) -> Entity {
     let root = commands
         .spawn(Node {
@@ -56,27 +58,164 @@ pub(super) fn body(
             flex_grow: 1.,
             min_height: px(0.),
             flex_direction: FlexDirection::Column,
-            row_gap: px(8.),
+            row_gap: px(4.),
             ..default()
         })
         .id();
     commands.entity(frame).add_child(root);
-    let choices = row(commands, root);
-    commands.entity(choices).try_insert((
-        ScrollArea,
+    let group = commands
+        .spawn((
+            ChildOf(root),
+            Node {
+                width: percent(100.),
+                height: px(125.),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(5.),
+                flex_shrink: 0.,
+                padding: UiRect::axes(px(13.), px(0.)),
+                border: px(2.).all(),
+                ..default()
+            },
+            BorderColor {
+                left: Color::srgb_u8(91, 91, 91),
+                top: Color::srgb_u8(91, 91, 91),
+                right: Color::srgb_u8(27, 27, 27),
+                bottom: Color::srgb_u8(27, 27, 27),
+            },
+        ))
+        .id();
+    let heading = label(
+        commands,
+        skin,
+        group,
+        local("Highscores Filter", "Filtry rankingu"),
+    );
+    commands.entity(heading).insert((
+        TextLayout::justify(Justify::Center),
+        TextColor(Color::srgb_u8(191, 191, 191)),
+        BackgroundColor(Color::srgba_u8(0, 0, 0, 64)),
         Node {
             width: percent(100.),
-            max_height: px(76.),
+            height: px(14.),
             flex_shrink: 0.,
-            overflow: Overflow::scroll_y(),
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: px(6.),
-            row_gap: px(4.),
             ..default()
         },
     ));
+    let top = filter_row(commands, group);
+    field_label(commands, skin, top, local("Game World:", "Świat:"), 82.);
+    dropdown::selector(
+        commands,
+        skin,
+        top,
+        action,
+        panel,
+        dropdown::Filter::World,
+        &model::world_label(panel.world, worlds),
+    );
+    field_label(commands, skin, top, "BattlEye:", 74.);
+    dropdown::selector(
+        commands,
+        skin,
+        top,
+        action,
+        panel,
+        dropdown::Filter::Protection,
+        if panel.battleye.is_empty() {
+            "—"
+        } else {
+            dropdown::status_text(protection)
+        },
+    );
+    let filters = filter_row(commands, group);
+    let categories = oteryn_client_ui::highscores_loyalty::categories(panel.loyalty_selected);
+    let category_label = |category| {
+        categories
+            .iter()
+            .find_map(|&(id, label)| (id == category).then_some(label))
+    };
+    let category = category_label(panel.category).unwrap_or("Unavailable");
+    let vocation = oteryn_client_ui::highscores::VOCATIONS
+        .get(panel.vocation as usize)
+        .copied()
+        .unwrap_or("Unavailable");
+    field_label(
+        commands,
+        skin,
+        filters,
+        local("Vocation:", "Profesja:"),
+        82.,
+    );
+    dropdown::selector(
+        commands,
+        skin,
+        filters,
+        action,
+        panel,
+        dropdown::Filter::Vocation,
+        term(vocation),
+    );
+    field_label(
+        commands,
+        skin,
+        filters,
+        local("Category:", "Kategoria:"),
+        74.,
+    );
+    dropdown::selector(
+        commands,
+        skin,
+        filters,
+        action,
+        panel,
+        dropdown::Filter::Category,
+        term(category),
+    );
+    let types = filter_row(commands, group);
+    field_label(
+        commands,
+        skin,
+        types,
+        local("World Type:", "Typ świata:"),
+        82.,
+    );
+    let choices = commands
+        .spawn((
+            ChildOf(types),
+            ScrollArea,
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                max_height: px(46.),
+                overflow: Overflow::scroll_y(),
+                flex_wrap: FlexWrap::Wrap,
+                column_gap: px(1.),
+                row_gap: px(1.),
+                ..default()
+            },
+        ))
+        .id();
+    let submit = button(
+        commands,
+        skin,
+        types,
+        action,
+        Kind::Refresh,
+        local("Refresh", "Odśwież"),
+        70.,
+        request_action(panel, Kind::Refresh).is_some(),
+    );
+    commands.entity(submit).insert(Node {
+        width: px(70.),
+        height: px(20.),
+        margin: UiRect::top(px(21.)),
+        flex_shrink: 0.,
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        ..default()
+    });
     if panel.catalogue_selected {
-        use oteryn_client_runtime::highscores::catalogue::{BattlEyeStatus, WorldType};
+        use oteryn_client_runtime::highscores::catalogue::WorldType;
         for kind in std::iter::once(None).chain(
             WorldType::ALL
                 .into_iter()
@@ -88,83 +227,262 @@ pub(super) fn body(
                 })
                 .map(Some),
         ) {
-            button(
+            let choice = button(
                 commands,
                 skin,
                 choices,
                 action,
                 Kind::WorldType(kind),
-                kind.map_or("All World types", WorldType::label),
-                180.,
+                kind.map_or(
+                    local("All World types", "Wszystkie typy światów"),
+                    |kind| term(kind.label()),
+                ),
+                150.,
                 !panel.pending && panel.catalogue_loaded,
             );
-        }
-        for entry in oteryn_client_ui::highscores_catalogue::world_choices(panel) {
-            let mut caption = format!(
-                "{} ({})",
-                model::world_label(Some(entry.world), worlds),
-                entry.world_type.label()
-            );
-            let width = if let Some(status) = panel.battleye.get(&entry.world) {
-                caption.push_str(match status {
-                    BattlEyeStatus::Unknown => " · BattlEye status unpublished",
-                    BattlEyeStatus::Unprotected => " · BattlEye unprotected",
-                    BattlEyeStatus::Protected => " · BattlEye protected",
-                    BattlEyeStatus::ProtectedSinceLaunch => " · BattlEye protected since launch",
-                });
-                500.
-            } else {
-                240.
-            };
-            button(
-                commands,
-                skin,
-                choices,
-                action,
-                Kind::World(Some(entry.world)),
-                &caption,
-                width,
-                !panel.pending,
-            );
-        }
-    } else {
-        for world in std::iter::once(None).chain(worlds.iter().map(|(id, _)| Some(*id))) {
-            button(
-                commands,
-                skin,
-                choices,
-                action,
-                Kind::World(world),
-                &format!("World: {}", model::world_label(world, worlds)),
-                240.,
-                request_action(panel, Kind::World(world)).is_some(),
-            );
+            let selected = panel.world_type == kind;
+            if selected {
+                commands.entity(choice).insert(bevy::ui::Checked);
+            }
+            // Keep the existing Activate binding: world types are exclusive.
+            commands.entity(choice).insert(Node {
+                width: px(150.),
+                height: px(20.),
+                padding: UiRect::left(px(21.)),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                ..default()
+            });
+            commands.spawn((
+                ChildOf(choice),
+                Pickable::IGNORE,
+                ImageNode::new(if selected {
+                    skin.checked.clone()
+                } else {
+                    skin.unchecked.clone()
+                }),
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: px(4.),
+                    left: px(4.),
+                    width: px(12.),
+                    height: px(12.),
+                    ..default()
+                },
+            ));
         }
     }
+    if !panel.catalogue_selected {
+        label(
+            commands,
+            skin,
+            choices,
+            local(
+                "World type unavailable for this session. Named worlds come from your character list.",
+                "Typ świata niedostępny. Lista światów pochodzi z Twoich postaci.",
+            ),
+        );
+    }
+    let results = commands
+        .spawn((Node {
+            width: percent(100.),
+            flex_direction: FlexDirection::Column,
+            flex_grow: 1.,
+            min_height: px(0.),
+            flex_basis: px(0.),
+            ..default()
+        },))
+        .id();
+    commands.entity(root).add_child(results);
+    table_heading(commands, skin.font.clone(), results);
+    let scroll = commands
+        .spawn((
+            ScrollArea,
+            ScrollPosition(Vec2::new(0., result_offset(panel, reveal_own))),
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                min_height: px(0.),
+                overflow: Overflow::scroll_y(),
+                flex_direction: FlexDirection::Column,
+                border: px(1.).all(),
+                ..default()
+            },
+            BorderColor::all(Color::BLACK),
+        ))
+        .id();
+    commands.entity(results).add_child(scroll);
+    table_body(commands, skin.font.clone(), scroll, panel, worlds);
+    if !panel.selected {
+        label(
+            commands,
+            skin,
+            results,
+            local(
+                "Highscores unavailable in this session",
+                "Ranking jest niedostępny w tej sesji",
+            ),
+        );
+    }
+    if panel.pending {
+        label(commands, skin, results, local("Loading…", "Wczytywanie…"));
+    }
+    if let Some(reply) = &panel.reply {
+        if reply.rows.is_empty() {
+            label(
+                commands,
+                skin,
+                results,
+                local("No rankings on this page", "Brak wyników na tej stronie"),
+            );
+        }
+        if let Some(own) = &reply.own_row {
+            let value_label = term(category_label(reply.category).unwrap_or("Value"));
+            let vocation = term(&own.vocation);
+            let summary = format!(
+                "{}: {} — {} | {vocation} | {} {} | {value_label}: {}",
+                local("Your rank", "Twoja pozycja"),
+                own.rank,
+                own.name,
+                local("level", "poziom"),
+                own.level,
+                own.value
+            );
+            let own = label(commands, skin, results, &summary);
+            commands
+                .entity(own)
+                .insert(TextColor(Color::srgb_u8(145, 219, 145)));
+        } else if let Some(message) = oteryn_client_ui::highscores::missing_own_rank_text(panel) {
+            label(commands, skin, results, term(message));
+        }
+    }
+    if let Some(feedback) = feedback.or(panel.feedback.as_deref()) {
+        label(commands, skin, results, term(feedback));
+    }
+    let paging = commands
+        .spawn((
+            ChildOf(root),
+            Node {
+                width: percent(100.),
+                margin: UiRect {
+                    top: px(8.),
+                    bottom: px(5.),
+                    ..default()
+                },
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
+                height: px(20.),
+                ..default()
+            },
+        ))
+        .id();
+    let left = commands
+        .spawn((
+            ChildOf(paging),
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                column_gap: px(2.),
+                justify_content: JustifyContent::FlexEnd,
+                ..default()
+            },
+        ))
+        .id();
+    button(
+        commands,
+        skin,
+        left,
+        action,
+        Kind::Own,
+        local("Own rank", "Moja pozycja"),
+        100.,
+        request_action(panel, Kind::Own).is_some(),
+    );
+    for (kind, caption) in [(Kind::First, "|<"), (Kind::Previous, "<")] {
+        button(
+            commands,
+            skin,
+            left,
+            action,
+            kind,
+            caption,
+            18.,
+            request_action(panel, kind).is_some(),
+        );
+    }
+    // The protocol reports has_more but no total page count.
+    let page = panel.reply.as_ref().map_or_else(
+        || "—".to_owned(),
+        |reply| format!("{} {}", local("Page", "Strona"), reply.page),
+    );
+    let page = label(commands, skin, paging, &page);
+    commands.entity(page).insert((
+        TextLayout::justify(Justify::Center),
+        Node {
+            width: px(90.),
+            flex_shrink: 0.,
+            ..default()
+        },
+    ));
+    let right = commands
+        .spawn((
+            ChildOf(paging),
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                column_gap: px(2.),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
+        .id();
+    for (kind, caption) in [(Kind::Next, ">"), (Kind::Last, ">|")] {
+        button(
+            commands,
+            skin,
+            right,
+            action,
+            kind,
+            caption,
+            18.,
+            request_action(panel, kind).is_some(),
+        );
+    }
+    let updated = label(commands, skin, right, &updated_text(panel, now));
+    commands.entity(updated).try_insert((
+        Updated,
+        TextColor(Color::srgb_u8(191, 191, 191)),
+        Node {
+            margin: UiRect::left(px(7.)),
+            min_width: px(0.),
+            ..default()
+        },
+    ));
+    commands.spawn((
+        ChildOf(root),
+        Node {
+            width: percent(100.),
+            height: px(2.),
+            margin: UiRect::bottom(px(4.)),
+            border: UiRect::bottom(px(1.)),
+            flex_shrink: 0.,
+            ..default()
+        },
+        BackgroundColor(Color::srgb_u8(32, 32, 32)),
+        BorderColor::all(Color::srgb_u8(105, 105, 105)),
+    ));
+    let filters = row(commands, root);
     label(
         commands,
         skin,
-        root,
-        &format!(
-            "Selected world: {}",
-            model::world_label(panel.world, worlds)
+        filters,
+        local(
+            "Other World ID (blank = current):",
+            "ID świata (puste = bieżący)",
         ),
     );
-    let world_type = if panel.catalogue_selected {
-        format!(
-            "World type: {}",
-            panel.world_type.map_or(
-                "All World types",
-                oteryn_client_runtime::highscores::catalogue::WorldType::label
-            )
-        )
-    } else {
-        "World type unavailable for this session. Named worlds come from your character list."
-            .into()
-    };
-    label(commands, skin, root, &world_type);
-    let filters = row(commands, root);
-    label(commands, skin, filters, "Other World ID (blank = current):");
     let mut text = EditableText::new(
         panel
             .world
@@ -178,17 +496,19 @@ pub(super) fn body(
             TextInput,
             text,
             TabIndex(0),
-            source::font(skin.font.clone(), false),
+            ranking_font(skin.font.clone()),
             TextColor(source::TEXT_COLOR),
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
             Node {
-                width: px(310.),
-                height: px(26.),
+                flex_grow: 1.,
+                min_width: px(40.),
+                flex_basis: px(0.),
+                height: px(20.),
                 padding: px(3.).all(),
                 ..default()
             },
-            BackgroundColor(Color::srgb_u8(30, 30, 30)),
+            BackgroundColor(Color::srgba_u8(0, 0, 0, 90)),
         ))
         .id();
     commands.entity(filters).add_child(field);
@@ -198,135 +518,23 @@ pub(super) fn body(
         filters,
         action,
         Kind::WorldInput,
-        "Apply world",
+        local("Apply world", "Wybierz"),
         100.,
         panel.selected && !panel.pending,
     );
-    let filters = row(commands, root);
-    let categories = oteryn_client_ui::highscores_loyalty::categories(panel.loyalty_selected);
-    let category_label = |category| {
-        categories
-            .iter()
-            .find_map(|&(id, label)| (id == category).then_some(label))
-    };
-    let category = category_label(panel.category).unwrap_or("Unavailable");
     button(
         commands,
         skin,
         filters,
-        action,
-        Kind::Category,
-        &format!("Category: {category}"),
-        270.,
-        request_action(panel, Kind::Category).is_some(),
-    );
-    let vocation = oteryn_client_ui::highscores::VOCATIONS
-        .get(panel.vocation as usize)
-        .copied()
-        .unwrap_or("Unavailable");
-    button(
-        commands,
-        skin,
-        filters,
-        action,
-        Kind::Vocation,
-        &format!("Vocation: {vocation}"),
-        180.,
-        request_action(panel, Kind::Vocation).is_some(),
-    );
-    button(
-        commands,
-        skin,
-        filters,
-        action,
-        Kind::Refresh,
-        "Refresh",
-        90.,
-        request_action(panel, Kind::Refresh).is_some(),
-    );
-    let scroll = commands
-        .spawn((
-            ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("highscores", 0),
-            Node {
-                width: percent(100.),
-                flex_grow: 1.,
-                min_height: px(0.),
-                overflow: Overflow::scroll(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(root).add_child(scroll);
-    table(commands, skin.font.clone(), scroll, panel, worlds);
-    if !panel.selected {
-        label(
-            commands,
-            skin,
-            root,
-            "Highscores unavailable in this session",
-        );
-    }
-    if panel.pending {
-        label(commands, skin, root, "Loading…");
-    }
-    if let Some(reply) = &panel.reply {
-        label(commands, skin, root, &format!("Page {}", reply.page));
-        if reply.rows.is_empty() {
-            label(commands, skin, root, "No rankings on this page");
-        }
-        if let Some(own) = &reply.own_row {
-            let value_label = category_label(reply.category).unwrap_or("Value");
-            label(
-                commands,
-                skin,
-                root,
-                &format!(
-                    "Your rank: {} — {} | {} | level {} | {value_label}: {}",
-                    own.rank, own.name, own.vocation, own.level, own.value
-                ),
-            );
-        } else if let Some(message) = oteryn_client_ui::highscores::missing_own_rank_text(panel) {
-            label(commands, skin, root, message);
-        }
-    }
-    let updated = label(commands, skin, root, &updated_text(panel, now));
-    commands.entity(updated).try_insert(Updated);
-    if let Some(feedback) = feedback.or(panel.feedback.as_deref()) {
-        label(commands, skin, root, feedback);
-    }
-    let paging = row(commands, root);
-    for (kind, caption) in [
-        (Kind::First, "First"),
-        (Kind::Previous, "Previous"),
-        (Kind::Next, "Next"),
-        (Kind::Last, "Last"),
-        (Kind::Own, "Own rank"),
-    ] {
-        button(
-            commands,
-            skin,
-            paging,
-            action,
-            kind,
-            caption,
-            90.,
-            request_action(panel, kind).is_some(),
-        );
-    }
-    button(
-        commands,
-        skin,
-        paging,
         action,
         Kind::Close,
-        "Close",
-        90.,
+        local("Close", "Zamknij"),
+        60.,
         true,
     );
     root
 }
+#[cfg(test)]
 pub(super) fn table(
     commands: &mut Commands,
     font: Handle<Font>,
@@ -334,14 +542,59 @@ pub(super) fn table(
     panel: &HighscoresPanel,
     worlds: &[(oteryn_client_runtime::highscores::wire::WorldId, String)],
 ) {
+    table_heading(commands, font.clone(), parent);
+    table_body(commands, font, parent, panel, worlds);
+}
+const ROW_HEIGHT: f32 = 16.;
+/// The server may publish tied ranks, so use the actual row index, not rank modulo page size.
+pub(super) fn result_offset(panel: &HighscoresPanel, reveal_own: bool) -> f32 {
+    if !reveal_own {
+        return 0.;
+    }
+    let Some(reply) = panel.reply.as_ref() else {
+        return 0.;
+    };
+    let Some(own) = reply.own_row.as_ref() else {
+        return 0.;
+    };
+    reply
+        .rows
+        .iter()
+        .position(|row| row.rank == own.rank && row.name == own.name)
+        .map_or(0., |index| index.saturating_sub(2) as f32 * ROW_HEIGHT)
+}
+
+fn table_heading(commands: &mut Commands, font: Handle<Font>, parent: Entity) {
     cells(
         commands,
-        font.clone(),
+        font,
         parent,
-        ["Rank", "Name", "Vocation", "World", "Level", "Points"].map(String::from),
-        source::TEXT_COLOR,
-        Color::srgb_u8(35, 35, 35),
+        (if polish() {
+            ["Poz.", "Postać", "Profesja", "Świat", "Poziom", "Punkty"]
+        } else {
+            [
+                "Rank",
+                "Character",
+                "Vocation",
+                "Game World",
+                "Level",
+                "Points",
+            ]
+            .map(oteryn_client_ui::localization::tr)
+        })
+        .map(String::from),
+        Color::srgba_u8(223, 223, 223, 170),
+        Color::srgba_u8(45, 45, 45, 74),
+        20.,
     );
+}
+fn table_body(
+    commands: &mut Commands,
+    font: Handle<Font>,
+    parent: Entity,
+    panel: &HighscoresPanel,
+    worlds: &[(oteryn_client_runtime::highscores::wire::WorldId, String)],
+) {
     for row in table_rows(panel, worlds) {
         cells(
             commands,
@@ -350,9 +603,12 @@ pub(super) fn table(
             row.cells,
             row.color,
             row.background,
+            ROW_HEIGHT,
         );
     }
 }
+pub(super) const COLUMNS: [f32; 6] = [44., 228., 116., 85., 50., 143.];
+
 fn cells(
     commands: &mut Commands,
     font: Handle<Font>,
@@ -360,12 +616,14 @@ fn cells(
     values: [String; 6],
     color: Color,
     background: Color,
+    height: f32,
 ) {
     let row = commands
         .spawn((
             Node {
-                width: px(1000.),
-                min_height: px(24.),
+                width: percent(100.),
+                height: px(height),
+                align_items: AlignItems::Stretch,
                 flex_shrink: 0.,
                 ..default()
             },
@@ -373,14 +631,38 @@ fn cells(
         ))
         .id();
     commands.entity(parent).add_child(row);
-    for (value, width) in values.into_iter().zip([55., 180., 150., 340., 75., 200.]) {
+    let heading = height != ROW_HEIGHT;
+    for (i, (value, width)) in values.into_iter().zip(COLUMNS).enumerate() {
         let cell = commands
-            .spawn(source::text(value, source::font(font.clone(), false)))
+            .spawn(source::text(value, ranking_font(font.clone())))
             .try_insert((
                 TextColor(color),
+                BorderColor {
+                    left: Color::srgb_u8(105, 105, 105),
+                    top: Color::srgb_u8(105, 105, 105),
+                    right: Color::srgb_u8(35, 35, 35),
+                    bottom: Color::srgb_u8(35, 35, 35),
+                },
+                TextLayout::justify(if i == 5 {
+                    Justify::Right
+                } else if i <= 1 {
+                    Justify::Left
+                } else {
+                    Justify::Center
+                }),
                 Node {
-                    width: px(width),
-                    padding: px(3.).all(),
+                    width: percent(width * 100. / 666.),
+                    min_width: px(0.),
+                    border: if heading {
+                        px(1.).all()
+                    } else {
+                        UiRect::right(px(if i == 5 { 0. } else { 1. }))
+                    },
+                    overflow: Overflow::clip(),
+                    padding: UiRect::axes(
+                        px(if matches!(i, 0 | 1 | 5) { 4. } else { 0. }),
+                        px(if heading { 2. } else { 1. }),
+                    ),
                     flex_shrink: 0.,
                     ..default()
                 },
@@ -389,12 +671,40 @@ fn cells(
         commands.entity(row).add_child(cell);
     }
 }
+fn filter_row(commands: &mut Commands, parent: Entity) -> Entity {
+    commands
+        .spawn((
+            ChildOf(parent),
+            Node {
+                width: percent(100.),
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
+        .id()
+}
+
+fn field_label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str, width: f32) {
+    let label = label(commands, skin, parent, text);
+    commands.entity(label).insert((
+        TextColor(Color::srgb_u8(191, 191, 191)),
+        Node {
+            width: px(width),
+            padding: UiRect::left(px(if width == 74. { 12. } else { 0. })),
+            min_width: px(0.),
+            ..default()
+        },
+    ));
+}
+
 fn row(commands: &mut Commands, parent: Entity) -> Entity {
     let entity = commands
         .spawn(Node {
             width: percent(100.),
             column_gap: px(6.),
             row_gap: px(4.),
+            align_items: AlignItems::Center,
             flex_wrap: FlexWrap::Wrap,
             flex_shrink: 0.,
             ..default()
@@ -403,15 +713,22 @@ fn row(commands: &mut Commands, parent: Entity) -> Entity {
     commands.entity(parent).add_child(entity);
     entity
 }
+fn ranking_font(font: Handle<Font>) -> TextFont {
+    TextFont {
+        font_size: bevy::text::FontSize::Px(11.),
+        font_smoothing: bevy::text::FontSmoothing::AntiAliased,
+        ..source::font(font, false)
+    }
+}
 fn label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) -> Entity {
     let entity = commands
-        .spawn(source::text(value, source::font(skin.font.clone(), false)))
+        .spawn(source::text(value, ranking_font(skin.font.clone())))
         .id();
     commands.entity(parent).add_child(entity);
     entity
 }
 #[allow(clippy::too_many_arguments)] // The widget needs the same action binding and enabled state as its caption.
-fn button(
+pub(super) fn button(
     commands: &mut Commands,
     skin: &Skins,
     parent: Entity,
@@ -420,7 +737,7 @@ fn button(
     caption: &str,
     width: f32,
     enabled: bool,
-) {
+) -> Entity {
     let entity = commands
         .spawn(source::button(skin.buttons.clone(), width))
         .id();
@@ -436,7 +753,149 @@ fn button(
     }
     let text = commands
         .spawn(source::button_caption(caption, skin.font.clone()))
+        .insert((
+            TextFont {
+                font_size: bevy::text::FontSize::Px(10.),
+                ..ranking_font(skin.font.clone())
+            },
+            Node {
+                max_width: px((width
+                    - match kind {
+                        Kind::Menu(_) => 28.,
+                        Kind::WorldType(_) => 23.,
+                        _ => 3.,
+                    })
+                .max(0.)),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ))
         .id();
     commands.entity(entity).add_child(text);
     commands.entity(parent).add_child(entity);
+    entity
+}
+
+pub(super) fn polish() -> bool {
+    use oteryn_client_ui::localization::{Language, current};
+    current() == Language::Pl
+}
+pub(super) fn local(en: &'static str, pl: &'static str) -> &'static str {
+    if polish() {
+        pl
+    } else {
+        oteryn_client_ui::localization::tr(en)
+    }
+}
+pub(super) fn term(s: &str) -> &str {
+    if !polish() {
+        let term = match s {
+            "knight" => "Knight",
+            "paladin" => "Paladin",
+            "sorcerer" => "Sorcerer",
+            "druid" => "Druid",
+            "monk" => "Monk",
+            _ => {
+                let key = oteryn_client_ui::highscores::CATEGORIES
+                    .into_iter()
+                    .chain(oteryn_client_ui::highscores::VOCATIONS)
+                    .chain(["Loyalty points", "Unavailable"])
+                    .find(|key| *key == s);
+                return key.map_or(s, |key| oteryn_client_ui::localization::tr(key));
+            }
+        };
+        return if oteryn_client_ui::localization::current()
+            == oteryn_client_ui::localization::Language::En
+        {
+            s
+        } else {
+            oteryn_client_ui::localization::tr(term)
+        };
+    }
+    match s {
+        "The server is busy. Try again shortly." => {
+            "Serwer jest zajęty. Spróbuj ponownie za chwilę."
+        }
+        "This action is temporarily unavailable." => "Ta czynność jest chwilowo niedostępna.",
+        " · BattlEye status unpublished" => " · brak danych o ochronie BattlEye",
+        " · BattlEye unprotected" => " · bez ochrony BattlEye",
+        " · BattlEye protected" => " · ochrona BattlEye",
+        " · BattlEye protected since launch" => " · ochrona BattlEye od uruchomienia",
+        "All" | "All Vocations" => "Wszystkie",
+        "knight" | "Knight" | "Knights" => "Rycerz",
+        "paladin" | "Paladin" | "Paladins" => "Paladyn",
+        "sorcerer" | "Sorcerer" | "Sorcerers" => "Czarodziej",
+        "druid" | "Druid" | "Druids" => "Druid",
+        "monk" | "Monk" | "Monks" => "Mnich",
+        "Experience" | "Experience Points" => "Doświadczenie",
+        "Magic level" | "Magic Level" => "Poziom magii",
+        "Sword" | "Sword Fighting" => "Miecz",
+        "Axe" | "Axe Fighting" => "Topór",
+        "Club" | "Club Fighting" => "Broń obuchowa",
+        "Distance" | "Distance Fighting" => "Walka dystansowa",
+        "Fist" | "Fist Fighting" => "Walka wręcz",
+        "Fishing" => "Wędkarstwo",
+        "Shielding" => "Obrona",
+        "Achievement points" | "Achievement Points" => "Osiągnięcia",
+        "Unavailable" => "Niedostępne",
+        "none" | "None" | "No Vocation" => "Bez profesji",
+        "elite_knight" | "elite knight" | "Elite Knight" => "Elitarny rycerz",
+        "royal_paladin" | "royal paladin" | "Royal Paladin" => "Królewski paladyn",
+        "master_sorcerer" | "master sorcerer" | "Master Sorcerer" => "Mistrz magii",
+        "elder_druid" | "elder druid" | "Elder Druid" => "Starszy druid",
+        "exalted_monk" | "exalted monk" | "Exalted Monk" => "Wzniosły mnich",
+        "Hardcore PvP" => "Bezwzględne PvP",
+        "Retro Hardcore PvP" => "Retro bezwzględne PvP",
+        "Optional PvP" => "Opcjonalne PvP",
+        "Open PvP" => "Otwarte PvP",
+        "Retro Open PvP" => "Retro otwarte PvP",
+        "Charm points" => "Punkty uroków",
+        "Boss points" => "Punkty bossów",
+        "Tibiadrome lifetime" => "Tibiadrom ogółem",
+        "Phosphorus Record" => "Rekord fosforu",
+        "Tibiadrome current rotation" => "Tibiadrom – bieżąca rotacja",
+        "Loyalty" | "Loyalty points" => "Punkty lojalności",
+        "Value" => "Wartość",
+        "Enter a valid World ID, or leave blank for the current World" => {
+            "Podaj poprawne ID świata lub pozostaw puste pole dla bieżącego świata."
+        }
+        "Your character is not ranked in this list" => "Twojej postaci nie ma w tym rankingu.",
+        "Your account is not ranked in this list" => "Twojego konta nie ma w tym rankingu.",
+        "Choose a World matching the selected World type" => {
+            "Wybierz świat pasujący do wybranego typu."
+        }
+        "Your rank is outside the published top 1000; your rank remains shown below" => {
+            "Twoja pozycja jest poza pierwszym tysiącem. Znajdziesz ją poniżej."
+        }
+        "Your character is not in this World's selected list" => {
+            "Twojej postaci nie ma w wybranym rankingu tego świata."
+        }
+        "The server refused the World catalogue request" => {
+            "Serwer odrzucił prośbę o listę światów."
+        }
+        "The server returned an invalid World catalogue" => {
+            "Serwer zwrócił nieprawidłową listę światów."
+        }
+        "The previous highscores result expired. Refresh to request another page." => {
+            "Wyniki wygasły. Odśwież ranking, aby przejść na kolejną stronę."
+        }
+        "The server refused the highscores query." => "Serwer odrzucił zapytanie o ranking.",
+        "The server returned invalid highscores" => "Serwer zwrócił nieprawidłowe wyniki.",
+        "The highscores snapshot expired. The list restarts at page 1." => {
+            "Wyniki wygasły. Ranking wraca na pierwszą stronę."
+        }
+        "The server does not offer Loyalty highscores." => {
+            "Ten serwer nie udostępnia rankingu lojalności."
+        }
+        "The server does not offer this highscores category." => {
+            "Ten serwer nie udostępnia tej kategorii rankingu."
+        }
+        "The highscores snapshot expired. Refresh to start again." => {
+            "Wyniki wygasły. Odśwież ranking."
+        }
+        "The highscores reply is too large. Narrow your filters and retry." => {
+            "Zbyt wiele wyników. Zawęź filtry i spróbuj ponownie."
+        }
+        _ => s,
+    }
 }

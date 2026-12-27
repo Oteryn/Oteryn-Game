@@ -108,6 +108,31 @@ fn clock_and_light_survive_scene_rebuilds() -> Result<(), oteryn_renderer::Batch
 }
 
 #[test]
+fn outdoor_ambient_tracks_clock_without_sky_tint() -> TestResult<()> {
+    let mut view = PlayView::new(TileCoord::new(0, 0), 7, &[])?;
+    assert!(!view.scene().has_roof());
+    let mut preferences = view.preferences().clone();
+    preferences.ambient_brightness = 0;
+    preferences.graphics.ambient = 0;
+    view.set_preferences(preferences.clone())?;
+    for level in [0, 250, 128, 40] {
+        view.apply_pushed(&Pushed {
+            world_clock: Some(WorldClock {
+                tibian_minute: 0,
+                light_level: level,
+                light_color: 215,
+            }),
+            ..Pushed::default()
+        })?;
+        assert_eq!(view.scene().sprites().lighting.ambient, [level; 3]);
+    }
+    preferences.ambient_brightness = 40;
+    view.set_preferences(preferences)?;
+    assert_eq!(view.scene().sprites().lighting.ambient, [102; 3]);
+    Ok(())
+}
+
+#[test]
 fn ambient_preference_changes_confirmed_clock_lighting() -> Result<(), Box<dyn std::error::Error>> {
     let mut view = PlayView::new(TileCoord::new(0, 0), 7, &[])?;
     view.apply_pushed(&Pushed {
@@ -141,7 +166,7 @@ fn local_player_gets_minimum_light_without_reported_personal_light() -> Result<(
         },
         light: None, look: None, forge_stacks: None,
     };
-    for (reported, radius, color) in [(None, 3.0, 215), (Some((1,0)), 3.0, 215), (Some((8,180)), 8.0, 180)] {
+    for (reported, radius, color) in [(None, 2.0, 215), (Some((0,0)), 2.0, 215), (Some((1,0)), 1.0, 215), (Some((8,180)), 8.0, 180)] {
         view.appearances = vec![VisibleAppearance { light: reported, ..own.clone() }];
         view.world_clock = Some(WorldClock { tibian_minute: 0, light_level: 0, light_color: 215 });
         view.light_scene()?;
@@ -149,6 +174,9 @@ fn local_player_gets_minimum_light_without_reported_personal_light() -> Result<(
         assert_eq!(sources.len(), 1);
         assert_eq!(sources[0].radius, radius * view.scene().view().tile_px() as f32);
         assert_eq!(sources[0].color, oteryn_renderer::lighting::light_color(color));
+        if reported.is_none() {
+            assert_eq!(view.scene().sprites().lighting.sample(sources[0].position), [0.4; 3]);
+        }
     }
     Ok(())
 }
@@ -196,7 +224,7 @@ fn global_underground_floor_gets_minimum_personal_light_in_daylight()
     assert_eq!(lights.len(), 1);
     assert_eq!(
         lights[0].radius,
-        3.0 * view.scene().view().tile_px() as f32
+        2.0 * view.scene().view().tile_px() as f32
     );
     Ok(())
 }

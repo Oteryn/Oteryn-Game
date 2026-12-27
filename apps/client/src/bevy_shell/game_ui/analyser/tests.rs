@@ -491,7 +491,17 @@ fn analyser_window_does_not_fence_gameplay() -> TestResult {
         .world_mut()
         .query_filtered::<&Node, With<Overlay>>()
         .single(app.world())?;
-    assert_ne!(overlay.width, percent(100.));
+    assert_eq!(overlay.width, px(174.));
+    assert_eq!(overlay.position_type, PositionType::Relative);
+    assert_eq!(
+        app.world()
+            .get::<ChildOf>(overlay_entity)
+            .ok_or("dock")?
+            .parent(),
+        app.world()
+            .resource::<super::super::GameRegions>()
+            .analyzers
+    );
     let outside = app.world_mut().spawn_empty().id();
     app.world_mut()
         .resource_mut::<InputFocus>()
@@ -563,3 +573,164 @@ mod negotiated;
 
 #[path = "kill_control_tests.rs"]
 mod kill_controls;
+
+#[test]
+fn docked_xp_numbers_share_the_report_and_use_two_columns() -> TestResult {
+    let (mut app, _) = app()?;
+    select(&mut app, Tool::Xp)?;
+    let world = app.world_mut();
+    let mut readings = world.query_filtered::<(&Text, &ChildOf), With<widgets::Reading>>();
+    let rows: Vec<_> = readings.iter(world).collect();
+    // Base and credited XP, both hourly rates and the configured goal.
+    assert_eq!(rows.len(), 5);
+    assert!(rows.iter().any(|(value, _)| value.0 == "150"));
+    for (_, parent) in rows {
+        let node = world.get::<Node>(parent.parent()).ok_or("row")?;
+        assert_eq!(node.justify_content, JustifyContent::SpaceBetween);
+    }
+    assert!(report(&mut app)?.contains("150"));
+    Ok(())
+}
+
+#[test]
+fn expanded_report_navigation_is_visible_only_when_expanded() -> TestResult {
+    let (mut app, _) = app()?;
+    select(&mut app, Tool::Xp)?;
+    let display = |app: &mut App| {
+        app.world_mut()
+            .query::<(&Name, &Node)>()
+            .iter(app.world())
+            .find_map(|(name, node)| {
+                (name.as_str() == "Analyser navigation").then_some(node.display)
+            })
+    };
+    let toggle = |app: &mut App| -> TestResult {
+        let trigger = app
+            .world_mut()
+            .query_filtered::<Entity, With<menu::Trigger>>()
+            .single(app.world())?;
+        app.world_mut().trigger(Activate { entity: trigger });
+        app.update();
+        let item = app
+            .world_mut()
+            .query_filtered::<Entity, (
+                With<widgets::Resize>,
+                With<crate::bevy_shell::gameplay_dialogs::popup::PopupEntry>,
+            )>()
+            .single(app.world())?;
+        app.world_mut().trigger(Activate { entity: item });
+        app.update();
+        Ok(())
+    };
+    assert_eq!(display(&mut app), Some(Display::None));
+    toggle(&mut app)?;
+    assert_eq!(display(&mut app), Some(Display::Flex));
+    for caption in ["Options", "Report"] {
+        let entity = app
+            .world_mut()
+            .query::<(&Text, &ChildOf)>()
+            .iter(app.world())
+            .find_map(|(text, parent)| {
+                let btn = parent.parent();
+                let nav = app.world().get::<ChildOf>(btn)?.parent();
+                (text.0 == caption
+                    && app.world().get::<Name>(nav)?.as_str() == "Analyser navigation")
+                    .then_some(btn)
+            })
+            .ok_or("report navigation button")?;
+        app.world_mut().trigger(Activate { entity });
+        app.update();
+    }
+    toggle(&mut app)?;
+    assert_eq!(display(&mut app), Some(Display::None));
+    Ok(())
+}
+
+#[test]
+fn target_dialog_applies_only_positive_rates_and_cancel_keeps_previous_value() -> TestResult {
+    let (mut app, _) = app()?;
+    select(&mut app, Tool::Loot)?;
+    let open = |app: &mut App| -> Result<Entity, Box<dyn std::error::Error>> {
+        let trigger = app
+            .world_mut()
+            .query_filtered::<Entity, With<menu::Trigger>>()
+            .single(app.world())?;
+        app.world_mut().trigger(Activate { entity: trigger });
+        app.update();
+        let item = app
+            .world_mut()
+            .query_filtered::<Entity, With<targets::Launch>>()
+            .single(app.world())?;
+        app.world_mut().trigger(Activate { entity: item });
+        app.update();
+        app.update();
+        Ok(app
+            .world_mut()
+            .query_filtered::<Entity, With<bevy::ui_widgets::TextInput>>()
+            .iter(app.world())
+            .find(|e| {
+                app.world().get::<ConfigField>(*e).is_none()
+                    && app.world().resource::<InputFocus>().get() == Some(*e)
+            })
+            .ok_or("focused target input")?)
+    };
+    let read = |app: &App| {
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .and_then(|play| {
+                play.link
+                    .analyser_panel()
+                    .display
+                    .targets
+                    .get(&Rate::Loot)
+                    .copied()
+            })
+    };
+    let answer = |app: &mut App, caption: &str| -> TestResult {
+        let entity = app
+            .world_mut()
+            .query::<(&Text, &ChildOf)>()
+            .iter(app.world())
+            .find_map(|(text, parent)| {
+                let btn = parent.parent();
+                let window = app.world().get::<ChildOf>(btn)?.parent();
+                let layer = app.world().get::<ChildOf>(window)?.parent();
+                (text.0 == caption && app.world().get::<super::super::GameModal>(layer).is_some())
+                    .then_some(btn)
+            })
+            .ok_or("target dialog button")?;
+        app.world_mut().trigger(Activate { entity });
+        app.update();
+        Ok(())
+    };
+    // MinimalPlugins does not drain EditableText::new's initial TextEnd cursor move.
+    let entered = |value: &str| {
+        let mut field = bevy::text::EditableText::new(value);
+        assert!(matches!(
+            field.pending_edits.as_slice(),
+            [bevy::text::TextEdit::TextEnd(false)]
+        ));
+        field.pending_edits.clear();
+        field
+    };
+    let previous = read(&app);
+    let input = open(&mut app)?;
+    app.world_mut().entity_mut(input).insert(entered("0"));
+    answer(&mut app, "OK")?;
+    assert_eq!(read(&app), previous);
+    assert!(app.world().get_entity(input).is_ok());
+    app.world_mut().entity_mut(input).insert(entered("725"));
+    answer(&mut app, "OK")?;
+    app.update();
+    assert_eq!(read(&app), Some(725));
+    assert!(app.world().get_entity(input).is_err());
+    let input = open(&mut app)?;
+    app.world_mut().entity_mut(input).insert(entered("812"));
+    answer(&mut app, "Cancel")?;
+    app.update();
+    assert_eq!(read(&app), Some(725));
+    assert!(app.world().get_entity(input).is_err());
+    Ok(())
+}

@@ -259,13 +259,21 @@ fn own_light_stays_on_the_player_while_the_world_scrolls() -> Result<(), Box<dyn
 
 /// One tick samples every moving actor once; a second full rebuild draws the same frame.
 #[test]
-fn a_tick_rebuilds_the_scene_once_while_an_actor_moves() -> Result<(), Box<dyn std::error::Error>> {
+fn a_tick_samples_a_moving_actor_without_rebuilding_terrain() -> Result<(), Box<dyn std::error::Error>> {
     let mut view = view()?;
     let (link, _commands, _outbox) = play_channel();
     view.set_presentations(vec![moving_npc(102, 1)])?;
     assert_eq!(view.tick(&link), Ok(()));
+    let next = moving_npc(103, 2);
+    let id = next.entity.entity;
+    view.apply_pushed(&Pushed {
+        entities: Some(vec![next.entity]),
+        appearances: Some(vec![next]),
+        ..Pushed::default()
+    })?;
     let before = crate::play::feature_local_world_view::view::rebuilds();
     assert_eq!(view.tick(&link), Ok(()));
-    assert_eq!(crate::play::feature_local_world_view::view::rebuilds() - before, 1);
+    assert_eq!(crate::play::feature_local_world_view::view::rebuilds() - before, 0);
+    assert!(view.scene().actor_offset(id)[0] < 0.);
     Ok(())
 }

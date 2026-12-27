@@ -44,6 +44,8 @@ pub(super) struct Projection<'w, 's> {
         ),
         Without<BarRow>,
     >,
+    arrow_buttons: Query<'w, 's, (Entity, &'static ActionControl, Has<InteractionDisabled>), With<arrows::Arrow>>,
+    arrow_glyphs: Query<'w, 's, (&'static ChildOf, &'static mut UiTransform), With<arrows::Glyph>>,
     icons: Query<'w, 's, (Entity, &'static mut SlotIcon, &'static mut ImageNode)>,
     assets: Res<'w, AssetServer>,
     images: Res<'w, Assets<Image>>,
@@ -84,7 +86,7 @@ pub(super) struct Projection<'w, 's> {
     /// The registered binding of each action-bar slot, by slot index.
     bindings: Local<'s, Option<Vec<Option<crate::play::PreferenceBinding>>>>,
     hovered: Query<'w, 's, (&'static Hovered, &'static ActionControl)>,
-    hover_since: Local<'s, Option<(u64, usize, Duration)>>,
+    hover_since: Local<'s, Option<(u64, ActionControl, Duration)>>,
     time: Res<'w, Time<Real>>,
 }
 
@@ -106,7 +108,6 @@ pub(super) fn project(
     };
     let layout = play.link.bar_layout();
     let labels = play.link.spell_slot_labels();
-    let tips = play.link.spell_slot_tooltips();
     let zoom = ui
         .scale
         .as_ref()
@@ -122,14 +123,29 @@ pub(super) fn project(
         {
             commands.entity(anchor).add_child(entity);
         }
-        node.flex_direction = if side {
+        let direction = if side {
             FlexDirection::Column
         } else {
             FlexDirection::Row
         };
-        node.width = if side { px(slot_size) } else { percent(100.) };
-        node.height = if side { percent(100.) } else { px(slot_size) };
-        node.min_height = if side { px(0.) } else { px(slot_size) };
+        let alignment = if side { JustifyContent::FlexStart } else { JustifyContent::Center };
+        if node.justify_content != alignment {
+            node.justify_content = alignment;
+        }
+        let width = if side { px(slot_size) } else { percent(100.) };
+        let height = if side { percent(100.) } else { px(slot_size) };
+        let min_height = if side { px(0.) } else { px(slot_size) };
+        // A mutable Node dereference invalidates Bevy's layout even on equal writes.
+        if node.flex_direction != direction
+            || node.width != width
+            || node.height != height
+            || node.min_height != min_height
+        {
+            node.flex_direction = direction;
+            node.width = width;
+            node.height = height;
+            node.min_height = min_height;
+        }
         let available = if side {
             computed.size().y
         } else {
@@ -153,22 +169,37 @@ pub(super) fn project(
     }
     for (group, mut node) in &mut ui.groups {
         let side = layout.rows[group.0].dock != crate::play::BarDock::Bottom;
-        node.flex_direction = if side {
+        let direction = if side {
             FlexDirection::Row
         } else {
             FlexDirection::Column
         };
-        node.flex_shrink = 0.;
+        if node.flex_direction != direction || node.flex_shrink != 0. {
+            node.flex_direction = direction;
+            node.flex_shrink = 0.;
+        }
     }
-    page_sizes.0 = capacities;
+    if page_sizes.0 != capacities {
+        page_sizes.0 = capacities;
+    }
     for (control, mut generation, mut node) in &mut ui.controls {
-        generation.0 = owner.generation();
+        if generation.0 != owner.generation() {
+            generation.0 = owner.generation();
+        }
         if let ActionControl::Scroll(bar, _) | ActionControl::Jump(bar, _) = control {
             let side = layout.rows[*bar].dock != crate::play::BarDock::Bottom;
-            node.width = px(if side { slot_size / 2. } else { scroll_size });
-            node.height = px(if side { scroll_size } else { slot_size / 2. });
-            node.min_height = node.height;
-            node.flex_shrink = 0.;
+            let width = px(if side { slot_size / 2. } else { scroll_size });
+            let height = px(if side { scroll_size } else { slot_size / 2. });
+            if node.width != width
+                || node.height != height
+                || node.min_height != height
+                || node.flex_shrink != 0.
+            {
+                node.width = width;
+                node.height = height;
+                node.min_height = height;
+                node.flex_shrink = 0.;
+            }
         }
         if let ActionControl::Slot(slot) = control {
             let row = &layout.rows[slot / ROW_SLOTS];
@@ -181,6 +212,31 @@ pub(super) fn project(
             if node.display != display {
                 node.display = display;
             }
+        }
+    }
+    for (entity, control, disabled) in &ui.arrow_buttons {
+        let (ActionControl::Scroll(bar, _) | ActionControl::Jump(bar, _)) = *control else { continue };
+        let row = &layout.rows[bar];
+        let side = row.dock != crate::play::BarDock::Bottom;
+        let enabled = arrows::delta(
+            *control, side, row.visible_slots(capacities[bar]), row.count, row.offset,
+        ).is_some();
+        if disabled && enabled {
+            commands.entity(entity).remove::<InteractionDisabled>();
+        } else if !disabled && !enabled {
+            commands.entity(entity).insert(InteractionDisabled);
+        }
+    }
+    for (parent, mut glyph) in &mut ui.arrow_glyphs {
+        let Ok((ActionControl::Scroll(bar, _) | ActionControl::Jump(bar, _), _, _)) =
+            ui.controls.get(parent.parent()) else { continue };
+        let rotation = if layout.rows[*bar].dock == crate::play::BarDock::Bottom {
+            Rot2::IDENTITY
+        } else {
+            Rot2::degrees(90.)
+        };
+        if glyph.rotation != rotation {
+            glyph.rotation = rotation;
         }
     }
     let action_prefs = owner.settings.preferences.action_bar;
@@ -236,16 +292,19 @@ pub(super) fn project(
             }
         }
     }
+    let pl = super::cooldown::polish();
+    let mut compact = String::new();
     for (slot, mut text) in &mut ui.labels {
         let value = labels.get(slot.0).map(String::as_str).unwrap_or("");
+        let action = owner.settings.preferences.bar_actions.0.get(&slot.0);
         let object = matches!(
-            owner.settings.preferences.bar_actions.0.get(&slot.0),
+            action,
             Some(crate::play::BarAction::Use { .. } | crate::play::BarAction::Equip { .. })
         );
         let object_caption;
         let value = match artwork.get(&slot.0) {
-            Some(SlotArtwork::Spell(_)) if action_prefs.labels => {
-                value.split_once('\n').map_or("", |(_, rest)| rest)
+            Some(SlotArtwork::Spell(_)) => {
+                spell_caption(value, action_prefs.labels, action.is_none())
             }
             visual if object || matches!(visual, Some(SlotArtwork::Item(_))) => {
                 let cooldown = value.lines().find(|line| {
@@ -264,14 +323,17 @@ pub(super) fn project(
             }
             _ => value,
         };
-        let compact = value
-            .lines()
-            .map(|line| line.chars().take(6).collect::<String>())
-            .take(3)
-            .collect::<Vec<_>>()
-            .join("\n");
+        let chord = owner
+            .settings
+            .preferences
+            .action_keys
+            .0
+            .get(&slot.0)
+            .filter(|_| action_prefs.show_hotkey)
+            .map(String::as_str);
+        compact_caption(&mut compact, value, slot.0, action, chord, pl);
         if text.0 != compact {
-            text.0 = compact;
+            text.0.clone_from(&compact);
         }
     }
     let bindings = ui.bindings.get_or_insert_with(|| {
@@ -289,6 +351,7 @@ pub(super) fn project(
         slots
     });
     let chat_on = play.link.preference_chat_open();
+    let mut label = String::new();
     for (hotkey, mut text) in &mut ui.hotkeys {
         let chord = bindings
             .get(hotkey.0)
@@ -296,13 +359,12 @@ pub(super) fn project(
             .map_or("", |binding| {
                 editor::slot_chord(&owner.settings.preferences, binding, hotkey.0, chat_on)
             });
-        let label = if owner.settings.preferences.action_bar.show_hotkey {
-            hotkey_label(chord)
-        } else {
-            String::new()
-        };
+        label.clear();
+        if owner.settings.preferences.action_bar.show_hotkey {
+            push_hotkey(&mut label, chord);
+        }
         if text.0 != label {
-            text.0 = label;
+            text.0.clone_from(&label);
         }
     }
     for (parent, mut icon) in &mut ui.locks {
@@ -323,7 +385,8 @@ pub(super) fn project(
         ui.hovered
             .iter()
             .find_map(|(hovered, control)| match control {
-                ActionControl::Slot(slot) if hovered.get() => Some((owner.generation(), *slot)),
+                ActionControl::Lock(_) => None,
+                _ if hovered.get() => Some((owner.generation(), *control)),
                 _ => None,
             })
     } else {
@@ -342,10 +405,35 @@ pub(super) fn project(
         .filter(|(_, _, since)| {
             now.saturating_sub(*since) >= Duration::from_millis(prefs.tooltip_delay_ms.into())
         })
-        .map_or_else(String::new, |(_, slot, _)| {
-            tips.get(slot)
-                .map_or("", String::as_str)
-                .replace('\n', "  ")
+        .map_or_else(String::new, |(_, control, _)| {
+            let slot = match control {
+                ActionControl::Scroll(bar, _) | ActionControl::Jump(bar, _) => {
+                    let row = &layout.rows[bar];
+                    let side = row.dock != crate::play::BarDock::Bottom;
+                    let enabled = arrows::delta(
+                        control, side, row.visible_slots(capacities[bar]), row.count, row.offset,
+                    ).is_some();
+                    return arrows::hint(control, side, enabled, pl).into();
+                }
+                ActionControl::Slot(slot) => slot,
+                ActionControl::Lock(_) => return String::new(),
+            };
+            let labels = play.link.spell_slot_tooltips();
+            let raw = labels.get(slot).map_or("", String::as_str);
+            if !pl {
+                return raw.replace('\n', "  ");
+            }
+            let multi = matches!(
+                owner.settings.preferences.bar_actions.0.get(&slot),
+                Some(crate::play::BarAction::Multi { .. })
+            );
+            if multi && let Some(next) = raw.strip_prefix("Next ") {
+                return format!("Następna akcja {}", next.replace('\n', "  "));
+            }
+            if multi || !owner.settings.preferences.bar_actions.0.contains_key(&slot) {
+                return raw.lines().map(slot_state).collect::<Vec<_>>().join("  ");
+            }
+            raw.replace('\n', "  ")
         });
     for mut text in &mut ui.hints {
         if text.0 != hint {
@@ -405,21 +493,202 @@ pub(super) fn slot_timers(
     }
 }
 
-/// The corner label of a slot chord: "F1", "C+F1" for Ctrl+F1, "S+A" for Shift+A.
+/// Compact action bar labels. Keep the saved chord and the tooltip unchanged.
+#[cfg(test)]
 pub(super) fn hotkey_label(chord: &str) -> String {
-    let mut parts: Vec<&str> = chord.split('+').filter(|part| !part.is_empty()).collect();
-    let Some(key) = parts.pop() else {
-        return String::new();
-    };
     let mut label = String::new();
-    for modifier in parts {
-        label.push_str(match modifier {
-            "CTRL" | "CONTROL" => "C+",
-            "SHIFT" => "S+",
-            "ALT" => "A+",
-            _ => "M+",
-        });
-    }
-    label.push_str(key);
+    push_hotkey(&mut label, chord);
     label
+}
+
+mod hotkey_labels {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/build_support/otclient/hotkeys/labels.rs"));
+}
+
+// Physical bindings may list modifiers in any order. The generated table uses
+// the order and short labels emitted by OTClient's keyboard and action bar.
+fn push_hotkey(label: &mut String, chord: &str) {
+    if chord.is_empty() {
+        return;
+    }
+    let mut modifiers = 0;
+    let mut key = "";
+    for part in chord.split('+') {
+        match part {
+            "CTRL" | "CONTROL" => modifiers |= 1,
+            "SUPER" | "META" => modifiers |= 2,
+            "ALT" => modifiers |= 4,
+            "SHIFT" => modifiers |= 8,
+            name => key = name,
+        }
+    }
+    label.push_str(hotkey_labels::display(key, modifiers).unwrap_or(chord));
+}
+
+// A learned spell already has an icon. Keep its timer and rune count, but
+// leave readiness in the tooltip. Custom parameters can literally be "Ready".
+fn spell_caption(value: &str, labels: bool, learned: bool) -> &str {
+    let details = if labels {
+        value.split_once('\n').map_or("", |(_, rest)| rest)
+    } else {
+        value
+    };
+    if learned {
+        let (first, rest) = details.split_once('\n').unwrap_or((details, ""));
+        if first == "Ready" {
+            return rest;
+        }
+    }
+    details
+}
+
+// The runtime shares verbose labels with the non-graphical client. Hotkeys have
+// their own corner and the tooltip retains the full assignment and ready state.
+fn compact_caption(
+    out: &mut String,
+    value: &str,
+    slot: usize,
+    action: Option<&crate::play::BarAction>,
+    chord: Option<&str>,
+    pl: bool,
+) {
+    use crate::play::BarAction;
+    use std::fmt::Write as _;
+    out.clear();
+    let value = chord
+        .and_then(|key| value.strip_suffix(key))
+        .and_then(|v| {
+            if v.is_empty() {
+                Some("")
+            } else {
+                v.strip_suffix('\n')
+            }
+        })
+        .unwrap_or(value);
+    let mut count = 0;
+    for (index, line) in value.lines().enumerate() {
+        let header = (index == 0)
+            .then(|| line.split_once(": "))
+            .flatten()
+            .filter(|(number, _)| number.parse::<usize>().ok() == Some(slot + 1));
+        let mut line = header.map_or(line, |(_, label)| label);
+        if action.is_none() && header.is_none() && matches!(line, "Ready" | "Empty") {
+            continue;
+        }
+        if action.is_none() && header.is_some() && line.parse::<u32>().is_ok() {
+            // Unresolved cast indices are not spell names. Don't repeat a slot number.
+            continue;
+        }
+        if let Some(BarAction::Text { .. }) = action
+            && header.is_some()
+        {
+            line = line
+                .strip_prefix("Say: ")
+                .or_else(|| line.strip_prefix("Insert: "))
+                .unwrap_or(line);
+        }
+        if line.is_empty() {
+            continue;
+        }
+        if count > 0 {
+            out.push('\n');
+        }
+        if let Some(ms) = line.strip_suffix(" ms").and_then(|n| n.parse::<u64>().ok())
+            && header.is_none()
+        {
+            if ms < 10_000 {
+                let tenths = ms.div_ceil(100);
+                let _ = write!(
+                    out,
+                    "{}{}{}",
+                    tenths / 10,
+                    if pl { ',' } else { '.' },
+                    tenths % 10
+                );
+            } else {
+                let _ = write!(out, "{}s", ms.div_ceil(1000));
+            }
+        } else {
+            if matches!(action, Some(BarAction::Multi { .. })) && header.is_some() {
+                line = sequence_caption(line, pl);
+            } else if pl
+                && header.is_none()
+                && (action.is_none()
+                    || matches!(
+                        action,
+                        Some(BarAction::Use { .. } | BarAction::Equip { .. })
+                    ))
+            {
+                line = slot_state(line);
+            }
+            out.extend(line.chars().take(6));
+        }
+        count += 1;
+        if count == 2 {
+            break;
+        }
+    }
+}
+
+fn sequence_caption(state: &str, pl: bool) -> &str {
+    state
+        .strip_prefix("Next ")
+        .and_then(|next| next.split_once(": "))
+        .map_or_else(
+            || if pl { slot_state(state) } else { state },
+            |(position, _)| position,
+        )
+}
+
+#[test]
+fn compact_slots_keep_keys_separate_from_actions_and_timers() {
+    let mut text = String::new();
+    for (raw, pl, expected) in [
+        ("1: \nEmpty", true, ""),
+        ("1: \nEmpty", false, ""),
+        ("1: 1\nReady", true, ""),
+        ("SHIFT+K", true, ""),
+        ("1: Heal\nReady\nSHIFT+K", false, "Heal"),
+        ("1: Heal\n250 ms", true, "Heal\n0,3"),
+        ("10001 ms", false, "11s"),
+        ("1: Empty\nReady", true, "Empty"),
+    ] {
+        compact_caption(&mut text, raw, 0, None, Some("SHIFT+K"), pl);
+        assert_eq!(text, expected);
+    }
+}
+
+#[test]
+fn artwork_keeps_timers_and_parameters_without_ready_overlay() {
+    assert_eq!(spell_caption("2: Light Healing\nReady", true, true), "");
+    assert_eq!(spell_caption("Ready", false, true), "");
+    assert_eq!(
+        spell_caption("Ready\nVisible: 4", false, true),
+        "Visible: 4"
+    );
+    assert_eq!(spell_caption("2: Heal\n250 ms", true, true), "250 ms");
+    assert_eq!(spell_caption("2: Heal\nReady", true, false), "Ready");
+    assert_eq!(sequence_caption("Next 2/3: Spell", true), "2/3");
+    assert_eq!(sequence_caption("Next 3/3: exura: Alice", true), "3/3");
+}
+
+fn slot_state(line: &str) -> &str {
+    match line {
+        "Empty" => "Puste",
+        "Ready" => "Gotowe",
+        "Cooldown ?" => "Czas ?",
+        "Object" => "Obiekt",
+        "Multiaction: cooling down" => "Odnowienie",
+        "Checking item cooldowns" => "Sprawdzanie odnowienia przedmiotów",
+        "Item cooldown data unavailable" => "Brak danych o odnowieniu przedmiotów",
+        _ => line,
+    }
+}
+
+#[test]
+fn slot_state_localizes_only_complete_status_lines() {
+    assert_eq!(slot_state("Empty"), "Puste");
+    assert_eq!(slot_state("Ready"), "Gotowe");
+    assert_eq!(slot_state("1: Ready"), "1: Ready");
+    assert_eq!(slot_state("250 ms"), "250 ms");
 }

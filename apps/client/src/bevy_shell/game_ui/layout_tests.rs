@@ -288,6 +288,23 @@ fn settle_geometry(app: &mut App) {
     }
 }
 
+/// The interface is drawn over the world camera, so a filled node here would hide the map.
+#[test]
+fn no_background_covers_the_map() -> TestResult {
+    let app = app();
+    let world = app.world();
+    let mut node = Some(world.resource::<GameRegions>().world);
+    while let Some(entity) = node {
+        let background = world.get::<BackgroundColor>(entity).ok_or("background")?;
+        assert!(
+            background.0.is_fully_transparent(),
+            "{entity} hides the map"
+        );
+        node = world.get::<ChildOf>(entity).map(ChildOf::parent);
+    }
+    Ok(())
+}
+
 #[test]
 fn resized_regions_and_main_window_geometry_survive_a_restart() -> TestResult {
     let fixture = tempfile::tempdir()?;
@@ -590,10 +607,14 @@ fn hud_preferences_hide_toolbar_and_move_compact_status_below_map() -> TestResul
         .get::<ChildOf>(bar)
         .ok_or("status parent")?
         .parent();
-    assert_eq!(
-        app.world().get::<Children>(home).ok_or("layout")?.get(1),
-        Some(&bar)
-    );
+    let bars = app.world().resource::<super::super::GameRegions>().bars;
+    let order = app.world().get::<Children>(home).ok_or("layout")?;
+    let below = order
+        .iter()
+        .position(|entity| entity == bars)
+        .ok_or("bars")?
+        + 1;
+    assert_eq!(order.get(below), Some(&bar));
     app.world_mut()
         .non_send_mut::<crate::bevy_shell::owner::HostOwner>()
         .settings

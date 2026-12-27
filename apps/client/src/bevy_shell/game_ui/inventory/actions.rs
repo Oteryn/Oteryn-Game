@@ -1,3 +1,4 @@
+use super::extras::ItemExtras;
 use super::*;
 use crate::bevy_shell::game_ui::modal::ModalGuard;
 use bevy::picking::events::{PointerClick, PointerDragDrop, PointerDragStart};
@@ -126,6 +127,7 @@ pub(super) fn click(
                             owner.play.as_ref().and_then(|play| {
                                 slot.parent_container(&play.link.container_panel())
                             }),
+                            ItemExtras::of(*slot, &owner),
                         ))
                         * scale.0)
                     .max(0.),
@@ -296,6 +298,80 @@ pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) 
                 play.link.item_rotate(
                     &oteryn_session::world_context::world_object::UseTarget::Item(item.handle),
                 );
+            }
+            ui.menu = None;
+        }
+        Control::Stow(slot) | Control::StowMatching(slot) | Control::StowContents(slot) => {
+            let offered = ItemExtras::of(slot, owner);
+            if let Some(item) = slot.current_item(owner)
+                && let Some(play) = &owner.play
+            {
+                use oteryn_client_ui::stash::Intent;
+                match control {
+                    Control::Stow(_) if offered.stow => {
+                        play.link.stash_request(Intent::Stow(item.handle));
+                    }
+                    Control::StowMatching(_) if offered.stow_matching => {
+                        play.link.stash_request(Intent::StowMatching(item.handle));
+                    }
+                    Control::StowContents(_) if offered.stow_contents => {
+                        play.link.stash_container_preview_item(item.handle);
+                    }
+                    _ => {}
+                }
+            }
+            ui.menu = None;
+        }
+        Control::LootList(slot, offered) => {
+            if let Some((mode, listed)) = ItemExtras::of(slot, owner).loot
+                && listed == offered
+                && let Some(item) = slot.current_item(owner)
+                && let Some(play) = &owner.play
+            {
+                use oteryn_client_ui::quick_loot::Action;
+                let definition = item.item_definition_ref.get();
+                play.link.quick_loot_action(if listed {
+                    Action::Remove { mode, definition }
+                } else {
+                    Action::Add { mode, definition }
+                });
+            }
+            ui.menu = None;
+        }
+        Control::InspectItem(slot) | Control::ManageContainers(slot) => {
+            let offered = ItemExtras::of(slot, owner);
+            if offered.backpack
+                && let Some(item) = slot.current_item(owner)
+                && let Some(play) = &owner.play
+            {
+                match control {
+                    Control::InspectItem(_) if offered.cyclopedia => {
+                        play.link
+                            .inspect(oteryn_client_ui::inspection::Request::Item(item.handle));
+                    }
+                    Control::ManageContainers(_) if offered.manage => {
+                        play.link.discovery_open(98);
+                    }
+                    _ => {}
+                }
+            }
+            ui.menu = None;
+        }
+        Control::Cyclopedia(slot) | Control::Proficiency(slot) => {
+            let offered = ItemExtras::of(slot, owner);
+            if let Some(item) = slot.current_item(owner)
+                && let Some(play) = &owner.play
+            {
+                let definition = item.item_definition_ref.get();
+                match control {
+                    Control::Cyclopedia(_) if offered.cyclopedia => {
+                        play.link.item_catalogue_show(definition);
+                    }
+                    Control::Proficiency(_) if offered.proficiency => {
+                        play.link.open_weapon_proficiency(definition);
+                    }
+                    _ => {}
+                }
             }
             ui.menu = None;
         }

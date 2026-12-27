@@ -117,7 +117,8 @@ fn palette_gauges_health_icons_and_text_reach_bevy_and_native_capture() -> TestR
     let samples = vec![
         ([x + 4., y - 3.], [153, 153, 0]),
         ([x + side - 7., y + 1.], [0, 204, 255]),
-        ([x + side / 2. - 2., y + 1.], [255, 153, 0]),
+        // The glyph starts two pixels left of the OTClient (+24, +8) anchor.
+        ([x + 22., y + 9.], [255, 153, 0]),
     ];
     let mut owner = HostOwner::new(None)?;
     owner.play = Some(super::super::super::owner::ActivePlay { view, link });
@@ -445,7 +446,12 @@ fn the_own_light_stays_on_the_player_in_the_smooth_mesh() -> TestResult {
             distance(a.0).total_cmp(&distance(b.0))
         })
         .ok_or("own vertices")?;
-    assert!(brightest[0] > 0.9, "{brightest:?}");
+    // OTClient applies 0.2 per level in sRGB. A level-three white light
+    // peaks at 153/255 before the Bevy vertex colour is linearised.
+    let expected = Color::srgb_u8(153, 153, 153).to_linear().red;
+    for channel in &brightest[..3] {
+        assert!((*channel - expected).abs() < 0.002, "{brightest:?}");
+    }
     let ground = world
         .iter()
         .filter(|(at, _)| markers.contains(&at[2]))

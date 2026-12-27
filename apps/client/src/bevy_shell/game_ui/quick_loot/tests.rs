@@ -484,10 +484,22 @@ fn quick_loot_can_add_carried_item_and_remove_confirmed_filter_entry() -> TestRe
         .get::<ChildOf>(pick)
         .ok_or("choices column")?
         .parent();
+    let item_list = named(&mut app, "quick_loot.items")?;
     assert_eq!(
-        app.world().get::<ChildOf>(column),
-        app.world().get::<ChildOf>(add)
+        app.world().get::<ChildOf>(column).map(ChildOf::parent),
+        Some(item_list)
     );
+    let search = named(&mut app, "quick_loot.search")?;
+    for (query, expected) in [("99", Display::None), ("#42", Display::Flex)] {
+        app.world_mut()
+            .entity_mut(search)
+            .insert(bevy::text::EditableText::new(query));
+        app.update();
+        assert_eq!(
+            app.world().get::<Node>(pick).ok_or("item row")?.display,
+            expected
+        );
+    }
     app.world_mut().trigger(Activate { entity: pick });
     let wire = request(&mut commands)?;
     assert_eq!(wire.action, QuickLootAction::FilterAdd);
@@ -963,3 +975,55 @@ fn audit_lane02_free_account_cannot_assign_a_loot_category() -> TestResult {
 
 mod destination_restore;
 mod premium_expiry;
+
+#[test]
+fn quick_loot_pins_search_and_routes_scrollbars_to_distinct_lists() -> TestResult {
+    use bevy::ui_widgets::{ScrollArea, Scrollbar};
+    let (mut app, _commands, _outbox) = fixture(true)?;
+    open(&mut app)?;
+    let named = |app: &mut App, name: &str| {
+        app.world_mut()
+            .query::<(Entity, &Name)>()
+            .iter(app.world())
+            .find_map(|(id, tag)| (tag.as_str() == name).then_some(id))
+            .ok_or("missing quick loot node")
+    };
+    for (name, width) in [
+        ("quick_loot.left", 255.),
+        ("quick_loot.middle", 140.),
+        ("quick_loot.right", 265.),
+    ] {
+        let entity = named(&mut app, name)?;
+        assert_eq!(
+            app.world().get::<Node>(entity).ok_or("pane")?.width,
+            px(width)
+        );
+    }
+    let lists = [
+        named(&mut app, "quick_loot.items")?,
+        named(&mut app, "quick_loot.destinations")?,
+    ];
+    for list in lists {
+        assert!(app.world().get::<ScrollArea>(list).is_some());
+        assert_eq!(
+            app.world_mut()
+                .query::<&Scrollbar>()
+                .iter(app.world())
+                .filter(|bar| bar.target == list)
+                .count(),
+            1
+        );
+    }
+    for fixed in [
+        named(&mut app, "quick_loot.search")?,
+        control(&mut app, Kind::Close)?,
+        control(&mut app, Kind::Catalogue)?,
+    ] {
+        let mut current = fixed;
+        while let Some(parent) = app.world().get::<ChildOf>(current) {
+            current = parent.parent();
+            assert!(app.world().get::<ScrollArea>(current).is_none());
+        }
+    }
+    Ok(())
+}

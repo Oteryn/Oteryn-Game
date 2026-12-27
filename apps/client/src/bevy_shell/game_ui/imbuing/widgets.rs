@@ -1,3 +1,4 @@
+mod layout;
 use super::*;
 use bevy::{
     input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ScrollArea,
@@ -34,25 +35,31 @@ pub(super) fn build(
     let window = commands
         .spawn((
             Name::new("imbuing.window"),
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
-                width: px(760.),
+                width: px(super::super::otui::IMBUING[0]),
+                height: px(super::super::otui::IMBUING[1]),
                 max_width: percent(95.),
                 max_height: percent(95.),
                 padding: UiRect {
-                    top: px(24.),
-                    bottom: px(10.),
-                    left: px(12.),
-                    right: px(12.),
+                    top: px(29.),
+                    bottom: px(16.),
+                    left: px(16.),
+                    right: px(16.),
                 },
                 flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
+                row_gap: px(10.),
                 ..default()
             },
         ))
         .id();
     commands.entity(root).add_child(window);
-    source::dialog_caption(commands, window, "Imbuing", skins.font.clone());
+    source::dialog_caption(
+        commands,
+        window,
+        localized("Imbuement Shrine", "Ołtarz nasycania"),
+        skins.font.clone(),
+    );
     let selected_item = items.iter().find(|item| Some(item.handle) == panel.item);
     let selected_blank_scroll =
         selected_item.is_some_and(|item| item.appearance_id == LABELS.blank_scroll_appearance);
@@ -65,109 +72,170 @@ pub(super) fn build(
         serial,
         kind,
     };
-    button(commands, skins, window, control(Kind::Close), "Close", true);
+    let body = commands
+        .spawn((
+            ScrollArea,
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_height: px(0.),
+                overflow: Overflow::scroll_y(),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(10.),
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(window).add_child(body);
+    layout::footer(commands, skins, window, panel, control);
     if !panel.selected {
         text(
             commands,
             skins,
-            window,
-            "Imbuing is unavailable in this session.",
+            body,
+            localized(
+                "Imbuing is unavailable in this session.",
+                "Nasycanie jest niedostępne w tej sesji.",
+            ),
         );
         return root;
     }
-    button(
+    let top = layout::group(
         commands,
         skins,
-        window,
-        control(Kind::Tracker),
-        "Imbuement tracker",
-        true,
-    );
-    text(
-        commands,
-        skins,
-        window,
-        &costs::summary(panel, selection.offer),
-    );
-    let body = commands
-        .spawn(Node {
-            width: percent(100.),
-            max_height: px(450.),
-            column_gap: px(10.),
-            ..default()
-        })
-        .id();
-    commands.entity(window).add_child(body);
-    let left = column(commands, body, 0);
-    text(
-        commands,
-        skins,
-        left,
-        "Main backpack (definition id / count)",
-    );
-    for item in items {
-        let selected = if panel.item == Some(item.handle) {
-            "> "
+        body,
+        "itemOrScrollPanel",
+        localized(
+            "Pick Item or Imbue a Blank Scroll",
+            "Wybierz przedmiot lub nasyć pusty zwój",
+        ),
+        if panel.window.is_some() && !selected_blank_scroll {
+            103.
         } else {
-            ""
-        };
-        let label = if item.appearance_id == LABELS.blank_scroll_appearance {
-            format!(
-                "{selected}{} #{} × {}",
-                LABELS.blank_scroll_label, item.handle, item.count
-            )
-        } else {
-            format!(
-                "{selected}Item #{} — {} × {}",
-                item.handle, item.item_definition_ref, item.count
-            )
-        };
-        button(
+            93.
+        },
+    );
+    for mode in [Picker::Item, Picker::Scroll] {
+        layout::picker(
             commands,
             skins,
-            left,
-            control(Kind::Item(item.handle)),
-            &label,
+            top,
+            control(Kind::Pick(mode)),
+            mode,
+            selection.picker == Some(mode),
             !panel.pending,
         );
     }
-    if items.is_empty() {
-        text(commands, skins, left, "No items in the main backpack.");
+    if let Some(item) = selected_item {
+        let info = column(commands, top, 3);
+        text(
+            commands,
+            skins,
+            info,
+            localized("Item Information", "Informacje o przedmiocie"),
+        );
+        text(commands, skins, info, &item_label(item, ""));
     }
-    text(commands, skins, left, "Item slots");
-    for (index, label) in slot_rows(panel).iter().enumerate() {
-        if let Ok(slot) = u8::try_from(index) {
-            let label = format!(
-                "{}{label}",
-                if selection.slot == Some(slot) {
-                    "> "
-                } else {
-                    ""
-                }
+    if let Some(mode) = selection.picker {
+        let picker = layout::group(
+            commands,
+            skins,
+            body,
+            "backpack",
+            match mode {
+                Picker::Item => localized(
+                    "Main backpack (definition id / count)",
+                    "Główny plecak (ID przedmiotu / liczba sztuk)",
+                ),
+                Picker::Scroll => localized("Blank Imbuement Scroll", "Pusty zwój nasycenia"),
+            },
+            198.,
+        );
+        let list = column(commands, picker, 4);
+        let mut available = items
+            .iter()
+            .filter(|item| matches_picker(item, mode))
+            .peekable();
+        if available.peek().is_none() {
+            text(
+                commands,
+                skins,
+                list,
+                match mode {
+                    Picker::Item => localized(
+                        "No items in the main backpack.",
+                        "Główny plecak jest pusty.",
+                    ),
+                    Picker::Scroll => localized(
+                        "No blank imbuement scroll in the main backpack.",
+                        "W głównym plecaku nie ma pustego zwoju nasycenia.",
+                    ),
+                },
             );
+        }
+        for item in available {
+            let marker = if panel.item == Some(item.handle) {
+                "> "
+            } else {
+                ""
+            };
             button(
                 commands,
                 skins,
-                left,
-                control(Kind::Slot(slot)),
-                &label,
+                list,
+                control(Kind::Item(item.handle)),
+                &item_label(item, marker),
                 !panel.pending,
             );
         }
-    }
-    let right = column(commands, body, 1);
-    text(commands, skins, right, "Base type");
-    if let Some(model) = &panel.window {
+    } else if let Some(model) = &panel.window {
+        let left = column(commands, top, 0);
+        for (index, label) in slot_rows(panel).iter().enumerate() {
+            if let Ok(slot) = u8::try_from(index) {
+                let label = format!(
+                    "{}{label}",
+                    if selection.slot == Some(slot) {
+                        "> "
+                    } else {
+                        ""
+                    }
+                );
+                button(
+                    commands,
+                    skins,
+                    left,
+                    control(Kind::Slot(slot)),
+                    &label,
+                    !panel.pending,
+                );
+            }
+        }
+
+        let quality = layout::group(
+            commands,
+            skins,
+            body,
+            if selected_blank_scroll {
+                "selectImbuementPanel"
+            } else {
+                "qualityAndImbuementPanel"
+            },
+            localized("Select Quality and Imbuement", "Wybierz poziom i nasycenie"),
+            if selected_blank_scroll { 314. } else { 177. },
+        );
+        let tiers_column = column(commands, quality, 5);
+        let right = column(commands, quality, 1);
         let tiers: std::collections::BTreeSet<_> =
             model.offers.iter().map(|offer| offer.tier).collect();
         for tier in tiers {
             button(
                 commands,
                 skins,
-                right,
+                tiers_column,
                 control(Kind::BaseType(tier)),
-                &format!(
+                &shrine_format!(
                     "{}Tier {tier}",
+                    "{}Poziom {tier}",
                     if selection.base_type == Some(tier) {
                         "> "
                     } else {
@@ -177,7 +245,6 @@ pub(super) fn build(
                 !panel.pending,
             );
         }
-        text(commands, skins, right, "Imbuements");
         for (index, label) in offer_rows(panel, selection.base_type) {
             let label = format!(
                 "{}{label}",
@@ -196,11 +263,36 @@ pub(super) fn build(
                 !panel.pending,
             );
         }
+
+        let req = layout::group(
+            commands,
+            skins,
+            body,
+            "imbuementReqPanel",
+            localized("Requirements and cost", "Wymagania i koszt"),
+            if selection.confirmation.is_some() {
+                184.
+            } else {
+                141.
+            },
+        );
+        let requirements = column(commands, req, 6);
         text(
             commands,
             skins,
-            right,
-            &format!("Clear cost: {} gold", model.clear_gold),
+            requirements,
+            &costs::summary(panel, selection.offer),
+        );
+        let buttons = column(commands, req, 7);
+        text(
+            commands,
+            skins,
+            requirements,
+            &shrine_format!(
+                "Clear cost: {} gold",
+                "Koszt usunięcia: {} szt. złota",
+                model.clear_gold
+            ),
         );
         if selection.offer == Some(panel.offer)
             && let Some(offer) = model.offers.get(panel.offer)
@@ -220,7 +312,7 @@ pub(super) fn build(
                     text(
                         commands,
                         skins,
-                        right,
+                        requirements,
                         &format!(
                             "{} × {}",
                             material.quantity,
@@ -232,119 +324,141 @@ pub(super) fn build(
                 text(
                     commands,
                     skins,
-                    right,
-                    "No available recipe for this offer.",
+                    requirements,
+                    localized(
+                        "No available recipe for this offer.",
+                        "Brak receptury dla tego nasycenia.",
+                    ),
                 );
             }
         }
-    }
-    if let Some((expected, intent)) = &selection.confirmation
-        && let Some(quote) = &expected.window
-    {
-        text(
+        if let Some((expected, intent)) = &selection.confirmation
+            && let Some(quote) = &expected.window
+        {
+            text(
             commands,
             skins,
-            window,
+            buttons,
             &match intent {
                 Intent::Apply => quote.offers.get(expected.offer).map_or_else(String::new, |offer| {
                     let name = family_name(offer.family);
                     let tier = offer.tier;
                     let gold = offer.gold;
                     if selected_blank_scroll {
-                        format!("Inscribe {name} tier {tier} onto the blank imbuement scroll? This consumes the blank scroll, required materials and {gold} gold.")
+                        shrine_format!("Inscribe {name} tier {tier} onto the blank imbuement scroll? This consumes the blank scroll, required materials and {gold} gold.","Zapisać nasycenie {name} (poziom {tier}) na pustym zwoju? Zużyjesz zwój, wymagane materiały i {gold} szt. złota.")
                     } else {
                         let slot = expected.slot + 1;
-                        format!("Apply {name} tier {tier} to the selected item, slot {slot}? This consumes the required materials and {gold} gold.")
+                        shrine_format!("Apply {name} tier {tier} to the selected item, slot {slot}? This consumes the required materials and {gold} gold.","Nałożyć nasycenie {name} (poziom {tier}) na wybrany przedmiot w gnieździe {slot}? Zużyjesz wymagane materiały i {gold} szt. złota.")
                     }
                 }),
-                _ => format!("Clear {} for {} gold?", slot_label(expected, expected.slot), quote.clear_gold),
+                _ => shrine_format!("Clear {} for {} gold?","Usunąć nasycenie z gniazda „{}” za {} szt. złota?", slot_label(expected, expected.slot), quote.clear_gold),
             },
         );
-        button(
-            commands,
-            skins,
-            window,
-            control(Kind::Confirm),
-            match intent {
-                Intent::Apply if selected_blank_scroll => "Confirm inscription",
-                Intent::Apply => "Confirm imbuing",
-                _ => "Confirm clear",
-            },
-            if *intent == Intent::Apply {
-                selection.can_apply(panel)
-            } else {
-                panel.can_clear()
-            },
-        );
-        button(
-            commands,
-            skins,
-            window,
-            control(Kind::Cancel),
-            "Cancel",
-            true,
-        );
-    } else {
-        button(
-            commands,
-            skins,
-            window,
-            control(Kind::Apply),
-            if selected_blank_scroll {
-                "Inscribe"
-            } else {
-                "Imbue"
-            },
-            selection.can_apply(panel),
-        );
-        if panel.affordability_selected {
             button(
                 commands,
                 skins,
-                window,
-                control(Kind::RequestProtection),
-                "Request protection",
-                selection.has_apply_selection(panel) && panel.can_request_protection(),
+                buttons,
+                control(Kind::Confirm),
+                match intent {
+                    Intent::Apply if selected_blank_scroll => {
+                        localized("Confirm inscription", "Potwierdź zapis na zwoju")
+                    }
+                    Intent::Apply => localized("Confirm imbuing", "Potwierdź nasycenie"),
+                    _ => localized("Confirm clear", "Potwierdź usunięcie"),
+                },
+                if *intent == Intent::Apply {
+                    selection.can_apply(panel)
+                } else {
+                    panel.can_clear()
+                },
+            );
+            button(
+                commands,
+                skins,
+                buttons,
+                control(Kind::Cancel),
+                localized("Cancel", "Anuluj"),
+                true,
+            );
+        } else {
+            button(
+                commands,
+                skins,
+                buttons,
+                control(Kind::Apply),
+                if selected_blank_scroll {
+                    localized("Inscribe", "Zapisz na zwoju")
+                } else {
+                    localized("Imbue", "Nasyć")
+                },
+                selection.can_apply(panel),
+            );
+            if panel.affordability_selected {
+                button(
+                    commands,
+                    skins,
+                    buttons,
+                    control(Kind::RequestProtection),
+                    localized("Request protection", "Poproś o ochronę"),
+                    selection.has_apply_selection(panel) && panel.can_request_protection(),
+                );
+            }
+            button(
+                commands,
+                skins,
+                buttons,
+                control(Kind::Clear),
+                localized("Clear slot…", "Usuń nasycenie…"),
+                selection.slot == Some(panel.slot) && panel.can_clear(),
             );
         }
-        button(
+    } else {
+        layout::blocked(commands, body, 47.);
+        layout::blocked(commands, body, 141.);
+    }
+
+    if panel.pending {
+        text(
             commands,
             skins,
-            window,
-            control(Kind::Clear),
-            "Clear slot…",
-            selection.slot == Some(panel.slot) && panel.can_clear(),
+            body,
+            localized(
+                "Waiting for the server…",
+                "Oczekiwanie na odpowiedź serwera…",
+            ),
         );
     }
-    button(
-        commands,
-        skins,
-        window,
-        control(Kind::Refresh),
-        "Refresh item",
-        !panel.pending && panel.item.is_some(),
-    );
-    if panel.pending {
-        text(commands, skins, window, "Waiting for the server…");
-    }
     if scroll_created {
-        text(commands, skins, window, "Imbuement scroll created.");
+        text(
+            commands,
+            skins,
+            body,
+            localized("Imbuement scroll created.", "Utworzono zwój nasycenia."),
+        );
     } else if panel.refresh_required && panel.feedback.is_none() {
         text(
             commands,
             skins,
-            window,
-            "Imbuement operation succeeded. Refresh the item to load its updated slots.",
+            body,
+            localized(
+                "Imbuement operation succeeded. Refresh the item to load its updated slots.",
+                "Operacja się powiodła. Odśwież przedmiot, aby zobaczyć aktualny stan gniazd.",
+            ),
         );
     }
-    if let Some(feedback) = panel.feedback {
-        text(commands, skins, window, feedback);
+    if let Some(feedback) = panel.feedback
+        && !matches!(
+            feedback,
+            "Select an item to imbue" | "Wybierz element do imbue"
+        )
+    {
+        text(commands, skins, body, message(feedback));
     }
     if let Some(notice) = notice {
-        text(commands, skins, window, notice);
+        text(commands, skins, body, message(notice));
     }
     if let Some(feedback) = panel.details_feedback {
-        text(commands, skins, window, feedback);
+        text(commands, skins, body, message(feedback));
     }
     root
 }
@@ -376,6 +490,27 @@ fn imbuing_labels_load() {
     }
 }
 
+pub(super) fn matches_picker(item: &ItemEntry, mode: Picker) -> bool {
+    (item.appearance_id == LABELS.blank_scroll_appearance) == (mode == Picker::Scroll)
+}
+fn item_label(item: &ItemEntry, selected: &str) -> String {
+    if item.appearance_id == LABELS.blank_scroll_appearance {
+        let label = localized(&LABELS.blank_scroll_label, "Pusty zwój nasycenia");
+        format!(
+            "{selected}{label} #{} × {}",
+            item.handle,
+            item.count
+        )
+    } else {
+        shrine_format!(
+            "{selected}Item #{} — {} × {}",
+            "{selected}Przedmiot #{} — {} × {}",
+            item.handle,
+            item.item_definition_ref,
+            item.count
+        )
+    }
+}
 fn filled_scroll(appearance: u16) -> bool {
     use std::{collections::HashSet, sync::LazyLock};
 
@@ -425,7 +560,10 @@ fn material_name(key: &str) -> &str {
             .collect()
     });
     if let Some(label) = LABELS.material_labels.get(key) {
-        return label;
+        return match label.as_str() {
+            "ghostly tissue" => localized(label, "widmowa tkanka"),
+            _ => label,
+        };
     }
     NAMES.get(key).map_or(key, String::as_str)
 }
@@ -435,7 +573,19 @@ fn column(commands: &mut Commands, parent: Entity, role: u32) -> Entity {
             ScrollArea,
             crate::bevy_shell::game_ui::install::RememberScroll("imbuing", role),
             Node {
-                width: percent(50.),
+                width: match role {
+                    0 => px(288.),
+                    5 => px(144.),
+                    7 => px(190.),
+                    _ => Val::Auto,
+                },
+                flex_grow: if matches!(role, 0 | 5 | 7) { 0. } else { 1. },
+                flex_shrink: 0.,
+                flex_basis: if matches!(role, 0 | 5 | 7) {
+                    Val::Auto
+                } else {
+                    px(0.)
+                },
                 min_width: px(0.),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(4.),
@@ -454,6 +604,7 @@ fn text(commands: &mut Commands, skins: &Skins, parent: Entity, label: &str) {
             TextLayout::default(),
             Node {
                 width: percent(100.),
+                flex_shrink: 0.,
                 min_width: px(0.),
                 ..default()
             },
@@ -473,7 +624,11 @@ fn button(
         .spawn((source::button(skins.buttons.clone(), 220.), control))
         .try_insert(Node {
             width: percent(100.),
-            min_height: px(24.),
+            min_height: px(if matches!(control.kind, Kind::BaseType(_)) {
+                37.
+            } else {
+                24.
+            }),
             flex_shrink: 0.,
             padding: px(3.).all(),
             ..default()
@@ -489,4 +644,39 @@ fn button(
         .id();
     commands.entity(entity).add_child(caption);
     commands.entity(parent).add_child(entity);
+}
+
+// The retained panel may carry already-localized feedback from the legacy UI.
+pub(super) fn message(value: &str) -> &str {
+    if polish() {
+        for (en, pl) in [
+            ("Select an item to imbue", "Wybierz przedmiot do nasycenia."),
+            (
+                "Select an item and refresh its shrine state",
+                "Wybierz przedmiot i odśwież stan jego nasyceń.",
+            ),
+            (
+                "Select an item in the current activity and refresh it",
+                "Wybierz przedmiot i odśwież jego dane.",
+            ),
+            (
+                "Refresh the selected item at the shrine",
+                "Odśwież wybrany przedmiot przy ołtarzu.",
+            ),
+            (
+                "This imbuement is not allowed",
+                "Tego nasycenia nie można nałożyć.",
+            ),
+            (
+                "Select an occupied slot to clear",
+                "Wybierz zajęte gniazdo, aby usunąć nasycenie.",
+            ),
+            ("Insufficient funds", "Za mało złota."),
+        ] {
+            if value == en || value == oteryn_client_ui::localization::tr(en) {
+                return pl;
+            }
+        }
+    }
+    value
 }

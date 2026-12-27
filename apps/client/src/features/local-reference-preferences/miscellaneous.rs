@@ -4,6 +4,7 @@ use std::{io, path::Path};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MiscellaneousPreferences {
+    pub interface_theme: super::InterfaceTheme,
     pub character_sort_column: u8,
     pub character_sort_descending: bool,
     pub stay_logged_in: bool,
@@ -17,6 +18,7 @@ pub struct MiscellaneousPreferences {
 impl Default for MiscellaneousPreferences {
     fn default() -> Self {
         Self {
+            interface_theme: super::InterfaceTheme::default(),
             character_sort_column: 0,
             character_sort_descending: false,
             stay_logged_in: false,
@@ -86,6 +88,7 @@ impl MiscellaneousPreferences {
     ) -> std::io::Result<()> {
         let mut active = Self::read_for_edit(path)?;
         let Self {
+            interface_theme,
             character_sort_column,
             character_sort_descending,
             stay_logged_in,
@@ -95,6 +98,9 @@ impl MiscellaneousPreferences {
             confirm_logout,
             confirm_exit,
         } = *self;
+        if before.interface_theme != interface_theme {
+            active.interface_theme = interface_theme;
+        }
         if before.character_sort_column != character_sort_column {
             active.character_sort_column = character_sort_column;
         }

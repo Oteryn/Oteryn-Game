@@ -32,19 +32,106 @@ const LABELS: [&str; Category::ALL.len()] = [
     "Fist weapons",
 ];
 
-pub(super) fn render(
+pub(super) fn category_label(label: &str) -> &str {
+    const POLISH: [&str; Category::ALL.len()] = [
+        "Złoto",
+        "Produkty stworzeń",
+        "Ekwipunek",
+        "Przedmioty zużywalne",
+        "Inne",
+        "Pancerze",
+        "Naszyjniki",
+        "Buty",
+        "Pojemniki",
+        "Dekoracje",
+        "Jedzenie",
+        "Hełmy",
+        "Nogawice",
+        "Mikstury",
+        "Pierścienie",
+        "Runy",
+        "Tarcze",
+        "Narzędzia",
+        "Kosztowności",
+        "Amunicja",
+        "Topory",
+        "Broń obuchowa",
+        "Broń dystansowa",
+        "Miecze",
+        "Różdżki",
+        "Kołczany",
+        "Broń naręczna",
+    ];
+    LABELS
+        .iter()
+        .position(|&key| key == label)
+        .map_or(label, |index| POLISH[index])
+}
+
+pub(super) fn header(
     commands: &mut Commands,
     skins: &Skins,
     parent: Entity,
     key: Key,
     panel: &Panel,
 ) {
-    let sources = column(commands, parent);
+    if let Some(saved) = &panel.saved_destinations
+        && saved.loot.iter().any(|entry| entry.category.is_none())
+    {
+        button(
+            commands,
+            skins,
+            parent,
+            key,
+            Kind::Request(Action::Managed(DestinationEdit::ToggleFallback)),
+            if saved.fallback_to_main {
+                "Backpack fallback: on"
+            } else {
+                "Backpack fallback: off"
+            },
+            255.,
+            panel,
+        );
+    }
+    let heading = commands
+        .spawn((
+            ChildOf(parent),
+            Node {
+                width: percent(100.),
+                height: px(16.),
+                flex_shrink: 0.,
+                padding: UiRect::left(px(75.)),
+                ..default()
+            },
+        ))
+        .id();
+    for title in ["Loot", "Obtain"] {
+        commands
+            .spawn((
+                ChildOf(heading),
+                source::text(label_for(title), source::font(skins.font.clone(), false)),
+                Node {
+                    width: px(82.),
+                    ..default()
+                },
+            ))
+            .insert(TextLayout::justify(Justify::Center));
+    }
+}
+
+pub(super) fn render(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    footer: Entity,
+    key: Key,
+    panel: &Panel,
+) {
     let choices = column(commands, parent);
     choice_button(
         commands,
         skins,
-        sources,
+        footer,
         key,
         Choice::Open(Purpose::Distribute, choices),
         "Distribute items",
@@ -62,44 +149,79 @@ pub(super) fn render(
         );
         return;
     };
-    if saved.loot.iter().any(|entry| entry.category.is_none()) {
-        button(
-            commands,
-            skins,
-            parent,
-            key,
-            Kind::Request(Action::Managed(DestinationEdit::ToggleFallback)),
-            if saved.fallback_to_main {
-                "Backpack fallback: on"
-            } else {
-                "Backpack fallback: off"
-            },
-            180.,
-            panel,
-        );
-    }
-    for (kind, title, entries) in [
-        (DestinationKind::Loot, "Loot containers", &saved.loot),
-        (
-            DestinationKind::Obtain,
-            "Obtained item containers",
-            &saved.obtain,
-        ),
-    ] {
-        text(commands, skins, parent, title);
-        for (category, label) in std::iter::once((None, "Default"))
-            .chain(Category::ALL.map(Some).into_iter().zip(LABELS))
-        {
+    for (index, (category, label)) in std::iter::once((None, "Default"))
+        .chain(Category::ALL.map(Some).into_iter().zip(LABELS))
+        .enumerate()
+    {
+        let line = commands
+            .spawn((
+                ChildOf(parent),
+                Node {
+                    width: percent(100.),
+                    min_height: px(36.),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                BackgroundColor(if index % 2 == 0 {
+                    Color::srgb_u8(72, 72, 72)
+                } else {
+                    Color::srgb_u8(60, 60, 60)
+                }),
+            ))
+            .id();
+        let name = commands
+            .spawn((
+                ChildOf(line),
+                Node {
+                    width: px(75.),
+                    min_width: px(0.),
+                    padding: px(2.).horizontal(),
+                    ..default()
+                },
+            ))
+            .id();
+        text(commands, skins, name, label);
+        for (kind, entries) in [
+            (DestinationKind::Loot, &saved.loot),
+            (DestinationKind::Obtain, &saved.obtain),
+        ] {
             let target = entries.iter().find(|entry| entry.category == category);
-            let recipient = match target.map(|entry| entry.recipient) {
-                Some(Recipient::MainContainer) => "Main backpack",
-                Some(Recipient::Container) => "Assigned container",
-                Some(Recipient::GoldPouch) => "Gold pouch",
-                None => "Unassigned",
-            };
-            text(commands, skins, parent, format!("{label}: {recipient}"));
-            let row = row_node(commands, parent);
-            if target.is_some_and(|entry| entry.recipient == Recipient::MainContainer) {
+            let recipient = target.map(|entry| entry.recipient);
+            let slot = commands
+                .spawn((
+                    ChildOf(line),
+                    Node {
+                        width: px(82.),
+                        min_width: px(0.),
+                        align_items: AlignItems::Center,
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ))
+                .id();
+            text(
+                commands,
+                skins,
+                slot,
+                match recipient {
+                    Some(Recipient::MainContainer) => "Main",
+                    Some(Recipient::Container) => "Bag",
+                    Some(Recipient::GoldPouch) => "Pouch",
+                    None => "—",
+                },
+            );
+            let row = row_node(commands, slot);
+            commands.entity(row).insert(Node {
+                width: percent(100.),
+                column_gap: px(1.),
+                row_gap: px(1.),
+                flex_wrap: FlexWrap::Wrap,
+                justify_content: JustifyContent::Center,
+                flex_shrink: 0.,
+                ..default()
+            });
+            if recipient == Some(Recipient::MainContainer) {
                 button(
                     commands,
                     skins,
@@ -107,7 +229,18 @@ pub(super) fn render(
                     key,
                     Kind::OpenDestination(category),
                     "Open",
-                    60.,
+                    36.,
+                    panel,
+                );
+            } else {
+                button(
+                    commands,
+                    skins,
+                    row,
+                    key,
+                    Kind::Request(Action::Managed(DestinationEdit::Set(kind, category, None))),
+                    "Main",
+                    36.,
                     panel,
                 );
             }
@@ -116,24 +249,11 @@ pub(super) fn render(
                 skins,
                 row,
                 key,
-                Kind::Request(Action::Managed(DestinationEdit::Set(kind, category, None))),
-                "Use main",
-                85.,
-                panel,
-            );
-            button(
-                commands,
-                skins,
-                row,
-                key,
                 Kind::Request(Action::Managed(DestinationEdit::Clear(kind, category))),
-                "Clear",
-                60.,
+                "×",
+                15.,
                 panel,
             );
-            if kind == DestinationKind::Loot {
-                super::gold_pouch_button(commands, skins, row, key, panel, category);
-            }
             let choices = column(commands, parent);
             choice_button(
                 commands,
@@ -141,8 +261,29 @@ pub(super) fn render(
                 row,
                 key,
                 Choice::Open(Purpose::Destination(kind, category), choices),
-                "Choose container",
+                "Set",
             );
+            if kind == DestinationKind::Loot
+                && panel.v2_selected
+                && panel.handles_selected
+                && matches!(category, None | Some(Category::Gold))
+            {
+                button(
+                    commands,
+                    skins,
+                    row,
+                    key,
+                    Kind::Request(Action::Destination {
+                        category,
+                        recipient: Recipient::GoldPouch,
+                        id: None,
+                        fallback: saved.fallback_to_main,
+                    }),
+                    "Use Gold Pouch",
+                    80.,
+                    panel,
+                );
+            }
         }
     }
 }
@@ -175,13 +316,20 @@ fn choice_button(
 ) {
     let entity = commands
         .spawn((
-            source::button(skins.buttons.clone(), 145.),
+            source::button(
+                skins.buttons.clone(),
+                match choice {
+                    Choice::Open(Purpose::Destination(..), _) => 28.,
+                    Choice::Open(Purpose::Distribute, _) => 120.,
+                    Choice::Pick(..) => 221.,
+                },
+            ),
             Picker { key, choice },
         ))
         .observe(choose)
         .id();
     let caption = commands
-        .spawn(source::button_caption(label, skins.font.clone()))
+        .spawn(source::button_caption(label_for(label), skins.font.clone()))
         .id();
     commands.entity(entity).add_child(caption);
     commands.entity(parent).add_child(entity);
@@ -287,8 +435,8 @@ fn choose(
                     *key,
                     Choice::Pick(purpose, handle),
                     &definition.map_or_else(
-                        || format!("Container ({handle})"),
-                        |definition| format!("Container #{definition} ({handle})"),
+                        || format!("{} ({handle})", label_for("Container")),
+                        |definition| format!("{} #{definition} ({handle})", label_for("Container")),
                     ),
                 );
             }

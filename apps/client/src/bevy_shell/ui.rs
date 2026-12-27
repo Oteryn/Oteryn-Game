@@ -9,10 +9,65 @@ use bevy::{
 use oteryn_client_ui_bevy as source;
 use std::path::Path;
 
+/// Optional packs deliberately omit some icons. Index once, never ask AssetServer to
+/// load a path that we already know is absent. Required skin validation stays strict.
+#[derive(Resource, Default)]
+pub(super) struct OptionalArt(std::collections::BTreeSet<String>);
+impl OptionalArt {
+    pub(super) fn scan(root: &Path) -> Self {
+        let mut index = Self::default();
+        for folder in [
+            "images/game/sidebar",
+            "images/game/console",
+            "images/game/actionbar",
+            "images/game/spells",
+            "images/login",
+            "images/market",
+        ] {
+            let entries = match std::fs::read_dir(root.join(folder)) {
+                Ok(entries) => entries,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(err) => {
+                    warn!("Cannot index optional UI folder {folder}: {}", err.kind());
+                    continue;
+                }
+            };
+            for entry in entries.flatten() {
+                if !entry.file_type().is_ok_and(|v| v.is_file()) {
+                    continue;
+                }
+                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                if name.ends_with(".png") {
+                    index.0.insert(format!("{folder}/{name}"));
+                }
+            }
+        }
+        index
+    }
+    pub(super) fn contains(&self, path: &str) -> bool {
+        self.0.contains(path)
+    }
+}
+#[cfg(test)]
+#[test]
+fn optional_ui_catalog_resolves_only_installed_png_files() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let sidebar = dir.path().join("images/game/sidebar");
+    std::fs::create_dir_all(&sidebar)?;
+    std::fs::write(sidebar.join("widget-close.png"), b"")?;
+    let index = OptionalArt::scan(dir.path());
+    assert!(index.contains("images/game/sidebar/widget-close.png"));
+    assert!(!index.contains("images/game/sidebar/widget-open.png"));
+    assert!(!index.contains("images/login/background.png"));
+    assert!(validate_assets(dir.path()).is_err());
+    Ok(())
+}
+
+#[derive(Component)]
+pub(super) struct FallbackOnly;
+
 const SKIN: &str = "images/skin/classic/";
-const FILES: [&str; 6] = [
-    "images/skin/classic/button-grey-up.png",
-    "images/skin/classic/button-grey-down.png",
+const FILES: [&str; 4] = [
     "images/skin/classic/checkbox-checked.png",
     "images/skin/classic/checkbox-unchecked.png",
     "images/skin/classic/dialog-frame-borderimage.png",
@@ -69,15 +124,21 @@ pub(super) struct ArtFallback;
 pub(super) fn project_art(
     mut commands: Commands,
     assets: Res<AssetServer>,
-    added: Query<(Entity, &ArtSlot), Without<ImageNode>>,
+    catalog: Option<Res<OptionalArt>>,
+    added: Query<(Entity, &ArtSlot), (Without<ImageNode>, Without<FallbackOnly>)>,
     slots: Query<(Entity, &ImageNode, Option<&ChildOf>), With<ArtSlot>>,
     children: Query<&Children>,
     mut nodes: Query<(&mut Node, Has<ArtFallback>), Or<(With<ArtSlot>, With<ArtFallback>)>>,
 ) {
     for (entity, slot) in &added {
+        let path = slot.path();
+        if catalog.as_ref().is_some_and(|c| !c.contains(&path)) {
+            commands.entity(entity).insert(FallbackOnly);
+            continue;
+        }
         commands
             .entity(entity)
-            .insert(ImageNode::new(assets.load(slot.path())));
+            .insert(ImageNode::new(assets.load(path)));
     }
     for (entity, image, parent) in &slots {
         if !assets.is_loaded(&image.image) {
@@ -217,11 +278,75 @@ pub(crate) fn ui_font(assets: &AssetServer, fallback: bool) -> Handle<Font> {
     }
 }
 
+// Tiled frame crops keep the one-pixel bevel sharp at arbitrary widths.
+pub(super) fn classic_buttons(images: &mut Assets<Image>) -> source::ButtonImages {
+    use bevy::{
+        asset::RenderAssetUsages,
+        image::ImageSampler,
+        render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+    };
+    let mut surface = |down: bool| {
+        let mut pixels = Vec::with_capacity(32 * 20 * 4);
+        for y in 0..20 {
+            for x in 0..32 {
+                let v = if x == 0 || y == 0 {
+                    if down { 24 } else { 131 }
+                } else if x == 31 || y == 19 {
+                    if down { 102 } else { 21 }
+                } else {
+                    let grain = ((x * 37 + y * 13 + x * y * 17) % 7) as u8;
+                    if down {
+                        48 + grain + y as u8 / 2
+                    } else {
+                        84 + grain - y as u8
+                    }
+                };
+                pixels.extend_from_slice(&[v, v, v, 255]);
+            }
+        }
+        let mut image = Image::new(
+            Extent3d {
+                width: 32,
+                height: 20,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            pixels,
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::default(),
+        );
+        image.sampler = ImageSampler::nearest();
+        images.add(image)
+    };
+    source::ButtonImages {
+        up: surface(false),
+        down: surface(true),
+    }
+}
+
+#[test]
+fn classic_button_surfaces_are_neutral_and_reverse_bevel() {
+    let mut images = Assets::<Image>::default();
+    let pair = classic_buttons(&mut images);
+    for (handle, raised) in [(pair.up, true), (pair.down, false)] {
+        let bytes = images.get(&handle).unwrap().data.as_ref().unwrap();
+        assert!(
+            bytes
+                .chunks_exact(4)
+                .all(|p| p[0] == p[1] && p[1] == p[2] && p[3] == 255)
+        );
+        assert_eq!(bytes[0] > bytes[bytes.len() - 4], raised);
+    }
+}
 pub(super) fn setup(
     mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
     assets: Res<AssetServer>,
     fallback: Option<Res<BuiltInFont>>,
 ) {
+    if let Some(table) = super::game_ui::otui::BUTTON_CAPTIONS {
+        commands.insert_resource(oteryn_client_ui_bevy::OtuiCaptions(table));
+    }
     commands.init_resource::<toolbar::Manager>();
     commands.spawn((
         Camera2d,
@@ -233,10 +358,7 @@ pub(super) fn setup(
         IsDefaultUiCamera,
     ));
     let skins = Skins {
-        buttons: source::ButtonImages {
-            up: assets.load(format!("{SKIN}button-grey-up.png")),
-            down: assets.load(format!("{SKIN}button-grey-down.png")),
-        },
+        buttons: crate::bevy_shell::ui::classic_buttons(&mut images),
         checked: assets.load(format!("{SKIN}checkbox-checked.png")),
         unchecked: assets.load(format!("{SKIN}checkbox-unchecked.png")),
         frame: assets.load(format!("{SKIN}dialog-frame-borderimage.png")),
@@ -478,7 +600,10 @@ pub(super) fn project(
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     mut dialogs: Query<&mut Node, With<Dialog>>,
-    mut text: Query<(&mut Text, Option<&Feedback>, Has<ScopeLabel>)>,
+    mut text: Query<
+        (&mut Text, Option<&Feedback>, Has<ScopeLabel>),
+        Or<(With<Feedback>, With<ScopeLabel>)>,
+    >,
     controls: Query<(Entity, &Control, Has<Checked>)>,
     mut indicators: Query<(&Indicator, &mut ImageNode)>,
     mut focus: ResMut<InputFocus>,
@@ -500,7 +625,10 @@ pub(super) fn project(
         *shown = open;
     }
     for mut node in &mut dialogs {
-        node.display = if open { Display::Flex } else { Display::None };
+        let display = if open { Display::Flex } else { Display::None };
+        if node.display != display {
+            node.display = display;
+        }
     }
     for (mut text, feedback, scope) in &mut text {
         let next = match feedback {

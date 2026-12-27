@@ -1,0 +1,139 @@
+use super::super::route::PingCell;
+use super::*;
+
+#[test]
+fn world_channel_back_filter_and_late_ping_preserve_selection()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::character_selection::{ChannelChoice, CharacterRow};
+    let key = |code, logical| bevy::input::keyboard::KeyboardInput {
+        key_code: code,
+        logical_key: logical,
+        state: bevy::input::ButtonState::Pressed,
+        text: None,
+        repeat: false,
+        window: Entity::PLACEHOLDER,
+    };
+    let (bridge, callback) = SelectionBridge::new();
+    let mut owner = HostOwner::new(None)?;
+    owner.selection = bridge;
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin::default(),
+        bevy::ui_widgets::ButtonPlugin,
+    ))
+    .add_message::<bevy::input::keyboard::KeyboardInput>()
+    .init_asset::<Image>()
+    .init_asset::<Font>()
+    .init_resource::<InputFocus>()
+    .insert_non_send(owner)
+    .add_systems(Startup, setup)
+    .add_systems(Update, (poll, keyboard, project).chain());
+    let channel = |id: &str| ChannelChoice {
+        id: id.into(),
+        name: id.into(),
+        region: "NA".into(),
+        pvp_type: oteryn_platform_contracts::DirectoryPvpType::OpenPvp,
+        ping: Default::default(),
+    };
+    let east = channel("east");
+    let ping = east.ping.clone();
+    let west = channel("west");
+    let row = |id: &str, world: &str, channels| CharacterRow {
+        character: OwnerCharacter {
+            level: None,
+            vocation: None,
+            character_id: id.into(),
+            name: id.into(),
+            world_id: world.into(),
+            availability: CharacterAvailability::Available,
+        },
+        world_name: world.into(),
+        channels,
+        available: true,
+    };
+    let rows = vec![
+        row("other", "A", vec![west.clone()]),
+        row("one", "B", vec![east.clone(), west.clone()]),
+        row("two", "B", vec![west, east]),
+    ];
+    let worker = thread::spawn(move || callback(&rows, "two", CancellationToken::new()));
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while app
+        .world()
+        .get_non_send::<HostOwner>()
+        .is_some_and(|o| o.selection.pending().is_none())
+        && Instant::now() < deadline
+    {
+        app.update();
+        thread::yield_now();
+    }
+    app.update();
+    assert_eq!(
+        app.world().resource::<PickerState>().route.stage,
+        Stage::Worlds
+    );
+    assert_eq!(app.world().resource::<PickerState>().route.worlds.len(), 2);
+    let ping_cell = app
+        .world_mut()
+        .query::<(Entity, &PingCell)>()
+        .iter(app.world())
+        .find_map(|(e, c)| (c.channel == 0).then_some(e))
+        .ok_or("ping")?;
+    assert_eq!(
+        app.world().get::<Text>(ping_cell).ok_or("ping text")?.0,
+        "—"
+    );
+    let initial_focus = app.world().resource::<InputFocus>().get();
+    ping.set(42).map_err(|_| "pre-populated ping")?;
+    app.update();
+    assert_eq!(
+        app.world().get::<Text>(ping_cell).ok_or("ping text")?.0,
+        "42 ms"
+    );
+    assert_eq!(app.world().resource::<InputFocus>().get(), initial_focus);
+    press_picker(&mut app, "selection.channel.1")?;
+    let focused = app
+        .world()
+        .resource::<InputFocus>()
+        .get()
+        .ok_or("world focus")?;
+    app.world_mut()
+        .trigger(bevy::input_focus::FocusedInput::new(
+            focused,
+            key(KeyCode::Enter, bevy::input::keyboard::Key::Enter),
+            Entity::PLACEHOLDER,
+        ));
+    app.update();
+    assert_eq!(
+        app.world().resource::<PickerState>().route.stage,
+        Stage::Characters
+    );
+    app.world_mut()
+        .write_message(key(KeyCode::Escape, bevy::input::keyboard::Key::Escape));
+    app.update();
+    assert_eq!(
+        app.world().resource::<PickerState>().route.stage,
+        Stage::Channels
+    );
+    press_picker(&mut app, "selection.world.1")?;
+    press_picker(&mut app, "selection.channel.1")?;
+    press_picker(&mut app, "selection.next")?;
+    assert_eq!(
+        app.world().resource::<PickerState>().route.stage,
+        Stage::Characters
+    );
+    assert_eq!(app.world().resource::<PickerState>().order, vec![1, 2]);
+    assert_eq!(app.world().resource::<PickerState>().selected, Some(2));
+    press_picker(&mut app, "selection.row.1")?;
+    press_picker(&mut app, "selection.row.2")?;
+    press_picker(&mut app, "selection.play")?;
+    assert_eq!(
+        worker.join().map_err(|_| "selection worker")?,
+        SelectionAction::Play {
+            character_id: "two".into(),
+            channel_id: Some("east".into())
+        }
+    );
+    Ok(())
+}

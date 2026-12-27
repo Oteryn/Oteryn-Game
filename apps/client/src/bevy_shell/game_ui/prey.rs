@@ -17,6 +17,7 @@ mod portraits;
 #[cfg(test)]
 mod tests;
 mod tracker;
+pub(in crate::bevy_shell) use tracker::Tracker as PreyTracker;
 mod view;
 use view::project;
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,6 +94,7 @@ type Seen = (
     Option<Intent>,
     Option<(u8, u8)>,
     Option<RerollPrice>,
+    bool,
 );
 #[derive(Resource, Default)]
 struct State {
@@ -115,6 +117,7 @@ pub(super) fn install(app: &mut App) {
                 escape.after(crate::bevy_shell::input::route),
                 project,
                 refresh_rerolls,
+                view::hover_details,
             )
                 .chain(),
         );
@@ -146,17 +149,27 @@ fn escape(
         }
     }
 }
+fn polish() -> bool {
+    use oteryn_client_ui::localization::{Language, current};
+    current() == Language::Pl
+}
 fn bonus_name(bonus: u8) -> &'static str {
-    ["None", "Damage", "Defense", "Experience", "Loot"]
-        .get(usize::from(bonus))
-        .copied()
-        .unwrap_or("Unknown")
+    [
+        local("None", "Brak"),
+        local("Damage", "Obrażenia"),
+        local("Defense", "Obrona"),
+        local("Experience", "Doświadczenie"),
+        local("Loot", "Łup"),
+    ]
+    .get(usize::from(bonus))
+    .copied()
+    .unwrap_or(local("Unknown", "Nieznana"))
 }
 fn slot_title(state: u8) -> &'static str {
     match state {
-        0 => "Locked",
-        1 => "Inactive",
-        _ => "Active",
+        0 => local("Locked", "Zablokowane"),
+        1 => local("Inactive", "Nieaktywne"),
+        _ => local("Active", "Aktywne"),
     }
 }
 fn slot_actions(state: u8) -> Vec<Kind> {
@@ -215,14 +228,25 @@ pub(super) fn reroll_remaining(free_at: u64, server_time: Option<Duration>) -> O
 
 fn reroll_time(free_at: u64, server_time: Option<Duration>) -> String {
     let Some(remaining) = reroll_remaining(free_at, server_time) else {
-        return "Free list reroll time unavailable".into();
+        return local(
+            "Free list reroll time unavailable",
+            "Brak terminu darmowego losowania",
+        )
+        .into();
     };
     if remaining.is_zero() {
-        "Free list reroll available".into()
+        local("Free list reroll available", "Darmowe losowanie dostępne").into()
     } else {
         let minutes = remaining
             .as_nanos()
             .div_ceil(Duration::from_secs(60).as_nanos());
+        if polish() {
+            return format!(
+                "Darmowe losowanie za ok. {:02}:{:02}",
+                minutes / 60,
+                minutes % 60
+            );
+        }
         format!(
             "Next free list reroll in {:02}:{:02} (estimated)",
             minutes / 60,
@@ -269,11 +293,7 @@ fn activate(
     }
     match action.kind {
         Kind::ToggleTracker => {
-            tracker.visible = if tracker.visible == Some(owner.generation()) {
-                None
-            } else {
-                Some(owner.generation())
-            };
+            tracker.toggle(owner.generation());
         }
         Kind::Close => {
             play.link.prey_set_open(false);
@@ -405,9 +425,25 @@ fn activate(
         }
     }
 }
+fn local(en: &'static str, pl: &'static str) -> &'static str {
+    use oteryn_client_ui::localization::{Language, current, tr};
+    if current() == Language::Pl {
+        pl
+    } else {
+        tr(en)
+    }
+}
 fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) -> Entity {
     let child = commands
-        .spawn(source::button_caption(text, skin.font.clone()))
+        .spawn(source::text(text, source::font(skin.font.clone(), false)))
+        .insert((
+            TextLayout::default(),
+            Node {
+                max_width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(parent).add_child(child);
     child
@@ -422,21 +458,51 @@ fn button(
     text: &str,
 ) -> Entity {
     let disabled = !affordable(panel, &kind);
+    let width = match &kind {
+        Kind::ToggleTracker | Kind::Store => 178.,
+        Kind::Refresh | Kind::Close => 84.,
+        _ => 195.,
+    };
+    let portrait = matches!(kind, Kind::Select(..));
     let child = commands
         .spawn((
-            source::button(skin.buttons.clone(), 320.),
+            source::button(skin.buttons.clone(), 195.),
             Action {
                 generation,
                 panel: panel.clone(),
                 kind,
             },
         ))
+        .insert(Node {
+            width: px(width),
+            max_width: percent(100.),
+            min_width: px(0.),
+            min_height: if portrait { px(36.) } else { px(21.) },
+            padding: UiRect::axes(px(5.), px(3.)),
+            border: px(1.).all(),
+            flex_shrink: 0.,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            column_gap: px(3.),
+            ..default()
+        })
         .observe(activate)
         .id();
     if disabled {
         commands.entity(child).try_insert(InteractionDisabled);
     }
-    label(commands, skin, child, text);
+    let caption = label(commands, skin, child, text);
+    commands.entity(caption).insert((
+        source::ButtonCaption,
+        TextLayout::justify(Justify::Center),
+        Node {
+            flex_grow: 1.,
+            flex_basis: px(0.),
+            min_width: px(0.),
+            max_width: percent(100.),
+            ..default()
+        },
+    ));
     commands.entity(parent).add_child(child);
     child
 }
@@ -456,4 +522,20 @@ fn refresh_rerolls(
             text.0 = value;
         }
     }
+}
+
+#[test]
+fn prey_localized_free_reroll_preserves_deadlines() {
+    use oteryn_client_ui::localization::{Language, with_language};
+    with_language(Language::Pl, || {
+        assert_eq!(reroll_time(0, None), "Darmowe losowanie dostępne");
+        assert_eq!(reroll_time(1, None), "Brak terminu darmowego losowania");
+        assert_eq!(
+            reroll_time(3602, Some(Duration::from_secs(1))),
+            "Darmowe losowanie za ok. 01:01"
+        );
+    });
+    with_language(Language::En, || {
+        assert_eq!(reroll_time(0, None), "Free list reroll available");
+    });
 }

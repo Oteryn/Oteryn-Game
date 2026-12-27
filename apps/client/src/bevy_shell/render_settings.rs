@@ -2,16 +2,29 @@
 use super::owner::HostOwner;
 use bevy::{
     DefaultPlugins,
-    app::{PluginGroup, PluginGroupBuilder},
+    app::{PluginGroup, PluginGroupBuilder, ScheduleRunnerPlugin},
     render::{
         RenderPlugin,
         settings::{Backends, WgpuSettings},
     },
 };
 use bevy::{prelude::*, window::PrimaryWindow};
-use std::ffi::OsString;
+use std::{ffi::OsString, time::Duration};
 
 pub(super) fn plugins(smoke: bool, engine: oteryn_renderer::GraphicsEngine) -> PluginGroupBuilder {
+    // AMD Vulkan can enumerate an adapter with no attached display, then
+    // return zero present modes when Bevy creates its first swapchain.
+    #[cfg(windows)]
+    let engine = if !smoke
+        && matches!(engine, oteryn_renderer::GraphicsEngine::Vulkan)
+        && std::env::var_os("WGPU_BACKEND").is_none()
+        && !attached_monitor()
+    {
+        eprintln!("No active monitor reported by Windows. Trying DX12 for this launch only.");
+        oteryn_renderer::GraphicsEngine::Direct3D12
+    } else {
+        engine
+    };
     let settings = startup_settings(
         smoke,
         engine,
@@ -26,6 +39,65 @@ pub(super) fn plugins(smoke: bool, engine: oteryn_renderer::GraphicsEngine) -> P
         render_creation: settings.into(),
         ..Default::default()
     })
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn attached_monitor() -> bool {
+    use windows_sys::Win32::Graphics::Gdi::{
+        DISPLAY_DEVICE_ACTIVE, DISPLAY_DEVICEW, EnumDisplayDevicesW,
+    };
+    let device = || DISPLAY_DEVICEW {
+        cb: size_of::<DISPLAY_DEVICEW>() as u32,
+        ..Default::default()
+    };
+    for i in 0..32 {
+        let mut adapter = device();
+        // SAFETY: null requests adapters. Both output buffers carry their actual size.
+        if unsafe { EnumDisplayDevicesW(std::ptr::null(), i, &mut adapter, 0) } == 0 {
+            break;
+        }
+        if adapter.StateFlags & DISPLAY_DEVICE_ACTIVE == 0 {
+            continue;
+        }
+        for j in 0..32 {
+            let mut monitor = device();
+            // SAFETY: DeviceName is the NUL-terminated adapter name supplied by Windows.
+            if unsafe { EnumDisplayDevicesW(adapter.DeviceName.as_ptr(), j, &mut monitor, 0) } == 0
+            {
+                break;
+            }
+            if monitor.StateFlags & DISPLAY_DEVICE_ACTIVE != 0 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Time between updates without a window, where no display paces the client.
+const NO_GUI_FRAME: Duration = Duration::from_millis(50);
+
+/// `--no-gui`: every host system still runs against the primary window entity, but nothing opens
+/// a native window or a graphics device.
+pub(super) fn no_gui_plugins() -> PluginGroupBuilder {
+    DefaultPlugins
+        .build()
+        .disable::<bevy::winit::WinitPlugin>()
+        .set(RenderPlugin {
+            render_creation: WgpuSettings {
+                backends: None,
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        })
+}
+
+/// Supplies what the host otherwise gets from winit: the main loop and its raw window messages.
+pub(super) fn install_no_gui(app: &mut App) {
+    app.add_message::<bevy::winit::RawWinitWindowEvent>()
+        .add_plugins(ScheduleRunnerPlugin::run_loop(NO_GUI_FRAME));
 }
 
 fn startup_settings(
@@ -105,6 +177,26 @@ pub(super) fn apply_window(
     }
 }
 
+// Logical pixels already exclude monitor DPI. Scale the layout and hit targets
+// together and leave the user's saved zoom relative to this baseline.
+fn responsive_scale(size: Vec2, zoom: f32) -> f32 {
+    let fit = (size.x / 1270.).min(size.y / 900.);
+    let fit = if (0.95..=1.05).contains(&fit) { 1. } else { fit };
+    (fit.clamp(0.75, 2.5) * zoom * 100.).round() / 100.
+}
+
+#[test]
+fn responsive_scale_tracks_both_axes_and_zoom() {
+    for (width, height, zoom, expected) in [
+        (1270.,1205.,1.22,1.22), (1280.,720.,1.,0.8),
+        (1920.,1080.,1.,1.2), (2560.,1440.,1.,1.6),
+        (3840.,2160.,1.,2.4), (3440.,1440.,1.,1.6),
+        (1920.,1080.,1.25,1.5), (0.,0.,1.,0.75)
+    ] {
+        assert_eq!(responsive_scale(Vec2::new(width,height),zoom),expected);
+    }
+}
+
 pub(super) fn project_window(
     owner: NonSend<HostOwner>,
     mut window: Query<&mut Window, With<PrimaryWindow>>,
@@ -138,7 +230,10 @@ pub(super) fn project_window(
             *previous_vsync = Some(graphics.vsync);
         }
     }
-    let next = owner.settings.preferences.interface_scale as f32 / 100.;
+    let zoom = owner.settings.preferences.interface_scale as f32 / 100.;
+    let next = window.single().ok()
+        .filter(|w| w.width() > 0. && w.height() > 0.)
+        .map_or(scale.0, |w| responsive_scale(Vec2::new(w.width(),w.height()),zoom));
     if scale.0 != next {
         scale.0 = next;
     }

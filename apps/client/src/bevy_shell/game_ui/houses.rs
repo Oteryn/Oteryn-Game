@@ -1,7 +1,10 @@
 //! House catalogue, auctions, access lists and reviewed ownership transfers.
 #[path = "houses_entrance_map.rs"]
 mod entrance;
+#[path = "houses_labels.rs"]
+mod labels;
 use super::*;
+use labels::{label_for, polish};
 
 use bevy::{
     input::keyboard::KeyboardInput,
@@ -27,6 +30,7 @@ pub(in crate::bevy_shell::game_ui) struct HouseWindow {
     open: bool,
     root: Option<Entity>,
     redraw: bool,
+    language: Option<oteryn_client_ui::localization::Language>,
     model: Option<Panel>,
     activity_revision: u64,
     fields: [String; 8],
@@ -149,6 +153,7 @@ fn project(
     if let Some(panel) = &projected
         && !dropped
         && !state.redraw
+        && state.language == Some(oteryn_client_ui::localization::current())
         && state.activity_revision == panel.activity_revision
         && state.model.as_ref() == Some(&panel.model)
         && state.fields == panel.fields
@@ -237,6 +242,7 @@ fn project(
         }
     }
     state.redraw = false;
+    state.language = Some(oteryn_client_ui::localization::current());
     if let Some(root) = state.root.take() {
         if focus
             .get()
@@ -257,24 +263,25 @@ fn project(
         state.review = None;
         state.map = false;
     }
-    let mut message = oteryn_client_ui::house::browser_text(
-        &panel.model,
-        state.guildhalls,
-        state.rented,
-        state.order,
-    );
+    let mut message = labels::catalogue(&panel.model, state.guildhalls, state.rented, state.order);
     if let Some(model) = ownership.as_ref().map(|panel| &panel.model) {
-        message.push_str("\nOwnership / incoming transfers:\n");
+        message.push_str(if polish() {
+            "\nMoje domy i otrzymane oferty\n"
+        } else {
+            "\nOwnership / incoming transfers:\n"
+        });
         if let Some(data) = model.data() {
             for (index, row) in data.rows.iter().enumerate() {
                 message.push_str(&format!("{}. {}\n", index + 1, row.name));
             }
         }
-        message.push_str(&oteryn_client_ui::house::ownership_text(model));
+        message.push_str(&labels::ownership(model));
     }
     if let Some(review) = &state.review {
+        message.push('\n');
         message.push_str(review.text());
     }
+    message.push('\n');
     message.push_str(&state.feedback);
     state.activity_revision = panel.activity_revision;
     state.ownership = ownership;
@@ -425,7 +432,8 @@ fn finish(
                     state.feedback.clear();
                     play.link.house_ownership_open();
                 } else {
-                    state.feedback = "House ownership is unavailable in this session".into();
+                    state.feedback =
+                        label_for("House ownership is unavailable in this session").into();
                 }
             }
             21..=26 => {
@@ -435,7 +443,7 @@ fn finish(
                     .parse::<usize>()
                     .ok()
                     .and_then(|row| row.checked_sub(1))
-                    .ok_or("Select an ownership row".to_owned())
+                    .ok_or(label_for("Select an ownership row").to_owned())
                     .and_then(|row| play.link.house_ownership_select(row).map_err(str::to_owned))
                     .and_then(|()| {
                         play.link.house_ownership_review(
@@ -473,7 +481,7 @@ fn finish(
                     oteryn_client_ui::house::matches_filters(row, state.guildhalls, state.rented)
                 })
         {
-            state.feedback = "Select a house shown by the current filters".into();
+            state.feedback = label_for("Select a house shown by the current filters").into();
             state.redraw = true;
             return;
         }
@@ -515,6 +523,15 @@ pub(super) use widgets::build;
 fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) {
     let entity = commands
         .spawn(source::text(text, source::font(skin.font.clone(), false)))
+        .insert((
+            TextLayout::linebreak(bevy::text::LineBreak::WordOrCharacter),
+            Node {
+                width: percent(100.),
+                min_width: px(0.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(parent).add_child(entity);
 }

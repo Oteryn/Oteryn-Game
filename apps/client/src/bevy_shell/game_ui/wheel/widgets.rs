@@ -33,9 +33,10 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Widgets {
     let panel = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
-                width: px(780.),
+                width: px(super::super::otui::WHEEL[0]),
+                height: px(super::super::otui::WHEEL[1]),
                 max_width: percent(95.),
                 max_height: percent(95.),
                 padding: UiRect {
@@ -51,7 +52,12 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Widgets {
         ))
         .id();
     commands.entity(overlay).add_child(panel);
-    source::dialog_caption(commands, panel, "Wheel of Destiny", skins.font.clone());
+    source::dialog_caption(
+        commands,
+        panel,
+        oteryn_client_ui::tr!("Wheel of Destiny"),
+        skins.font.clone(),
+    );
     Widgets {
         overlay,
         panel,
@@ -70,6 +76,18 @@ pub(super) fn render(
     if let Some(content) = widgets.content.take() {
         commands.entity(content).despawn();
     }
+    // Keep actions reachable even when the details exceed the viewport.
+    let layout = commands
+        .spawn(Node {
+            flex_direction: FlexDirection::Column,
+            flex_grow: 1.,
+            min_height: px(0.),
+            row_gap: px(6.),
+            ..default()
+        })
+        .id();
+    commands.entity(widgets.panel).add_child(layout);
+    widgets.content = Some(layout);
     let content = commands
         .spawn((
             ScrollArea,
@@ -78,18 +96,38 @@ pub(super) fn render(
                 flex_direction: FlexDirection::Column,
                 row_gap: px(8.),
                 overflow: Overflow::scroll(),
+                flex_grow: 1.,
                 min_height: px(0.),
                 ..default()
             },
         ))
         .id();
-    commands.entity(widgets.panel).add_child(content);
-    widgets.content = Some(content);
+    commands.entity(layout).add_child(content);
+    let body = commands
+        .spawn(Node {
+            column_gap: px(8.),
+            flex_shrink: 0.,
+            align_items: AlignItems::FlexStart,
+            ..default()
+        })
+        .id();
+    commands.entity(content).add_child(body);
+    let info = commands
+        .spawn(Node {
+            width: px(205.),
+            flex_shrink: 0.,
+            flex_direction: FlexDirection::Column,
+            row_gap: px(8.),
+            padding: UiRect::all(px(5.)),
+            ..default()
+        })
+        .id();
+    commands.entity(body).add_child(info);
     label(
         commands,
         skins,
-        content,
-        "Left click: add one point. Right click: remove one point.",
+        info,
+        oteryn_client_ui::tr!("Left click: add one point. Right click: remove one point."),
     );
     let metadata = diagram::metadata(panel);
     if let Some(reply) = metadata {
@@ -97,10 +135,16 @@ pub(super) fn render(
             .map(|v| v.saturating_sub(50))
             .filter(|points| *points <= reply.unlock_points)
             .map_or_else(
-                || format!("Level, task and pilgrimage points: {}", reply.unlock_points),
+                || {
+                    oteryn_client_ui::lfmt!(
+                        "Level, task and pilgrimage points: {}",
+                        reply.unlock_points
+                    )
+                },
                 |points| {
-                    format!(
-                        "Level points: {points}   Task and pilgrimage points: {}",
+                    oteryn_client_ui::lfmt!(
+                        "Level points: {}   Task and pilgrimage points: {}",
+                        points,
                         reply.unlock_points - points
                     )
                 },
@@ -108,9 +152,10 @@ pub(super) fn render(
         label(
             commands,
             skins,
-            content,
-            format!(
-                "{ring}   Gem grade bonuses: {}",
+            info,
+            oteryn_client_ui::lfmt!(
+                "{}   Gem grade bonuses: {}",
+                ring,
                 reply.available.saturating_sub(reply.unlock_points)
             ),
         );
@@ -118,8 +163,8 @@ pub(super) fn render(
         label(
             commands,
             skins,
-            content,
-            format!(
+            info,
+            oteryn_client_ui::lfmt!(
                 "Promotion points: {}   Allocated: {}   Remaining: {}",
                 reply.available,
                 spent,
@@ -131,19 +176,26 @@ pub(super) fn render(
         label(
             commands,
             skins,
-            content,
-            "Wheel allocation is unavailable in this session.",
+            info,
+            oteryn_client_ui::tr!("Wheel allocation is unavailable in this session."),
         );
     } else if metadata.is_none() {
         label(
             commands,
             skins,
-            content,
-            "Waiting for current Wheel data. Refresh if the preview is unavailable.",
+            info,
+            oteryn_client_ui::tr!(
+                "Waiting for current Wheel data. Refresh if the preview is unavailable."
+            ),
         );
     }
     if panel.pending.is_some() || panel.diagram.pending.is_some() {
-        label(commands, skins, content, "Waiting for the server…");
+        label(
+            commands,
+            skins,
+            info,
+            oteryn_client_ui::tr!("Waiting for the server…"),
+        );
     }
     for message in [
         panel.feedback.unwrap_or(""),
@@ -152,61 +204,60 @@ pub(super) fn render(
         &panel.preset_feedback,
     ] {
         if !message.is_empty() {
-            label(commands, skins, content, message);
+            label(commands, skins, info, message);
         }
     }
     if panel.selected {
         button(
             commands,
             skins,
-            content,
+            info,
             Control {
                 key,
                 kind: Kind::GiftStatus,
             },
-            "Gift of Life status",
+            oteryn_client_ui::tr!("Gift of Life status"),
             panel.pending.is_none(),
         );
         if let Some((stage, seconds)) = panel.gift_status {
             let status = match (stage, seconds) {
-                (0, _) => "Gift of Life is locked.".into(),
+                (0, _) => oteryn_client_ui::tr!("Gift of Life is locked.").into(),
                 (_, 0) => format!("Gift of Life stage {stage} · Ready"),
                 _ => format!("Gift of Life stage {stage} · Cooldown {seconds} s"),
             };
-            label(commands, skins, content, status);
+            label(commands, skins, info, status);
         }
         if let Some(message) = panel.gift_activation_feedback {
-            label(commands, skins, content, message);
+            label(commands, skins, info, message);
         } else if let Some(activation) = panel.gift_activation {
             label(
                 commands,
                 skins,
-                content,
+                info,
                 if activation.0.is_some() {
-                    "Gift of Life has activated."
+                    oteryn_client_ui::tr!("Gift of Life has activated.")
                 } else {
-                    "No Gift of Life activation recorded."
+                    oteryn_client_ui::tr!("No Gift of Life activation recorded.")
                 },
             );
         }
         inspect::render(
             commands,
             skins,
-            content,
+            info,
             key,
             inspect_id,
             panel.pending.is_none(),
         );
     }
     if let Some(reply) = diagram::current(panel).filter(|r| !r.draft_valid) {
-        label(commands, skins, content, &reply.reason);
+        label(commands, skins, info, &reply.reason);
     }
     let ready = panel.ready()
         && panel.diagram.pending.is_none()
         && panel.gems.pending.is_none()
         && panel.gems.review.is_none()
         && metadata.is_some_and(|r| r.eligible && r.nodes.len() == 36);
-    let body = row(commands, content);
     if let Some(reply) = metadata.filter(|r| r.nodes.len() == 36) {
         let board = commands
             .spawn((
@@ -217,7 +268,7 @@ pub(super) fn render(
                     flex_shrink: 0.,
                     ..default()
                 },
-                BackgroundColor(Color::srgb(0.06, 0.07, 0.10)),
+                BackgroundColor(Color::srgb_u8(18, 18, 18)),
             ))
             .id();
         commands.entity(body).add_child(board);
@@ -309,10 +360,37 @@ pub(super) fn render(
                 commands.entity(entity).add_child(text);
             }
         }
+    } else {
+        // Keep the side columns stable while the server is loading or denies access.
+        let empty = commands
+            .spawn((
+                source::frame(skins.inset.clone(), [1.; 4]),
+                Node {
+                    width: px(540.),
+                    height: px(540.),
+                    padding: UiRect::all(px(20.)),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ))
+            .id();
+        commands.entity(body).add_child(empty);
+        let reason = if panel.pending.is_some() || panel.diagram.pending.is_some() {
+            oteryn_client_ui::tr!(
+                "Waiting for current Wheel data. Refresh if the preview is unavailable."
+            )
+        } else {
+            panel.feedback.unwrap_or_else(|| {
+                oteryn_client_ui::tr!("Wheel allocation is unavailable in this session.")
+            })
+        };
+        label(commands, skins, empty, reason);
     }
     let presets = commands
         .spawn(Node {
-            width: px(180.),
+            width: px(209.),
             flex_direction: FlexDirection::Column,
             row_gap: px(5.),
             flex_shrink: 0.,
@@ -320,9 +398,19 @@ pub(super) fn render(
         })
         .id();
     commands.entity(body).add_child(presets);
-    label(commands, skins, presets, "Point presets");
+    label(
+        commands,
+        skins,
+        presets,
+        oteryn_client_ui::tr!("Point presets"),
+    );
     if panel.preset_book.0.is_empty() {
-        label(commands, skins, presets, "No saved point presets.");
+        label(
+            commands,
+            skins,
+            presets,
+            oteryn_client_ui::tr!("No saved point presets."),
+        );
     }
     for name in panel.preset_book.0.keys() {
         button(
@@ -342,7 +430,7 @@ pub(super) fn render(
             commands,
             skins,
             presets,
-            format!("Selected: {}", panel.preset_fields[0]),
+            oteryn_client_ui::lfmt!("Selected: {}", panel.preset_fields[0]),
         );
     }
     presets::render(commands, skins, presets, key, panel, fields, ready);
@@ -350,8 +438,8 @@ pub(super) fn render(
         label(commands, skins, content, diagram::view::text(panel));
         let controls = row(commands, content);
         for (kind, caption) in [
-            (Kind::Fill, "Fill selected slice"),
-            (Kind::Empty, "Empty selected slice"),
+            (Kind::Fill, oteryn_client_ui::tr!("Fill selected slice")),
+            (Kind::Empty, oteryn_client_ui::tr!("Empty selected slice")),
         ] {
             button(
                 commands,
@@ -373,7 +461,7 @@ pub(super) fn render(
                         key,
                         kind: Kind::Inspect(slice_row.0 * 4 + column),
                     },
-                    &format!("Inspect {}", node.name),
+                    &oteryn_client_ui::lfmt!("Inspect {}", node.name),
                     true,
                 );
             }
@@ -411,29 +499,29 @@ pub(super) fn render(
         }
     }
     atelier::entry(commands, skins, content, key, panel);
-    let buttons = row(commands, content);
+    let buttons = row(commands, layout);
     for (kind, caption, enabled) in [
         (
             Kind::Save,
-            "Save",
+            oteryn_client_ui::tr!("Save"),
             ready && panel.dirty() && diagram::current(panel).is_some_and(|r| r.draft_valid),
         ),
         (
             Kind::Reset,
-            "Reset",
+            oteryn_client_ui::tr!("Reset"),
             ready && metadata.is_some_and(|r| r.removal_permitted),
         ),
         (
             Kind::Refresh,
-            "Refresh",
+            oteryn_client_ui::tr!("Refresh"),
             panel.selected && panel.pending.is_none(),
         ),
         (
             Kind::Retry,
-            "Retry",
+            oteryn_client_ui::tr!("Retry"),
             panel.retry.is_some() && panel.pending.is_none() && panel.diagram.pending.is_none(),
         ),
-        (Kind::Close, "Close", true),
+        (Kind::Close, oteryn_client_ui::tr!("Close"), true),
     ] {
         button(
             commands,
@@ -449,6 +537,8 @@ fn row(commands: &mut Commands, parent: Entity) -> Entity {
     let entity = commands
         .spawn(Node {
             column_gap: px(8.),
+            row_gap: px(4.),
+            flex_wrap: FlexWrap::Wrap,
             flex_shrink: 0.,
             ..default()
         })
@@ -466,10 +556,12 @@ pub(super) fn label(
         .spawn((
             source::text(value, source::font(skins.font.clone(), false)),
             Node {
+                width: percent(100.),
                 flex_shrink: 0.,
                 ..default()
             },
         ))
+        .insert(TextLayout::default())
         .id();
     commands.entity(parent).add_child(entity);
 }
@@ -495,7 +587,8 @@ pub(super) fn action_button(
     caption: &str,
     enabled: bool,
 ) -> Entity {
-    let mut entity = commands.spawn(source::button(skins.buttons.clone(), 100.));
+    let width = (caption.chars().count() as f32 * 7. + 12.).clamp(100., 194.);
+    let mut entity = commands.spawn(source::button(skins.buttons.clone(), width));
     if !enabled {
         entity.try_insert(InteractionDisabled);
     }

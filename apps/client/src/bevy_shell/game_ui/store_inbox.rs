@@ -217,7 +217,7 @@ fn project(
     let window = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             ScrollArea,
             Node {
                 width: px(620.),

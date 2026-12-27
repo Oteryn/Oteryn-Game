@@ -1,3 +1,6 @@
+#[path = "build_support/npc_looks.rs"]
+mod npc_looks;
+
 #[path = "build_support/launcher_version.rs"]
 mod launcher_version;
 
@@ -67,7 +70,12 @@ fn emit_bevy_shell_cfg() -> bool {
     bevy_shell
 }
 
+#[path = "build_support/otui.rs"]
+mod otui;
+
 fn main() -> Result<(), String> {
+    println!("cargo:rerun-if-changed=build_support/otui_tree.rs");
+    otui::emit()?;
     emit_common_controls_manifest();
     emit_launcher_version();
     let bevy_shell = emit_bevy_shell_cfg();
@@ -96,6 +104,7 @@ fn main() -> Result<(), String> {
         )
         .map_err(|error| error.to_string())?;
     }
+    npc_looks::emit(&root.join("../.."), std::path::Path::new(&out))?;
     prey_catalogue::emit(&root.join("../.."), std::path::Path::new(&out))?;
     println!("cargo:rerun-if-changed=build_support/spell_parameters.rs");
     spell_parameters::generate(root, std::path::Path::new(&out))?;

@@ -108,6 +108,27 @@ fn bosstiary_toolbar_requests_catalogue_and_projects_window()
     assert!(texts.iter().any(|text| text.contains("Confirmed boss")
         && text.contains("Prowess: 5/5")
         && text.contains("Mastery: 5/20")));
+    let close = app
+        .world_mut()
+        .query_filtered::<Entity, With<Close>>()
+        .single(app.world())?;
+    app.world_mut().trigger(Activate { entity: close });
+    app.update();
+    assert!(
+        !app.world()
+            .non_send::<HostOwner>()
+            .settings
+            .preferences
+            .panel_visible("bosstiary")
+    );
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<Entity, With<Shell>>()
+            .iter(app.world())
+            .count(),
+        0
+    );
+
     Ok(())
 }
 #[test]
@@ -153,6 +174,7 @@ fn bosstiary_hazard_buttons_query_and_raise_the_server_hazard_level()
     super::super::bestiary::install(&mut app);
     install(&mut app);
     app.update();
+    tab(&mut app, BossTab::Encounter)?;
     let press = |app: &mut App, intent: Intent| -> Result<(), Box<dyn std::error::Error>> {
         let entity = app
             .world_mut()
@@ -214,6 +236,19 @@ fn bosstiary_hazard_buttons_query_and_raise_the_server_hazard_level()
         return Err("hazard raise missing".into());
     };
     assert_eq!((raise.kind, raise.payload), (169, vec![4]));
+    Ok(())
+}
+pub(super) fn tab(app: &mut App, tab: BossTab) -> Result<(), Box<dyn std::error::Error>> {
+    app.update();
+    let entity = app
+        .world_mut()
+        .query::<(Entity, &TabButton)>()
+        .iter(app.world())
+        .find_map(|(id, button)| (button.1 == tab).then_some(id))
+        .ok_or("missing tab")?;
+    app.world_mut().trigger(Activate { entity });
+    app.update();
+    assert_eq!(app.world().non_send::<HostOwner>().boss_tab, tab);
     Ok(())
 }
 fn click(app: &mut App, kind: Kind) -> Result<(), Box<dyn std::error::Error>> {
@@ -296,6 +331,7 @@ fn bosstiary_window_pulls_boss_lever_and_equips_boss_slot() -> Result<(), Box<dy
     install(&mut app);
     assert!(window_text(&mut app).contains("Selected boss: Confirmed boss"));
 
+    tab(&mut app, BossTab::Encounter)?;
     click(&mut app, Kind::Request(Intent::Enter))?;
     let PlayCommand::Feature(lever) = commands.try_recv()? else {
         return Err("boss lever command".into());
@@ -346,13 +382,15 @@ fn bosstiary_window_pulls_boss_lever_and_equips_boss_slot() -> Result<(), Box<dy
         ready_at_ms: 0,
         bosses: bosses.map(str::to_owned),
     };
-    click(&mut app, Kind::Request(Intent::SlotsDetailed))?;
+    tab(&mut app, BossTab::Slots)?;
+    // The first visit to the slots tab requests the server snapshot.
     assert!(
         matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 491 && Some(c.payload.clone()) == BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query)).encode())
     );
     outbox.bevy_bosstiary_result(&accepted(slots(["", ""]).encode().ok_or("slots")?));
     assert!(window_text(&mut app).contains("Slot 1: Empty"));
     click(&mut app, Kind::Slot)?;
+    tab(&mut app, BossTab::Catalogue)?;
     app.world_mut()
         .query_filtered::<&mut bevy::text::EditableText, With<BossSearch>>()
         .single_mut(app.world_mut())?
@@ -362,6 +400,7 @@ fn bosstiary_window_pulls_boss_lever_and_equips_boss_slot() -> Result<(), Box<dy
     assert!(matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 133));
     outbox.bevy_bosstiary_result(&accepted(page.encode().ok_or("matched boss")?));
     app.update();
+    tab(&mut app, BossTab::Slots)?;
     click(&mut app, Kind::SlotBoss(false))?;
     click(&mut app, Kind::Request(Intent::SlotEquipSelected))?;
     let PlayCommand::Feature(equip) = commands.try_recv()? else {
@@ -581,14 +620,19 @@ fn catalogue_page_controls_preserve_selected_boss() -> Result<(), Box<dyn std::e
     filtered.entries.remove(0);
     outbox.bevy_bosstiary_result(&accepted(filtered.encode().ok_or("filtered page")?));
     app.update();
-    {
-        let mut search = app
-            .world_mut()
-            .query_filtered::<&mut bevy::text::EditableText, With<BossSearch>>();
-        *search.single_mut(app.world_mut())? = bevy::text::EditableText::new("");
-    }
-    click(&mut app, Kind::Search)?;
-    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 133));
+    click(&mut app, Kind::ClearSearch)?;
+    let PlayCommand::Feature(clear) = commands.try_recv()? else {
+        return Err("clear search request".into());
+    };
+    assert_eq!(clear.kind, 133);
+    let reset = oteryn_client_runtime::boss_encounter::catalogue::Query::decode(&clear.payload)
+        .ok_or("clear query")?;
+    assert!(reset.search.is_empty());
+    assert_eq!(reset.after, 0);
+    let mut field = app
+        .world_mut()
+        .query_filtered::<&bevy::text::EditableText, With<BossSearch>>();
+    assert_eq!(field.single(app.world())?.value().to_string(), "");
     let mut first = page.clone();
     first.entries.pop();
     first.next = Some(1);
@@ -610,13 +654,16 @@ fn catalogue_page_controls_preserve_selected_boss() -> Result<(), Box<dyn std::e
     );
     outbox.bevy_bosstiary_result(&accepted(page.encode().ok_or("page")?));
     app.update();
+    tab(&mut app, BossTab::Encounter)?;
     click(&mut app, Kind::Boss(false))?;
+    tab(&mut app, BossTab::Catalogue)?;
     for intent in [Intent::CatalogueNext, Intent::CatalogueRefresh] {
         click(&mut app, Kind::Request(intent))?;
         assert!(window_text(&mut app).contains("Selected boss: Ferumbras"));
     }
     assert!(matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 133));
     outbox.bevy_bosstiary_result(&accepted(page.encode().ok_or("catalogue")?));
+    tab(&mut app, BossTab::Encounter)?;
     click(&mut app, Kind::Request(Intent::Enter))?;
     let PlayCommand::Feature(enter) = commands.try_recv()? else {
         return Err("enter boss room".into());
@@ -880,6 +927,7 @@ async fn check_selected_boss_pity() -> Result<(), Box<dyn std::error::Error + Se
         })
         .await
         .map_err(|_| "catalogue did not reach the Bosstiary")?;
+        tab(&mut app, BossTab::Encounter).map_err(|e| e.to_string())?;
         click(&mut app, Kind::Boss(false)).map_err(|e| e.to_string())?;
         assert!(window_text(&mut app).contains("Selected boss: Mimar Haffar"));
         tokio::time::timeout(deadline + deadline, async {

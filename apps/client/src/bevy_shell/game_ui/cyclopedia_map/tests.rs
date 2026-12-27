@@ -33,7 +33,15 @@ fn has_window_title(app: &mut App) -> bool {
         .query::<(&Text, &ChildOf)>()
         .iter(app.world())
         .any(|(text, parent)| {
-            text.0 == "Cyclopedia Map" && app.world().get::<GameModal>(parent.parent()).is_some()
+            text.0 == "Cyclopedia Map"
+                && app
+                    .world()
+                    .get::<ChildOf>(parent.parent())
+                    .is_some_and(|header| {
+                        app.world()
+                            .get::<crate::bevy_shell::window_drag::DraggableDialog>(header.parent())
+                            .is_some()
+                    })
         })
 }
 #[test]
@@ -896,5 +904,34 @@ fn cyclopedia_map_queries_and_draws_area_and_subarea_raid_warnings()
     app.update();
     assert_eq!(overlays(&mut app), [0, 0]);
     assert!(has_text(&mut app, "No active raid warnings"));
+    Ok(())
+}
+
+#[test]
+fn atlas_reflows_long_captions_and_refreshes_when_language_changes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, _receiver, _outbox) = play_channel();
+    link.use_shared_frontend();
+    link.cyclopedia_atlas_open();
+    let mut app = fixture(link)?;
+    oteryn_client_ui::localization::with_language(Language::Pl, || {
+        app.update();
+        assert!(has_text(&mut app, "Cyklopedia · Mapa świata"));
+        assert!(has_text(&mut app, "Wczytaj mapę"));
+        assert!(has_text(&mut app, "Eksploracja · piętro"));
+        assert!(!has_window_title(&mut app));
+    });
+    let world = app.world_mut();
+    let mut buttons = world.query_filtered::<(&Node, &ChildOf), With<Action>>();
+    let (button, parent) = buttons.iter(world).next().ok_or("missing atlas actions")?;
+    let bar = world
+        .get::<Node>(parent.parent())
+        .ok_or("missing button container")?;
+    assert_eq!(bar.flex_wrap, FlexWrap::Wrap);
+    assert_eq!(bar.flex_shrink, 0.);
+    assert_eq!(bar.column_gap, px(4.));
+    assert_eq!(button.width, px(164.));
+    assert_eq!(button.height, Val::Auto);
+    assert_eq!(button.min_height, px(24.));
     Ok(())
 }

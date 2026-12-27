@@ -1,0 +1,50 @@
+# Bevy client UI handoff
+
+The development HUD runs the real Bevy widget systems with a local mailbox and a separate, profile-free owner. It does not authenticate, transmit game commands or simulate a server response. A blank world and fixture statistics are intentional. Never infer that combat, login or account actions passed from an offline capture.
+
+## What to edit
+
+- `src/bevy_shell/hud_preview.rs` and `owner.rs` select the offline layout and fixture settings. Keep fixtures out of session data.
+- `src/bevy_shell/game_ui/sidebar.otui` is the fallback sidebar. `build_support/otui.rs` selects bundled inputs or the optional local OTUI source at build time. `import_otui.py` imports the widget catalogue, layout, supported styles and action routes. `otui_anchors.py` resolves geometry. Parsing a node does not implement its callback.
+- `build_support/otclient/` contains MIT sources and adapters for the action bar, battle filters, hotkeys and chat. See its README for regeneration checks. Keep upstream attribution and compare generated tables before changing Rust behavior.
+- `game_ui/hud/local_icons.rs` under the Bevy shell loads optional local PNG groups at startup. Controls use horizontal state pairs, combat uses vertical pairs and battle filters use individual images. A missing or invalid file falls back for that group. Check warnings. Do not commit the local skin directory.
+- `src/bevy_shell/render_settings.rs` computes Bevy UiScale from logical window dimensions and saved zoom. Keep font sizes, icon boxes, padding and hit targets in UI units. Never multiply a pointer by monitor DPI twice. World coordinates and texture source rectangles stay in their own units.
+
+## Reproduce on Windows
+
+Run PowerShell from the repository root with Rust, Python 3 and Pillow. Set $otc to a local OTClient 4.2 directory containing modules and data/styles. Use a fresh scratch directory outside the checkout.
+
+```powershell
+$tools = Join-Path $PWD 'apps/client/build_support'
+$live = Join-Path $env:TEMP ('oteryn-hud-' + [guid]::NewGuid())
+$env:OTERYN_ASSET_DIR = "$PWD"
+$env:OTERYN_OTUI_ROOT = "$otc"
+$env:OTERYN_UI_ICON_ROOT = Join-Path $otc 'data/images'
+python -B "$tools/import_otui.py" "$otc" --out "$live"
+python -B "$tools/audit_otui.py" "$live"
+cargo build --release -p oteryn-client --features live-ui --bin oteryn-client
+if ($LASTEXITCODE) { throw 'Build failed' }
+$exe = Join-Path (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).target_directory 'release/oteryn-client.exe'
+$env:OTERYN_LIVE_SIDEBAR = Join-Path $live 'sidebar.otui'
+$env:OTERYN_PREVIEW_SCALE = '100'
+$p = Start-Process $exe -WorkingDirectory $live -ArgumentList '--hud-preview' -PassThru
+Push-Location $live
+$p.Id | Set-Content hud.pid -Encoding ascii
+python -B "$tools/fit_hud.py"
+python -B "$tools/capture_hud.py" $p.Id captures
+Pop-Location
+```
+
+Save the source reference as a client-area PNG without title bar, same language, theme, zoom and open panels. For comparisons use actual crop coordinates from the current capture. Example for the 1270 x 1205 fixture with classic bars, 100% zoom and 176 px right dock:
+
+```powershell
+python -B "$tools/capture_hud.py" $p.Id "$live/captures" --region "$ref/battle.png" 1094 489 --region "$ref/inventory.png" 1094 161 --watch
+```
+
+Open captures/index.html locally. Each comparison shows reference, Bevy and absolute difference. Check mean RGB error and inspect edges and baselines visually. A shifted origin alone can dominate the score. Different content and translated labels are not equivalent fixtures.
+
+## Iterate without rebuilding
+
+F10 opens the live inspector. Select a widget and check its source file, line, geometry and binding status. Change the live sidebar or supported style overrides in the scratch directory. For source edits, run `python -B "$tools/watch_otui.py" "$otc" "$live"` in another terminal. It watches modules and data/styles. Existing widget-styles.json entries win over generated values, so start with an empty JSON object for source-driven iteration. Stop the watcher before editing that JSON directly. The watcher refreshes styles and catalogue only. Copy verified changes back to versioned inputs. Rust behavior, generated code and new callbacks require a rebuild. Restart to reload PNGs.
+
+Repeat at 1280 x 720, 1920 x 1080 and 2560 x 1440. Check bottom chat, toolbar, unclipped glyphs and both states of a filter. Collapse and restore Battle List by clicking its scaled header control. Recheck after returning to the baseline. Record the commit, backend, resolution, zoom and reference revision with each result. Keep captures, local profiles, scratch files and credentials out of Git.

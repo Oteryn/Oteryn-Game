@@ -107,7 +107,10 @@ pub fn text_at(
         if snapshot.cooldowns.is_empty() {
             text.push_str(tr!("No cooldown records on this page\r\n"));
         } else if rows.is_empty() {
-            text.push_str("No matching cooldown records on this page\r\n");
+            text.push_str(analyser_local!(
+                "No matching cooldown records on this page\r\n",
+                "Brak pasujących wyników na stronie\r\n"
+            ));
         }
         for (key, deadline) in rows {
             let key = boss_label(bosses, key);

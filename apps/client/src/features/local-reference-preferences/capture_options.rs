@@ -35,14 +35,19 @@ pub struct ScreenshotPreferences {
     pub backlog_seconds: u8,
     pub on_level: bool,
     pub on_death: bool,
+    pub on_death_pve: bool,
+    pub on_death_pvp: bool,
+    pub on_gift_of_life: bool,
+    pub on_player_kill: bool,
+    pub on_player_assist: bool,
     pub automatic_disabled: bool,
     pub reward_chest: bool,
     pub on_achievement: bool,
 }
 impl ScreenshotPreferences {
-    pub(crate) fn triggers(&self) -> [bool; 13] {
+    pub(crate) fn triggers(&self) -> [bool; 18] {
         if self.automatic_disabled {
-            return [false; 13];
+            return [false; 18];
         }
         [
             self.on_bestiary_unlock,
@@ -58,6 +63,11 @@ impl ScreenshotPreferences {
             self.on_death,
             self.on_achievement,
             self.reward_chest,
+            self.on_gift_of_life,
+            self.on_death_pve && !self.on_death,
+            self.on_death_pvp && !self.on_death,
+            self.on_player_kill,
+            self.on_player_assist,
         ]
     }
     pub fn reconciled(mut self, previous: &Self) -> Self {

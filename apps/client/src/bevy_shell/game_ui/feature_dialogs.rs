@@ -118,11 +118,14 @@ fn project(
     let Ok((overlay, mut node)) = overlay.single_mut() else {
         return;
     };
-    node.display = if key.is_some() {
+    let display = if key.is_some() {
         Display::Flex
     } else {
         Display::None
     };
+    if node.display != display {
+        node.display = display;
+    }
     if state.key == key {
         return;
     }

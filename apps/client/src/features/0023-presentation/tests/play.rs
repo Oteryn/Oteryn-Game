@@ -241,10 +241,40 @@ fn combat_values_float_keep_secondary_and_cull_other_floors()
     assert_eq!(before.len(), after.len());
     for (a, b) in before.iter().zip(after) {
         assert_eq!(a.position[0], b.position[0]);
-        assert_eq!(a.position[1] - 8.0, b.position[1]);
+        assert_eq!(a.position[1] - 12.0, b.position[1]);
     }
     view.advance_presentation(now + VISUAL_LIFETIME)?;
     assert_eq!(view.scene().sprites().len(), base);
+    Ok(())
+}
+
+#[test]
+fn combat_number_rises_48_pixels_fades_as_one_group_and_releases_the_cue()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::time::{Duration, Instant};
+    let mut view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(0, 0), 0, &[])?;
+    let now = Instant::now();
+    let base = view.scene().sprites().len();
+    let mut event = value_event(0);
+    if let PresentationEventKind::ValueText { perfect_shot, .. } = &mut event {
+        *perfect_shot = true;
+    }
+    view.receive_presentation(&[event], now);
+    view.advance_presentation(now)?;
+    let first = view.scene().sprites().instances()[base].position;
+    for (ms, rise, alpha) in [(500, 24., 100), (833, 40., 100), (900, 43., 60), (990, 48., 6)] {
+        view.advance_presentation(now + Duration::from_millis(ms))?;
+        let batch = view.scene().sprites();
+        assert_eq!(batch.instances()[base].position, [first[0], first[1] - rise]);
+        let opacity = batch.lighting.opacity.iter().find(|(range, _)| range.contains(&base));
+        assert_eq!(opacity.map_or(100, |(_, value)| *value), alpha);
+        if let Some((range, _)) = opacity {
+            assert_eq!(range.end, batch.len());
+        }
+    }
+    view.advance_presentation(now + Duration::from_secs(1))?;
+    assert_eq!(view.scene().sprites().len(), base);
+    assert!(view.visuals.is_empty());
     Ok(())
 }
 

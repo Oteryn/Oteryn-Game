@@ -235,11 +235,14 @@ fn project(
             text.0 = value.to_owned();
         }
         color.0.set_alpha(alpha);
-        node.display = if queue.current.is_some() {
+        let display = if queue.current.is_some() {
             Display::Flex
         } else {
             Display::None
         };
+        if node.display != display {
+            node.display = display;
+        }
     }
 }
 

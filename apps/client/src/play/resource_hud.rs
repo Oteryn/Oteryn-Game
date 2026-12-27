@@ -46,6 +46,7 @@ pub(super) struct MailboxState {
         oteryn_client_ui::cyclopedia_character::OwnStatisticsRefusal,
     )>,
     stamina: Option<u16>,
+    skills_speed: Option<u16>,
     level: Option<u32>,
     vocation: Option<u8>,
     combat: [Option<String>; 3],
@@ -165,6 +166,14 @@ impl PlayLink {
             });
     }
     #[cfg(bevy_shell)]
+    pub(crate) fn hud_stamina_minutes(&self) -> Option<u16> {
+        let mailbox = lock(&self.mailbox);
+        mailbox.hud_resource.stamina.or_else(|| {
+            mailbox.cyclopedia_character.general.map(|stats| stats.stamina_minutes)
+        })
+    }
+
+    #[cfg(bevy_shell)]
     pub(crate) fn refresh_skills_character(&self) {
         self.request_hud_stamina();
     }
@@ -238,6 +247,7 @@ fn send_stamina(
     let request_id = statistics.begin_request();
     if commands.send(PlayCommand::HudStamina(request_id)).is_err() {
         mailbox.hud_resource.stamina = None;
+        mailbox.hud_resource.skills_speed = None;
         return false;
     }
     mailbox.cyclopedia_character.own_statistics = statistics;
@@ -314,6 +324,9 @@ impl Outbox {
         }
         mailbox.hud_resource.vocation = vocation;
         mailbox.hud_resource.level = decoded.as_ref().map(|(stats, _)| stats.level);
+        mailbox.hud_resource.skills_speed = decoded.as_ref()
+            .filter(|_| movement_speed)
+            .and_then(|(stats,vocation)| skills_stats::confirmed_speed(&result.payload, *stats, vocation.is_some()));
         mailbox.hud_resource.stamina = decoded.map(|(stats, _)| stats.stamina_minutes);
     }
 }

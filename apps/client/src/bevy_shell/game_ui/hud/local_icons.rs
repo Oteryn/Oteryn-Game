@@ -1,0 +1,144 @@
+//! Local, opt-in skin source. Files stay in the user's installation.
+use bevy::{
+    asset::RenderAssetUsages,
+    image::{CompressedImageFormats, ImageFormat, ImageSampler, ImageType},
+    prelude::*,
+};
+use std::{collections::HashMap, path::Path};
+
+#[derive(Resource, Default)]
+pub(super) struct Icons(HashMap<String, (Handle<Image>, u8)>);
+impl Icons {
+    pub(super) fn get(&self, key: &str) -> Option<&(Handle<Image>, u8)> {
+        self.0.get(key)
+    }
+}
+const BUTTONS: &[(&str, &str)] = &[
+    ("skills", "button_skills"),
+    ("battle", "button_battlelist"),
+    ("spellbook", "button_spells"),
+    ("vip", "button_vip"),
+    ("quest-log", "button_questlog"),
+    ("quest-tracker", "button_questlog_tracker"),
+    ("prey", "button_preydialog"),
+    ("prey-tracker", "button_prey"),
+    ("analysers", "analyzers"),
+    ("imbuement-tracker", "button_imbuementtracker"),
+    ("unjustified-points", "button_frags"),
+    ("boss-slots", "ButtonBossSlot"),
+    ("bosstiary", "ButtonBosstiary"),
+    ("bosstiary-tracker", "bosstiaryTracker"),
+    ("bestiary-tracker", "bestiaryTracker"),
+    ("forge", "button-exaltation-forge"),
+    ("daily-rewards", "button_reward_wall"),
+    ("highscores", "highscores"),
+    ("task-board", "button_taskboard"),
+    ("weapon-proficiency", "button_proficiency"),
+    ("wheel-of-destiny", "button_skillwheeldialog"),
+    ("options", "button_options"),
+    ("logout", "button_logout"),
+];
+const FILTERS: &[(&str, &str)] = &[
+    ("players", "players"),
+    ("knight", "knight"),
+    ("paladin", "paladin"),
+    ("druid", "druid"),
+    ("sorcerer", "sorcerer"),
+    ("monk", "monk"),
+    ("summons", "summon"),
+    ("npcs", "npc"),
+    ("monsters", "monster"),
+    ("non-skull", "skull"),
+    ("party", "party"),
+    ("guild", "own-guild"),
+];
+const COMBAT: &[(&str, &str)] = &[
+    ("balanced", "fightbalanced"),
+    ("defensive", "fightdefensive"),
+    ("offensive", "fightoffensive"),
+    ("chase", "chasemode"),
+    ("secure", "safefight"),
+    ("pvp-dove", "whitedovemode"),
+    ("pvp-redfist", "redfistmode"),
+    ("pvp-whitehand", "whitehandmode"),
+    ("pvp-yellowhand", "yellowhandmode"),
+];
+fn read(root: &Path, path: &str) -> Option<Image> {
+    let file = root.join(path).canonicalize().ok()?;
+    if !file.starts_with(root) || file.metadata().ok()?.len() > 131072 {
+        return None;
+    }
+    let bytes = std::fs::read(file).ok()?;
+    if bytes.len() < 24
+        || bytes[16..24]
+            .chunks_exact(4)
+            .any(|p| u32::from_be_bytes(p.try_into().unwrap()) > 128)
+    {
+        return None;
+    }
+    Image::from_buffer(
+        &bytes,
+        ImageType::Format(ImageFormat::Png),
+        CompressedImageFormats::NONE,
+        true,
+        ImageSampler::nearest(),
+        RenderAssetUsages::default(),
+    )
+    .ok()
+}
+pub(super) fn setup(mut commands: Commands, mut images: Option<ResMut<Assets<Image>>>) {
+    let Some(images) = images.as_deref_mut() else {
+        return;
+    };
+    let Some(root) =
+        std::env::var_os("OTERYN_UI_ICON_ROOT").and_then(|v| Path::new(&v).canonicalize().ok())
+    else {
+        return;
+    };
+    let mut map = Icons::default();
+    for (keys, prefix, path, mode) in [
+        (BUTTONS, "control-", "options/", 1),
+        (FILTERS, "battle-filter-", "game/battle/icon-battlelist-", 0),
+        (COMBAT, "combat-", "game/combatmodes/", 2),
+    ] {
+        let group: Option<Vec<_>> = keys
+            .iter()
+            .map(|(key, name)| {
+                let image = read(&root, &format!("{path}{name}.png"))?;
+                let dim = image.size();
+                if !match mode {
+                    1 => dim == UVec2::new(40, 20),
+                    2 => dim == UVec2::new(20, 40),
+                    _ => dim.max_element() <= 20,
+                } {
+                    return None;
+                }
+                Some((format!("{prefix}{key}"), image))
+            })
+            .collect();
+        if let Some(group) = group {
+            for (key, image) in group {
+                map.0.insert(key, (images.add(image), mode));
+            }
+        } else {
+            warn!("Incomplete local icon group {prefix}, keeping built-in icons");
+        }
+    }
+    info!("Local HUD icons: {}", map.0.len());
+    commands.insert_resource(map);
+}
+pub(super) fn clip(mode: u8, down: bool) -> Option<Rect> {
+    let offset = if down { 20. } else { 0. };
+    match mode {
+        1 => Some(Rect::new(offset, 0., offset + 20., 20.)),
+        2 => Some(Rect::new(0., offset, 20., offset + 20.)),
+        _ => None,
+    }
+}
+#[test]
+fn local_icon_states_are_inside_the_source() {
+    assert_eq!(clip(1, true), Some(Rect::new(20., 0., 40., 20.)));
+    assert_eq!(clip(2, true), Some(Rect::new(0., 20., 20., 40.)));
+    assert_eq!(clip(0, true), None);
+    assert_eq!(FILTERS.len(), 12);
+}

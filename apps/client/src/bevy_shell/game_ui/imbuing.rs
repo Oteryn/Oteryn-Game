@@ -1,4 +1,14 @@
 //! Imbuing shrine presentation over the retained model and existing commands.
+macro_rules! shrine_format {
+    ($en:literal, $pl:literal $(, $arg:expr)* $(,)?) => {
+        if $crate::bevy_shell::game_ui::imbuing::polish() {
+            format!($pl $(, $arg)*)
+        } else {
+            format!($en $(, $arg)*)
+        }
+    };
+}
+
 mod costs;
 #[cfg(test)]
 mod tests;
@@ -13,7 +23,7 @@ use super::{
 use crate::play::feature_0068_imbue::input::ImbueViewAction;
 use bevy::{prelude::*, ui_widgets::Activate};
 use oteryn_client_runtime::depot::ItemEntry;
-use oteryn_client_ui::imbue::{ImbuePanel, Intent, ItemHandle, family_name, slot_label};
+use oteryn_client_ui::imbue::{ImbuePanel, Intent, ItemHandle, family_name};
 
 #[derive(Clone, Copy, Component)]
 struct Control {
@@ -23,6 +33,7 @@ struct Control {
 }
 #[derive(Clone, Copy)]
 enum Kind {
+    Pick(Picker),
     Close,
     Refresh,
     Tracker,
@@ -36,8 +47,15 @@ enum Kind {
     Confirm,
     Cancel,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Picker {
+    Item,
+    Scroll,
+}
+
 #[derive(Default)]
 struct Selection {
+    picker: Option<Picker>,
     slot: Option<u8>,
     offer: Option<usize>,
     base_type: Option<u8>,
@@ -94,6 +112,7 @@ impl Selection {
 }
 #[derive(Resource, Default)]
 struct State {
+    polish: bool,
     generation: u64,
     serial: u64,
     panel: Option<ImbuePanel>,
@@ -125,7 +144,7 @@ fn escape(
         return;
     }
     // A pending confirmation is cancelled first; otherwise close against the live panel.
-    if state.selection.confirmation.take().is_some() {
+    if state.selection.confirmation.take().is_some() || state.selection.picker.take().is_some() {
         state.dirty = true;
     } else if let Some(play) = &owner.play {
         state.dirty = true;
@@ -133,6 +152,39 @@ fn escape(
             .imbue_dispatch_bound(&play.link.imbue_panel(), ImbueViewAction::Close);
     }
 }
+fn polish() -> bool {
+    use oteryn_client_ui::localization::{Language, current};
+    current() == Language::Pl
+}
+
+fn localized(en: &'static str, pl: &'static str) -> &'static str {
+    if polish() { pl } else { en }
+}
+
+fn slot_label(panel: &ImbuePanel, slot: u8) -> String {
+    if !polish() {
+        return oteryn_client_ui::imbue::slot_label(panel, slot);
+    }
+    let Some(window) = panel.window.as_ref().filter(|w| slot < w.slot_count) else {
+        return String::new();
+    };
+    let number = slot + 1;
+    let Some(active) = window.applied.iter().find(|a| a.slot == slot) else {
+        return format!("Gniazdo {number}: puste");
+    };
+    let alert = match active.remaining_ms {
+        0 => " — wygasło",
+        1..=300_000 => " — kończy się czas",
+        _ => "",
+    };
+    format!(
+        "Gniazdo {number}: {}, poziom {}, pozostało {} s{alert}",
+        family_name(active.family),
+        active.tier,
+        active.remaining_ms / 1000
+    )
+}
+
 fn slot_rows(panel: &ImbuePanel) -> Vec<String> {
     panel.window.as_ref().map_or_else(Vec::new, |window| {
         (0..window.slot_count)
@@ -150,8 +202,9 @@ fn offer_rows(panel: &ImbuePanel, base_type: Option<u8>) -> Vec<(usize, String)>
         .enumerate()
         .filter(|(_, offer)| base_type.is_none_or(|tier| offer.tier == tier))
         .map(|(index, offer)| {
-            let mut label = format!(
+            let mut label = shrine_format!(
                 "{} — tier {} — {} gold",
+                "{} — poziom {} — {} szt. złota",
                 family_name(offer.family),
                 offer.tier,
                 offer.gold
@@ -170,19 +223,25 @@ fn offer_rows(panel: &ImbuePanel, base_type: Option<u8>) -> Vec<(usize, String)>
                         .map(|quote| quote.success_percent)
                 });
             if let Some(chance) = chance {
-                label.push_str(&format!(" — {chance}% success"));
+                label.push_str(&shrine_format!(
+                    " — {chance}% success",
+                    " — szansa: {chance}%"
+                ));
             }
             if let Some(affordable) =
                 oteryn_client_ui::imbue::details::gold_affordable(panel, index)
             {
                 label.push_str(if affordable {
-                    " — Gold cost covered"
+                    localized(" — Gold cost covered", " — wystarczy złota")
                 } else {
-                    " — Insufficient gold"
+                    localized(" — Insufficient gold", " — za mało złota")
                 });
             }
             if offer.requires_premium {
-                label.push_str(" (premium required)");
+                label.push_str(localized(
+                    " (premium required)",
+                    " (wymagane konto premium)",
+                ));
             }
             (index, label)
         })
@@ -213,6 +272,7 @@ fn project(
     }
     let notice = play.and_then(|play| play.link.imbue_outcome_notice());
     if state.generation == owner.generation()
+        && state.polish == polish()
         && state.panel == panel
         && state.notice == notice
         && state.items == items
@@ -246,6 +306,7 @@ fn project(
     state.panel = panel;
     state.notice = notice;
     state.items = items;
+    state.polish = polish();
     state.dirty = false;
     if let Some(panel) = &state.panel {
         state.root = Some(widgets::build(
@@ -297,7 +358,31 @@ fn perform(owner: &HostOwner, state: &mut State, control: &Control) {
             play.link.open_imbue_tracker();
             return;
         }
-        Kind::Item(item) => ImbueViewAction::Item(item),
+        Kind::Pick(mode) => {
+            if !panel.selected || panel.pending {
+                return;
+            }
+            state.selection.confirmation = None;
+            state.selection.picker = (state.selection.picker != Some(mode)).then_some(mode);
+            state.dirty = true;
+            return;
+        }
+        Kind::Item(item) => {
+            let Some(mode) = state.selection.picker else {
+                return;
+            };
+            if panel.pending
+                || !play
+                    .link
+                    .imbue_carried_items()
+                    .iter()
+                    .any(|entry| entry.handle == item && widgets::matches_picker(entry, mode))
+            {
+                return;
+            }
+            state.selection = Selection::default();
+            ImbueViewAction::Item(item)
+        }
         Kind::Slot(slot) => {
             state.selection.confirmation = None;
             state.selection.slot = Some(slot);

@@ -55,23 +55,33 @@ fn otc_textmsg_bevy_health_bars_follow_visible_actors_and_settings()
     app.insert_non_send(host);
     install(&mut app);
     app.update();
+    let health = |app: &App| {
+        app.world()
+            .resource::<Batch>()
+            .drawn
+            .iter()
+            .filter(|s| !s.mana)
+            .count()
+    };
     let bars = app
-        .world_mut()
-        .query::<(&CreatureBar, &Sprite, &Transform)>()
-        .iter(app.world())
-        .map(|(_, sprite, transform)| (sprite.color, transform.translation.z))
+        .world()
+        .resource::<Batch>()
+        .drawn
+        .iter()
+        .filter(|s| !s.mana)
         .collect::<Vec<_>>();
     assert_eq!(
         bars.len(),
-        6,
-        "three actors each have a black track and coloured fill"
+        4,
+        "NPC names remain visible without a combat gauge"
     );
     assert_eq!(
         bars.iter()
-            .filter(|(colour, _)| *colour == Color::srgb_u8(161, 161, 0))
+            .filter(|s| s.color == Color::srgb_u8(161, 161, 0))
             .count(),
-        3
+        2
     );
+    assert_eq!(bars[0].dimensions, Vec2::new(31., 4.));
     outbox.bevy_hud_fixture(
         &[],
         Some(oteryn_session::ActorVitals {
@@ -88,15 +98,8 @@ fn otc_textmsg_bevy_health_bars_follow_visible_actors_and_settings()
         play.view.tick(&play.link).map_err(|_| "tick")?;
     }
     app.update();
-    assert_eq!(
-        app.world_mut()
-            .query::<&CreatureBar>()
-            .iter(app.world())
-            .count(),
-        8,
-        "own vitals also produce a bar"
-    );
-    for (player, others, expected) in [(true, false, 2), (false, true, 6), (true, true, 8)] {
+    assert_eq!(health(&app), 6, "own vitals also produce a bar");
+    for (player, others, expected) in [(true, false, 2), (false, true, 4), (true, true, 6)] {
         {
             let mut host = app.world_mut().non_send_mut::<HostOwner>();
             host.settings.preferences.hud_bars = player;
@@ -105,20 +108,14 @@ fn otc_textmsg_bevy_health_bars_follow_visible_actors_and_settings()
             host.settings.preferences = serde_json::from_value(saved)?;
         }
         app.update();
-        assert_eq!(
-            app.world_mut()
-                .query::<&CreatureBar>()
-                .iter(app.world())
-                .count(),
-            expected
-        );
+        assert_eq!(health(&app), expected);
     }
     assert!(
-        app.world_mut()
-            .query::<&Sprite>()
-            .iter(app.world())
-            .any(|sprite| sprite.color == Color::srgb_u8(0, 0, 255)
-                && sprite.custom_size.is_some_and(|size| size.x > 0.)),
+        app.world()
+            .resource::<Batch>()
+            .drawn
+            .iter()
+            .any(|s| s.mana && s.color == Color::srgb_u8(0, 0, 255) && s.size.x > 0.),
         "own mana draws a blue fill"
     );
     app.world_mut()
@@ -127,13 +124,10 @@ fn otc_textmsg_bevy_health_bars_follow_visible_actors_and_settings()
         .preferences
         .creature_bars = false;
     app.update();
-    assert_eq!(
-        app.world_mut()
-            .query::<&CreatureBar>()
-            .iter(app.world())
-            .count(),
-        0
-    );
+    assert_eq!(health(&app), 0);
+    let remaining = &app.world().resource::<Batch>().drawn;
+    assert_eq!(remaining[0].dimensions, Vec2::new(31., 4.));
+    assert_eq!(remaining[1].dimensions.x, 14.5);
     Ok(())
 }
 
@@ -210,4 +204,172 @@ fn reused_actor_id_after_reconnect_keeps_only_new_generation_marks_and_bar()
         }
     ));
     Ok(())
+}
+
+#[test]
+fn dying_monster_loses_its_label_and_bar_without_shifting_the_player_mana_vertices()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, _commands, outbox) = play_channel();
+    let mut host = HostOwner::new(None)?;
+    let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
+    view.use_shared_frontend();
+    let mut creature = WorldSpatialEntity {
+        motion: None,
+        entity: EntityRef {
+            identity: [8; 16],
+            generation: 1,
+        },
+        kind: EntityKind::Creature,
+        position: ActorPosition {
+            x: 99,
+            y: 99,
+            floor: 7,
+        },
+        display_name: Some(
+            oteryn_session::EntityDisplayName::new("Goblin")
+                .map_err(|error| format!("{error:?}"))?,
+        ),
+        detail: EntityDetail::Actor {
+            direction: StepDirection::South,
+            appearance_ref: 1,
+            health_percent: 65,
+        },
+    };
+    outbox.bevy_hud_fixture(
+        &[],
+        Some(oteryn_session::ActorVitals {
+            health: 100,
+            max_health: 100,
+            mana: 100,
+            max_mana: 100,
+            ..Default::default()
+        }),
+    );
+    view.tick(&link).map_err(|_| "tick")?;
+    host.play = Some(ActivePlay { view, link });
+    let mut app = App::new();
+    app.insert_non_send(host);
+    install(&mut app);
+    let mut mana = None;
+    for hp in [65, 0] {
+        creature.detail = EntityDetail::ActorWithIcons {
+            direction: StepDirection::South,
+            appearance_ref: 1,
+            health_percent: hp,
+            icons: Default::default(),
+        };
+        {
+            let mut host = app.world_mut().non_send_mut::<HostOwner>();
+            let play = host.play.as_mut().ok_or("play")?;
+            play.view
+                .set_presentations(vec![oteryn_session::VisibleAppearance {
+                    entity: creature,
+                    look: None,
+                    light: None,
+                    forge_stacks: None,
+                }])?;
+            assert_eq!(play.view.scene().name_count(), usize::from(hp > 0));
+        }
+        app.update();
+        use bevy::mesh::VertexAttributeValues;
+        let batch = app.world().resource::<Batch>();
+        let (id, handle) = batch.target.as_ref().ok_or("missing mesh")?;
+        let mesh = app
+            .world()
+            .resource::<Assets<Mesh>>()
+            .get(handle)
+            .ok_or("missing mesh data")?;
+        let Some(VertexAttributeValues::Float32x3(pos)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("missing positions")
+        };
+        let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+        else {
+            panic!("missing colors")
+        };
+        assert_eq!(pos.len(), if hp == 0 { 16 } else { 24 });
+        assert_eq!(colors.len(), pos.len());
+        let blue = [0., 0., 1., 1.];
+        assert_eq!(colors.iter().filter(|c| **c == blue).count(), 4);
+        let i = colors
+            .iter()
+            .position(|c| *c == blue)
+            .ok_or("missing mana")?;
+        assert_eq!(i, 12);
+        assert!(pos[i][1] < pos[4][1]);
+        assert_eq!(pos[i][0], pos[4][0]);
+        let current = (*id, pos[i]);
+        assert_eq!(*mana.get_or_insert(current), current);
+    }
+    Ok(())
+}
+#[test]
+fn creature_bar_mesh_updates_for_light_only_changes_and_keeps_screen_position() {
+    use bevy::mesh::VertexAttributeValues;
+    use oteryn_renderer::lighting::PointLight;
+    let mut bar = Strip {
+        corner: Vec2::new(-16., 3.),
+        size: Vec2::new(32., 2.),
+        at: Vec2::splat(16.),
+        dimensions: Vec2::new(32., 2.),
+        color: Color::srgb_u8(0, 0, 255),
+        mana: true,
+    };
+    let draw = |light: &mut BarLight, strip: &Strip| {
+        let mut vertices = Vertices::default();
+        light.emit(&mut vertices, strip);
+        let mesh = vertices.mesh();
+        let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+        else {
+            panic!("missing color")
+        };
+        let Some(VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("missing position")
+        };
+        (positions[0], colors.clone())
+    };
+    let mut light = BarLight::default();
+    let mut world = SceneLighting {
+        ambient: [0; 3],
+        world_tile_px: Some(32.),
+        emissive_from: Some(0),
+        sources: vec![PointLight {
+            floor: 7,
+            position: [16.; 2],
+            radius: 64.,
+            color: [255; 3],
+        }],
+        ..Default::default()
+    };
+    assert!(light.sync(&world));
+    assert!(!light.sync(&world));
+    let (position, lit) = draw(&mut light, &bar);
+    assert_eq!(lit.len(), 16);
+    assert!(lit[0][2] > lit[13][2] && lit[0][2] < 1.);
+    assert_eq!(lit[0][3], 1.);
+    bar.at.x += 32.;
+    let (moved, darker) = draw(&mut light, &bar);
+    assert_eq!(moved, position);
+    assert!(darker[0][2] < lit[0][2]);
+    world.sources[0].color = [255, 0, 0];
+    assert!(light.sync(&world));
+    assert!(
+        draw(&mut light, &bar)
+            .1
+            .iter()
+            .all(|color| *color == [0., 0., 0., 1.])
+    );
+    world.ambient = [255; 3];
+    assert!(light.sync(&world));
+    assert_eq!(draw(&mut light, &bar).1, vec![[0., 0., 1., 1.]; 4]);
+    bar.color = Color::srgb_u8(0, 188, 0);
+    bar.mana = false;
+    world.sources.clear();
+    world.ambient = [128; 3];
+    assert!(light.sync(&world));
+    let (_, green) = draw(&mut light, &bar);
+    assert_eq!(green.len(), 4);
+    assert!(green[0][1] > 0. && green[0][1] < bar.color.to_linear().green);
 }

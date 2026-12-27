@@ -610,6 +610,37 @@ fn secondary_battle_list_clears_only_its_own_configuration()
 }
 
 #[test]
+fn battle_rows_follow_camera_edges_without_a_new_entity_snapshot() {
+    use oteryn_session::{
+        ActorPosition, EntityDetail, EntityKind, EntityRef, StepDirection, WorldSpatialEntity,
+    };
+    let (link, _commands, outbox) = play_channel();
+    let center = ActorPosition { x: 100, y: 100, floor: 7 };
+    let actor = |id, kind, x, y| WorldSpatialEntity {
+        entity: EntityRef { identity: [id; 16], generation: 1 },
+        kind,
+        position: ActorPosition { x, y, ..center },
+        detail: EntityDetail::Actor {
+            direction: StepDirection::South,
+            appearance_ref: 1,
+            health_percent: 100,
+        },
+        display_name: None,
+        motion: None,
+    };
+    let npc = actor(1, EntityKind::Npc, 93, 105);
+    let enemy = actor(2, EntityKind::Creature, 108, 94);
+    let nearby = actor(3, EntityKind::Creature, 101, 100);
+    lock(&link.mailbox).wire.observe_wire(center);
+    outbox.battle_publish(None, Some(7), &[npc, enemy, nearby]);
+    assert_eq!(link.filtered_battle_rows(0), [npc, nearby]);
+    lock(&link.mailbox).wire.observe_wire(ActorPosition { x: 101, y: 99, ..center });
+    assert_eq!(link.filtered_battle_rows(0), [enemy, nearby]);
+    lock(&link.mailbox).wire.observe_wire(ActorPosition { floor: 6, ..center });
+    assert!(link.filtered_battle_rows(0).is_empty());
+}
+
+#[test]
 fn visible_npc_can_be_shown_or_hidden_without_becoming_attackable()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_session::{

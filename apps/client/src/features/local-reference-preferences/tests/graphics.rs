@@ -58,8 +58,8 @@ fn t060_graphics_settings_restore_into_real_scene_and_presentation_request()
     state.apply(prefs);
     let mut state = SettingsState::new(Some(path.clone()));
     let mut play = view()?;
-    state.restore(&mut play, [4096, 4096])?;
-    assert_eq!(play.scene().view().tile_px(), 64);
+    state.restore(&mut play, [3200, 1100])?;
+    assert_eq!(play.scene().view().tile_px(), 96);
     assert!(play.preferences().graphics.fullscreen);
     assert_eq!(
         play.preferences().graphics.presentation(),
@@ -68,6 +68,12 @@ fn t060_graphics_settings_restore_into_real_scene_and_presentation_request()
     let mut changed = play.preferences().clone();
     changed.graphics.integer_scaling = false;
     play.set_preferences(changed)?;
+    assert_eq!(play.scene().view().tile_px(), 100);
+    play.set_world_viewport([1350, 1100])?;
+    assert_eq!(play.scene().view().tile_px(), 90);
+    let mut windowed = play.preferences().clone();
+    windowed.graphics.fullscreen = false;
+    play.set_preferences(windowed)?;
     assert_eq!(play.scene().view().tile_px(), 48);
     assert_eq!(oteryn_renderer::GRAPHICS_ENGINE.label(), "Direct3D 12");
     assert_eq!(oteryn_renderer::ANTIALIASING.samples(), 1);
@@ -259,4 +265,16 @@ fn a_resized_backdrop_addresses_the_grown_atlas() -> Result<(), Box<dyn std::err
             .all(|tile| tile.uv == black)
     );
     Ok(())
+}
+
+#[test]
+fn fullscreen_map_zoom_keeps_square_tiles_inside_the_hud() {
+    let mut graphics = crate::play::GraphicsPreferences::default();
+    graphics.fullscreen = true;
+    assert_eq!(graphics.tile_pixels(100, [3200, 1100]), 100);
+    assert_eq!(graphics.tile_pixels(80, [3200, 1100]), 80);
+    graphics.fit_viewport = true;
+    assert_eq!(graphics.tile_pixels(80, [3200, 1100]), 100);
+    graphics.integer_scaling = true;
+    assert_eq!(graphics.tile_pixels(100, [3200, 330]), 30);
 }

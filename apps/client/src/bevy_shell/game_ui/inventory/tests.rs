@@ -455,7 +455,7 @@ fn modal_fence_context_menu_blocks_background_and_keeps_its_own_open_command() -
                 Vec2::ZERO,
                 (false, false, false),
                 None,
-                false,
+                (false, Default::default()),
             )
         })
         .map_err(|error| format!("context menu fixture: {error:?}"))?;
@@ -487,6 +487,8 @@ fn modal_fence_context_menu_blocks_background_and_keeps_its_own_open_command() -
 
 #[path = "tests/amount.rs"]
 mod amount;
+#[path = "tests/extras.rs"]
+mod extras;
 
 #[test]
 fn fallback_backpack_contents_can_be_dragged() -> TestResult {
@@ -756,10 +758,10 @@ fn inventory_widget_has_silhouettes_soul_and_cap_and_minimises() -> TestResult {
             .map(|node| (node.width, node.height))
     };
     let equipment = *named(&mut app, "Equipment").first().ok_or("equipment")?;
-    assert_eq!(size(&app, equipment), Some((px(108.), px(142.))));
+    assert_eq!(size(&app, equipment), Some((px(108.), px(145.))));
     for caption in ["Soul", "Cap"] {
         let stat = *named(&mut app, caption).first().ok_or("stat box")?;
-        assert_eq!(size(&app, stat), Some((px(34.), px(20.))));
+        assert_eq!(size(&app, stat), Some((px(34.), px(19.))));
     }
     let mut keys: Vec<String> = app
         .world_mut()
@@ -795,6 +797,21 @@ fn inventory_widget_has_silhouettes_soul_and_cap_and_minimises() -> TestResult {
             .map(|(entity, _)| entity)
             .ok_or("widget button")
     };
+    // Minimise and Blessings sit in the top left corner, the store inbox in the top right.
+    for (wanted, left, right) in [
+        (super::view::WidgetButton::Minimise, px(0.), Val::Auto),
+        (super::view::WidgetButton::Blessings, px(15.), Val::Auto),
+        (super::view::WidgetButton::Purse, Val::Auto, px(0.)),
+    ] {
+        let entity = button(&mut app, wanted)?;
+        let holder = app.world().get::<ChildOf>(entity).ok_or("holder")?.parent();
+        let node = app.world().get::<Node>(holder).ok_or("holder node")?;
+        assert_eq!(
+            (node.position_type, node.left, node.right, node.top),
+            (PositionType::Absolute, left, right, px(0.)),
+            "{wanted:?}"
+        );
+    }
     let blessings = button(&mut app, super::view::WidgetButton::Blessings)?;
     app.world_mut()
         .trigger(bevy::ui_widgets::Activate { entity: blessings });
@@ -804,11 +821,34 @@ fn inventory_widget_has_silhouettes_soul_and_cap_and_minimises() -> TestResult {
             .blessings
     );
     let minimise = button(&mut app, super::view::WidgetButton::Minimise)?;
+    // The slot row is drawn over the button; it and its columns must let the click through.
+    let equipment = *named(&mut app, "Equipment").first().ok_or("equipment")?;
+    let world = app.world();
+    let row = world
+        .get::<Children>(equipment)
+        .ok_or("equipment children")?
+        .iter()
+        .find(|child| {
+            world
+                .get::<Node>(*child)
+                .is_some_and(|node| node.position_type == PositionType::Relative)
+        })
+        .ok_or("slot row")?;
+    let columns = world.get::<Children>(row).ok_or("slot columns")?.iter();
+    for over in columns.chain([row]) {
+        assert_eq!(world.get::<Pickable>(over), Some(&Pickable::IGNORE));
+    }
     app.world_mut()
         .trigger(bevy::ui_widgets::Activate { entity: minimise });
     app.update();
     let equipment = *named(&mut app, "Equipment").first().ok_or("equipment")?;
-    assert_eq!(size(&app, equipment), Some((px(46.), px(42.))));
+    assert_eq!(size(&app, equipment), Some((px(46.), px(44.))));
+    let stats = *named(&mut app, "soulAndCapacity").first().ok_or("compact stats")?;
+    assert_eq!(size(&app, stats), Some((px(30.), px(44.))));
+    assert_eq!(app.world().get::<Children>(stats).ok_or("stat labels")?.len(), 4);
+    let blessings = button(&mut app, super::view::WidgetButton::Blessings)?;
+    let holder = app.world().get::<ChildOf>(blessings).ok_or("compact blessings")?.parent();
+    assert_eq!(app.world().get::<Node>(holder).ok_or("holder")?.top, px(45.));
     Ok(())
 }
 

@@ -189,3 +189,52 @@ fn each_side_shows_an_enabled_bar_on_its_own_dock() -> TestResult {
     }
     Ok(())
 }
+
+
+#[test]
+fn docked_arrow_glyphs_turn_and_navigation_disables_at_the_visible_limits() -> TestResult {
+    let (mut app, _) = fixture()?;
+    let query = |app: &mut App, control: ActionControl| {
+        app.world_mut()
+            .query::<(Entity, &ActionControl)>()
+            .iter(app.world())
+            .find_map(|(entity, current)| (*current == control).then_some(entity))
+            .ok_or("missing arrow")
+    };
+    let first = query(&mut app, ActionControl::Jump(0, -1))?;
+    let prev = query(&mut app, ActionControl::Scroll(0, -1))?;
+    let next = query(&mut app, ActionControl::Scroll(0, 1))?;
+    let last = query(&mut app, ActionControl::Jump(0, 1))?;
+    let disabled = |app: &App, arrow| app.world().get::<InteractionDisabled>(arrow).is_some();
+    for arrow in [first, prev] {
+        assert!(disabled(&app, arrow));
+    }
+    for arrow in [last, next] {
+        assert!(!disabled(&app, arrow));
+    }
+    let glyph = app.world_mut()
+        .query_filtered::<(Entity, &ChildOf), With<arrows::Glyph>>()
+        .iter(app.world())
+        .find_map(|(entity, parent)| (parent.parent() == next).then_some(entity))
+        .ok_or("arrow glyph")?;
+    let rotation = |app: &App| app.world().get::<UiTransform>(glyph).map(|t| t.rotation);
+    assert_eq!(rotation(&app), Some(Rot2::IDENTITY));
+    app.world_mut().trigger(Activate { entity: last });
+    app.update();
+    for arrow in [first, prev] {
+        assert!(!disabled(&app, arrow));
+    }
+    for arrow in [last, next] {
+        assert!(disabled(&app, arrow));
+    }
+    let link = &app.world().non_send::<HostOwner>().play.as_ref().ok_or("play")?.link;
+    assert!(link.bar_gesture(BarGesture::Configure {
+        bar: 0,
+        dock: crate::play::BarDock::Right,
+        enabled: true,
+        locked: true,
+    }));
+    app.update();
+    assert_eq!(rotation(&app), Some(Rot2::degrees(90.)));
+    Ok(())
+}

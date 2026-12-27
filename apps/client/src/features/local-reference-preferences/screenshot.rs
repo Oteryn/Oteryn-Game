@@ -106,6 +106,8 @@ pub(crate) struct CaptureObservations {
     credited_kills: u64,
     kill_feed: bool,
     low_health: u64,
+    gift_of_life: u64,
+    pub(in crate::play) confirmed_death: Option<(u64, bool)>,
     was_low: Option<bool>,
 }
 impl crate::play::mailbox::Mailbox {
@@ -143,6 +145,10 @@ impl crate::play::mailbox::Mailbox {
                 delta.value.iter().for_each(|row| observe(&row.fact))
             }
             _ => {}
+        }
+        if matches!(event, SessionEvent::GiftOfLife { .. }) {
+            self.capture_observations.gift_of_life =
+                self.capture_observations.gift_of_life.wrapping_add(1);
         }
         if let Some(vitals) = event_actor_vitals(event)
             && vitals.max_health > 0

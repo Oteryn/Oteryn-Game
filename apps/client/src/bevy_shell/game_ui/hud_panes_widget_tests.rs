@@ -68,7 +68,6 @@ fn one_fixed_right_sidebar_holds_the_panel_then_the_default_widgets() -> TestRes
     assert_eq!(
         shown,
         [
-            "control-action-bars",
             "control-analysers",
             "control-battle",
             "control-bestiary-tracker",
@@ -79,21 +78,25 @@ fn one_fixed_right_sidebar_holds_the_panel_then_the_default_widgets() -> TestRes
             "control-cyclopedia",
             "control-daily-rewards",
             "control-forge",
-            "control-friends",
             "control-highscores",
             "control-imbuement-tracker",
+            "control-kill-tracker",
             "control-lens-help",
             "control-logout",
             "control-manage",
+            "control-manage-shortcuts",
             "control-options",
+            "control-party",
             "control-player-guide",
             "control-prey",
-            "control-prey-widget",
             "control-quest-log",
+            "control-quest-tracker",
             "control-skills",
+            "control-social",
             "control-spellbook",
             "control-store",
             "control-task-board",
+            "control-unjustified-points",
             "control-vip",
             "control-weapon-proficiency",
             "control-wheel",
@@ -135,7 +138,7 @@ fn title_buttons_minimise_to_the_header_and_close_the_widget() -> TestResult {
     assert_eq!(frame_node(&mut app, Widget::Skills)?.height, Val::Auto);
     assert_eq!(
         app.world().get::<Node>(body).ok_or("body")?.height,
-        px(200.)
+        px(131.)
     );
     let close = entity_with::<TitleButton>(&mut app, |button| {
         *button == TitleButton::Close(Widget::Skills)
@@ -332,6 +335,19 @@ fn tibia_control_buttons_open_their_oteryn_windows() -> TestResult {
     let path = fixture.path().join("extra-controls.json");
     let _ = std::fs::remove_file(&path);
     let mut app = playing_app(path.clone())?;
+    // Also exercise the two optional controls that are outside the starter grid.
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let mut prefs = owner.settings.preferences.clone();
+        let mut order: Vec<_> = crate::bevy_shell::ui::toolbar::grid::DEFAULT
+            .iter()
+            .map(|id| (*id).to_owned())
+            .collect();
+        order.extend(["tibia.prey_widget".to_owned(), "tibia.friends".to_owned()]);
+        prefs.toolbar_order = Some(order);
+        owner.settings.apply(prefs);
+    }
+    app.update();
     let press = |app: &mut App, extra: Extra| -> TestResult {
         let entity = entity_with::<ControlButton>(
             app,
@@ -352,13 +368,27 @@ fn tibia_control_buttons_open_their_oteryn_windows() -> TestResult {
         let owner = app.world().non_send::<HostOwner>();
         Ok(read(&owner.play.as_ref().ok_or("play")?.link))
     }
+    app.init_resource::<crate::bevy_shell::game_ui::PreyTracker>();
     press(&mut app, Extra::LensHelp)?;
     assert!(link(&app, |link| link.lens_active())?);
     link(&app, |link| link.lens_toggle())?;
-    press(&mut app, Extra::PreyWidget)?;
-    assert!(link(&app, |link| link.prey_panel().open)?);
-    press(&mut app, Extra::ImbuementTracker)?;
-    assert!(link(&app, |link| link.imbue_panel().tracker_open)?);
+    for open in [true, false] {
+        press(&mut app, Extra::PreyWidget)?;
+        assert_eq!(
+            app.world()
+                .resource::<crate::bevy_shell::game_ui::PreyTracker>()
+                .visible,
+            open.then_some(app.world().non_send::<HostOwner>().generation())
+        );
+        assert!(!link(&app, |link| link.prey_panel().open)?);
+        press(&mut app, Extra::QuestTracker)?;
+        assert_eq!(link(&app, |link| link.quest_tracker_visible())?, open);
+        press(&mut app, Extra::ImbuementTracker)?;
+        assert_eq!(link(&app, |link| link.imbue_panel().tracker_open)?, open);
+        let store = entity_with::<ControlButton>(&mut app, |b| matches!(b, ControlButton::Store))?;
+        activate(&mut app, store);
+        assert_eq!(link(&app, |link| link.store_panel().open)?, open);
+    }
     press(&mut app, Extra::PlayerGuide)?;
     assert!(link(&app, |link| link.notices_panel().open)?);
     press(&mut app, Extra::Friends)?;
@@ -421,6 +451,80 @@ fn dragging_a_module_title_drops_it_into_the_other_column() -> TestResult {
         !pane(&mut app, sidebar.right_widgets)?
             .iter()
             .any(|(widget, _)| *widget == Widget::Skills)
+    );
+    Ok(())
+}
+
+#[test]
+fn sidebar_scrollbars_address_their_own_widget_body() -> TestResult {
+    use bevy::ui_widgets::{ControlOrientation, Scrollbar, ScrollbarThumb};
+    let temp = tempfile::tempdir()?;
+    let mut app = playing_app(temp.path().join("scrollbars.json"))?;
+    let mut tracks = app.world_mut().query::<(&Scrollbar, &Children, &Handle)>();
+    let mut found = Vec::new();
+    for (bar, children, handle) in tracks.iter(app.world()) {
+        let world = app.world();
+        let body = if handle.0 == Widget::BattleList {
+            assert_eq!(
+                world
+                    .get::<ChildOf>(world.resource::<super::super::GameRegions>().battle)
+                    .ok_or("battle list")?
+                    .parent(),
+                bar.target
+            );
+            world
+                .get::<ChildOf>(bar.target)
+                .ok_or("battle body")?
+                .parent()
+        } else {
+            bar.target
+        };
+        let widget = world.get::<Body>(body).ok_or("missing scroll body")?.0;
+        assert_eq!(widget, handle.0);
+        assert_eq!(bar.orientation, ControlOrientation::Vertical);
+        assert_eq!(bar.min_thumb_length, 12.);
+        assert_eq!(
+            children
+                .iter()
+                .filter(|id| app.world().get::<ScrollbarThumb>(*id).is_some())
+                .count(),
+            1
+        );
+        let mut steps = app
+            .world()
+            .entity(bar.target)
+            .get::<ChildOf>()
+            .and_then(|parent| app.world().get::<Children>(parent.parent()))
+            .ok_or("missing scrollbar parent")?
+            .iter()
+            .filter_map(|id| app.world().get::<super::scroll::Step>(id))
+            .filter(|s| s.target == bar.target)
+            .map(|s| s.direction)
+            .collect::<Vec<_>>();
+        steps.sort();
+        assert_eq!(steps, [-1, 1]);
+        found.push(widget);
+    }
+    for w in [Widget::BattleList, Widget::Vip, Widget::Skills] {
+        assert!(found.contains(&w));
+    }
+    Ok(())
+}
+
+#[test]
+fn battle_filter_host_is_outside_the_creature_scroll_area() -> TestResult {
+    let fixture = tempfile::tempdir()?;
+    let mut app = playing_app(fixture.path().join("pinned.json"))?;
+    let battle = app.world().resource::<super::super::GameRegions>().battle;
+    let host = entity_with::<BattleFilterHost>(&mut app, |_| true)?;
+    let world = app.world();
+    let rows = world.get::<ChildOf>(battle).ok_or("row parent")?.parent();
+    assert!(world.get::<bevy::ui_widgets::ScrollArea>(rows).is_some());
+    let body = world.get::<ChildOf>(host).ok_or("filter parent")?.parent();
+    assert!(world.get::<bevy::ui_widgets::ScrollArea>(body).is_none());
+    assert_eq!(
+        world.get::<ChildOf>(rows).ok_or("scroll parent")?.parent(),
+        body
     );
     Ok(())
 }

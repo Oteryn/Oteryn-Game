@@ -269,12 +269,31 @@ pub(in crate::play) fn edit_lists(
 }
 /// Report the three communication lists in the chat feedback line.
 pub(in crate::play) fn show_lists(mailbox: &mut Mailbox) {
-    mailbox.chat.feedback = Some(lfmt!(
-        "Ignore: {:?}; whitelist: {:?}; blacklist: {:?}",
-        mailbox.chat.console.communication.ignored,
-        mailbox.chat.console.communication.whitelist,
-        mailbox.chat.console.communication.blacklist
-    ));
+    use oteryn_client_ui::localization::{Language, current};
+    let pl = current() == Language::Pl;
+    let prefs = &mailbox.chat.console.communication;
+    let names = |set: &std::collections::BTreeSet<String>| {
+        if set.is_empty() {
+            return String::from("—");
+        }
+        set.iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let labels = if pl {
+        ["Ignorowani", "Biała lista", "Czarna lista"]
+    } else {
+        ["Ignored", "Whitelist", "Blacklist"]
+    };
+    mailbox.chat.feedback = Some(
+        labels
+            .into_iter()
+            .zip([&prefs.ignored, &prefs.whitelist, &prefs.blacklist])
+            .map(|(label, set)| format!("{label}  ·  {}", names(set)))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    );
 }
 pub(in crate::play) fn save_log(
     shared: &SharedMailbox,
@@ -537,7 +556,15 @@ impl Mailbox {
                             (NoticeClass::Event, text.clone())
                         }
                         oteryn_session::ServerMessage::StatusText(text) => {
-                            (NoticeClass::Status, text.clone())
+                            #[cfg(bevy_shell)]
+                            let text =
+                                crate::play::feature_local_text_messages::view::localized_loot(
+                                    text,
+                                )
+                                .unwrap_or_else(|| text.clone());
+                            #[cfg(not(bevy_shell))]
+                            let text = text.clone();
+                            (NoticeClass::Status, text)
                         }
                         oteryn_session::ServerMessage::Warning(text) => {
                             (NoticeClass::Status, format!("Warning: {text}"))

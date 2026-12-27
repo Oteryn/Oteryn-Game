@@ -370,7 +370,11 @@ fn module_zoom_scales_the_content_and_the_title_within_bounds() -> TestResult {
     let title = app
         .world()
         .get::<Children>(bar)
-        .and_then(|children| children.first().copied())
+        .and_then(|children| {
+            children.iter().find(|&child| {
+                app.world().get::<Text>(child).is_some_and(|text| text.0 == Widget::Skills.title())
+            })
+        })
         .ok_or("title")?;
     let base = match app.world().get::<TextFont>(title).ok_or("font")?.font_size {
         bevy::text::FontSize::Px(size) => size,
@@ -387,7 +391,7 @@ fn module_zoom_scales_the_content_and_the_title_within_bounds() -> TestResult {
         app.update();
         assert_eq!(
             app.world().get::<Node>(body).ok_or("body")?.height,
-            px(200. * zoom)
+            px(131. * zoom)
         );
         assert_eq!(
             app.world().get::<TextFont>(title).ok_or("font")?.font_size,
@@ -397,8 +401,8 @@ fn module_zoom_scales_the_content_and_the_title_within_bounds() -> TestResult {
     let battle = entity_with::<Body>(&mut app, |body| body.0 == Widget::BattleList)?;
     assert_eq!(
         app.world().get::<Node>(battle).ok_or("battle")?.height,
-        px(75.),
-        "zoom is per module"
+        px(super::super::otui::BATTLE_H - HEADER - BORDER),
+        "zooming skills leaves the battle list at its native height"
     );
     Ok(())
 }

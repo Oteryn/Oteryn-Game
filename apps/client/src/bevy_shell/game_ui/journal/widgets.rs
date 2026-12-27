@@ -32,20 +32,20 @@ pub(super) fn build(
                 order: 2,
                 modal: true,
             },
-            source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
             Node {
                 width: px(785.),
-                height: px(620.),
+                height: px(if key.tab == Tab::Quests { 550. } else { 620. }),
                 max_width: percent(96.),
                 max_height: percent(94.),
                 padding: UiRect {
-                    top: px(24.),
+                    top: px(if key.tab == Tab::Spells { 34. } else { 24. }),
                     bottom: px(10.),
                     left: px(10.),
                     right: px(10.),
                 },
                 flex_direction: FlexDirection::Column,
-                row_gap: px(10.),
+                row_gap: px(6.),
                 ..default()
             },
         ))
@@ -55,9 +55,9 @@ pub(super) fn build(
         commands,
         root,
         if key.tab == Tab::Quests {
-            "Quest Log"
+            labels::caption("Quest Log")
         } else {
-            "Spellbook — Magical Archive"
+            labels::caption("Spellbook — Magical Archive")
         },
         skin.font.clone(),
     );
@@ -72,7 +72,15 @@ pub(super) fn build(
         );
     }
     let tabs = row(commands, root);
-    action(commands, skin, tabs, key, Kind::Quests, "Quest Log", 100.);
+    action(
+        commands,
+        skin,
+        tabs,
+        key,
+        Kind::Quests,
+        labels::caption("Quest Log"),
+        100.,
+    );
     action(commands, skin, tabs, key, Kind::Spells, "Spells", 100.);
     let content = commands
         .spawn(Node {
@@ -88,7 +96,8 @@ pub(super) fn build(
         .spawn((
             source::frame(skin.inset.clone(), [1.; 4]),
             Node {
-                width: percent(48.),
+                width: percent(43.),
+                flex_shrink: 0.,
                 min_width: px(0.),
                 padding: px(5.).all(),
                 flex_direction: FlexDirection::Column,
@@ -102,6 +111,7 @@ pub(super) fn build(
             source::frame(skin.inset.clone(), [1.; 4]),
             Node {
                 flex_grow: 1.,
+                flex_basis: px(0.),
                 min_width: px(0.),
                 padding: px(5.).all(),
                 flex_direction: FlexDirection::Column,
@@ -114,9 +124,9 @@ pub(super) fn build(
     let title = commands
         .spawn(source::text(
             if key.tab == Tab::Quests {
-                "Quest Lines"
+                labels::caption("Quest Lines")
             } else {
-                "Select Spell"
+                labels::caption("Select Spell")
             },
             source::font(skin.font.clone(), false),
         ))
@@ -169,7 +179,7 @@ pub(super) fn build(
         );
         let label = commands
             .spawn(source::text(
-                "Level range (0 = any)",
+                labels::caption("Level range (0 = any)"),
                 source::font(skin.font.clone(), true),
             ))
             .id();
@@ -177,7 +187,7 @@ pub(super) fn build(
     } else if key.tab == Tab::Spells {
         let label = commands
             .spawn(source::text(
-                "Maximum level (blank = any)",
+                labels::caption("Maximum level (blank = any)"),
                 source::font(skin.font.clone(), true),
             ))
             .id();
@@ -195,7 +205,7 @@ pub(super) fn build(
             120.,
         );
     }
-    let rows = scroll(commands, left, true, 0);
+
     let search_value = if key.tab == Tab::Quests {
         quest.list_search.as_str()
     } else if book.selected {
@@ -223,9 +233,11 @@ pub(super) fn build(
         "Refresh",
         80.,
     );
+    let rows = scroll(commands, left, true, 0);
     if key.tab == Tab::Quests {
+        let options = row(commands, left);
         for kind in [Kind::Sort, Kind::Completed] {
-            let button = action(commands, skin, left, key, kind, "", 320.);
+            let button = action(commands, skin, options, key, kind, "", 154.);
             let label = commands
                 .spawn((
                     source::button_caption("", skin.font.clone()),
@@ -248,15 +260,23 @@ pub(super) fn build(
             ),
             (Kind::ClearTracker, "Clear tracker"),
         ] {
-            action(commands, skin, left, key, kind, label, 320.);
+            let width = if matches!(kind, Kind::ClearTracker) {
+                313.
+            } else {
+                154.
+            };
+            action(commands, skin, options, key, kind, label, width);
         }
         let hint = commands
             .spawn(source::text(
-                "Search quest ID or known mission text",
+                labels::caption("Search quest ID or known mission text"),
                 source::font(skin.font.clone(), true),
             ))
             .id();
         commands.entity(left).add_child(hint);
+    }
+    if key.tab == Tab::Quests {
+        heading(commands, skin, right, "Missions");
     }
     let missions = scroll(commands, right, false, 1);
     if key.tab == Tab::Spells {
@@ -264,6 +284,9 @@ pub(super) fn build(
             display: Display::None,
             ..default()
         });
+    }
+    if key.tab == Tab::Quests {
+        heading(commands, skin, right, "Journal entry");
     }
     let description = scroll(commands, right, true, 2);
     let detail = commands
@@ -310,7 +333,7 @@ pub(super) fn build(
             } else {
                 "Track / Untrack quest"
             },
-            150.,
+            210.,
         );
     } else {
         action(commands, skin, controls, key, Kind::Cast, "Cast", 64.);
@@ -355,6 +378,22 @@ pub(super) fn build(
         missions,
     }
 }
+fn heading(c: &mut Commands, skin: &Skins, parent: Entity, title: &str) {
+    let title = c
+        .spawn(source::text(
+            labels::caption(title),
+            source::font(skin.font.clone(), false),
+        ))
+        .try_insert((
+            TextColor(Color::srgb_u8(218, 201, 156)),
+            Node {
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
+        .id();
+    c.entity(parent).add_child(title);
+}
 fn row(commands: &mut Commands, parent: Entity) -> Entity {
     let row = commands
         .spawn(Node {
@@ -373,12 +412,23 @@ fn scroll(commands: &mut Commands, parent: Entity, grow: bool, role: u32) -> Ent
     let scroll = commands
         .spawn((
             ScrollArea,
+            BackgroundColor(Color::srgb_u8(44, 44, 43)),
+            BorderColor::all(Color::srgb_u8(28, 28, 27)),
             crate::bevy_shell::game_ui::install::RememberScroll("journal", role),
             Node {
                 width: percent(100.),
                 min_height: px(0.),
-                flex_grow: if grow { 1. } else { 0. },
-                max_height: if grow { Val::Auto } else { px(180.) },
+                flex_basis: if grow { px(0.) } else { Val::Auto },
+                flex_grow: if role == 2 {
+                    2.
+                } else if grow {
+                    1.
+                } else {
+                    0.
+                },
+                padding: UiRect::axes(px(3.), px(2.)),
+                border: px(1.).all(),
+                max_height: if grow { Val::Auto } else { px(200.) },
                 flex_shrink: 1.,
                 overflow: Overflow::scroll_y(),
                 flex_direction: FlexDirection::Column,
@@ -396,7 +446,7 @@ pub(super) fn rows(
     key: Key,
     rows: &[model::Row],
 ) {
-    for row in rows {
+    for (index, row) in rows.iter().enumerate() {
         let kind = match row.id {
             model::RowId::Quest(id) => Kind::Quest(id),
             model::RowId::Mission(q, m) => Kind::Mission(q, m),
@@ -410,17 +460,19 @@ pub(super) fn rows(
                 Node {
                     width: percent(100.),
                     min_height: px(if matches!(row.id, model::RowId::Spell(_)) {
-                        32.
+                        30.
                     } else {
-                        22.
+                        16.
                     }),
-                    padding: UiRect::axes(px(4.), px(2.)),
+                    padding: UiRect::axes(px(4.), px(1.)),
                     flex_shrink: 0.,
                     align_items: AlignItems::Center,
                     ..default()
                 },
                 BackgroundColor(if row.selected {
-                    Color::srgb_u8(88, 88, 88)
+                    Color::srgb_u8(88, 85, 75)
+                } else if index % 2 == 1 {
+                    Color::srgb_u8(52, 52, 51)
                 } else {
                     Color::NONE
                 }),
@@ -474,7 +526,10 @@ fn action(
         .id();
     if !label.is_empty() {
         let text = commands
-            .spawn(source::button_caption(label, skin.font.clone()))
+            .spawn(source::button_caption(
+                labels::caption(label),
+                skin.font.clone(),
+            ))
             .id();
         commands.entity(button).add_child(text);
     }

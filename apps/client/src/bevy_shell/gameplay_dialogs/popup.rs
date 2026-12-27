@@ -49,6 +49,123 @@ impl Item {
     }
 }
 
+/// Localise only the fixed captions of game actions, never a player's name
+/// or a menu supplied by another widget. Keep the action and shortcut intact.
+pub(in crate::bevy_shell) fn context_caption(en: &'static str, pl: &'static str) -> &'static str {
+    use oteryn_client_ui::localization::{Language, current, tr};
+    if current() == Language::Pl {
+        pl
+    } else {
+        tr(en)
+    }
+}
+
+impl Item {
+    pub(in crate::bevy_shell) fn context_row(&self) -> Self {
+        let Self::Entry {
+            label,
+            shortcut,
+            checked,
+        } = self
+        else {
+            return Self::Separator;
+        };
+        let translated = match label.as_str() {
+            "Manage Containers" => context_caption("Manage Containers", "Zarządzaj pojemnikami"),
+            "Look" => context_caption("Look", "Obejrzyj"),
+            "Use" => context_caption("Use", "Użyj"),
+            "Use with ..." => context_caption("Use with ...", "Użyj na…"),
+            "Use rune ..." => context_caption("Use rune ...", "Użyj runy…"),
+            "Open" => context_caption("Open", "Otwórz"),
+            "Open in New Window" => context_caption("Open in New Window", "Otwórz w nowym oknie"),
+            "Move up" => context_caption("Move up", "Przenieś poziom wyżej"),
+            "Write ..." => context_caption("Write ...", "Napisz…"),
+            "Timed item ..." => context_caption("Timed item ...", "Przedmiot czasowy…"),
+            "Quick Loot" => context_caption("Quick Loot", "Szybkie zbieranie"),
+            "Remove from Loot List" => {
+                context_caption("Remove from Loot List", "Usuń z listy łupów")
+            }
+            "Add to Loot List" => context_caption("Add to Loot List", "Dodaj do listy łupów"),
+            "Stow" => context_caption("Stow", "Odłóż do magazynu"),
+            "Stow all items of this type" => {
+                context_caption("Stow all items of this type", "Odłóż wszystkie tego typu")
+            }
+            "Stow container's content" => {
+                context_caption("Stow container's content", "Odłóż zawartość pojemnika")
+            }
+            "Cyclopedia" => context_caption("Cyclopedia", "Cyklopedia"),
+            "Weapon Proficiency" => context_caption("Weapon Proficiency", "Biegłość w broni"),
+            "Rotate house furniture" => context_caption("Rotate house furniture", "Obróć mebel"),
+            "Rotate" => context_caption("Rotate", "Obróć"),
+            "Stop Attack" => context_caption("Stop Attack", "Przerwij atak"),
+            "Attack" => context_caption("Attack", "Atakuj"),
+            "Follow" => context_caption("Follow", "Podążaj"),
+            "Stop Follow" => context_caption("Stop Follow", "Przestań podążać"),
+            "Wrap/Unwrap" => context_caption("Wrap/Unwrap", "Zapakuj lub rozpakuj"),
+            "Browse Field" => context_caption("Browse Field", "Przeglądaj pole"),
+            "Add marker on this tile" => {
+                context_caption("Add marker on this tile", "Dodaj znacznik na polu")
+            }
+            "Talk" => context_caption("Talk", "Porozmawiaj"),
+            "Trade" => context_caption("Trade", "Handluj"),
+            "Add to VIP list" => context_caption("Add to VIP list", "Dodaj do listy VIP"),
+            "Invite to Party" => context_caption("Invite to Party", "Zaproś do drużyny"),
+            "Party" => context_caption("Party", "Drużyna"),
+            "Trade with ..." => context_caption("Trade with ...", "Handluj z…"),
+            "Inspect" => context_caption("Inspect", "Sprawdź wyposażenie"),
+            "Report" => context_caption("Report", "Zgłoś"),
+            "Copy Name" => context_caption("Copy Name", "Kopiuj imię"),
+            "Invite to private chat" => {
+                context_caption("Invite to private chat", "Zaproś na prywatny czat")
+            }
+            "Exclude from private chat" => {
+                context_caption("Exclude from private chat", "Usuń z prywatnego czatu")
+            }
+            "Customise Character" => context_caption("Customise Character", "Dostosuj postać"),
+            "Dismount" => context_caption("Dismount", "Zsiądź z wierzchowca"),
+            "Mount" => context_caption("Mount", "Dosiądź wierzchowca"),
+            "Leave Party" => context_caption("Leave Party", "Opuść drużynę"),
+            "Disable Shared Experience" => context_caption(
+                "Disable Shared Experience",
+                "Wyłącz dzielenie doświadczenia",
+            ),
+            "Enable Shared Experience" => {
+                context_caption("Enable Shared Experience", "Włącz dzielenie doświadczenia")
+            }
+
+            _ => return self.clone(),
+        };
+        Self::Entry {
+            label: translated.into(),
+            shortcut: *shortcut,
+            checked: *checked,
+        }
+    }
+}
+
+#[test]
+fn context_localization_preserves_actions_and_shortcuts() {
+    use oteryn_client_ui::localization::{Language, with_language};
+    with_language(Language::Pl, || {
+        assert_eq!(
+            Item::shortcut("Use", "Ctrl").context_row(),
+            Item::shortcut("Użyj", "Ctrl")
+        );
+        assert_eq!(
+            Item::entry("Stop Attack").context_row(),
+            Item::entry("Przerwij atak")
+        );
+        assert_eq!(
+            Item::entry("Talk").context_row(),
+            Item::entry("Porozmawiaj")
+        );
+        assert_eq!(Item::Separator.context_row(), Item::Separator);
+        assert_eq!(
+            Item::entry("Message to Attack").context_row(),
+            Item::entry("Message to Attack")
+        );
+    });
+}
 /// The images a popup draws with.
 pub(in crate::bevy_shell) struct Look {
     pub(in crate::bevy_shell) font: Handle<Font>,

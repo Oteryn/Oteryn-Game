@@ -367,6 +367,15 @@ fn luminous_server_effects_and_missiles_feed_the_live_light_pass()
     let before = view.scene().sprites().lighting.sources[1].position;
     view.project_presentation(now + Duration::from_millis(100))?;
     assert_ne!(view.scene().sprites().lighting.sources[1].position, before);
+    let mut preferences = view.preferences().clone();
+    preferences.effect_opacity[0] = 0;
+    view.set_preferences(preferences.clone())?;
+    view.project_presentation(now + Duration::from_millis(100))?;
+    assert!(view.scene().sprites().lighting.sources.is_empty(), "hidden spells must not emit light");
+    preferences.effect_opacity[0] = 100;
+    view.set_preferences(preferences)?;
+    view.project_presentation(now + Duration::from_millis(100))?;
+    assert_eq!(view.scene().sprites().lighting.sources.len(), 2);
     view.project_presentation(now + Duration::from_secs(3))?;
     assert!(view.scene().sprites().lighting.sources.is_empty());
     Ok(())
@@ -382,6 +391,9 @@ fn received_lower_floor_effect_is_projected_before_foreground_terrain()
         tiles: [7,6].into_iter().map(|floor| MapTile { position: ActorPosition { floor, ..own }, items: vec![], ground_speed: 150, more: false }).collect() };
     view.scene.prime_visual_assets(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."));
     view.set_live_map(&map)?;
+    let mut prefs = view.preferences().clone();
+    prefs.graphics.separator = 40;
+    view.set_preferences(prefs)?;
     let (link, _, outbox) = play_channel();
     outbox.push(vec![SessionEvent::Presentation(AppliedDelta { server_sequence: 1, base_revision: 0, new_revision: 1,
         value: vec![PresentationEvent { decision_ordinal: 1, emission_ordinal: 1,
@@ -397,6 +409,11 @@ fn received_lower_floor_effect_is_projected_before_foreground_terrain()
         let foreground = ranges.iter().find(|(_,floor)| *floor == 6).ok_or("foreground")?;
         // Pinned effect 1 has one cell; the floor also contains one terrain cell.
         assert_eq!(lower.0.len(), 2);
+        assert_eq!(
+            view.scene().sprites().lighting.dimmed,
+            vec![(lower.0.clone(), 40)],
+            "one separator must include the lower effect but not the foreground"
+        );
         assert!(lower.0.end <= foreground.0.start);
     }
     view.project_presentation(now + Duration::from_secs(1))?;
@@ -493,7 +510,13 @@ fn hiding_other_spells_removes_lower_floor_sprites_and_current_floor_lights()
     view.receive_presentation(&cues, now);
     view.project_presentation(now)?;
     assert_eq!(view.scene.floor_visuals.len(), 2);
-    assert_eq!(view.scene().sprites().lighting.sources.len(), 2);
+    let sources = &view.scene().sprites().lighting.sources;
+    assert_eq!(sources.len(), 4);
+    let side = view.scene().view().tile_px() as f32;
+    for (current, below) in sources[..2].iter().zip(&sources[2..]) {
+        assert_eq!((current.floor, below.floor), (6, 7));
+        assert_eq!(below.position, current.position.map(|p| p + side));
+    }
     let mut preferences = view.preferences().clone();
     preferences.game_window.other_spells = false;
     view.set_preferences(preferences)?;
@@ -682,4 +705,17 @@ fn recifar_gong_packets_show_each_distinct_colour_at_its_native_mechanism()
             .all(|pair| pair[0].0 != pair[1].0 && pair[0].1 != pair[1].1)
     );
     Ok(())
+}
+
+#[test]
+fn missile_and_light_share_the_same_zoom_independent_flight() {
+    use crate::play::feature_0023_presentation::state::missile_origin;
+    for tile in [16., 32., 64.] {
+        let start = [tile, tile];
+        let end = [5. * tile, tile];
+        assert_eq!(missile_origin(start, start, tile, 0.), None);
+        assert_eq!(missile_origin(start, end, tile, 0.), Some(start));
+        assert_eq!(missile_origin(start, end, tile, 0.15), Some([3. * tile, tile]));
+        assert_eq!(missile_origin(start, end, tile, 0.30), None);
+    }
 }

@@ -64,6 +64,7 @@ fn new_timer_text_does_not_rebuild_the_tracker() -> TestResult {
     .insert_non_send(owner);
     install(&mut app);
     app.update();
+    open_menu(&mut app)?;
     assert!(texts(app.world_mut()).contains("10 minutes"));
     // The scroll viewport that holds the timer text; the shell has scroll areas of its own.
     let mut body = app

@@ -255,6 +255,25 @@ fn spell_list_filters() -> Result {
     );
     assert!(projection.rows[0].label.contains("Mending"));
     assert!(projection.detail.contains("mend"));
+    oteryn_client_ui::localization::with_language(
+        oteryn_client_ui::localization::Language::Pl,
+        || {
+            let detail = model::project(
+                Tab::Spells,
+                &link.quest_panel(),
+                &link.spellbook_state(),
+                &link.spell_catalog_panel(),
+                None,
+                0,
+            )
+            .detail;
+            assert!(detail.contains("Mending / mend"));
+            assert!(detail.contains("Wymaga premium: tak"));
+            assert!(detail.contains("Grupy odnowienia: Leczenie"));
+            assert!(detail.contains("Profesje: Mnich"));
+            assert!(!detail.contains("Eligible now"));
+        },
+    );
     let mut refusal = result(Vec::new());
     refusal.status = CommandStatus::Rejected;
     outbox.bevy_journal_spellbook_result(&refusal);

@@ -46,6 +46,32 @@ pub struct ArcLayout {
     pub condition_icons: Vec<String>,
 }
 impl ArcPreferences {
+    /// Relative radii and stroke widths for the three display sizes.
+    /// Explicit dimensions always mean Custom, including a square.
+    pub(crate) fn preset(self) -> usize {
+        match (self.width, self.height, self.size) {
+            (None, None, 36) => 0,
+            (None, None, 60) => 1,
+            (None, None, 96) => 2,
+            _ => 3,
+        }
+    }
+
+    pub(crate) fn apply_preset(&mut self, choice: usize) {
+        if let Some(size) = [36, 60, 96].get(choice) {
+            self.size = *size;
+            self.width = None;
+            self.height = None;
+        } else if choice == 3 {
+            self.width.get_or_insert(self.size);
+            self.height.get_or_insert(self.size);
+        }
+    }
+
+    pub(crate) fn stroke_px(self) -> f32 {
+        [6., 10., 16., 3.][self.preset()]
+    }
+
     pub fn valid(self) -> bool {
         self.tracked_skill < 8 && self.distance <= 120 && (20..=120).contains(&self.size) && [self.width, self.height].into_iter().flatten().all(|v| (20..=120).contains(&v)) && self.opacity <= 100
     }

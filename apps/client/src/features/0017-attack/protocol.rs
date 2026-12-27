@@ -59,8 +59,15 @@ impl crate::play::Outbox {
         panel_command: Option<CombatCommand>,
     ) -> Result<CombatReport, oteryn_session::SessionError> {
         let wire = crate::play::mailbox::lock(&self.0).wire_combat(command);
+        #[cfg(bevy_shell)]
+        let mut trace=crate::bevy_shell::diagnostics::actions::Trace::direct(
+            "combat",0,0,std::time::Instant::now());
         let report = session.combat(wire).await?;
+        #[cfg(bevy_shell)]
+        trace.answered();
         self.battle_result(report, session.battle_state(), panel_command);
+        #[cfg(bevy_shell)]
+        trace.publish("reported");
         if report == CombatReport::Cast(oteryn_session::SpellCastDisposition::Cast) {
             self.refresh_shield_after_cast(session).await?;
         }
@@ -77,6 +84,12 @@ impl crate::play::Outbox {
         mailbox.observe_capture_combat(state);
         mailbox.battle.combat = state;
         mailbox.battle_feedback(report, panel_command);
+        if matches!(report, CombatReport::Attack(oteryn_session::AttackIntentDisposition::Ok)) {
+            mailbox.expired_attack_caption = None;
+            mailbox.attack_caption = mailbox.battle.feedback.map(|text| {
+                (state.and_then(|combat| combat.target), text)
+            });
+        }
         mailbox.combat_report(report);
     }
 
@@ -94,6 +107,31 @@ impl crate::play::Outbox {
         mailbox
             .battle
             .replace_entities(&entities, own_floor.map(|floor| frame.floor_to_native(floor)));
+        // A successful attack can already be over when its reply is drained.
+        // Consult unfiltered actors, never the player's battle-list preferences.
+        if let Some((accepted, caption)) = mailbox.attack_caption {
+            let active = state.and_then(|combat| combat.target);
+            let alive = active.is_some_and(|target| {
+                (accepted.is_none() || accepted == active)
+                    && mailbox.battle.rows.iter().any(|row| {
+                        row.entity == target
+                            && !matches!(
+                                row.detail,
+                                oteryn_session::EntityDetail::Actor { health_percent: 0, .. }
+                                    | oteryn_session::EntityDetail::ActorWithIcons { health_percent: 0, .. }
+                            )
+                    })
+            });
+            if !alive {
+                if mailbox.battle.feedback == Some(caption) {
+                    mailbox.battle.feedback = None;
+                }
+                mailbox.attack_caption = None;
+                mailbox.expired_attack_caption = Some(caption);
+            } else if accepted.is_none() {
+                mailbox.attack_caption = Some((active, caption));
+            }
+        }
     }
 }
 

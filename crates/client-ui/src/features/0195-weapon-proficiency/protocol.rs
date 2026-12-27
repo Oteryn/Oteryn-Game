@@ -340,9 +340,18 @@ pub fn apply_result(p: &mut WeaponProficiencyPanel, result: &GatedCommandResult)
     }
 }
 
+/// Only prepare a transactional copy if a poll or page request can run.
+pub fn tick_due(p: &WeaponProficiencyPanel, now: std::time::Instant) -> bool {
+    p.selected && !p.pending && p.clear_confirmation.is_none()
+        && (p.catalogue_next.is_some()
+            || (p.state_refresh_needed && p.state_selected && p.weapon != 0)
+            || p.progress_next.is_some()
+            || p.next_poll.is_none_or(|deadline| now >= deadline))
+}
+
 /// Run by the HUD and native panel; uses the same bounded play queue as manual requests.
 pub fn tick(p: &mut WeaponProficiencyPanel, now: std::time::Instant) -> Option<FeatureCommand> {
-    if !p.selected || p.pending || p.clear_confirmation.is_some() {
+    if !tick_due(p, now) {
         return None;
     }
     if let Some(offset) = p.catalogue_next.take() {

@@ -91,7 +91,7 @@ fn project(
     let Some(generation) = generation else {
         return;
     };
-    // Tibia Global minimap widget: a 108x111 viewport, the 43x43 rose at the top right and
+    // OTClient 4.2 minimap: a 115x111 framed viewport, the 43x43 rose at the top right and
     // the layer and zoom buttons below the rose.
     let panel = commands
         .spawn((
@@ -105,7 +105,10 @@ fn project(
                 width: percent(100.),
                 height: px(VIEWPORT.y),
                 flex_shrink: 0.,
-                column_gap: px(2.),
+                // The dock already contributes two pixels on each side.
+                margin: UiRect::top(px(otui::MAP_TOP - 2.)),
+                padding: UiRect::left(px(otui::MAP_LEFT - 2.)),
+                column_gap: px(otui::MAP_GAP),
                 ..default()
             },
         ))
@@ -121,9 +124,16 @@ fn project(
             Node {
                 width: px(VIEWPORT.x),
                 height: px(VIEWPORT.y),
+                border: UiRect::all(px(otui::MAP_BORDER)),
                 flex_shrink: 0.,
                 overflow: Overflow::clip(),
                 ..default()
+            },
+            BorderColor {
+                top: Color::BLACK,
+                left: Color::BLACK,
+                right: Color::srgb_u8(106, 106, 106),
+                bottom: Color::srgb_u8(106, 106, 106),
             },
             BackgroundColor(Color::BLACK),
         ))
@@ -146,7 +156,7 @@ fn project(
             },
             Node {
                 position_type: PositionType::Absolute,
-                left: percent(-CROP / VIEWPORT.x * 100.),
+                left: percent(-CROP / MAP_INNER_WIDTH * 100.),
                 width: px(SIZE.x as f32),
                 height: px(SIZE.y as f32),
                 ..default()
@@ -166,8 +176,8 @@ fn project(
             source::text("", source::font(skins.font.clone(), true)),
             Node {
                 position_type: PositionType::Absolute,
-                bottom: px(1.),
-                right: px(2.),
+                bottom: px(0.),
+                right: px(0.),
                 ..default()
             },
             BackgroundColor(Color::srgba(0., 0., 0., 0.7)),
@@ -180,7 +190,7 @@ fn project(
             flex_shrink: 0.,
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
-            row_gap: px(0.),
+            row_gap: px(otui::ROSE_GAP),
             ..default()
         })
         .id();
@@ -213,7 +223,7 @@ fn project(
             flex_shrink: 0.,
             ..default()
         })
-        .add_children(&[panel, caption, area])
+        .add_children(&[panel, area, caption])
         .id();
     commands.entity(regions.minimap).add_child(sidebar);
     state.panel = Some(sidebar);
@@ -290,11 +300,14 @@ struct NavigationControl {
     generation: u64,
     action: crate::play::MinimapNavigation,
 }
-/// Tibia Global minimap viewport (minimap.qml) and rose size.
-const VIEWPORT: Vec2 = Vec2::new(108., 111.);
-const ROSE: f32 = 43.;
+/// OTClient game_minimap/minimap.otui. See OTCLIENT-LICENSE.txt.
+use super::otui;
+const VIEWPORT: Vec2 = Vec2::new(otui::MAP_W, otui::MAP_H);
+const ROSE: f32 = otui::ROSE;
+const TRACK: f32 = otui::TRACK_H;
 /// The columns cropped from each side of the rendered map to fit the viewport width.
-const CROP: f32 = (SIZE.x as f32 - VIEWPORT.x) / 2.;
+const MAP_INNER_WIDTH: f32 = VIEWPORT.x - 2. * otui::MAP_BORDER;
+const CROP: f32 = (SIZE.x as f32 - MAP_INNER_WIDTH) / 2.;
 fn navigation_controls(
     commands: &mut Commands,
     skins: &Skins,
@@ -350,7 +363,7 @@ fn navigation_controls(
             display: Display::Grid,
             grid_template_columns: RepeatedGridTrack::px(2, 20.),
             column_gap: px(2.),
-            row_gap: px(2.),
+            row_gap: px(otui::ZOOM_STEP),
             justify_content: JustifyContent::Center,
             ..default()
         })
@@ -371,15 +384,17 @@ fn navigation_controls(
             node.left = px(0.);
         });
     commands.entity(viewport).add_child(float);
-    for (key, action) in [
-        ("minimap-floor-up", Some(Nav::FloorUp)),
-        ("minimap-zoom-in", Some(Nav::ZoomIn)),
-        ("minimap-floor-down", Some(Nav::FloorDown)),
-        ("minimap-zoom-out", Some(Nav::ZoomOut)),
-        ("minimap-centre", Some(Nav::Centre)),
-        ("minimap-full-map", None),
+    // Row by row: the left column is the reference's zoom-out, zoom-in, map; the floor
+    // controls and the centre button keep the right column.
+    for (key, (action, width, height)) in [
+        ("minimap-zoom-out", otui::OUT_BUTTON),
+        ("minimap-floor-up", (Some(Nav::FloorUp), 20., 20.)),
+        ("minimap-zoom-in", otui::IN_BUTTON),
+        ("minimap-floor-down", (Some(Nav::FloorDown), 20., 20.)),
+        ("minimap-full-map", otui::MAP_BUTTON),
+        ("minimap-centre", (Some(Nav::Centre), 20., 20.)),
     ] {
-        let button = art::fixed(commands, &skins.font, key, Vec2::splat(20.));
+        let button = art::fixed(commands, &skins.font, key, Vec2::new(width, height));
         commands
             .entity(button)
             .try_insert(bevy::ui_widgets::Button)
@@ -397,8 +412,11 @@ fn navigation_controls(
         .spawn((
             Name::new("Minimap layer"),
             Node {
-                width: px(ROSE),
-                height: px(4.),
+                position_type: PositionType::Absolute,
+                left: px(ROSE),
+                top: px(ROSE + otui::ROSE_GAP),
+                width: px(4.),
+                height: px(TRACK),
                 ..default()
             },
             BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
@@ -409,8 +427,8 @@ fn navigation_controls(
             LayerKnob,
             Node {
                 position_type: PositionType::Absolute,
-                width: px(5.),
-                height: percent(100.),
+                width: percent(100.),
+                height: px(5.),
                 ..default()
             },
             BackgroundColor(Color::srgb(0.75, 0.75, 0.75)),
@@ -511,7 +529,7 @@ fn shortcuts(
         }
     }
 }
-/// Places the layer knob at the shown floor: the deepest (15) left, the highest (0) right.
+/// World time beside the area lookup, below the rendered map.
 #[derive(Component)]
 struct ClockLabel;
 fn camera_label(
@@ -529,10 +547,11 @@ fn camera_label(
         }
     }
     let (_, _, floor, _, _) = play.view.minimap_camera();
-    let left = px(f32::from((15 - floor).clamp(0, 15)) * (ROSE - 5.) / 15.);
+    // The top stop is the highest floor. Match the up/down arrows.
+    let top = px(f32::from(floor.clamp(0, 15)) * (TRACK - 5.) / 15.);
     for mut node in &mut knobs {
-        if node.left != left {
-            node.left = left;
+        if node.top != top {
+            node.top = top;
         }
     }
 }

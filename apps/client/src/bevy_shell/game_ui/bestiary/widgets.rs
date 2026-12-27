@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::gameplay_dialogs::popup::context_caption as localized;
 use bevy::{
     input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ScrollArea,
 };
@@ -15,11 +16,11 @@ pub(super) fn build(
     commands: &mut Commands,
     skin: &Skins,
     control: Control,
-    (panel, draft): (&Panel, Option<&str>),
+    (panel, draft, charm_page): (&Panel, Option<&str>, Option<bool>),
     loot: Option<&quick_loot::Panel>,
     confirm: Option<Pending>,
     tracking: Option<Tracking>,
-) -> (Entity, Entity) {
+) -> (Entity, Option<Entity>) {
     let root = commands
         .spawn((
             GameModal,
@@ -42,13 +43,18 @@ pub(super) fn build(
     let window = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
-            source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
             Node {
-                width: px(940.),
-                height: px(650.),
+                width: px(super::super::otui::CYCLOPEDIA[0]),
+                height: px(super::super::otui::CYCLOPEDIA[1]),
                 max_width: percent(96.),
                 max_height: percent(94.),
-                padding: UiRect::all(px(20.)),
+                padding: UiRect {
+                    top: px(34.),
+                    bottom: px(8.),
+                    left: px(14.),
+                    right: px(14.),
+                },
                 flex_direction: FlexDirection::Column,
                 row_gap: px(6.),
                 ..default()
@@ -56,23 +62,39 @@ pub(super) fn build(
         ))
         .id();
     commands.entity(root).add_child(window);
-    source::dialog_caption(commands, window, "Bestiary", skin.font.clone());
+    source::dialog_caption(
+        commands,
+        window,
+        if charm_page == Some(true) {
+            localized("Charms", "Amulety")
+        } else {
+            localized("Bestiary", "Bestiariusz")
+        },
+        skin.font.clone(),
+    );
     use crate::bevy_shell::game_ui::cyclopedia_navigation::{Subject, bar};
     bar(
         commands,
         skin,
         window,
         control.generation,
-        Subject::Bestiary,
+        if charm_page == Some(true) {
+            Subject::Charms
+        } else {
+            Subject::Bestiary
+        },
     );
     text(
         commands,
         skin,
         window,
         if !panel.selected {
-            "Bestiary unavailable in this session"
+            localized(
+                "Bestiary unavailable in this session",
+                "Bestiariusz jest niedostępny w tej sesji",
+            )
         } else if panel.pending {
-            "Waiting for the server"
+            localized("Waiting for the server", "Oczekiwanie na serwer")
         } else {
             &panel.feedback
         },
@@ -80,12 +102,87 @@ pub(super) fn build(
     if let Some(feedback) = panel.capture_feedback {
         text(commands, skin, window, feedback);
     }
+    if charm_page == Some(true) {
+        let row = commands
+            .spawn((
+                ChildOf(window),
+                Node {
+                    flex_wrap: FlexWrap::Wrap,
+                    column_gap: px(4.),
+                    row_gap: px(4.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ))
+            .id();
+        button(
+            commands,
+            skin,
+            row,
+            Control {
+                kind: Kind::Progress,
+                ..control
+            },
+            localized("Refresh progress", "Odśwież postęp"),
+            panel.pending || !panel.selected,
+        );
+        button(
+            commands,
+            skin,
+            row,
+            control,
+            localized("Close", "Zamknij"),
+            false,
+        );
+        if let Some(card) = panel.catalogue.selected_card(&panel.fields[1]) {
+            text(
+                commands,
+                skin,
+                window,
+                format!(
+                    "{}: {}",
+                    localized("Selected creature", "Wybrane stworzenie"),
+                    card.name
+                ),
+            );
+        } else {
+            text(
+                commands,
+                skin,
+                window,
+                localized(
+                    "Choose a creature in the Bestiary to assign a charm.",
+                    "Aby przypisać amulet, wybierz stworzenie w bestiariuszu.",
+                ),
+            );
+        }
+        let body = commands
+            .spawn((
+                ChildOf(window),
+                ScrollArea,
+                crate::bevy_shell::game_ui::install::RememberScroll("bestiary_charms", 0),
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    flex_grow: 1.,
+                    min_height: px(0.),
+                    overflow: Overflow::scroll_y(),
+                    row_gap: px(5.),
+                    ..default()
+                },
+            ))
+            .id();
+        charms(commands, skin, body, control, panel, confirm, true);
+        return (root, None);
+    }
     let category = panel
         .catalogue
         .category
         .checked_sub(1)
         .and_then(|i| panel.catalogue.page.categories.get(usize::from(i)))
-        .map_or("All categories", String::as_str);
+        .map_or(
+            localized("All categories", "Wszystkie kategorie"),
+            String::as_str,
+        );
     text(commands, skin, window, category);
     let navigation = commands
         .spawn(Node {
@@ -99,6 +196,7 @@ pub(super) fn build(
     let editor = commands
         .spawn((
             CreatureSearch,
+            BackgroundColor(Color::srgb_u8(29, 29, 29)),
             bevy::ui_widgets::TextInput,
             bevy::input_focus::tab_navigation::TabIndex(0),
             bevy::text::EditableText::new(
@@ -106,7 +204,8 @@ pub(super) fn build(
             ),
             source::font(skin.font.clone(), false),
             Node {
-                width: px(180.),
+                width: px(210.),
+                padding: UiRect::all(px(4.)),
                 min_height: px(24.),
                 ..default()
             },
@@ -114,9 +213,15 @@ pub(super) fn build(
         .id();
     commands.entity(navigation).add_child(editor);
     for (kind, label) in [
-        (Kind::Search(false), "Search creatures"),
-        (Kind::Search(true), "Search charm targets"),
-        (Kind::EndSearch, "End search"),
+        (
+            Kind::Search(false),
+            localized("Search creatures", "Szukaj stworzeń"),
+        ),
+        (
+            Kind::Search(true),
+            localized("Search charm targets", "Cele amuletów"),
+        ),
+        (Kind::EndSearch, localized("End search", "Wyczyść")),
     ] {
         button(
             commands,
@@ -129,14 +234,42 @@ pub(super) fn build(
     }
     let categories = !panel.catalogue.page.categories.is_empty();
     for (action, label, available) in [
-        (0, "First page / Refresh", true),
-        (8, "Previous page", !panel.catalogue.previous.is_empty()),
-        (9, "Back to results", panel.catalogue.detail_card.is_some()),
-        (1, "Next page", panel.catalogue.page.next.is_some()),
-        (4, "Previous category", categories),
-        (5, "Next category", categories),
-        (2, "Creature details", !panel.fields[1].is_empty()),
-        (3, "More loot", panel.catalogue.next_loot.is_some()),
+        (0, localized("First page / Refresh", "Odśwież"), true),
+        (
+            8,
+            localized("Previous page", "Poprzednia strona"),
+            !panel.catalogue.previous.is_empty(),
+        ),
+        (
+            9,
+            localized("Back to results", "Wróć do wyników"),
+            panel.catalogue.detail_card.is_some(),
+        ),
+        (
+            1,
+            localized("Next page", "Następna strona"),
+            panel.catalogue.page.next.is_some(),
+        ),
+        (
+            4,
+            localized("Previous category", "Poprzednia kategoria"),
+            categories,
+        ),
+        (
+            5,
+            localized("Next category", "Następna kategoria"),
+            categories,
+        ),
+        (
+            2,
+            localized("Creature details", "Szczegóły stworzenia"),
+            !panel.fields[1].is_empty(),
+        ),
+        (
+            3,
+            localized("More loot", "Więcej łupów"),
+            panel.catalogue.next_loot.is_some(),
+        ),
     ] {
         button(
             commands,
@@ -161,10 +294,17 @@ pub(super) fn build(
             kind: Kind::Progress,
             ..control
         },
-        "Refresh progress",
+        localized("Refresh progress", "Odśwież postęp"),
         panel.pending || !panel.selected,
     );
-    button(commands, skin, navigation, control, "Close", false);
+    button(
+        commands,
+        skin,
+        navigation,
+        control,
+        localized("Close", "Zamknij"),
+        false,
+    );
     let body = commands
         .spawn((
             ScrollArea,
@@ -184,8 +324,28 @@ pub(super) fn build(
         .id();
     commands.entity(window).add_child(body);
     if panel.catalogue.visible_cards().is_empty() && !panel.pending && panel.selected {
-        text(commands, skin, body, "No creatures on this page");
+        text(
+            commands,
+            skin,
+            body,
+            localized("No creatures on this page", "Brak stworzeń na tej stronie"),
+        );
     }
+
+    // Five columns at the native width; wrap earlier on a small display.
+    let grid = commands
+        .spawn((
+            ChildOf(body),
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                flex_wrap: FlexWrap::Wrap,
+                column_gap: px(4.),
+                row_gap: px(4.),
+                ..default()
+            },
+        ))
+        .id();
     for card in panel.catalogue.visible_cards() {
         let progress = panel.reply.as_ref().and_then(|reply| {
             reply
@@ -193,31 +353,165 @@ pub(super) fn build(
                 .iter()
                 .find(|p| p.race.get() == u32::from(card.race))
         });
-        let label = format!(
-            "{}{} [{}] — {}",
-            if panel.fields[1] == card.race.to_string() {
-                "> "
-            } else {
-                ""
-            },
+
+        let selected = panel.fields[1] == card.race.to_string();
+        let tile = commands
+            .spawn((
+                ChildOf(grid),
+                Control {
+                    kind: Kind::Select(card.race),
+                    ..control
+                },
+                source::button(skin.buttons.clone(), 128.),
+            ))
+            .observe(activate)
+            .id();
+        commands.entity(tile).insert(Node {
+            width: px(128.),
+            min_height: px(121.),
+            padding: UiRect::all(px(3.)),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::SpaceBetween,
+            row_gap: px(2.),
+            border: UiRect::all(px(1.)),
+            ..default()
+        });
+        if panel.pending || !panel.selected {
+            commands.entity(tile).insert(InteractionDisabled);
+        }
+        let title = format!(
+            "{}{} [{}]",
+            if selected { "> " } else { "" },
             card.name,
-            card.category,
-            progress.map_or_else(
-                || "Progress not reported".into(),
-                |p| format!("{} kills | Stage {}/3", p.kill_count, p.unlocked_stage())
-            )
+            card.category
         );
-        button(
-            commands,
-            skin,
-            body,
-            Control {
-                kind: Kind::Select(card.race),
-                ..control
+        commands.spawn((
+            ChildOf(tile),
+            Text::new(title),
+            TextFont {
+                font: skin.font.clone().into(),
+                font_size: 10.0.into(),
+                ..default()
             },
-            &label,
-            panel.pending || !panel.selected,
+            TextColor(if selected {
+                Color::srgb_u8(255, 215, 128)
+            } else {
+                Color::WHITE
+            }),
+            TextLayout::justify(Justify::Center),
+            Pickable::IGNORE,
+            Node {
+                max_width: percent(100.),
+                ..default()
+            },
+        ));
+        let portrait = commands
+            .spawn((
+                ChildOf(tile),
+                Pickable::IGNORE,
+                Node {
+                    width: px(66.),
+                    height: px(66.),
+                    overflow: Overflow::clip(),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+                BackgroundColor(Color::srgb_u8(34, 34, 34)),
+            ))
+            .id();
+        if let Some(id) = card
+            .object_look_type
+            .and_then(|id| u16::try_from(id).ok())
+            .filter(|id| *id != 0)
+        {
+            commands.entity(portrait).insert((
+                super::super::projection::ItemArtwork {
+                    key: (id, 1, 0),
+                    show_count: false,
+                },
+                ImageNode {
+                    color: Color::NONE,
+                    ..default()
+                },
+            ));
+        } else if card.outfit_look_type != 0 {
+            commands
+                .entity(portrait)
+                .insert(super::super::cyclopedia::artwork::Portrait(
+                    card.outfit_look_type,
+                ));
+        } else {
+            commands.spawn((
+                ChildOf(portrait),
+                source::text("?", source::font(skin.font.clone(), true)),
+            ));
+        }
+        let status = progress.map_or_else(
+            || localized("Progress not reported", "Brak danych").to_string(),
+            |p| {
+                format!(
+                    "{}: {} | {} {}/3",
+                    localized("Kills", "Zabicia"),
+                    p.kill_count,
+                    localized("Stage", "Etap"),
+                    p.unlocked_stage()
+                )
+            },
         );
+        commands.spawn((
+            ChildOf(tile),
+            Text::new(status),
+            Pickable::IGNORE,
+            TextFont {
+                font: skin.font.clone().into(),
+                font_size: 9.0.into(),
+                ..default()
+            },
+        ));
+        if let Some(p) = progress {
+            let bar = commands
+                .spawn((
+                    ChildOf(tile),
+                    Pickable::IGNORE,
+                    Node {
+                        width: px(65.),
+                        height: px(5.),
+                        column_gap: px(1.),
+                        ..default()
+                    },
+                ))
+                .id();
+            let mut last = 0;
+            for &goal in &p.kill_thresholds {
+                let segment = commands
+                    .spawn((
+                        ChildOf(bar),
+                        Pickable::IGNORE,
+                        BackgroundColor(Color::srgb_u8(25, 25, 25)),
+                        Node {
+                            width: px(21.),
+                            height: percent(100.),
+                            ..default()
+                        },
+                    ))
+                    .id();
+                let span = goal.saturating_sub(last).max(1);
+                let ratio = p.kill_count.saturating_sub(last).min(span) as f32 / span as f32;
+                commands.spawn((
+                    ChildOf(segment),
+                    Pickable::IGNORE,
+                    BackgroundColor(Color::srgb_u8(120, 196, 156)),
+                    Node {
+                        width: percent(100. * ratio),
+                        height: percent(100.),
+                        ..default()
+                    },
+                ));
+                last = goal;
+            }
+        }
     }
     if let Some(card) = panel.catalogue.selected_card(&panel.fields[1]) {
         if let Some(progress) = panel.reply.as_ref().and_then(|reply| {
@@ -301,8 +595,10 @@ pub(super) fn build(
             }
         }
     }
-    charms(commands, skin, body, control, panel, confirm);
-    (root, editor)
+    if charm_page.is_none() {
+        charms(commands, skin, body, control, panel, confirm, false);
+    }
+    (root, Some(editor))
 }
 fn loot_rows(
     commands: &mut Commands,
@@ -365,8 +661,17 @@ fn charms(
     control: Control,
     panel: &Panel,
     confirm: Option<Pending>,
+    separate: bool,
 ) {
     let Some(reply) = &panel.reply else {
+        if separate && !panel.pending && panel.selected {
+            text(
+                commands,
+                skin,
+                parent,
+                localized("No charm data", "Brak danych o amuletach"),
+            );
+        }
         return;
     };
     let view = &reply.charms;
@@ -375,11 +680,16 @@ fn charms(
         skin,
         parent,
         format!(
-            "Charms — points: {} | minor echoes: {} | assignment slots: {}",
+            "{}: {} | {}: {} | {}: {}",
+            localized("Charms — points", "Amulety — punkty"),
             view.charm_points_available,
+            localized("minor echoes", "mniejsze echa"),
             view.minor_charm_echoes_available,
-            view.assignment_slot_limit
-                .map_or_else(|| "unlimited".into(), |limit| limit.to_string())
+            localized("assignment slots", "miejsca"),
+            view.assignment_slot_limit.map_or_else(
+                || localized("unlimited", "bez limitu").into(),
+                |limit| limit.to_string()
+            )
         ),
     );
     let busy = panel.pending || !panel.selected;
@@ -387,16 +697,39 @@ fn charms(
         .charms
         .iter()
         .find(|charm| panel.fields[0] == charm.charm.get().to_string());
+    // Keep actions and confirmations in reach even with a long list.
+    let list = if separate {
+        commands
+            .spawn((
+                ChildOf(parent),
+                ScrollArea,
+                crate::bevy_shell::game_ui::install::RememberScroll("bestiary_runes", 0),
+                BackgroundColor(Color::srgb_u8(34, 34, 34)),
+                Node {
+                    width: percent(100.),
+                    height: px(211.),
+                    flex_shrink: 0.,
+                    padding: UiRect::all(px(3.)),
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    row_gap: px(2.),
+                    ..default()
+                },
+            ))
+            .id()
+    } else {
+        parent
+    };
     for charm in &view.charms {
         let name = u16::try_from(charm.charm.get())
             .ok()
             .and_then(|id| panel.charm_browser.cards.get(&id))
             .map_or_else(
-                || format!("Charm {}", charm.charm),
+                || format!("{} {}", localized("Charm", "Amulet"), charm.charm),
                 |card| card.name.clone(),
             );
         let race = charm.assigned_race.map_or_else(
-            || "unassigned".into(),
+            || localized("unassigned", "nieprzypisany").into(),
             |race| {
                 u16::try_from(race.get())
                     .ok()
@@ -405,24 +738,26 @@ fn charms(
             },
         );
         let label = format!(
-            "{}{name} ({}) — stage {}/3, next cost {}, {race}{}",
+            "{}{name} ({}) — {} {}/3, {} {}, {race}{}",
             if chosen == Some(charm) { "> " } else { "" },
             match charm.kind {
                 oteryn_client_runtime::charm_progression::charm::CharmKind::Major => tr!("Major"),
                 oteryn_client_runtime::charm_progression::charm::CharmKind::Minor => tr!("Minor"),
             },
+            localized("stage", "etap"),
             charm.unlocked_stage,
+            localized("next cost", "koszt ulepszenia"),
             charm.next_stage_cost,
             if charm.effect_active {
                 ""
             } else {
-                ", not yet active"
+                localized(", not yet active", ", nieaktywny")
             }
         );
         button(
             commands,
             skin,
-            parent,
+            list,
             Control {
                 kind: Kind::Charm(charm.charm.get()),
                 ..control
@@ -457,12 +792,12 @@ fn charms(
     for (intent, label, available) in [
         (
             Intent::Unlock,
-            "Unlock next stage",
+            localized("Unlock next stage", "Odblokuj kolejny etap"),
             chosen.is_some_and(|charm| charm.next_stage_cost != 0),
         ),
         (
             Intent::Assign,
-            "Assign to selected creature",
+            localized("Assign to selected creature", "Przypisz do stworzenia"),
             creature && chosen.is_some_and(|charm| charm.assigned_race.is_none()),
         ),
         (
@@ -505,12 +840,34 @@ fn charms(
                     "minor charm echoes"
                 }
             };
-            format!("Unlock {name} for {} {currency}?", charm.next_stage_cost)
+            if oteryn_client_ui::localization::current()
+                == oteryn_client_ui::localization::Language::Pl
+            {
+                let unit = match charm.kind {
+                    oteryn_client_runtime::charm_progression::charm::CharmKind::Major => {
+                        "punkty amuletów"
+                    }
+                    oteryn_client_runtime::charm_progression::charm::CharmKind::Minor => {
+                        "mniejsze echa"
+                    }
+                };
+                format!(
+                    "Odblokować {name}? Koszt ({unit}): {}",
+                    charm.next_stage_cost
+                )
+            } else {
+                format!("Unlock {name} for {} {currency}?", charm.next_stage_cost)
+            }
         }),
-        Intent::Assign => panel
-            .catalogue
-            .selected_card(&panel.fields[1])
-            .map(|card| format!("Assign {name} to {}?", card.name)),
+        Intent::Assign => panel.catalogue.selected_card(&panel.fields[1]).map(|card| {
+            if oteryn_client_ui::localization::current()
+                == oteryn_client_ui::localization::Language::Pl
+            {
+                format!("Przypisać {name} do stworzenia {}?", card.name)
+            } else {
+                format!("Assign {name} to {}?", card.name)
+            }
+        }),
         _ => None,
     };
     let action = if intent == Intent::ResetAll {
@@ -523,7 +880,7 @@ fn charms(
                     .ok()
                     .and_then(|id| panel.charm_browser.cards.get(&id))
                     .map_or_else(
-                        || format!("Charm {}", charm.charm),
+                        || format!("{} {}", localized("Charm", "Amulet"), charm.charm),
                         |card| card.name.clone(),
                     );
                 lfmt!("Remove {name} from its creature", name = name)
@@ -600,19 +957,22 @@ fn button(
     label: &str,
     disabled: bool,
 ) {
+    let width = match control.kind {
+        Kind::Close | Kind::EndSearch => 88.,
+        Kind::Catalogue(_) | Kind::Progress | Kind::Search(_) => 143.,
+        _ => 200.,
+    };
     let entity = commands
-        .spawn((source::button(skin.buttons.clone(), 200.), control))
+        .spawn((source::button(skin.buttons.clone(), width), control))
         .observe(activate)
         .id();
-    if matches!(control.kind, Kind::Select(_)) {
-        commands.entity(entity).try_insert(Node {
-            width: percent(100.),
-            min_height: px(24.),
-            border: UiRect::all(px(1.)),
-            padding: UiRect::all(px(3.)),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            ..default()
+    if matches!(control.kind, Kind::Charm(_)) {
+        commands.entity(entity).entry::<Node>().and_modify(|mut n| {
+            n.width = percent(100.);
+            n.flex_shrink = 0.;
+            n.justify_content = JustifyContent::Start;
+            n.padding = UiRect::horizontal(px(6.));
+            n.overflow = Overflow::clip();
         });
     }
     if disabled {

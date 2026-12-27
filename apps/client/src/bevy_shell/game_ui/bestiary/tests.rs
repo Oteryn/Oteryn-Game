@@ -197,6 +197,14 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
     assert!(receiver.try_recv().is_err(), "every charm page is loaded");
     assert!(labels(&mut app).contains("Toad [Amphibic]"));
     assert!(labels(&mut app).contains("Progress not reported"));
+    let mut portraits = app.world_mut().query::<(
+        &crate::bevy_shell::game_ui::cyclopedia::artwork::Portrait,
+        &Node,
+    )>();
+    assert!(portraits.iter(app.world()).any(|(look, node)| {
+        look.0 == 226 && node.width == px(66.) && node.height == px(66.)
+    }));
+
     let mut editor = app
         .world_mut()
         .query_filtered::<&mut bevy::text::EditableText, With<CreatureSearch>>();

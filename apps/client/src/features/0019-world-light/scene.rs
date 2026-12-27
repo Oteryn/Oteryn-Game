@@ -33,7 +33,7 @@ impl Scene {
     pub(super) fn world_sprites(&self) -> Result<WorldSprites, BatchError> {
         let (atlas, origin) = (self.atlas(), self.view.origin());
         let mut sprites = SpriteBatch::new();
-        let mut dimmed = Vec::new();
+        let mut lower_end = 0;
         let mut player = None::<std::ops::Range<usize>>;
         let mut floor_quads = Vec::new();
         let limit = MAX_BATCH_QUADS - usize::from(self.target.is_some() && self.target_frame);
@@ -41,6 +41,16 @@ impl Scene {
         let floors = self.world.all_draw_floors();
         #[cfg(not(bevy_shell))]
         let floors = self.world.draw_floors();
+        // Preserve the fractional part of a moving outfit until screen projection.
+        // Cell identity disambiguates outfits on the same tile from scenery.
+        let mut residuals = std::collections::BTreeMap::new();
+        for actor in &self.actor_draws {
+            if actor.residual != [0.; 2] {
+                for draw in &actor.draws {
+                    residuals.insert((actor.floor, actor.tile.x, actor.tile.y, draw.cell), actor.residual);
+                }
+            }
+        }
         for floor in floors {
             let own_floor = floor == self.world.center().2;
             let start = sprites.len();
@@ -60,9 +70,10 @@ impl Scene {
                     let side = self.view.tile_px() as f32;
                     let scale = side / oteryn_client_domain::world::CELL_PX as f32;
                     let [sx, sy] = self.view.tile_to_screen(TileCoord::new(x, y));
+                    let [rx, ry] = residuals.get(&(floor, x, y, draw.cell)).copied().unwrap_or_default();
                     let position = [
-                        sx + draw.offset[0] as f32 * scale,
-                        sy + draw.offset[1] as f32 * scale,
+                        sx + (draw.offset[0] as f32 + rx) * scale,
+                        sy + (draw.offset[1] as f32 + ry) * scale,
                     ];
                     let (w, h) = self.view.viewport_px();
                     let pushed = position[0] + side > -side - self.scroll[0].max(0.)
@@ -153,10 +164,17 @@ impl Scene {
                 sprites.lighting.set_opacity(start..sprites.len(), *alpha)?;
             }
             floor_quads.push((start..sprites.len(), floor));
-            if floor > self.world.center().2 && self.floor_separator > 0 && sprites.len() > start {
-                dimmed.push((start..sprites.len(), self.floor_separator));
+            if floor > self.world.center().2 {
+                lower_end = sprites.len();
             }
         }
+        // The floor separator is a single shadow over everything already
+        // painted below the current floor, including missiles on those floors.
+        let dimmed = if self.floor_separator != 0 && lower_end != 0 {
+            vec![(0..lower_end, self.floor_separator)]
+        } else {
+            Vec::new()
+        };
         if let Some(target) = self.target.filter(|_| self.target_frame) {
             sprites.push(&self.view, atlas, target.tile, crate::map::TARGET_CELL)?;
         }

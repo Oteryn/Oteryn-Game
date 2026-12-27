@@ -166,7 +166,9 @@ pub(in crate::bevy_shell) fn project_manager(
     commands.entity(root).add_child(panel);
     let title = commands
         .spawn(source::text(
-            "Manage Buttons — changes are saved immediately",
+            crate::bevy_shell::ui::toolbar::shortcut_label(
+                "Manage Buttons — changes are saved immediately",
+            ),
             source::font(skins.font.clone(), false),
         ))
         .id();
@@ -192,6 +194,7 @@ pub(in crate::bevy_shell) fn project_manager(
     entries
         .sort_by_key(|(_, entry, _)| ids.iter().position(|id| id == entry).unwrap_or(usize::MAX));
     for (caption, id, _) in entries {
+        let caption = crate::bevy_shell::ui::toolbar::shortcut_label(caption);
         let visible = ids.iter().any(|entry| entry == id);
         let row = commands
             .spawn(Node {
@@ -246,7 +249,10 @@ fn button(
         .observe(edit)
         .id();
     let text = commands
-        .spawn(source::button_caption(caption, skins.font.clone()))
+        .spawn(source::button_caption(
+            crate::bevy_shell::ui::toolbar::shortcut_label(caption),
+            skins.font.clone(),
+        ))
         .id();
     commands.entity(button).add_child(text);
     commands.entity(parent).add_child(button);

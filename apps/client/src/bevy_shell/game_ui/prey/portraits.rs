@@ -19,7 +19,7 @@ pub(super) struct Library {
     pub root: Option<PathBuf>,
     assets: Option<Artwork>,
     task: Option<Task<Batch>>,
-    images: BTreeMap<Portrait, Option<Handle<Image>>>,
+    images: BTreeMap<Portrait, Option<(Handle<Image>, Option<Rect>)>>,
 }
 pub(super) fn install(app: &mut App) {
     app.insert_resource(Library {
@@ -29,7 +29,7 @@ pub(super) fn install(app: &mut App) {
     .init_resource::<Assets<Image>>()
     .add_systems(Update, project.after(super::project));
 }
-pub(super) fn attach(commands: &mut Commands, parent: Entity, key: &str) {
+pub(super) fn attach_sized(commands: &mut Commands, parent: Entity, key: &str, size: f32) {
     let Some(species) = catalogue::species(key) else {
         return;
     };
@@ -42,14 +42,44 @@ pub(super) fn attach(commands: &mut Commands, parent: Entity, key: &str) {
             },
             Pickable::IGNORE,
             Node {
-                width: px(32.),
-                height: px(32.),
+                width: px(size),
+                height: px(size),
                 ..default()
             },
         ))
         .id();
     commands.entity(parent).insert_children(0, &[entity]);
 }
+// The shared podium canvas includes transparent room for large mounts.
+// Select a square UV region once per portrait, preserving aspect ratio.
+fn portrait_rect(pixels: &[u8]) -> Option<Rect> {
+    const SIDE: usize = 128;
+    if pixels.len() != SIDE * SIDE * 4 {
+        return None;
+    }
+    let mut min = UVec2::splat(SIDE as u32);
+    let mut max = UVec2::ZERO;
+    for (i, pixel) in pixels.chunks_exact(4).enumerate() {
+        // 0150-house-podium::preview::compose starts with opaque charcoal.
+        if pixel[3] == 0 || pixel == [32, 32, 32, 255] {
+            continue;
+        }
+        let coord = UVec2::new((i % SIDE) as u32, (i / SIDE) as u32);
+        min = min.min(coord);
+        max = max.max(coord + UVec2::ONE);
+    }
+    if max == UVec2::ZERO {
+        return None;
+    }
+    let extent = ((max - min).max_element() + 4).min(SIDE as u32);
+    let origin = (min + max).saturating_sub(UVec2::splat(extent)) / 2;
+    let origin = origin.min(UVec2::splat(SIDE as u32 - extent));
+    Some(Rect::from_corners(
+        origin.as_vec2(),
+        (origin + UVec2::splat(extent)).as_vec2(),
+    ))
+}
+
 fn project(
     mut commands: Commands,
     mut library: ResMut<Library>,
@@ -61,7 +91,8 @@ fn project(
         library.task = None;
         for (portrait, pixels) in batch {
             let image = pixels.map(|rgba| {
-                images.add(Image::new(
+                let rect = portrait_rect(&rgba);
+                let image = images.add(Image::new(
                     Extent3d {
                         width: 128,
                         height: 128,
@@ -71,7 +102,8 @@ fn project(
                     rgba,
                     TextureFormat::Rgba8UnormSrgb,
                     bevy::asset::RenderAssetUsages::default(),
-                ))
+                ));
+                (image, rect)
             });
             library.images.insert(portrait, image);
         }
@@ -79,10 +111,11 @@ fn project(
     let mut missing = BTreeSet::new();
     for (entity, portrait) in &portraits {
         match library.images.get(portrait) {
-            Some(Some(image)) => {
-                commands
-                    .entity(entity)
-                    .try_insert(ImageNode::new(image.clone()));
+            Some(Some((image, rect))) => {
+                commands.entity(entity).try_insert(ImageNode {
+                    rect: *rect,
+                    ..ImageNode::new(image.clone())
+                });
             }
             Some(None) => {
                 commands.entity(entity).try_insert(Visibility::Hidden);
@@ -127,4 +160,20 @@ fn project(
                 (assets, batch)
             }),
     );
+}
+
+#[test]
+fn portrait_uv_is_square_and_stays_inside_canvas() {
+    let mut pixels = vec![0; 128 * 128 * 4];
+    assert!(portrait_rect(&pixels).is_none());
+    for pixel in pixels.chunks_exact_mut(4) {
+        pixel.copy_from_slice(&[32, 32, 32, 255]);
+    }
+    assert!(portrait_rect(&pixels).is_none());
+    for x in 96..128 {
+        pixels[(127 * 128 + x) * 4] = 255;
+    }
+    let rect = portrait_rect(&pixels).expect("visible row");
+    assert_eq!(rect.size(), Vec2::splat(36.));
+    assert_eq!(rect.max, Vec2::splat(128.));
 }

@@ -194,6 +194,50 @@ pub(super) fn project_index(
 }
 
 pub(super) fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) {
+    commands
+        .entity(parent)
+        .insert(BackgroundColor(Color::srgb_u8(55, 55, 55)))
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.row_gap = px(2.);
+            node.padding = UiRect::all(px(5.));
+        });
+    // The enclosing dialog builder also serves death notices. Limit this skin to the guide.
+    commands.queue(move |world: &mut World| {
+        let Some(panel) = world.get::<ChildOf>(parent).map(ChildOf::parent) else {
+            return;
+        };
+        world
+            .entity_mut(panel)
+            .insert(BackgroundColor(Color::srgb_u8(65, 65, 65)));
+        if let Some(mut node) = world.get_mut::<Node>(panel) {
+            node.width = px(352.);
+            node.padding = UiRect {
+                top: px(20.),
+                ..UiRect::all(px(5.))
+            };
+            node.row_gap = px(5.);
+        }
+        let body = world
+            .get::<Children>(parent)
+            .and_then(|children| children.first().copied());
+        if let Some(body) = body
+            && world.get::<super::notices::NoticeText>(body).is_some()
+        {
+            if let Some(mut font) = world.get_mut::<TextFont>(body) {
+                font.font_size = bevy::text::FontSize::Px(11.);
+            }
+            world.entity_mut(body).insert((
+                TextColor(Color::srgb_u8(212, 212, 212)),
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    margin: UiRect::bottom(px(5.)),
+                    ..default()
+                },
+            ));
+        }
+    });
     let controls = CATEGORIES
         .iter()
         .enumerate()
@@ -213,6 +257,18 @@ pub(super) fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) {
         let caption = commands
             .spawn(source::button_caption(tr(title), skins.font.clone()))
             .id();
+        commands
+            .entity(button)
+            .entry::<Node>()
+            .and_modify(|mut node| {
+                node.width = percent(100.);
+                node.height = px(20.);
+                node.flex_shrink = 0.;
+            });
+        commands
+            .entity(caption)
+            .entry::<TextFont>()
+            .and_modify(|mut font| font.font_size = bevy::text::FontSize::Px(11.));
         commands.entity(button).add_child(caption);
         commands.entity(parent).add_child(button);
     }
@@ -224,6 +280,18 @@ pub(super) fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) {
         let caption = commands
             .spawn(source::button_caption(tr(title), skins.font.clone()))
             .id();
+        commands
+            .entity(button)
+            .entry::<Node>()
+            .and_modify(|mut node| {
+                node.width = percent(100.);
+                node.height = px(20.);
+                node.flex_shrink = 0.;
+            });
+        commands
+            .entity(caption)
+            .entry::<TextFont>()
+            .and_modify(|mut font| font.font_size = bevy::text::FontSize::Px(11.));
         commands.entity(button).add_child(caption);
         commands.entity(parent).add_child(button);
     }

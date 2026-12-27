@@ -16,15 +16,17 @@ impl PlayView {
         let mut bars = Vec::new();
         let view = self.scene.view();
         let scale = f32::from(self.preferences().interface_scale) / 100.;
-        let mut push = |tile: TileCoord, health: u8, offset: [f32; 2], own: bool| {
+        // Gauges follow the interface scale independently of map zoom.
+        let (left, width) = super::actor_hud::gauge_span(view.tile_px() as f32, scale);
+        let mut push = |tile: TileCoord, health: u8, offset: [f32; 3], own: bool| {
             if view.contains(tile) {
                 let [x, y] = view.tile_to_screen(tile);
                 bars.push(CreatureHealthBar {
                     at: [
-                        x + offset[0] + 2. * scale,
-                        (y + offset[1] - 4. * scale).max(10. * scale),
+                        x + offset[0] + left,
+                        (y + offset[1] - 4. * scale).max(10. * scale) + offset[2],
                     ],
-                    width: (view.tile_px() as f32 - 4. * scale).max(1.),
+                    width,
                     health: health.min(100),
                     own,
                     covered: self.scene.actor_covered(tile),
@@ -44,7 +46,7 @@ impl PlayView {
                             !self
                                 .entities
                                 .iter()
-                                .any(|held| held.entity == entity.entity)
+                                .any(|held| held.entity.identity == entity.entity.identity)
                         }),
                 )
         {
@@ -55,9 +57,12 @@ impl PlayView {
             };
             let is_own = own_identity == Some(entity.entity.identity);
             if is_own {
-                push(self.own, health_percent, [0.; 2], true);
+                push(self.own, health_percent, [0.; 3], true);
                 own_shown = true;
-            } else if entity.position.floor == self.floor {
+            } else if entity.kind != oteryn_session::EntityKind::Npc
+                && entity.position.floor == self.floor
+                && !(entity.kind == oteryn_session::EntityKind::Creature && health_percent == 0)
+            {
                 push(
                     TileCoord::new(entity.position.x, entity.position.y),
                     health_percent,
@@ -66,7 +71,7 @@ impl PlayView {
                         let [cx, cy] = self
                             .camera_offset(std::time::Instant::now())
                             .unwrap_or([0.; 2]);
-                        [dx + cx, dy + cy]
+                        [dx + cx, dy + cy, 0.]
                     },
                     false,
                 );
@@ -77,9 +82,14 @@ impl PlayView {
                 self.own,
                 (u64::from(vitals.health.min(vitals.max_health)) * 100
                     / u64::from(vitals.max_health)) as u8,
-                [0.; 2],
+                [0.; 3],
                 true,
             );
+        }
+        // The Bevy sprite pool follows display order. Keep the player's gauges
+        // in stable slots when a preceding monster despawns or leaves the view.
+        if let Some(index) = bars.iter().position(|bar| bar.own) {
+            bars[..=index].rotate_right(1);
         }
         bars
     }

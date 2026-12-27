@@ -184,8 +184,8 @@ fn menu_action(
         // The shared editor holds the spell catalogue, object, text and hotkey fields.
         MenuChoice::AssignSpell
         | MenuChoice::AssignObject
-        | MenuChoice::SetText
-        | MenuChoice::EditHotkey => editor.open(entry.slot, owner.generation()),
+        | MenuChoice::SetText => editor.open(entry.slot, owner.generation()),
+        MenuChoice::EditHotkey => editor.open_hotkey(entry.slot, owner.generation()),
         MenuChoice::Clear => {
             play.link.clear_bar_action(entry.slot);
             play.link.assign_spell_slot(entry.slot, None);

@@ -1,5 +1,5 @@
 #[test]
-fn battle_and_player_health_use_percentage_colours() -> TestResult {
+fn battle_health_uses_percentage_colours_and_classic_health_stays_red() -> TestResult {
     let (mut app, _commands, outbox) = app()?;
     for (percent, rgb) in [
         (100, [0, 188, 0]),
@@ -35,12 +35,17 @@ fn battle_and_player_health_use_percentage_colours() -> TestResult {
         );
         assert_eq!(
             app.world_mut()
-                .query::<(&VitalFill, &BackgroundColor)>()
+                .query::<(&VitalFill, &BackgroundGradient)>()
                 .iter(app.world())
                 .filter(|(fill, _)| !fill.0)
-                .map(|(_, color)| color.0)
+                .map(|(_, ramp)| ramp.clone())
                 .collect::<Vec<_>>(),
-            vec![expected]
+            vec![BackgroundGradient::from(LinearGradient::to_bottom(vec![
+                ColorStop::new(Color::srgb_u8(128, 49, 48), Val::Percent(0.)),
+                ColorStop::new(Color::srgb_u8(206, 73, 71), Val::Percent(46.)),
+                ColorStop::new(Color::srgb_u8(255, 122, 118), Val::Percent(82.)),
+                ColorStop::new(Color::srgb_u8(204, 91, 88), Val::Percent(100.)),
+            ]))]
         );
     }
     Ok(())
@@ -258,8 +263,16 @@ fn the_status_widget_is_a_sidebar_bar_pair_without_prose_or_ids() -> TestResult 
             ..default()
         }),
     )?;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .classic_status_bars = true;
     app.update();
-    let vitals = app.world().resource::<super::super::GameRegions>().vitals;
+    let world = app.world_mut();
+    let vitals = world
+        .query_filtered::<Entity, With<layout::VitalsGrid>>()
+        .single(world)?;
     let rows: Vec<Entity> = app
         .world()
         .get::<Children>(vitals)
@@ -282,10 +295,15 @@ fn the_status_widget_is_a_sidebar_bar_pair_without_prose_or_ids() -> TestResult 
                 .map(|node| (node.width, node.height))
         };
         assert_eq!(size(parts[0]), Some((px(12.), px(11.))));
-        assert_eq!(size(parts[1]), Some((px(94.), px(11.))));
+        // The classic sidebar uses an 11 px track, including its 1 px inset.
+        assert_eq!(size(parts[1]), Some((px(90.), px(11.))));
+        assert_eq!(
+            app.world().get::<Node>(parts[1]).map(|node| node.border),
+            Some(UiRect::all(px(1.)))
+        );
         assert_eq!(
             app.world().get::<Node>(parts[2]).map(|node| node.width),
-            Some(px(42.))
+            Some(px(44.))
         );
     }
     assert_eq!(
@@ -306,12 +324,10 @@ fn the_status_widget_is_a_sidebar_bar_pair_without_prose_or_ids() -> TestResult 
         .join("\n");
     assert!(!text.contains("Ctrl+arrows"));
     // The sidebar widget shows the current value only; "cur/max" belongs to the status bar.
-    let vitals = app.world().resource::<super::super::GameRegions>().vitals;
-    assert!(
-        !texts_under(&app, vitals)
-            .iter()
-            .any(|text| text.contains("150/150"))
-    );
+    let labels = texts_under(&app, vitals);
+    assert!(labels.iter().any(|text| text == "150"));
+    assert!(labels.iter().any(|text| text == "35"));
+    assert!(!labels.iter().any(|text| text.contains("150/150")));
     Ok(())
 }
 
@@ -483,27 +499,45 @@ fn status_bar_visibility_hides_and_restores_top_bar() -> TestResult {
 fn status_bar_projects_selected_skills_and_visibility() -> TestResult {
     let (mut app, _, outbox) = app()?;
     outbox.bevy_hud_skills_fixture()?;
-    app.world_mut().non_send_mut::<HostOwner>().settings.preferences.status_bar_skills[3] = true;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .status_bar_skills[3] = true;
     app.update();
     let top = named(&mut app, "Status bar")?;
     let shown = texts_under(&app, top);
     assert!(shown.contains(&"Sword 24".to_owned()));
     assert!(!shown.contains(&"Axe 24".to_owned()));
-    app.world_mut().non_send_mut::<HostOwner>().settings.preferences.status_bar_visible = false;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .status_bar_visible = false;
     app.update();
     let bar = app.world().resource::<super::super::StatusBar>().0;
-    assert_eq!(app.world().get::<Node>(bar).ok_or("status region")?.display, Display::None);
+    assert_eq!(
+        app.world().get::<Node>(bar).ok_or("status region")?.display,
+        Display::None
+    );
     Ok(())
 }
 
 #[test]
 fn compact_bar_fits_vitals_and_experience_on_one_row() -> TestResult {
     let (mut app, _, _) = app()?;
-    app.world_mut().non_send_mut::<HostOwner>().settings.preferences.status_bar_style = 1;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .status_bar_style = 1;
     app.update();
     for name in ["Status bar vitals", "Status bar experience"] {
         let entity = named(&mut app, name)?;
-        assert_eq!(app.world().get::<Node>(entity).ok_or("status line")?.width, percent(50.));
+        assert_eq!(
+            app.world().get::<Node>(entity).ok_or("status line")?.width,
+            percent(50.)
+        );
     }
     Ok(())
 }
@@ -593,5 +627,101 @@ fn hud_resource_and_monk_options_hide_their_widgets() -> TestResult {
         .query_filtered::<&Node, With<MonkRow>>()
         .single(world)?;
     assert_eq!(node.display, Display::None);
+    Ok(())
+}
+
+#[test]
+fn normal_status_panel_projects_compact_layout_and_confirmed_resources() -> TestResult {
+    let (mut app, _, _) = app_with(
+        false,
+        Some(ActorVitals {
+            soul: 24,
+            harmony: 3,
+            ..default()
+        }),
+    )?;
+    for enabled in [true, false] {
+        {
+            let mut host = app.world_mut().non_send_mut::<HostOwner>();
+            let prefs = &mut host.settings.preferences;
+            prefs.compact_status = enabled;
+            prefs.resource_hud.combo = enabled;
+            prefs.resource_hud.soul = enabled;
+            prefs.resource_hud.stamina = false;
+        }
+        app.update();
+        let world = app.world_mut();
+        let grid = world
+            .query_filtered::<&Node, With<layout::VitalsGrid>>()
+            .single(world)?;
+        assert_eq!(grid.grid_template_columns.len(), 1);
+        let (node, text) = world
+            .query_filtered::<(&Node, &Text), With<layout::ResourceLine>>()
+            .single(world)?;
+        assert_eq!(text.0, if enabled { "Soul 24   Combo 3/5" } else { "" });
+        assert_eq!(
+            node.display,
+            if enabled {
+                Display::Flex
+            } else {
+                Display::None
+            }
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn unchanged_status_layout_keeps_change_ticks_until_style_changes() -> TestResult {
+    let (mut app, _, _) = app()?;
+    let vitals = named(&mut app, "Status bar vitals")?;
+    let ticks = |app: &App| {
+        app.world()
+            .entity(vitals)
+            .get_ref::<Node>()
+            .map(|n| n.last_changed())
+    };
+    app.update();
+    let before = ticks(&app).ok_or("vitals node")?;
+    app.update();
+    assert_eq!(ticks(&app), Some(before));
+    let prefs = &mut app
+        .world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences;
+    prefs.status_bar_style = if prefs.status_bar_style == 3 { 0 } else { 3 };
+    app.update();
+    let after = ticks(&app).ok_or("vitals node after style change")?;
+    assert_ne!(before, after);
+    app.update();
+    assert_eq!(ticks(&app), Some(after));
+    Ok(())
+}
+
+#[test]
+fn classic_bars_and_customisable_bar_are_independent() -> TestResult {
+    let (mut app, _, _outbox) = app()?;
+    let top = named(&mut app, "Status bar")?;
+    for (classic, custom) in [(true, true), (false, true), (true, false), (false, false)] {
+        {
+            let mut host = app.world_mut().non_send_mut::<HostOwner>();
+            let prefs = &mut host.settings.preferences;
+            prefs.compact_status = true;
+            prefs.status_panel_visible = false;
+            prefs.classic_status_bars = classic;
+            prefs.status_bar_visible = custom;
+        }
+        app.update();
+        let world = app.world_mut();
+        let grid = world
+            .query_filtered::<&Node, With<layout::VitalsGrid>>()
+            .single(world)?;
+        assert_eq!(grid.display == Display::Grid, classic);
+        assert_eq!(
+            world.get::<Node>(top).ok_or("top bar")?.display == Display::Flex,
+            custom
+        );
+    }
     Ok(())
 }

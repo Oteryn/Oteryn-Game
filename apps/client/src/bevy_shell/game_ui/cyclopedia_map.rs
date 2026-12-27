@@ -1,4 +1,5 @@
 //! Capability-57 exploration: confirmed area/subarea footprints and visible POIs.
+mod captions;
 mod terrain;
 use super::{GameModal, modal::ModalGuard};
 use crate::bevy_shell::{
@@ -14,10 +15,12 @@ use bevy::{
 use oteryn_client_ui::cyclopedia_map::{
     Intent, Panel, atlas_view, discovery_speed_tooltip, region_atlas_text,
 };
+use oteryn_client_ui::localization::{Language, current};
 use oteryn_client_ui_bevy as source;
 
 #[derive(Resource, Default)]
 struct State {
+    language: Language,
     flags: Vec<AtlasFlag>,
     hidden_flags: u8,
     surface: bool,
@@ -26,6 +29,7 @@ struct State {
     faded: u8,
     generation: u64,
     root: Option<Entity>,
+    controls: Option<Entity>,
     snapshot: Option<Panel>,
     serial: u64,
     /// A pressed Donate button (its window serial), sent once the gold editor settled.
@@ -56,7 +60,52 @@ enum Kind {
     Close,
 }
 
+#[derive(Component)]
+struct AtlasViewport;
+
+fn atlas_pane(commands: &mut Commands, parent: Entity, mut node: Node) -> Entity {
+    node.overflow = Overflow::clip();
+    let frame = commands.spawn((ChildOf(parent), node)).id();
+    let area = commands
+        .spawn((
+            ChildOf(frame),
+            bevy::ui_widgets::ScrollArea,
+            ScrollPosition::default(),
+            Node {
+                width: percent(100.),
+                height: percent(100.),
+                padding: UiRect::right(px(18.)),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(4.),
+                overflow: Overflow::scroll_y(),
+                ..default()
+            },
+        ))
+        .id();
+    super::hud_panes::scroll::spawn(commands, frame, None, area);
+    area
+}
+
+// Keep the server projection in its native coordinates, including flags and markers.
+fn fit_canvas(
+    viewports: Query<(&ComputedNode, &Children), With<AtlasViewport>>,
+    mut transforms: Query<&mut UiTransform>,
+) {
+    for (node, children) in &viewports {
+        let size = node.size() * node.inverse_scale_factor();
+        let scale = (size.x / 640.).min(size.y / 480.).max(0.001);
+        for child in children.iter() {
+            if let Ok(mut transform) = transforms.get_mut(child) {
+                if transform.scale != Vec2::splat(scale) {
+                    transform.scale = Vec2::splat(scale);
+                }
+            }
+        }
+    }
+}
+
 pub(super) fn install(app: &mut App) {
+    app.add_systems(Update, fit_canvas);
     app.init_resource::<State>()
         .init_resource::<terrain::Cache>()
         .add_systems(Update, (project, terrain::project).chain())
@@ -193,6 +242,14 @@ fn label(commands: &mut Commands, skins: &Skins, parent: Entity, text: impl Into
             text.into(),
             source::font(skins.font.clone(), false),
         ))
+        .insert((
+            TextLayout::default(),
+            Node {
+                max_width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
     commands.entity(parent).add_child(child);
 }
@@ -222,6 +279,7 @@ fn project(
     mut focus: ResMut<bevy::input_focus::InputFocus>,
     parents: Query<&ChildOf>,
     donation: Query<&EditableText, With<Donation>>,
+    scroll: Query<&ScrollPosition>,
 ) {
     let panel = owner
         .play
@@ -235,6 +293,7 @@ fn project(
     if state.generation != owner.generation() || panel.is_none() {
         remove_root(&mut state, &mut commands, &mut focus, &parents);
         state.snapshot = None;
+        state.controls = None;
         state.donate = None;
         state.flags.clear();
         state.hidden_flags = 0;
@@ -271,7 +330,10 @@ fn project(
             )
         })
         .unwrap_or_default();
-    if state.snapshot.as_ref() == Some(&panel) && state.flags == flags {
+    if state.language == current()
+        && state.snapshot.as_ref() == Some(&panel)
+        && state.flags == flags
+    {
         return;
     }
     // Let queued edits reach the old editor before preserving its draft and replacing it.
@@ -289,44 +351,140 @@ fn project(
     state.donate = pressed.then_some(state.serial);
     let root = commands
         .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(140.),
-                top: px(35.),
-                width: px(700.),
-                max_height: percent(90.),
-                padding: UiRect::all(px(10.)),
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
-            BackgroundColor(Color::srgb(0.08, 0.08, 0.08)),
-            GlobalZIndex(20),
             GameModal,
             crate::bevy_shell::ui::window_layout::WindowLayer("cyclopedia_map"),
+            GlobalZIndex(165),
             bevy::input_focus::tab_navigation::TabGroup {
-                order: 2,
+                order: 3,
                 modal: true,
             },
-            bevy::ui_widgets::ScrollArea,
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                height: percent(100.),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
         ))
         .id();
-    label(&mut commands, &skins, root, "Cyclopedia Map");
+    let window = commands
+        .spawn((
+            crate::bevy_shell::window_drag::DraggableDialog,
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
+            Node {
+                width: px(crate::bevy_shell::game_ui::otui::BOSS_W),
+                max_width: percent(96.),
+                height: px(crate::bevy_shell::game_ui::otui::BOSS_H),
+                max_height: percent(94.),
+                overflow: Overflow::clip(),
+                padding: UiRect {
+                    top: px(34.),
+                    bottom: px(10.),
+                    left: px(14.),
+                    right: px(14.),
+                },
+                flex_direction: FlexDirection::Column,
+                row_gap: px(5.),
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(root).add_child(window);
     use crate::bevy_shell::game_ui::cyclopedia_navigation::{Subject, bar};
     bar(
         &mut commands,
         &skins,
-        root,
+        window,
         owner.generation(),
         Subject::Map,
+    );
+    source::dialog_caption(
+        &mut commands,
+        window,
+        captions::caption("Cyclopedia Map"),
+        skins.font.clone(),
+    );
+    let body = commands
+        .spawn((
+            ChildOf(window),
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_height: px(0.),
+                column_gap: px(10.),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ))
+        .id();
+    let controls = atlas_pane(
+        &mut commands,
+        body,
+        Node {
+            width: px(184.),
+            flex_shrink: 0.,
+            ..default()
+        },
+    );
+    if let Some(pos) = state.controls.and_then(|e| scroll.get(e).ok()) {
+        commands.entity(controls).insert(pos.clone());
+    }
+    state.controls = Some(controls);
+    let right = commands
+        .spawn((
+            ChildOf(body),
+            Node {
+                flex_direction: FlexDirection::Column,
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                overflow: Overflow::clip(),
+                row_gap: px(4.),
+                ..default()
+            },
+        ))
+        .id();
+    let viewport = commands
+        .spawn((
+            ChildOf(right),
+            AtlasViewport,
+            Node {
+                width: percent(100.),
+                flex_basis: px(0.),
+                min_height: px(0.),
+                flex_grow: 1.,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BackgroundColor(Color::BLACK),
+        ))
+        .id();
+    let details = atlas_pane(
+        &mut commands,
+        right,
+        Node {
+            height: if panel.geometry.bounds.is_some() {
+                px(78.)
+            } else {
+                percent(50.)
+            },
+            ..default()
+        },
     );
     let bar = commands
         .spawn(Node {
             flex_wrap: FlexWrap::Wrap,
+            flex_shrink: 0.,
+            column_gap: px(4.),
+            row_gap: px(3.),
+            width: percent(100.),
             ..default()
         })
         .id();
-    commands.entity(root).add_child(bar);
+    commands.entity(controls).add_child(bar);
     for (caption, kind) in [
         (
             if state.surface {
@@ -379,13 +537,23 @@ fn project(
         }
         let button = commands
             .spawn((
-                source::button(skins.buttons.clone(), 130.),
+                source::button(skins.buttons.clone(), 164.),
                 Action {
                     generation: owner.generation(),
                     serial: state.serial,
                     kind,
                 },
             ))
+            .insert(Node {
+                width: px(164.),
+                min_height: px(24.),
+                padding: UiRect::axes(px(3.), px(2.)),
+                border: UiRect::all(px(1.)),
+                flex_shrink: 0.,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            })
             .observe(activate)
             .id();
         if kind != Kind::Close && (!panel.selected || panel.pending || panel.speed_pending)
@@ -397,10 +565,28 @@ fn project(
                 .entity(button)
                 .try_insert(bevy::ui::InteractionDisabled);
         }
-        label(&mut commands, &skins, button, caption);
+        commands
+            .spawn((
+                ChildOf(button),
+                source::text(
+                    captions::caption(caption),
+                    source::font(skins.font.clone(), false),
+                ),
+                source::ButtonCaption,
+                Node {
+                    max_width: percent(100.),
+                    ..default()
+                },
+            ))
+            .insert(TextLayout::justify(Justify::Center));
         commands.entity(bar).add_child(button);
     }
-    label(&mut commands, &skins, root, "Donation gold (1-10000000)");
+    label(
+        &mut commands,
+        &skins,
+        controls,
+        captions::caption("Donation gold (1-10000000)"),
+    );
     let mut gold = EditableText::new(draft.as_deref().unwrap_or(&panel.fields[0]));
     gold.max_characters = Some(64);
     gold.visible_lines = Some(1.);
@@ -415,7 +601,8 @@ fn project(
             TextLayout::default(),
             TextCursorStyle::default(),
             Node {
-                width: px(200.),
+                width: px(164.),
+                flex_shrink: 0.,
                 min_height: px(26.),
                 padding: px(4.).all(),
                 ..default()
@@ -423,13 +610,15 @@ fn project(
             BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
         ))
         .id();
-    commands.entity(root).add_child(field);
+    commands.entity(controls).add_child(field);
     label(
         &mut commands,
         &skins,
-        root,
+        details,
         if !panel.selected {
-            "Unavailable in this session".into()
+            captions::caption("Unavailable in this session").to_owned()
+        } else if current() == Language::Pl {
+            captions::details(&panel)
         } else {
             format!(
                 "{}\n{}\n{}",
@@ -440,33 +629,44 @@ fn project(
         },
     );
     if panel.selected && (panel.map.is_some() || panel.speed_unavailable) && !panel.speed_pending {
-        label(&mut commands, &skins, root, discovery_speed_tooltip(&panel));
+        label(
+            &mut commands,
+            &skins,
+            details,
+            discovery_speed_tooltip(&panel),
+        );
     }
     if let Some(message) = panel.raid_warnings.feedback {
-        label(&mut commands, &skins, root, message);
+        label(&mut commands, &skins, details, captions::feedback(message));
     } else if let Some(warnings) = &panel.raid_warnings.confirmed {
         let caption = if warnings.is_empty() {
             "No active raid warnings"
         } else {
             "Raid warnings: orange for areas, red for subareas"
         };
-        label(&mut commands, &skins, root, caption);
+        label(&mut commands, &skins, details, captions::caption(caption));
     }
     let drawing = atlas_view::project(&panel);
-    label(&mut commands, &skins, root, drawing.caption);
+    label(
+        &mut commands,
+        &skins,
+        details,
+        captions::map_heading(&panel, drawing.caption),
+    );
     let canvas = commands
         .spawn((
             Node {
                 width: px(640.),
                 height: px(480.),
                 min_height: px(480.),
+                flex_shrink: 0.,
                 overflow: Overflow::clip(),
                 ..default()
             },
             BackgroundColor(Color::BLACK),
         ))
         .id();
-    commands.entity(root).add_child(canvas);
+    commands.entity(viewport).add_child(canvas);
     if let Some(bounds) = panel.geometry.bounds {
         commands.spawn((
             ChildOf(canvas),
@@ -564,10 +764,13 @@ fn project(
     label(
         &mut commands,
         &skins,
-        root,
-        "Yellow diamonds: server-visible POIs. Exploration status refers to your current location, independently of the selected area.",
+        details,
+        captions::caption(
+            "Yellow diamonds: server-visible POIs. Exploration status refers to your current location, independently of the selected area.",
+        ),
     );
     state.root = Some(root);
+    state.language = current();
     state.snapshot = Some(panel);
 }
 fn spawn_flag(

@@ -600,7 +600,17 @@ fn stash_stow_and_withdraw_amount_limits_show_distinct_guidance() -> Result<(), 
                     link.stash_request(intent);
                     ready(&link).await?;
                     assert_eq!(link.stash_panel().feedback.as_deref(), Some(expected));
+                    assert_eq!(link.world_context_feedback(), None);
                 }
+                // The item menu stows without the window: the same text appears on screen.
+                link.stash_close();
+                link.stash_request(Intent::Stow(source.handle));
+                ready(&link).await?;
+                assert!(!link.stash_panel().open);
+                assert_eq!(
+                    link.world_context_feedback().as_deref(),
+                    Some("The requested amount exceeds the stash limit.")
+                );
                 drop(link);
                 task.await?;
                 Ok(())

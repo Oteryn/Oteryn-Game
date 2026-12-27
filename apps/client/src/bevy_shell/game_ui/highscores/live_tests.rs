@@ -168,6 +168,8 @@ fn open_highscores(link: crate::play::PlayLink) -> Result<App> {
         selector(
             &[crate::character_selection::CharacterRow {
                 character: oteryn_platform_client::native_login::OwnerCharacter {
+                    level: None,
+                    vocation: None,
                     character_id: "hero".into(),
                     world_id: "01020304-0506-7008-800a-0b0c0d0e0f02".into(),
                     name: "Own Hero".into(),
@@ -240,7 +242,7 @@ fn scenario() -> Result {
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|text| text.0 == "World: Current world")
+            .any(|text| text.0 == "Game World:")
     );
     assert!(
         app.world_mut()
@@ -248,12 +250,27 @@ fn scenario() -> Result {
             .iter(app.world())
             .any(|text| text.0.contains("World type unavailable"))
     );
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == "Current world")
+    );
+    // Dismissal and reselecting the active row must not submit a request.
+    click(&mut app, Kind::Menu(dropdown::Filter::Category))?;
+    click(&mut app, Kind::Dismiss)?;
+    assert!(app.world().resource::<State>().menu.is_none());
+    click(&mut app, Kind::Menu(dropdown::Filter::Vocation))?;
+    click(&mut app, Kind::PickVocation(0))?;
+    assert!(app.world().resource::<State>().menu.is_none());
+    assert_eq!(queries.lock().map_err(|e| e.to_string())?.len(), 1);
     for kind in [Kind::Category, Kind::Vocation] {
         click(&mut app, kind)?;
     }
     let world =
         wire::WorldId::decode(&[1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 2])
             .map_err(|e| format!("{e:?}"))?;
+    click(&mut app, Kind::Menu(dropdown::Filter::World))?;
     let named = app
         .world_mut()
         .query::<(Entity, &Action)>()
@@ -314,6 +331,22 @@ fn scenario() -> Result {
             .all(|q| q.snapshot_id == 7 && q.world == Some(world))
     );
     drop(queries);
+    for (filter, pick) in [
+        (dropdown::Filter::Category, Kind::PickCategory(7)),
+        (dropdown::Filter::Vocation, Kind::PickVocation(4)),
+    ] {
+        click(&mut app, Kind::Menu(filter))?;
+        click(&mut app, pick)?;
+        assert!(app.world().resource::<State>().menu.is_none());
+    }
+    let panel = app
+        .world()
+        .resource::<State>()
+        .seen
+        .as_ref()
+        .ok_or("missing ranking")?;
+    assert_eq!((panel.category, panel.vocation), (7, 4));
+
     // Closing removes the visible window and its controls.
     let close = app
         .world_mut()

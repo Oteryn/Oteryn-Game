@@ -2,14 +2,17 @@
 mod account_services;
 mod audio;
 mod audit;
-#[cfg(feature = "e2e-automation")]
 mod automation;
 mod controls;
 mod creature_bars;
-mod diagnostics;
+pub(crate) mod diagnostics;
+mod entry_footer;
 mod exit;
 mod frame_pacing;
+mod frame_profile;
 mod game_ui;
+#[cfg(feature = "system-profile")]
+mod system_profile;
 #[cfg(test)]
 pub(crate) use game_ui::{lifecycle_app, lifecycle_open_journal, paging_sweep_app};
 mod gameplay_dialogs;
@@ -20,6 +23,9 @@ mod live_assets;
 mod login;
 pub(crate) mod maintenance;
 mod owner;
+#[cfg(feature = "live-ui")]
+mod hud_preview;
+mod preview_selection;
 #[cfg(test)]
 pub(crate) use owner::offline_training_logout_status;
 mod render_settings;
@@ -46,20 +52,58 @@ pub struct Options {
     pub login_settings: Option<PathBuf>,
     /// `--smoke`: open the window, run a few frames and exit, for packaging checks.
     pub smoke: bool,
+    /// `--no-gui`: diagnostic run of the same client without a window or renderer. A scenario
+    /// plays it.
+    pub no_gui: bool,
 }
 /// Overrides the packaged `ui-assets` directory beside the executable.
 const UI_ASSETS_ENV: &str = "OTERYN_UI_ASSETS";
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StartupScreen {
+    Login,
+    StartLogin,
+    Options,
+    SelectionPreview,
+}
+/// The launcher already presented the account entry page.
+#[derive(Resource)]
+pub(super) struct LauncherLogin;
+
 impl Options {
     pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Self, String> {
+        Self::parse_startup(args).map(|(options, _)| options)
+    }
+    fn parse_startup(
+        args: impl IntoIterator<Item = OsString>,
+    ) -> Result<(Self, StartupScreen), String> {
+        let mut screen = StartupScreen::Login;
+        let mut start_login = false;
         let mut args = args.into_iter();
         let mut ui_assets = None;
         let mut preferences = crate::play::PreferenceStore::path();
         let mut ui_audit = None;
         let mut login_settings = crate::native_login::settings_path().ok();
         let mut smoke = false;
+        let mut no_gui = false;
         while let Some(argument) = args.next() {
+            if argument == "--start-login" {
+                start_login = true;
+                continue;
+            }
+            if argument == "--open-options" {
+                screen = StartupScreen::Options;
+                continue;
+            }
+            if argument == "--preview-selection" {
+                screen = StartupScreen::SelectionPreview;
+                continue;
+            }
             if argument == "--smoke" {
                 smoke = true;
+                continue;
+            }
+            if argument == "--no-gui" {
+                no_gui = true;
                 continue;
             }
             let target = match argument.to_str() {
@@ -76,6 +120,12 @@ impl Options {
                 .filter(|v| !v.is_empty())
                 .ok_or("Missing option path")?;
             *target = Some(PathBuf::from(value));
+        }
+        if start_login {
+            if screen != StartupScreen::Login {
+                return Err("--start-login cannot be combined with another startup screen".into());
+            }
+            screen = StartupScreen::StartLogin;
         }
         let ui_assets = ui_assets
             .or_else(|| std::env::var_os(UI_ASSETS_ENV).map(PathBuf::from))
@@ -95,54 +145,75 @@ impl Options {
             ui::validate_assets(&ui_assets)?;
             ui_assets
         };
-        Ok(Self {
-            ui_assets,
-            preferences,
-            ui_audit,
-            login_settings,
-            smoke,
-        })
+        Ok((
+            Self {
+                ui_assets,
+                preferences,
+                ui_audit,
+                login_settings,
+                smoke,
+                no_gui,
+            },
+            screen,
+        ))
     }
 }
 
 /// Called only by the executable. Headless tests never install WinitPlugin or run this loop.
 pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<(), Box<dyn std::error::Error>> {
-    #[cfg(feature = "e2e-automation")]
-    {
-        let automation = automation::Run::from_env()?;
-        let result = run_host(args, automation.as_ref());
-        match automation {
-            Some(run) => run.verify_exit(result),
-            None => result,
+    #[cfg(feature = "live-ui")]
+    let args = {
+        let args: Vec<_> = args.into_iter().collect();
+        if args.iter().any(|a| a == "--hud-preview") {
+            return hud_preview::run(args);
         }
-    }
-    #[cfg(not(feature = "e2e-automation"))]
-    {
-        run_host(args)
+        args
+    };
+    let automation = if crate::automation::ENABLED {
+        automation::Run::from_env()?
+    } else {
+        None
+    };
+    let result = run_host(args, automation.as_ref());
+    match automation {
+        Some(run) => run.verify_exit(result),
+        None => result,
     }
 }
 
 fn run_host(
     args: impl IntoIterator<Item = OsString>,
-    #[cfg(feature = "e2e-automation")] automation: Option<&automation::Run>,
+    automation: Option<&automation::Run>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let options = Options::parse(args)?;
-    #[cfg(feature = "e2e-automation")]
+    let (options, screen) = Options::parse_startup(args)?;
     if automation.is_some() && options.smoke {
         return Err("a scenario cannot run with --smoke".into());
     }
-    crate::desktop_startup::prepare(options.preferences.clone(), options.smoke);
-    let mut owner = HostOwner::new(options.preferences.clone())?;
-    owner.settings.use_background_preferences();
-    owner.configure_login(options.login_settings.clone(), |name| {
-        std::env::var(name).ok()
-    });
-    let plugins =
-        render_settings::plugins(options.smoke, owner.settings.preferences.graphics.engine);
+    if options.no_gui && (automation.is_none() || options.smoke) {
+        return Err(
+            "--no-gui needs the diagnostic mode and a scenario in OTERYN_CLIENT_SCENARIO".into(),
+        );
+    }
+    crate::desktop_startup::prepare(options.preferences.clone(), options.smoke || options.no_gui);
+    let owner = startup_owner(&options, screen)?;
+    let no_gui = options.no_gui;
+    let plugins = if no_gui {
+        render_settings::no_gui_plugins()
+    } else {
+        render_settings::plugins(options.smoke, owner.settings.preferences.graphics.engine)
+    };
     let mut app = build_app(options, owner, plugins);
-    #[cfg(feature = "e2e-automation")]
+    if no_gui {
+        render_settings::install_no_gui(&mut app);
+    }
     if let Some(automation) = automation {
         automation.install(&mut app);
+    }
+    login::install_chrome(&mut app);
+    entry_footer::install(&mut app);
+    if screen == StartupScreen::StartLogin {
+        app.insert_resource(LauncherLogin)
+            .add_systems(PreStartup, start_launcher_login);
     }
     // App::run transfers the app into its runner. HostOwner::drop owns shutdown there.
     match app.run() {
@@ -150,18 +221,82 @@ fn run_host(
         AppExit::Error(code) => Err(format!("Bevy event loop exited with {code}").into()),
     }
 }
+fn startup_owner(
+    options: &Options,
+    screen: StartupScreen,
+) -> Result<HostOwner, Box<dyn std::error::Error>> {
+    let mut owner = HostOwner::new(options.preferences.clone())?;
+    owner.settings.use_background_preferences();
+    owner.configure_login(options.login_settings.clone(), |name| {
+        std::env::var(name).ok()
+    });
+    owner.login.use_test_server_when_unconfigured();
+    owner.login.use_test_server_when_unconfigured();
+    match screen {
+        StartupScreen::Login | StartupScreen::StartLogin => owner.request_login(),
+        StartupScreen::Options => {
+            owner.open_graphics();
+        }
+        StartupScreen::SelectionPreview => preview_selection::open(&mut owner),
+    }
+    Ok(owner)
+}
+
+/// Submit once, using the same persisted settings and admission path as the login button.
+fn start_launcher_login(mut owner: NonSendMut<HostOwner>) {
+    if owner.login.form.settings.validate().is_ok() {
+        owner.submit_login();
+    } else {
+        owner.login.launcher_needs_configuration = true;
+    }
+}
+
+#[cfg(test)]
+mod launcher_login_tests;
+
+#[cfg(test)]
+#[test]
+fn launcher_options_flag_opens_the_existing_settings_before_login()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let mut args = vec![
+        OsString::from("--smoke"),
+        "--ui-assets".into(),
+        dir.path().join("assets").into(),
+        "--preferences".into(),
+        dir.path().join("preferences.json").into(),
+        "--login-settings".into(),
+        dir.path().join("login.json").into(),
+    ];
+    for requested in [false, true] {
+        if requested {
+            args.push("--open-options".into());
+        }
+        let (options, open) = Options::parse_startup(args.clone())?;
+        let mut owner = startup_owner(&options, open)?;
+        assert_eq!(owner.preferences_draft().is_some(), requested);
+        assert_eq!(owner.settings.open, requested);
+        assert_eq!(owner.login.visible, !requested);
+        assert!(owner.play.is_none());
+        owner.cancel();
+        owner.request_login();
+        assert!(owner.login.visible);
+    }
+    Ok(())
+}
 fn build_app(options: Options, owner: HostOwner, plugins: bevy::app::PluginGroupBuilder) -> App {
     let mut app = App::new();
     install_font_fallback(&mut app, &options.ui_assets);
+    app.insert_resource(ui::OptionalArt::scan(&options.ui_assets));
     if options.smoke {
         app.add_systems(Update, smoke_exit);
     }
-    // A packaging smoke run leaves the player's layout file alone.
+    // A smoke run or a run without a window leaves the player's layout file alone.
     let layout = game_ui::layout::LayoutStore::load(
         options
             .preferences
             .as_ref()
-            .filter(|_| !options.smoke)
+            .filter(|_| !options.smoke && !options.no_gui)
             .map(|path| path.with_file_name("client-window-layout.json")),
     );
     app.add_plugins(
@@ -242,18 +377,44 @@ fn build_app(options: Options, owner: HostOwner, plugins: bevy::app::PluginGroup
     account_services::install(&mut app);
     audio::install(&mut app);
     creature_bars::install(&mut app);
+    #[cfg(feature="live-ui")]
+    if !options.no_gui && !options.smoke { ui::toolbar::editor::install(&mut app); }
     app.add_plugins(diagnostics::DiagnosticsPlugin);
+    if !options.no_gui && !options.smoke {
+        diagnostics::gpu::install(&mut app);
+    }
     exit::install(&mut app);
     frame_pacing::install(&mut app);
+    frame_profile::install(&mut app);
     game_ui::install(&mut app);
     gameplay_dialogs::install(&mut app);
     health_circle::install(&mut app);
     hints::install(&mut app);
     login::install(&mut app);
     scene::smooth::install(&mut app);
+    preview_selection::install(&mut app);
     text_messages::install(&mut app);
     updater::install(&mut app, Some(options.ui_assets.clone()));
     window_drag::install(&mut app);
+    // These schedules contain hundreds of short systems, many serialized on
+    // HostOwner. Avoid per-system worker handoffs while retaining the render
+    // thread and parallel jobs inside each system.
+    #[cfg(feature = "parallel-ecs")]
+    if !options.no_gui && std::env::var_os("OTERYN_PARALLEL_SCHEDULES").is_none() {
+        use bevy::ecs::schedule::SingleThreadedExecutor;
+        use bevy::render::{Render, RenderApp};
+        app.edit_schedule(Update, |s| {
+            s.set_executor(SingleThreadedExecutor::new());
+        });
+        app.edit_schedule(PostUpdate, |s| {
+            s.set_executor(SingleThreadedExecutor::new());
+        });
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render.edit_schedule(Render, |s| {
+                s.set_executor(SingleThreadedExecutor::new());
+            });
+        }
+    }
     app
 }
 

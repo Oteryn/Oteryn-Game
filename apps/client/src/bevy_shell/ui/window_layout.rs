@@ -11,6 +11,9 @@ use bevy::{
 };
 use std::{collections::BTreeMap, io, path::Path};
 
+/// Content with its own secondary-click menu, independent of the window frame.
+#[derive(Component)]
+pub(in crate::bevy_shell) struct ContentMenu;
 mod menu;
 mod persistence;
 mod resize;
@@ -60,23 +63,31 @@ const fn geometry(width: f32, height: Option<f32>, min: [f32; 2]) -> Geometry {
     }
 }
 
+use crate::bevy_shell::game_ui::otui;
+const fn panel(size: [f32; 2], min: [f32; 2]) -> Geometry {
+    geometry(size[0], Some(size[1]), min)
+}
+
 /// Ordered by window id.
 pub(in crate::bevy_shell) const WINDOWS: &[(&str, Geometry)] = &[
-    ("bestiary", geometry(940., Some(650.), [660., 460.])),
-    ("bosstiary", geometry(650., None, [460., 300.])),
+    ("bestiary", panel(otui::CYCLOPEDIA, [660., 460.])),
+    (
+        "bosstiary",
+        geometry(otui::BOSS_W, Some(otui::BOSS_H), [460., 300.]),
+    ),
     ("chat", geometry(640., Some(200.), [320., 120.])),
-    ("cyclopedia", geometry(700., Some(538.), [560., 400.])),
-    ("cyclopedia_items", geometry(820., Some(620.), [580., 430.])),
-    ("cyclopedia_map", geometry(700., None, [490., 300.])),
+    ("cyclopedia", panel(otui::CYCLOPEDIA, [560., 400.])),
+    ("cyclopedia_items", panel(otui::CYCLOPEDIA, [580., 430.])),
+    ("cyclopedia_map", panel(otui::CYCLOPEDIA, [490., 300.])),
     ("depot", geometry(640., None, [450., 300.])),
     ("forge", geometry(760., None, [530., 300.])),
     ("gem_atelier", geometry(760., None, [530., 300.])),
-    ("highscores", geometry(1050., Some(620.), [740., 430.])),
-    ("houses", geometry(540., None, [380., 300.])),
-    ("imbuing", geometry(760., None, [530., 300.])),
+    ("highscores", panel(otui::HIGHSCORES, [698., 430.])),
+    ("houses", panel(otui::CYCLOPEDIA, [480., 420.])),
+    ("imbuing", panel(otui::IMBUING, [530., 300.])),
     ("item_details", geometry(482., None, [340., 300.])),
     ("journal", geometry(785., Some(620.), [550., 430.])),
-    ("market", geometry(1000., Some(634.), [800., 480.])),
+    ("market", panel(otui::MARKET, [800., 480.])),
     ("minimap", geometry(176., None, [176., 130.])),
     (
         "module.analytics_selector",
@@ -88,19 +99,19 @@ pub(in crate::bevy_shell) const WINDOWS: &[(&str, Geometry)] = &[
     ("module.vip", geometry(176., None, [176., 38.])),
     ("npc", geometry(600., None, [420., 350.])),
     ("options", geometry(685., Some(534.), [560., 420.])),
-    ("outfit", geometry(760., None, [530., 300.])),
-    ("prey", geometry(860., None, [600., 300.])),
-    ("proficiency", geometry(1000., Some(600.), [700., 420.])),
-    ("quick_loot", geometry(700., None, [490., 300.])),
-    ("reward_wall", geometry(760., None, [530., 300.])),
+    ("outfit", panel(otui::OUTFIT, [717., 360.])),
+    ("prey", panel(otui::PREY, [600., 300.])),
+    ("proficiency", panel(otui::PROFICIENCY, [700., 420.])),
+    ("quick_loot", panel(otui::QUICKLOOT, [490., 300.])),
+    ("reward_wall", panel(otui::REWARDWALL, [530., 300.])),
     ("satellite_map", geometry(500., None, [350., 300.])),
     ("selection", geometry(745., None, [560., 300.])),
-    ("stash", geometry(620., None, [430., 300.])),
-    ("store", geometry(940., Some(620.), [660., 430.])),
+    ("stash", panel(otui::STASH, [430., 300.])),
+    ("store", panel(otui::STORE, [660., 430.])),
     ("store_inbox", geometry(620., None, [430., 300.])),
-    ("task_board", geometry(650., None, [460., 300.])),
+    ("task_board", geometry(1000., None, [460., 300.])),
     ("team_finder", geometry(720., None, [500., 300.])),
-    ("wheel", geometry(780., None, [550., 300.])),
+    ("wheel", panel(otui::WHEEL, [550., 300.])),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -375,6 +386,7 @@ type Fonts<'w, 's> = Query<
 /// Clamps every window to the logical screen and projects sizes, position and zoom.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::bevy_shell) fn project(
+    #[cfg(feature = "live-ui")] preview: Option<Res<super::toolbar::widget_styles::Current>>,
     mut commands: Commands,
     mut layouts: ResMut<WindowLayouts>,
     screens: Query<&Window, With<PrimaryWindow>>,
@@ -390,6 +402,8 @@ pub(in crate::bevy_shell) fn project(
     let screen_changed = viewport != *seen;
     *seen = viewport;
     let changed = layouts.is_changed();
+    #[cfg(feature = "live-ui")]
+    let changed = changed || preview.as_ref().is_some_and(|p| p.is_changed());
     for (entity, id, mut node, transform) in &mut roots {
         let Some(layout) = layouts.0.get(id.0).copied() else {
             continue;
@@ -413,6 +427,11 @@ pub(in crate::bevy_shell) fn project(
         }
         if changed || screen_changed || id.is_added() {
             let mut projected = layout;
+            // Keep the editor projection out of the user's saved window sizes.
+            #[cfg(feature = "live-ui")]
+            if let Some(size) = preview.as_ref().and_then(|p| p.size(id.0)) {
+                projected.size = Some((size * layout.zoom).max(layout.min()));
+            }
             if let Some(viewport) = viewport {
                 projected.fit(viewport);
             }

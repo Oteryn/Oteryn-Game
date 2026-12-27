@@ -201,6 +201,7 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
             if !play.link.market_open_catalogue_book(ware.definition) {
                 return false;
             }
+            state.details_tab = false;
             state.selected = Some(ware.clone());
             state.dirty = true;
             return true;
@@ -234,7 +235,7 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
             let Some(definition) = panel.book_definition() else {
                 return false;
             };
-            // Details are drawn under the item book only.
+            // Personal listings must reopen the retained book first.
             if panel.view == MarketView::Browse {
                 MarketQuery::Statistics { definition }
             } else {
@@ -251,7 +252,12 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
                 && play.link.coin_market_open_bound();
         }
     };
-    play.link.market_query(query)
+    let accepted = play.link.market_query(query);
+    if accepted && matches!(action.kind, Kind::Statistics | Kind::Browse | Kind::Book(_)) {
+        state.details_tab = matches!(action.kind, Kind::Statistics);
+        state.dirty = true;
+    }
+    accepted
 }
 
 pub(super) fn finish_character_filter(owner: &HostOwner, state: &mut State) {

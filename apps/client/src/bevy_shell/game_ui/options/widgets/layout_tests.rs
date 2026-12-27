@@ -340,11 +340,8 @@ fn graphics_help_is_scoped_to_the_page_and_available_in_basic_options() -> TestR
         is_final: true,
     });
     app.update();
-    for id in [
-        "graphics.fullscreen",
-        "graphics.vsync",
-        "graphics.integer_scaling",
-    ] {
+    // Only fullscreen is shared with the compact Graphics section.
+    for id in ["graphics.fullscreen"] {
         let help = row(&mut app, &format!("{id}.help"))?;
         let detail = row(&mut app, &format!("{id}.help.text"))?;
         assert_eq!(

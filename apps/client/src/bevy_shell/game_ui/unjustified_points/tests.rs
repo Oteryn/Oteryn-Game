@@ -56,6 +56,31 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
     install(&mut app);
     app.update();
     let root = app.world().resource::<State>().root;
+    let window = root.ok_or("missing PvP panel")?;
+    let node = app.world().get::<Node>(window).ok_or("PvP layout")?;
+    assert_eq!(node.width, px(192.));
+    assert_eq!(node.min_height, px(80.));
+    assert_eq!(app.world().get::<GlobalZIndex>(window).unwrap().0, 150);
+    let toggle = app
+        .world_mut()
+        .query_filtered::<Entity, With<Toggle>>()
+        .single(app.world())?;
+    for (i, expanded) in [false, true, false].into_iter().enumerate() {
+        let world = app.world_mut();
+        let details = world
+            .query_filtered::<&Node, With<Details>>()
+            .single(world)?;
+        assert_eq!(details.display == Display::Flex, expanded);
+        let summary = world
+            .query_filtered::<&Node, With<Summary>>()
+            .single(world)?;
+        assert_eq!(summary.display == Display::Flex, !expanded);
+        if i == 2 {
+            break;
+        }
+        world.trigger(Activate { entity: toggle });
+        app.update();
+    }
     let labels: Vec<_> = app
         .world_mut()
         .query::<&Text>()
@@ -178,6 +203,17 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
     Ok(())
 }
 
+#[test]
+fn period_thresholds_follow_daily_weekly_monthly_rules() {
+    for (period, low, high) in [(0, 1. / 3., 2. / 3.), (1, 0.4, 0.6), (2, 0.4, 0.8)] {
+        assert_eq!(period_color(period, low), Color::srgb_u8(60, 178, 71));
+        assert_eq!(period_color(period, high), Color::srgb_u8(226, 168, 48));
+        assert_eq!(
+            period_color(period, high + 0.001),
+            Color::srgb_u8(230, 30, 30)
+        );
+    }
+}
 fn risk_count(app: &mut App) -> usize {
     app.world_mut()
         .query::<&RiskFill>()

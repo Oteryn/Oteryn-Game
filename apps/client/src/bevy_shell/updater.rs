@@ -152,7 +152,7 @@ fn project(
     mut state: NonSendMut<State>,
     owner: NonSend<HostOwner>,
     mut dialogs: Query<&mut Node, (With<Dialog>, Without<Action>)>,
-    mut actions: Query<(Entity, &Action, &mut Node), Without<Dialog>>,
+    mut actions: Query<(Entity, &Action, &mut Node, Has<InteractionDisabled>), Without<Dialog>>,
     mut status: Query<&mut Text, With<Status>>,
 ) {
     loop {
@@ -173,21 +173,29 @@ fn project(
     }
     let offline = owner.phase == Phase::Offline;
     for mut node in &mut dialogs {
-        node.display = if state.open && offline {
+        let display = if state.open && offline {
             Display::Flex
         } else {
             Display::None
         };
+        if node.display != display {
+            node.display = display;
+        }
     }
-    for (entity, action, mut node) in &mut actions {
+    for (entity, action, mut node, disabled) in &mut actions {
         if *action == Action::Open {
-            node.display = if offline {
+            let display = if offline {
                 Display::Flex
             } else {
                 Display::None
             };
+            if node.display != display {
+                node.display = display;
+            }
         }
-        if matches!(action, Action::Check | Action::Download | Action::Maintain) {
+        if disabled != state.pending.is_some()
+            && matches!(action, Action::Check | Action::Download | Action::Maintain)
+        {
             if state.pending.is_some() {
                 commands.entity(entity).insert(InteractionDisabled);
             } else {
@@ -196,6 +204,8 @@ fn project(
         }
     }
     for mut text in &mut status {
-        text.0.clone_from(&state.report);
+        if text.0 != state.report {
+            text.0.clone_from(&state.report);
+        }
     }
 }

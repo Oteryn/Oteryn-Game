@@ -87,7 +87,10 @@ impl RollingFile {
             *capped_date = Some(date.to_owned());
             return Ok(());
         }
-        file.write_all(text.as_bytes())
+        super::timed("log_write", || {
+            file.write_all(text.as_bytes()).map(|()| text.len())
+        })
+        .map(|_| ())
     }
     /// Removes the oldest other files beyond the count, then until the others use at most half
     /// of the cap; returns the size the others keep.
@@ -189,6 +192,7 @@ pub(super) struct Sink {
 pub(super) struct SinkWriter {
     sink: Sink,
     level: LineLevel,
+    site: String,
     buffer: Vec<u8>,
 }
 impl<'a> fmt::MakeWriter<'a> for Sink {
@@ -197,6 +201,7 @@ impl<'a> fmt::MakeWriter<'a> for Sink {
         SinkWriter {
             sink: self.clone(),
             level: LineLevel::Other,
+            site: String::new(),
             buffer: Vec::new(),
         }
     }
@@ -209,6 +214,12 @@ impl<'a> fmt::MakeWriter<'a> for Sink {
         SinkWriter {
             sink: self.clone(),
             level,
+            site: if matches!(level, LineLevel::Warn | LineLevel::Error) {
+                let module = meta.module_path().unwrap_or("unknown");
+                format!("{}:{}", module, meta.line().unwrap_or_default())
+            } else {
+                String::new()
+            },
             buffer: Vec::new(),
         }
     }
@@ -241,6 +252,11 @@ impl Drop for SinkWriter {
         if self.sink.ring {
             let mut level = self.level;
             for line in text.lines() {
+                match level {
+                    LineLevel::Error => super::capture::issue("ERROR", line, &self.site),
+                    LineLevel::Warn => super::capture::issue("WARN", line, &self.site),
+                    _ => {}
+                }
                 record_log_line(level, line);
                 level = LineLevel::Other;
             }
@@ -372,7 +388,15 @@ fn custom_layer(app: &mut App) -> Option<BoxedLayer> {
         .unwrap_or_else(PoisonError::into_inner)
         .take()?;
     let directives = environment().unwrap_or_else(|| setup.level.to_owned());
-    Some(file_layer(app, setup.base, &directives))
+    let logging = file_layer(app, setup.base, &directives);
+    #[cfg(feature = "system-profile")]
+    {
+        return Some(Box::new(
+            logging.and_then(super::super::system_profile::Timings),
+        ));
+    }
+    #[cfg(not(feature = "system-profile"))]
+    Some(logging)
 }
 
 fn file_layer(app: &mut App, base: Option<PathBuf>, directives: &str) -> BoxedLayer {

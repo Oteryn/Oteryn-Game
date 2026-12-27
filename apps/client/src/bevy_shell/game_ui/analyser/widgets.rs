@@ -1,8 +1,328 @@
+use super::super::{art, otui};
 use super::*;
 use bevy::{input_focus::tab_navigation::TabGroup, ui_widgets::ScrollArea};
 use oteryn_client_ui_bevy as source;
 
+#[derive(Component, Clone, Copy)]
+pub(super) struct Resize {
+    pub body: Entity,
+    nav: Entity,
+    overlay: Entity,
+    pub compact: f32,
+    expand: bool,
+}
+
+pub(super) fn resize(
+    event: On<Activate>,
+    controls: Query<&Resize>,
+    nodes: Query<&Node>,
+    guard: ModalGuard,
+    mut commands: Commands,
+) {
+    if !guard.allows(event.entity) {
+        return;
+    }
+    let Ok(button) = controls.get(event.entity) else {
+        return;
+    };
+    let (compact, expand) = (button.compact, button.expand);
+    let Ok(node) = nodes.get(button.body) else {
+        return;
+    };
+    let expanded = if expand {
+        node.height == px(compact)
+    } else {
+        node.display == Display::None && node.height != px(compact)
+    };
+    commands
+        .entity(button.nav)
+        .entry::<Node>()
+        .and_modify(move |mut nav| {
+            nav.display = if expanded {
+                Display::Flex
+            } else {
+                Display::None
+            };
+        });
+    if expand {
+        commands
+            .entity(button.body)
+            .try_insert(ScrollPosition::default());
+    }
+    if expand || node.display == Display::None {
+        commands
+            .entity(button.overlay)
+            .try_insert(navigation::Reveal);
+    }
+    commands
+        .entity(button.body)
+        .entry::<Node>()
+        .and_modify(move |mut node| {
+            if expand {
+                node.display = Display::Flex;
+                node.height = if node.height == px(compact) {
+                    px(288.)
+                } else {
+                    px(compact)
+                };
+            } else {
+                node.display = if node.display == Display::None {
+                    Display::Flex
+                } else {
+                    Display::None
+                };
+            }
+        });
+}
+
+#[path = "summary.rs"]
+mod summary;
+
+#[derive(Component)]
+pub(super) struct Reading;
+
+pub(super) struct Summary {
+    root: Entity,
+    caption: Entity,
+    rows: Vec<(Entity, String)>,
+    pub polish: Option<bool>,
+    meters: [Meter; 2],
+    goal_bar: Option<Entity>,
+}
+
+impl Summary {
+    pub fn update(
+        &mut self,
+        commands: &mut Commands,
+        skins: &Skins,
+        panel: oteryn_client_ui::analyser::Panel,
+        polish: bool,
+    ) {
+        let title = title(panel.tool);
+        let options = [
+            (Section::DpsGauge, Section::DpsGraph, Rate::Dps),
+            (Section::HpsGauge, Section::HpsGraph, Rate::Hps),
+        ]
+        .map(|(g, c, r)| {
+            (
+                panel
+                    .display
+                    .visible(g)
+                    .then(|| panel.display.targets.get(&r).copied().unwrap_or(0)),
+                panel.display.visible(c),
+            )
+        });
+        let tool = panel.tool;
+        let impact = tool == Tool::Impact;
+        let chart = match tool {
+            Tool::Loot => Some((
+                Some((Rate::Loot, Section::LootGauge)),
+                Some(Section::LootGraph),
+            )),
+            Tool::Supply => Some((
+                Some((Rate::Supply, Section::SupplyGauge)),
+                Some(Section::SupplyGraph),
+            )),
+            Tool::Xp => Some((Some((Rate::Xp, Section::XpGauge)), Some(Section::XpGraph))),
+            Tool::Input => Some((None, Some(Section::InputGraph))),
+            Tool::Damage | Tool::Healing => Some((None, None)),
+            _ => None,
+        }
+        .map(|(gauge, section)| {
+            let goal = gauge.and_then(|(rate, flag)| {
+                panel
+                    .display
+                    .visible(flag)
+                    .then(|| panel.display.targets.get(&rate).copied().unwrap_or(0))
+            });
+            (goal, section.is_none_or(|s| panel.display.visible(s)))
+        });
+        let targets = [Rate::Dps, Rate::Hps].map(|r| panel.display.targets.get(&r).copied());
+        let goal_xp = panel.goal_xp;
+        let currency_target = panel
+            .display
+            .targets
+            .get(
+                &(if tool == Tool::Supply {
+                    Rate::Supply
+                } else {
+                    Rate::Loot
+                }),
+            )
+            .copied();
+        let (mut data, history) = if tool == Tool::Party {
+            (summary::party(&panel, polish), Default::default())
+        } else {
+            oteryn_client_ui::analyser::compact_with_history(panel, polish)
+        };
+        let row_count = data.len();
+        let gained = data
+            .iter()
+            .find(|(k, _)| matches!(*k, "XP Gain" | "Zdobyte PD"))
+            .and_then(|(_, v)| v.parse::<u64>().ok())
+            .unwrap_or_default();
+        let progress = goal_xp.map_or(0., |goal| {
+            if goal == 0 {
+                100.
+            } else {
+                100. * gained as f32 / gained.saturating_add(goal) as f32
+            }
+        });
+        let chart_rate = data
+            .iter()
+            .find(|(k, _)| matches!(*k, "XP/h" | "PD/h" | "Per Hour" | "Na godzinę"))
+            .and_then(|(_, v)| v.trim_end_matches(" gp").parse::<f64>().ok())
+            .unwrap_or_default();
+        if let Some((Some(_), _)) = chart
+            && !data.is_empty()
+            && tool != Tool::Xp
+        {
+            data.push((
+                if polish { "Cel" } else { "Target" },
+                currency_target.map_or_else(|| "-".into(), |v| format!("{v} gp")),
+            ));
+        }
+        let rates = [1, 4].map(|i| {
+            data.get(i)
+                .and_then(|(_, v)| v.parse::<f64>().ok())
+                .unwrap_or_default()
+        });
+        // A high is a single confirmed hit/heal, not a sampled maximum DPS.
+        // Show the actual target next to each rate without changing the meter data.
+        if impact && data.len() == 6 {
+            for i in [1, 0] {
+                let base = i * 3;
+                data.swap(base + 1, base + 2);
+                let label = match (i, polish) {
+                    (0, true) => "Cel DPS",
+                    (0, false) => "Target DPS",
+                    (_, true) => "Cel HPS",
+                    (_, false) => "Target HPS",
+                };
+                let goal = targets[i].map_or_else(|| "-".into(), |v| v.to_string());
+                data.insert(base + 2, (label, goal));
+            }
+        }
+        if self.polish != Some(polish) || self.rows.len() != data.len() {
+            commands.entity(self.caption).try_insert(Text::new(title));
+            self.polish = Some(polish);
+            self.rows.clear();
+            self.meters = default();
+            self.goal_bar = None;
+            commands.entity(self.root).despawn_children();
+            for (index, (mut label, value)) in data.into_iter().enumerate() {
+                if (impact && index % 4 == 0) || (tool == Tool::Input && index == 0) {
+                    let heading = if tool == Tool::Input {
+                        if polish {
+                            "Przyjęte obrażenia"
+                        } else {
+                            "Received Damage"
+                        }
+                    } else {
+                        label
+                    };
+                    summary::heading(
+                        commands,
+                        self.root,
+                        skins,
+                        heading,
+                        if index == 0 { 0. } else { 4. },
+                    );
+                    label = if polish { "Razem" } else { "Total" };
+                }
+                match (tool, index) {
+                    (Tool::Loot | Tool::Supply, 2) => summary::divider(commands, self.root, 10.),
+                    (Tool::Impact, 2 | 6) => summary::divider(commands, self.root, 4.),
+                    (Tool::Hunting | Tool::Session, 1 | 2) => {
+                        summary::divider(commands, self.root, 17.)
+                    }
+                    _ => {}
+                }
+                let row = commands
+                    .spawn(Node {
+                        width: percent(100.),
+                        height: px(summary::row_height(tool, index, row_count)),
+                        flex_shrink: 0.,
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::SpaceBetween,
+                        column_gap: px(3.),
+                        ..default()
+                    })
+                    .id();
+                let key = commands
+                    .spawn((
+                        source::text(format!("{label}:"), source::font(skins.font.clone(), false)),
+                        Node {
+                            min_width: px(0.),
+                            overflow: Overflow::clip(),
+                            ..default()
+                        },
+                    ))
+                    .id();
+                let number = commands
+                    .spawn((
+                        Reading,
+                        source::text(&value, source::font(skins.font.clone(), false)),
+                        Node {
+                            flex_shrink: 0.,
+                            ..default()
+                        },
+                    ))
+                    .id();
+                commands
+                    .entity(number)
+                    .try_insert(TextColor(Color::srgb_u8(198, 198, 198)));
+                commands.entity(row).add_children(&[key, number]);
+                self.rows.push((number, value));
+                if impact && matches!(label, "DPS" | "HPS") {
+                    let i = usize::from(label == "HPS");
+                    self.meters[i] = Meter::spawn(commands, self.root, tool, i, skins, Some(row));
+                } else {
+                    commands.entity(self.root).add_child(row);
+                }
+            }
+            if !self.rows.is_empty() {
+                if tool == Tool::Xp {
+                    self.goal_bar = Some(summary::goal_bar(commands, self.root));
+                }
+                if chart.is_some() {
+                    self.meters[0] = Meter::spawn(commands, self.root, tool, 0, skins, None);
+                }
+                if matches!(tool, Tool::Input | Tool::Party) {
+                    summary::divider(commands, self.root, 5.);
+                }
+            }
+        } else {
+            for ((entity, old), (_, next)) in self.rows.iter_mut().zip(data) {
+                if *old != next {
+                    commands.entity(*entity).try_insert(Text::new(&next));
+                    *old = next;
+                }
+            }
+        }
+        if let Some(bar) = self.goal_bar {
+            commands
+                .entity(bar)
+                .entry::<Node>()
+                .and_modify(move |mut n| n.width = percent(progress));
+        }
+        if let Some(options) = chart {
+            self.meters[0].sync(commands, options, chart_rate, &history[0]);
+        }
+        if impact {
+            for (i, m) in self.meters.iter_mut().enumerate() {
+                m.sync(commands, options[i], rates[i], &history[i]);
+            }
+        }
+    }
+}
+
+#[path = "meter.rs"]
+mod meter;
+use meter::Meter;
+
 pub(super) struct Widgets {
+    pub summary: Summary,
     pub key: (u64, Tool),
     pub overlay: Entity,
     pub report: Entity,
@@ -19,68 +339,210 @@ pub(super) fn build(
     tool: Tool,
     capabilities: oteryn_client_ui::analyser::Capabilities,
 ) -> Widgets {
+    let compact = compact_height(tool);
     let overlay = commands
         .spawn((
             Overlay(tool),
-            GlobalZIndex(160),
+            navigation::Reveal,
             TabGroup {
                 order: 2,
                 modal: false,
             },
             Node {
-                position_type: PositionType::Absolute,
-                left: px(180.),
-                top: px(80.),
-                width: px(700.),
-                max_width: percent(95.),
-                max_height: percent(90.),
+                width: px(174.),
+                max_width: percent(100.),
+                flex_shrink: 0.,
+                border: UiRect::all(px(1.)),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            BorderColor::all(Color::srgb_u8(29, 29, 29)),
+            BackgroundColor(Color::srgb_u8(65, 65, 65)),
+        ))
+        .id();
+    let header = commands
+        .spawn((
+            Node {
+                height: px(otui::REPORT_HEADER),
+                flex_shrink: 0.,
+                padding: UiRect::horizontal(px(1.)),
+                align_items: AlignItems::Center,
+                column_gap: px(2.),
+                ..default()
+            },
+            BackgroundColor(Color::srgba_u8(0, 0, 0, 45)),
+        ))
+        .id();
+    let badge = match tool {
+        Tool::Hunting => "hunt",
+        Tool::Xp => "xp",
+        Tool::Impact => "impact",
+        Tool::Input => "shield",
+        Tool::Party => "party",
+        Tool::Loot => "coins",
+        Tool::Supply => "potion",
+        Tool::LootTracker => "drop",
+        Tool::Bosses => "boss",
+        _ => "chart",
+    };
+    let glyph = art::spawn(
+        commands,
+        &skins.font,
+        format!("report-{badge}"),
+        "",
+        Vec2::splat(otui::REPORT_ICON),
+    );
+    commands.entity(glyph).insert(Pickable::IGNORE);
+    commands.entity(header).add_child(glyph);
+    let mut caption_font = source::font(skins.font.clone(), false);
+    caption_font.font_size = bevy::text::FontSize::Px(if title(tool).chars().count() > 15 {
+        9.
+    } else {
+        11.
+    });
+    let caption = commands
+        .spawn((
+            source::text(title(tool), caption_font),
+            Node {
+                min_width: px(0.),
+                flex_grow: 1.,
+                overflow: Overflow::clip(),
                 ..default()
             },
         ))
         .id();
+    commands
+        .entity(caption)
+        .insert(TextLayout::linebreak(bevy::text::LineBreak::NoWrap));
+    commands
+        .entity(caption)
+        .insert((Pickable::IGNORE, TextColor(Color::srgb_u8(185, 185, 185))));
+    commands.entity(header).add_child(caption);
+    // Keep reports and all configuration fields in the same scroll surface:
+    // no overlapping floating windows and no hidden keyboard-only actions.
     let panel = commands
         .spawn((
-            crate::bevy_shell::window_drag::DraggableDialog,
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
-            Node {
-                width: px(700.),
-                max_width: percent(95.),
-                max_height: percent(90.),
-                padding: UiRect {
-                    left: px(12.),
-                    right: px(12.),
-                    top: px(24.),
-                    bottom: px(10.),
-                },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(8.),
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(overlay).add_child(panel);
-    source::dialog_caption(commands, panel, tool.title(), skins.font.clone());
-    let tracker_filter =
-        (tool == Tool::LootTracker).then(|| tracker::build(commands, skins, panel, generation));
-    let scroll = commands
-        .spawn((
             ScrollArea,
+            ScrollPosition::default(),
             Node {
+                height: px(compact),
                 width: percent(100.),
-                max_height: px(500.),
-                min_height: px(0.),
+                flex_shrink: 0.,
+                padding: UiRect {
+                    left: px(5.),
+                    right: px(super::super::otui::SCROLL_W + super::super::otui::SCROLL_RIGHT),
+                    bottom: px(3.),
+                    ..default()
+                },
+                row_gap: px(3.),
                 flex_direction: FlexDirection::Column,
                 overflow: Overflow::scroll_y(),
                 ..default()
             },
         ))
         .id();
+    let scroll = commands
+        .spawn(Node {
+            width: percent(100.),
+            min_width: px(0.),
+            flex_direction: FlexDirection::Column,
+            flex_shrink: 0.,
+            ..default()
+        })
+        .id();
+    let nav = navigation::spawn(commands, skins, panel, scroll);
+    commands
+        .entity(header)
+        .insert((
+            Pickable::default(),
+            menu::Header {
+                generation,
+                tool,
+                resize: Resize {
+                    body: panel,
+                    nav,
+                    overlay,
+                    compact,
+                    expand: true,
+                },
+            },
+        ))
+        .observe(menu::show);
+    let viewport = commands
+        .spawn(Node {
+            width: percent(100.),
+            flex_direction: FlexDirection::Column,
+            flex_shrink: 0.,
+            overflow: Overflow::clip(),
+            ..default()
+        })
+        .add_child(panel)
+        .id();
+    super::super::hud_panes::scroll::spawn(commands, viewport, None, panel);
+    commands
+        .entity(overlay)
+        .add_children(&[header, nav, viewport]);
+    for (index, key) in ["battle-sort", "widget-minimise", "widget-close"]
+        .into_iter()
+        .enumerate()
+    {
+        let button = art::fixed(commands, &skins.font, key, Vec2::splat(otui::REPORT_ICON));
+        commands.entity(button).insert((
+            bevy::ui_widgets::Button,
+            bevy::input_focus::tab_navigation::TabIndex(0),
+        ));
+        if index == 2 {
+            commands.entity(button).insert(Control {
+                generation,
+                tool,
+                reset: false,
+            });
+        } else if index == 0 {
+            commands
+                .entity(button)
+                .insert(menu::Trigger(header))
+                .observe(menu::toggle);
+        } else {
+            commands
+                .entity(button)
+                .insert(Resize {
+                    body: panel,
+                    nav,
+                    overlay,
+                    compact,
+                    expand: index == 0,
+                })
+                .observe(resize);
+        }
+        commands.entity(header).add_child(button);
+    }
+    let summary_root = commands
+        .spawn(Node {
+            width: percent(100.),
+            flex_shrink: 0.,
+            flex_direction: FlexDirection::Column,
+            ..default()
+        })
+        .id();
+    commands.entity(scroll).add_child(summary_root);
     let report = commands
         .spawn((
             Report,
             source::text("", source::font(skins.font.clone(), false)),
         ))
-        .try_insert(TextLayout::default())
+        .try_insert((
+            TextLayout {
+                linebreak: bevy::text::LineBreak::WordOrCharacter,
+                ..default()
+            },
+            Node {
+                width: percent(100.),
+                min_width: px(0.),
+                flex_shrink: 0.,
+                ..default()
+            },
+            TextColor(Color::srgb_u8(217, 217, 210)),
+        ))
         .id();
     commands.entity(scroll).add_child(report);
     commands.entity(panel).add_child(scroll);
@@ -94,6 +556,8 @@ pub(super) fn build(
         commands.entity(scroll).add_child(rows);
         rows
     });
+    let tracker_filter =
+        (tool == Tool::LootTracker).then(|| tracker::build(commands, skins, panel, generation));
     let goal = matches!(tool, Tool::Xp | Tool::Hunting | Tool::Session);
     let prices = matches!(
         tool,
@@ -105,7 +569,8 @@ pub(super) fn build(
         let inputs = commands
             .spawn(Node {
                 flex_wrap: FlexWrap::Wrap,
-                column_gap: px(6.),
+                row_gap: px(2.),
+                flex_shrink: 0.,
                 ..default()
             })
             .id();
@@ -119,8 +584,8 @@ pub(super) fn build(
             (6, "Rate target"),
             (7, "New report file path"),
             (8, "Boss name"),
-            (9, tr!("Creature race number")),
-            (10, tr!("Kill target")),
+            (9, "Creature race number"),
+            (10, "Kill target"),
         ] {
             if (index == 0 && !goal)
                 || ((1..=2).contains(&index) && !prices)
@@ -139,7 +604,13 @@ pub(super) fn build(
                 })
                 .id();
             let label = commands
-                .spawn(source::text(label, source::font(skins.font.clone(), false)))
+                .spawn((
+                    source::text(
+                        labels::translate(label),
+                        source::font(skins.font.clone(), false),
+                    ),
+                    labels::Label(label),
+                ))
                 .id();
             let field = commands
                 .spawn((
@@ -160,7 +631,9 @@ pub(super) fn build(
                     TextColor(source::TEXT_COLOR),
                     bevy::input_focus::tab_navigation::TabIndex(0),
                     Node {
-                        width: px(160.),
+                        width: percent(100.),
+                        padding: UiRect::axes(px(4.), px(3.)),
+                        overflow: Overflow::clip(),
                         height: px(if index == 3 { 64. } else { 24. }),
                         ..default()
                     },
@@ -174,7 +647,8 @@ pub(super) fn build(
         let actions = commands
             .spawn(Node {
                 flex_wrap: FlexWrap::Wrap,
-                column_gap: px(6.),
+                row_gap: px(2.),
+                flex_shrink: 0.,
                 ..default()
             })
             .id();
@@ -211,17 +685,17 @@ pub(super) fn build(
                 controls.extend([
                     (
                         ConfigKind::PartyValuation(ValuationSource::Market),
-                        tr!("Use market prices"),
+                        "Use market prices",
                     ),
                     (
                         ConfigKind::PartyValuation(ValuationSource::Leader),
-                        tr!("Use leader prices"),
+                        "Use leader prices",
                     ),
                 ]);
             }
         }
         if tool == Tool::Loot && capabilities.npc_prices {
-            controls.push((ConfigKind::NpcPrices, tr!("NPC mean buy prices")));
+            controls.push((ConfigKind::NpcPrices, "NPC mean buy prices"));
         }
         if tool == Tool::Bosses {
             controls.extend([
@@ -232,9 +706,9 @@ pub(super) fn build(
         }
         if tool == Tool::Kills {
             controls.extend([
-                (ConfigKind::KillGoal(true), tr!("Set kill goal")),
-                (ConfigKind::KillGoal(false), tr!("Remove kill goal")),
-                (ConfigKind::TaskRefresh, tr!("Refresh hunting tasks")),
+                (ConfigKind::KillGoal(true), "Set kill goal"),
+                (ConfigKind::KillGoal(false), "Remove kill goal"),
+                (ConfigKind::TaskRefresh, "Refresh hunting tasks"),
             ]);
         }
         controls.extend(rates.map(|(_, rate, label)| (ConfigKind::Target(*rate), *label)));
@@ -253,7 +727,7 @@ pub(super) fn build(
         for (kind, label) in controls {
             let button = commands
                 .spawn((
-                    source::button(skins.buttons.clone(), 130.),
+                    source::button(skins.buttons.clone(), 156.),
                     ConfigControl {
                         generation,
                         tool,
@@ -262,7 +736,10 @@ pub(super) fn build(
                 ))
                 .id();
             let caption = commands
-                .spawn(source::button_caption(label, skins.font.clone()))
+                .spawn((
+                    source::button_caption(labels::translate(label), skins.font.clone()),
+                    labels::Label(label),
+                ))
                 .id();
             commands.entity(button).add_child(caption);
             commands.entity(actions).add_child(button);
@@ -271,7 +748,7 @@ pub(super) fn build(
     }
     let buttons = commands
         .spawn(Node {
-            column_gap: px(8.),
+            row_gap: px(2.),
             flex_wrap: FlexWrap::Wrap,
             flex_shrink: 0.,
             ..default()
@@ -291,7 +768,7 @@ pub(super) fn build(
     for (label, boss) in queries {
         let button = commands
             .spawn((
-                source::button(skins.buttons.clone(), 130.),
+                source::button(skins.buttons.clone(), 156.),
                 Refresh {
                     generation,
                     tool,
@@ -300,7 +777,10 @@ pub(super) fn build(
             ))
             .id();
         let caption = commands
-            .spawn(source::button_caption(label, skins.font.clone()))
+            .spawn((
+                source::button_caption(labels::translate(label), skins.font.clone()),
+                labels::Label(label),
+            ))
             .id();
         commands.entity(button).add_child(caption);
         commands.entity(buttons).add_child(button);
@@ -308,14 +788,14 @@ pub(super) fn build(
     let reset_label = if tool == Tool::Hunting {
         "Start new session"
     } else if tool == Tool::Party && capabilities.party_interval {
-        tr!("Reset party interval")
+        "Reset party interval"
     } else {
         "Reset session"
     };
     for (reset, label) in [(true, reset_label), (false, "Close")] {
         let button = commands
             .spawn((
-                source::button(skins.buttons.clone(), 110.),
+                source::button(skins.buttons.clone(), 156.),
                 Control {
                     generation,
                     tool,
@@ -324,13 +804,24 @@ pub(super) fn build(
             ))
             .id();
         let caption = commands
-            .spawn(source::button_caption(label, skins.font.clone()))
+            .spawn((
+                source::button_caption(labels::translate(label), skins.font.clone()),
+                labels::Label(label),
+            ))
             .id();
         commands.entity(button).add_child(caption);
         commands.entity(buttons).add_child(button);
     }
     commands.entity(panel).add_child(buttons);
     Widgets {
+        summary: Summary {
+            root: summary_root,
+            caption,
+            rows: Vec::new(),
+            polish: None,
+            meters: default(),
+            goal_bar: None,
+        },
         key: (generation, tool),
         overlay,
         report,
@@ -339,5 +830,39 @@ pub(super) fn build(
         boss_rows,
         needs_cooldowns: tool == Tool::Bosses,
         tracker_filter,
+    }
+}
+
+// The dock adds a 16 px caption and a 1 px border at either edge.
+fn compact_height(tool: Tool) -> f32 {
+    match tool {
+        Tool::Loot
+        | Tool::Supply
+        | Tool::Input
+        | Tool::Damage
+        | Tool::Healing
+        | Tool::Hunting
+        | Tool::Xp
+        | Tool::Impact => super::super::otui::ANALYSER_H - otui::REPORT_HEADER - 2.,
+        Tool::Session | Tool::Party | Tool::Bosses => {
+            super::super::otui::ANALYSER_H - otui::REPORT_HEADER - 2.
+        }
+        Tool::Overview => 158.,
+        _ => 174.,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn standard_analyser_height_includes_caption_and_border() {
+    for tool in [
+        Tool::Xp,
+        Tool::Loot,
+        Tool::Hunting,
+        Tool::Impact,
+        Tool::Supply,
+        Tool::Input,
+    ] {
+        assert_eq!(compact_height(tool) + otui::REPORT_HEADER + 2., 225.);
     }
 }

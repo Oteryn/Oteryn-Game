@@ -92,6 +92,69 @@ fn creature_click_dispatches_attack_and_reduces_the_report() -> Result<(), Batch
     outbox.battle_result(CombatReport::Attack(AttackIntentDisposition::Ok), None, None);
     assert_eq!(view.tick(&link), Ok(()));
     assert!(view.combat_status().ends_with("Attacking"));
+
+    let active = Some(oteryn_session::ActorCombatState {
+        target: Some(target),
+        modes: oteryn_session::FightModes::DEFAULT,
+        in_fight: true,
+    });
+    outbox.battle_publish(active, Some(0), &[entity]);
+    assert_eq!(view.tick(&link), Ok(()));
+    assert_eq!(link.battle_panel().feedback, Some("Attacking"));
+    // The entity delta may arrive before the combat target is cleared.
+    outbox.battle_publish(active, Some(0), &[]);
+    assert_eq!(view.tick(&link), Ok(()));
+    assert_eq!(link.battle_panel().feedback, None);
+    assert!(!view.combat_status().ends_with("Attacking"));
+
+    for replacement in [
+        WorldSpatialEntity {
+            detail: oteryn_session::EntityDetail::Actor {
+                direction: StepDirection::South,
+                appearance_ref: 1,
+                health_percent: 0,
+            },
+            ..entity
+        },
+        WorldSpatialEntity {
+            entity: oteryn_session::EntityRef {
+                generation: 2,
+                ..target
+            },
+            ..entity
+        },
+    ] {
+        outbox.battle_result(
+            CombatReport::Attack(AttackIntentDisposition::Ok),
+            active,
+            None,
+        );
+        outbox.battle_publish(active, Some(0), &[replacement]);
+        assert_eq!(view.tick(&link), Ok(()));
+        assert_eq!(link.battle_panel().feedback, None);
+        assert!(!view.combat_status().ends_with("Attacking"));
+    }
+
+    // A kill in the same frame as the acceptance must not revive the caption.
+    outbox.battle_result(
+        CombatReport::Attack(AttackIntentDisposition::Ok),
+        active,
+        None,
+    );
+    outbox.battle_publish(None, Some(0), &[entity]);
+    assert_eq!(view.tick(&link), Ok(()));
+    assert_eq!(link.battle_panel().feedback, None);
+    assert!(!view.combat_status().ends_with("Attacking"));
+
+    outbox.battle_result(
+        CombatReport::Attack(AttackIntentDisposition::Rejected),
+        None,
+        None,
+    );
+    outbox.battle_publish(None, Some(0), &[]);
+    assert_eq!(view.tick(&link), Ok(()));
+    assert_eq!(link.battle_panel().feedback, Some("Attack refused"));
+    assert!(view.combat_status().ends_with("Attack refused"));
     Ok(())
 }
 

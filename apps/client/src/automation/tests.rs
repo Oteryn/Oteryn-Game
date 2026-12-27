@@ -323,3 +323,96 @@ fn automation_move_tries_each_direction_after_a_reply_then_fails() {
         },
     );
 }
+
+#[test]
+fn automation_accepts_repeated_moves_and_waits_only_in_the_world() {
+    let source = |kinds: &[&str]| {
+        let steps = kinds
+            .iter()
+            .map(|kind| format!(r#"{{"kind":"{kind}","timeout_seconds":1}}"#))
+            .collect::<Vec<_>>();
+        format!(r#"{{"steps":[{}]}}"#, steps.join(","))
+    };
+    let entry = [
+        "login",
+        "select_character",
+        "await_admitted",
+        "await_snapshot",
+    ];
+    for world in [
+        vec!["move_one_tile", "wait", "move_one_tile", "wait", "logout"],
+        vec!["wait", "wait"],
+    ] {
+        let kinds = [entry.as_slice(), &world].concat();
+        assert!(Scenario::parse(&source(&kinds), "json").is_ok());
+    }
+    for kinds in [
+        vec!["wait"],
+        vec!["login", "wait"],
+        [entry.as_slice(), &["logout", "wait"]].concat(),
+        [entry.as_slice(), &["logout", "logout"]].concat(),
+        [entry.as_slice(), &["wait", "login"]].concat(),
+    ] {
+        assert!(Scenario::parse(&source(&kinds), "json").is_err());
+    }
+}
+
+#[test]
+fn automation_wait_ends_after_its_time_or_on_a_session_failure() {
+    let start = Instant::now();
+    let wait = || {
+        let steps = vec![Step {
+            kind: StepKind::Wait,
+            timeout_seconds: 10,
+        }];
+        Driver::new(Scenario { steps }, start)
+    };
+    let mut driver = wait();
+    let mut observation = Observation::default();
+    assert_eq!(
+        driver.advance(start + Duration::from_secs(9), &observation),
+        Transition::Wait
+    );
+    assert_eq!(
+        driver.advance(start + Duration::from_secs(10), &observation),
+        Transition::StepOk {
+            index: 1,
+            kind: StepKind::Wait
+        },
+    );
+    observation.failure = Some("session_ended");
+    assert_eq!(
+        wait().advance(start + Duration::from_secs(10), &observation),
+        Transition::Failed {
+            index: 1,
+            kind: Some(StepKind::Wait),
+            reason: "session_ended"
+        },
+    );
+}
+
+#[test]
+fn automation_repeated_moves_each_need_a_new_reply_and_turn_the_first_direction() {
+    let start = Instant::now();
+    let steps = (0..5)
+        .map(|_| Step {
+            kind: StepKind::MoveOneTile,
+            timeout_seconds: 10,
+        })
+        .collect();
+    let mut driver = Driver::new(Scenario { steps }, start);
+    for (index, direction) in [0, 1, 2, 3, 0].into_iter().enumerate() {
+        let count = index as u64;
+        // The previous step's accepted reply does not complete this one.
+        let before = replies(count, count > 0);
+        assert_eq!(driver.advance(start, &before), Transition::Move(direction));
+        assert_eq!(driver.advance(start, &before), Transition::Wait);
+        assert_eq!(
+            driver.advance(start, &replies(count + 1, true)),
+            Transition::StepOk {
+                index: index + 1,
+                kind: StepKind::MoveOneTile
+            },
+        );
+    }
+}

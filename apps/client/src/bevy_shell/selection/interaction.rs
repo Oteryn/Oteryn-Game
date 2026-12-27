@@ -3,7 +3,7 @@ use super::*;
 
 pub(super) fn activate(
     event: On<Activate>,
-    choices: Query<(&Target, Has<InteractionDisabled>)>,
+    choices: Query<(&Target, Has<InteractionDisabled>, Option<&Stage>)>,
     guard: ModalGuard,
     mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<PickerState>,
@@ -11,11 +11,40 @@ pub(super) fn activate(
     if !guard.allows(event.entity) {
         return;
     }
-    let Ok((target, disabled)) = choices.get(event.entity) else {
+    let Ok((target, disabled, stage)) = choices.get(event.entity) else {
         return;
     };
-    if disabled || state.request != Some(target.request) {
+    if disabled
+        || state.request != Some(target.request)
+        || (!matches!(target.choice, Choice::Topology(..) | Choice::TopologyCancel)
+            && stage.copied().unwrap_or(Stage::Characters) != state.route.stage)
+    {
         return;
+    }
+    if let Some(req) = owner
+        .selection
+        .topology_pending()
+        .filter(|r| r.id == target.request)
+    {
+        match target.choice {
+            Choice::Route(e) => {
+                state.pick_directory(req, e);
+                return;
+            }
+            Choice::Cancel => {
+                owner.cancel_login();
+                return;
+            }
+            Choice::Next => {
+                if let Some(&Entry::Channel(i, j)) =
+                    state.route.channels.get(state.route.channel_cursor)
+                {
+                    owner.selection.respond_topology(target.request, i, j);
+                }
+                return;
+            }
+            _ => {}
+        }
     }
     match target.choice {
         Choice::Topology(world, channel) => {
@@ -44,25 +73,26 @@ pub(super) fn activate(
         return;
     };
     let action = match target.choice {
-        Choice::Row(index) => {
-            if request.rows.get(index).is_some_and(|row| row.available) {
-                if state.selected != Some(index) {
-                    state.channel = None;
-                }
-                state.selected = Some(index);
-            }
+        Choice::Row(index) if state.route.stage == Stage::Characters => {
+            state.select_row(index, &request.rows);
             None
         }
-        Choice::Channel => {
-            if let Some(row) = state.selected.and_then(|index| request.rows.get(index)) {
-                state.channel = match state.channel {
-                    None if !row.channels.is_empty() => Some(0),
-                    Some(index) if index + 1 < row.channels.len() => Some(index + 1),
-                    _ => None,
-                };
-            }
+        Choice::Route(entry) => {
+            state.choose(entry, &request.rows);
             None
         }
+        Choice::Next => {
+            if realm_view::blocked(request.id, state.route.channel.as_deref()) {
+                return;
+            }
+            state.proceed(&request.rows);
+            None
+        }
+        Choice::Channel | Choice::Back => {
+            state.back(&request.rows);
+            None
+        }
+        Choice::Row(_) => None,
         Choice::Play | Choice::Train => state
             .selected
             .and_then(|index| request.rows.get(index))
@@ -99,10 +129,8 @@ pub(super) fn activate(
         if matches!(action, SelectionAction::Cancel) {
             owner.cancel_picker(target.request);
         } else {
-            #[cfg(feature = "e2e-automation")]
             let play = matches!(action, SelectionAction::Play { .. });
             let _accepted = owner.selection.respond(target.request, action);
-            #[cfg(feature = "e2e-automation")]
             if play && _accepted {
                 owner.automation_mark(crate::automation::trace::Milestone::CharacterSelected);
             }
@@ -113,6 +141,8 @@ pub(super) fn activate(
 
 /// Escape replies through the same request identity as the Cancel button.
 pub(in crate::bevy_shell) fn keyboard(
+    mut commands: Commands,
+    menus: Query<(Entity, &Node), With<crate::bevy_shell::login::help::HelpMenu>>,
     mut keys: MessageReader<bevy::input::keyboard::KeyboardInput>,
     roots: Query<Entity, With<Picker>>,
     guard: ModalGuard,
@@ -145,8 +175,18 @@ pub(in crate::bevy_shell) fn keyboard(
             continue;
         };
         if key.key_code == KeyCode::Escape {
+            if crate::bevy_shell::login::help::dismiss(&mut commands, &menus) {
+                continue;
+            }
             let id = request.id;
-            owner.cancel_picker(id);
+            if state.back(&request.rows) {
+                state.revision = state.revision.wrapping_add(1);
+            } else {
+                owner.cancel_picker(id);
+            }
+            continue;
+        }
+        if state.welcome {
             continue;
         }
         let forward = match key.key_code {
@@ -154,6 +194,11 @@ pub(in crate::bevy_shell) fn keyboard(
             KeyCode::ArrowUp => false,
             _ => continue,
         };
+        if state.route.stage != Stage::Characters {
+            state.browse(forward, &request.rows);
+            state.revision = state.revision.wrapping_add(1);
+            continue;
+        }
         let position = state
             .selected
             .and_then(|current| state.order.iter().position(|&row| row == current));
@@ -174,9 +219,8 @@ pub(in crate::bevy_shell) fn keyboard(
                 .find(|&i| request.rows[i].available)
         };
         if let Some(next) = next {
-            state.selected = Some(next);
+            state.select_row(next, &request.rows);
             state.reveal_selection = true;
-            state.channel = None;
             state.last_click = None;
             state.revision = state.revision.wrapping_add(1);
         }
@@ -211,6 +255,9 @@ pub(super) fn row_click(
     else {
         return;
     };
+    if state.route.stage != Stage::Characters || !state.order.contains(&index) {
+        return;
+    }
     let Some(row) = request.rows.get(index).filter(|row| row.available) else {
         return;
     };
@@ -226,10 +273,7 @@ pub(super) fn row_click(
     if !request.training_only() && (double || event.count >= 2) {
         let action = SelectionAction::Play {
             character_id: row.character.character_id.clone(),
-            channel_id: state
-                .channel
-                .and_then(|channel| row.channels.get(channel))
-                .map(|channel| channel.id.clone()),
+            channel_id: state.route.channel.clone(),
         };
         owner.selection.respond(target.request, action);
         state.last_click = None;

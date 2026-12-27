@@ -1,6 +1,18 @@
 //! HUD widget setup and the combat control column.
 use super::*;
 
+// Static vertical shading only. Vitals updates change the existing fill width.
+fn vital_ramp([top, middle, highlight, base]: [[u8; 3]; 4]) -> BackgroundGradient {
+    let stop =
+        |[r, g, b]: [u8; 3], offset: f32| ColorStop::new(Color::srgb_u8(r, g, b), percent(offset));
+    BackgroundGradient::from(LinearGradient::to_bottom(vec![
+        stop(top, 0.),
+        stop(middle, 46.),
+        stop(highlight, 82.),
+        stop(base, 100.),
+    ]))
+}
+
 pub(super) fn setup(
     mut commands: Commands,
     regions: Res<super::super::GameRegions>,
@@ -8,14 +20,22 @@ pub(super) fn setup(
     status_bar: Option<Res<super::super::StatusBar>>,
     skins: Res<Skins>,
     overlay: Res<DevOverlay>,
+    hierarchy: Query<&ChildOf>,
+    children: Query<&Children>,
 ) {
     commands.entity(regions.vitals).try_insert(Node {
         width: percent(100.),
         flex_shrink: 0.,
         flex_direction: FlexDirection::Column,
-        row_gap: px(2.),
+        row_gap: px(1.),
+        padding: UiRect::axes(px(3.), px(1.)),
+        border: UiRect::vertical(px(1.)),
         ..default()
     });
+    commands.entity(regions.vitals).insert((
+        BackgroundColor(Color::srgb_u8(35, 35, 35)),
+        BorderColor::all(Color::srgb_u8(78, 78, 78)),
+    ));
     let font = source::font(skins.font.clone(), false);
     let row = |commands: &mut Commands| {
         commands
@@ -29,32 +49,86 @@ pub(super) fn setup(
             })
             .id()
     };
-    for (mana, color, key) in [
+    let vitals = commands
+        .spawn((
+            VitalsGrid,
+            Node {
+                width: percent(100.),
+                display: Display::Grid,
+                flex_shrink: 0.,
+                grid_template_columns: vec![GridTrack::flex(1.)],
+                // 12 px rows centred at y=12 and y=26.
+                height: px(otui::VITAL_H),
+                grid_template_rows: RepeatedGridTrack::px(2, 12.),
+                row_gap: px(otui::VITAL_GAP),
+                padding: UiRect {
+                    top: px(otui::VITAL_TOP),
+                    ..UiRect::horizontal(px(8. - SIDE_INSET))
+                },
+                ..default()
+            },
+        ))
+        .id();
+    // The classic bars have an independent visibility switch. Keep them out
+    // of the resources panel so the latter can safely be collapsed.
+    if let Ok(parent) = hierarchy.get(regions.equipment)
+        && let Ok(siblings) = children.get(parent.parent())
+        && let Some(index) = siblings.iter().position(|id| id == regions.equipment)
+    {
+        commands
+            .entity(parent.parent())
+            .insert_children(index, &[vitals]);
+    } else {
+        commands.entity(regions.vitals).add_child(vitals);
+    }
+    for (mana, ramp, key) in [
         (
             false,
-            crate::bevy_shell::health_circle::health_colour(0, 0),
+            [[128, 49, 48], [206, 73, 71], [255, 122, 118], [204, 91, 88]],
             "status-health",
         ),
-        (true, Color::srgb_u8(0, 70, 180), "status-mana"),
+        (
+            true,
+            [[52, 48, 132], [76, 72, 207], [128, 124, 255], [95, 92, 206]],
+            "status-mana",
+        ),
     ] {
         let line = row(&mut commands);
+        commands
+            .entity(line)
+            .entry::<Node>()
+            .and_modify(|mut line| {
+                line.height = px(12.);
+                line.column_gap = px(0.);
+            });
         let icon = super::super::art::fixed(&mut commands, &skins.font, key, STATUS_ICON);
         let track = commands
             .spawn((
                 Node {
                     width: px(STATUS_BAR.x),
                     height: px(STATUS_BAR.y),
-                    flex_shrink: 0.,
+                    border_radius: BorderRadius::all(px(STATUS_BAR.y / 2.)),
+                    margin: UiRect {
+                        left: px(otui::BAR_LEFT),
+                        right: px(otui::BAR_RIGHT),
+                        ..default()
+                    },
+                    flex_grow: 1.,
+                    border: UiRect::all(px(1.)),
+                    min_width: px(0.),
+                    flex_shrink: 1.,
                     overflow: Overflow::clip(),
                     ..default()
                 },
-                BackgroundColor(Color::srgb_u8(30, 30, 30)),
+                vital_ramp([[37, 67, 133], [65, 81, 115], [92, 95, 101], [82, 83, 87]]),
+                BorderColor::all(Color::srgb_u8(41, 41, 41)),
             ))
             .id();
         let fill = commands
             .spawn((
                 VitalFill(mana),
                 Node {
+                    border_radius: BorderRadius::all(px(STATUS_BAR.y / 2.)),
                     position_type: PositionType::Absolute,
                     left: px(0.),
                     top: px(0.),
@@ -62,7 +136,7 @@ pub(super) fn setup(
                     width: percent(0.),
                     ..default()
                 },
-                BackgroundColor(color),
+                vital_ramp(ramp),
                 Pickable::IGNORE,
             ))
             .id();
@@ -74,18 +148,36 @@ pub(super) fn setup(
                 Node {
                     width: px(STATUS_VALUE),
                     flex_shrink: 0.,
-                    margin: UiRect::left(Val::Auto),
+
                     ..default()
                 },
             ))
             .try_insert((
-                TextLayout::justify(Justify::Center),
-                TextColor(Color::WHITE),
+                TextLayout::justify(Justify::Left),
+                TextColor(Color::srgb_u8(192, 192, 192)),
             ))
             .id();
         commands.entity(line).add_children(&[icon, track, label]);
-        commands.entity(regions.vitals).add_child(line);
+        commands.entity(vitals).add_child(line);
     }
+    let resources = commands
+        .spawn((
+            ResourceLine,
+            BackgroundColor(Color::srgb_u8(24, 24, 24)),
+            source::text("", font.clone()),
+            Node {
+                display: Display::None,
+                padding: UiRect::axes(px(3.), px(2.)),
+                width: percent(100.),
+                min_width: px(0.),
+                overflow: Overflow::clip(),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
+        .try_insert(TextLayout::no_wrap())
+        .id();
+    commands.entity(regions.vitals).add_child(resources);
     let monk = row(&mut commands);
     commands
         .entity(monk)
@@ -143,73 +235,112 @@ pub(super) fn setup(
     let Some(sidebar) = sidebar else {
         return;
     };
+    use super::super::{
+        hud_panes::{BORDER, HEADER},
+        otui,
+    };
     let tools = commands
         .spawn(Node {
             width: percent(100.),
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: px(2.),
+            max_width: px(otui::SELECTOR_BUTTON_W + otui::SELECTOR_X - BORDER),
+            padding: UiRect {
+                top: px(otui::SELECTOR_Y - HEADER),
+                left: px(otui::SELECTOR_X - BORDER),
+                ..default()
+            },
+            flex_direction: FlexDirection::Column,
+            flex_shrink: 0.,
             row_gap: px(2.),
             ..default()
         })
         .id();
-    for tool in oteryn_client_ui::analyser::Tool::ALL {
+    for (index, tool) in selector_tools().into_iter().enumerate() {
         let selector = button(
             &mut commands,
             &skins,
             0,
             Command::Analyser(tool),
-            tool.title(),
+            super::super::analyser::title(tool),
             78.,
         );
+        commands
+            .entity(selector)
+            .insert(super::super::analyser::Selector(tool))
+            .entry::<Node>()
+            .and_modify(move |mut node| {
+                node.width = percent(100.);
+                node.height = px(otui::SELECTOR_BUTTON_H);
+                node.min_height = px(otui::SELECTOR_BUTTON_H);
+                node.flex_shrink = 0.;
+                // Keep Oteryn's additional reports below the first scroll viewport.
+                if index == 9 {
+                    node.margin.top = px(22.);
+                }
+            });
         commands.entity(tools).add_child(selector);
     }
-    let text = commands
-        .spawn((
-            InfoText::Analyser,
-            source::text("", font),
-            Node {
-                width: percent(100.),
-                padding: UiRect::all(px(3.)),
-                ..default()
-            },
-        ))
-        .try_insert(TextLayout::default())
-        .id();
-    commands
-        .entity(sidebar.analytics)
-        .add_children(&[tools, text]);
+    commands.entity(sidebar.analytics).add_child(tools);
+}
+
+/// The analytics selector's buttons: the reference client's set in its order, then the
+/// tools only Oteryn has.
+pub(super) fn selector_tools() -> Vec<oteryn_client_ui::analyser::Tool> {
+    use oteryn_client_ui::analyser::Tool;
+    const REFERENCE: [Tool; 9] = [
+        Tool::Session,
+        Tool::Loot,
+        Tool::Supplies,
+        Tool::Impact,
+        Tool::Input,
+        Tool::Experience,
+        Tool::LootTracker,
+        Tool::Party,
+        Tool::Bosses,
+    ];
+    REFERENCE
+        .into_iter()
+        .chain(
+            Tool::ALL
+                .into_iter()
+                .filter(|tool| !REFERENCE.contains(tool)),
+        )
+        .collect()
 }
 
 /// The combat column of the inventory widget, docked at the right of the equipment.
 pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) {
-    commands.entity(equipment).try_insert(Node {
-        width: percent(100.),
-        min_height: px(142.),
-        flex_shrink: 0.,
-        flex_direction: FlexDirection::Column,
-        padding: UiRect::right(px(COMBAT_COLUMN + 2.)),
-        ..default()
-    });
+    commands
+        .entity(equipment)
+        .insert(InventoryPart::Root)
+        .try_insert(Node {
+            width: percent(100.),
+            min_height: px(INVENTORY_HEIGHT),
+            flex_shrink: 0.,
+            flex_direction: FlexDirection::Column,
+            padding: UiRect {
+                left: px(3.),
+                right: px(COMBAT_COLUMN + 7. - SIDE_INSET),
+                ..default()
+            },
+            ..default()
+        });
     let column = commands
         .spawn((
             Name::new("Combat controls"),
+            InventoryPart::Column,
             Node {
                 position_type: PositionType::Absolute,
-                right: px(0.),
-                top: px(0.),
+                right: px(7. - SIDE_INSET),
+                top: px(4.),
+                height: px(INVENTORY_HEIGHT - 4.),
                 width: px(COMBAT_COLUMN),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(2.),
+                row_gap: px(COMBAT_GAP),
                 ..default()
             },
         ))
         .id();
     commands.entity(equipment).add_child(column);
-    let stop = button(commands, skins, 0, Command::Stop, "Stop", COMBAT_COLUMN);
-    commands
-        .entity(stop)
-        .try_insert((CombatControl, BorderColor::all(Color::NONE)));
-    commands.entity(column).add_child(stop);
     let grid = |commands: &mut Commands, rows: u16| {
         commands
             .spawn(Node {
@@ -217,31 +348,58 @@ pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: E
                 grid_auto_flow: GridAutoFlow::Column,
                 grid_template_rows: RepeatedGridTrack::px(rows, COMBAT_BUTTON),
                 grid_auto_columns: vec![GridTrack::px(COMBAT_BUTTON)],
-                column_gap: px(2.),
-                row_gap: px(2.),
+                column_gap: px(COMBAT_GAP),
+                row_gap: px(COMBAT_GAP),
                 ..default()
             })
             .id()
     };
+    // The reference client's order: the stance columns, the full width PvP secure mode
+    // button, the expert PvP modes and Stop last.
     let modes = grid(commands, 3);
-    let pvp = grid(commands, 2);
-    let toggle = button(
+    commands.entity(modes).insert(InventoryPart::Modes);
+    let secure = button(
         commands,
         skins,
         0,
-        Command::ToggleExpert,
+        Command::Secure(true),
         "PvP",
         COMBAT_COLUMN,
     );
-    commands.entity(toggle).try_insert((
+    commands.entity(secure).try_insert((
         CombatControl,
         BorderColor::all(Color::NONE),
-        Name::new("Show expert PvP controls"),
+        Name::new("Secure mode"),
+        InventoryPart::Secure,
     ));
+    commands
+        .entity(secure)
+        .entry::<Node>()
+        .and_modify(|mut node| node.height = px(21.));
+    let icon = super::super::art::fixed(commands, &skins.font, "combat-secure", Vec2::splat(12.));
+    commands.entity(secure).add_child(icon);
+    let pvp = grid(commands, 2);
     commands
         .entity(pvp)
         .try_insert((ExpertControls, Name::new("Expert PvP controls")));
-    commands.entity(column).add_children(&[modes, toggle, pvp]);
+    let stop = button(commands, skins, 0, Command::Stop, "Stop", COMBAT_COLUMN);
+    commands
+        .entity(stop)
+        .insert(InventoryPart::Stop)
+        .try_insert((CombatControl, BorderColor::all(Color::NONE)));
+    // Keep Stop aligned below the equipment grid even with expert modes collapsed.
+    commands
+        .entity(stop)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.margin.top = Val::Auto;
+            node.height = px(13.);
+            node.min_height = px(13.);
+            node.padding = UiRect::all(px(0.));
+        });
+    commands
+        .entity(column)
+        .add_children(&[modes, secure, pvp, stop]);
     for (parent, command, key) in [
         (
             modes,
@@ -260,10 +418,9 @@ pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: E
         ),
         (modes, Command::Chase(ChaseMode::Stand), "combat-stand"),
         (modes, Command::Chase(ChaseMode::Chase), "combat-chase"),
-        (modes, Command::Secure(true), "combat-secure"),
         (pvp, Command::Expert(0), "combat-pvp-dove"),
-        (pvp, Command::Expert(1), "combat-pvp-whitehand"),
         (pvp, Command::Expert(2), "combat-pvp-yellowhand"),
+        (pvp, Command::Expert(1), "combat-pvp-whitehand"),
         (pvp, Command::Expert(3), "combat-pvp-redfist"),
     ] {
         let slot = super::super::art::fixed(commands, &skins.font, key, Vec2::splat(COMBAT_BUTTON));
@@ -283,5 +440,208 @@ pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: E
                 node.border = UiRect::all(px(1.));
             });
         commands.entity(parent).add_child(slot);
+    }
+    // The expert toggle ends the stand and chase column.
+    let toggle = button(
+        commands,
+        skins,
+        0,
+        Command::ToggleExpert,
+        "E",
+        COMBAT_BUTTON,
+    );
+    commands.entity(toggle).try_insert((
+        CombatControl,
+        BorderColor::all(Color::NONE),
+        Name::new("Show expert PvP controls"),
+    ));
+    commands.entity(modes).add_child(toggle);
+}
+
+#[derive(Component)]
+pub(super) struct VitalsGrid;
+#[derive(Component)]
+pub(super) struct ResourceLine;
+
+// Keep the numbers intact even in the 176 px sidebar with the largest UI font.
+fn resource_caption(parts: &[String], polish: bool, delta: i8) -> String {
+    if parts.len() >= 3 {
+        return parts
+            .iter()
+            .map(|part| match part.split_once(' ') {
+                Some(("Soul", value)) => format!("{}:{value}", if polish { "D" } else { "S" }),
+                Some(("Stamina", value)) => format!("{}:{value}", if polish { "K" } else { "St" }),
+                Some(("Combo", value)) => format!("{}:{value}", if polish { "S" } else { "C" }),
+                _ => part.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
+    let mut next = parts.join(if delta > 0 { " " } else { "   " });
+    if polish {
+        next = next
+            .replace("Soul ", "Dusza ")
+            .replace("Stamina ", "Kond. ")
+            .replace("Combo ", "Seria ");
+    }
+    if delta >= 2 && parts.len() == 2 {
+        next = next.replace("Kond. ", "K:").replace("Stamina ", "St:");
+    }
+    next
+}
+
+#[test]
+fn compact_resource_labels_preserve_all_values() {
+    let parts = [
+        "Soul 100".to_string(),
+        "Stamina 41:08".to_string(),
+        "Combo 3/5".to_string(),
+    ];
+    assert_eq!(
+        resource_caption(&parts[..2], true, 0),
+        "Dusza 100   Kond. 41:08"
+    );
+    assert_eq!(
+        resource_caption(&parts[..2], true, 1),
+        "Dusza 100 Kond. 41:08"
+    );
+    assert_eq!(resource_caption(&parts[..2], true, 2), "Dusza 100 K:41:08");
+    assert_eq!(resource_caption(&parts, true, 2), "D:100 K:41:08 S:3/5");
+    assert_eq!(resource_caption(&parts, false, 2), "S:100 St:41:08 C:3/5");
+    assert_eq!(resource_caption(&[], true, 2), "");
+}
+
+pub(super) fn project_resources(
+    typography: Option<Res<source::Typography>>,
+    owner: NonSend<HostOwner>,
+    mut stamina_poll: Local<Option<(u64, std::time::Instant)>>,
+    mut grids: Query<&mut Node, With<VitalsGrid>>,
+    mut resources: Query<(&mut Node, &mut Text), (With<ResourceLine>, Without<VitalsGrid>)>,
+) {
+    let Some(play) = &owner.play else {
+        return;
+    };
+    let prefs = &owner.settings.preferences;
+    let visibility = if prefs.classic_status_bars {
+        Display::Grid
+    } else {
+        Display::None
+    };
+    for mut node in &mut grids {
+        if node.display != visibility {
+            node.display = visibility;
+        }
+    }
+    let options = &prefs.resource_hud;
+    // The Bevy sidebar runs independently of the legacy resource HUD.
+    if prefs.status_panel_visible && options.stamina {
+        let generation = owner.generation();
+        if stamina_poll.is_none_or(|(session, last)| {
+            session != generation || last.elapsed() >= std::time::Duration::from_secs(30)
+        }) {
+            play.link.request_hud_stamina();
+            *stamina_poll = Some((generation, std::time::Instant::now()));
+        }
+    } else {
+        *stamina_poll = None;
+    }
+    let vitals = play.link.actor_vitals();
+    let mut parts = Vec::new();
+    if options.soul
+        && let Some(vitals) = vitals
+    {
+        parts.push(format!("Soul {}", vitals.soul));
+    }
+    if options.stamina
+        && let Some(minutes) = play.link.hud_stamina_minutes()
+    {
+        parts.push(format!("Stamina {:02}:{:02}", minutes / 60, minutes % 60));
+    }
+    if options.combo
+        && let Some(vitals) = vitals
+    {
+        parts.push(format!("Combo {}/5", vitals.harmony));
+    }
+    let next = resource_caption(
+        &parts,
+        oteryn_client_ui::localization::current() == oteryn_client_ui::localization::Language::Pl,
+        typography.as_deref().map_or(0, |theme| theme.delta),
+    );
+    let display = if next.is_empty() {
+        Display::None
+    } else {
+        Display::Flex
+    };
+    for (mut node, mut text) in &mut resources {
+        if node.display != display {
+            node.display = display;
+        }
+        if text.0 != next {
+            text.0.clone_from(&next);
+        }
+    }
+}
+
+#[derive(Component)]
+pub(super) enum InventoryPart {
+    Root,
+    Column,
+    Modes,
+    Secure,
+    Stop,
+}
+
+/// Reflow the existing controls; never replace focused buttons or their observers.
+pub(super) fn project_inventory(
+    widget: Res<EquipmentWidget>,
+    mut parts: Query<(&InventoryPart, &mut Node)>,
+    mut previous: Local<Option<bool>>,
+) {
+    let small = widget.minimised;
+    if *previous == Some(small) {
+        return;
+    }
+    *previous = Some(small);
+    for (part, mut node) in &mut parts {
+        match part {
+            InventoryPart::Root => {
+                node.min_height = px(if small { otui::SMALL } else { INVENTORY_HEIGHT });
+                node.padding.right = px(if small { 110. } else { COMBAT_COLUMN } + 7. - SIDE_INSET);
+            }
+            InventoryPart::Column => {
+                node.width = px(if small { 110. } else { COMBAT_COLUMN });
+                node.height = px(if small { 58. } else { INVENTORY_HEIGHT - 4. });
+            }
+            InventoryPart::Modes => {
+                node.grid_auto_flow = if small {
+                    GridAutoFlow::Row
+                } else {
+                    GridAutoFlow::Column
+                };
+                node.grid_template_rows =
+                    RepeatedGridTrack::px(if small { 2 } else { 3 }, COMBAT_BUTTON);
+                node.grid_template_columns = if small {
+                    RepeatedGridTrack::px(3, COMBAT_BUTTON)
+                } else {
+                    Vec::new()
+                };
+                node.column_gap = px(if small { 1. } else { COMBAT_GAP });
+                node.width = if small { px(62.) } else { Val::Auto };
+            }
+            InventoryPart::Secure | InventoryPart::Stop => {
+                node.position_type = if small {
+                    PositionType::Absolute
+                } else {
+                    PositionType::Relative
+                };
+                node.right = if small { px(0.) } else { Val::Auto };
+                if matches!(part, InventoryPart::Secure) {
+                    node.top = if small { px(0.) } else { Val::Auto };
+                } else {
+                    node.margin.top = if small { px(0.) } else { Val::Auto };
+                    node.bottom = if small { px(0.) } else { Val::Auto };
+                }
+            }
+        }
     }
 }

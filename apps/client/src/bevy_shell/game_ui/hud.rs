@@ -65,27 +65,38 @@ struct ExpertVisibility(Option<u64>);
 fn project_expert_group(
     owner: NonSend<HostOwner>,
     visibility: Res<ExpertVisibility>,
+    widget: Res<EquipmentWidget>,
+    toggle: Query<(&HudAction, &Node), (With<CombatControl>, Without<ExpertControls>)>,
     mut groups: Query<&mut Node, With<ExpertControls>>,
 ) {
     for mut group in &mut groups {
-        group.display = if visibility.0 == Some(owner.generation()) {
+        let display = if !widget.minimised
+            && visibility.0 == Some(owner.generation())
+            && toggle.iter().any(|(action, node)| {
+                matches!(action.command, Command::ToggleExpert) && node.display != Display::None
+            }) {
             Display::Grid
         } else {
             Display::None
         };
+        if group.display != display {
+            group.display = display;
+        }
     }
 }
-/// The combat column of the inventory widget (Inventory.qml): a 42 px column with the Stop
-/// button over 20x20 buttons in three rows, filled top to bottom.
-const COMBAT_COLUMN: f32 = 42.;
-const COMBAT_BUTTON: f32 = 20.;
+// Classic 176 px sidebar, including the enclosing panel's 2 px inset.
+const SIDE_INSET: f32 = 2.;
+use super::otui;
+const COMBAT_BUTTON: f32 = otui::COMBAT;
+const COMBAT_GAP: f32 = otui::COMBAT_GAP;
+const COMBAT_COLUMN: f32 = 2. * COMBAT_BUTTON + COMBAT_GAP;
+const INVENTORY_HEIGHT: f32 = otui::INVENTORY;
 #[derive(Component)]
 struct VitalLabel(bool);
 #[derive(Component)]
 struct VitalFill(bool);
 #[derive(Clone, Copy, Component)]
 enum InfoText {
-    Analyser,
     Status,
 }
 
@@ -105,6 +116,8 @@ pub(super) fn install(app: &mut App) {
         Update,
         (
             project,
+            layout::project_resources,
+            layout::project_inventory,
             death_report::project,
             battle::project,
             battle::live_status::project,
@@ -132,10 +145,10 @@ impl Default for DevOverlay {
         Self(std::env::var("OTERYN_DEV_OVERLAY").is_ok_and(|value| value == "1"))
     }
 }
-/// HitpointsMana.qml: a 12x11 symbol, a 94x11 bar and the current value in a 42 px column.
-const STATUS_ICON: Vec2 = Vec2::new(12., 11.);
-const STATUS_BAR: Vec2 = Vec2::new(94., 11.);
-const STATUS_VALUE: f32 = 42.;
+/// Classic sidebar: a 12x11 symbol, a 90x11 bar and a 44 px current value.
+const STATUS_ICON: Vec2 = Vec2::new(otui::ICON_W, otui::ICON_H);
+const STATUS_BAR: Vec2 = Vec2::new(otui::HP_W, otui::HP_H);
+const STATUS_VALUE: f32 = otui::VALUE_W;
 /// The monk row of the status widget, shown only while the character has harmony or serene.
 #[derive(Component)]
 struct MonkRow;
@@ -177,6 +190,7 @@ fn activate(
     mut owner: NonSendMut<HostOwner>,
     mut menu: ResMut<battle::Menu>,
     mut expert_visibility: ResMut<ExpertVisibility>,
+    mut equipment: ResMut<EquipmentWidget>,
 ) {
     if !guard.allows(event.entity) {
         return;
@@ -291,6 +305,15 @@ fn activate(
         Command::Chase(mode) => play.link.battle_request(Action::Chase(mode)),
         Command::Secure(secure) => battle::request_pvp(&play.link, Some(secure), None),
         Command::ToggleExpert => {
+            let state = play.link.pvp_expert_panel();
+            if !state.selected || state.confirmed.is_none() {
+                return;
+            }
+            if equipment.minimised {
+                equipment.minimised = false;
+                expert_visibility.0 = Some(owner.generation());
+                return;
+            }
             expert_visibility.0 =
                 (expert_visibility.0 != Some(owner.generation())).then_some(owner.generation());
         }
@@ -311,6 +334,7 @@ fn activate(
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn project(
     mut commands: Commands,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
     (owner, playback): (
         NonSend<HostOwner>,
         Option<NonSend<crate::bevy_shell::audio::Playback>>,
@@ -322,7 +346,7 @@ fn project(
         Query<&mut Node, (With<MonkRow>, Without<VitalFill>)>,
         Query<(&mut Visibility, Has<SereneIcon>), Or<(With<SereneIcon>, With<HarmonyIcon>)>>,
     ),
-    mut fills: Query<(&VitalFill, &mut Node, &mut BackgroundColor), Without<MonkRow>>,
+    mut fills: Query<(&VitalFill, &mut Node), Without<MonkRow>>,
     mut actions: Query<(Entity, &mut HudAction, Has<InteractionDisabled>), Without<CombatControl>>,
     mut controls: Query<
         (&mut HudAction, &mut BorderColor, &mut Node),
@@ -340,6 +364,19 @@ fn project(
         *entered = Some(generation);
     }
     let vitals = play.link.actor_vitals();
+    // Preview values belong only to the rendered HUD, never to the session mailbox.
+    #[cfg(feature = "live-ui")]
+    let vitals = vitals.or_else(|| {
+        (preview.is_some() && play.view.preference_character().is_none()).then(|| {
+            oteryn_session::ActorVitals {
+                health: 155,
+                max_health: 155,
+                mana: 60,
+                max_mana: 60,
+                ..default()
+            }
+        })
+    });
     for (label, mut text) in &mut labels {
         let value = vitals.map(|v| {
             if label.0 {
@@ -358,7 +395,7 @@ fn project(
             text.0 = next;
         }
     }
-    for (fill, mut node, mut color) in &mut fills {
+    for (fill, mut node) in &mut fills {
         let value = vitals.map(|v| {
             if fill.0 {
                 (v.mana, v.max_mana)
@@ -366,10 +403,6 @@ fn project(
                 (v.health, v.max_health)
             }
         });
-        if !fill.0 {
-            let (current, maximum) = value.unwrap_or((0, 0));
-            color.0 = crate::bevy_shell::health_circle::health_colour(current, maximum);
-        }
         let width = value
             .filter(|(_, max)| *max > 0)
             .map_or(0., |(current, max)| {
@@ -420,7 +453,6 @@ fn project(
                 super::super::owner::append_play_advice(&mut text, &play.link.outcome_advice());
                 text
             }
-            InfoText::Analyser => play.link.analyser_text().replace("\r\n", "\n"),
         };
         if text.0 != next {
             text.0 = next;
@@ -436,6 +468,7 @@ fn project(
         let (selected, shown) = match action.command {
             Command::Fight(mode) => (combat.is_some_and(|c| c.modes.fight_mode == mode), true),
             Command::Chase(mode) => (combat.is_some_and(|c| c.modes.chase == mode), true),
+            Command::ToggleExpert => (false, expert.is_some()),
             Command::Secure(_) | Command::Expert(_) => match expert {
                 Some(state) => {
                     let controls = battle::pvp_controls(state);

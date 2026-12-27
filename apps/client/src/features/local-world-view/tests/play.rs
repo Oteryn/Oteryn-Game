@@ -42,7 +42,9 @@ fn live_map_push_reaches_the_rendered_scene() -> Result<(), BatchError> {
     let map = live_snapshot(100);
     let mut pushed = Pushed::default();
     coalesce_pushed(&mut pushed, vec![map_event(map.header, map.tiles, vec![])]);
+    let passes = crate::play::feature_local_world_view::view::rebuilds();
     view.apply_pushed(&pushed)?;
+    assert_eq!(crate::play::feature_local_world_view::view::rebuilds() - passes, 1);
     assert!(view.scene().sprites().len() > before);
     Ok(())
 }
@@ -649,6 +651,7 @@ fn animated_terrain_and_items_advance_in_the_play_scene_without_server_updates()
         let mut view = view()?;
         view.set_world(Arc::clone(&world))?;
         let now = Instant::now();
+        let passes = crate::play::feature_local_world_view::view::rebuilds();
         view.advance_presentation(now)?;
         let before = view.scene().sprites().instances().to_vec();
         let upper_before = view.local.world().floor_tile(1, 102, 202).cloned();
@@ -674,6 +677,7 @@ fn animated_terrain_and_items_advance_in_the_play_scene_without_server_updates()
         let current = view.local.world();
         assert_eq!(current.tile_count(), 3);
         assert_eq!(current.tile(102, 200), Some(&fixed));
+        assert_eq!(crate::play::feature_local_world_view::view::rebuilds(), passes);
         assert!(upper_changed, "upper-floor animation stayed on phase zero");
         assert_eq!(current.floor_tile(1, 102, 202), upper_before.as_ref());
         assert!(

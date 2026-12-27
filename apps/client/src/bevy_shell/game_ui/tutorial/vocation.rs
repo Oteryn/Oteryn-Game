@@ -101,7 +101,7 @@ fn project(
     let root = commands
         .spawn((
             Name::new("Choose your vocation"),
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
                 position_type: PositionType::Absolute,
                 top: percent(20.),

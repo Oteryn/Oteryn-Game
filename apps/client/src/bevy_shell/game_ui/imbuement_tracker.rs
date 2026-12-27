@@ -1,4 +1,5 @@
 //! Independent, nonmodal equipped-item tracker, backed by admitted inspection replies.
+mod dock;
 #[cfg(test)]
 mod tests;
 use super::super::{
@@ -33,6 +34,12 @@ struct State {
     generation: u64,
     serial: u64,
     root: Option<Entity>,
+    pane: Option<Entity>,
+    rows: Vec<dock::Row>,
+    dirty: bool,
+    fold: bool,
+    menu: bool,
+    details: bool,
     snapshot: Option<(String, String, [bool; 4])>,
 }
 pub(super) fn install(app: &mut App) {
@@ -44,6 +51,9 @@ fn project(
     skins: Res<Skins>,
     mut state: ResMut<State>,
     mut timers: Query<&mut Text, With<Timers>>,
+    sidebar: Option<Res<super::Sidebar>>,
+    nodes: Query<&Node>,
+    grids: Query<Entity, With<dock::Grid>>,
 ) {
     let play = owner
         .play
@@ -57,28 +67,63 @@ fn project(
         .filter(|panel| panel.tracker_open);
     let snapshot = panel.as_ref().map(|panel| {
         (
-            tracker_text(panel),
+            compact_text(tracker_text(panel)),
             panel.tracker_minutes.clone(),
             panel.tracker_hidden,
         )
     });
-    if state.generation == owner.generation() && state.snapshot == snapshot {
+    let pane = sidebar.as_ref().map(|s| {
+        if nodes.get(s.extra).is_ok_and(|n| n.display != Display::None) {
+            s.extra_widgets
+        } else {
+            s.right_widgets
+        }
+    });
+    let stable = !state.dirty && state.pane == pane && state.generation == owner.generation();
+    if stable && state.snapshot == snapshot {
         return;
     }
+    let rows = if let (Some(panel), Some(play)) = (&panel, play) {
+        let equipment: Vec<_> = play
+            .link
+            .equipment_slots()
+            .into_iter()
+            .filter_map(|s| s.item)
+            .collect();
+        dock::rows(panel, &equipment)
+    } else {
+        Vec::new()
+    };
+    if snapshot.is_none() || state.generation != owner.generation() {
+        state.menu = false;
+        state.fold = false;
+        state.details = false;
+    }
+    state.dirty = false;
+    state.pane = pane;
     // A timer tick only rewrites the text, so the body keeps its scroll position.
-    if state.generation == owner.generation()
+    if stable
+        && state.rows.is_empty() == rows.is_empty()
         && let (Some((_, filter, hidden)), Some(new)) = (&state.snapshot, &snapshot)
         && *filter == new.1
         && *hidden == new.2
         && let Ok(mut text) = timers.single_mut()
     {
         text.0.clone_from(&new.0);
+        if state.rows != rows
+            && let Ok(grid) = grids.single()
+        {
+            commands.entity(grid).despawn_children();
+            dock::populate(&mut commands, &skins, grid, &rows);
+            state.rows = rows;
+        }
         state.snapshot = snapshot;
         return;
     }
     if let Some(root) = state.root.take() {
         commands.entity(root).despawn();
     }
+    state.rows = rows;
     state.generation = owner.generation();
     state.serial = state.serial.saturating_add(1);
     state.snapshot = snapshot;
@@ -91,6 +136,7 @@ fn project(
             text,
             filter,
             hidden,
+            &state,
         ));
     }
 }
@@ -102,48 +148,89 @@ fn build(
     text: &str,
     filter: &str,
     hidden: &[bool; 4],
+    state: &State,
 ) -> Entity {
     let root = commands
         .spawn((
             Name::new("imbuement_tracker.window"),
-            GlobalZIndex(90),
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            source::frame(skins.frame.clone(), [2.; 4]),
             Node {
-                position_type: PositionType::Absolute,
-                right: px(8.),
-                top: px(64.),
-                width: px(280.),
-                max_width: percent(95.),
-                max_height: percent(55.),
-                padding: UiRect {
-                    top: px(24.),
-                    bottom: px(8.),
-                    left: px(8.),
-                    right: px(8.),
+                position_type: if state.pane.is_some() {
+                    PositionType::Relative
+                } else {
+                    PositionType::Absolute
                 },
+                right: if state.pane.is_some() {
+                    Val::Auto
+                } else {
+                    px(8.)
+                },
+                top: if state.pane.is_some() {
+                    Val::Auto
+                } else {
+                    px(64.)
+                },
+                width: if state.pane.is_some() {
+                    percent(100.)
+                } else {
+                    px(176.)
+                },
+                height: px(if state.fold { 21. } else { 218. }),
+                flex_shrink: 0.,
+                padding: UiRect::all(px(2.)),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
                 ..default()
             },
         ))
         .id();
-    source::dialog_caption(commands, root, "Imbuement Tracker", skins.font.clone());
+    if let Some(pane) = state.pane {
+        commands.entity(pane).insert_children(0, &[root]);
+    }
+    dock::header(commands, skins, root, generation, serial, state.fold);
+    let menu = commands
+        .spawn(Node {
+            width: percent(100.),
+            display: if state.menu {
+                Display::Flex
+            } else {
+                Display::None
+            },
+            flex_direction: FlexDirection::Column,
+            flex_shrink: 0.,
+            ..default()
+        })
+        .id();
+    commands.entity(root).add_child(menu);
     for (label, kind) in [
         ("Under 1 hour", Kind::Group(0)),
         ("1–3 hours", Kind::Group(1)),
         ("3 hours or more", Kind::Group(2)),
-        ("Items without active imbuements", Kind::Group(3)),
+        ("No active effects", Kind::Group(3)),
         ("All times", Kind::Filter("0")),
         ("5 minutes or less", Kind::Filter("5")),
         ("60 minutes or less", Kind::Filter("60")),
         ("Refresh equipment", Kind::Refresh),
-        ("Close", Kind::Close),
     ] {
+        let label = if polish() {
+            match kind {
+                Kind::Group(0) => "Poniżej godziny",
+                Kind::Group(1) => "1–3 godziny",
+                Kind::Group(2) => "Od 3 godzin",
+                Kind::Group(_) => "Bez aktywnych efektów",
+                Kind::Filter("5") => "Do 5 minut",
+                Kind::Filter("60") => "Do 60 minut",
+                Kind::Filter(_) => "Wszystkie czasy",
+                Kind::Refresh => "Odśwież ekwipunek",
+                Kind::Close => "Zamknij",
+            }
+        } else {
+            label
+        };
         let selected = matches!(kind, Kind::Group(index) if !hidden[index])
             || matches!(kind, Kind::Filter(value) if value == filter || (value == "0" && filter.is_empty()));
         let button = commands
             .spawn((
-                source::button(skins.buttons.clone(), 260.),
+                source::button(skins.buttons.clone(), 154.),
                 Control {
                     generation,
                     serial,
@@ -152,18 +239,26 @@ fn build(
             ))
             .observe(activate)
             .id();
-        let caption = commands
-            .spawn(source::button_caption(
-                if selected {
-                    format!("> {label}")
+        if !matches!(kind, Kind::Refresh) {
+            commands.entity(button).entry::<Node>().and_modify(|mut n| {
+                n.justify_content = JustifyContent::FlexStart;
+                n.column_gap = px(5.);
+                n.padding = UiRect::left(px(5.));
+            });
+            let indicator = commands
+                .spawn(source::checkbox_indicator(if selected {
+                    skins.checked.clone()
                 } else {
-                    label.into()
-                },
-                skins.font.clone(),
-            ))
+                    skins.unchecked.clone()
+                }))
+                .id();
+            commands.entity(button).add_child(indicator);
+        }
+        let caption = commands
+            .spawn(source::button_caption(label, skins.font.clone()))
             .id();
         commands.entity(button).add_child(caption);
-        commands.entity(root).add_child(button);
+        commands.entity(menu).add_child(button);
     }
     let body = commands
         .spawn((
@@ -171,22 +266,51 @@ fn build(
             super::install::RememberScroll("imbuement_tracker", 0),
             Node {
                 min_height: px(0.),
+                display: if state.fold || state.menu {
+                    Display::None
+                } else {
+                    Display::Flex
+                },
+                flex_direction: FlexDirection::Column,
+                flex_grow: 1.,
+                width: percent(100.),
+                padding: UiRect::all(px(3.)),
                 overflow: Overflow::scroll_y(),
                 ..default()
             },
         ))
         .id();
-    let text = commands
+    let grid = commands
         .spawn((
-            Timers,
-            source::text(text, source::font(skins.font.clone(), false)),
+            dock::Grid,
             Node {
                 width: percent(100.),
-                min_width: px(0.),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
                 ..default()
             },
         ))
         .id();
+    commands.entity(body).add_child(grid);
+    dock::populate(commands, skins, grid, &state.rows);
+    let text = commands
+        .spawn((
+            Timers,
+            source::text(text, source::font(skins.font.clone(), true)),
+            Node {
+                width: percent(100.),
+                min_width: px(0.),
+                display: if state.rows.is_empty() || state.details {
+                    Display::Flex
+                } else {
+                    Display::None
+                },
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(text).insert(TextLayout::default());
     commands.entity(body).add_child(text);
     commands.entity(root).add_child(body);
     root
@@ -228,4 +352,75 @@ fn perform(owner: &HostOwner, state: &State, control: &Control) {
             play.link.imbue_tracker_filter(value);
         }
     }
+}
+
+fn polish() -> bool {
+    use oteryn_client_ui::localization::{Language, current};
+    current() == Language::Pl
+}
+
+fn compact_text(text: String) -> String {
+    let pl = polish();
+    text.lines()
+        .map(|line| match line {
+            "No reported equipped imbuements match this filter" => {
+                if pl {
+                    "Brak pasujących wzmocnień"
+                } else {
+                    "No matching imbuements"
+                }
+            }
+            "Refreshing equipment from the server" => {
+                if pl {
+                    "Odświeżanie ekwipunku…"
+                } else {
+                    "Refreshing equipment…"
+                }
+            }
+            "Times are server-reported whole minutes while fighting." => {
+                if pl {
+                    "Czas walki w minutach."
+                } else {
+                    "Combat time in minutes."
+                }
+            }
+            _ => line,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace(
+            "Equipped imbuements",
+            if pl { "Wzmocnienia" } else { "Imbuements" },
+        )
+        .replace("items inspected", if pl { "sprawdzono" } else { "checked" })
+        .replace(
+            "unused imbuement slot",
+            if pl {
+                "wolne miejsce"
+            } else {
+                "unused imbuement slot"
+            },
+        )
+        .replace(
+            "less than 1 minute",
+            if pl {
+                "poniżej minuty"
+            } else {
+                "less than 1 minute"
+            },
+        )
+        .replace(
+            "Imbuement Slot ",
+            if pl { "Gniazdo " } else { "Imbuement Slot " },
+        )
+        .replace("LOW TIME", if pl { "MAŁO CZASU" } else { "LOW TIME" })
+        .replace(
+            "Invalid imbuement time in equipment inspection",
+            if pl {
+                "Nieprawidłowy czas wzmocnienia."
+            } else {
+                "Invalid imbuement time in equipment inspection"
+            },
+        )
+        .replace(" minutes", if pl { " min" } else { " minutes" })
 }

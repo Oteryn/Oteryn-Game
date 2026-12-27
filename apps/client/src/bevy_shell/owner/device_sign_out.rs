@@ -42,7 +42,7 @@ impl HostOwner {
     }
 
     pub(in crate::bevy_shell) fn cancel_picker(&mut self, id: u64) {
-        if self
+        if self.selection.preview_active() || self
             .selection
             .pending()
             .is_some_and(|request| request.id == id && request.training_only())
@@ -481,6 +481,8 @@ fn cancel_reserves_picker_request_until_worker_finishes() -> Result<(), Box<dyn 
     let selector = std::thread::spawn(move || {
         let row = CharacterRow {
             character: OwnerCharacter {
+                level: None,
+                vocation: None,
                 character_id: "character".into(),
                 world_id: "world".into(),
                 name: "Knight".into(),

@@ -61,7 +61,7 @@ pub(super) fn project(
                 order: 3,
                 modal: true,
             },
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(360.),
                 max_width: percent(96.),

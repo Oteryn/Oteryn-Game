@@ -1,7 +1,8 @@
 use super::*;
 use std::cell::RefCell;
 
-const ALL: [WebLink; 4] = [
+const ALL: [WebLink; 5] = [
+    WebLink::Register,
     WebLink::SupportTickets,
     WebLink::CookiePolicy,
     WebLink::CoinHistory,
@@ -11,6 +12,7 @@ const ALL: [WebLink; 4] = [
 #[test]
 fn urls_follow_the_platform_paths_in_polish_and_english() {
     let paths = [
+        "register",
         "support/tickets",
         "legal/cookies",
         "shop/history",
@@ -99,6 +101,7 @@ fn destinations_append_to_base_path_and_discard_query_and_fragment() {
         "https://oteryn.example/platform/#login",
     ] {
         for (link, path) in ALL.into_iter().zip([
+            "register",
             "support/tickets",
             "legal/cookies",
             "shop/history",

@@ -409,7 +409,13 @@ fn prey_displays_balance_and_only_unlocked_free_rerolls() -> TestResult {
         .iter(app.world())
         .map(|t| t.0.clone())
         .collect();
-    assert!(labels.iter().any(|t| t == "Wildcards: 5"));
+    assert_eq!(
+        labels
+            .iter()
+            .filter(|t| t.as_str() == "Prey Wildcards: 5 / 52")
+            .count(),
+        1
+    );
     assert_eq!(
         labels
             .iter()
@@ -801,6 +807,12 @@ fn prey_offered_rat_has_pinned_portrait() -> TestResult {
         app.update();
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
+    let crop = app
+        .world()
+        .get::<ImageNode>(portrait)
+        .and_then(|image| image.rect)
+        .ok_or("portrait crop")?;
+    assert!(crop.width() < 128. && crop.width() == crop.height());
     let image = &app
         .world()
         .get::<ImageNode>(portrait)
@@ -908,4 +920,89 @@ fn observe_server_time(app: &App, unix_seconds: u64) -> Result<Instant, &'static
         panel,
     );
     Ok(received_at)
+}
+
+#[test]
+fn prey_toolbar_centres_three_cards_and_refreshes_once() -> TestResult {
+    use crate::bevy_shell::ui::{Control, toolbar::open_toolbar};
+    let (mut app, mut commands) = fixture()?;
+    let frame = named(&mut app, "prey.frame")?;
+    let geometry = app.world().get::<Node>(frame).ok_or("frame")?;
+    assert_eq!((geometry.width, geometry.height), (px(688.), px(520.)));
+    let overlay = app.world().resource::<State>().root.ok_or("layer")?;
+    let node = app.world().get::<Node>(overlay).ok_or("overlay")?;
+    assert_eq!(node.justify_content, JustifyContent::Center);
+    assert_eq!(node.align_items, AlignItems::Center);
+    let mut row = None;
+    for id in 1..=3 {
+        let card = named(&mut app, &format!("prey.slot.{id}"))?;
+        let parent = app
+            .world()
+            .get::<ChildOf>(card)
+            .ok_or("card parent")?
+            .parent();
+        assert_eq!(*row.get_or_insert(parent), parent);
+        assert_eq!(
+            app.world().get::<Node>(parent).ok_or("row")?.flex_direction,
+            FlexDirection::Row
+        );
+    }
+    click(&mut app, Kind::Close)?;
+    app.update();
+    assert!(app.world().resource::<State>().root.is_none());
+    {
+        let mut host = app.world_mut().non_send_mut::<HostOwner>();
+        host.phase = crate::bevy_shell::owner::Phase::Playing;
+        assert!(open_toolbar(&mut host, Control::Shortcut("prey")));
+    }
+    app.update();
+    assert_ne!(frame, named(&mut app, "prey.frame")?);
+    assert!(matches!(
+        commands.try_recv()?,
+        crate::combat_input::PlayCommand::Prey(oteryn_client_ui::prey::prey::Request::Query)
+    ));
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
+fn prey_grid_opens_localized_confirmation_without_sending_selection() -> TestResult {
+    use oteryn_client_ui::localization::{Language, with_language};
+    let (mut app, mut commands) = fixture()?;
+    for language in [Language::En, Language::Pl] {
+        with_language(language, || -> TestResult {
+            app.update();
+            let candidate = named(&mut app, "prey.candidate.2.1")?;
+            let tile = app.world().get::<Node>(candidate).ok_or("tile")?;
+            assert_eq!((tile.width, tile.height), (px(60.), px(60.)));
+            let card = named(&mut app, "prey.slot.2")?;
+            assert_eq!(
+                app.world().get::<Node>(card).ok_or("card")?.height,
+                px(320.)
+            );
+            let detail = named(&mut app, "prey.details")?;
+            assert_eq!(
+                app.world().get::<Node>(detail).ok_or("detail")?.min_height,
+                px(100.)
+            );
+            app.world_mut().trigger(Activate { entity: candidate });
+            app.update();
+            assert!(
+                app.world_mut()
+                    .query::<&Text>()
+                    .iter(app.world())
+                    .any(|t| t.0
+                        == if language == Language::Pl {
+                            "Wybierz"
+                        } else {
+                            "Choose"
+                        })
+            );
+            click(&mut app, Kind::Cancel)?;
+            app.update();
+            assert!(commands.try_recv().is_err());
+            Ok(())
+        })?;
+    }
+    Ok(())
 }

@@ -569,6 +569,17 @@ fn confirmed_loot_paints_each_item_at_its_own_value() -> TestResult {
         ])?,
     });
     app.update();
+    assert_eq!(
+        app.world_mut()
+            .query::<&TextSpan>()
+            .iter(app.world())
+            .count(),
+        0
+    );
+    app.world_mut()
+        .resource_mut::<Time<Real>>()
+        .advance_by(Duration::from_millis(400));
+    app.update();
     assert!(
         app.world_mut()
             .query::<(&TextSpan, &TextColor)>()
@@ -647,6 +658,23 @@ fn confirmed_loot_paints_each_item_at_its_own_value() -> TestResult {
         .collect(),
     })]);
     app.update();
+    // A market quote is not an item name. Wait for the second catalogue entry.
+    outbox.analyser_catalogue_result(&oteryn_session::GatedCommandResult {
+        command_id: 3,
+        server_sequence: 5,
+        status: oteryn_session::CommandStatus::Accepted,
+        payload: oteryn_session::analyser_catalogue::encode_reply(&[
+            oteryn_session::analyser_catalogue::ItemInfo {
+                item_type: 2,
+                name: "Royal shield".into(),
+                coin_worth: 0,
+            },
+        ])?,
+    });
+    app.world_mut()
+        .resource_mut::<Time<Real>>()
+        .advance_by(Duration::from_millis(400));
+    app.update();
     let mut spans = app.world_mut().query::<(&TextSpan, &TextColor)>();
     assert_eq!(spans.iter(app.world()).count(), 2);
     assert!(
@@ -700,6 +728,10 @@ fn confirmed_loot_paints_each_item_at_its_own_value() -> TestResult {
             gold: 5,
         }],
     })]);
+    app.update();
+    app.world_mut()
+        .resource_mut::<Time<Real>>()
+        .advance_by(Duration::from_millis(400));
     app.update();
     assert!(
         app.world_mut()
@@ -978,3 +1010,188 @@ mod tracked_drops;
 
 #[path = "audit_cases.rs"]
 mod audit_cases;
+
+#[test]
+fn personal_loot_report_replaces_unresolved_item_above_player() -> TestResult {
+    use oteryn_session::analyser_transport::{AnalyserFact, AnalyserItemCount};
+    let mut host = HostOwner::new(None)?;
+    let (link, _commands, outbox) = play_channel();
+    let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+    let report = "Loot of a cave troll: 7 silver tokens.";
+    outbox.bevy_hud_fixture(&[], None);
+    outbox.push(vec![
+        SessionEvent::AnalyserFacts(AppliedDelta {
+            server_sequence: 1,
+            base_revision: 0,
+            new_revision: 1,
+            value: vec![AnalyserFact::KillLoot {
+                race: None,
+                corpse_items: vec![AnalyserItemCount {
+                    item_type: std::num::NonZeroU32::new(31829).ok_or("item")?,
+                    count: std::num::NonZeroU16::new(7).ok_or("count")?,
+                }],
+                gold: 0,
+            }],
+        }),
+        SessionEvent::ServerMessage(AppliedDelta {
+            server_sequence: 2,
+            base_revision: 0,
+            new_revision: 1,
+            value: ServerMessage::StatusText(report.into()),
+        }),
+    ]);
+    view.tick(&link).map_err(|_| "tick")?;
+    let fallback = link.loot_values();
+    assert!(
+        fallback.is_empty(),
+        "unresolved names must not flash before the report"
+    );
+    host.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
+    let mut app = App::new();
+    app.insert_non_send(host)
+        .init_resource::<Time<Real>>()
+        .init_resource::<ScreenMessages>()
+        .add_systems(Update, (project, loot::project).chain());
+    let [loot, bottom] = [Area::Loot, Area::Bottom].map(|area| {
+        app.world_mut()
+            .spawn((ScreenArea(area), Text::default(), TextColor::default()))
+            .id()
+    });
+    for (enabled, expected) in [(true, report), (false, ""), (true, report)] {
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .settings
+            .preferences
+            .game_window
+            .loot_messages = enabled;
+        app.update();
+        assert_eq!(app.world().get::<Text>(loot).ok_or("loot")?.0, expected);
+        assert!(
+            app.world()
+                .get::<Text>(bottom)
+                .ok_or("status")?
+                .0
+                .is_empty()
+        );
+        assert!(app.world().get::<Children>(loot).is_none());
+    }
+    app.world_mut()
+        .resource_mut::<Time<Real>>()
+        .advance_by(Duration::from_secs(5));
+    app.update();
+    assert!(
+        app.world()
+            .get::<Text>(loot)
+            .ok_or("expired loot")?
+            .0
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[test]
+fn polish_loot_preserves_unknown_names_and_inflects_counts() {
+    use crate::play::feature_local_text_messages::view::localized_loot;
+    use oteryn_client_ui::localization::{Language, with_language};
+    let report = "Loot of a muglex clan footman: 14 simple arrow, 14 gold coins.";
+    with_language(Language::Pl, || {
+        assert_eq!(
+            localized_loot(report).as_deref(),
+            Some("Łup (muglex clan footman): 14 prostych strzał, 14 złotych monet.")
+        );
+        assert_eq!(
+            localized_loot("Loot of an orc: a simple arrow, 22 gold coins, Silver Crest.")
+                .as_deref(),
+            Some("Łup (orc): prosta strzała, 22 złote monety, Silver Crest.")
+        );
+        assert_eq!(
+            localized_loot("Loot of a muglex clan footman: a bone, a dagger, 14 gold coins.")
+                .as_deref(),
+            Some("Łup (muglex clan footman): kość, sztylet, 14 złotych monet.")
+        );
+        assert_eq!(
+            localized_loot("Loot of a muglex clan footman: a short sword, 5 gold coins.")
+                .as_deref(),
+            Some("Łup (muglex clan footman): krótki miecz, 5 złotych monet.")
+        );
+        assert_eq!(
+            localized_loot("Loot of a muglex clan footman: a leather helmet, a leather armor, a dagger, 11 gold coins.")
+                .as_deref(),
+            Some("Łup (muglex clan footman): skórzany hełm, skórzana zbroja, sztylet, 11 złotych monet.")
+        );
+        assert_eq!(
+            localized_loot("Loot of an orc: 2 bones, 2 daggers, 12 daggers.").as_deref(),
+            Some("Łup (orc): 2 kości, 2 sztylety, 12 sztyletów.")
+        );
+        assert_eq!(
+            localized_loot("Loot of a rat: nothing.").as_deref(),
+            Some("Łup (rat): brak.")
+        );
+        assert!(localized_loot("Loot of Cave Rat").is_none());
+        assert!(localized_loot("You received 14 gold coins.").is_none());
+    });
+    with_language(Language::En, || {
+        assert_eq!(localized_loot(report).as_deref(), Some(report))
+    });
+}
+
+#[test]
+fn late_loot_report_does_not_flash_an_unresolved_count() -> TestResult {
+    use oteryn_session::analyser_transport::{AnalyserFact, AnalyserItemCount};
+    let mut host = HostOwner::new(None)?;
+    let (link, _commands, outbox) = play_channel();
+    let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+    outbox.bevy_hud_fixture(&[], None);
+    outbox.push(vec![SessionEvent::AnalyserFacts(AppliedDelta {
+        server_sequence: 1,
+        base_revision: 0,
+        new_revision: 1,
+        value: vec![AnalyserFact::KillLoot {
+            race: None,
+            corpse_items: vec![AnalyserItemCount {
+                item_type: std::num::NonZeroU32::new(31829).ok_or("item")?,
+                count: std::num::NonZeroU16::new(14).ok_or("count")?,
+            }],
+            gold: 14,
+        }],
+    })]);
+    view.tick(&link).map_err(|_| "tick")?;
+    host.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
+    let mut app = App::new();
+    app.insert_non_send(host)
+        .init_resource::<Time<Real>>()
+        .init_resource::<ScreenMessages>()
+        .add_systems(Update, (project, loot::project).chain());
+    let id = app
+        .world_mut()
+        .spawn((
+            ScreenArea(Area::Loot),
+            Text::default(),
+            TextColor::default(),
+        ))
+        .id();
+    for dt in [0, 600] {
+        app.world_mut()
+            .resource_mut::<Time<Real>>()
+            .advance_by(Duration::from_millis(dt));
+        app.update();
+        assert!(app.world().get::<Text>(id).ok_or("loot")?.0.is_empty());
+        assert!(app.world().get::<Children>(id).is_none());
+    }
+    let report = "Loot of a muglex clan footman: 14 simple arrow, 14 gold coins.";
+    outbox.push(vec![SessionEvent::ServerMessage(AppliedDelta {
+        server_sequence: 2,
+        base_revision: 0,
+        new_revision: 1,
+        value: ServerMessage::StatusText(report.into()),
+    })]);
+    {
+        let mut host = app.world_mut().non_send_mut::<HostOwner>();
+        let play = host.play.as_mut().ok_or("play")?;
+        play.view.tick(&play.link).map_err(|_| "tick")?;
+    }
+    app.update();
+    assert_eq!(app.world().get::<Text>(id).ok_or("loot")?.0, report);
+    assert!(app.world().get::<Children>(id).is_none());
+    Ok(())
+}

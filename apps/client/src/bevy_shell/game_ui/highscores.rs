@@ -1,10 +1,13 @@
 //! Highscores presentation over the retained snapshot and request owner.
+mod dropdown;
+use oteryn_client_runtime::highscores::catalogue::BattlEyeStatus as Protection;
 #[cfg(test)]
 #[path = "../../features/0009-highscores/tests/e2e_s11.rs"]
 mod e2e_s11;
 #[cfg(test)]
 mod live_tests;
 mod model;
+mod retry;
 #[cfg(test)]
 mod tests;
 mod widgets;
@@ -16,6 +19,13 @@ use oteryn_client_ui::highscores::{Action as Request, HighscoresPanel};
 use oteryn_client_ui_bevy as source;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
+    Menu(dropdown::Filter),
+    Protection(Option<Protection>),
+    PickCategory(u32),
+    PickVocation(u32),
+    Dismiss,
+    PreviousCategory,
+    PreviousVocation,
     Category,
     Close,
     First,
@@ -50,6 +60,11 @@ struct State {
     frame: Option<Entity>,
     body: Option<Entity>,
     seek: Option<(Kind, u64)>,
+    reveal_own: bool,
+    language: Option<oteryn_client_ui::localization::Language>,
+    retry: retry::Backoff,
+    protection: Option<Protection>,
+    menu: Option<(dropdown::Filter, Entity)>,
     pending: Option<(Action, Entity)>,
     feedback: Option<String>,
 }
@@ -109,11 +124,21 @@ fn project(
         };
     }
     let Some(panel) = panel else {
-        node.display = Display::None;
+        if node.display != Display::None {
+            node.display = Display::None;
+        }
         return;
     };
-    node.display = Display::Flex;
+    if node.display != Display::Flex {
+        node.display = Display::Flex;
+    }
+    if let Some(request) = state.retry.poll(&panel, std::time::Instant::now())
+        && let Some(play) = &owner.play
+    {
+        play.link.highscores_request(request);
+    }
     if let Some((kind, snapshot_id)) = state.seek
+        && panel.busy_retry.is_none()
         && !panel.pending
     {
         if panel.feedback.is_none()
@@ -127,6 +152,15 @@ fn project(
             play.link.highscores_request(action);
         } else {
             state.seek = None;
+        }
+    }
+    let language = oteryn_client_ui::localization::current();
+    if state.language != Some(language) {
+        state.language = Some(language);
+        state.seen = None;
+        if let Some(frame) = state.frame.take() {
+            commands.entity(frame).despawn();
+            state.body = None;
         }
     }
     if state.frame.is_none() {
@@ -154,6 +188,7 @@ fn project(
     if focus.get().is_some_and(|entity| fields.contains(entity)) {
         focus.clear();
     }
+    state.menu = None;
     state.revision = state.revision.wrapping_add(1);
     state.pending = None;
     let action = Action {
@@ -167,6 +202,8 @@ fn project(
     if let Some(body) = state.body.take() {
         commands.entity(body).despawn();
     }
+    let reveal_own =
+        !panel.pending && panel.busy_retry.is_none() && std::mem::take(&mut state.reveal_own);
     state.body = Some(widgets::body(
         &mut commands,
         &skin,
@@ -174,8 +211,10 @@ fn project(
         action,
         &panel,
         &state.worlds,
+        state.protection,
         state.feedback.as_deref(),
         now,
+        reveal_own,
     ));
     state.seen = Some(panel);
 }
@@ -207,6 +246,7 @@ fn keyboard(
             continue;
         };
         let kind = match event.key_code {
+            KeyCode::Escape if state.menu.is_some() => Kind::Dismiss,
             KeyCode::Escape => Kind::Close,
             KeyCode::Enter | KeyCode::NumpadEnter
                 if focus.get().is_some_and(|entity| fields.contains(entity)) =>
@@ -226,6 +266,9 @@ fn keyboard(
     }
 }
 fn finish(
+    mut commands: Commands,
+    skin: Res<Skins>,
+    parents: Query<&ChildOf>,
     mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<State>,
     fields: Query<&EditableText, With<WorldField>>,
@@ -256,6 +299,51 @@ fn finish(
     if state.seen.as_ref() != Some(&panel) {
         return;
     }
+    let previous = state.menu.take().map(|(filter, popup)| {
+        commands.entity(popup).despawn();
+        filter
+    });
+    match action.kind {
+        Kind::Menu(filter) => {
+            if previous != Some(filter)
+                && !panel.pending
+                && panel.selected
+                && let Ok(parent) = parents.get(entity)
+            {
+                let popup = dropdown::open(
+                    &mut commands,
+                    &skin,
+                    parent.parent(),
+                    action,
+                    filter,
+                    &panel,
+                    &state,
+                );
+                state.menu = Some((filter, popup));
+            }
+            return;
+        }
+        Kind::Protection(status) => {
+            if previous == Some(dropdown::Filter::Protection) && state.protection != status {
+                state.protection = status;
+                state.seen = None;
+            }
+            return;
+        }
+        Kind::Dismiss => return,
+        Kind::PickCategory(id)
+            if previous != Some(dropdown::Filter::Category) || id == panel.category =>
+        {
+            return;
+        }
+        Kind::PickVocation(id)
+            if previous != Some(dropdown::Filter::Vocation) || id == panel.vocation =>
+        {
+            return;
+        }
+        _ => {}
+    }
+    state.retry = default();
     let kind = if action.kind == Kind::WorldInput {
         let Ok(text) = fields.single() else { return };
         if text.pending_paste.is_some()
@@ -269,6 +357,7 @@ fn finish(
         }
         let Some(world) = oteryn_client_ui::highscores::parse_world(&text.value().to_string())
         else {
+            state.retry.cancel();
             state.feedback =
                 Some("Enter a valid World ID, or leave blank for the current World".into());
             state.seen = None;
@@ -285,6 +374,11 @@ fn finish(
             .filter(|_| matches!(kind, Kind::First | Kind::Last))
             .map(|reply| (kind, reply.snapshot_id));
         state.feedback = None;
+        state.reveal_own = kind == Kind::Own;
+        if state.reveal_own {
+            // A same-page response can arrive before projection observes pending.
+            state.seen = None;
+        }
         play.link.highscores_request(request);
     }
 }

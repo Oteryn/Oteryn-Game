@@ -436,3 +436,33 @@ fn skills_menu_follows_swapped_mouse_buttons() -> Result<(), Box<dyn std::error:
     }
     Ok(())
 }
+
+#[test]
+fn skills_resources_use_authoritative_units() {
+    assert_eq!(resource_text(0, 19792), "197.92%");
+    assert_eq!(resource_text(1, 50), "50%");
+    assert_eq!(resource_text(7, -1), "Unlimited");
+    assert_eq!(resource_text(7, 60001), "1:01");
+    assert_eq!(resource_text(8, 2510), "41:50");
+}
+
+#[cfg(feature = "live-ui")]
+#[test]
+fn offline_skills_use_the_regular_projection_and_resource_units() {
+    use crate::play::feature_0274_loyalty_skills::view::SkillsLayout;
+    let panel = preview_panel();
+    let widget = SkillsLayout::default().project(&panel, &default());
+    assert_eq!(widget.rows.len(), 8);
+    assert_eq!(widget.level_progress, Some(0));
+    assert_eq!(panel.complete.unwrap().level, 1);
+    let values = preview_resources();
+    for (index, caption) in [
+        (0, "200.00%"),
+        (1, "0%"),
+        (2, "155"),
+        (3, "60"),
+        (8, "42:00"),
+    ] {
+        assert_eq!(resource_text(index, values[index].unwrap()), caption);
+    }
+}

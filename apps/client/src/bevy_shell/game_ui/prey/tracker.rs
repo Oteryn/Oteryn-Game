@@ -2,8 +2,13 @@ use super::*;
 use std::fmt::Write;
 
 #[derive(Resource, Default)]
-pub(super) struct Tracker {
+pub(in crate::bevy_shell) struct Tracker {
     pub visible: Option<u64>,
+}
+impl Tracker {
+    pub(in crate::bevy_shell) fn toggle(&mut self, generation: u64) {
+        self.visible = (self.visible != Some(generation)).then_some(generation);
+    }
 }
 #[derive(Component)]
 pub(super) struct Contents;
@@ -29,7 +34,7 @@ pub(super) fn project(
         }
         return;
     };
-    let mut text = String::from("Prey tracker");
+    let mut text = String::from(local("Prey tracker", "Panel zdobyczy"));
     for slot in panel.confirmed.iter().flat_map(|reply| &reply.slots) {
         if slot.state == 2 {
             let _ = write!(
@@ -42,7 +47,13 @@ pub(super) fn project(
                 slot.hunting_seconds / 60 % 60
             );
         } else {
-            let _ = write!(text, "\nSlot {} · {}", slot.slot, slot_title(slot.state));
+            let _ = write!(
+                text,
+                "\n{} {} · {}",
+                local("Slot", "Miejsce"),
+                slot.slot,
+                slot_title(slot.state)
+            );
         }
     }
     if let Ok((_, mut label)) = contents.single_mut() {

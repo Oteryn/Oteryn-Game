@@ -2,7 +2,6 @@ use super::*;
 
 impl HostOwner {
     pub(in crate::bevy_shell) fn finish_play(&mut self, end: PlayEnd) {
-        #[cfg(feature = "e2e-automation")]
         self.automation_mark(match end {
             PlayEnd::LoggedOut => crate::automation::trace::Milestone::LoggedOut,
             _ => crate::automation::trace::Milestone::SessionEnded,
@@ -11,6 +10,16 @@ impl HostOwner {
             .play
             .as_ref()
             .and_then(|play| play.link.terminal_report());
+        let reconnect = matches!(
+            end,
+            PlayEnd::Ended(oteryn_platform_client::native_login::PublicClass::SessionUnavailable)
+        ) && report
+            .as_ref()
+            .is_some_and(|r| r.transport_lost && r.switch.is_none() && !r.training)
+            && self.settings.preferences.miscellaneous.stay_logged_in
+            && self
+                .last_auto_return
+                .is_none_or(|t| t.elapsed().as_secs() >= 60);
         let confirm = self
             .settings
             .preferences
@@ -56,6 +65,19 @@ impl HostOwner {
             Vec::new()
         };
         self.leave(&message);
+        if reconnect
+            && self.entry.as_mut().is_some_and(|entry| {
+                entry.set_session_options(self.settings.preferences.miscellaneous);
+                !entry.is_entering() && entry.reconnect_last()
+            })
+        {
+            self.last_auto_return = Some(std::time::Instant::now());
+            self.phase = Phase::Entering;
+            self.login.show();
+            self.status = "Utracono połączenie. Ponawiam połączenie z grą…".into();
+            self.login.form.feedback(self.status.clone());
+            return;
+        }
         if matches!(end, PlayEnd::LoggedOut)
             && self.entry.as_mut().is_some_and(|entry| {
                 entry.set_session_options(self.settings.preferences.miscellaneous);

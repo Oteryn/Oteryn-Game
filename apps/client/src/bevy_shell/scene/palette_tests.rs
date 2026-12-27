@@ -145,7 +145,8 @@ fn palette_gauges_health_icons_and_text_reach_bevy_and_native_capture() -> TestR
         // the native palette quantizes the yellow threshold to three 51-step channels.
         ([x + 4., (y - 4.).max(10.) + 1.], [153, 153, 0]),
         ([x + side - 7., y + 1.], [0, 204, 255]),
-        ([x + side / 2. - 2., y + 1.], [255, 153, 0]),
+        // The glyph starts two pixels left of the OTClient (+24, +8) anchor.
+        ([x + 22., y + 9.], [255, 153, 0]),
     ];
     let mut owner = HostOwner::new(None)?;
     owner.play = Some(super::super::owner::ActivePlay { view, link });

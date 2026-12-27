@@ -43,6 +43,32 @@ fn footer_buttons_wrap_inside_the_window() -> TestResult {
 }
 
 #[test]
+fn character_tabs_fit_three_rows_without_a_wider_active_button() -> TestResult {
+    let (mut app, _, outbox) = scroll_fixture()?;
+    switch(&mut app, &outbox, Tab::Badges)?;
+    let tabs = viewport(&mut app, true)?;
+    let world = app.world_mut();
+    let node = world.get::<Node>(tabs).ok_or("tabs")?;
+    assert_eq!(
+        node.grid_template_columns,
+        vec![RepeatedGridTrack::flex(5, 1.)]
+    );
+    assert_eq!(node.height, Val::Auto);
+    let mut choices = Vec::new();
+    for (parent, control, node) in world.query::<(&ChildOf, &Control, &Node)>().iter(world) {
+        if parent.parent() == tabs {
+            assert_eq!(node.width, percent(100.));
+            if let Kind::Tab(tab) = control.kind {
+                choices.push(tab);
+            }
+        }
+    }
+    assert!(Tab::ALL.iter().all(|tab| choices.contains(tab)));
+    assert!(choices.len() <= 15);
+    Ok(())
+}
+
+#[test]
 fn tab_strip_keeps_its_offset_across_a_rebuild() -> TestResult {
     let (mut app, _commands, outbox) = scroll_fixture()?;
     let strip = viewport(&mut app, true)?;

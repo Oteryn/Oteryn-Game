@@ -24,7 +24,8 @@ pub(super) fn spawn(
             },
             Node {
                 width: percent(100.),
-                height: px(22.),
+                height: px(ROW_HEIGHT),
+                margin: UiRect::bottom(px(5.)),
                 flex_shrink: 0.,
                 overflow: Overflow::clip(),
                 ..default()
@@ -47,9 +48,10 @@ pub(super) fn spawn(
             TargetFrame(row.entity),
             portrait::Shown::default(),
             Node {
-                width: px(CREATURE_ICON),
-                height: px(CREATURE_ICON),
-                margin: UiRect::all(px(1.)),
+                // The 1 px target outline surrounds the full 18 px outfit.
+                width: px(CREATURE_ICON + 2.),
+                height: px(CREATURE_ICON + 2.),
+                flex_shrink: 0.,
                 border: UiRect::all(px(1.)),
                 ..default()
             },
@@ -67,8 +69,8 @@ pub(super) fn spawn(
             Pickable::IGNORE,
             Node {
                 position_type: PositionType::Absolute,
-                left: px(22.),
-                right: px(if player_status { 39. } else { 0. }),
+                left: px(BAR_LEFT),
+                right: px(if player_status { 44. } else { 1. }),
                 top: px(0.),
                 height: px(15.),
                 overflow: Overflow::clip(),
@@ -78,10 +80,21 @@ pub(super) fn spawn(
         .id();
     let shield = glyphs::spawn(commands, row.entity, glyphs::Kind::Shield);
     let skull = glyphs::spawn(commands, row.entity, glyphs::Kind::Skull);
+    let mut font = source::font(skins.font.clone(), false);
+    font.font_size = bevy::text::FontSize::Px(11.);
+    font.font_smoothing = bevy::text::FontSmoothing::AntiAliased;
     let caption = commands
-        .spawn((
-            RowCaption(row.entity),
-            source::text(name(row), source::font(skins.font.clone(), false)),
+        .spawn((RowCaption(row.entity), source::text(name(row), font)))
+        .insert((
+            Node {
+                // Let party marks consume their own space, then measure the remaining width.
+                min_width: px(0.),
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                ..default()
+            },
+            TextLayout::linebreak(bevy::text::LineBreak::NoWrap),
+            TextColor(Color::srgb_u8(192, 192, 192)),
         ))
         .id();
     commands
@@ -91,14 +104,15 @@ pub(super) fn spawn(
         .spawn((
             Node {
                 position_type: PositionType::Absolute,
-                left: px(22.),
-                right: px(0.),
+                left: px(BAR_LEFT),
+                right: px(5.),
                 height: px(5.),
                 top: px(15.),
                 border: UiRect::all(px(1.)),
                 ..default()
             },
             BorderColor::all(Color::BLACK),
+            BackgroundColor(Color::srgb_u8(43, 43, 43)),
             Pickable::IGNORE,
         ))
         .id();
@@ -127,4 +141,41 @@ pub(super) fn spawn(
     }
     commands.entity(parent).add_child(entry);
     entry
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn creature_row_follows_otui_portrait_bar_and_gutter() -> live_state_tests::TestResult {
+        let (mut app, _commands, _outbox) = super::super::super::tests::app()?;
+        let mut frames = app
+            .world_mut()
+            .query_filtered::<(&Node, &ChildOf), With<TargetFrame>>();
+        let mut fills = app
+            .world_mut()
+            .query_filtered::<&ChildOf, With<HealthFill>>();
+        let world = app.world();
+        let (portrait, parent) = frames.iter(world).next().ok_or("portrait")?;
+        assert_eq!((portrait.width, portrait.height), (px(20.), px(20.)));
+        let row = world.get::<Node>(parent.parent()).ok_or("battle row")?;
+        assert_eq!((row.height, row.margin.bottom), (px(20.), px(5.)));
+        let bar = fills.iter(world).next().ok_or("health fill")?.parent();
+        let track = world.get::<Node>(bar).ok_or("health track")?;
+        assert_eq!((track.left, track.right), (px(25.), px(5.)));
+        assert_eq!((track.top, track.height), (px(15.), px(5.)));
+        Ok(())
+    }
+
+    #[test]
+    fn hidden_category_uses_the_same_inset_as_a_pressed_filter() {
+        let idle = filter_edge(false, false, false);
+        let checked = filter_edge(true, false, false);
+        assert_ne!(idle, filter_edge(false, true, false));
+        assert_ne!(checked, idle);
+        assert_eq!(checked, filter_edge(false, false, true));
+        assert_eq!(checked.top, idle.bottom);
+        assert_ne!(checked, filter_edge(true, true, false));
+    }
 }

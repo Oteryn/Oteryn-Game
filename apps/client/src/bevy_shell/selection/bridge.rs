@@ -21,7 +21,7 @@ pub struct SelectionRequest {
     cancellation: CancellationToken,
     reply: Option<SyncSender<SelectionAction>>,
     epoch: u64,
-    expires_at: Instant,
+    expires_at: Option<Instant>,
 }
 
 impl SelectionRequest {
@@ -38,17 +38,19 @@ pub struct TopologyRequest {
     cancellation: CancellationToken,
     reply: SyncSender<TopologySelection>,
     epoch: u64,
-    expires_at: Instant,
+    expires_at: Option<Instant>,
 }
 
 /// Receiver stays on the UI thread. The callback owns no core or mailbox lock.
 pub struct SelectionBridge {
+    pub(super) chosen_directory: bool,
     requests: Receiver<SelectionRequest>,
     topology_sender: SyncSender<TopologyRequest>,
     topology_requests: Receiver<TopologyRequest>,
     topology_pending: Option<TopologyRequest>,
     timeout: Duration,
     pending: Option<SelectionRequest>,
+    preview_reply: Option<Receiver<SelectionAction>>,
     responses_paused: bool,
     submit_preselection: bool,
     sequence: Arc<AtomicU64>,
@@ -92,7 +94,7 @@ impl SelectionBridge {
                 cancellation: cancellation.clone(),
                 reply: Some(reply),
                 epoch: current_epoch,
-                expires_at,
+                expires_at: Some(expires_at),
             };
             if sender.try_send(request).is_err() {
                 return SelectionAction::Cancel;
@@ -130,6 +132,8 @@ impl SelectionBridge {
                 topology_pending: None,
                 timeout,
                 pending: None,
+                chosen_directory: false,
+                preview_reply: None,
                 responses_paused: false,
                 submit_preselection: false,
                 sequence,
@@ -170,7 +174,7 @@ impl SelectionBridge {
                     cancellation: cancellation.clone(),
                     reply,
                     epoch: current_epoch,
-                    expires_at,
+                    expires_at: Some(expires_at),
                 })
                 .ok()?;
             while active() {
@@ -187,7 +191,7 @@ impl SelectionBridge {
     fn topology_active(&self, request: &TopologyRequest) -> bool {
         !request.cancellation.is_cancelled()
             && request.epoch == self.epoch.load(Ordering::Acquire)
-            && Instant::now() < request.expires_at
+            && request.expires_at.is_none_or(|t| Instant::now() < t)
     }
 
     pub(in crate::bevy_shell) fn topology_pending(&self) -> Option<&TopologyRequest> {
@@ -219,7 +223,7 @@ impl SelectionBridge {
             channel_id: channel.id.clone(),
         };
         if let Some(request) = self.topology_pending.take() {
-            let _ = request.reply.try_send(selection);
+            self.chosen_directory = request.reply.try_send(selection).is_ok();
         }
     }
 
@@ -237,12 +241,39 @@ impl SelectionBridge {
             cancellation: CancellationToken::new(),
             reply: None,
             epoch: self.epoch.load(Ordering::Acquire),
-            expires_at: Instant::now() + Duration::from_secs(300),
+            expires_at: Some(Instant::now() + Duration::from_secs(300)),
         });
     }
 
     pub(in crate::bevy_shell) fn take_training(&mut self) -> Option<Vec<TrainingSelection>> {
         self.training_result.take()
+    }
+    /// A local request uses a reserved ID and never enters the admission worker.
+    pub(in crate::bevy_shell) fn open_preview(&mut self, rows: Vec<CharacterRow>, preselect: &str) {
+        let (reply, result) = mpsc::sync_channel(1);
+        self.preview_reply = Some(result);
+        self.pending = Some(SelectionRequest {
+            id: u64::MAX,
+            rows,
+            preselect: preselect.into(),
+            cancellation: CancellationToken::new(),
+            epoch: self.epoch.load(Ordering::Acquire),
+            expires_at: None,
+            reply: Some(reply),
+        });
+    }
+    pub(in crate::bevy_shell) fn preview_active(&self) -> bool {
+        self.preview_reply.is_some()
+    }
+    pub(in crate::bevy_shell) fn take_preview_result(&mut self) -> Option<SelectionAction> {
+        let receiver = self.preview_reply.as_ref()?;
+        let action = match receiver.try_recv() {
+            Ok(action) => action,
+            Err(mpsc::TryRecvError::Disconnected) => SelectionAction::Cancel,
+            Err(mpsc::TryRecvError::Empty) => return None,
+        };
+        self.preview_reply = None;
+        Some(action)
     }
 
     /// Names from the accepted character picker, retained until the character scope ends.
@@ -265,7 +296,9 @@ impl SelectionBridge {
         self.pending.as_ref().filter(|request| {
             !request.cancellation.is_cancelled()
                 && request.epoch == self.epoch.load(Ordering::Acquire)
-                && Instant::now() < request.expires_at
+                && request
+                    .expires_at
+                    .is_none_or(|deadline| Instant::now() < deadline)
         })
     }
     /// Returns whether visible request identity changed; canceled rows never enter the UI.
@@ -279,17 +312,19 @@ impl SelectionBridge {
                 self.topology_pending = Some(request);
             }
         }
-        if self
-            .pending
-            .as_ref()
-            .is_some_and(|r| r.cancellation.is_cancelled() || Instant::now() >= r.expires_at)
-        {
+        if self.pending.as_ref().is_some_and(|r| {
+            r.cancellation.is_cancelled()
+                || r.expires_at
+                    .is_some_and(|deadline| Instant::now() >= deadline)
+        }) {
             self.pending = None;
         }
         while let Ok(request) = self.requests.try_recv() {
             if request.cancellation.is_cancelled()
                 || request.epoch != self.epoch.load(Ordering::Acquire)
-                || Instant::now() >= request.expires_at
+                || request
+                    .expires_at
+                    .is_some_and(|deadline| Instant::now() >= deadline)
             {
                 continue;
             }
@@ -325,6 +360,9 @@ impl SelectionBridge {
         if request.id != id || !allowed(request, &action) {
             return false;
         }
+        if self.preview_active() && action == SelectionAction::Refresh {
+            return true;
+        }
         self.reply(action)
     }
 
@@ -338,6 +376,9 @@ impl SelectionBridge {
             }
             return true;
         };
+        if self.preview_active() {
+            return reply.try_send(action).is_ok();
+        }
         let mut worlds = Vec::new();
         if matches!(action, SelectionAction::Play { .. }) {
             for row in &request.rows {
@@ -366,6 +407,7 @@ impl SelectionBridge {
         self.worlds.clear();
     }
     pub fn cancel(&mut self) {
+        self.chosen_directory = false;
         self.submit_preselection = false;
         if self.epoch.fetch_add(1, Ordering::AcqRel) == u64::MAX {
             self.closed.store(true, Ordering::Release);
@@ -451,6 +493,8 @@ mod tests {
     fn rows() -> Vec<CharacterRow> {
         vec![CharacterRow {
             character: OwnerCharacter {
+                level: None,
+                vocation: None,
                 character_id: "character".into(),
                 world_id: "world".into(),
                 name: "Server name".into(),
@@ -458,6 +502,7 @@ mod tests {
             },
             world_name: "Server world".into(),
             channels: vec![crate::character_selection::ChannelChoice {
+                ping: Default::default(),
                 id: "channel".into(),
                 name: "Server channel".into(),
                 pvp_type: oteryn_platform_contracts::DirectoryPvpType::OptionalPvp,

@@ -77,12 +77,16 @@ pub(in crate::bevy_shell) fn icon(
 /// Shows each icon's file once it has loaded, and its caption while the file is absent.
 pub(in crate::bevy_shell) fn project(
     assets: Option<Res<AssetServer>>,
+    catalog: Option<Res<crate::bevy_shell::ui::OptionalArt>>,
     mut handles: Local<std::collections::HashMap<ArtSlot, Handle<Image>>>,
     mut icons: Query<(&ArtIcon, &mut ImageNode, &Children)>,
     mut captions: Query<(&mut Text, &mut Visibility), With<ArtFallback>>,
 ) {
     for (icon, mut image, children) in &mut icons {
         let loaded = assets.as_ref().and_then(|assets| {
+            if catalog.as_ref().is_some_and(|c| !c.contains(icon.0.path())) {
+                return None;
+            }
             let handle = handles
                 .entry(icon.0)
                 .or_insert_with(|| assets.load(icon.0.path()));

@@ -88,6 +88,27 @@ fn maintenance_message_tracks_the_deadline() {
 }
 
 #[test]
+fn conflict_hint_is_localized_and_clears_on_the_next_failure() {
+    use oteryn_client_ui::localization::{Language, with_language};
+    for language in Language::ALL {
+        with_language(language, || {
+            let mut form = LoginForm::new(LoginSettings::default());
+            form.finish(Err(GameplayEntryError::AccountCharacterConflict));
+            assert!(form.can_submit());
+            assert!(form.message().contains("E1113"));
+            if language == Language::Pl {
+                assert!(form.message().contains("Konflikt konta lub postaci"));
+                assert!(!form.message().contains("certyfikat"));
+            }
+            form.finish(Err(GameplayEntryError::Rejected(
+                PublicClass::SessionUnavailable,
+            )));
+            assert!(!form.message().contains("E1113"));
+        });
+    }
+}
+
+#[test]
 fn legacy_update_refusal_keeps_its_update_instruction() {
     let mut form = LoginForm::new(LoginSettings::default());
     form.finish(Err(GameplayEntryError::Rejected(
@@ -169,5 +190,20 @@ fn a_busy_login_settings_file_is_not_reported_as_a_permission_problem()
         error,
         "The login settings file is in use. Try again in a moment."
     );
+    Ok(())
+}
+
+#[test]
+fn the_built_in_test_server_is_complete_and_its_root_serves_no_other_server()
+-> Result<(), Box<dyn std::error::Error>> {
+    let settings = LoginSettings::test_server().ok_or("no test server in this build")?;
+    let config = settings.config()?;
+    assert_eq!(config.platform_url, "https://test.oteryn.com");
+    assert_eq!(config.gateway_url, "https://test-gateway.oteryn.com");
+    let none = Path::new("");
+    assert!(trust_root(none, &config.gateway_url).is_ok());
+    assert!(trust_root(none, "https://gateway.example.com").is_err());
+    assert!(trust_root(none, "https://test-gateway.oteryn.com.example.com").is_err());
+    assert!(trust_root(Path::new("absent.pem"), &config.gateway_url).is_err());
     Ok(())
 }

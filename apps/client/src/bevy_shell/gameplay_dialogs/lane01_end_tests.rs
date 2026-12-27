@@ -83,6 +83,7 @@ async fn switch_before_overflow() -> Result<(), Error> {
         "Test character",
         "04040404-0404-7004-8004-040404040404",
         &[crate::character_selection::ChannelChoice {
+            ping: Default::default(),
             id: target.into(),
             name: "Second".into(),
             pvp_type: oteryn_platform_contracts::DirectoryPvpType::OptionalPvp,

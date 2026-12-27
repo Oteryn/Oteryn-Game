@@ -2,9 +2,33 @@ use super::*;
 use crate::bevy_shell::game_ui::viewport::WorldViewport;
 use bevy::{camera::visibility::RenderLayers, picking::hover::Hovered, window::PrimaryWindow};
 
+// Keep ordinary names at native size. For small overflows, compress only the
+// horizontal axis and pin the left edge next to the party marks. Extremely
+// long captions stay legible and have the complete name in a hover tooltip.
+fn caption_transform(available: f32, text: f32) -> UiTransform {
+    if available <= 0. || text <= available || !text.is_finite() {
+        return UiTransform::IDENTITY;
+    }
+    let factor = ((available - 1.) / text).clamp(0.85, 1.);
+    let mut transform = UiTransform::from_scale(Vec2::new(factor, 1.));
+    transform.translation.x = percent((factor - 1.) * 50.);
+    transform
+}
+
+#[allow(clippy::type_complexity)]
 pub(in crate::bevy_shell::game_ui::hud) fn captions(
     owner: NonSend<HostOwner>,
-    mut captions: Query<(&RowCaption, &mut Text)>,
+    mut captions: Query<(
+        &RowCaption,
+        &mut Text,
+        &mut TextColor,
+        &ChildOf,
+        &ComputedNode,
+        &bevy::text::TextLayoutInfo,
+        &mut UiTransform,
+    )>,
+    parents: Query<&ChildOf>,
+    entries: Query<&Hovered, With<Chord>>,
     mut marks: Query<(&glyphs::Mark, &mut ImageNode, &mut Node)>,
     mut glyphs: Local<glyphs::Glyphs>,
     mut images: ResMut<Assets<Image>>,
@@ -15,7 +39,25 @@ pub(in crate::bevy_shell::game_ui::hud) fn captions(
     let party = play.link.party_skull_panel();
     let (graphics, _) = play.view.scene().hud_graphics();
     glyphs.project(graphics, &party.icons, &mut images, &time, &mut marks);
-    for (row, mut text) in &mut captions {
+    for (row, mut text, mut tint, parent, node, layout, mut transform) in &mut captions {
+        let fit = caption_transform(node.size().x, layout.size.x);
+        if *transform != fit {
+            *transform = fit;
+        }
+        let highlighted = !owner.modal_active()
+            && parents
+                .get(parent.parent())
+                .ok()
+                .and_then(|item| entries.get(item.parent()).ok())
+                .is_some_and(|hover| hover.get());
+        let next = if highlighted {
+            Color::srgb_u8(247, 247, 247)
+        } else {
+            Color::srgb_u8(192, 192, 192)
+        };
+        if tint.0 != next {
+            tint.0 = next;
+        }
         let Some(actor) = panel
             .visible_actors
             .iter()
@@ -51,25 +93,118 @@ pub(in crate::bevy_shell::game_ui::hud) fn captions(
     }
 }
 
+enum TipLabel {
+    Creature(oteryn_session::EntityDisplayName),
+    Control(&'static str),
+}
+
+impl TipLabel {
+    fn text(&self) -> Option<&str> {
+        match self {
+            Self::Creature(name) => name.as_str().ok(),
+            Self::Control(label) => Some(*label),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(in crate::bevy_shell::game_ui::hud) struct NameTip {
+    hovered: Option<(u64, Entity, std::time::Duration)>,
+    entity: Option<Entity>,
+}
+
+impl NameTip {
+    fn update(
+        &mut self,
+        commands: &mut Commands,
+        target: Option<(u64, Entity)>,
+        now: std::time::Duration,
+        delay: std::time::Duration,
+    ) -> bool {
+        if self.hovered.map(|(g, id, _)| (g, id)) != target {
+            if let Some(old) = self.entity.take() {
+                commands.entity(old).try_despawn();
+            }
+            self.hovered = target.map(|(g, id)| (g, id, now));
+        }
+        self.entity.is_none()
+            && self
+                .hovered
+                .is_some_and(|(_, _, start)| now.saturating_sub(start) >= delay)
+    }
+}
+
+#[test]
+fn moving_between_battle_controls_restarts_the_hint_delay_and_despawns_the_old_tip() {
+    use std::time::Duration;
+    let mut world = World::new();
+    let first = world.spawn_empty().id();
+    let second = world.spawn_empty().id();
+    let mut tip = NameTip::default();
+    let delay = Duration::from_millis(300);
+    let mut update = |tip: &mut NameTip, target, millis| {
+        tip.update(
+            &mut world.commands(),
+            target,
+            Duration::from_millis(millis),
+            delay,
+        )
+    };
+    assert!(!update(&mut tip, Some((1, first)), 0));
+    assert!(!update(&mut tip, Some((1, second)), 290));
+    assert!(!update(&mut tip, Some((1, second)), 300));
+    assert!(update(&mut tip, Some((1, second)), 590));
+    let old = world.spawn_empty().id();
+    tip.entity = Some(old);
+    assert!(!tip.update(&mut world.commands(), None, Duration::from_secs(1), delay));
+    world.flush();
+    assert!(tip.entity.is_none());
+    assert!(world.get_entity(old).is_err());
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(in crate::bevy_shell::game_ui::hud) fn hover(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
-    hovered: Query<(&HudAction, &Hovered)>,
+    hovered: Query<(Entity, &HudAction, &Hovered, Option<&FilterButton>)>,
     viewport: Option<Res<WorldViewport>>,
     windows: Query<&Window, With<PrimaryWindow>>,
+    mut tip: Local<NameTip>,
+    time: Res<Time<Real>>,
+    skins: Option<Res<Skins>>,
+    scale: Option<Res<UiScale>>,
     mut borders: Local<Vec<Entity>>,
     mut sprites: Query<(&mut Sprite, &mut Transform)>,
 ) {
+    let mut hint = None;
     let target = owner.play.as_ref().and_then(|play| {
         if owner.modal_active() || play.view.gameplay_input_blocked(&play.link) {
             return None;
         }
-        let target = hovered.iter().find_map(|(a, h)| match a.command {
-            Command::Attack(id) if h.0 && a.generation == owner.generation() => Some(id),
-            _ => None,
+        let (row, action, _, filter) = hovered.iter().find(|(_, action, hover, filter)| {
+            hover.get()
+                && action.generation == owner.generation()
+                && (filter.is_some() || matches!(action.command, Command::Attack(_)))
         })?;
+        let pointer = || {
+            if !owner.settings.preferences.tooltips_enabled {
+                return None;
+            }
+            let window = windows.single().ok().filter(|w| w.focused)?;
+            Some((row, window.cursor_position()?, window, skins.as_deref()?))
+        };
+        if let Some(filter) = filter {
+            hint = pointer().map(|pos| (pos, TipLabel::Control(filter.0)));
+            return None;
+        }
+        let Command::Attack(target) = action.command else {
+            return None;
+        };
         let panel = play.link.battle_panel();
         let actor = panel.visible_actors.iter().find(|a| a.entity == target)?;
+        if let Some(name) = actor.display_name {
+            hint = pointer().map(|pos| (pos, TipLabel::Creature(name)));
+        }
         let scene = play.view.scene();
         let tile = oteryn_renderer::TileCoord::new(actor.position.x, actor.position.y);
 
@@ -94,6 +229,51 @@ pub(in crate::bevy_shell::game_ui::hud) fn hover(
             clip,
         ))
     });
+    let candidate = hint
+        .as_ref()
+        .map(|((row, ..), _)| (owner.generation(), *row));
+    let delay =
+        std::time::Duration::from_millis(u64::from(owner.settings.preferences.tooltip_delay_ms));
+    if tip.update(&mut commands, candidate, time.elapsed(), delay)
+        && let Some(((_, cursor, window, skins), name)) = hint
+        && let Some(label) = name.text()
+    {
+        let factor = scale.as_deref().map_or(1., |s| s.0.max(0.01));
+        let size = Vec2::new(window.width(), window.height()) / factor;
+        let pointer = cursor / factor;
+        let mut node = Node {
+            position_type: PositionType::Absolute,
+            padding: UiRect::all(px(6.)),
+            ..default()
+        };
+        if pointer.x > size.x * 0.5 {
+            node.right = px(size.x - pointer.x + 10.);
+            node.max_width = px((pointer.x - 12.).clamp(1., 380.));
+        } else {
+            node.left = px(pointer.x + 10.);
+            node.max_width = px((size.x - pointer.x - 12.).clamp(1., 380.));
+        }
+        if pointer.y > size.y * 0.5 {
+            node.bottom = px(size.y - pointer.y + 8.);
+        } else {
+            node.top = px(pointer.y + 14.);
+        }
+        tip.entity = Some(
+            commands
+                .spawn((
+                    Name::new(match &name {
+                        TipLabel::Creature(_) => "Battle creature tooltip",
+                        TipLabel::Control(_) => "Battle filter tooltip",
+                    }),
+                    node,
+                    source::text(label, source::font(skins.font.clone(), false)),
+                    BackgroundColor(Color::srgb_u8(25, 25, 25)),
+                    GlobalZIndex(120),
+                ))
+                .insert(TextLayout::default())
+                .id(),
+        );
+    }
     let Some((at, side, origin, clip)) = target else {
         for e in borders.drain(..) {
             commands.entity(e).try_despawn();
@@ -160,4 +340,14 @@ fn moving_hover_strips_stay_inside_the_world_clip() {
         ),
         (Vec2::new(14.5, 14.), Vec2::new(1., 4.))
     );
+}
+
+#[test]
+fn battle_caption_fits_small_overflow_without_shrinking_short_names() {
+    assert_eq!(caption_transform(130., 90.), UiTransform::IDENTITY);
+    let fit = caption_transform(130., 137.);
+    assert!(fit.scale.x * 137. <= 130.);
+    assert_eq!(fit.scale.y, 1.);
+    assert_eq!(fit.translation.x, percent((fit.scale.x - 1.) * 50.));
+    assert_eq!(caption_transform(75., 255.).scale.x, 0.85);
 }

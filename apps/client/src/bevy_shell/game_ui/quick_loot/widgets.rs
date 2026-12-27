@@ -1,5 +1,90 @@
 use super::*;
 mod destinations;
+mod search;
+pub(super) use search::project as filter_items;
+
+fn pl() -> bool {
+    use oteryn_client_ui::localization::{Language, current};
+    current() == Language::Pl
+}
+
+fn label_for(label: &str) -> &str {
+    if !pl() {
+        return label;
+    }
+    match label {
+        "Manage Loot Containers" => "Zarządzaj pojemnikami na łup",
+        "Manage Containers" => "Zarządzaj pojemnikami",
+        "QuickLoot filter" => "Filtr łupu",
+        "Skip listed items" => "Pomiń z listy",
+        "Only listed items" => "Tylko z listy",
+        "Clear skipped" => "Wyczyść pomijane",
+        "Clear accepted" => "Wyczyść zbierane",
+        "Add to skipped" => "Dodaj do pomijanych",
+        "Add to accepted" => "Dodaj do zbieranych",
+        "Item Catalogue" => "Katalog przedmiotów",
+        "Get Premium" => "Kup Premium",
+        "Close" => "Zamknij",
+        "Loot" => "Łup",
+        "Obtain" => "Zdobyte",
+        "Set" => "Ustaw",
+        "Main" => "Plecak",
+        "Bag" => "Torba",
+        "Pouch" => "Sakwa",
+        "Loot nearby" => "Zbierz w pobliżu",
+        "Loot containers" => "Pojemniki na łup",
+        "Obtained item containers" => "Pojemniki na zdobyte przedmioty",
+        "Default" => "Domyślny",
+        "Main backpack" => "Główny plecak",
+        "Assigned container" => "Przypisany pojemnik",
+        "Container" => "Pojemnik",
+        "Gold pouch" => "Sakwa na złoto",
+        "Unassigned" => "Nieprzypisany",
+        "Open" => "Otwórz",
+        "Use main" => "Główny",
+        "Clear" => "Wyczyść",
+        "Main + fallback" => "Główny i zapasowy",
+        "Toggle confirmed fallback" => "Zmień zapasowy pojemnik",
+        "Use Gold Pouch" => "Użyj sakwy",
+        "Gold Pouch + fallback" => "Sakwa z zapasowym",
+        "Gold Pouch, no fallback" => "Sakwa bez zapasowego",
+        "Choose container" => "Wybierz pojemnik",
+        "Distribute items" => "Rozdziel przedmioty",
+        "Read saved destinations" => "Wczytaj przypisania",
+        "Backpack fallback: on" | "Backpack fallback: off" => "Główny plecak jako zapasowy",
+        "Confirmed: skip listed items" => "Pomijaj przedmioty z listy",
+        "Confirmed: only listed items" => "Zbieraj tylko przedmioty z listy",
+        "Saved filter mode not available" => "Brak danych o filtrze",
+        "Saved destination not available" => "Brak danych o pojemniku",
+        "No carried containers available" => "Nie masz dostępnych pojemników",
+        "No carried items available" => "Nie masz dostępnych przedmiotów",
+        "Last confirmed result:" => "Ostatni wynik",
+        "No items reported" => "Brak przedmiotów",
+        "Quick loot is unavailable in this session" => {
+            "Szybkie zbieranie jest niedostępne w tej sesji."
+        }
+        _ => destinations::category_label(label),
+    }
+}
+
+#[test]
+fn polish_quick_loot_controls_leave_english_intact() {
+    use oteryn_client_ui::localization::{Language, with_language};
+    with_language(Language::Pl, || {
+        assert_eq!(label_for("Manage Containers"), "Zarządzaj pojemnikami");
+        assert_eq!(label_for("Choose container"), "Wybierz pojemnik");
+        assert_eq!(label_for("Set"), "Ustaw");
+        assert_eq!(label_for("Loot"), "Łup");
+        assert_eq!(label_for("Obtain"), "Zdobyte");
+        assert_eq!(label_for("Close"), "Zamknij");
+    });
+    with_language(Language::En, || {
+        assert_eq!(label_for("Manage Containers"), "Manage Containers");
+        assert_eq!(label_for("Loot"), "Loot");
+        assert_eq!(label_for("Obtain"), "Obtain");
+    });
+}
+
 use bevy::{
     input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ScrollArea,
 };
@@ -34,16 +119,17 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Widgets {
     let panel = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
-                width: px(700.),
+                width: px(super::super::otui::QUICKLOOT[0]),
+                height: px(super::super::otui::QUICKLOOT[1]),
                 max_width: percent(95.),
                 max_height: percent(95.),
                 padding: UiRect {
-                    left: px(12.),
-                    right: px(12.),
-                    top: px(24.),
-                    bottom: px(10.),
+                    left: px(16.),
+                    right: px(16.),
+                    top: px(36.),
+                    bottom: px(16.),
                 },
                 flex_direction: FlexDirection::Column,
                 row_gap: px(8.),
@@ -55,7 +141,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Widgets {
     source::dialog_caption(
         commands,
         panel,
-        "Manage Loot Containers",
+        label_for("Manage Containers"),
         skins.font.clone(),
     );
     Widgets {
@@ -74,63 +160,177 @@ pub(super) fn render(
     if let Some(content) = widgets.content.take() {
         commands.entity(content).despawn();
     }
-    let content = column(commands, widgets.panel);
+    let content = commands
+        .spawn(Node {
+            width: percent(100.),
+            flex_grow: 1.,
+            min_height: px(0.),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(5.),
+            ..default()
+        })
+        .id();
+    commands.entity(widgets.panel).add_child(content);
     widgets.content = Some(content);
     let body = commands
         .spawn(Node {
             width: percent(100.),
-            height: px(400.),
+            flex_grow: 1.,
+            flex_basis: px(0.),
             min_height: px(0.),
-            column_gap: px(8.),
+            column_gap: px(4.),
             ..default()
         })
         .id();
     commands.entity(content).add_child(body);
-    let destinations = commands
-        .spawn((
-            source::frame(skins.inset.clone(), [1.; 4]),
-            ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("quick_loot", 0),
-            Node {
-                flex_grow: 1.,
-                min_width: px(0.),
-                padding: UiRect::all(px(5.)),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(body).add_child(destinations);
+    let left = pane(
+        commands,
+        body,
+        "quick_loot.left",
+        super::super::otui::LOOT_COLUMNS[0],
+    );
+    let middle = pane(
+        commands,
+        body,
+        "quick_loot.middle",
+        super::super::otui::LOOT_COLUMNS[1],
+    );
+    let right = pane(
+        commands,
+        body,
+        "quick_loot.right",
+        super::super::otui::LOOT_COLUMNS[2],
+    );
+    let footer = row_node(commands, content);
+    commands
+        .entity(footer)
+        .insert(Node {
+            width: percent(100.),
+            flex_shrink: 0.,
+            border: UiRect::top(px(1.)),
+            padding: UiRect::top(px(6.)),
+            align_items: AlignItems::Center,
+            column_gap: px(4.),
+            ..default()
+        })
+        .insert(BorderColor::all(Color::srgb_u8(28, 28, 28)));
     if panel.destinations_selected {
-        destinations::render(commands, skins, destinations, key, panel);
+        destinations::header(commands, skins, left, key, panel);
+    }
+    let destinations = scrolling(commands, left, "quick_loot.destinations", 0);
+    if panel.destinations_selected {
+        destinations::render(commands, skins, destinations, footer, key, panel);
     } else {
         legacy_destinations(commands, skins, destinations, key, panel);
     }
     let filters = commands
         .spawn((
+            ChildOf(middle),
             ScrollArea,
             crate::bevy_shell::game_ui::install::RememberScroll("quick_loot", 1),
-            source::frame(skins.inset.clone(), [1.; 4]),
             Node {
-                width: px(234.),
+                width: percent(100.),
+                min_height: px(0.),
+                flex_grow: 1.,
+                flex_basis: px(0.),
                 overflow: Overflow::scroll_y(),
-                max_width: percent(45.),
-                padding: UiRect::all(px(6.)),
+                padding: px(5.).all(),
+                border: px(1.).all(),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(8.),
+                row_gap: px(4.),
                 ..default()
             },
+            BorderColor::all(Color::srgb_u8(27, 27, 27)),
         ))
         .id();
-    commands.entity(body).add_child(filters);
+    search::spawn(commands, skins, right);
+    let items = scrolling(commands, right, "quick_loot.items", 2);
     text(commands, skins, filters, "QuickLoot filter");
-    for (kind, label) in [
-        (Kind::Catalogue, "Item Catalogue"),
-        (Kind::Store, "Get Premium"),
+    button(
+        commands,
+        skins,
+        footer,
+        key,
+        Kind::Catalogue,
+        "Item Catalogue",
+        128.,
+        panel,
+    );
+    button(
+        commands,
+        skins,
+        middle,
+        key,
+        Kind::Store,
+        "Get Premium",
+        140.,
+        panel,
+    );
+    for (mode, label, clear) in [
+        (Mode::Skip, "Skip listed items", "Clear skipped"),
+        (Mode::Accept, "Only listed items", "Clear accepted"),
     ] {
-        button(commands, skins, filters, key, kind, label, 210., panel);
+        button(
+            commands,
+            skins,
+            filters,
+            key,
+            Kind::Request(Action::Select(mode)),
+            label,
+            126.,
+            panel,
+        );
+        button(
+            commands,
+            skins,
+            filters,
+            key,
+            Kind::Request(Action::Clear(mode)),
+            clear,
+            126.,
+            panel,
+        );
+    }
+    let choices = column(commands, items);
+    for (mode, name, entries) in [
+        (Mode::Skip, "skip", &panel.skipped),
+        (Mode::Accept, "accept", &panel.accepted),
+    ] {
+        filter_button(
+            commands,
+            skins,
+            filters,
+            key,
+            FilterAction::Choose(mode, choices),
+            if mode == Mode::Skip {
+                "Add to skipped"
+            } else {
+                "Add to accepted"
+            },
+            &format!("quick_loot.add.{name}"),
+        );
+        for definition in entries {
+            filter_button(
+                commands,
+                skins,
+                items,
+                key,
+                FilterAction::Remove(mode, *definition),
+                &if pl() {
+                    format!(
+                        "Usuń #{definition} ({})",
+                        if mode == Mode::Skip {
+                            "pomijane"
+                        } else {
+                            "zbierane"
+                        }
+                    )
+                } else {
+                    format!("Remove #{definition} from {name}")
+                },
+                &format!("quick_loot.remove.{name}.{definition}"),
+            );
+        }
     }
     text(
         commands,
@@ -142,71 +342,16 @@ pub(super) fn render(
             None => "Saved filter mode not available",
         },
     );
-    for (mode, label, clear) in [
-        (
-            Mode::Skip,
-            "Skip listed items (blacklist)",
-            "Clear blacklist",
-        ),
-        (
-            Mode::Accept,
-            "Only listed items (whitelist)",
-            "Clear whitelist",
-        ),
-    ] {
-        button(
-            commands,
-            skins,
-            filters,
-            key,
-            Kind::Request(Action::Select(mode)),
-            label,
-            210.,
-            panel,
-        );
-        button(
-            commands,
-            skins,
-            filters,
-            key,
-            Kind::Request(Action::Clear(mode)),
-            clear,
-            130.,
-            panel,
-        );
-    }
-    let choices = column(commands, filters);
-    for (mode, name, entries) in [
-        (Mode::Skip, "skip", &panel.skipped),
-        (Mode::Accept, "accept", &panel.accepted),
-    ] {
-        filter_button(
-            commands,
-            skins,
-            filters,
-            key,
-            FilterAction::Choose(mode, choices),
-            &format!("Add item to {name} list"),
-            &format!("quick_loot.add.{name}"),
-        );
-        for definition in entries {
-            filter_button(
-                commands,
-                skins,
-                filters,
-                key,
-                FilterAction::Remove(mode, *definition),
-                &format!("Remove #{definition} from {name}"),
-                &format!("quick_loot.remove.{name}.{definition}"),
-            );
-        }
-    }
     let known = panel.skipped.len() + panel.accepted.len();
     text(
         commands,
         skins,
         filters,
-        format!("{known} filter entries confirmed this session"),
+        if pl() {
+            format!("Wpisy filtra: {known}")
+        } else {
+            format!("{known} filter entries confirmed this session")
+        },
     );
     if let Some(result) = &panel.result {
         text(commands, skins, filters, "Last confirmed result:");
@@ -217,31 +362,39 @@ pub(super) fn render(
             if result.items.is_empty() {
                 "No items reported".to_owned()
             } else {
-                format!(
-                    "Looted {} of {} items",
-                    result.items.iter().filter(|item| item.accepted).count(),
-                    result.items.len()
-                )
+                let accepted = result.items.iter().filter(|item| item.accepted).count();
+                let total = result.items.len();
+                if pl() {
+                    format!("Zebrano {accepted} z {total}")
+                } else {
+                    format!("Looted {accepted} of {total} items")
+                }
             },
         );
     }
+    let status = commands
+        .spawn((
+            ChildOf(footer),
+            Node {
+                flex_basis: px(0.),
+                flex_grow: 1.,
+                min_width: px(0.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
+        .id();
     if !panel.selected {
         text(
             commands,
             skins,
-            content,
+            status,
             "Quick loot is unavailable in this session",
         );
     }
     if !panel.feedback.is_empty() {
-        text(commands, skins, content, &panel.feedback);
+        text(commands, skins, status, &panel.feedback);
     }
-    let footer = row_node(commands, content);
-    commands.entity(footer).try_insert(Node {
-        justify_content: JustifyContent::End,
-        column_gap: px(8.),
-        ..default()
-    });
     button(
         commands,
         skins,
@@ -259,9 +412,68 @@ pub(super) fn render(
         key,
         Kind::Close,
         "Close",
-        70.,
+        if pl() { 55. } else { 43. },
         panel,
     );
+}
+fn pane(commands: &mut Commands, body: Entity, name: &'static str, width: f32) -> Entity {
+    commands
+        .spawn((
+            ChildOf(body),
+            Name::new(name),
+            Node {
+                width: px(width),
+                min_width: px(0.),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(4.),
+                ..default()
+            },
+        ))
+        .id()
+}
+
+fn scrolling(commands: &mut Commands, parent: Entity, name: &'static str, index: u32) -> Entity {
+    let outer = commands
+        .spawn((
+            ChildOf(parent),
+            Node {
+                width: percent(100.),
+                flex_basis: px(0.),
+                min_height: px(0.),
+                flex_grow: 1.,
+                border: px(1.).all(),
+                ..default()
+            },
+            BorderColor::all(Color::srgba_u8(0, 0, 0, 120)),
+            BackgroundColor(if index == 0 {
+                Color::srgba_u8(255, 255, 255, 17)
+            } else {
+                Color::srgb_u8(65, 65, 65)
+            }),
+        ))
+        .id();
+    let target = commands
+        .spawn((
+            ChildOf(outer),
+            Name::new(name),
+            ScrollArea,
+            crate::bevy_shell::game_ui::install::RememberScroll("quick_loot", index),
+            Node {
+                width: percent(100.),
+                padding: UiRect {
+                    right: px(13.),
+                    top: px(1.),
+                    bottom: px(3.),
+                    left: px(1.),
+                },
+                overflow: Overflow::scroll_y(),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
+        .id();
+    super::super::hud_panes::scroll::spawn(commands, outer, None, target);
+    target
 }
 fn legacy_destinations(
     commands: &mut Commands,
@@ -300,10 +512,18 @@ fn legacy_destinations(
                 commands,
                 skins,
                 row,
-                format!(
-                    "Confirmed: {recipient}; fallback {}",
-                    if *fallback { "on" } else { "off" }
-                ),
+                if pl() {
+                    format!(
+                        "{} · zapasowy: {}",
+                        label_for(recipient),
+                        if *fallback { "tak" } else { "nie" }
+                    )
+                } else {
+                    format!(
+                        "Confirmed: {recipient}; fallback {}",
+                        if *fallback { "on" } else { "off" }
+                    )
+                },
             );
         } else {
             text(commands, skins, row, "Saved destination not available");
@@ -450,7 +670,10 @@ fn row_node(commands: &mut Commands, parent: Entity) -> Entity {
 }
 fn text(commands: &mut Commands, skins: &Skins, parent: Entity, value: impl Into<String>) {
     let entity = commands
-        .spawn(source::text(value, source::font(skins.font.clone(), false)))
+        .spawn(source::text(
+            label_for(&value.into()).to_owned(),
+            source::font(skins.font.clone(), false),
+        ))
         .try_insert((
             TextLayout::default(),
             Node {
@@ -493,10 +716,14 @@ fn button(
         // The managed row also contains its container picker.
         commands.entity(parent).try_insert(PremiumLootControl);
     }
+    let selected_mode = matches!(&kind, Kind::Request(Action::Select(mode)) if Some(*mode) == panel.active_filter_mode);
     let mut entity = commands.spawn((
         source::button(skins.buttons.clone(), width),
         Control { key, kind },
     ));
+    if selected_mode {
+        entity.try_insert(bevy::ui::Checked);
+    }
     if requires_premium {
         entity.try_insert(PremiumLootControl);
     }
@@ -504,8 +731,29 @@ fn button(
         entity.try_insert(InteractionDisabled);
     }
     let entity = entity.observe(activate).id();
+    if let Some(saved) = &panel.saved_destinations
+        && matches!(label, "Backpack fallback: on" | "Backpack fallback: off")
+    {
+        commands.spawn((
+            ChildOf(entity),
+            Pickable::IGNORE,
+            ImageNode::new(if saved.fallback_to_main {
+                skins.checked.clone()
+            } else {
+                skins.unchecked.clone()
+            }),
+            Node {
+                width: px(12.),
+                height: px(12.),
+                position_type: PositionType::Absolute,
+                left: px(5.),
+                top: px(3.),
+                ..default()
+            },
+        ));
+    }
     let text = commands
-        .spawn(source::button_caption(label, skins.font.clone()))
+        .spawn(source::button_caption(label_for(label), skins.font.clone()))
         .id();
     commands.entity(entity).add_child(text);
     commands.entity(parent).add_child(entity);
@@ -549,14 +797,43 @@ fn filter_button(
 ) {
     let entity = commands
         .spawn((
-            source::button(skins.buttons.clone(), 210.),
+            source::button(
+                skins.buttons.clone(),
+                if matches!(action, FilterAction::Choose(..)) {
+                    126.
+                } else {
+                    210.
+                },
+            ),
             FilterControl { key, action },
             Name::new(name.to_owned()),
         ))
         .observe(filter_activate)
         .id();
+    match action {
+        FilterAction::Add(_, item) => {
+            commands
+                .entity(entity)
+                .insert(search::Item(item.item_definition_ref.to_string()));
+        }
+        FilterAction::Remove(_, id) => {
+            commands.entity(entity).insert(search::Item(id.to_string()));
+        }
+        FilterAction::Choose(..) => {}
+    }
+    if !matches!(action, FilterAction::Choose(..)) {
+        commands.entity(entity).insert(Node {
+            width: percent(100.),
+            height: px(36.),
+            margin: UiRect::bottom(px(2.)),
+            flex_shrink: 0.,
+            padding: px(4.).horizontal(),
+            align_items: AlignItems::Center,
+            ..default()
+        });
+    }
     let caption = commands
-        .spawn(source::button_caption(label, skins.font.clone()))
+        .spawn(source::button_caption(label_for(label), skins.font.clone()))
         .id();
     commands.entity(entity).add_child(caption);
     commands.entity(parent).add_child(entity);
@@ -607,7 +884,12 @@ fn filter_activate(
                     choices,
                     *key,
                     FilterAction::Add(mode, item),
-                    &format!("Item #{} ×{}", item.item_definition_ref, item.count),
+                    &format!(
+                        "{} #{} ×{}",
+                        if pl() { "Przedmiot" } else { "Item" },
+                        item.item_definition_ref,
+                        item.count
+                    ),
                     &format!("quick_loot.pick.{}", item.handle),
                 );
             }

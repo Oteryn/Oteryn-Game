@@ -165,6 +165,9 @@ pub(super) struct Mailbox {
     pub(super) equipment_selected: bool,
     pub(super) actor_live_state: oteryn_client_ui::actor_live_state::state::ActorLiveState,
     pub(super) battle: oteryn_client_ui::battle::BattlePanel,
+    // Preserve the original translation when a target is removed after an attack reply.
+    pub(super) attack_caption: Option<(Option<oteryn_session::EntityRef>, &'static str)>,
+    pub(super) expired_attack_caption: Option<&'static str>,
     pub(super) player_status: oteryn_client_ui::player_status::state::PlayerStatusState,
     pub(super) death: super::feature_local_death_respawn::protocol::DeathState,
     pub(super) death_reset_commands: bool,

@@ -40,44 +40,52 @@ fn project(
                 s.available && matches!(s.destination, D::Equipment(E::LeftHand | E::RightHand))
             })
             .filter_map(|s| s.item);
-        let panel = play.link.weapon_proficiency_panel();
-        if !panel.selected {
-            return None;
-        }
-        if !panel.open {
+        let mut poll = false;
+        let result = play.link.read_proficiency_track(|panel| {
+            if !panel.selected {
+                return None;
+            }
+            poll = !panel.open;
+            let page = panel.catalogue.as_ref()?;
+            unused = !panel.open
+                && page.entries.iter().any(|entry| {
+                    entry.definition != 0
+                        && entry
+                            .levels
+                            .iter()
+                            .take(progress_level(entry))
+                            .any(|level| level.selected.is_none())
+                });
+            let entry = hands
+                .filter_map(|hand| {
+                    page.entries
+                        .iter()
+                        .find(|e| e.definition == hand.item_definition_ref.get())
+                })
+                .next()?;
+            Some((
+                entry.definition,
+                format!(
+                    "{} · {} / {} XP ({}%)",
+                    entry.name,
+                    entry.experience,
+                    mastery_target(entry),
+                    progress_percent(entry)
+                ),
+                next_level_percent(entry),
+            ))
+        });
+        // Release the mailbox guard before enqueuing a request.
+        if poll {
             play.link.weapon_proficiency_tick(std::time::Instant::now());
         }
-        let page = panel.catalogue?;
-        unused = !panel.open
-            && page.entries.iter().any(|entry| {
-                entry.definition != 0
-                    && entry
-                        .levels
-                        .iter()
-                        .take(progress_level(entry))
-                        .any(|level| level.selected.is_none())
-            });
-        let entry = hands
-            .filter_map(|hand| {
-                page.entries
-                    .iter()
-                    .find(|e| e.definition == hand.item_definition_ref.get())
-            })
-            .next()?;
-        Some((
-            entry.definition,
-            format!(
-                "{} · {} / {} XP ({}%)",
-                entry.name,
-                entry.experience,
-                mastery_target(entry),
-                progress_percent(entry)
-            ),
-            next_level_percent(entry),
-        ))
+        result
     });
     for mut node in &mut badges {
-        node.display = if unused { Display::Flex } else { Display::None };
+        let display = if unused { Display::Flex } else { Display::None };
+        if node.display != display {
+            node.display = display;
+        }
     }
     let Some((definition, label, progress)) = track else {
         for (entity, _) in &mut tracks {
@@ -87,7 +95,10 @@ fn project(
     };
     if let Ok((entity, mut saved)) = tracks.single_mut() {
         for mut fill in &mut fills {
-            fill.width = percent(progress as f32);
+            let width = percent(progress as f32);
+            if fill.width != width {
+                fill.width = width;
+            }
         }
         *saved = Track(owner.generation(), definition);
         if let Ok(children) = children.get(entity)

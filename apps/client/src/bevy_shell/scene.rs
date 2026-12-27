@@ -25,8 +25,19 @@ pub(super) struct SceneCache {
     image: Option<Handle<Image>>,
     entities: Vec<Entity>,
     floor_alpha: std::collections::BTreeMap<i16, f32>,
+    fade_center: Option<(i32, i32, i16)>,
 }
 impl SceneCache {
+    fn update_fade_center(&mut self, center: (i32, i32, i16)) {
+        // On integer tiles the longest offset below three on both axes is
+        // (2, 2), still shorter than three. Avoid squaring large coordinates.
+        if self.fade_center.replace(center).is_none_or(|(x, y, z)| {
+            z != center.2 || x.abs_diff(center.0) >= 3 || y.abs_diff(center.1) >= 3
+        }) {
+            self.floor_alpha.clear();
+        }
+    }
+
     pub(crate) fn atlas_image(&self) -> Option<&Handle<Image>> {
         self.image.as_ref()
     }
@@ -43,12 +54,13 @@ pub(super) fn project(
     (mut images, mut mesh_assets): (ResMut<Assets<Image>>, smooth::MeshAssets),
     mut quads: Query<(&mut Sprite, &mut Transform, &mut RenderLayers), With<WorldQuad>>,
 ) {
-    cache.smooth.hide(&mut commands);
     let Some(play) = &owner.play else {
+        cache.smooth.hide(&mut commands);
         for entity in cache.entities.drain(..) {
             commands.entity(entity).despawn();
         }
         cache.floor_alpha.clear();
+        cache.fade_center = None;
         return;
     };
     let Ok(window) = window.single() else {
@@ -56,6 +68,7 @@ pub(super) fn project(
     };
     let scene = play.view.scene();
     if cache.atlas.as_ref() != Some(scene.atlas()) {
+        cache.smooth.invalidate_atlas();
         let atlas = scene.atlas();
         let image = Image::new(
             Extent3d {
@@ -97,6 +110,7 @@ pub(super) fn project(
         .camera_offset(std::time::Instant::now())
         .map_or(Vec2::ZERO, Vec2::from);
     let player_quads = scene.player_quads();
+    cache.update_fade_center(play.view.map_center());
     cache.floor_alpha.retain(|floor, _| {
         scene
             .floor_quad_ranges()
@@ -125,16 +139,7 @@ pub(super) fn project(
         .instances()
         .iter()
         .enumerate()
-        .map(|(i, q)| {
-            (
-                i,
-                q,
-                lighting.quad_tint(q, i, QuadLayer::Terrain),
-                false,
-                i,
-                QuadLayer::Terrain,
-            )
-        })
+        .map(|(i, q)| (i, q, 1.0, false, i, QuadLayer::Terrain))
         .chain(
             scene
                 .sprites()
@@ -144,28 +149,25 @@ pub(super) fn project(
                 .filter(|(i, _)| !shared_frontend || !hud_quads.contains(i))
                 .map(|(i, q)| {
                     let minimap = minimap_range.contains(&i);
-                    // The minimap is a panel, not a part of the lit world.
-                    let mut tint = if minimap {
-                        [1.; 4]
-                    } else {
-                        lighting.quad_tint(q, i, QuadLayer::Overlay)
-                    };
-                    if let Some((_, floor)) = scene
+                    let fade = scene
                         .floor_quad_ranges()
                         .iter()
                         .find(|(range, _)| range.contains(&i))
-                    {
-                        tint[3] *= floor_alpha.get(floor).copied().unwrap_or(1.0);
-                    }
-                    (tile_count + i, q, tint, minimap, i, QuadLayer::Overlay)
+                        .and_then(|(_, floor)| floor_alpha.get(floor))
+                        .copied()
+                        .unwrap_or(1.0);
+                    (tile_count + i, q, fade, minimap, i, QuadLayer::Overlay)
                 }),
         );
     let smooth_enabled = !lighting.sources.is_empty();
-    let mut batches = [smooth::Vertices::default(), smooth::Vertices::default()];
+    if !smooth_enabled {
+        smooth.hide(&mut commands);
+    }
     let mut count = 0;
-    for (index, quad, tint, minimap, source_index, source_layer) in ordered {
-        let layer = RenderLayers::layer(if minimap { 2 } else { 1 });
-        let follows_player = index >= tile_count
+    for (index, quad, fade, minimap, source_index, source_layer) in ordered {
+        let follows_player = camera != Vec2::ZERO
+            && !minimap
+            && index >= tile_count
             && player_quads
                 .iter()
                 .any(|range| range.contains(&(index - tile_count)));
@@ -198,22 +200,34 @@ pub(super) fn project(
                 camera
             },
         };
+        if smooth_enabled {
+            smooth.queue(
+                minimap,
+                smooth::Input {
+                    quad: *quad,
+                    fade,
+                    order: index,
+                    source_index,
+                    source_layer,
+                    viewport,
+                },
+            );
+            continue;
+        }
+        // Smooth meshes already sample light and opacity at the vertices.
+        // Only the flat-sprite path needs a second sample at the quad centre.
+        let mut tint = if minimap {
+            [1.; 4]
+        } else {
+            lighting.quad_tint(quad, source_index, source_layer)
+        };
+        tint[3] *= fade;
         let Some((sprite, transform)) =
             project_quad(quad, tint, index, &image, scene.atlas(), viewport)
         else {
             continue;
         };
-        if smooth_enabled {
-            batches[usize::from(minimap)].push(
-                lighting,
-                quad,
-                source_index,
-                source_layer,
-                (&sprite, transform, viewport),
-                (!minimap).then_some(camera),
-            );
-            continue;
-        }
+        let layer = RenderLayers::layer(if minimap { 2 } else { 1 });
         if let Some(entity) = entities.get(count) {
             if let Ok((mut old_sprite, mut old_transform, mut old_layer)) = quads.get_mut(*entity) {
                 if *old_layer != layer {
@@ -232,13 +246,20 @@ pub(super) fn project(
         count += 1;
     }
     if smooth_enabled {
-        smooth.draw(&mut commands, &mut mesh_assets, &image, batches);
+        smooth.draw(
+            &mut commands,
+            &mut mesh_assets,
+            &image,
+            scene.atlas(),
+            lighting,
+            camera,
+        );
     }
     for entity in entities.drain(count..) {
         commands.entity(entity).despawn();
     }
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct QuadViewport {
     scale: f32,
     size: Vec2,

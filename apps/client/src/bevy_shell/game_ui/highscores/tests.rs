@@ -112,7 +112,9 @@ fn highscores_own_rank_labels_the_returned_category() -> TestResult {
                     &panel,
                     &[],
                     None,
+                    None,
                     60000,
+                    false,
                 );
             })
             .map_err(|error| format!("{error:?}"))?;
@@ -175,7 +177,14 @@ fn highscores_table_projects_bevy_cells() -> TestResult {
             |(text, color)| text.0 == "Own Hero" && color.0 == Color::srgb_u8(0x60, 0xf8, 0x60)
         )
     );
-    for heading in ["Rank", "Name", "Vocation", "World", "Level", "Points"] {
+    for heading in [
+        "Rank",
+        "Character",
+        "Vocation",
+        "Game World",
+        "Level",
+        "Points",
+    ] {
         assert!(cells.iter().any(|(text, _)| text.0 == heading));
     }
     let stripes: Vec<_> = world
@@ -330,5 +339,127 @@ fn srvcat_highscores_world_type_control_emits_the_server_predicate() -> TestResu
         ),
         (1, 0, 1, 0)
     );
+    Ok(())
+}
+
+#[test]
+fn reverse_filters_reset_paging_and_preserve_the_other_filter() -> TestResult {
+    let mut p = panel();
+    p.category = 2;
+    p.vocation = 0;
+    let q = query(&mut p, Kind::PreviousVocation)?;
+    assert_eq!((q.category, q.vocation, q.page), (2, 5, 1));
+    let mut p = panel();
+    p.category = 2;
+    p.vocation = 3;
+    let q = query(&mut p, Kind::PreviousCategory)?;
+    assert_eq!((q.category, q.vocation, q.page), (1, 3, 1));
+    Ok(())
+}
+
+#[test]
+fn ranking_localizes_wire_professions_and_age() {
+    use oteryn_client_ui::localization::{Language, with_language};
+    with_language(Language::Pl, || {
+        let p = panel();
+        let rows: Vec<_> = table_rows(&p, &[]).collect();
+        assert_eq!(rows[0].cells[2], "Rycerz");
+        assert_eq!(
+            updated_text(&p, 240000),
+            "Ostatnia aktualizacja: 3 min temu"
+        );
+        assert_eq!(widgets::term("Magic level"), "Poziom magii");
+        assert_eq!(widgets::term("unknown"), "unknown");
+    });
+}
+
+#[test]
+fn ranking_dropdown_respects_capabilities_and_pending_queries() -> TestResult {
+    let mut p = panel();
+    assert!(request_action(&p, Kind::PickCategory(13)).is_none());
+    assert!(request_action(&p, Kind::PickCategory(15)).is_none());
+    assert!(request_action(&p, Kind::PickVocation(6)).is_none());
+    p.loyalty_selected = true;
+    p.vocation = 4;
+    let q = query(&mut p, Kind::PickCategory(13))?;
+    assert_eq!((q.category, q.vocation, q.page), (13, 4, 1));
+    assert!(request_action(&p, Kind::PickVocation(2)).is_none());
+    Ok(())
+}
+
+#[test]
+fn ranking_scrolls_to_real_own_row_only_on_request() -> TestResult {
+    let mut p = panel();
+    let reply = p.reply.as_mut().ok_or("reply")?;
+    let own = reply.own_row.clone().ok_or("own row")?;
+    let mut other = own.clone();
+    other.name = "Tied Hero".into();
+    reply.rows = vec![other; 30];
+    assert_eq!(widgets::result_offset(&p, true), 0.);
+    p.reply.as_mut().ok_or("reply")?.rows.push(own);
+    assert_eq!(widgets::result_offset(&p, true), 28. * 16.);
+    assert_eq!(widgets::result_offset(&p, false), 0.);
+    Ok(())
+}
+
+#[test]
+fn ranking_localizes_filters_and_preserves_wire_names() {
+    use oteryn_client_ui::localization::{Language, with_language};
+    with_language(Language::De, || {
+        assert_eq!(widgets::local("Own rank", "Moja pozycja"), "Mein Rang");
+        assert_eq!(model::world_label(None, &[]), "Aktuelle Welt");
+        assert_eq!(updated_text(&panel(), 240000), "Vor 3 Minuten aktualisiert");
+        assert_eq!(widgets::term("Unlisted Vocation"), "Unlisted Vocation");
+        assert_eq!(
+            table_rows(&panel(), &[])
+                .next()
+                .map(|row| row.cells[1].clone()),
+            Some("Own Hero".to_owned())
+        );
+    });
+}
+
+#[test]
+fn ranking_otui_columns_fit_frame_and_localize() -> TestResult {
+    use bevy::ecs::system::RunSystemOnce;
+    use oteryn_client_ui::localization::{Language, with_language};
+    assert_eq!(widgets::COLUMNS.iter().sum::<f32>(), 666.);
+    for (language, headings) in [
+        (
+            Language::En,
+            [
+                "Rank",
+                "Character",
+                "Vocation",
+                "Game World",
+                "Level",
+                "Points",
+            ],
+        ),
+        (
+            Language::Pl,
+            ["Poz.", "Postać", "Profesja", "Świat", "Poziom", "Punkty"],
+        ),
+    ] {
+        let mut world = World::new();
+        let parent = world.spawn(Node::default()).id();
+        world
+            .run_system_once(move |mut commands: Commands| {
+                with_language(language, || {
+                    widgets::table(&mut commands, Handle::default(), parent, &panel(), &[])
+                });
+            })
+            .map_err(|error| format!("{error:?}"))?;
+        for (caption, width) in headings.into_iter().zip(widgets::COLUMNS) {
+            assert!(
+                world
+                    .query::<(&Text, &Node)>()
+                    .iter(&world)
+                    .any(|(text, node)| text.0 == caption
+                        && node.width == percent(width * 100. / 666.)),
+                "{caption}"
+            );
+        }
+    }
     Ok(())
 }

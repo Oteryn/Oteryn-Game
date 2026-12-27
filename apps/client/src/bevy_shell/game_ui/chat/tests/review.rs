@@ -101,17 +101,24 @@ fn line(text: &str) -> ChatLine {
 }
 
 #[test]
-fn private_button_with_an_empty_name_opens_nothing() -> TestResult {
+fn open_button_confirms_selected_channel_without_a_private_name() -> TestResult {
     let (mut app, _commands, _outbox) = fixture()?;
     link(&app)?.chat_channel_dialog_open();
-    link(&app)?.chat_channel_dialog_select(0);
+    let index = link(&app)?
+        .chat_dialog_entries()
+        .len()
+        .checked_sub(1)
+        .ok_or("NPC entry")?;
+    link(&app)?.chat_channel_dialog_select(index);
     app.update();
+    let name = field(&mut app, Field::Recipient)?;
+    assert_eq!(app.world().resource::<InputFocus>().get(), Some(name));
     let button = control(&mut app, |action| matches!(action, Action::Conversation))?;
     app.world_mut().trigger(Activate { entity: button });
     app.update();
     let panel = link(&app)?.chat_panel();
-    assert!(panel.console.dialog.open);
-    assert_eq!(panel.console.current, None);
+    assert!(!panel.console.dialog.open);
+    assert_eq!(panel.console.current, Some(ChannelTab::Npc));
     Ok(())
 }
 
@@ -253,8 +260,8 @@ fn the_mirrored_tab_follows_new_messages_and_scales_with_the_chat() -> TestResul
     app.insert_resource(scale);
     app.update();
     let node = app.world().get::<Node>(pane).ok_or("pane")?;
-    assert_eq!(node.top, px(widgets::TAB_HEIGHT * 1.5));
-    assert_eq!(node.bottom, px(widgets::INPUT_HEIGHT * 1.5));
+    assert_eq!(node.top, px(widgets::TAB_HEIGHT * 1.5 + 2.));
+    assert_eq!(node.bottom, px(widgets::INPUT_HEIGHT * 1.5 + 3.));
 
     // Another mirrored tab starts at its end, wherever the last one was left.
     long_content(&mut app, pane, 0.);
@@ -293,6 +300,26 @@ fn a_newly_selected_tab_is_scrolled_into_view() -> TestResult {
     app.update();
     // The tab's right edge (230) comes to the strip's right edge (100).
     assert_eq!(scrolled(&app, strip)?.x, 130.);
+
+    // Manually scrolling away must not retrigger reveal on the next frame.
+    app.world_mut()
+        .entity_mut(strip)
+        .insert(ScrollPosition::default());
+    app.update();
+    assert_eq!(scrolled(&app, strip)?.x, 0.);
+
+    // Narrowing the dock reveals the same selected channel again. Its start
+    // (170) stays visible when the tab no longer fits in the 40px viewport.
+    app.world_mut().entity_mut(strip).insert((
+        ComputedNode {
+            size: Vec2::new(40., 18.),
+            inverse_scale_factor: 1.,
+            ..default()
+        },
+        UiGlobalTransform::from_translation(Vec2::new(20., 0.)),
+    ));
+    app.update();
+    assert_eq!(scrolled(&app, strip)?.x, 170.);
     Ok(())
 }
 

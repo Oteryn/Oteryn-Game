@@ -45,6 +45,10 @@ impl Mailbox {
         } else {
             PlayEnd::Ended(class)
         });
+        report.transport_lost = matches!(error,Some(SessionError::Io(e)) if matches!(e.kind(),
+            std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionReset |
+            std::io::ErrorKind::ConnectionAborted | std::io::ErrorKind::BrokenPipe |
+            std::io::ErrorKind::TimedOut | std::io::ErrorKind::NotConnected));
         if let Some(SessionError::ServerProtocolError {
             code,
             connection_trace,
@@ -93,5 +97,20 @@ impl PlayLink {
         mailbox.claim_fault(class, None);
         mailbox.take_terminal_event()?;
         mailbox.terminal_report().map(|report| report.end)
+    }
+}
+
+#[cfg(all(test,bevy_shell))]
+#[test]
+fn reconnect_marks_transport_failures_but_not_protocol_or_local_errors() {
+    for (error, expected) in [
+        (SessionError::Io(std::io::ErrorKind::ConnectionReset.into()), true),
+        (SessionError::Io(std::io::ErrorKind::UnexpectedEof.into()), true),
+        (SessionError::Io(std::io::ErrorKind::InvalidData.into()), false),
+        (SessionError::ServerProtocolError {code:1,connection_trace:None},false)
+    ] {
+        let (link, _rx, outbox)=crate::play::play_channel();
+        outbox.end_with_error(&error);
+        assert_eq!(link.terminal_report().map(|report|report.transport_lost), Some(expected));
     }
 }

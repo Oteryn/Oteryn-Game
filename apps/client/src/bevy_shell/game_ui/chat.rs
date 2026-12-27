@@ -15,6 +15,7 @@ use oteryn_client_ui_bevy as source;
 
 mod channels;
 mod commands;
+mod console_clicks;
 #[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
@@ -154,6 +155,7 @@ enum Field {
 enum Action {
     ComposerMode,
     Mode,
+    Link(widgets::ChatLink),
     PreviousTab,
     NextTab,
     Channels,
@@ -345,8 +347,8 @@ fn mirror(
     // The pane lies between the tab and input rows, which follow the chat module's scale.
     let factor = scale.map_or(1., |scale| scale.get(Module::Chat));
     let (top, bottom) = (
-        px(widgets::TAB_HEIGHT * factor),
-        px(widgets::INPUT_HEIGHT * factor),
+        px(widgets::TAB_HEIGHT * factor + widgets::BUFFER_GAP),
+        px(widgets::INPUT_HEIGHT * factor + widgets::INPUT_BOTTOM),
     );
     for (mut node, _, _) in &mut panes {
         if node.display != display {
@@ -517,11 +519,12 @@ fn project(
             }
         }
     }
+    let pl = oteryn_client_ui::localization::current() == oteryn_client_ui::localization::Language::Pl;
     let composer_mode = match panel.console.mode {
-        oteryn_client_ui::chat::ComposerMode::On => "Chat On",
-        oteryn_client_ui::chat::ComposerMode::Auto => "Chat Auto",
+        oteryn_client_ui::chat::ComposerMode::On => if pl { "Czat wÅ‚." } else { "Chat On" },
+        oteryn_client_ui::chat::ComposerMode::Auto => if pl { "Czat auto" } else { "Chat Auto" },
         oteryn_client_ui::chat::ComposerMode::Off
-        | oteryn_client_ui::chat::ComposerMode::Temporary => "Chat Off",
+        | oteryn_client_ui::chat::ComposerMode::Temporary => if pl { "Czat wyÅ‚." } else { "Chat Off" },
     };
     for children in &chat_mode_buttons {
         for child in children {
@@ -566,7 +569,8 @@ fn project(
         for parent in &tabs {
             commands.entity(parent).despawn_children();
             for (tab, label) in current_tabs.iter().zip(&labels) {
-                let width = widgets::TAB_WIDTH;
+                // Allow translated labels to grow without changing the reference minimum.
+                let width = (label.chars().count() as f32 * 8. + 14.).max(widgets::TAB_WIDTH);
                 let button = widgets::button(
                     &mut commands,
                     &skins,

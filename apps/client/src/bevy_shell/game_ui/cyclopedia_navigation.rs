@@ -1,14 +1,18 @@
-//! Shared subject selector for the live Cyclopedia windows.
+use super::otui;
+use crate::bevy_shell::owner::BossTab;
+// Shared subject selector for the live Cyclopedia windows.
 use super::{feature_dialogs::houses::HouseWindow, modal::ModalGuard};
 use crate::bevy_shell::{
     owner::{HostOwner, Phase},
     ui::{Control, Skins, toolbar::open_toolbar},
 };
 use bevy::{prelude::*, ui_widgets::Activate};
+use oteryn_client_ui::localization::{Language, current, translate};
 use oteryn_client_ui_bevy as source;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Subject {
+    Charms,
     Bestiary,
     Bosstiary,
     Character,
@@ -17,11 +21,45 @@ pub(super) enum Subject {
     MagicalArchive,
     Map,
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Destination {
     Open(Subject),
     Back,
 }
+impl Destination {
+    #[cfg(test)]
+    const ALL: [Self; 9] = [
+        Self::Back,
+        Self::Open(Subject::Charms),
+        Self::Open(Subject::Bestiary),
+        Self::Open(Subject::Bosstiary),
+        Self::Open(Subject::Character),
+        Self::Open(Subject::Houses),
+        Self::Open(Subject::Items),
+        Self::Open(Subject::MagicalArchive),
+        Self::Open(Subject::Map),
+    ];
+
+    fn caption(self, language: Language) -> &'static str {
+        let (en, pl) = match self {
+            Self::Back => ("Back", "Wstecz"),
+            Self::Open(Subject::Charms) => ("Charms", "Amulety"),
+            Self::Open(Subject::Bestiary) => ("Bestiary", "Bestiariusz"),
+            Self::Open(Subject::Bosstiary) => ("Bosstiary", "Księga bossów"),
+            Self::Open(Subject::Character) => ("Character", "Postać"),
+            Self::Open(Subject::Houses) => ("Houses", "Domy"),
+            Self::Open(Subject::Items) => ("Items", "Przedmioty"),
+            Self::Open(Subject::MagicalArchive) => ("Magical Archive", "Archiwum magii"),
+            Self::Open(Subject::Map) => ("Map", "Mapa"),
+        };
+        if language == Language::Pl {
+            pl
+        } else {
+            translate(language, en)
+        }
+    }
+}
+
 #[derive(Component)]
 pub(super) struct SubjectButton {
     generation: u64,
@@ -54,52 +92,77 @@ pub(super) fn bar(
     generation: u64,
     from: Subject,
 ) {
+    if from != Subject::Character {
+        skin_window(commands, parent);
+    }
     let row = commands
         .spawn((
             ChildOf(parent),
             Node {
+                width: percent(100.),
+                min_height: px(otui::CYCLO_STRIP_H),
                 flex_wrap: FlexWrap::Wrap,
+                border: UiRect::all(px(1.)),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
                 ..default()
             },
+            BorderColor::all(Color::srgb_u8(32, 32, 32)),
+            BackgroundColor(Color::srgb_u8(64, 64, 64)),
         ))
         .id();
-    for (to, caption) in [
-        (Destination::Back, "Back"),
-        (Destination::Open(Subject::Bestiary), "Bestiary"),
-        (Destination::Open(Subject::Bosstiary), "Bosstiary"),
-        (Destination::Open(Subject::Character), "Character"),
-        (Destination::Open(Subject::Houses), "Houses"),
-        (Destination::Open(Subject::Items), "Items"),
-        (
-            Destination::Open(Subject::MagicalArchive),
-            "Magical Archive",
-        ),
-        (Destination::Open(Subject::Map), "Map"),
-    ] {
-        if to == Destination::Open(from) {
-            continue;
-        }
-        let button = commands
-            .spawn((
-                ChildOf(row),
-                source::button(skin.buttons.clone(), 84.),
-                SubjectButton {
-                    generation,
-                    from,
-                    to,
+    icon_bar(commands, skin, row, generation, from, None);
+}
+#[derive(Component)]
+struct BossRoute(BossTab);
+#[derive(Resource, Default)]
+pub(super) struct CharmPage(pub bool);
+
+// A single tiled skin per window. Keep the existing frame if the package has no sidebar art.
+pub(super) fn skin_window(commands: &mut Commands, parent: Entity) {
+    commands.queue(move |world: &mut World| {
+        let Some(assets) = world.get_resource::<AssetServer>() else {
+            return;
+        };
+        let Some(image) = super::viewport::sidebar_texture(
+            assets,
+            world.get_resource::<crate::bevy_shell::ui::OptionalArt>(),
+        ) else {
+            return;
+        };
+        if let Ok(mut window) = world.get_entity_mut(parent) {
+            window.remove::<source::Frame>();
+            window.insert((
+                BackgroundColor(Color::srgb_u8(72, 72, 72)),
+                ImageNode {
+                    visual_box: bevy::ui::VisualBox::BorderBox,
+                    image,
+                    rect: Some(Rect::new(4., 19., 100., 111.)),
+                    image_mode: NodeImageMode::Tiled {
+                        tile_x: true,
+                        tile_y: true,
+                        stretch_value: 1.,
+                    },
+                    ..default()
                 },
-            ))
-            .observe(activate)
-            .id();
-        commands.spawn((
-            ChildOf(button),
-            source::button_caption(caption, skin.font.clone()),
-        ));
-    }
+                BorderColor {
+                    top: Color::srgb_u8(120, 120, 120),
+                    left: Color::srgb_u8(108, 108, 108),
+                    right: Color::srgb_u8(27, 27, 27),
+                    bottom: Color::srgb_u8(27, 27, 27),
+                },
+            ));
+            if let Some(mut node) = window.get_mut::<Node>() {
+                node.border = UiRect::all(px(2.));
+            }
+        }
+    });
 }
 fn activate(
     event: On<Activate>,
     buttons: Query<&SubjectButton>,
+    routes: Query<&BossRoute>,
+    mut charms: Option<ResMut<CharmPage>>,
     guard: ModalGuard,
     mut owner: NonSendMut<HostOwner>,
     history: Option<ResMut<History>>,
@@ -135,13 +198,22 @@ fn activate(
     if to == Subject::Houses && houses.is_none() {
         return;
     }
+    let book = |s| matches!(s, Subject::Charms | Subject::Bestiary);
+    if let Some(page) = charms.as_mut() {
+        page.0 = to == Subject::Charms;
+    }
+    let same_book = book(button.from) && book(to);
     match button.from {
         Subject::Character => {
             play.link
                 .window_toggle("0199-cyclopedia-character-open", &[]);
         }
         Subject::Items => play.link.item_catalogue_set_open(false),
-        Subject::Bestiary => play.link.bestiary_close(),
+        Subject::Bestiary | Subject::Charms => {
+            if !same_book {
+                play.link.bestiary_close()
+            }
+        }
         Subject::MagicalArchive => play.link.spellbook_set_open(false),
         Subject::Map => play.link.cyclopedia_atlas_close(),
         Subject::Bosstiary => {
@@ -162,7 +234,11 @@ fn activate(
                 open_toolbar(&mut owner, Control::Shortcut("cyclopedia"));
             }
         }
-        Subject::Bestiary => play.link.charm_progression_open(),
+        Subject::Bestiary | Subject::Charms => {
+            if !same_book {
+                play.link.charm_progression_open()
+            }
+        }
         Subject::MagicalArchive => super::journal::open_spells(&mut owner),
         Subject::Map => play.link.cyclopedia_atlas_open(),
         Subject::Houses => {
@@ -173,6 +249,15 @@ fn activate(
         Subject::Bosstiary => {
             if !owner.settings.preferences.panel_visible("bosstiary") {
                 open_toolbar(&mut owner, Control::Panel("bosstiary"));
+                if let Ok(route) = routes.get(event.entity) {
+                    owner.boss_tab = route.0;
+                    owner.boss_slots_due = route.0 == BossTab::Slots
+                        && owner
+                            .play
+                            .as_ref()
+                            .is_some_and(|p| p.link.boss_encounter_panel().slots.is_none());
+                    owner.poll_boss_slots();
+                }
             }
         }
     }
@@ -192,7 +277,7 @@ impl Subject {
         match self {
             Subject::Character => play.link.cyclopedia_character_panel().open,
             Subject::Items => play.link.inspection_panel().catalogue_open,
-            Subject::Bestiary => play.link.charm_progression_panel().open,
+            Subject::Bestiary | Subject::Charms => play.link.charm_progression_panel().open,
             Subject::MagicalArchive => play.link.spellbook_window_open(),
             Subject::Map => play.link.cyclopedia_atlas_panel().is_some(),
             Subject::Bosstiary => owner.settings.preferences.panel_visible("bosstiary"),
@@ -206,8 +291,28 @@ pub(super) fn update_history(
     owner: NonSend<HostOwner>,
     houses: Option<Res<HouseWindow>>,
     mut history: ResMut<History>,
+    mut charms: Option<ResMut<CharmPage>>,
     mut buttons: Query<(&SubjectButton, &mut Node)>,
+    mut captions: Query<(&Destination, &mut Text)>,
+    mut previous_language: Local<Option<Language>>,
 ) {
+    if let Some(page) = charms.as_mut()
+        && page.0
+        && !Subject::Charms.is_open(&owner, houses.as_deref())
+    {
+        page.0 = false;
+    }
+    // Changing language does not necessarily rebuild an open Cyclopedia window.
+    let language = current();
+    if *previous_language != Some(language) {
+        for (destination, mut text) in &mut captions {
+            let caption = destination.caption(language);
+            if text.0 != caption {
+                *text = Text::new(caption);
+            }
+        }
+        *previous_language = Some(language);
+    }
     if history.generation != owner.generation()
         || history
             .current
@@ -228,3 +333,290 @@ pub(super) fn update_history(
         }
     }
 }
+
+#[cfg(test)]
+#[test]
+fn shared_navigation_has_polish_captions_for_every_destination() {
+    assert_eq!(
+        Destination::ALL.map(|to| to.caption(Language::Pl)),
+        [
+            "Wstecz",
+            "Amulety",
+            "Bestiariusz",
+            "Księga bossów",
+            "Postać",
+            "Domy",
+            "Przedmioty",
+            "Archiwum magii",
+            "Mapa"
+        ]
+    );
+    assert_eq!(
+        Destination::Open(Subject::MagicalArchive).caption(Language::En),
+        "Magical Archive"
+    );
+}
+#[derive(Clone, Copy)]
+pub(super) enum Hint {
+    Page(Destination),
+    Local(&'static str, &'static str),
+}
+impl Hint {
+    fn caption(self, language: Language) -> &'static str {
+        match self {
+            Self::Page(to) => to.caption(language),
+            Self::Local(en, pl) => {
+                if language == Language::Pl {
+                    pl
+                } else {
+                    translate(language, en)
+                }
+            }
+        }
+    }
+}
+
+// Preserve native activation and the shared navigation history in the icon strip.
+#[derive(Component)]
+pub(super) struct StripIcon(Hint, bool);
+#[derive(Component)]
+pub(super) struct StripLabel(Hint);
+
+pub(super) fn strip_icon(
+    commands: &mut Commands,
+    parent: Entity,
+    skin: &Skins,
+    key: &'static str,
+    short: &str,
+    to: Hint,
+    selected: bool,
+) -> Entity {
+    let cell = commands
+        .spawn((
+            ChildOf(parent),
+            StripIcon(to, selected),
+            bevy::picking::hover::Hovered::default(),
+            bevy::ui_widgets::Button,
+            bevy::input_focus::tab_navigation::TabIndex(0),
+            Node {
+                width: px(if selected {
+                    otui::CYCLO_SELECTED
+                } else {
+                    otui::CYCLO_CELL_W
+                }),
+                margin: UiRect::left(px(1.)),
+                column_gap: px(5.),
+                height: px(otui::CYCLO_CELL_H),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border: UiRect::all(px(1.)),
+                flex_shrink: 0.,
+                ..default()
+            },
+            BorderColor::all(Color::srgb_u8(33, 33, 33)),
+            BackgroundColor(Color::srgb_u8(65, 65, 65)),
+        ))
+        .id();
+    let glyph = super::art::spawn(
+        commands,
+        &skin.font,
+        key,
+        short,
+        Vec2::new(otui::CYCLO_GLYPH_W, otui::CYCLO_GLYPH_H),
+    );
+    commands
+        .entity(glyph)
+        .insert((ChildOf(cell), Pickable::IGNORE));
+    if selected {
+        commands
+            .spawn((
+                ChildOf(cell),
+                StripLabel(to),
+                source::text(
+                    to.caption(current()),
+                    source::font(skin.font.clone(), false),
+                ),
+                Node {
+                    max_width: px(108.),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ))
+            .insert(TextColor(Color::srgb_u8(251, 218, 141)));
+    }
+    cell
+}
+pub(super) fn icon_bar(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    generation: u64,
+    from: Subject,
+    boss: Option<BossTab>,
+) {
+    use Subject::*;
+    // The local encounter action follows the nine source tabs.
+    for id in otui::CYCLO_ROUTES
+        .into_iter()
+        .chain(boss.map(|_| "encounter"))
+    {
+        let (subject, key, short) = match id {
+            "items" => (Items, "cyclo-items", "It"),
+            "bestiary" => (Bestiary, "cyclo-bestiary", "Be"),
+            "charms" => (Charms, "cyclo-charms", "Am"),
+            "magicalArchives" => (MagicalArchive, "cyclo-magic", "Ma"),
+            "map" => (Map, "cyclo-map", "M"),
+            "houses" => (Houses, "cyclo-houses", "H"),
+            "character" => (Character, "cyclo-character", "Ch"),
+            "bosstiary" | "bossSlot" | "encounter" => {
+                let (tab, key, short, hint) = BOSS_LINKS[match id {
+                    "bosstiary" => 0,
+                    "bossSlot" => 2,
+                    _ => 1,
+                }];
+                let button =
+                    strip_icon(commands, parent, skin, key, short, hint, boss == Some(tab));
+                if boss.is_some() {
+                    super::bosstiary::bind_tab(commands, button, generation, tab);
+                } else {
+                    commands
+                        .entity(button)
+                        .insert((
+                            BossRoute(tab),
+                            SubjectButton {
+                                generation,
+                                from,
+                                to: Destination::Open(Bosstiary),
+                            },
+                        ))
+                        .observe(activate);
+                }
+                continue;
+            }
+            _ => unreachable!("route validated by OTUI compiler"),
+        };
+        let to = Destination::Open(subject);
+        let button = strip_icon(
+            commands,
+            parent,
+            skin,
+            key,
+            short,
+            Hint::Page(to),
+            from == subject,
+        );
+        if from == subject {
+            commands
+                .entity(button)
+                .remove::<bevy::input_focus::tab_navigation::TabIndex>();
+        } else {
+            commands
+                .entity(button)
+                .insert(SubjectButton {
+                    generation,
+                    from,
+                    to,
+                })
+                .observe(activate);
+        }
+    }
+    commands.spawn((
+        ChildOf(parent),
+        StripLabel(Hint::Local("", "")),
+        source::text("", source::font(skin.font.clone(), false)),
+        Node {
+            flex_grow: 1.,
+            min_width: px(0.),
+            height: px(16.),
+            overflow: Overflow::clip(),
+            margin: UiRect::left(px(4.)),
+            ..default()
+        },
+    ));
+    let back = commands
+        .spawn((
+            ChildOf(parent),
+            source::button(skin.buttons.clone(), 72.),
+            SubjectButton {
+                generation,
+                from,
+                to: Destination::Back,
+            },
+        ))
+        .observe(activate)
+        .id();
+    commands.spawn((
+        ChildOf(back),
+        Destination::Back,
+        source::button_caption(Destination::Back.caption(current()), skin.font.clone()),
+    ));
+}
+pub(super) fn strip_feedback(
+    mut icons: Query<(
+        &ChildOf,
+        &StripIcon,
+        &bevy::picking::hover::Hovered,
+        Has<bevy::ui::Pressed>,
+        &mut BorderColor,
+        &mut BackgroundColor,
+    )>,
+    mut labels: Query<(&ChildOf, &StripLabel, &mut Text)>,
+) {
+    if labels.is_empty() {
+        return;
+    }
+    let mut hovered = None;
+    for (parent, icon, over, down, mut edge, mut bg) in &mut icons {
+        if over.get() && !icon.1 {
+            hovered = Some((parent.parent(), icon.0));
+        }
+        let shade = if down {
+            32
+        } else if over.get() {
+            94
+        } else if icon.1 {
+            48
+        } else {
+            65
+        };
+        bg.set_if_neq(BackgroundColor(Color::srgb_u8(shade, shade, shade)));
+        edge.set_if_neq(BorderColor::all(if icon.1 {
+            Color::srgb_u8(202, 167, 90)
+        } else if over.get() {
+            Color::srgb_u8(164, 164, 164)
+        } else {
+            Color::srgb_u8(33, 33, 33)
+        }));
+    }
+    for (parent, label, mut text) in &mut labels {
+        let value = hovered
+            .filter(|(row, _)| *row == parent.parent())
+            .map(|(_, hint)| hint)
+            .unwrap_or(label.0)
+            .caption(current());
+        if text.0 != value {
+            *text = Text::new(value);
+        }
+    }
+}
+
+pub(super) const BOSS_LINKS: [(BossTab, &str, &str, Hint); 3] = [
+    (
+        BossTab::Catalogue,
+        "cyclo-bosstiary",
+        "Bo",
+        Hint::Local("Bosstiary", "Księga bossów"),
+    ),
+    (
+        BossTab::Encounter,
+        "cyclo-encounter",
+        "At",
+        Hint::Local("Encounter", "Walka"),
+    ),
+    (
+        BossTab::Slots,
+        "cyclo-slots",
+        "Sl",
+        Hint::Local("Boss slots", "Sloty bossów"),
+    ),
+];

@@ -29,6 +29,8 @@ fn picker_training_returns_server_channel_through_existing_callback()
         callback(
             &[crate::character_selection::CharacterRow {
                 character: OwnerCharacter {
+                    level: None,
+                    vocation: None,
                     character_id: "server-character".into(),
                     world_id: "server-world".into(),
                     name: "Server character".into(),
@@ -36,6 +38,7 @@ fn picker_training_returns_server_channel_through_existing_callback()
                 },
                 world_name: "Server world".into(),
                 channels: vec![crate::character_selection::ChannelChoice {
+                    ping: Default::default(),
                     id: "server-channel".into(),
                     name: "Server channel".into(),
                     pvp_type: oteryn_platform_contracts::DirectoryPvpType::OptionalPvp,
@@ -60,6 +63,7 @@ fn picker_training_returns_server_channel_through_existing_callback()
         thread::yield_now();
     }
     app.update();
+    choose_route(&mut app)?;
     let find = |app: &mut App, channel: bool| -> Result<Entity, &'static str> {
         app.world_mut()
             .query::<(Entity, &Target)>()
@@ -112,6 +116,7 @@ fn picker_training_returns_server_channel_through_existing_callback()
     let channel = find(&mut app, true)?;
     app.world_mut().trigger(Activate { entity: channel });
     app.update();
+    press_picker(&mut app, "selection.next")?;
     let play = find(&mut app, false)?;
 
     app.world_mut().trigger(Activate { entity: play });
@@ -159,6 +164,8 @@ fn picker_marks_several_characters_and_trains_them_through_existing_callback()
     app.update();
     let row = |id: &str, channel: Option<&str>| crate::character_selection::CharacterRow {
         character: OwnerCharacter {
+            level: None,
+            vocation: None,
             character_id: id.into(),
             world_id: "server-world".into(),
             name: format!("Server {id}"),
@@ -168,6 +175,7 @@ fn picker_marks_several_characters_and_trains_them_through_existing_callback()
         channels: channel
             .map(|channel| {
                 vec![crate::character_selection::ChannelChoice {
+                    ping: Default::default(),
                     id: channel.into(),
                     name: "Server channel".into(),
                     pvp_type: oteryn_platform_contracts::DirectoryPvpType::OptionalPvp,
@@ -192,6 +200,7 @@ fn picker_marks_several_characters_and_trains_them_through_existing_callback()
         thread::yield_now();
     }
     app.update();
+    choose_route(&mut app)?;
     let press = |app: &mut App, wanted: &dyn Fn(&Choice) -> bool| -> Result<(), &'static str> {
         let entity = app
             .world_mut()
@@ -213,8 +222,10 @@ fn picker_marks_several_characters_and_trains_them_through_existing_callback()
             .pending()
             .is_some()
     );
-    press(&mut app, &|choice| matches!(choice, Choice::Channel))?;
     press(&mut app, &|choice| matches!(choice, Choice::Mark))?;
+    press(&mut app, &|choice| matches!(choice, Choice::Channel))?;
+    press_picker(&mut app, "selection.channel.0")?;
+    press_picker(&mut app, "selection.next")?;
     // Every row stays in the scrolling list; the second row is reachable without paging.
     press(&mut app, &|choice| matches!(choice, Choice::Row(1)))?;
     press(&mut app, &|choice| matches!(choice, Choice::Mark))?;

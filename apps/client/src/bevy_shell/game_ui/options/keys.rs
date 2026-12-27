@@ -1,4 +1,4 @@
-//! Row 147: General Hotkeys key bindings; each action gets a primary and a secondary chord.
+//! Row 147: General and Action Bar Hotkeys key bindings; each action gets a primary and a secondary chord.
 use super::*;
 use crate::play::{PreferenceBinding, ReferencePreferences, preference_bindings};
 use bevy::{text::EditableText, ui_widgets::Activate};
@@ -21,21 +21,23 @@ fn keyboard_bindings() -> Vec<PreferenceBinding> {
     bindings
 }
 
-/// "0013-paced-movement-move-north" reads as "paced movement move north".
-fn caption(binding: &PreferenceBinding, p: &ReferencePreferences) -> String {
-    let name = binding
-        .id
-        .split_once('-')
-        .filter(|(number, _)| number.chars().all(|c| c.is_ascii_digit()))
-        .map_or(binding.id, |(_, rest)| rest)
-        .replace('-', " ");
-    let primary = match p.binding_chord(binding) {
-        "" => "—",
-        chord => chord,
-    };
-    match p.binding_secondary(binding) {
-        Some(secondary) => format!("{name}: {primary} / {secondary}"),
-        None => format!("{name}: {primary}"),
+/// The action bar slot keys have their own page; every other binding is a general one.
+pub(super) fn on_action_bar_page(id: &str) -> bool {
+    id.starts_with("local-spell-action-bar-spell-")
+}
+
+mod table;
+
+pub(super) fn polish() -> bool {
+    use oteryn_client_ui::localization::{Language, current};
+    current() == Language::Pl
+}
+
+pub(super) fn localized(source: &'static str, pl: &'static str) -> &'static str {
+    if polish() {
+        pl
+    } else {
+        oteryn_client_ui::localization::tr(source)
     }
 }
 
@@ -44,88 +46,148 @@ pub(super) fn build(
     parent: Entity,
     skins: &Skins,
     draft: &ReferencePreferences,
-    selected: Option<&'static str>,
+    (action_bar, selected): (bool, Option<&'static str>),
     search: &str,
 ) {
-    section::label(
+    let (_, field) = labeled_field(
         commands,
         parent,
         skins,
-        "Key Bindings: choose an action, type a chord (for example CTRL+SHIFT+F1), then set it.",
+        localized("Search", "Szukaj"),
+        "hotkeys.binding.search",
+        search,
     );
-    section::label(commands, parent, skins, "Search actions by name");
-    let field = section::field(commands, parent, skins, "hotkeys.binding.search", search);
     commands.entity(field).try_insert(SearchField);
-    let list = commands
-        .spawn((
-            bevy::ui_widgets::ScrollArea,
-            Node {
-                width: percent(100.),
-                height: px(180.),
-                flex_shrink: 0.,
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(parent).add_child(list);
-    let bindings = keyboard_bindings();
-    for binding in &bindings {
-        let button = section::action(
-            commands,
-            list,
-            skins,
-            &caption(binding, draft),
-            400.,
-            &format!("hotkeys.binding.{}", binding.id),
-            selected == Some(binding.id),
-        );
-        commands
-            .entity(button)
-            .try_insert(Action::Pick(binding.id))
-            .observe(activate);
-    }
+    let mut bindings = keyboard_bindings();
+    bindings.retain(|binding| on_action_bar_page(binding.id) == action_bar);
+    table::build(commands, parent, skins, draft, &bindings, selected);
     let selected = selected.and_then(|id| bindings.iter().find(|binding| binding.id == id));
     let chord = selected.map_or("", |binding| draft.binding_chord(binding));
-    let field = section::field(commands, parent, skins, "hotkeys.binding.chord", chord);
+    let (row, field) = labeled_field(
+        commands,
+        parent,
+        skins,
+        localized("Key", "Klawisz"),
+        "hotkeys.binding.chord",
+        chord,
+    );
+    let hint = selected.map_or_else(
+        || {
+            localized(
+                "Select an action, then type a key like CTRL+F1",
+                "Wybierz akcję i wpisz skrót, np. CTRL+F1",
+            )
+            .to_owned()
+        },
+        table::caption,
+    );
+    commands
+        .spawn((
+            source::text(hint, source::font(skins.font.clone(), false)),
+            ChildOf(row),
+        ))
+        .insert((
+            TextLayout::default(),
+            Node {
+                min_width: px(0.),
+                flex_basis: px(150.),
+                flex_grow: 1.,
+                ..default()
+            },
+        ));
     commands.entity(field).try_insert(ChordField);
     let bar = section::bar(commands, parent);
     for (text, action, id) in [
-        ("Set Primary", Action::Primary, "hotkeys.binding.primary"),
         (
-            "Set Secondary",
+            localized("Set First Key", "Ustaw pierwszy"),
+            Action::Primary,
+            "hotkeys.binding.primary",
+        ),
+        (
+            localized("Set Second Key", "Ustaw drugi"),
             Action::Secondary,
             "hotkeys.binding.secondary",
         ),
         (
-            "Clear Secondary",
+            localized("Clear Second Key", "Usuń drugi"),
             Action::ClearSecondary,
             "hotkeys.binding.clear",
         ),
-        ("Default", Action::Default, "hotkeys.binding.default"),
+        (
+            localized("Default", "Domyślne"),
+            Action::Default,
+            "hotkeys.binding.default",
+        ),
     ] {
         let button = section::action(commands, bar, skins, text, 110., id, false);
         commands.entity(button).try_insert(action).observe(activate);
     }
 }
 
+/// Keep the caption and its input on the same line, leaving space for sibling actions.
+pub(super) fn labeled_field(
+    commands: &mut Commands,
+    parent: Entity,
+    skins: &Skins,
+    label: &str,
+    id: &str,
+    value: &str,
+) -> (Entity, Entity) {
+    let row = section::bar(commands, parent);
+    commands.entity(row).insert(Node {
+        width: percent(100.),
+        flex_shrink: 0.,
+        align_items: AlignItems::Center,
+        column_gap: px(5.),
+        flex_wrap: FlexWrap::Wrap,
+        row_gap: px(2.),
+        ..default()
+    });
+    commands.spawn((
+        source::text(label, source::font(skins.font.clone(), false)),
+        Node {
+            width: px(72.),
+            ..default()
+        },
+        ChildOf(row),
+    ));
+    let holder = commands
+        .spawn((
+            Node {
+                flex_basis: px(138.),
+                flex_grow: 1.,
+                min_width: px(105.),
+                ..default()
+            },
+            ChildOf(row),
+        ))
+        .id();
+    let field = section::field(commands, holder, skins, id, value);
+    (row, field)
+}
+
 #[derive(Component)]
 pub(super) struct SearchField;
 
+#[derive(Component)]
+pub(super) struct SearchLabel(String);
+
 pub(super) fn filter(
     fields: Query<&EditableText, (With<SearchField>, Changed<EditableText>)>,
-    mut rows: Query<(&Action, &mut Node)>,
+    mut rows: Query<(&Action, &SearchLabel, &mut Node)>,
     mut state: ResMut<OptionsState>,
 ) {
     let Ok(field) = fields.single() else {
         return;
     };
     state.search = field.value().to_string();
-    let query = state.search.trim().to_ascii_lowercase();
-    for (action, mut node) in &mut rows {
+    let query = state.search.trim().to_lowercase();
+    for (action, label, mut node) in &mut rows {
         if let Action::Pick(id) = action {
-            node.display = if id.replace('-', " ").contains(&query) {
+            node.display = if query.is_empty()
+                || id.replace('-', " ").contains(&query)
+                || label.0.contains(&query)
+            {
                 Display::Flex
             } else {
                 Display::None
@@ -158,7 +220,9 @@ pub(super) fn activate(
     mut state: ResMut<OptionsState>,
     guard: ModalGuard,
 ) {
-    if !section::editable(&owner, &state, &guard, event.entity, Page::GeneralHotkeys) {
+    if !state.page.lists_bindings()
+        || !section::editable(&owner, &state, &guard, event.entity, state.page)
+    {
         return;
     }
     let Ok(&action) = actions.get(event.entity) else {
@@ -174,7 +238,8 @@ pub(super) fn activate(
             .into_iter()
             .find(|binding| binding.id == id)
     }) else {
-        owner.settings.feedback = "Choose an action first".into();
+        owner.settings.feedback =
+            localized("Choose an action first", "Najpierw wybierz akcję").into();
         return;
     };
     let chord = fields
@@ -197,7 +262,10 @@ pub(super) fn activate(
                 .map_err(|error| error.to_string()),
             Action::Default | Action::Pick(_) => restore(p, &binding),
         },
-        "Key binding changed; Apply or OK to keep it",
+        localized(
+            "Key binding changed; Apply or OK to keep it",
+            "Zmieniono skrót. Wybierz Zastosuj lub OK, aby go zachować.",
+        ),
     );
 }
 
@@ -236,7 +304,7 @@ mod tests {
             press(&mut app, Action::Primary);
             assert_eq!(
                 app.world().non_send::<HostOwner>().settings.feedback,
-                "Choose an action first"
+                localized("Choose an action first", "Najpierw wybierz akcję")
             );
             press(&mut app, Action::Pick("0165-hireling-open"));
             press(&mut app, Action::Primary);
@@ -304,7 +372,7 @@ mod tests {
         let fixture = tempfile::tempdir()?;
         let path = fixture.path().join("bevy-options-keys-slots.json");
         let result = (|| -> TestResult {
-            let mut app = super::super::tests::app(Page::GeneralHotkeys, Some(path.clone()))?;
+            let mut app = super::super::tests::app(Page::ActionBarHotkeys, Some(path.clone()))?;
             let field = app
                 .world_mut()
                 .spawn((ChordField, EditableText::new("CTRL+ALT+SHIFT+F9")))
@@ -380,7 +448,7 @@ mod tests {
             press(&mut app, Action::Primary);
             assert_eq!(
                 app.world().non_send::<HostOwner>().settings.feedback,
-                "Choose an action first"
+                localized("Choose an action first", "Najpierw wybierz akcję")
             );
         }
         Ok(())

@@ -12,6 +12,32 @@ pub struct Frame {
     pub insets: [f32; 4],
 }
 
+/// Optional solid palette for themed UI frames. The original source handle stays
+/// on the frame, including its pressed state and private-skin fallback.
+#[derive(Component, Clone, Copy, PartialEq)]
+pub struct FramePalette {
+    pub fill: Color,
+    pub highlight: Color,
+    pub shadow: Color,
+    pub ink: Color,
+    pub muted_ink: Color,
+}
+
+impl FramePalette {
+    fn piece(self, index: usize) -> ImageNode {
+        let color = match index {
+            0 | 1 | 2 | 3 => self.highlight,
+            4 => self.fill,
+            _ => self.shadow,
+        };
+        // Auto preserves a square aspect ratio, leaving gaps in rectangular slices.
+        ImageNode {
+            image_mode: NodeImageMode::Stretch,
+            ..ImageNode::solid_color(color)
+        }
+    }
+}
+
 /// Insets remain fixed when shrinking a large skin to a small control. Supply
 /// a full image; crop/atlas/flipping on the source-holder node are not supported.
 pub fn frame(image: Handle<Image>, insets: [f32; 4]) -> impl Bundle {
@@ -30,8 +56,10 @@ pub fn frame(image: Handle<Image>, insets: [f32; 4]) -> impl Bundle {
 
 #[derive(PartialEq)]
 struct Stamp {
+    brightness: u8,
     source: AssetId<Image>,
     source_size: Vec2,
+    palette: Option<FramePalette>,
     target: Vec2,
     border_origin: Vec2,
     insets: [f32; 4],
@@ -54,14 +82,22 @@ pub(super) fn project(
         &ComputedNode,
         &mut ImageNode,
         Option<&mut Pieces>,
+        Option<&FramePalette>,
+        Option<super::ButtonState>,
     )>,
     mut pieces: Query<(&mut Node, &mut ImageNode, &mut Visibility), Without<Frame>>,
 ) {
-    for (entity, frame, computed, mut image, mut state) in &mut frames {
+    for (entity, frame, computed, mut image, mut state, palette, button) in &mut frames {
         if image.color != Color::NONE {
             image.color = Color::NONE;
         }
-        let Some(source) = assets.get(&image.image) else {
+        let source_size = assets.get(&image.image).map(Image::size_f32).or_else(|| {
+            palette.map(|_| {
+                let [left, top, right, bottom] = frame.insets;
+                Vec2::new(left + right + 1., top + bottom + 1.)
+            })
+        });
+        let Some(source_size) = source_size else {
             if let Some(state) = state.as_mut() {
                 state.stamp = None;
                 for child in state.entities {
@@ -72,9 +108,17 @@ pub(super) fn project(
             }
             continue;
         };
+        let brightness = match button {
+            Some((_, _, _, true, None)) => 172,
+            Some((Some(hover), false, false, false, None)) if hover.get() => 255,
+            Some((_, false, false, false, None)) => 230,
+            _ => 255,
+        };
         let stamp = Stamp {
+            brightness,
             source: image.image.id(),
-            source_size: source.size_f32(),
+            source_size,
+            palette: palette.copied(),
             target: computed.size * computed.inverse_scale_factor,
             // Absolute children are positioned from the parent's padding box.
             // Subtract its border to cover the complete BorderBox, not ContentBox.
@@ -94,11 +138,21 @@ pub(super) fn project(
             continue;
         }
         let geometry = geometry(&stamp);
+        let piece = |index: usize| {
+            palette.map_or_else(
+                || {
+                    let mut tile = crop(image.image.clone(), geometry[index].1);
+                    tile.color = Color::srgb_u8(brightness, brightness, brightness);
+                    tile
+                },
+                |p| p.piece(index),
+            )
+        };
         if let Some(state) = state.as_mut() {
             for (index, child) in state.entities.iter().enumerate() {
                 if let Ok((mut node, mut child_image, mut visible)) = pieces.get_mut(*child) {
                     *node = geometry[index].0.clone();
-                    *child_image = crop(image.image.clone(), geometry[index].1);
+                    *child_image = piece(index);
                     *visible = Visibility::Inherited;
                 }
             }
@@ -108,7 +162,7 @@ pub(super) fn project(
                 commands
                     .spawn((
                         geometry[index].0.clone(),
-                        crop(image.image.clone(), geometry[index].1),
+                        piece(index),
                         Pickable::IGNORE,
                         ZIndex(-1),
                     ))

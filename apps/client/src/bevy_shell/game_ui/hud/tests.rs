@@ -180,6 +180,39 @@ fn stale_or_modal_battle_actions_do_not_reach_current_session() -> TestResult {
     Ok(())
 }
 
+#[cfg(feature = "live-ui")]
+#[test]
+fn offline_preview_fills_both_bars_only_while_active() -> TestResult {
+    use crate::bevy_shell::hud_preview::Preview;
+    let (mut app, _commands, _outbox) = app_with_vitals(None)?;
+    app.insert_resource(Preview);
+    app.update();
+    let mut values = [String::new(), String::new()];
+    for (label, text) in app
+        .world_mut()
+        .query::<(&VitalLabel, &Text)>()
+        .iter(app.world())
+    {
+        values[usize::from(label.0)] = text.0.clone();
+    }
+    assert_eq!(values, ["155", "60"]);
+    let mut fills = app.world_mut().query::<(&VitalFill, &Node)>();
+    assert_eq!(fills.iter(app.world()).count(), 2);
+    assert!(
+        fills
+            .iter(app.world())
+            .all(|(_, node)| node.width == percent(100.))
+    );
+    app.world_mut().remove_resource::<Preview>();
+    app.update();
+    assert!(
+        fills
+            .iter(app.world())
+            .all(|(_, node)| node.width == percent(0.))
+    );
+    Ok(())
+}
+
 #[test]
 fn absent_vitals_show_unknown_instead_of_claiming_full_health() -> TestResult {
     let (mut app, _commands, _outbox) = app_with_vitals(None)?;
@@ -198,6 +231,74 @@ fn absent_vitals_show_unknown_instead_of_claiming_full_health() -> TestResult {
     {
         assert_eq!(node.width, percent(0.));
     }
+    Ok(())
+}
+
+#[test]
+fn classic_vitals_have_separate_fill_gradients_and_an_outlined_empty_track() -> TestResult {
+    let (mut app, _commands, _outbox) = app()?;
+    let mut fills = app.world_mut().query::<(&VitalFill, &ChildOf, &BackgroundGradient)>();
+    let world = app.world();
+    let mut ramps = [None, None];
+    for (fill, parent, ramp) in fills.iter(world) {
+        let track = parent.parent();
+        assert!(world.get::<BackgroundGradient>(track).is_some());
+        assert!(world.get::<BorderColor>(track).is_some());
+        assert_eq!(world.get::<Node>(track).ok_or("vital track")?.border, UiRect::all(px(1.)));
+        ramps[usize::from(fill.0)] = Some(ramp);
+    }
+    let [Some(hp), Some(mp)] = ramps else { return Err("missing vital ramp".into()) };
+    assert_ne!(hp, mp);
+    Ok(())
+}
+
+#[test]
+fn analytics_selector_is_one_full_width_column_in_reference_order() -> TestResult {
+    use oteryn_client_ui::analyser::Tool;
+    let (mut app, _commands, _outbox) = app()?;
+    let first = app
+        .world_mut()
+        .query::<(Entity, &HudAction)>()
+        .iter(app.world())
+        .find_map(|(entity, action)| {
+            matches!(action.command, Command::Analyser(Tool::Session)).then_some(entity)
+        })
+        .ok_or("hunting session selector")?;
+    let column = app.world().get::<ChildOf>(first).ok_or("column")?.parent();
+    assert_eq!(
+        app.world()
+            .get::<Node>(column)
+            .ok_or("column")?
+            .flex_direction,
+        FlexDirection::Column
+    );
+    let mut order = Vec::new();
+    for button in app.world().get::<Children>(column).ok_or("buttons")? {
+        assert_eq!(
+            app.world().get::<Node>(*button).ok_or("button")?.width,
+            percent(100.)
+        );
+        let action = app.world().get::<HudAction>(*button).ok_or("action")?;
+        match action.command {
+            Command::Analyser(tool) => order.push(tool),
+            _ => return Err("only analyser selectors belong in the column".into()),
+        }
+    }
+    assert_eq!(order.len(), Tool::ALL.len());
+    assert_eq!(
+        order[..9],
+        [
+            Tool::Session,
+            Tool::Loot,
+            Tool::Supplies,
+            Tool::Impact,
+            Tool::Input,
+            Tool::Experience,
+            Tool::LootTracker,
+            Tool::Party,
+            Tool::Bosses,
+        ]
+    );
     Ok(())
 }
 
@@ -432,7 +533,74 @@ fn follow_from_battle_row_while_look_is_pending() -> TestResult {
 include!("hud_projection_tests.rs");
 
 #[test]
-fn expert_mode_control_toggles_only_the_four_inventory_modes() -> TestResult {
+fn combat_column_follows_the_reference_order() -> TestResult {
+    let (mut app, _, _) = app()?;
+    let column = app
+        .world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(entity, name)| (name.as_str() == "Combat controls").then_some(entity))
+        .ok_or("combat column")?;
+    let parts: Vec<Entity> = app
+        .world()
+        .get::<Children>(column)
+        .ok_or("combat parts")?
+        .iter()
+        .collect();
+    let [modes, secure, pvp, stop] = parts[..] else {
+        return Err("stance columns, secure mode, PvP modes and Stop".into());
+    };
+    let command = |entity: Entity| {
+        app.world()
+            .get::<HudAction>(entity)
+            .map(|action| action.command)
+    };
+    let node = |id| app.world().get::<Node>(id).ok_or("combat node");
+    assert_eq!(node(column)?.width, px(44.));
+    assert_eq!(node(column)?.right, px(5.));
+    assert_eq!(node(column)?.height, px(158.));
+    for grid in [modes, pvp] {
+        assert_eq!(node(grid)?.row_gap, px(4.));
+        assert_eq!(node(grid)?.column_gap, px(4.));
+    }
+    assert_eq!(node(secure)?.height, px(21.));
+    assert_eq!(node(stop)?.height, px(13.));
+    assert!(matches!(command(secure), Some(Command::Secure(_))));
+    assert!(matches!(command(stop), Some(Command::Stop)));
+    let commands_in = |grid: Entity| -> Vec<Command> {
+        app.world()
+            .get::<Children>(grid)
+            .into_iter()
+            .flatten()
+            .filter_map(|child| command(*child))
+            .collect()
+    };
+    assert!(matches!(
+        commands_in(modes)[..],
+        [
+            Command::Fight(FightMode::Offensive),
+            Command::Fight(FightMode::Balanced),
+            Command::Fight(FightMode::Defensive),
+            Command::Chase(ChaseMode::Stand),
+            Command::Chase(ChaseMode::Chase),
+            Command::ToggleExpert,
+        ]
+    ));
+    // Column by column: dove over yellow hand, white hand over red fist.
+    assert!(matches!(
+        commands_in(pvp)[..],
+        [
+            Command::Expert(0),
+            Command::Expert(2),
+            Command::Expert(1),
+            Command::Expert(3),
+        ]
+    ));
+    Ok(())
+}
+
+#[test]
+fn unsupported_expert_mode_cannot_open_an_empty_grid() -> TestResult {
     let (mut app, mut commands, _) = app()?;
     let find = |app: &mut App, name: &str| {
         app.world_mut()
@@ -443,7 +611,11 @@ fn expert_mode_control_toggles_only_the_four_inventory_modes() -> TestResult {
     };
     let button = find(&mut app, "Show expert PvP controls")?;
     let group = find(&mut app, "Expert PvP controls")?;
-    for expected in [Display::Grid, Display::None] {
+    assert_eq!(
+        app.world().get::<Node>(button).ok_or("toggle")?.display,
+        Display::None
+    );
+    for _ in 0..2 {
         app.world_mut().trigger(Activate { entity: button });
         app.update();
         assert_eq!(
@@ -451,7 +623,7 @@ fn expert_mode_control_toggles_only_the_four_inventory_modes() -> TestResult {
                 .get::<Node>(group)
                 .ok_or("expert controls")?
                 .display,
-            expected
+            Display::None
         );
     }
     assert!(commands.try_recv().is_err());
@@ -789,6 +961,84 @@ fn battle_unarmed_primary_click_toggles_attack() -> TestResult {
 }
 
 #[test]
+fn docked_battle_filters_fold_and_reopen_from_persistent_header() -> TestResult {
+    use super::super::hud_panes::BattleHeader;
+    let (mut app, _, _outbox) = unstarted_app(true, None)?;
+    let fold = app.world_mut().spawn(BattleHeader::Filters).id();
+    let menu = app.world_mut().spawn(BattleHeader::Menu).id();
+    app.update();
+    for collapsed in [true, false] {
+        app.world_mut().trigger(Activate { entity: fold });
+        app.update();
+        let battle = app.world().resource::<super::super::GameRegions>().battle;
+        let filters = app.world().get::<Children>(battle).ok_or("battle body")?[0];
+        let node = app.world().get::<Node>(filters).ok_or("filter node")?;
+        assert_eq!(node.display == Display::None, collapsed);
+        let menus: Vec<_> = app
+            .world_mut()
+            .query::<(Entity, &HudAction)>()
+            .iter(app.world())
+            .filter_map(|(id, action)| matches!(action.command, Command::BattleMenu).then_some(id))
+            .collect();
+        assert_eq!(menus, [menu]);
+    }
+    Ok(())
+}
+
+#[test]
+fn battle_header_filters_form_the_two_reference_rows() -> TestResult {
+    let (mut app, _, outbox) = app()?;
+    outbox.bevy_hud_fixture(&[row(7)], None);
+    app.update();
+    let mut names = app.world_mut().query::<(Entity, &Name, &HudAction)>();
+    let players = names
+        .iter(app.world())
+        .find_map(|(entity, name, _)| (name.as_str() == "battle-filter-players").then_some(entity))
+        .ok_or("players filter")?;
+    assert!(app.world().get::<bevy::ui::Checked>(players).is_none());
+    let first = app.world().get::<ChildOf>(players).ok_or("row")?.parent();
+    assert_eq!(
+        app.world().get::<Node>(first).ok_or("row node")?.column_gap,
+        px(2.)
+    );
+    let filters = app.world().get::<ChildOf>(first).ok_or("filters")?.parent();
+    let rows: Vec<Vec<String>> = app
+        .world()
+        .get::<Children>(filters)
+        .ok_or("rows")?
+        .iter()
+        .map(|row| {
+            app.world()
+                .get::<Children>(row)
+                .into_iter()
+                .flatten()
+                .filter_map(|slot| app.world().get::<Name>(*slot))
+                .map(|name| name.as_str().to_owned())
+                .collect()
+        })
+        .collect();
+    let expected: [&[&str]; 2] = [
+        &[
+            "players", "knight", "paladin", "druid", "sorcerer", "monk", "sort",
+        ],
+        &["summons", "npcs", "monsters", "non-skull", "party", "guild"],
+    ];
+    let expected: Vec<Vec<String>> = expected
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|name| match *name {
+                    "sort" => "battle-sort".to_owned(),
+                    name => format!("battle-filter-{name}"),
+                })
+                .collect()
+        })
+        .collect();
+    assert_eq!(rows, expected);
+    Ok(())
+}
+
+#[test]
 fn battle_header_hides_npcs_using_editor_preference() -> TestResult {
     battle_header_filter("battle-filter-npcs", 0, |list| list.hide_npcs = true)
 }
@@ -923,6 +1173,65 @@ fn battle_header_filter(
                 "{key} changed visibility of row {index}"
             );
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn classic_bars_precede_inventory_and_respect_sidebar_inset() -> TestResult {
+    let (mut app, _, _) = unstarted_app(false, None)?;
+    let equipment = app
+        .world()
+        .resource::<super::super::GameRegions>()
+        .equipment;
+    let parent = app
+        .world_mut()
+        .spawn(Node::default())
+        .add_child(equipment)
+        .id();
+    app.update();
+    let world = app.world_mut();
+    let (bars, node) = world
+        .query_filtered::<(Entity, &Node), With<layout::VitalsGrid>>()
+        .single(world)?;
+    assert_eq!(node.height, px(32.));
+    assert_eq!(node.padding.left, px(6.));
+    assert_eq!(
+        world.get::<Node>(equipment).ok_or("inventory")?.min_height,
+        px(162.)
+    );
+    let siblings = world.get::<Children>(parent).ok_or("sidebar")?;
+    assert_eq!(siblings[0], bars);
+    assert_eq!(siblings[1], equipment);
+    Ok(())
+}
+
+#[test]
+fn compact_inventory_reflows_without_replacing_controls() -> TestResult {
+    let (mut app, _, _) = app()?;
+    let root = app
+        .world()
+        .resource::<super::super::GameRegions>()
+        .equipment;
+    let world = app.world_mut();
+    let stop = world
+        .query::<(Entity, &HudAction)>()
+        .iter(world)
+        .find_map(|(id, action)| matches!(action.command, Command::Stop).then_some(id))
+        .ok_or("stop")?;
+    for (small, height, position) in [
+        (true, 62., PositionType::Absolute),
+        (false, 162., PositionType::Relative),
+    ] {
+        app.world_mut().resource_mut::<EquipmentWidget>().minimised = small;
+        app.update();
+        assert_eq!(
+            app.world().get::<Node>(root).ok_or("inventory")?.min_height,
+            px(height)
+        );
+        let button = app.world().get::<Node>(stop).ok_or("stop retained")?;
+        assert_eq!(button.position_type, position);
+        assert_eq!(button.height, px(13.));
     }
     Ok(())
 }

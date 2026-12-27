@@ -1,7 +1,11 @@
 //! Live analyser reports over the retained session measurements.
 mod boss_rows;
 mod highs;
+mod labels;
+mod menu;
+mod navigation;
 mod output;
+mod targets;
 use output::CopyReport;
 #[cfg(test)]
 mod tests;
@@ -220,9 +224,9 @@ fn finish_configuration(
             }
             ConfigKind::Save(json) => {
                 let status = if export.submit(generation, panel, values[7].trim().into(), json) {
-                    "Saving hunt report"
+                    labels::translate("Saving hunt report")
                 } else {
-                    "A hunt report is being saved"
+                    labels::translate("A hunt report is being saved")
                 };
                 play.link.analyser_feedback(status);
             }
@@ -244,7 +248,7 @@ fn finish_configuration(
                     commands.trigger(CopyReport(text));
                 } else {
                     play.link
-                        .analyser_feedback("No complete settlement to copy");
+                        .analyser_feedback(labels::translate("No complete settlement to copy"));
                 }
             }
             ConfigKind::Toggle(section) => play.link.analyser_toggle(section),
@@ -287,6 +291,16 @@ fn finish_configuration(
 }
 pub(super) fn install(app: &mut App) {
     app.init_resource::<DisplayedBossPage>()
+        .add_systems(
+            Update,
+            (
+                labels::refresh,
+                style_selectors,
+                report_frames,
+                selector_bevels,
+            ),
+        )
+        .add_systems(Last, (navigation::reveal, menu::cleanup))
         .init_resource::<output::ExportTask>()
         .add_systems(Update, (output::finish, output::finish_copy))
         .init_resource::<output::CopyTask>()
@@ -305,6 +319,7 @@ pub(super) fn install(app: &mut App) {
         )
         .add_observer(activate)
         .add_observer(refresh);
+    targets::install(app);
     tracker::install(app);
 }
 pub(super) fn open(owner: &HostOwner, tool: Tool) {
@@ -350,6 +365,7 @@ fn activate(
     }
 }
 fn keyboard(
+    mut menus: Query<&mut menu::Open>,
     mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,
     overlays: Query<(Entity, &Overlay)>,
     focus: Res<InputFocus>,
@@ -362,6 +378,12 @@ fn keyboard(
             && event.state == bevy::input::ButtonState::Pressed
             && !event.repeat
     });
+    if escape && !menus.is_empty() {
+        for mut menu in &mut menus {
+            menu.closing = true;
+        }
+        return;
+    }
     if escape
         && !owner.modal_active()
         && overlays.iter().any(|(overlay, tool)| {
@@ -392,6 +414,9 @@ fn project(
     mut focus: ResMut<InputFocus>,
     parents: Query<&ChildOf>,
     mut windows: Local<Vec<widgets::Widgets>>,
+    selectors: Query<(&Selector, &Children, Entity, Has<bevy::ui::Checked>)>,
+    mut captions: Query<&mut Text, With<oteryn_client_ui_bevy::ButtonCaption>>,
+    regions: Option<Res<super::GameRegions>>,
     mut displayed: ResMut<DisplayedBossPage>,
 ) {
     displayed.0 = None;
@@ -399,6 +424,26 @@ fn project(
         .play
         .as_ref()
         .and_then(|play| play.link.open_analyser_panel());
+    for (selector, children, entity, checked) in &selectors {
+        let active = panel
+            .as_ref()
+            .is_some_and(|p| p.open_tools.contains(&selector.0));
+        if checked != active {
+            if active {
+                commands.entity(entity).try_insert(bevy::ui::Checked);
+            } else {
+                commands.entity(entity).remove::<bevy::ui::Checked>();
+            }
+        }
+        let label = title(selector.0);
+        for child in children {
+            if let Ok(mut text) = captions.get_mut(*child)
+                && text.0 != label
+            {
+                text.0 = label.into();
+            }
+        }
+    }
     windows.retain(|window| {
         let retained = window.key.0 == owner.generation()
             && panel
@@ -447,13 +492,17 @@ fn project(
             if *tool == Tool::Party {
                 play.link.analyser_party_refresh();
             }
-            windows.push(widgets::build(
+            let window = widgets::build(
                 &mut commands,
                 &skins,
                 owner.generation(),
                 *tool,
                 panel.capabilities,
-            ));
+            );
+            if let Some(regions) = regions.as_ref() {
+                commands.entity(regions.analyzers).add_child(window.overlay);
+            }
+            windows.push(window);
         }
         let Some(window) = windows
             .iter_mut()
@@ -485,14 +534,145 @@ fn project(
             commands
                 .entity(caption)
                 .try_insert(Text::new(if panel.loot_only_tracked {
-                    "Show all drops"
+                    labels::translate("Show all drops")
                 } else {
-                    "Show tracked only"
+                    labels::translate("Show tracked only")
                 }));
         }
-        if window.text != text {
+        let polish = oteryn_client_ui::localization::current()
+            == oteryn_client_ui::localization::Language::Pl;
+        if window.text != text || window.summary.polish != Some(polish) {
+            window
+                .summary
+                .update(&mut commands, &skins, report_panel, polish);
             commands.entity(window.report).try_insert(Text::new(&text));
             window.text = text;
         }
+    }
+}
+
+#[derive(Resource)]
+pub(super) struct ReportFrame(pub(super) Handle<Image>);
+
+fn report_frames(
+    mut commands: Commands,
+    frame: Option<Res<ReportFrame>>,
+    overlays: Query<Entity, Added<Overlay>>,
+) {
+    let Some(frame) = frame else { return };
+    for entity in &overlays {
+        commands.entity(entity).insert(oteryn_client_ui_bevy::frame(
+            frame.0.clone(),
+            [4., 17., 4., 4.],
+        ));
+    }
+}
+
+fn selector_bevels(
+    mut commands: Commands,
+    buttons: Query<
+        (
+            Entity,
+            Has<bevy::ui::Pressed>,
+            Has<bevy::ui::Checked>,
+            Option<&bevy::picking::hover::Hovered>,
+            Option<&oteryn_client_ui_bevy::FramePalette>,
+        ),
+        With<Selector>,
+    >,
+) {
+    for (id, pressed, checked, interaction, current) in &buttons {
+        let next = selector_palette(pressed || checked, interaction.is_some_and(|hover| hover.0));
+        if current != Some(&next) {
+            commands.entity(id).try_insert(next);
+        }
+    }
+}
+
+fn selector_palette(down: bool, hover: bool) -> oteryn_client_ui_bevy::FramePalette {
+    let light = Color::srgb_u8(119, 119, 119);
+    let dark = Color::srgb_u8(37, 37, 37);
+    oteryn_client_ui_bevy::FramePalette {
+        fill: if down {
+            Color::srgba_u8(0, 0, 0, 48)
+        } else if hover {
+            Color::srgba_u8(255, 255, 255, 12)
+        } else {
+            Color::NONE
+        },
+        highlight: if down { dark } else { light },
+        shadow: if down { light } else { dark },
+        ink: if hover || down {
+            Color::WHITE
+        } else {
+            Color::srgb_u8(195, 195, 195)
+        },
+        muted_ink: Color::srgb_u8(128, 128, 128),
+    }
+}
+
+#[test]
+fn selector_retains_the_sidebar_texture_and_inverts_on_activation() {
+    let idle = selector_palette(false, false);
+    let active = selector_palette(true, false);
+    assert_eq!(idle.fill, Color::NONE);
+    assert_eq!(idle.highlight, active.shadow);
+    assert_eq!(idle.shadow, active.highlight);
+    assert_ne!(idle.fill, selector_palette(false, true).fill);
+}
+
+fn style_selectors(
+    mut commands: Commands,
+    buttons: Query<(Entity, &Children), Added<Selector>>,
+    captions: Query<(), With<oteryn_client_ui_bevy::ButtonCaption>>,
+) {
+    for (entity, children) in &buttons {
+        commands
+            .entity(entity)
+            .entry::<Node>()
+            .and_modify(|mut button| {
+                button.height = px(super::otui::SELECTOR_BUTTON_H);
+                button.min_height = px(super::otui::SELECTOR_BUTTON_H);
+                button.width = percent(100.);
+                button.flex_shrink = 0.;
+                button.align_items = AlignItems::Center;
+                button.justify_content = JustifyContent::Center;
+            });
+        for child in children {
+            if captions.contains(*child) {
+                commands
+                    .entity(*child)
+                    .entry::<TextFont>()
+                    .and_modify(|mut font| {
+                        font.font_size = bevy::text::FontSize::Px(8.);
+                    });
+            }
+        }
+    }
+}
+
+#[derive(Component)]
+#[require(bevy::picking::hover::Hovered)]
+pub(super) struct Selector(pub Tool);
+
+pub(super) fn title(tool: Tool) -> &'static str {
+    if !labels::polish() {
+        return tool.title();
+    }
+    match tool {
+        Tool::Session => "Sesja polowania",
+        Tool::Loot => "Analiza łupów",
+        Tool::Supplies => "Analiza zapasów",
+        Tool::Impact => "Obrażenia i leczenie",
+        Tool::Input => "Przyjęte obrażenia",
+        Tool::Experience => "Analiza PD",
+        Tool::LootTracker => "Śledzenie łupów",
+        Tool::Party => "Polowanie drużyny",
+        Tool::Bosses => "Czasy bossów",
+        Tool::Overview => "Podsumowanie",
+        Tool::Hunting => "Polowanie",
+        Tool::Damage => "Zadane obrażenia",
+        Tool::Healing => "Leczenie",
+        Tool::Kills => "Licznik zabójstw",
     }
 }

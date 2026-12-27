@@ -166,7 +166,7 @@ fn closed_or_stale_options_controls_do_not_write_into_the_current_owner() -> Tes
 #[test]
 fn supported_field_ranges_round_trip_without_truncation_and_ids_are_unique() {
     let mut ids = std::collections::BTreeSet::new();
-    for page in Page::ADVANCED {
+    for &page in Page::CATEGORIES.into_iter().flatten() {
         for row in metadata::rows(page) {
             assert!(ids.insert(row.id), "duplicate editable field {}", row.id);
             let mut p = crate::play::ReferencePreferences::default();
@@ -351,6 +351,7 @@ fn remember_device_checkbox_keeps_the_session_and_persists_the_login_choices() -
 }
 #[test]
 fn page_reset_restores_the_section_editors_of_its_page() -> TestResult {
+    const ACTION_BAR: &str = "local-spell-action-bar-spell-1";
     let mut app = app(Page::GeneralHotkeys, None)?;
     let defaults = crate::play::ReferencePreferences::default();
     app.world_mut()
@@ -360,6 +361,8 @@ fn page_reset_restores_the_section_editors_of_its_page() -> TestResult {
                 .insert("0165-hireling-open".into(), "CTRL+ALT+SHIFT+F11".into());
             p.secondary_keybindings
                 .insert("0165-hireling-open".into(), "CTRL+ALT+SHIFT+F10".into());
+            p.keybindings
+                .insert(ACTION_BAR.into(), "CTRL+ALT+SHIFT+F8".into());
             p.action_keys.0.insert(35, "CTRL+ALT+SHIFT+F9".into());
             p.hotkey_contexts.chat_on = !p.hotkey_contexts.chat_on;
             p.audio_device = "Headset".into();
@@ -376,6 +379,7 @@ fn page_reset_restores_the_section_editors_of_its_page() -> TestResult {
         Page::Sound,
         Page::Hud,
         Page::Interface,
+        Page::ActionBarHotkeys,
     ] {
         app.world_mut().resource_mut::<OptionsState>().page = page;
         let revision = app.world().resource::<OptionsState>().revision;
@@ -385,6 +389,14 @@ fn page_reset_restores_the_section_editors_of_its_page() -> TestResult {
             revision,
             "{page:?} rebuilds its sections"
         );
+        if page == Page::GeneralHotkeys {
+            let owner = app.world().non_send::<HostOwner>();
+            let draft = owner.preferences_draft().ok_or("draft")?;
+            assert!(!draft.keybindings.contains_key("0165-hireling-open"));
+            // The other page owns these; this one does not even list them.
+            assert!(draft.keybindings.contains_key(ACTION_BAR));
+            assert!(draft.action_keys.0.contains_key(&35));
+        }
     }
     let owner = app.world().non_send::<HostOwner>();
     let draft = owner.preferences_draft().ok_or("draft")?;
@@ -418,6 +430,9 @@ fn hud_resource_toggles_edit_apply_and_save_each_display() -> TestResult {
             ("hud.resource_conditions", false),
             ("hud.resource_rest", false),
             ("hud.resource_combo", true),
+            ("hud.resource_soul", false),
+            ("hud.resource_stamina", false),
+            ("hud.status_compact", true),
         ] {
             let checkbox = app
                 .world_mut()
@@ -432,14 +447,14 @@ fn hud_resource_toggles_edit_apply_and_save_each_display() -> TestResult {
         }
         app.world_mut().non_send_mut::<HostOwner>().apply(true);
         let stored = crate::play::SettingsState::new(Some(path.clone())).preferences;
+        assert!(stored.compact_status);
         assert_eq!(
             stored.resource_hud,
             crate::play::ResourceHudOptions {
-                // Greyed out: the saved value is kept.
-                combo: false,
+                combo: true,
                 values: false,
-                soul: true,
-                stamina: true,
+                soul: false,
+                stamina: false,
                 conditions: false,
                 rest: false,
             }
@@ -755,7 +770,7 @@ fn main_status_preferences_round_trip_independently() -> TestResult {
 }
 
 #[test]
-fn options_without_a_display_are_disabled_and_keep_their_saved_value() -> TestResult {
+fn hud_status_controls_edit_the_draft_independently() -> TestResult {
     let mut app = app(Page::Hud, None)?;
     for id in [
         "hud.status_compact",
@@ -766,9 +781,8 @@ fn options_without_a_display_are_disabled_and_keep_their_saved_value() -> TestRe
         let row = super::metadata::find(Page::Hud, id).ok_or(id)?;
         let owner = app.world().non_send::<HostOwner>();
         let draft = owner.preferences_draft().ok_or("draft")?;
-        assert!(!row.enabled(draft), "{id}");
-        assert!(row.label.contains("not available yet"), "{id}");
-        let before = (draft.compact_status, draft.resource_hud.clone());
+        assert!(row.enabled(draft), "{id}");
+        let checked = row.value(draft) != Value::Check(true);
         let checkbox = app
             .world_mut()
             .spawn(Control::Check(id))
@@ -776,16 +790,12 @@ fn options_without_a_display_are_disabled_and_keep_their_saved_value() -> TestRe
             .id();
         app.world_mut().trigger(ValueChange {
             source: checkbox,
-            value: id == "hud.status_compact",
+            value: checked,
             is_final: true,
         });
         let owner = app.world().non_send::<HostOwner>();
         let draft = owner.preferences_draft().ok_or("draft")?;
-        assert_eq!(
-            (draft.compact_status, draft.resource_hud.clone()),
-            before,
-            "{id}"
-        );
+        assert_eq!(row.value(draft), Value::Check(checked), "{id}");
     }
     Ok(())
 }
@@ -817,5 +827,65 @@ fn boxes_without_effect_are_greyed_out() -> TestResult {
         let row = super::metadata::find(Page::Hud, id).ok_or(id)?;
         assert!(!row.enabled(&draft), "{id}");
     }
+    Ok(())
+}
+
+#[test]
+fn basic_groups_use_the_same_real_controls_as_their_advanced_pages() {
+    let ids: Vec<_> = metadata::rows(Page::Basic)
+        .iter()
+        .map(|row| row.id)
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "controls.scheme",
+            "gameplay.allow_inspection",
+            "gameplay.chase",
+            "gameplay.secondary_loot",
+            "hud.player_bars",
+            "hud.health_circle",
+            "action_bars.bottom_all",
+            "action_bars.bottom_1",
+            "action_bars.bottom_2",
+            "action_bars.bottom_3",
+            "action_bars.left_all",
+            "action_bars.left_1",
+            "action_bars.left_2",
+            "action_bars.left_3",
+            "action_bars.right_all",
+            "action_bars.right_1",
+            "action_bars.right_2",
+            "action_bars.right_3",
+            "game_window.loot_style",
+            "graphics.antialiasing",
+            "graphics.fullscreen",
+            "sound.master",
+        ]
+    );
+}
+
+#[test]
+fn selective_screenshot_triggers_are_independent_and_respect_the_master_switch() -> TestResult {
+    let mut p = crate::play::ReferencePreferences::default();
+    for (name, slot) in [
+        ("screenshots.gift", 13),
+        ("screenshots.kill", 16),
+        ("screenshots.assist", 17),
+        ("screenshots.pve", 14),
+        ("screenshots.pvp", 15),
+    ] {
+        let row = metadata::find(Page::Screenshots, name).ok_or(name)?;
+        assert!(row.set(&mut p, Value::Check(true)));
+        assert!(p.screenshots.triggers()[slot]);
+        assert!(row.set(&mut p, Value::Check(false)));
+        assert!(!p.screenshots.triggers()[slot]);
+    }
+    p.screenshots.on_death_pvp = true;
+    p.screenshots.on_death = true;
+    assert!(!p.screenshots.triggers()[15]);
+    assert!(p.screenshots.triggers()[10]);
+    p.screenshots.automatic_disabled = true;
+    assert!(!p.screenshots.triggers().iter().any(|enabled| *enabled));
     Ok(())
 }

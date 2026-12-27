@@ -50,6 +50,8 @@ pub struct PlayView {
     sounds: Vec<SoundCue>,
     visuals: Vec<VisualCue>,
     combat_target: Option<oteryn_session::EntityRef>,
+    // A kill can clear selection one network update before its damage arrives.
+    cleared_target: Option<(oteryn_session::EntityRef, std::time::Instant)>,
     /// When the own character last took a hit from an attacker while attacking (N006).
     hit_flash: Option<std::time::Instant>,
     spell_words: BTreeMap<u32, String>,

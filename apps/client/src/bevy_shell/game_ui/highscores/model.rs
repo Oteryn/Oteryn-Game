@@ -4,21 +4,47 @@ pub(super) fn request_action(panel: &HighscoresPanel, kind: Kind) -> Option<Requ
         return None;
     }
     Some(match kind {
-        Kind::Category => {
+        Kind::PreviousCategory | Kind::Category => {
             let categories =
                 oteryn_client_ui::highscores_loyalty::categories(panel.loyalty_selected);
             let current = categories
                 .iter()
                 .position(|(id, _)| *id == panel.category)?;
             Request::Filter {
-                category: categories[(current + 1) % categories.len()].0,
+                category: categories[(current
+                    + if kind == Kind::PreviousCategory {
+                        categories.len() - 1
+                    } else {
+                        1
+                    })
+                    % categories.len()]
+                .0,
                 vocation: panel.vocation,
             }
         }
-        Kind::Vocation => Request::Filter {
+        Kind::PreviousVocation | Kind::Vocation => Request::Filter {
             category: panel.category,
-            vocation: (panel.vocation + 1) % 6,
+            vocation: (panel.vocation + if kind == Kind::PreviousVocation { 5 } else { 1 }) % 6,
         },
+        Kind::PickCategory(category) => {
+            oteryn_client_ui::highscores_loyalty::category_selection(
+                category,
+                panel.loyalty_selected,
+            )?;
+            Request::Filter {
+                category,
+                vocation: panel.vocation,
+            }
+        }
+        Kind::PickVocation(vocation)
+            if (vocation as usize) < oteryn_client_ui::highscores::VOCATIONS.len() =>
+        {
+            Request::Filter {
+                category: panel.category,
+                vocation,
+            }
+        }
+        Kind::Protection(_) | Kind::PickVocation(_) | Kind::Menu(_) | Kind::Dismiss => return None,
         Kind::World(world) => Request::World(world),
         Kind::WorldType(kind) => Request::WorldType(kind),
         Kind::Refresh if panel.catalogue_selected => Request::Catalogue,
@@ -52,7 +78,7 @@ pub(super) fn world_label(
     worlds: &[(oteryn_client_runtime::highscores::wire::WorldId, String)],
 ) -> String {
     world.map_or_else(
-        || "Current world".into(),
+        || oteryn_client_ui::tr!("Current world").into(),
         |id| {
             worlds
                 .iter()
@@ -71,7 +97,7 @@ pub(super) fn table_rows<'a>(
             cells: [
                 row.rank.to_string(),
                 row.name.clone(),
-                row.vocation.clone(),
+                widgets::term(&row.vocation).to_owned(),
                 world_label(reply.world, worlds),
                 row.level.to_string(),
                 row.value.to_string(),
@@ -98,10 +124,12 @@ pub(super) fn updated_text(panel: &HighscoresPanel, now: i64) -> String {
         .reply
         .as_ref()
         .map(|reply| {
-            format!(
-                "Last updated {} minutes ago",
-                now.saturating_sub(reply.computed_at).max(0) / 60000
-            )
+            let minutes = now.saturating_sub(reply.computed_at).max(0) / 60000;
+            match minutes {
+                0 => oteryn_client_ui::tr!("Last updated just now").into(),
+                1 => oteryn_client_ui::tr!("Last updated 1 minute ago").into(),
+                _ => oteryn_client_ui::lfmt!("Last updated {} minutes ago", minutes),
+            }
         })
         .unwrap_or_default()
 }

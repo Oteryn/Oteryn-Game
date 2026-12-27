@@ -943,3 +943,11 @@ fn typing_dots_stay_inside_the_top_row() -> Result<(), BatchError> {
     assert_eq!(position[1], 0.);
     Ok(())
 }
+
+#[test]
+fn npc_profiles_match_public_outfits() {
+    for (name, id) in [("Gustavo, The Guard", 134), ("Zella Fenwick", 140), ("Flavius", 132)] {
+        assert!(matches!(npc_look(name), Some(oteryn_session::Look::Outfit { look_type, .. }) if look_type == id));
+    }
+    assert!(npc_look("Unknown Test Actor 42424").is_none());
+}

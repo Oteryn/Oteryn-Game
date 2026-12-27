@@ -5,6 +5,18 @@ use bevy::{
     ui::{Checked, InteractionDisabled},
     ui_widgets::{ScrollArea, TextInput},
 };
+fn recessed() -> BorderColor {
+    BorderColor {
+        left: Color::BLACK,
+        top: Color::BLACK,
+        right: Color::srgb_u8(116, 116, 116),
+        bottom: Color::srgb_u8(116, 116, 116),
+    }
+}
+fn polish() -> bool {
+    use oteryn_client_ui::localization::{Language, current};
+    current() == Language::Pl
+}
 pub(super) fn build(
     commands: &mut Commands,
     skins: &Skins,
@@ -34,16 +46,17 @@ pub(super) fn build(
     let root = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
-                width: px(620.),
+                width: px(super::super::otui::STASH[0]),
+                height: px(super::super::otui::STASH[1]),
                 max_width: percent(95.),
                 max_height: percent(95.),
                 padding: UiRect {
-                    top: px(24.),
-                    left: px(12.),
-                    right: px(12.),
-                    bottom: px(12.),
+                    top: px(31.),
+                    left: px(16.),
+                    right: px(16.),
+                    bottom: px(16.),
                 },
                 flex_direction: FlexDirection::Column,
                 row_gap: px(6.),
@@ -52,13 +65,18 @@ pub(super) fn build(
         ))
         .id();
     commands.entity(overlay).add_child(root);
-    source::dialog_caption(commands, root, "Supply Stash — Ctrl+S", skins.font.clone());
+    source::dialog_caption(commands, root, tr("Supply Stash"), skins.font.clone());
+    let mut status_parent = root;
     if let ContainerStow::Quoted { quantity, .. } = panel.container_stow {
         label(
             commands,
             skins,
             root,
-            format!("Stow {quantity} objects from this container?"),
+            if polish() {
+                format!("Odłożyć przedmioty z pojemnika ({quantity})?")
+            } else {
+                format!("Stow {quantity} objects from this container?")
+            },
         );
         let actions = line(commands, root);
         button(
@@ -87,14 +105,19 @@ pub(super) fn build(
                         commands,
                         skins,
                         root,
-                        format!("Withdraw {}", panel.rows[*index].definition_key),
+                        format!("{} {}", tr("Withdraw"), panel.rows[*index].definition_key),
                     );
                 }
                 "Withdraw (Enter)"
             }
             AmountTarget::Stow(_) => "Stow (Enter)",
         };
-        label(commands, skins, root, format!("Amount (1–{})", amount.max));
+        label(
+            commands,
+            skins,
+            root,
+            format!("{} (1–{})", tr("Amount"), amount.max),
+        );
         let mut text = EditableText::new(amount.value.to_string());
         text.max_characters = Some(10);
         let field = commands
@@ -141,12 +164,34 @@ pub(super) fn build(
         } else {
             &supply.category
         };
+        let top = line(commands, root);
         for (field, caption, value) in [
             (Field::Search, "Search", panel.query.as_str()),
             (Field::Category, "Category", category),
             (Field::Trader, "Trader", panel.trader.as_str()),
         ] {
-            label(commands, skins, root, caption);
+            let width = if matches!(field, Field::Search) {
+                160.
+            } else {
+                190.
+            };
+            let slot = commands
+                .spawn((
+                    ChildOf(top),
+                    BackgroundColor(Color::srgb_u8(55, 55, 55)),
+                    recessed(),
+                    Node {
+                        width: px(width),
+                        height: px(20.),
+                        border: px(1.).all(),
+                        padding: px(2.).horizontal(),
+                        align_items: AlignItems::Center,
+                        column_gap: px(4.),
+                        ..default()
+                    },
+                ))
+                .id();
+            label(commands, skins, slot, caption);
             let mut text = EditableText::new(value);
             text.max_characters = Some(128);
             let entity = commands
@@ -159,54 +204,89 @@ pub(super) fn build(
                     TextLayout::no_wrap(),
                     TextCursorStyle::default(),
                     TabIndex(0),
-                    source::frame(skins.inset.clone(), [1.; 4]),
                     Node {
-                        width: percent(100.),
-                        height: px(25.),
-                        padding: px(4.).all(),
-                        flex_shrink: 0.,
+                        flex_grow: 1.,
+                        flex_basis: px(0.),
+                        min_width: px(0.),
+                        height: px(18.),
+                        overflow: Overflow::clip(),
                         ..default()
                     },
                 ))
                 .id();
-            commands.entity(root).add_child(entity);
+            commands.entity(slot).add_child(entity);
         }
         let enabled = panel.selected && !panel.pending;
-        supply_controls(commands, skins, root, state, &supply, enabled);
-        label(commands, skins, root, "Carried items");
-        let carried = commands
+        let caption = tr(supply.special_label().unwrap_or("Show All"));
+        button(
+            commands,
+            skins,
+            top,
+            state,
+            Kind::SupplyMenu,
+            caption,
+            enabled,
+        );
+        let content = commands
             .spawn((
-                ScrollArea,
-                crate::bevy_shell::game_ui::install::RememberScroll("stash", 1),
+                ChildOf(root),
+                recessed(),
                 Node {
-                    max_height: px(90.),
-                    overflow: Overflow::scroll_y(),
-                    column_gap: px(5.),
-                    flex_wrap: FlexWrap::Wrap,
+                    margin: UiRect::top(px(3.)),
+                    border: px(1.).all(),
+                    padding: px(3.).all(),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(4.),
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_height: px(0.),
                     ..default()
                 },
             ))
             .id();
-        commands.entity(root).add_child(carried);
-        for (row, item) in panel.carried.iter().enumerate() {
-            let entity = button(
-                commands,
-                skins,
-                carried,
-                state,
-                Kind::Stow(row),
-                &format!("Stow item {} × {}", item.item_definition_ref, item.count),
-                enabled,
-            );
-            if state
-                .carried_menu
-                .is_some_and(|(selected, _)| selected == row)
-            {
-                commands.entity(entity).try_insert(Checked);
+        let filters = line(commands, content);
+        supply_controls(commands, skins, content, filters, state, &supply, enabled);
+        if !panel.carried.is_empty() {
+            label(commands, skins, content, "Carried items");
+            let carried = commands
+                .spawn((
+                    ScrollArea,
+                    crate::bevy_shell::game_ui::install::RememberScroll("stash", 1),
+                    Node {
+                        max_height: px(90.),
+                        overflow: Overflow::scroll_y(),
+                        column_gap: px(5.),
+                        flex_wrap: FlexWrap::Wrap,
+                        ..default()
+                    },
+                ))
+                .id();
+            commands.entity(content).add_child(carried);
+            for (row, item) in panel.carried.iter().enumerate() {
+                let entity = button(
+                    commands,
+                    skins,
+                    carried,
+                    state,
+                    Kind::Stow(row),
+                    &format!(
+                        "{} {} × {}",
+                        tr("Stow item"),
+                        item.item_definition_ref,
+                        item.count
+                    ),
+                    enabled,
+                );
+                if state
+                    .carried_menu
+                    .is_some_and(|(selected, _)| selected == row)
+                {
+                    commands.entity(entity).try_insert(Checked);
+                }
             }
         }
         if let Some((_, container)) = state.carried_menu {
-            let menu = line(commands, root);
+            let menu = line(commands, content);
             let actions: &[(Kind, &str)] = if container {
                 &[(Kind::StowContents, "Stow contents")]
             } else {
@@ -233,7 +313,6 @@ pub(super) fn build(
                 );
             }
         }
-        let filters = line(commands, root);
         for (kind, caption) in [
             (Kind::Filter, "Apply filters".to_owned()),
             (
@@ -246,8 +325,14 @@ pub(super) fn build(
                 }
                 .into(),
             ),
-            (Kind::ManageContainers, "Manage containers".to_owned()),
-            (Kind::Sort, format!("Sort: {:?}", panel.sort)),
+            (
+                Kind::Sort,
+                match panel.sort {
+                    oteryn_client_ui::stash::Sort::Name => "Sort: Name",
+                    oteryn_client_ui::stash::Sort::Stock => "Sort: Stock",
+                }
+                .to_owned(),
+            ),
         ] {
             button(commands, skins, filters, state, kind, &caption, enabled);
         }
@@ -256,7 +341,8 @@ pub(super) fn build(
                 ScrollArea,
                 crate::bevy_shell::game_ui::install::RememberScroll("stash", 0),
                 Node {
-                    height: px(230.),
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
                     min_height: px(0.),
                     overflow: Overflow::scroll_y(),
                     flex_direction: FlexDirection::Column,
@@ -265,7 +351,7 @@ pub(super) fn build(
                 },
             ))
             .id();
-        commands.entity(root).add_child(list);
+        commands.entity(content).add_child(list);
         let rows = visible_rows(panel);
         if rows.is_empty() {
             label(commands, skins, list, "No matching items");
@@ -320,19 +406,41 @@ pub(super) fn build(
             BackgroundColor(Color::srgb(0.08, 0.08, 0.08)),
             ZIndex(1),
         ));
+        status_parent = content;
+        commands.spawn((
+            ChildOf(root),
+            BackgroundColor(Color::srgb_u8(32, 32, 32)),
+            Node {
+                height: px(2.),
+                border: UiRect::bottom(px(1.)),
+                margin: UiRect::vertical(px(5.)),
+                flex_shrink: 0.,
+                ..default()
+            },
+            BorderColor::all(Color::srgb_u8(112, 112, 112)),
+        ));
+        let footer = line(commands, root);
+        button(
+            commands,
+            skins,
+            footer,
+            state,
+            Kind::ManageContainers,
+            "Manage Containers",
+            enabled,
+        );
         label(
             commands,
             skins,
-            root,
-            format!("Page {}", panel.page.saturating_add(1)),
+            footer,
+            format!("{} {}", tr("Page"), panel.page.saturating_add(1)),
         );
-        let footer = line(commands, root);
         for (kind, caption, enabled) in [
             (Kind::Previous, "Previous", enabled && panel.page > 0),
             (Kind::Next, "Next", enabled && panel.has_more),
             (Kind::Refresh, "Refresh", enabled),
             (Kind::Market, "Open Market", state.market_available),
-            (Kind::Close, "Close (Esc)", true),
+            (Kind::Close, "Close", true),
         ] {
             button(commands, skins, footer, state, kind, caption, enabled);
         }
@@ -341,15 +449,15 @@ pub(super) fn build(
         label(
             commands,
             skins,
-            root,
+            status_parent,
             "Stash is unavailable in this session",
         );
     }
     if panel.pending {
-        label(commands, skins, root, "Waiting for the server…");
+        label(commands, skins, status_parent, "Waiting for the server…");
     }
     if let Some(feedback) = &panel.feedback {
-        label(commands, skins, root, feedback);
+        label(commands, skins, status_parent, feedback);
     }
     overlay
 }
@@ -357,21 +465,11 @@ fn supply_controls(
     commands: &mut Commands,
     skins: &Skins,
     root: Entity,
+    filters: Entity,
     state: &State,
     supply: &SupplyFilter,
     enabled: bool,
 ) {
-    let filters = line(commands, root);
-    let caption = format!("{} ▾", supply.special_label().unwrap_or("Show All"));
-    button(
-        commands,
-        skins,
-        filters,
-        state,
-        Kind::SupplyMenu,
-        &caption,
-        enabled,
-    );
     for (selection, checked, caption) in [
         (
             SupplySelection::ExcludeDelivery,
@@ -427,7 +525,10 @@ fn supply_controls(
 
 fn label(commands: &mut Commands, skins: &Skins, parent: Entity, value: impl Into<String>) {
     let text = commands
-        .spawn(source::text(value, source::font(skins.font.clone(), false)))
+        .spawn(source::text(
+            tr(value.into().as_str()),
+            source::font(skins.font.clone(), false),
+        ))
         .id();
     commands.entity(parent).add_child(text);
 }
@@ -442,8 +543,15 @@ fn button(
     enabled: bool,
 ) -> Entity {
     let width = match kind {
-        Kind::SupplyMenu | Kind::PreviewContainer => 175.,
-        Kind::Supply(SupplySelection::ExcludeDelivery | SupplySelection::ExcludeImbuement) => 195.,
+        Kind::SupplyMenu => 190.,
+        Kind::PreviewContainer => 175.,
+        Kind::ManageContainers => 140.,
+        Kind::Close => 110.,
+        Kind::Previous | Kind::Next | Kind::Refresh | Kind::Filter => 88.,
+        Kind::Market | Kind::Sort => 110.,
+        Kind::Reverse => 145.,
+        Kind::Stow(_) => 143.,
+        Kind::Supply(SupplySelection::ExcludeDelivery | SupplySelection::ExcludeImbuement) => 177.,
         Kind::Supply(_) => 175.,
         _ => 130.,
     };
@@ -471,7 +579,7 @@ fn button(
         });
     }
     let text = commands
-        .spawn(source::button_caption(caption, skins.font.clone()))
+        .spawn(source::button_caption(tr(caption), skins.font.clone()))
         .id();
     if matches!(kind, Kind::Row(_)) {
         commands.entity(text).try_insert(Node {
@@ -489,10 +597,84 @@ fn line(commands: &mut Commands, parent: Entity) -> Entity {
     let entity = commands
         .spawn(Node {
             column_gap: px(5.),
+            row_gap: px(3.),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::SpaceBetween,
+            flex_shrink: 0.,
             flex_wrap: FlexWrap::Wrap,
             ..default()
         })
         .id();
     commands.entity(parent).add_child(entity);
     entity
+}
+
+fn tr(text: &str) -> &str {
+    if !polish() {
+        return text;
+    }
+    match text {
+        "Supply Stash" => "Magazyn zapasów",
+        "Confirm stow" => "Potwierdź",
+        "Cancel (Esc)" => "Anuluj (Esc)",
+        "Withdraw" => "Pobierz",
+        "Withdraw (Enter)" => "Pobierz (Enter)",
+        "Stow (Enter)" => "Odłóż (Enter)",
+        "Amount" => "Ilość",
+        "Up/Down: ±10 · PageUp: maximum · PageDown: minimum" => {
+            "Góra/dół: ±10 · PageUp: maksimum · PageDown: minimum"
+        }
+        "Search" => "Szukaj",
+        "Category" => "Kategoria",
+        "Trader" => "Kupiec",
+        "Carried items" => "Przedmioty w ekwipunku",
+        "Stow item" => "Odłóż",
+        "Stow contents" => "Odłóż zawartość",
+        "Stow quantity" => "Podaj ilość",
+        "Stow stack" => "Odłóż stos",
+        "Stow all matching" => "Odłóż wszystkie tego typu",
+        "Preview whole container" => "Podgląd pojemnika",
+        "Apply filters" => "Filtruj",
+        "Name: ascending" => "Nazwa rosnąco",
+        "Name: descending" => "Nazwa malejąco",
+        "Quantity: descending" => "Ilość malejąco",
+        "Quantity: ascending" => "Ilość rosnąco",
+        "Sort: Name" => "Sortuj wg nazwy",
+        "Sort: Stock" => "Sortuj wg ilości",
+        "No matching items" => "Brak pasujących przedmiotów",
+        "Market" => "Rynek",
+        "Loot add" => "Dodaj do łupów",
+        "Loot remove" => "Usuń z łupów",
+        "Page" => "Strona",
+        "Manage Containers" => "Zarządzaj pojemnikami",
+        "Previous" => "Wstecz",
+        "Next" => "Dalej",
+        "Refresh" => "Odśwież",
+        "Open Market" => "Otwórz rynek",
+        "Close" => "Zamknij",
+        "Stash is unavailable in this session" => "Magazyn jest niedostępny w tej sesji.",
+        "Waiting for the server…" => "Oczekiwanie na serwer…",
+        "You can’t use stash right now." => "Nie możesz teraz korzystać z magazynu.",
+        "You can't use stash right now." => "Nie możesz teraz korzystać z magazynu.",
+        "Show All" => "Pokaż wszystko",
+        "Show Delivery Items" => "Pokaż przedmioty do dostawy",
+        "Show Imbuement Items" => "Pokaż materiały do nasycania",
+        "Exclude Delivery Items" => "Ukryj przedmioty do dostawy",
+        "Exclude Imbuement Items" => "Ukryj materiały do nasycania",
+        _ => text,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oteryn_client_ui::localization::{Language, with_language};
+    #[test]
+    fn stash_localization_preserves_unknown_item_keys() {
+        with_language(Language::Pl, || {
+            assert_eq!(tr("Supply Stash"), "Magazyn zapasów");
+            assert_eq!(tr("Show Delivery Items"), "Pokaż przedmioty do dostawy");
+            assert_eq!(tr("item.apple"), "item.apple");
+        });
+    }
 }

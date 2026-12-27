@@ -70,29 +70,63 @@ pub(super) fn toggle(
     }
 }
 
+// Give each module its own initial title-bar position. The window layer
+// applies drag offsets and clamps the result to the logical screen.
+fn default_origin(id: &str) -> Vec2 {
+    let (column, row) = match id {
+        "module.analytics_selector" => (0., 0.),
+        "module.skills" => (1., 0.),
+        "module.vip" => (2., 0.),
+        "module.battle_list" => (1., 1.),
+        "module.containers" => (2., 1.),
+        MINIMAP => (0., 1.5),
+        CHAT => (0., 2.),
+        _ => (0., 0.),
+    };
+    Vec2::new(200. + column * 184., 80. + row * 240.)
+}
+
+#[test]
+fn floating_sidebar_titles_do_not_share_the_initial_position() {
+    let mut ids = Widget::ALL
+        .iter()
+        .map(|w| w.window_id())
+        .collect::<Vec<_>>();
+    ids.extend(REGIONS);
+    for (i, id) in ids.iter().enumerate() {
+        for other in &ids[..i] {
+            let delta = (default_origin(id) - default_origin(other)).abs();
+            assert!(delta.x >= 176. || delta.y >= 19., "{id} overlaps {other}");
+        }
+    }
+}
+
 fn spawn_root(commands: &mut Commands, skins: &Skins, parent: Entity, id: &'static str) -> Entity {
-    commands
-        .spawn((
-            FloatRoot(id),
-            Name::new(format!("window.{id}")),
-            WindowLayer(id),
-            DraggableDialog,
-            source::frame(skins.frame.clone(), [BORDER; 4]),
-            window(
-                id,
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(200.),
-                    top: px(80.),
-                    padding: UiRect::all(px(BORDER)),
-                    flex_direction: FlexDirection::Column,
-                    display: Display::None,
-                    ..default()
-                },
-            ),
-            ChildOf(parent),
-        ))
-        .id()
+    // Sidebar modules already bring a MiniWindow with its own frame.
+    let region = REGIONS.contains(&id);
+    let mut root = commands.spawn((
+        FloatRoot(id),
+        Name::new(format!("window.{id}")),
+        WindowLayer(id),
+        DraggableDialog,
+        window(
+            id,
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(default_origin(id).x),
+                top: px(default_origin(id).y),
+                padding: UiRect::all(px(if region { BORDER } else { 0. })),
+                flex_direction: FlexDirection::Column,
+                display: Display::None,
+                ..default()
+            },
+        ),
+        ChildOf(parent),
+    ));
+    if region {
+        root.insert(source::frame(skins.frame.clone(), [BORDER; 4]));
+    }
+    root.id()
 }
 
 /// A window id, its content node, whether it should float, and for a region its home.

@@ -31,7 +31,10 @@ pub(super) fn wrap(commands: &mut Commands, skins: &Skins, field: Row, editor: E
     let detail = commands
         .spawn((
             Name::new(format!("{}.help.text", field.id)),
-            source::text(explanation, source::font(skins.font.clone(), false)),
+            source::text(
+                localized(explanation),
+                source::font(skins.font.clone(), false),
+            ),
             Node {
                 display: Display::None,
                 width: percent(100.),
