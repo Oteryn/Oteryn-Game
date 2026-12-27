@@ -315,7 +315,7 @@ fn exit_confirmation_fences_login_keyboard_and_native_activate() -> TestResult {
     let menu = named(&mut app, "login.top_bar")?;
     open_help_account_menu(&mut app)?;
     assert_eq!(
-        app.world().get::<Node>(menu).unwrap().display,
+        app.world().get::<Node>(menu).ok_or("login menu")?.display,
         Display::Flex
     );
     let cancel = app
@@ -330,7 +330,7 @@ fn exit_confirmation_fences_login_keyboard_and_native_activate() -> TestResult {
     app.world_mut().trigger(Activate { entity: cancel });
     app.update();
     assert_eq!(
-        app.world().get::<Node>(menu).unwrap().display,
+        app.world().get::<Node>(menu).ok_or("login menu")?.display,
         Display::Flex
     );
     assert!(
@@ -364,7 +364,7 @@ fn exit_confirmation_fences_login_keyboard_and_native_activate() -> TestResult {
         "closing Help must preserve the login form"
     );
     assert_eq!(
-        app.world().get::<Node>(menu).unwrap().display,
+        app.world().get::<Node>(menu).ok_or("login menu")?.display,
         Display::None
     );
     Ok(())

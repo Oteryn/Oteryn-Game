@@ -183,6 +183,7 @@ mod music {
         owner.settings.apply(prefs);
     }
 }
+#[allow(clippy::too_many_arguments)] // Layout, dialog and focus change together when the entry screen does.
 fn layout(
     owner: NonSend<HostOwner>,
     mut layer: Single<&mut Node, With<StatusLayer>>,

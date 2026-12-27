@@ -255,19 +255,26 @@ pub(super) fn setup(commands: &mut Commands, sans: &Handle<Font>) {
     }
 }
 
+/// Bulletin buttons with their resting paint and interaction state.
+type PaintedButtons<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Action,
+        &'static Paint,
+        &'static Hovered,
+        Has<Pressed>,
+        &'static mut BackgroundColor,
+        &'static mut BorderColor,
+    ),
+>;
+
 fn paint(
     owner: NonSend<HostOwner>,
     focus: Res<InputFocus>,
     theme: Theme,
-    mut buttons: Query<(
-        Entity,
-        &Action,
-        &Paint,
-        &Hovered,
-        Has<Pressed>,
-        &mut BackgroundColor,
-        &mut BorderColor,
-    )>,
+    mut buttons: PaintedButtons,
 ) {
     if !owner.login.bulletin.visible {
         return;
@@ -363,6 +370,7 @@ fn day_number(now: std::time::SystemTime) -> u64 {
         .as_secs()
         / 86400
 }
+#[allow(clippy::too_many_arguments)] // Dialog, navigation, body and scroll of one bulletin are separate queries.
 fn project(
     mut owner: NonSendMut<HostOwner>,
     mut dialogs: Query<&mut Node, With<Dialog>>,

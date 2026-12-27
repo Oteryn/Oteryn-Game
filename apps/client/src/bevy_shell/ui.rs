@@ -332,18 +332,27 @@ pub(super) fn classic_buttons(images: &mut Assets<Image>) -> source::ButtonImage
 }
 
 #[test]
-fn classic_button_surfaces_are_neutral_and_reverse_bevel() {
+fn classic_button_surfaces_are_neutral_and_reverse_bevel() -> Result<(), Box<dyn std::error::Error>>
+{
     let mut images = Assets::<Image>::default();
     let pair = classic_buttons(&mut images);
     for (handle, raised) in [(pair.up, true), (pair.down, false)] {
-        let bytes = images.get(&handle).unwrap().data.as_ref().unwrap();
+        let bytes = images
+            .get(&handle)
+            .ok_or("button image")?
+            .data
+            .as_ref()
+            .ok_or("button pixels")?;
         assert!(
             bytes
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .all(|p| p[0] == p[1] && p[1] == p[2] && p[3] == 255)
         );
         assert_eq!(bytes[0] > bytes[bytes.len() - 4], raised);
     }
+    Ok(())
 }
 pub(super) fn setup(
     mut commands: Commands,

@@ -424,6 +424,7 @@ fn fixed(
     entity
 }
 
+#[allow(clippy::too_many_arguments)] // One observer routes every grid button to its own widget state.
 fn activate(
     event: On<Activate>,
     buttons: Query<&ControlButton>,
@@ -503,7 +504,7 @@ fn open_extra(
     tracker: Option<&mut crate::bevy_shell::game_ui::PreyTracker>,
 ) {
     match extra {
-        Extra::ManageShortcuts => return, // intercepted in activate
+        Extra::ManageShortcuts => {} // intercepted in activate
         Extra::QuestTracker => {
             if let Some(play) = &owner.play {
                 if play.link.quest_tracker_visible() {
@@ -577,23 +578,38 @@ impl FromWorld for GridPreview {
     }
 }
 
+/// Control grids, disjoint from buttons and menu parts.
+type ControlGrids<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Children,
+        &'static ChildOf,
+        &'static mut Node,
+    ),
+    (
+        With<ControlGrid>,
+        Without<ControlButton>,
+        Without<MenuAction>,
+        Without<MenuBody>,
+    ),
+>;
+
+/// Menu bodies, disjoint from buttons and menu rows.
+type MenuBodies<'w, 's> =
+    Query<'w, 's, &'static mut Node, (With<MenuBody>, Without<ControlButton>, Without<MenuAction>)>;
+
 /// Shows the enabled grid buttons in the player's order.
+#[allow(clippy::too_many_arguments)] // Grids, menu bodies, buttons and menu rows are disjoint queries.
 pub(in crate::bevy_shell) fn project(
     mut commands: Commands,
     mut owner: NonSendMut<HostOwner>,
     mut widgets: ResMut<SidebarWidgets>,
-    mut grids: Query<
-        (Entity, &Children, &ChildOf, &mut Node),
-        (
-            With<ControlGrid>,
-            Without<ControlButton>,
-            Without<MenuAction>,
-            Without<MenuBody>,
-        ),
-    >,
+    mut grids: ControlGrids,
     live: Local<GridPreview>,
     #[cfg(feature = "live-ui")] editor: Option<Res<super::editor::Editor>>,
-    mut bodies: Query<&mut Node, (With<MenuBody>, Without<ControlButton>, Without<MenuAction>)>,
+    mut bodies: MenuBodies,
     mut buttons: Query<(&ControlButton, &mut Node), Without<MenuAction>>,
     (touches, mut saw_touch): (Option<Res<Touches>>, Local<bool>),
     mut menu: Query<(&MenuAction, &mut Node), Without<ControlButton>>,
@@ -722,16 +738,22 @@ mod tests {
             )?;
             for _ in 0..80 {
                 app.update();
-                if app.world().get::<Node>(button).unwrap().width == px(cell as f32) {
+                if app.world().get::<Node>(button).ok_or("grid button")?.width == px(cell as f32) {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }
             assert_eq!(
-                app.world().get::<Node>(button).unwrap().width,
+                app.world().get::<Node>(button).ok_or("grid button")?.width,
                 px(cell as f32)
             );
-            assert_eq!(app.world().get::<Node>(grid).unwrap().column_gap, px(2.));
+            assert_eq!(
+                app.world()
+                    .get::<Node>(grid)
+                    .ok_or("control grid")?
+                    .column_gap,
+                px(2.)
+            );
         }
         drop(app);
         std::fs::remove_file(path)?;

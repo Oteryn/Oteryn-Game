@@ -579,18 +579,21 @@ pub(super) fn actions(
 #[derive(Component, Default)]
 struct Motion(f32);
 
-fn animate_actions(
-    time: Res<Time<Real>>,
-    theme: Theme,
-    mut actions: Query<(
-        &Hovered,
+/// Login actions with their interaction state and animated parts.
+type AnimatedActions<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Hovered,
         Has<Pressed>,
-        &mut Motion,
-        &mut UiTransform,
-        Option<&mut BoxShadow>,
-        Option<&Part>,
-    )>,
-) {
+        &'static mut Motion,
+        &'static mut UiTransform,
+        Option<&'static mut BoxShadow>,
+        Option<&'static Part>,
+    ),
+>;
+
+fn animate_actions(time: Res<Time<Real>>, theme: Theme, mut actions: AnimatedActions) {
     for (hover, pressed, mut motion, mut transform, shadow, part) in &mut actions {
         let target = if pressed {
             -1.
@@ -614,7 +617,7 @@ fn animate_actions(
                 }
             }
             Some(Part::Nav) => transform.scale = Vec2::splat(1. + 0.08 * t),
-            _ => transform.translation = Val2::px(0., -1. * t),
+            _ => transform.translation = Val2::px(0., -t),
         }
     }
 }

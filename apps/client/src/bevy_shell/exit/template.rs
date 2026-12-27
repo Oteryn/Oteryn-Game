@@ -19,7 +19,18 @@ pub(super) struct Template {
 }
 impl Default for Template {
     fn default() -> Self {
-        Self::parse(DEFAULT).expect("bundled OTUI message box")
+        Self::parse(DEFAULT).unwrap_or_else(|| Self {
+            // The bundled file parses (tested below); these are its values.
+            draggable: false,
+            min_width: 246.,
+            top: 32.,
+            left: 15.,
+            right: 15.,
+            separator_gap: 10.,
+            footer_gap: 12.,
+            color: Color::srgb_u8(192, 192, 192),
+            buttons: vec![(0, 80.), (1, 90.), (2, 100.)],
+        })
     }
 }
 impl Template {
@@ -146,20 +157,22 @@ pub(super) fn watch(app: &mut App) {
     }
 }
 #[test]
-fn messagebox_reads_original_and_rejects_bad_actions() {
+fn messagebox_reads_original_and_rejects_bad_actions() -> Result<(), Box<dyn std::error::Error>> {
     let base = Template::default();
+    assert_eq!(Template::parse(DEFAULT).as_ref(), Some(&base));
     assert_eq!(base.top, 32.);
     assert_eq!(
-        Template::parse(DEFAULT.split("// Native").next().unwrap()),
+        Template::parse(DEFAULT.split("// Native").next().ok_or("bundled layout")?),
         Some(base)
     );
     assert!(Template::parse(&DEFAULT.replace("id: logout", "id: cancel")).is_none());
     assert!(Template::parse(&DEFAULT.replace("width: 80", "width: 0")).is_none());
     assert_eq!(
         Template::parse(&DEFAULT.replace("width: 90", "width: 112"))
-            .unwrap()
+            .ok_or("changed width")?
             .buttons[1]
             .1,
         112.
     );
+    Ok(())
 }

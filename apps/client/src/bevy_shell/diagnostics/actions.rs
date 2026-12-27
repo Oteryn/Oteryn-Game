@@ -47,14 +47,13 @@ pub(crate) fn install(app: &mut App) {
     .add_systems(Last, complete);
 }
 fn input(keys: Option<Res<ButtonInput<KeyCode>>>, mouse: Option<Res<ButtonInput<MouseButton>>>) {
-    if keys.is_some_and(|k| {
+    if (keys.is_some_and(|k| {
         k.get_just_pressed().next().is_some() || k.get_just_released().next().is_some()
     }) || mouse.is_some_and(|m| {
         m.get_just_pressed().next().is_some() || m.get_just_released().next().is_some()
-    }) {
-        if let Ok(mut edge) = INPUT.lock() {
-            *edge = Some((FRAME.load(Relaxed), Instant::now()));
-        }
+    })) && let Ok(mut edge) = INPUT.lock()
+    {
+        *edge = Some((FRAME.load(Relaxed), Instant::now()));
     }
 }
 pub(crate) fn frame() {
