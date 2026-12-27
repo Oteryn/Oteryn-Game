@@ -17,3 +17,4 @@ pub mod house_rotation;
 pub mod house_sale;
 pub mod house_transfer;
 pub mod house_wrap;
+pub mod server_modal;

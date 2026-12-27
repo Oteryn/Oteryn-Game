@@ -1,13 +1,29 @@
 //! Crystal 201189f hireling.lua:676-708; gamestore/init.lua:1914-2020.
 //! Collect rename input and select an identity before the ordinary Store owner buys the service.
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::store::Completion;
-
-use super::{ComposedFreshAdmission, owner::Root};
 use crate::durability::store::canonical_hireling_name;
-use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure, connection::AdmittedSession};
-use oteryn_protocol_oteryn::{CommandStatus, server_modal::{Answer, Dialog, HIRELING_STORE_UNSUBMITTED_SELECT, Reply, input::{CAPABILITY_SERVER_MODAL_INPUT_V1, DialogInput, InputKind, InputValue}}, store::{self as wire, StoreHirelingCustomization}};
-
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::store::{RenamePrompt, Selection};
+use crate::gameplay_transport::store::{StoreHost, purchase_recovery, purchase_refusal};
+use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::{
+    ReceiptOutcome, ReceiptReadFailure,
+};
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession;
+use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
+use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::owner::Root;
+use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::rules::Selection as RuleSelection;
+use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::store::{
+    Completion, RenamePrompt, Selection,
+};
+use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::{
+    ServerModalOutcome, actor_is_current,
+};
+use oteryn_gameplay_dispatch_core::gameplay_transport::{AdmissionOwners, flag_checkout_ref};
+use oteryn_protocol_oteryn::CommandStatus;
+use oteryn_protocol_oteryn::server_modal::input::{
+    CAPABILITY_SERVER_MODAL_INPUT_V1, DialogInput, InputKind, InputValue,
+};
+use oteryn_protocol_oteryn::server_modal::{
+    Answer, Dialog, HIRELING_STORE_UNSUBMITTED_SELECT, Reply,
+};
+use oteryn_protocol_oteryn::store::{self as wire, StoreHirelingCustomization};
 
 fn selected(admitted: AdmittedSession) -> bool {
     [
@@ -18,12 +34,12 @@ fn selected(admitted: AdmittedSession) -> bool {
     .all(|id| admitted.continuity.selected_capabilities.contains(*id))
 }
 
-pub(super) async fn start(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn start(
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
     root: Root,
     payload: &[u8],
-) -> Option<super::ServerModalOutcome> {
+) -> Option<ServerModalOutcome> {
     if !selected(admitted) {
         return None;
     }
@@ -55,11 +71,11 @@ pub(super) async fn start(
             request.purchase_request_id,
         )
         .await
-        .inspect_err(super::super::flag_checkout_ref)
+        .inspect_err(flag_checkout_ref)
         .ok()?;
     // Re-prove the connected actor after the fenced read, before replying.
     let runtime = owner.runtime.lock().await;
-    if !super::actor_is_current(&runtime, admitted)
+    if !actor_is_current(&runtime, admitted)
         || owner.states.server_messages.connection_root(
             admitted.game_session_id,
             admitted.continuity.connection_generation,
@@ -73,12 +89,12 @@ pub(super) async fn start(
         .contains(wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1);
     let hirelings = targets.hirelings;
     if hirelings.is_empty() {
-        return Some(super::ServerModalOutcome::Receipt(
-            ReceiptOutcome::Committed(super::super::store::purchase_refusal(
+        return Some(ServerModalOutcome::Receipt(ReceiptOutcome::Committed(
+            purchase_refusal(
                 extended && targets.unsubmitted,
                 wire::StorePurchaseCode::OfferUnavailable,
-            )),
-        ));
+            ),
+        )));
     }
     let select_button = if extended && targets.unsubmitted {
         HIRELING_STORE_UNSUBMITTED_SELECT
@@ -106,73 +122,94 @@ pub(super) async fn start(
         select_button,
     };
     if ask_name {
-        return owner.states.server_modals.offer_rule_with_input(
-            root,
-            Dialog {
-                id: 1,
-                title: "Rename a Hireling".into(),
-                message: "Enter the new name.".into(),
-                choices: Vec::new(),
-                buttons: vec![(1, "Continue".into()), (2, "Cancel".into())],
-                default_button: Some(1),
-                cancel_button: Some(2),
-                image: None,
-            },
-            Some(DialogInput {
-                kind: InputKind::Text,
-                minimum: 3,
-                maximum: 18,
-                initial: None,
-            }),
-            super::rules::Selection::HirelingRenameName(RenamePrompt {
-                selector: dialog,
-                selection,
-            }),
-        ).map(super::ServerModalOutcome::Reply);
+        return owner
+            .states
+            .server_modals
+            .offer_rule_with_input(
+                root,
+                Dialog {
+                    id: 1,
+                    title: "Rename a Hireling".into(),
+                    message: "Enter the new name.".into(),
+                    choices: Vec::new(),
+                    buttons: vec![(1, "Continue".into()), (2, "Cancel".into())],
+                    default_button: Some(1),
+                    cancel_button: Some(2),
+                    image: None,
+                },
+                Some(DialogInput {
+                    kind: InputKind::Text,
+                    minimum: 3,
+                    maximum: 18,
+                    initial: None,
+                }),
+                RuleSelection::HirelingRenameName(RenamePrompt {
+                    selector: dialog,
+                    selection,
+                }),
+            )
+            .map(ServerModalOutcome::Reply);
     }
-    owner.states.server_modals.offer_rule(
-        root,
-        dialog,
-        super::rules::Selection::HirelingStore(selection),
-    ).map(super::ServerModalOutcome::Reply)
+    owner
+        .states
+        .server_modals
+        .offer_rule(root, dialog, RuleSelection::HirelingStore(selection))
+        .map(ServerModalOutcome::Reply)
 }
 
 /// Dispatch an answer only when this dialog belongs to Hireling checkout.
-pub(super) async fn answer(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn answer(
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
     root: Root,
     command_id: u64,
     payload: &[u8],
     original_payload: &[u8],
-) -> Option<super::ServerModalOutcome> {
+) -> Option<ServerModalOutcome> {
     let answer = Answer::decode(payload).ok()?;
     let (selection, value, _) = owner.states.server_modals.rule_selection(root, answer)?;
-    let rejected = || super::ServerModalOutcome::Receipt(
-        ReceiptOutcome::Committed((CommandStatus::Rejected, Vec::new())),
-    );
+    let rejected = || {
+        ServerModalOutcome::Receipt(ReceiptOutcome::Committed((
+            CommandStatus::Rejected,
+            Vec::new(),
+        )))
+    };
     match selection {
-        super::rules::Selection::HirelingRenameName(prompt) => {
+        RuleSelection::HirelingRenameName(prompt) => {
             if answer.button_id == 2 {
-                return Some(owner.states.server_modals.finish_rule(root, answer)
-                    .map_or_else(rejected, super::ServerModalOutcome::Reply));
+                return Some(
+                    owner
+                        .states
+                        .server_modals
+                        .finish_rule(root, answer)
+                        .map_or_else(rejected, ServerModalOutcome::Reply),
+                );
             }
             let reply = advance_rename(owner, admitted, root, answer, prompt, value).await;
             if reply.is_none() {
                 owner.states.server_modals.refused_rule(root, answer)?;
             }
-            Some(reply.map_or_else(rejected, super::ServerModalOutcome::Reply))
+            Some(reply.map_or_else(rejected, ServerModalOutcome::Reply))
         }
-        super::rules::Selection::HirelingStore(selection) if value.is_none() => {
-            Some(complete(owner, admitted, root, command_id, answer, selection, original_payload)
-                .await.unwrap_or_else(rejected))
-        }
+        RuleSelection::HirelingStore(selection) if value.is_none() => Some(
+            complete(
+                owner,
+                admitted,
+                root,
+                command_id,
+                answer,
+                selection,
+                original_payload,
+            )
+            .await
+            .unwrap_or_else(rejected),
+        ),
         _ => None,
     }
 }
 
 async fn advance_rename(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
     root: Root,
     answer: Answer,
@@ -187,7 +224,7 @@ async fn advance_rename(
     };
     let name = canonical_hireling_name(&name)?;
     let runtime = owner.runtime.lock().await;
-    if !super::actor_is_current(&runtime, admitted)
+    if !actor_is_current(&runtime, admitted)
         || owner.states.server_messages.connection_root(
             admitted.game_session_id,
             admitted.continuity.connection_generation,
@@ -203,19 +240,19 @@ async fn advance_rename(
         root,
         answer,
         selector,
-        super::rules::Selection::HirelingStore(selection),
+        RuleSelection::HirelingStore(selection),
     )
 }
 
 async fn complete(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
     root: Root,
     command_id: u64,
     answer: Answer,
     selection: Selection,
     original_payload: &[u8],
-) -> Option<super::ServerModalOutcome> {
+) -> Option<ServerModalOutcome> {
     if !selected(admitted) {
         return None;
     }
@@ -224,7 +261,7 @@ async fn complete(
             .states
             .server_modals
             .finish_rule(root, answer)
-            .map(super::ServerModalOutcome::Reply);
+            .map(ServerModalOutcome::Reply);
     }
     if answer.button_id != selection.select_button {
         return None;
@@ -242,13 +279,17 @@ async fn complete(
         root,
         answer,
         reply,
-        paid_awaiting_delivery: admitted.continuity.selected_capabilities
+        paid_awaiting_delivery: admitted
+            .continuity
+            .selected_capabilities
             .contains(wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1),
-        refusal_reason: admitted.continuity.selected_capabilities
+        refusal_reason: admitted
+            .continuity
+            .selected_capabilities
             .contains(wire::CAPABILITY_STORE_REFUSAL_REASON_V1),
     };
-    Some(super::ServerModalOutcome::Receipt(
-        super::super::store::execute_purchase(
+    Some(ServerModalOutcome::Receipt(
+        purchase_recovery::execute(
             owner,
             admitted,
             command_id,
@@ -261,10 +302,7 @@ async fn complete(
 }
 
 /// What the player reads about a settled purchase.
-fn message(
-    code: wire::StorePurchaseCode,
-    reason: Option<wire::StoreRefusalReason>,
-) -> String {
+fn message(code: wire::StorePurchaseCode, reason: Option<wire::StoreRefusalReason>) -> String {
     use wire::{StorePurchaseCode as Code, StoreRefusalReason as Reason};
     if let Some(reason) = reason {
         let reason = match reason {
@@ -289,16 +327,19 @@ fn message(
     .to_owned()
 }
 
-pub(in crate::gameplay_transport) fn settle(
+pub fn settle(
     completion: &Completion,
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &AdmissionOwners<'_, '_, '_>,
     outcome: ReceiptOutcome<(CommandStatus, Vec<u8>)>,
 ) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
     match outcome {
         ReceiptOutcome::NotIssued
         | ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable) => {
             // Checkout proved it did not issue. Keep the dialog available for another answer.
-            owner.states.server_modals.release_store_submission(completion.root, completion.answer);
+            owner
+                .states
+                .server_modals
+                .release_store_submission(completion.root, completion.answer);
             outcome
         }
         _ => outcome.map(|result| finish(completion, owner, result)),
@@ -307,17 +348,22 @@ pub(in crate::gameplay_transport) fn settle(
 
 fn finish(
     completion: &Completion,
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &AdmissionOwners<'_, '_, '_>,
     result: (CommandStatus, Vec<u8>),
 ) -> (CommandStatus, Vec<u8>) {
     // A settled checkout consumes the dialog when the original connection is still live.
-    let _ = owner.states.server_modals.finish_rule(completion.root, completion.answer);
+    let _ = owner
+        .states
+        .server_modals
+        .finish_rule(completion.root, completion.answer);
     let (status, bytes) = result;
     if status != CommandStatus::Accepted && bytes.is_empty() {
         return (status, Vec::new());
     }
     let Ok((result, reason)) = wire::decode_purchase_result_with_reason(
-        completion.paid_awaiting_delivery, completion.refusal_reason, &bytes,
+        completion.paid_awaiting_delivery,
+        completion.refusal_reason,
+        &bytes,
     ) else {
         return (CommandStatus::Rejected, Vec::new());
     };

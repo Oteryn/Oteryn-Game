@@ -23,6 +23,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::ReceiptOut
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::condition_potions::PendingConditionPotion;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
     LaneGroundError, LoopGroundOverlay,
@@ -204,6 +205,10 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>
     {
         ComposedFreshAdmission::optional_spell_lane_permit(self)
+    }
+
+    fn park_condition_potion(attempt: PendingConditionPotion) -> Box<dyn std::any::Any + Send> {
+        super::item_use::condition_potions::park(attempt)
     }
 
     async fn probe_owner_receipt(

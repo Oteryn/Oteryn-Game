@@ -26,6 +26,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::ReceiptOut
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::{Hosted, ImbuementHost};
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::condition_potions::PendingConditionPotion;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
     LaneGroundError, LoopGroundOverlay,
@@ -162,6 +163,9 @@ pub trait ItemsHost: ImbuementHost + Sync {
     fn optional_spell_lane_permit(
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>;
+
+    /// Keeps an attempt whose commit is not proven for the resolver of the spell lane.
+    fn park_condition_potion(attempt: PendingConditionPotion) -> Box<dyn std::any::Any + Send>;
 
     fn probe_owner_receipt(
         &self,

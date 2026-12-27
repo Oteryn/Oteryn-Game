@@ -1,14 +1,11 @@
 //! Staff warnings use the native modal query and acknowledgement already sent
 //! by clients after admission. The durable decision survives an unanswered offer.
-use super::{ComposedFreshAdmission, ServerModalOutcome, owner::Root, rules::Selection};
+use super::{ServerModalOutcome, owner::Root, rules::Selection};
+use crate::gameplay_transport::AdmissionOwners;
 use crate::gameplay_transport::connection::AdmittedSession;
 use oteryn_protocol_oteryn::server_modal::{Answer, Dialog};
 
-pub(super) async fn offer(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
-    root: Root,
-) {
+pub async fn offer(owner: &AdmissionOwners<'_, '_, '_>, admitted: AdmittedSession, root: Root) {
     let Some(fence) = admitted.item_fence else {
         return;
     };
@@ -29,14 +26,15 @@ pub(super) async fn offer(
         cancel_button: None,
         image: None,
     };
-    let _ = owner
-        .states
-        .server_modals
-        .offer_rule(root, dialog, Selection::StaffWarning(warning.stream_id));
+    let _ = owner.states.server_modals.offer_rule(
+        root,
+        dialog,
+        Selection::StaffWarning(warning.stream_id),
+    );
 }
 
-pub(super) async fn acknowledge(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn acknowledge(
+    owner: &AdmissionOwners<'_, '_, '_>,
     admitted: AdmittedSession,
     root: Root,
     answer: Answer,

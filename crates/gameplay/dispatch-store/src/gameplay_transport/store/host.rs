@@ -10,7 +10,6 @@ use crate::durability::store::{DeliveryReceipt, ExperienceRedemption};
 use crate::durability::task_board::TaskBoardCatalogue;
 use crate::foundation::{CommandRef, ExactActorRef, GameSessionId};
 use crate::spell::Vocation;
-use oteryn_protocol_oteryn::CommandStatus;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -58,11 +57,6 @@ pub trait StoreHost: ImbuementHost + Sync {
         create: impl FnOnce() -> PurchaseRecovery,
     ) -> Option<PurchaseRecovery>;
     fn complete_reconciled(&self, command: CommandRef, refused: bool, reply: &[u8]) -> Option<()>;
-    fn settle_completion(
-        &self,
-        completion: &Completion,
-        outcome: ReceiptOutcome<(CommandStatus, Vec<u8>)>,
-    ) -> ReceiptOutcome<(CommandStatus, Vec<u8>)>;
     fn mark_level_refresh(&self, character: CharacterId);
     /// Waits for the save of the remembered actions; true while it is late.
     fn stored_items_behind(&self, fence: &CurrentCharacterItemFence) -> impl Future<Output = bool>;
