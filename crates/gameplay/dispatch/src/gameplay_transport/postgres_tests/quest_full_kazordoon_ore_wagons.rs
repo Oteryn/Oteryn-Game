@@ -4,6 +4,7 @@ use super::TestResult;
 use super::explorer_society_journey_fixtures::relocate;
 use super::fixture::debug;
 use super::mintwallin_cyclops_quest_journey_fixtures::{Journey, Route, cell, run_journey};
+use super::quest_world_callbacks_fixtures::wire;
 use crate::map::overlay::TilePos;
 use crate::map::view::MapFacts;
 use oteryn_gameplay_progression::achievement_catalogue::{SHARDS, parse_shards};
