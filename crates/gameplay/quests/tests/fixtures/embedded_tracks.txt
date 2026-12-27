@@ -2807,6 +2807,11 @@ oteryn:quest-progress/world-change-journal/insectoid_invasion/enabled
 oteryn:quest-progress/world-change-journal/insectoid_invasion/kills
 oteryn:quest-progress/world-change-journal/insectoid_invasion/phase
 oteryn:quest-progress/world-change-journal/insectoid_invasion/waves
+oteryn:quest-progress/world-change-journal/jungle_camp/dworc-active
+oteryn:quest-progress/world-change-journal/jungle_camp/dworcs
+oteryn:quest-progress/world-change-journal/jungle_camp/hunt-active
+oteryn:quest-progress/world-change-journal/jungle_camp/hunters
+oteryn:quest-progress/world-change-journal/jungle_camp/phase
 oteryn:quest-progress/world-change-journal/kingsday/phase
 oteryn:quest-progress/world-change-journal/lumberjack/phase
 oteryn:quest-progress/world-change-journal/noodles_is_gone/escorts

@@ -130,6 +130,7 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // Ferumbras adds sixteen basin phases and one bone flute callback.
     // The per-entry World documents are counted from their files.
     // Cults of Tibia adds twelve investigation and vortex callbacks.
+    // Jungle Camp adds its hunter and dworc camp callbacks.
     let entry_rows = crate::r4_entries::rows("world-callbacks", "callbacks")?.len();
     // Six Cults callbacks moved from the shared document to the scripted entries.
     let cults: serde_json::Value = serde_json::from_str(include_str!(
@@ -148,7 +149,7 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
             "{key}"
         );
     }
-    assert_eq!(base.len(), 2_777 + entry_rows);
+    assert_eq!(base.len(), 2_779 + entry_rows);
     for key in [
         "oteryn:quest-callback/authored-make-believe-pocaro-approach",
         "oteryn:quest-callback/authored-windward-survey-entry",
