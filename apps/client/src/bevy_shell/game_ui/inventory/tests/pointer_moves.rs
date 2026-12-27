@@ -46,12 +46,19 @@ fn client(size: [u32; 2], head: Option<ItemEntry>, bag: Vec<ItemEntry>) -> TestR
     })
 }
 
+/// The first wanted slot as the player reads the screen. The order of a query changes when a
+/// slot gains a component, for example under the pointer.
 fn find(app: &mut App, wanted: impl Fn(&Slot) -> bool) -> Option<Entity> {
     let world = app.world_mut();
     world
-        .query::<(Entity, &Slot)>()
+        .query::<(Entity, &Slot, &bevy::ui::UiGlobalTransform)>()
         .iter(world)
-        .find_map(|(entity, slot)| wanted(slot).then_some(entity))
+        .filter(|(_, slot, _)| wanted(slot))
+        .min_by(|(_, _, a), (_, _, b)| {
+            let (a, b) = (a.translation, b.translation);
+            a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x))
+        })
+        .map(|(entity, _, _)| entity)
 }
 
 fn head(app: &mut App) -> Option<Entity> {

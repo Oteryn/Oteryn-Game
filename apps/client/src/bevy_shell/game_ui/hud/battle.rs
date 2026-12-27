@@ -1,5 +1,7 @@
 //! The Battle List widget (BattleList.qml): a row of 20x20 filter buttons, a menu with the saved lists and
 //! the list editor (which holds the sort order), and 20 px creature rows on a 25 px pitch. Live rows retain both the admitted session and target generation.
+#[path = "battle/filter_icon.rs"]
+mod filter_icon;
 #[path = "battle/glyphs.rs"]
 mod glyphs;
 #[path = "battle/live_status.rs"]
@@ -43,6 +45,7 @@ fn battle_label(source: &'static str) -> &'static str {
 
 #[derive(Default)]
 pub(super) struct Snapshot {
+    show_monk: bool,
     language: Language,
     generation: Option<u64>,
     rows: Vec<WorldSpatialEntity>,
@@ -442,7 +445,11 @@ pub(super) fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     regions: Res<super::super::GameRegions>,
-    skins: Res<Skins>,
+    (skins, icons, images): (
+        Res<Skins>,
+        Option<Res<super::super::art::LocalIcons>>,
+        Option<Res<Assets<Image>>>,
+    ),
     menu: Res<Menu>,
     mut shown: Local<Snapshot>,
     actions: Query<(Entity, &HudAction, Has<InteractionDisabled>)>,
@@ -461,6 +468,7 @@ pub(super) fn project(
     children: Query<&Children>,
     header: Query<(Entity, &BattleHeader, Option<&HudAction>)>,
     pinned: Query<Entity, With<super::super::hud_panes::BattleFilterHost>>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
 ) {
     let Some(play) = &owner.play else {
         if shown.generation.take().is_some() {
@@ -597,7 +605,14 @@ pub(super) fn project(
             old.entity == new.entity && name(old) == name(new) && old.kind == new.kind
         });
     let language = localization::current();
+    // The offline fixture has no negotiated GameVocationMonk feature.
+    // Keep all supported actions in connected sessions.
+    #[cfg(feature = "live-ui")]
+    let show_monk = preview.is_none();
+    #[cfg(not(feature = "live-ui"))]
+    let show_monk = true;
     if shown.generation == Some(generation)
+        && shown.show_monk == show_monk
         && shown.language == language
         && shown.group_lengths == lengths
         && shown.live_status == live_status
@@ -694,14 +709,17 @@ pub(super) fn project(
                 .try_insert(Name::new("battle.filters.row"));
         }
     }
-    let buttons = battle_filters(otui::BATTLE_CLICKS).into_iter().map(|spec| {
-        (
-            Command::BattleFilter(spec.filter),
-            spec.icon,
-            current.is_some_and(|list| hidden(spec.filter, list)),
-            Some((spec.abbreviation, spec.label)),
-        )
-    });
+    let buttons = battle_filters(otui::BATTLE_CLICKS)
+        .into_iter()
+        .filter(|spec| show_monk || spec.id != "hideMonks")
+        .map(|spec| {
+            (
+                Command::BattleFilter(spec.filter),
+                spec.icon,
+                current.is_some_and(|list| hidden(spec.filter, list)),
+                Some((spec.abbreviation, spec.label)),
+            )
+        });
     let menu_slot = (Command::BattleMenu, "battle-sort", menu.0, None);
     for (position, (command, key, on, caption)) in buttons.chain([menu_slot]).enumerate() {
         if docked && matches!(command, Command::BattleMenu) {
@@ -713,7 +731,14 @@ pub(super) fn project(
             continue;
         }
         let size = Vec2::splat(FILTER);
-        let slot = if let Some((fallback, _)) = caption {
+        let native = icons
+            .as_deref()
+            .and_then(|icons| icons.get(key))
+            .filter(|(_, mode)| *mode == 0 && caption.is_some())
+            .and_then(|(handle, _)| Some((handle, images.as_deref()?.get(handle)?.size())));
+        let slot = if let Some((handle, dimensions)) = native {
+            filter_icon::spawn(&mut commands, key, handle, dimensions, FILTER)
+        } else if let Some((fallback, _)) = caption {
             super::super::art::spawn(&mut commands, &skins.font, key, fallback, size)
         } else {
             super::super::art::fixed(&mut commands, &skins.font, key, size)
@@ -849,6 +874,7 @@ pub(super) fn project(
         .id();
     order.push(label);
     commands.entity(regions.battle).replace_children(&order);
+    shown.show_monk = show_monk;
     shown.language = language;
     shown.generation = Some(generation);
     shown.group_lengths = lengths;

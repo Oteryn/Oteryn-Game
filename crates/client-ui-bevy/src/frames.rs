@@ -83,7 +83,8 @@ type FrameParts = (
     &'static mut ImageNode,
     Option<&'static mut Pieces>,
     Option<&'static FramePalette>,
-    Option<super::ButtonState>,
+    // ButtonState alone has only optional fields and matches every panel.
+    Option<(&'static super::ButtonImages, super::ButtonState)>,
     Option<&'static FrameFill>,
 );
 type PieceParts = (
@@ -121,7 +122,7 @@ pub(super) fn project(
             }
             continue;
         };
-        let brightness = match button {
+        let brightness = match button.map(|(_, state)| state) {
             Some((_, _, _, true, None)) => 172,
             Some((Some(hover), false, false, false, None)) if hover.get() => 255,
             Some((_, false, false, false, None)) => 230,
@@ -247,6 +248,45 @@ fn geometry(stamp: &Stamp) -> [(Node, Rect); 9] {
             Rect::new(xs[col], ys[row], xs[col + 1], ys[row + 1]),
         )
     })
+}
+
+#[test]
+fn only_button_frames_receive_the_idle_tint() {
+    let mut app = App::new();
+    app.init_resource::<Assets<Image>>()
+        .add_systems(Update, project);
+    let handle = app
+        .world_mut()
+        .resource_mut::<Assets<Image>>()
+        .add(Image::default());
+    let root = app
+        .world_mut()
+        .spawn((
+            frame(handle.clone(), [0.; 4]),
+            ComputedNode {
+                size: Vec2::splat(24.),
+                inverse_scale_factor: 1.,
+                ..default()
+            },
+        ))
+        .id();
+    app.update();
+    let centre = app.world().get::<Pieces>(root).unwrap().entities[4];
+    let tint = |app: &App| app.world().get::<ImageNode>(centre).unwrap().color;
+    assert_eq!(tint(&app), Color::srgb_u8(255, 255, 255));
+    app.world_mut()
+        .entity_mut(root)
+        .insert(super::ButtonImages {
+            up: handle.clone(),
+            down: handle,
+        });
+    app.update();
+    assert_eq!(tint(&app), Color::srgb_u8(230, 230, 230));
+    app.world_mut()
+        .entity_mut(root)
+        .remove::<super::ButtonImages>();
+    app.update();
+    assert_eq!(tint(&app), Color::srgb_u8(255, 255, 255));
 }
 
 #[test]

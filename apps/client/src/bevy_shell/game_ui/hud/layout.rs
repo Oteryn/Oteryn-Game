@@ -321,7 +321,11 @@ const POSTURE_WIDTH: f32 = 2. * COMBAT_BUTTON + POSTURE_GAP;
 pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) {
     commands
         .entity(equipment)
-        .try_insert(InventoryPart::Root)
+        .try_insert((
+            InventoryPart::Root,
+            Name::new("equipment.backdrop"),
+            BackgroundColor(Color::srgba_u8(0, 0, 0, 160)),
+        ))
         .try_insert(Node {
             width: percent(100.),
             min_height: px(INVENTORY_HEIGHT),

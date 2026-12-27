@@ -124,10 +124,19 @@ Use only one writer at a time. Stop watch_otui.py before starting this tool. In 
 
 With a live-ui binary containing the named filter nodes, add
 `"battle_grid": [20, 2, 0]` to hud-preset.json. Values are cell size, gap and
-extra top padding in logical pixels. The two rows keep six columns each.
+extra top padding in logical pixels. Each row fits six columns. The offline fixture models an OTClient session
+without GameVocationMonk. The filter for that vocation is skipped before
+packing the grid, so summons ends the first row and NPCs starts the second.
+Connected sessions retain all twelve filters. This is a preview assumption,
+not a protocol feature check. Use matching feature sets when comparing captures.
 With --otui-root, the importer also reads the square cell size, spacing and
 nonnegative top margin delta against the template from game_battle/battle.otui.
 The manual battle_grid preset wins over these imported values.
+With a local icon directory, each filter uses the image dimensions in logical
+pixels, centred within the button and capped at its inner bounds. The icon
+ignores pointer picking. The enclosing button owns focus, tooltip and activation.
+Check at OTERYN_PREVIEW_SCALE 100, 122 and 130 with the same window size.
+The fixture accepts 90 through 130 and otherwise defaults to 122.
 The preset writes battle.filters, battle.filters.row and battle.filters.button.
 Explicit rules take priority. Remove battle_grid to restore the baseline.
 The standalone menu is unaffected. Editing filterPanel margin-top in the
@@ -137,7 +146,10 @@ sidebar file alone still affects only the compiled defaults.
 
 The importer checks all ten 34 by 34 slots under maininventorypanel/onPanel
 before deriving equipment.row width and column_gap and equipment.column row_gap.
-The 106 by 142 layout uses a two-unit gap. Backpack cells retain their own gap.
+The 106 by 142 layout uses a two-unit gap.
+To adjust the shade behind the icons while retaining the sidebar texture, use
+`{"names":["equipment.backdrop"],"style":{"background":[0,0,0,160]}}`.
+The last channel controls opacity. Remove this rule to restore the native tint. Backpack cells retain their own gap.
 To check that the renderer reads these values, use a temporary preset rule
 `{"names":["equipment.column"],"style":{"row_gap":3}}` at 100% scale.
 The helmet should stay fixed and the boots should move down three pixels.
