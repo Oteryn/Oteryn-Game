@@ -1782,6 +1782,84 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dal_the_huntress_night.lua:68-69"
       ],
       "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/bloody-tusks-mist-business",
+      "quest": "oteryn:quest.bloody_tusks_quest",
+      "npc": "oteryn:npc.anaztassja_moroia",
+      "keywords": [
+        "business"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/through_the_mist",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/the_wrath_of_the_ancestorst",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The fortress is protected by several powerful wards, some are even dating back to a time where the Norcferatu were common orcs. ...",
+        "And that's our inroad to break them. The ancestor spirits of the Norcferatu will not be happy of what has become of their tribe. By gaining their support, we will be able to breach the protective magic. ...",
+        "Find the ancestral cave and find a way to communicate the ancestor spirits! I will put a spell on you that will enable you to see them and interact with them. ...",
+        "Then convince them to assist us in stopping Vladrukh."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/anaztassja_moroia.lua:88",
+        "https://tibia.fandom.com/index.php?curid=108482&oldid=1204827"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bloody-tusks-next-step-business",
+      "quest": "oteryn:quest.bloody_tusks_quest",
+      "npc": "oteryn:npc.anaztassja_moroia",
+      "keywords": [
+        "business"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/the_next_step",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/bloodbath",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You have indeed appeased the spirits of the orcish ancestors. ...",
+        "The deeper dungeons of blood tusk keep are warded against unwanted intruders. Only those marked as Vladrukhs kin are allowed to enter. To fool the wards you will have to undergo the baptism of blood. ...",
+        "Find Vladruks bloodbath and endure the gruesome bath for long enough, to receive the mark of the vampire. ...",
+        "Be warned though, a blind monstrosity will guard the bath. You will either have to be extremely quick or better trick the monster somehow, to enter the chamber."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/anaztassja_moroia.lua:97",
+        "https://tibia.fandom.com/index.php?curid=108482&oldid=1204827"
+      ]
     }
   ]
 }
