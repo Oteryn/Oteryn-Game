@@ -25,7 +25,7 @@ pub(super) fn qualified_context(
     rotation: u32,
     center: MovementLocalPosition,
 ) -> Option<ModifierOwner> {
-    let room = entry_room(owner, runtime, center)?;
+    let room = entry_room(&owner.quests(), runtime, center)?;
     #[cfg(test)]
     if let Some(context) = test_context::context(owner, runtime, run, 1, center) {
         return Some(context);
