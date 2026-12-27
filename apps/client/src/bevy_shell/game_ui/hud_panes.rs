@@ -347,6 +347,8 @@ pub(super) fn frame(
     let outer = commands
         .spawn((
             WidgetFrame(widget),
+            #[cfg(feature = "live-ui")]
+            crate::bevy_shell::ui::toolbar::widget_styles::DockHeight,
             Name::new(widget.title()),
             WindowId(widget.window_id()),
             Scaled::default(),
@@ -726,6 +728,9 @@ fn project(
     sidebar: Option<Res<super::Sidebar>>,
     #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
     #[cfg(feature = "live-ui")] names: Query<&Name>,
+    #[cfg(feature = "live-ui")] styles: Option<
+        Res<crate::bevy_shell::ui::toolbar::widget_styles::Current>,
+    >,
     frames: Query<(Entity, &WidgetFrame)>,
     mut nodes: ParamSet<(
         Query<(&WidgetFrame, &mut Node)>,
@@ -815,6 +820,17 @@ fn project(
                 }),
                 0.,
             )
+        };
+        #[cfg(feature = "live-ui")]
+        let height = if !entry.floating
+            && !entry.minimised
+            && let Some(outer) = styles
+                .as_deref()
+                .and_then(|sheet| sheet.height(body.0.title()))
+        {
+            px((outer - HEADER - BORDER).clamp(MIN_CONTENT, MAX_CONTENT) * zoom)
+        } else {
+            height
         };
         if node.display != display || node.height != height || node.flex_grow != grow {
             node.display = display;
