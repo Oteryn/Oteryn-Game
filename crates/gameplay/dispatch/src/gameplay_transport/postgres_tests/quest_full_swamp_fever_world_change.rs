@@ -26,7 +26,7 @@ fn collect_then_exchange_postgres() -> TestResult {
     let start = Instant::now();
     let result =
         super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, || {
-            run(async |admin| play(admin).await)
+            run(play)
         });
     eprintln!(
         "POSTGRES_CASE_COMPLETED {NAME} duration={:?} success={}",
@@ -75,6 +75,17 @@ async fn play(admin: String) -> TestResult {
         .ok_or("personal exchange")?;
     let bag = trade.give.as_ref().ok_or("belongings")?;
     assert_eq!(bag.item, "oteryn:item.tibia.i12413");
+    let donation = callbacks
+        .iter()
+        .find(|row| row.quest == binding.quest && row.world_contribution.is_some())
+        .ok_or("epidemic donation")?;
+    let change = donation
+        .world_contribution
+        .as_deref()
+        .ok_or("world change")?;
+    let rule = oteryn_gameplay_world_change::owner::contribution_rule(change)
+        .ok_or("medicine contribution rule")?;
+    assert_eq!(rule.item, pouches.item);
     let h = Harness::create_with_admission_seed(admin, NAME, true, false).await?;
     prepare_current_session(&h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -168,12 +179,25 @@ async fn play(admin: String) -> TestResult {
         .execute(&h.pool)
         .await?;
 
+    owner.reset_epoch = u64::try_from(epoch)?;
+    let day = h
+        .root
+        .world_changes(world, owner.reset_epoch)
+        .await?
+        .ok_or("outbreak day")?;
+    assert!(oteryn_gameplay_world_change::owner::is_active(&day, change));
     super::w11_journey_session::prepare(&deps, &owner, &mut admitted).await?;
     super::item_look_fixtures::seed_main_backpack(&h, &[]).await?;
     let [npc] = install_positions(&owner, &admitted, [restart.npc.as_str()], [ottokar]).await?;
     let progress = || async {
-        sqlx::query_as::<_,(String,bool)>("SELECT transition_key,completes FROM game_character_event_quest_progress WHERE quest_key=$1 AND reset_epoch=$2 ORDER BY committed_character_revision")
-        .bind(&binding.quest).bind(epoch).fetch_all(&h.pool).await
+        sqlx::query_as::<_, (String, bool)>(
+            "SELECT transition_key,completes FROM game_character_event_quest_progress
+             WHERE quest_key=$1 AND reset_epoch=$2 ORDER BY committed_character_revision LIMIT 3",
+        )
+        .bind(&binding.quest)
+        .bind(epoch)
+        .fetch_all(&h.pool)
+        .await
     };
     talk(&mut owner, &admitted, npc, 8001, "hi").await?;
     let reply = talk(&mut owner, &admitted, npc, 8002, &restart.keywords[0]).await?;
@@ -201,8 +225,14 @@ async fn play(admin: String) -> TestResult {
             count,
         };
         super::quest_world_callbacks_fixtures::offering(&owner, fence, &loot, seed).await?;
-        let item:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(i.item_instance_id) FROM game_item_ground_locations g JOIN game_item_instances i USING(item_instance_id) WHERE i.definition_production_key=$1 AND i.lifecycle=1")
-            .bind(&pouches.item).fetch_one(&h.pool).await?;
+        let item: Vec<u8> = sqlx::query_scalar(
+            "SELECT uuid_send(i.item_instance_id) FROM game_item_ground_locations g
+             JOIN game_item_instances i USING(item_instance_id)
+             WHERE i.definition_production_key=$1 AND i.lifecycle=1 LIMIT 1",
+        )
+        .bind(&pouches.item)
+        .fetch_one(&h.pool)
+        .await?;
         assert_eq!(
             move_item(
                 &owner,
@@ -249,6 +279,40 @@ async fn play(admin: String) -> TestResult {
         assert_eq!(credit, 1);
         assert_eq!(progress().await?, collected);
     }
+    // The remaining pouches can fund the world change, without a second bag
+    // or an event completion. A fresh personal request now has no payment.
+    let remaining = pouches.count - trade.take[0].count;
+    for n in 0..remaining / donation.take[0].count {
+        let command = 8040 + 2 * u64::from(n);
+        talk(&mut owner, &admitted, npc, command, "donate medicine").await?;
+        assert_eq!(
+            talk(&mut owner, &admitted, npc, command + 1, "yes").await?,
+            donation.reply
+        );
+    }
+    assert_eq!(carried(&h, &pouches.item).await?, 0);
+    let donated: String = sqlx::query_scalar(
+        "SELECT tally::text FROM game_world_change_tallies
+         WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2 AND resource=$3",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(epoch)
+    .bind(rule.resource.key())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(donated, remaining.to_string());
+    talk(&mut owner, &admitted, npc, 8100, "medicine").await?;
+    talk_expecting(
+        &mut owner,
+        &admitted,
+        npc,
+        8101,
+        "yes",
+        NpcIntentDisposition::Rejected,
+    )
+    .await?;
+    assert_eq!(carried(&h, &bag.item).await?, i64::from(bag.count));
+    assert_eq!(progress().await?, collected);
     drop(seal);
     h.cleanup().await
 }
