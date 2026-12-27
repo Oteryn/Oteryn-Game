@@ -137,6 +137,32 @@
     "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hawkhurst_ingol.lua:60-62:sha256:8120bdd53937db6c3af711d1a4406d6f9b3e2bea9e3270e2f8522f14cb227565"
   },
   {
+    "key": "oteryn:service.travel.iskan/nibelor",
+    "keyword": "passage",
+    "price": 0,
+    "premium": false,
+    "x": 32325,
+    "y": 31049,
+    "floor": 7,
+    "postman": false,
+    "held": false,
+    "carpet": false,
+    "teleport": true,
+    "native_addition": true,
+    "quest_tracks": [
+      {
+        "track": "oteryn:quest-progress/quest/u8_0/barbarian_test/questline",
+        "minimum": 8,
+        "maximum": 8
+      },
+      {
+        "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+        "minimum": 3
+      }
+    ],
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/iskan.lua:77-83,117-121:sha256:d9169860bba1568a08460744b49630a94e4ca00a83072544cca9eed863a6f5ad"
+  },
+  {
     "key": "oteryn:service.travel.kendra/thais",
     "keyword": "thais",
     "price": 180,
@@ -149,6 +175,21 @@
     "carpet": false,
     "native_addition": true,
     "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kendra.lua:59-70:sha256:13d8d3385affdca7d40dc5d5e55af9bcbb2f72b42f0c4451e2ce4cb46d5ff788"
+  },
+  {
+    "key": "oteryn:service.travel.nilsor/svargrond",
+    "keyword": "passage",
+    "price": 0,
+    "premium": false,
+    "x": 32312,
+    "y": 31074,
+    "floor": 7,
+    "postman": false,
+    "held": false,
+    "carpet": false,
+    "teleport": true,
+    "native_addition": true,
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nilsor.lua:59-67:sha256:767ec06a6e084ad55bda83b2441c6e959dfa224fc0e351536032100d1010ddf9"
   },
   {
     "key": "oteryn:service.travel.tonar/passage",

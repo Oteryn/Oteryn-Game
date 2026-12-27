@@ -1846,6 +1846,618 @@
         }
       ],
       "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.iskan",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/barbarian_test/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Well, one of the boys has run away. I think he got the scent of some beast. He's young and inexperienced so I can't blame the cub ...",
+        "I would like you to see after him. He should be somewhere north west of the town. He is probably marking his territory so you should be able to find his trace. Are you willing to do that?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.hjaern",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 29,
+          "maximum": 29,
+          "set": 29,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "There is indeed an important mission. For a long time, the spirits have been worried and have called us for help. It seems that some of our dead have not reached the happy hunting grounds of after life ...",
+        "Everything we were able to find out leads to a place where none of our people is allowed to go. Just like we would never allow a stranger to go to that place ...",
+        "But you, you are different. You are not one of our people, yet you have proven worthy to be one us. You are special, the child of two worlds ...",
+        "We will grant you permission to travel to that isle of Helheim. Our legends say that this is the entrance to the dark world. The dark world is the place where the evil and lost souls roam in eternal torment ...",
+        "There you find for sure the cause for the unrest of the spirits. Find someone in Svargrond who can give you a passage to Helheim and seek for the cause. Are you willing to do that?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.hjaern",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "There is no need to report about your mission. To be honest, Ive sent a divination spirit with you as well as a couple of destruction spirits that were unleashed when you approached the altar ...",
+        "Forgive me my secrecy but you are not familiar with the spirits and you might have get frightened. The spirits are at work now, destroying the magic with that those evil creatures have polluted Helheim ...",
+        "I cant thank you enough for what you have done for the spirits of my people. Still I have to ask: Would you do us another favour?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.siflind",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "I heard you have already helped our cause. Are you interested in another mission, even when it requires you to travel to a distant land?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.siflind",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 7,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Well done. The termites caused just the distraction that we needed. Are you ready for the next step of my plan?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.siflind",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 7,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Good! Now listen. To protect the animals there, we have to harm the profit of the hunters. Therefor, I ask you to ruin their best source of earnings. Are you willing to do that?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.siflind",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 5,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 11,
+          "maximum": 11,
+          "set": 11,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you have the 5 bat wings I requested?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.siflind",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 6,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you have the 4 bear paws I requested?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.siflind",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 7,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 15,
+          "maximum": 15,
+          "set": 15,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you have the 3 bonelord eyes I requested?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.siflind",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 8,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 17,
+          "maximum": 17,
+          "set": 17,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you have the 2 fish fins I requested?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.siflind",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 9,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 19,
+          "maximum": 19,
+          "set": 19,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you have the green dragon scale I requested?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.siflind",
+      "keywords": [
+        "jug"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 0,
+          "maximum": 44,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you want to buy a jug for 1000 gold?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 20,
+          "maximum": 20,
+          "set": 20,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "I am in dire need of help. A plague has befallen my dogs. I even called a druid of Carlin for help but all he could do was to recommend some strong medicine ...",
+        "The thing is the ingredients of the medicine are extremely rare and some only exist in far away and distant lands. If you could help me collecting the ingredients, I would be eternally grateful ...",
+        "Are you willing to help me?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "What for ingredient do you have?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "cactus",
+        "part of the sun adorer cactus"
+      ],
+      "topic": 0,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You will find this kind of cactus at places that are called deserts. Only an ordinary kitchen knife will be precise enough to produce the ingredient weneed. Do you have a part of that cactus with you?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 22,
+          "maximum": 22,
+          "set": 22,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "What for ingredient do you have?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "water",
+        "geyser water",
+        "vial of geyser water"
+      ],
+      "topic": 0,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 22,
+          "maximum": 22,
+          "set": 22,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You will need a specially prepared waterskin to collect the water. You can buy one from me ...",
+        "Use it on a geyser that is NOT active. The water of active geysers is far too hot. You can find inactive geysers on Okolnir. Do you have some geyser water with you?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 23,
+          "maximum": 23,
+          "set": 23,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "What for ingredient do you have?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "sulphur",
+        "sulphur of a lava hole",
+        "fine sulphur"
+      ],
+      "topic": 0,
+      "next_topic": 5,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 23,
+          "maximum": 23,
+          "set": 23,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "I need fine sulphur of an inactive lava hole. No other sulphur will do. Use an ordinary kitchen spoon on an inactive lava hole. Do you have fine sulphur with you?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 24,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "What for ingredient do you have?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "herb",
+        "frostbite herb"
+      ],
+      "topic": 0,
+      "next_topic": 6,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 24,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "The frostbite herb is a local plant but its quite rare. You can find it on mountain peaks. You will need to cut it with a fine kitchen knife. Do you have a frostbite herb with you?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 25,
+          "maximum": 25,
+          "set": 25,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "What for ingredient do you have?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "blossom",
+        "blossom of a purple kiss"
+      ],
+      "topic": 0,
+      "next_topic": 7,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 25,
+          "maximum": 25,
+          "set": 25,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "The purple kiss is a plant that grows in a place called jungle. You will have to use a kitchen knife to harvest its blossom. Do you have a blossom of a purple kiss with you?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 26,
+          "maximum": 26,
+          "set": 26,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "What for ingredient do you have?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "hydra tongue"
+      ],
+      "topic": 0,
+      "next_topic": 8,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 26,
+          "maximum": 26,
+          "set": 26,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "The hydra tongue is a common pest plant in warmer regions. You might find one in a shop. Do you have a hydra tongue with you?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 27,
+          "maximum": 27,
+          "set": 27,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "What for ingredient do you have?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "spores",
+        "spores of a giant glimmercap mushroom"
+      ],
+      "topic": 0,
+      "next_topic": 9,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 27,
+          "maximum": 27,
+          "set": 27,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "The giant glimmercap mushroom exists in caves and other preferably warm and humid places. Use an ordinary kitchen spoon on a mushroom to collectits spores. Do you have the glimmercap spores?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.nilsor",
+      "keywords": [
+        "waterskin"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 0,
+          "maximum": 44,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you want to buy a waterskin for 25 gold?"
+      ],
+      "any_topic": true
     }
   ]
 }

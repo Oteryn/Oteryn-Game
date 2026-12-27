@@ -1,0 +1,1155 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/ice-islands/ice-crack-0",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32399,
+            "y": 31051,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 7185
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission02",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:697-721",
+        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714: a crack closes after around 5 minutes"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3456",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 7186,
+        "reset_after_ms": 300000,
+        "magic": {
+          "position": {
+            "x": 32399,
+            "y": 31051,
+            "floor": -7
+          },
+          "effect": 3
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/ice-crack-0-last",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32399,
+            "y": 31051,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 7185
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission02",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:697-721",
+        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714: a crack closes after around 5 minutes"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3456",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 7186,
+        "reset_after_ms": 300000,
+        "magic": {
+          "position": {
+            "x": 32399,
+            "y": 31051,
+            "floor": -7
+          },
+          "effect": 3
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/ice-crack-1",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32394,
+            "y": 31062,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 7185
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission02",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:697-721",
+        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714: a crack closes after around 5 minutes"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3456",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 7186,
+        "reset_after_ms": 300000,
+        "magic": {
+          "position": {
+            "x": 32394,
+            "y": 31062,
+            "floor": -7
+          },
+          "effect": 3
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/ice-crack-1-last",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32394,
+            "y": 31062,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 7185
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission02",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:697-721",
+        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714: a crack closes after around 5 minutes"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3456",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 7186,
+        "reset_after_ms": 300000,
+        "magic": {
+          "position": {
+            "x": 32394,
+            "y": 31062,
+            "floor": -7
+          },
+          "effect": 3
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/ice-crack-2",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32393,
+            "y": 31072,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 7185
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission02",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:697-721",
+        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714: a crack closes after around 5 minutes"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3456",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 7186,
+        "reset_after_ms": 300000,
+        "magic": {
+          "position": {
+            "x": 32393,
+            "y": 31072,
+            "floor": -7
+          },
+          "effect": 3
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/ice-crack-2-last",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32393,
+            "y": 31072,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 7185
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission02",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:697-721",
+        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714: a crack closes after around 5 minutes"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3456",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 7186,
+        "reset_after_ms": 300000,
+        "magic": {
+          "position": {
+            "x": 32393,
+            "y": 31072,
+            "floor": -7
+          },
+          "effect": 3
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/ant-hill",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "use",
+      "selector": {},
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission03",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ice_islands_quest/actions_anthill.lua:6-12"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i7243",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i7244"
+      },
+      "effects": {
+        "target_magic": 35
+      },
+      "success_message": "You fill the jug with ants."
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/ship-mast",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32360,
+            "y": 31365,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 4940
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission03",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ice_islands_quest/actions_anthill.lua:13-19",
+        "https://tibia.fandom.com/wiki/Jug_(Ants)?oldid=1115473"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i7244",
+        "count": 1,
+        "selected_instance": true
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32360,
+            "y": 31365,
+            "floor": -7
+          },
+          "effect": 10
+        }
+      },
+      "success_message": "You released ants on the hill."
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/geyser",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "use",
+      "selector": {},
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 21,
+          "maximum": 44,
+          "set": 21,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ice_islands_quest/actions_cure.lua:1-16"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i7286",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i7246"
+      },
+      "effects": {
+        "target_magic": 13
+      },
+      "success_message": "You take some hot water from the geyser."
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/frostbite-herb",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "use",
+      "selector": {},
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 21,
+          "maximum": 44,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/frostbite_herb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:1117-1125"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3469",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i7248",
+        "count": 1,
+        "contents": []
+      },
+      "effects": {
+        "target_magic": 13
+      },
+      "success_message": "You cut a leaf from a frostbite herb."
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/cactus-flower",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "use",
+      "selector": {},
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 21,
+          "maximum": 44,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/flower_cactus",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:1126-1136"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3469",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i7245",
+        "count": 1,
+        "contents": []
+      },
+      "effects": {
+        "transform": 3646,
+        "target_magic": 15,
+        "reset_after_ms": 60000,
+        "reset_to": 3647
+      },
+      "success_message": "You cut a flower from a cactus."
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/bush-flower",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "use",
+      "selector": {},
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 21,
+          "maximum": 44,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/flower_bush",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:1137-1147"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3469",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i7249",
+        "count": 1,
+        "contents": []
+      },
+      "effects": {
+        "transform": 3750,
+        "target_magic": 15,
+        "reset_after_ms": 60000,
+        "reset_to": 3753
+      },
+      "success_message": "You cut a flower from a bush."
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/mushroom-spores",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "use",
+      "selector": {},
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/spores_mushroom",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:977-986"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3468",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i7251",
+        "count": 1,
+        "contents": []
+      },
+      "effects": {
+        "target_magic": 14
+      },
+      "success_message": "You retrieve spores from a mushroom."
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/lava-sulphur",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "use",
+      "selector": {},
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 21,
+          "maximum": 44,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/sulphur_lava",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:1002-1011"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3468",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i7247",
+        "count": 1,
+        "contents": []
+      },
+      "effects": {
+        "target_magic": 14
+      },
+      "success_message": "You retrieve a fine sulphur from a lava hole."
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/helheim-altar",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32455,
+            "y": 31166,
+            "floor": -12
+          },
+          "ordinal": 1,
+          "appearance": 2576
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 30,
+          "maximum": 30,
+          "set": 31
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission07",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ice_islands_quest/movements_helheim.lua:3-33",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32455,
+            "y": 31166,
+            "floor": -12
+          },
+          "effect": 14
+        }
+      },
+      "success_message": "You discovered the necromantic altar and should report about it."
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/tylaf-note",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32258,
+            "y": 31098,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 4024
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 35,
+          "maximum": 35,
+          "set": 36
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission09",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/others/quest_system2.lua:50-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/corpse.lua:49-53"
+      ],
+      "item_reward": {
+        "item": "oteryn:item.tibia.i2820",
+        "count": 1,
+        "contents": [],
+        "text": "<the paper is old and tattered, you can only make out a signature:> Tylaf, apprentice of Hjaern"
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/obelisk-1",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32138,
+            "y": 31113,
+            "floor": -14
+          },
+          "ordinal": 2,
+          "appearance": 1841
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 39,
+          "maximum": 39,
+          "set": 39,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/obelisk01",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission12",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ice_islands_quest/actions_charm.lua:1-47"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i7289",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32138,
+            "y": 31113,
+            "floor": -14
+          },
+          "effect": 31
+        }
+      },
+      "success_message": "You mark an obelisk with the frost charm."
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/obelisk-2",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32119,
+            "y": 30992,
+            "floor": -14
+          },
+          "ordinal": 2,
+          "appearance": 1841
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 39,
+          "maximum": 39,
+          "set": 39,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/obelisk02",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission12",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ice_islands_quest/actions_charm.lua:1-47"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i7289",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32119,
+            "y": 30992,
+            "floor": -14
+          },
+          "effect": 31
+        }
+      },
+      "success_message": "You mark an obelisk with the frost charm."
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/obelisk-3",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32180,
+            "y": 31069,
+            "floor": -14
+          },
+          "ordinal": 3,
+          "appearance": 1841
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 39,
+          "maximum": 39,
+          "set": 39,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/obelisk03",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission12",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ice_islands_quest/actions_charm.lua:1-47"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i7289",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32180,
+            "y": 31069,
+            "floor": -14
+          },
+          "effect": 31
+        }
+      },
+      "success_message": "You mark an obelisk with the frost charm."
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/obelisk-4",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32210,
+            "y": 31027,
+            "floor": -14
+          },
+          "ordinal": 4,
+          "appearance": 1841
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 39,
+          "maximum": 39,
+          "set": 39,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/obelisk04",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission12",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ice_islands_quest/actions_charm.lua:1-47"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i7289",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32210,
+            "y": 31027,
+            "floor": -14
+          },
+          "effect": 31
+        }
+      },
+      "success_message": "You mark an obelisk with the frost charm."
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/nibelor-sled-west",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32303,
+            "y": 31081,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 7266
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": {
+        "x": 32329,
+        "y": 31045,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/ice-islands/inukaya-sled/rides",
+          "minimum": -1,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission03",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3582",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "on_step": true
+      },
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "The sled dogs need a ham for the trip.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ice_islands_quest/movements_nibelor_dog_led.lua:2-44",
+        "The native ride counter records the atomic Ham debit and the successful sled movement."
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/ice-islands/nibelor-sled-east",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32327,
+            "y": 31045,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 7266
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": {
+        "x": 32301,
+        "y": 31080,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/ice-islands/inukaya-sled/rides",
+          "minimum": -1,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission03",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3582",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "on_step": true
+      },
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "The sled dogs need a ham for the trip.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ice_islands_quest/movements_nibelor_dog_led.lua:2-44",
+        "The native ride counter records the atomic Ham debit and the successful sled movement."
+      ]
+    }
+  ]
+}

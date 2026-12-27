@@ -1653,7 +1653,10 @@ oteryn:quest-progress/quest/u8_0/barbarian_test/mission01
 oteryn:quest-progress/quest/u8_0/barbarian_test/mission02
 oteryn:quest-progress/quest/u8_0/barbarian_test/mission03
 oteryn:quest-progress/quest/u8_0/barbarian_test/questline
+oteryn:quest-progress/quest/u8_0/the_ice_islands/flower_bush
+oteryn:quest-progress/quest/u8_0/the_ice_islands/flower_cactus
 oteryn:quest-progress/quest/u8_0/the_ice_islands/formorgar_mines_door
+oteryn:quest-progress/quest/u8_0/the_ice_islands/frostbite_herb
 oteryn:quest-progress/quest/u8_0/the_ice_islands/husky_kill
 oteryn:quest-progress/quest/u8_0/the_ice_islands/memory_crystal
 oteryn:quest-progress/quest/u8_0/the_ice_islands/mission01
@@ -1676,6 +1679,8 @@ oteryn:quest-progress/quest/u8_0/the_ice_islands/obelisk04
 oteryn:quest-progress/quest/u8_0/the_ice_islands/paint_seal
 oteryn:quest-progress/quest/u8_0/the_ice_islands/painted_seal_targets
 oteryn:quest-progress/quest/u8_0/the_ice_islands/questline
+oteryn:quest-progress/quest/u8_0/the_ice_islands/spores_mushroom
+oteryn:quest-progress/quest/u8_0/the_ice_islands/sulphur_lava
 oteryn:quest-progress/quest/u8_0/the_ice_islands/waterskin_of_mead
 oteryn:quest-progress/quest/u8_0/the_ice_islands/yakchal_door
 oteryn:quest-progress/quest/u8_1/koshei_the_deathless/reward_door
