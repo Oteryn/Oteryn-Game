@@ -12,15 +12,16 @@ pub(crate) fn own_spell(entries: &[SpellCatalogEntry], mana: u32) -> Option<&Spe
     entries
         .iter()
         .filter(|spell| {
-            let name = spell.name.to_lowercase();
+            let words = spell.words.to_lowercase();
+            let light = words.starts_with("utevo") && words.ends_with(" lux");
+            let healing = words.starts_with("exura") && !words.contains(" sio");
             spell.available
                 && spell.rune_item.is_none()
                 && spell.needs_direction != Some(true)
                 && !spell.mana_percent
                 && spell.soul == 0
                 && (1..=mana).contains(&spell.mana)
-                && (name.split(' ').next_back() == Some("light") || name.contains("heal"))
-                && !name.contains("friend")
+                && (light || healing)
         })
         .min_by_key(|spell| spell.mana)
 }
@@ -65,11 +66,11 @@ pub(crate) fn talk_tiles(npc: ActorPosition, own: ActorPosition) -> Vec<ActorPos
 mod tests {
     use super::*;
 
-    fn spell(name: &str, mana: u32) -> SpellCatalogEntry {
+    fn spell(name: &str, words: &str, mana: u32) -> SpellCatalogEntry {
         SpellCatalogEntry {
             cast_index: mana,
             name: name.into(),
-            words: "utevo".into(),
+            words: words.into(),
             level: 1,
             mana,
             mana_percent: false,
@@ -85,18 +86,20 @@ mod tests {
 
     #[test]
     fn a_cheap_spell_on_oneself_is_chosen() {
-        let mut locked = spell("Light", 5);
+        let mut locked = spell("Light", "utevo lux", 5);
         locked.available = false;
         let spells = [
-            spell("Energy Strike", 10),
-            spell("Lightest Magic Missile", 6),
-            spell("Heal Friend", 12),
+            spell("Energy Strike", "exori vis", 10),
+            spell("Lightest Magic Missile", "adori dis min vis", 6),
+            spell("Heal Friend", "exura sio", 12),
             locked,
-            spell("Light Healing", 20),
-            spell("Great Light", 60),
+            spell("Light Healing", "exura", 20),
+            spell("Great Light", "utevo gran lux", 60),
+            spell("Bruise Bane", "exura infir ico", 10),
         ];
-        assert_eq!(own_spell(&spells, 100), Some(&spells[4]));
-        assert_eq!(own_spell(&spells, 19), None);
+        assert_eq!(own_spell(&spells, 100), Some(&spells[6]));
+        assert_eq!(own_spell(&spells[..6], 100), Some(&spells[4]));
+        assert_eq!(own_spell(&spells, 9), None);
     }
 
     #[test]

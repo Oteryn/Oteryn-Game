@@ -309,8 +309,13 @@ impl Deeds {
             let name = spell.name.clone();
             self.enter(now, Stage::Casting { name, mana });
         } else {
+            let ready = entries
+                .iter()
+                .filter(|spell| spell.available)
+                .map(|spell| spell.words.as_str())
+                .collect::<Vec<_>>();
             let detail = format!(
-                "no light or healing in {} spells, mana {mana}",
+                "no light or healing in {} spells, mana {mana}; ready: {ready:?}",
                 entries.len()
             );
             self.found("spell_cast", Verdict::NotTested, detail);
