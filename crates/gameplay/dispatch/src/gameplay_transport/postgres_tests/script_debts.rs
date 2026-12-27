@@ -92,9 +92,10 @@ fn logout_pays_once(schema: &'static str, row: &'static str, answer_lost: bool) 
             owner.owe_credit_for_test(player, command, row);
         }
         if answer_lost {
-            // The read of the fence is the first commit, the credit the second.
+            // The fence is the first commit, the Character's revision the second, the credit the
+            // third.
             let ((), lost) =
-                with_single_stalled_commit_response(1, owner.pay_due_script_debts()).await;
+                with_single_stalled_commit_response(2, owner.pay_due_script_debts()).await;
             assert!(lost, "the credit reached COMMIT");
             assert_eq!(paid(&h, row).await?, (1, Some(1)));
             maintain_ready(owner.root).await?;

@@ -203,12 +203,13 @@ impl Owner for Memory {
                 steps.push(format!("decide {}", &command.operation_id[33..]));
                 Reply::Result(None)
             }
-            Action::Advance {
+            Action::Examine(_) => self.unproven.map_or(Reply::Done, Reply::Unproven),
+            Action::Advance(Page {
                 items,
                 next,
                 checkpoint,
                 ..
-            } => {
+            }) => {
                 let next = next.as_deref().and_then(StreamPosition::parse);
                 steps.push(format!(
                     "advance {items} {:?} {}",
@@ -286,6 +287,18 @@ async fn the_cursor_moves_only_behind_the_last_receipt_of_its_page() -> TestResu
 }
 
 #[tokio::test]
+async fn a_page_of_another_epoch_decides_none_of_its_commands() -> TestResult {
+    let owner = Memory {
+        unproven: Some("ip_ban_epoch"),
+        ..Memory::default()
+    };
+    let halt = pull(&owner, &Platform::new([Ok(fixture("stream-page")?)])).await;
+    assert_eq!(halt.map_err(|halt| halt.reason), Err("ip_ban_epoch"));
+    assert!(owner.steps.take().is_empty());
+    Ok(())
+}
+
+#[tokio::test]
 async fn an_unproven_or_unreadable_page_is_a_named_halt() -> TestResult {
     let owner = Memory {
         unproven: Some("ip_ban_gap"),
@@ -358,5 +371,27 @@ async fn reconciliation_reattests_pending_and_reads_missing_operations() -> Test
     let halt = reconcile(&owner, &platform).await;
     assert_eq!(halt.map_err(|halt| halt.reason), Err("ip_ban_defect"));
     assert!(owner.steps.take().is_empty());
+    Ok(())
+}
+
+/// A Platform that answers each request after three seconds.
+struct Slow(Platform);
+impl Peer for Slow {
+    async fn request(&self, route: Route, body: Vec<u8>) -> Result<Vec<u8>, Failure> {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        self.0.request(route, body).await
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_reconcile_page_stops_for_the_next_poll_and_keeps_its_cursor() -> TestResult {
+    let owner = Memory::default();
+    let platform = Slow(Platform::new([
+        Ok(fixture("reconcile-page")?),
+        Ok(fixture("command-apply")?),
+        Ok(fixture("command-revoke")?),
+    ]));
+    assert_eq!(reconcile(&owner, &platform).await, Ok(Step::More));
+    assert_eq!(owner.steps.take(), ["decide 701"]);
     Ok(())
 }

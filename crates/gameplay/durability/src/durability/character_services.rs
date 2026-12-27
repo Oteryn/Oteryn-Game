@@ -367,8 +367,10 @@ fn deletion_obligations() -> String {
         "{HOUSING_OBLIGATIONS} OR {UNFINISHED_PREY_OR_CHARM}
          OR EXISTS (SELECT 1 FROM game_hireling_store_reservations
                     WHERE character_id=subject.character_id AND state=1)
-         OR EXISTS (SELECT 1 FROM game_store_item_reservations
-                    WHERE character_id=subject.character_id)
+         OR EXISTS (SELECT 1 FROM game_store_item_reservations reserved
+                    JOIN store_purchase_requests bought USING(purchase_request_id)
+                    WHERE reserved.character_id=subject.character_id
+                      AND COALESCE(game_store_open_operations(bought.answer),1)>0)
          OR EXISTS (SELECT 1 FROM game_store_character_service_reservations
                     WHERE character_id=subject.character_id AND state=1)"
     )

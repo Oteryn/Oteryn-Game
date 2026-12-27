@@ -333,9 +333,13 @@ impl<'a> MapModel<'a> {
                         self.shovel_exit(landed, sample.position, bounds, returnable).is_some()
                     });
             }
-            if sample.kind != "rope_spot" && (!returnable.contains(&at)
+            // The rope lands on the floor above, so its landings decide the way back.
+            if sample.kind == "rope_spot" {
+                return self.rope_lands_on_return_route(sample.position, returnable);
+            }
+            if !returnable.contains(&at)
                 || (!matches!(sample.kind, "npc" | "monster_spawn")
-                    && landing.is_some_and(|landed| !returnable.contains(&landed))))
+                    && landing.is_some_and(|landed| !returnable.contains(&landed)))
             {
                 return false;
             }

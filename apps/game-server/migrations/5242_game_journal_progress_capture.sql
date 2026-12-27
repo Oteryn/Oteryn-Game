@@ -379,3 +379,19 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION game_journal_progress_purge() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION game_journal_progress_purge() TO oteryn_game_runtime;
+-- Whether the purge has something to do; the worker asks this before it takes its write pass. A
+-- closed Account always leaves a fence, which also covers its open logins.
+CREATE FUNCTION game_journal_progress_due() RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+ SELECT EXISTS(SELECT 1 FROM public.game_journal_progress_fences)
+  OR EXISTS(SELECT 1 FROM public.game_journal_progress_outbox
+   WHERE export_bytes IS NOT NULL AND created_at<=clock_timestamp()-interval '30 days')
+  OR EXISTS(SELECT 1 FROM public.game_journal_progress_outbox
+   WHERE erased_at<=clock_timestamp()-interval '120 days')
+  OR EXISTS(SELECT 1 FROM public.game_journal_progress_gaps
+   WHERE recorded_at<=clock_timestamp()-interval '120 days')
+  OR EXISTS(SELECT 1 FROM public.game_journal_open_logins
+   WHERE recorded_at<=clock_timestamp()-interval '120 days')
+$$;
+REVOKE ALL ON FUNCTION game_journal_progress_due() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_journal_progress_due() TO oteryn_game_runtime;

@@ -84,7 +84,7 @@ The host lifecycle contract requires a verified drain and save receipt before a 
 
 Job admission stores the signed job plan and its stages in the same transaction as the maintenance job. A stage is still not authorized by that. Game control gives each stage its own authority with `game_admin_provision_stage_authority`, and the stage begins only while the shared GPO-0 checks hold: the preview and the approval of the R4 command are still valid, so a stage must begin within 30 minutes of the approval. No Game process calls `game_admin_provision_stage_authority` yet.
 
-The node of the plan looks for authorized stages every five seconds, runs at most the next stage of each job, and commits the effect together with its receipt. Before each effect it checks the exact node registration, the runtime revision, the owner epoch, the build and the open window. A changed fact is `ADM_PRECONDITION_FAILED`.
+The node of the plan looks for authorized stages every five seconds, runs at most the next stage of each job, and commits the effect together with its receipt. Before each effect it checks that the planned node holds exactly the planned Channels under its current registration, the build and the open window. A changed fact is `ADM_PRECONDITION_FAILED`. The first stage also binds the runtime revision and the owner epoch of the command. Later stages do not, because the job's own effects may move both. Each stage needs its grant on the World and on every planned Channel, for the requester and for the approver. A missing grant is `ADM_FORBIDDEN`.
 
 | Stage | Effect |
 | --- | --- |

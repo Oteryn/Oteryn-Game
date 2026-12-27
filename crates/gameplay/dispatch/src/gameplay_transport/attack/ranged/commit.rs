@@ -705,8 +705,11 @@ fn pending_shot(
             companion: None,
             direct_companion: None,
         },
-        before: staged.before.clone(),
-        paid: staged.paid.clone(),
+        mana: staged
+            .before
+            .vitals()
+            .mana
+            .saturating_sub(staged.paid.vitals().mana),
         impact,
         in_flight: None,
     })
@@ -722,19 +725,25 @@ pub(super) fn open_shot_window(
     permit.open_commit_window(attempt, park)
 }
 
-/// Installs the cost of a shot that consumes no item, in the owner turn that rechecked it.
+/// Installs the cost of a shot that consumes no item, in the owner turn that rechecked it. The
+/// cost is taken from the live state, never from the staged copy: hits and the list of the Channel
+/// move the training without a new revision, and the copy would take that back.
 pub(super) fn install_free_shot(
     runtime: &ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
     attempt: PendingShot,
+    now: SemanticTimeMicros,
 ) -> Option<ShotImpact> {
+    let next = states
+        .get(runtime, attempt.actor, attempt.session)?
+        .after_weapon_shot(attempt.mana, now.get())?;
     states
-        .commit(runtime, attempt.actor, attempt.session, attempt.paid)
+        .commit(runtime, attempt.actor, attempt.session, next)
         .then_some(attempt.impact)
 }
 
 /// Installs the durable cost of a shot and ends its claim. The shooter's state may have moved
-/// while the payment ran, so a changed state takes the same cost as its own successor. A dead or
+/// while the payment ran, so the live state takes the cost as its own successor. A dead or
 /// absent shooter has nothing left to settle.
 pub(super) fn settle_shot_cost(
     runtime: &ChannelRuntimeV1,
@@ -748,15 +757,9 @@ pub(super) fn settle_shot_cost(
     states
         .analyser
         .supplies(actor, session, &attempt.request.operations);
-    let (before, paid) = (&attempt.before, &attempt.paid);
-    let next = states.get(runtime, actor, session).and_then(|current| {
-        if current.revision() == before.revision() && current.vitals() == before.vitals() {
-            Some(paid.clone())
-        } else {
-            let mana = before.vitals().mana.saturating_sub(paid.vitals().mana);
-            current.after_weapon_shot(mana, now.get())
-        }
-    });
+    let next = states
+        .get(runtime, actor, session)
+        .and_then(|current| current.after_weapon_shot(attempt.mana, now.get()));
     if let Some(next) = next {
         states.commit(runtime, actor, session, next);
     }

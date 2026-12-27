@@ -126,7 +126,16 @@ async fn exchange_helmets(
         assert_eq!(stored(h, STEEL.0).await?, after);
         assert_eq!(saved(h).await?.1, revision + 1);
         assert_eq!(receipts(h).await?, (1, 1));
-        assert!(exchange(700)?.await);
+        // The lost answer retires the connection, and until the next one is ready the command
+        // comes again. It must be done once the connection is back.
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !exchange(700)?.await {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the exchange stays open after the connection is back"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
     }
 
     // Another command finds no helmet of the old kind, and the spare one is as it was.

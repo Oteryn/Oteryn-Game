@@ -181,7 +181,8 @@ impl StoreTransport for FakePlatform {
                         }
                         for (position, stack) in stacks.iter().enumerate().skip(1) {
                             let mut raw = id(100 + n);
-                            raw[1] = u8::try_from(position).expect("few stacks");
+                            // `id` itself has a 2 in this place.
+                            raw[1] = 0x10 + u8::try_from(position).expect("few stacks");
                             let operation = uuid(&raw);
                             let mut further = intent.clone();
                             for field in ["operation_id", "entitlement_id"] {

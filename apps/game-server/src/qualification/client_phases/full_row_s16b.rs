@@ -24,7 +24,7 @@
 //! 6. Logout and freshly admit the Character; re-query every durable frame and
 //!    require the vocation, trained skill/ML state and maxima to match.
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityKind};
+use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_protocol_oteryn::skill_progress::SkillProgressSnapshot;
 use std::collections::BTreeSet;
@@ -198,46 +198,8 @@ pub(super) async fn earn_level_eight(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult<Stats> {
-    use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(300);
-    verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    let mut before = stats(client).await?;
-    while before.level < 8 {
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!("step level-8 timeout after ATTACK: observed={before:?}; server needs reachable credited spawns").into());
-        }
-        super::travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await
-            .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step level-8 legitimate rat route: {error}"), error) })?;
-        let here = client.world_spatial().actor_position;
-        let target = client.world_entities().and_then(|entities| entities.iter().find(|entry| {
-            entry.kind == EntityKind::Creature && entry.position.floor == here.floor
-                && entry.position.x.abs_diff(here.x).max(entry.position.y.abs_diff(here.y)) <= 1
-        })).copied().ok_or("step level-8: no adjacent creature after walking")?;
-        client.take_events();
-        let attack = client.session_mut().attack_target(Some(&target.entity)).await?;
-        if attack.disposition != AttackIntentDisposition::Ok {
-            return Err(format!("step level-8 ATTACK reply={attack:?}").into());
-        }
-        let kill_deadline = (tokio::time::Instant::now() + Duration::from_secs(60)).min(deadline);
-        loop {
-            client.service_liveness(Duration::from_millis(50)).await?;
-            client.take_events();
-            if client.world_entities().is_some_and(|entities| entities.get(&target.entity).is_none()) {
-                let after = stats(client).await?;
-                if after.xp <= before.xp || after.level < before.level {
-                    return Err(format!("step level-8 removed creature but missing XP delta: {before:?}->{after:?}").into());
-                }
-                before = after;
-                break;
-            }
-            if tokio::time::Instant::now() >= kill_deadline {
-                return Err(format!("step level-8 ATTACK accepted but creature/XP delta timed out: {attack:?}").into());
-            }
-        }
-    }
-    client.session_mut().attack_target(None).await?;
-    if before.level != 8 { return Err(format!("step level-8 overshot exact level: {before:?}").into()); }
-    Ok(before)
+    super::full_e2ef6::earn_level_eight(client, world, spawns).await?;
+    stats(client).await
 }
 
 fn assert_consistent(stats: &Stats, skills: &SkillProgressSnapshot) -> TestResult {

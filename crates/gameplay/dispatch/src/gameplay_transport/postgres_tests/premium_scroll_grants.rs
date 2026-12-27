@@ -104,6 +104,8 @@ async fn scenario(admin: String) -> TestResult {
         room,
         crate::spell::cast::v1_spell_book().map_err(debug)?,
     )?;
+    // The backpack that holds the scrolls.
+    super::atelier_fixtures::fixture::prepare(&h).await?;
     seed_scrolls(&h).await?;
 
     // The switch is off: valid evidence does not matter and nothing is consumed.

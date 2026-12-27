@@ -85,12 +85,15 @@ async fn owns_unique_item(
     let Some(unique) = unique_item(units) else {
         return Ok(false);
     };
-    // A paid pouch that is still on its way holds a reservation instead of an item.
+    // A paid pouch that is still on its way holds a reservation instead of an item. A purchase
+    // whose every unit was delivered or revoked has none on its way.
     Ok(sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_item_bindings b JOIN game_item_instances i USING(item_instance_id)
                        WHERE b.character_id=encode($1,'hex')::uuid AND i.lifecycle=1 AND i.definition_production_key=$2)
              OR EXISTS(SELECT 1 FROM game_store_item_reservations r
-                       WHERE r.character_id=encode($1,'hex')::uuid AND r.unique_item=$2)",
+                       JOIN store_purchase_requests p USING(purchase_request_id)
+                       WHERE r.character_id=encode($1,'hex')::uuid AND r.unique_item=$2
+                         AND COALESCE(game_store_open_operations(p.answer),1)>0)",
     ).bind(character.as_slice()).bind(unique).fetch_one(&mut **tx).await?)
 }
 

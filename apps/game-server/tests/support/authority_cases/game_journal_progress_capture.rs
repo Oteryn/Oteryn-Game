@@ -627,7 +627,10 @@ fn game_journal_progress_runtime_role_has_no_direct_write() -> TestResult {
         )
         .fetch_all(&h.pool)
         .await?;
-        assert_eq!(functions, ["game_journal_progress_purge"]);
+        assert_eq!(
+            functions,
+            ["game_journal_progress_due", "game_journal_progress_purge"]
+        );
         Ok(())
     })
 }
@@ -646,6 +649,8 @@ fn game_journal_progress_purge_expires_and_erases() -> TestResult {
         logout(h).await?;
         receipt(h, "game_character_build_receipts", 1, 1, BUILD).await?;
         let purge = "SELECT game_journal_progress_purge()::bigint";
+        let due = "SELECT game_journal_progress_due()::int::bigint";
+        assert_eq!(count(h, due).await?, 0);
         assert_eq!(count(h, purge).await?, 0, "nothing is due");
         sqlx::query(
             "UPDATE game_journal_progress_outbox SET created_at=created_at-interval '31 days' \
@@ -653,6 +658,7 @@ fn game_journal_progress_purge_expires_and_erases() -> TestResult {
         )
         .execute(&h.pool)
         .await?;
+        assert_eq!(count(h, due).await?, 1, "the worker is told");
         assert_eq!(count(h, purge).await?, 1);
         let floors: Vec<(String, String)> = sqlx::query_as(
             "SELECT family,retained_floor::text FROM game_journal_progress_streams ORDER BY family",
@@ -682,6 +688,7 @@ fn game_journal_progress_purge_expires_and_erases() -> TestResult {
         .bind(id(CHARACTER).as_slice())
         .execute(&h.pool)
         .await?;
+        assert_eq!(count(h, due).await?, 1, "the worker is told");
         assert_eq!(count(h, purge).await?, 1);
         assert!(records(h, "skill_history").await?.is_empty());
         assert_eq!(records(h, "game_login").await?.len(), 1);
@@ -695,7 +702,9 @@ fn game_journal_progress_purge_expires_and_erases() -> TestResult {
         )
         .execute(&h.pool)
         .await?;
+        assert_eq!(count(h, due).await?, 1);
         assert_eq!(count(h, purge).await?, 0);
+        assert_eq!(count(h, due).await?, 0);
         assert_eq!(
             count(h, "SELECT count(*) FROM game_journal_progress_outbox").await?,
             1

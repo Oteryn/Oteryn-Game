@@ -76,7 +76,10 @@ fn charm_wire_missing_snapshot_preserves_combat_and_assignment_changes_damage_an
             parry.iter().zip(&plain).any(|(a, b)| a.0 > b.0),
             "assigned Parry reflects creature damage"
         );
-        assert!(wound.iter().zip(&plain).all(|(a, b)| a.0 >= b.0));
+        assert!(
+            wound.iter().zip(&plain).all(|(a, b)| a.0 >= b.0),
+            "Wound never lowers a hit: wound={wound:?}, plain={plain:?}"
+        );
         assert!(dodge.iter().zip(&plain).all(|(a, b)| a.1 <= b.1));
         Ok(())
     })

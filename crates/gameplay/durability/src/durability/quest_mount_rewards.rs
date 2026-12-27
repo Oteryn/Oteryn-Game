@@ -93,7 +93,7 @@ pub(super) async fn grant_mount(
     fence: CurrentCharacterGameplayFence,
     request: &QuestTransitionRequest,
     callback_key: &str,
-    mount: &String,
+    mount: &str,
     native: &NativeGameplayState,
 ) -> Result<Option<[u8; 32]>, DurabilityError> {
     let key = oteryn_gameplay_quests::quest::reward_callbacks::mount_grant_key(mount);
@@ -138,7 +138,7 @@ pub(super) async fn grant_mount(
         content: cosmetics,
         facts: &facts,
     })
-    .mount(mount)
+    .mount(&mount.to_owned())
         == UnlockFact::Compatible
     {
         return Ok(None);

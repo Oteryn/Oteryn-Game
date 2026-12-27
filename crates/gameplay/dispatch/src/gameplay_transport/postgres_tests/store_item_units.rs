@@ -177,6 +177,25 @@ async fn exercise(harness: &Harness) -> TestResult {
         matches!(&late, Err(sqlx::Error::Database(error)) if error.message().contains("revoked before its delivery")),
         "{late:?}"
     );
+
+    // The reservation row of the closed purchase stays, but it claims no unique item any more:
+    // had the revoked unit been the Gold Pouch, the player could buy one again.
+    let claimed = sqlx::query(
+        "UPDATE game_store_item_reservations SET unique_item='oteryn:item.tibia.i23721'",
+    )
+    .execute(&harness.pool)
+    .await?;
+    assert_eq!(claimed.rows_affected(), 1);
+    {
+        let mut platform = ledger.lock().map_err(|_| "ledger")?;
+        platform.repeat_first_unit = false;
+        platform.balance = 900;
+    }
+    let pouch = purchase_request(82, "store:gold-pouch", 900)?;
+    assert_eq!(
+        purchase(&owner, &mut admitted, pouch).await?.code,
+        wire::StorePurchaseCode::Accepted
+    );
     eprintln!("POSTGRES_CASE_COMPLETED store_item_units_are_delivered_or_revoked_once");
     Ok(())
 }

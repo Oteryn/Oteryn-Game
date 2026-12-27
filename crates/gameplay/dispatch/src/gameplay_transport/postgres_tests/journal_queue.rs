@@ -522,6 +522,11 @@ async fn privacy(
     store.maintenance().await?;
     let erased:(i64,bool)=sqlx::query_as("SELECT count(export_bytes),bool_and(erasure_reason='DELETION' AND tombstone_until>=erased_at+interval '119 days') FROM game_journal_outbox WHERE stream_key=$1").bind(&key).fetch_one(&h.pool).await?;
     assert_eq!(erased, (0, true));
+    // The progress records share this worker: the fence of the closed Account is settled as well.
+    let fences: i64 = sqlx::query_scalar("SELECT count(*) FROM game_journal_progress_fences")
+        .fetch_one(&h.pool)
+        .await?;
+    assert_eq!(fences, 0);
     // Distinct ordinary/deletion GC schedules, with a permanent stream floor.
     sqlx::query("UPDATE game_journal_outbox SET tombstone_until=clock_timestamp()-interval '1 second' WHERE stream_key=$1").bind(&key).execute(&h.pool).await?;
     store.maintenance().await?;

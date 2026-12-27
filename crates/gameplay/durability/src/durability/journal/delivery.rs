@@ -43,7 +43,7 @@ const STREAM_DUE: &str = "SELECT EXISTS(SELECT 1 FROM game_journal_streams s WHE
     AND s.next_delivery_at<=clock_timestamp() AND (s.claim_until IS NULL OR s.claim_until<=clock_timestamp()) \
     AND NOT game_journal_deleted(s.account_id,s.character_id) \
     AND EXISTS(SELECT 1 FROM game_journal_outbox o WHERE o.stream_key=s.stream_key))";
-/// The rows that `game_journal_purge` or `game_journal_stalled` would change.
+/// The rows that `game_journal_purge`, `game_journal_progress_purge` or `game_journal_stalled` would change.
 const MAINTENANCE_DUE: &str = "SELECT EXISTS(SELECT 1 FROM game_journal_streams s WHERE EXISTS(SELECT 1 FROM game_journal_outbox o WHERE o.stream_key=s.stream_key AND (o.export_bytes IS NOT NULL \
       AND (o.retain_until<=clock_timestamp() OR NOT s.active OR game_journal_deleted(s.account_id,s.character_id) \
         OR NOT EXISTS(SELECT 1 FROM game_journal_export_settings c WHERE c.singleton AND c.game_journal_items_export_enabled AND c.source_authority=s.source_authority))))) \
@@ -51,7 +51,8 @@ const MAINTENANCE_DUE: &str = "SELECT EXISTS(SELECT 1 FROM game_journal_streams 
       AND (x.last_diagnostic_at IS NULL OR x.last_diagnostic_at<=clock_timestamp()-interval '60 seconds') \
       AND (x.retry_attempt>0 OR EXISTS(SELECT 1 FROM game_journal_outbox o WHERE o.stream_key=x.stream_key AND o.acknowledged_at IS NULL AND o.export_bytes IS NOT NULL))) \
     OR EXISTS(SELECT 1 FROM game_journal_outbox o JOIN game_journal_streams s USING(stream_key) WHERE o.erased_at IS NOT NULL \
-      AND (o.tombstone_until<=clock_timestamp() OR o.tombstone_until<s.privacy_fenced_at+interval '120 days'))";
+      AND (o.tombstone_until<=clock_timestamp() OR o.tombstone_until<s.privacy_fenced_at+interval '120 days')) \
+    OR game_journal_progress_due()";
 impl JournalOutbox for ProducerStore<'_, '_, '_> {
     async fn current(
         &self,

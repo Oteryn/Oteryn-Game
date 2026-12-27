@@ -141,7 +141,10 @@ fn the_first_failing_condition_gives_the_refusal() -> TestResult {
     let NativeMovementCollisionIndex::Bundle(index) = cells.index() else {
         return Err("bundle cells".into());
     };
-    let (runtime, actor, session) = runtime_with_player(0x75);
+    let (mut runtime, actor, session) = runtime_with_player(0x75);
+    runtime
+        .initialize_first_entry_position(actor)
+        .map_err(|error| format!("{error:?}"))?;
     let mut states = ChannelSpellStates::default();
     states.initialize(
         &runtime,
