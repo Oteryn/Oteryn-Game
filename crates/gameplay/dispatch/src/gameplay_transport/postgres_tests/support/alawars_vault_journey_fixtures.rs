@@ -597,19 +597,24 @@ pub(super) async fn exercise(
         &AdmissionPosition::FirstLogin,
         fence,
     ));
-    // A pick is equipment brought to Folda. All quest items are acquired below.
-    super::quest_world_callbacks_fixtures::input_item(
-        owner,
-        fence.item_fence(),
-        &Offering {
-            position: START,
-            item: "oteryn:item.tibia.i3456".into(),
-            count: 1,
-        },
-        4000,
-        true,
-    )
-    .await?;
+    // Bring both tools so the wrong shovel tests the shaft, not a missing hotkey.
+    for (command, item) in [
+        (4000, "oteryn:item.tibia.i3456"),
+        (4001, "oteryn:item.tibia.i3457"),
+    ] {
+        super::quest_world_callbacks_fixtures::input_item(
+            owner,
+            fence.item_fence(),
+            &Offering {
+                position: START,
+                item: item.into(),
+                count: 1,
+            },
+            command,
+            true,
+        )
+        .await?;
+    }
     let mut expected = Ledger::read(owner, h).await?;
     assert_eq!(expected.tracks, [0; TRACKS.len()]);
     assert!(!expected.completed);
