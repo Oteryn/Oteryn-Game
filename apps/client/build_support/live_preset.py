@@ -111,9 +111,30 @@ def sync_grid(expected, observed, preset):
     return dict(preset, grid=pair)
 
 
+def baseline(state, current):
+    # Reuse a previous input only if the corresponding output is still intact.
+    # A user edit made while the watcher was stopped becomes the new baseline.
+    if not state.is_file():
+        return current
+    saved = json.loads(state.read_bytes())
+    return tuple(raw if raw != saved[key]["output"].encode() else saved[key]["base"].encode()
+                 for key, raw in zip(("styles", "sidebar"), current))
+
+
+def remember(state, original, current):
+    data = {key: {"base": base.decode(), "output": raw.decode()}
+            for key, base, raw in zip(("styles", "sidebar"), original, current)}
+    import tempfile
+    with tempfile.NamedTemporaryFile(dir=state.parent, delete=False) as temp:
+        temp.write(json.dumps(data, ensure_ascii=False).encode())
+    Path(temp.name).replace(state)
+
+
 def run(preset, sidebar, watch):
     sheet = sidebar.with_name("widget-styles.json")
-    original = current = (sheet.read_bytes(), sidebar.read_bytes())
+    state = sidebar.with_name("." + sidebar.name + ".live-state.json")
+    current = (sheet.read_bytes(), sidebar.read_bytes())
+    original = baseline(state, current)
     last = None
     while True:
         raw = preset.read_bytes()
@@ -155,6 +176,7 @@ def run(preset, sidebar, watch):
                         publish(sheet, new[0], current[0])
                     raise
                 current = new
+                remember(state, original, current)
                 print("Published", len(json.loads(new[0])), "named rules", flush=True)
         if not watch:
             return

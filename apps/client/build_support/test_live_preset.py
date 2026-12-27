@@ -49,6 +49,22 @@ class LivePreset(unittest.TestCase):
         with self.assertRaises(ValueError):
             sync_grid(BAR, changed.replace(b"19 19", b"40 40"), preset)
 
+    def test_restart_removes_overrides_but_respects_offline_edits(self):
+        with tempfile.TemporaryDirectory() as d:
+            sheet, bar, preset = (Path(d)/n for n in ("widget-styles.json","ui.otui","preset.json"))
+            sheet.write_bytes(b'{"Skills":{"width":176}}')
+            bar.write_bytes(BAR)
+            preset.write_text('{"grid":[19,2],"rules":[{"names":["Skills"],"style":{"height":151}}]}')
+            run(preset,bar,False)
+            self.assertEqual(json.loads(sheet.read_bytes())["Skills"]["height"],151)
+            preset.write_text("{}")
+            run(preset,bar,False)
+            self.assertEqual(json.loads(sheet.read_bytes()),{"Skills":{"width":176}})
+            self.assertEqual(bar.read_bytes(),BAR)
+            sheet.write_bytes(b'{"VIP":{"height":145}}')
+            run(preset,bar,False)
+            self.assertEqual(json.loads(sheet.read_bytes()),{"VIP":{"height":145}})
+
     def test_bad_grid(self):
         for pair in ([20,4],[12,3],[22,0],[20,False]):
             with self.assertRaises(ValueError):
