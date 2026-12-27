@@ -7,11 +7,12 @@ use crate::content::bosses::activity_template::{
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::domain::premium::PremiumGate;
+use crate::domain::{CharacterId, CharacterRevision};
 use crate::durability::activity_handoff::boss_room::BossRoomDefinition;
 use crate::durability::activity_handoff::{
     ActivityEnterRequest, ActivityRefusal, ActivityReturnReason,
 };
-use crate::durability::character_build::BuildFormula;
+use crate::durability::character_build::{BuildFormula, CommittedBuildChange};
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::character_last_position::FinalLastPosition;
 use crate::durability::character_progression::{
@@ -40,7 +41,9 @@ use crate::gameplay_transport::rotten_blood_callbacks::SourcePrefix;
 use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
 use crate::map::floor::PreparedSceneRelocations;
-use crate::spell::mana_training::CompiledTrainingFormula;
+use crate::monster_owner_cycle::respawn_job::RespawnExit;
+use crate::spell::cast::CharacterCastFacts;
+use oteryn_foundation::CancellationToken;
 use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
 use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::{
     ActivityRefusalPrune, RegisteredRuntime,
@@ -244,14 +247,12 @@ pub trait QuestHost: ImbuementHost + Sync {
         force: bool,
     ) -> impl Future<Output = bool>;
 
-    fn commit_dawnport_trial(
+    fn commit_retained_npc_vocation(
         &self,
-        actor: ExactActorRef,
         slot: &mut RevisionSlot,
         retained: &RetainedNpcVocation,
         formula: &dyn BuildFormula,
-        level: u32,
-    ) -> impl Future<Output = Result<(), CharacterProgressionError>>;
+    ) -> impl Future<Output = Result<CommittedBuildChange, CharacterProgressionError>>;
 
     fn committed(
         &self,
@@ -284,20 +285,18 @@ pub trait QuestHost: ImbuementHost + Sync {
         waits: &BossWaits,
     ) -> Result<(), Option<&'a Condition>>;
 
+    /// Resolve the durable selection of the World's main areas. `Some` names what differs
+    /// permanently between this node's content and the stored World; `None` may be free later.
+    fn initialize_cyclopedia_respawn(
+        &self,
+    ) -> impl Future<Output = Result<(), Option<&'static str>>>;
+
     fn install_admission_suppressions(
         &self,
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         session: GameSessionId,
         effects: Option<AdmissionEffects>,
-    ) -> impl Future<Output = Option<()>>;
-
-    fn install_dawnport_trial(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        retained: &RetainedNpcVocation,
-        formula: &CompiledTrainingFormula,
     ) -> impl Future<Output = Option<()>>;
 
     fn npc_vocation_fence(
@@ -316,6 +315,12 @@ pub trait QuestHost: ImbuementHost + Sync {
         close: bool,
     ) -> Result<Option<PreparedSceneRelocations<'a>>, UseDisposition>;
 
+    /// The cast facts of a Character with a class at their returned root revision.
+    fn ready_cast_facts(
+        &self,
+        character_id: CharacterId,
+    ) -> impl Future<Output = Option<(CharacterCastFacts, CharacterRevision)>>;
+
     fn read_admission_effects(
         &self,
         session: GameSessionId,
@@ -324,6 +329,8 @@ pub trait QuestHost: ImbuementHost + Sync {
     fn reward_occurrence(&self, mint: RewardClaimMintOutcome) -> [u8; 16];
 
     fn reward_use_unresolved(&self, error: &RewardClaimMintError) -> bool;
+
+    fn run_soulpits(&self, shutdown: &CancellationToken) -> impl Future<Output = RespawnExit>;
 
     fn same_authority(
         &self,

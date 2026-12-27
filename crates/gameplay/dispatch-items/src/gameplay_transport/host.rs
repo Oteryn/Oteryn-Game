@@ -405,6 +405,18 @@ pub trait ItemsHost: ImbuementHost + Sync {
         target: Option<ItemKey>,
     ) -> impl Future<Output = Result<Option<UseOutcome>, ()>>;
 
+    #[allow(clippy::too_many_arguments)]
+    fn use_carried_quest_item(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: &UseIntent,
+        source: Option<ItemKey>,
+        corpse: Option<[u8; 16]>,
+        views: Option<&SessionItemView>,
+        visible_target: bool,
+    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>>;
+
     fn use_channel_watch(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -436,6 +448,15 @@ pub trait ItemsHost: ImbuementHost + Sync {
         lamp: [u8; 16],
         input: HirelingLampInput,
     ) -> impl Future<Output = Option<UseDisposition>>;
+
+    fn use_quest_tool_object(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: &UseIntent,
+        source: Option<ItemKey>,
+        item_target: Option<ItemKey>,
+    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>>;
 
     fn use_shared_callback_handle(
         &self,

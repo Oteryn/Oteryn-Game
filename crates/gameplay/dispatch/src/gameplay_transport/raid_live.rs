@@ -7,7 +7,9 @@ use crate::durability::raid_runner::{
 };
 #[cfg(test)]
 use crate::foundation::ScopeOwnershipGeneration;
+#[cfg(test)]
 use crate::monster_owner_cycle::respawn_job::RespawnExit;
+#[cfg(test)]
 use oteryn_foundation::CancellationToken;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::raid_live::RaidEffectProgress;
@@ -42,6 +44,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    #[cfg(test)]
     pub(super) async fn run_raid_effects(&self, shutdown: &CancellationToken) -> RespawnExit {
         self.quests().run_raid_effects(shutdown).await
     }
