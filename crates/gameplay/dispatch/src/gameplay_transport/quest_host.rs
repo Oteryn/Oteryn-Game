@@ -1,5 +1,6 @@
 //! Gives `oteryn-gameplay-dispatch-quests` what it needs from the composed admission.
 use super::ComposedFreshAdmission;
+use super::cyclopedia::RespawnInitRefusal;
 use super::paced_movement::PendingStepReward;
 use super::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use crate::content::QualifiedNativeEntryRoom;
@@ -40,7 +41,9 @@ use crate::foundation::{
 use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
 use crate::map::floor::PreparedSceneRelocations;
+use crate::monster_owner_cycle::respawn_job::RespawnExit;
 use crate::spell::cast::CharacterCastFacts;
+use oteryn_foundation::CancellationToken;
 use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
 use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::{
     ActivityRefusalPrune, RegisteredRuntime,
@@ -382,6 +385,15 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::first_failing(self, map, arg2, turn, conditions, waits)
     }
 
+    async fn initialize_cyclopedia_respawn(&self) -> Result<(), Option<&'static str>> {
+        ComposedFreshAdmission::initialize_cyclopedia_respawn(self)
+            .await
+            .map_err(|refusal| match refusal {
+                RespawnInitRefusal::Retry => None,
+                RespawnInitRefusal::Permanent(reason) => Some(reason),
+            })
+    }
+
     async fn install_admission_suppressions(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -446,6 +458,10 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
 
     fn reward_use_unresolved(&self, error: &RewardClaimMintError) -> bool {
         ComposedFreshAdmission::reward_use_unresolved(self, error)
+    }
+
+    async fn run_soulpits(&self, shutdown: &CancellationToken) -> RespawnExit {
+        ComposedFreshAdmission::run_soulpits(self, shutdown).await
     }
 
     fn same_authority(

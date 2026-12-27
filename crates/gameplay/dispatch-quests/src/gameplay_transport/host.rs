@@ -41,7 +41,9 @@ use crate::gameplay_transport::rotten_blood_callbacks::SourcePrefix;
 use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
 use crate::map::floor::PreparedSceneRelocations;
+use crate::monster_owner_cycle::respawn_job::RespawnExit;
 use crate::spell::cast::CharacterCastFacts;
+use oteryn_foundation::CancellationToken;
 use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
 use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::{
     ActivityRefusalPrune, RegisteredRuntime,
@@ -283,6 +285,12 @@ pub trait QuestHost: ImbuementHost + Sync {
         waits: &BossWaits,
     ) -> Result<(), Option<&'a Condition>>;
 
+    /// Resolve the durable selection of the World's main areas. `Some` names what differs
+    /// permanently between this node's content and the stored World; `None` may be free later.
+    fn initialize_cyclopedia_respawn(
+        &self,
+    ) -> impl Future<Output = Result<(), Option<&'static str>>>;
+
     fn install_admission_suppressions(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -321,6 +329,8 @@ pub trait QuestHost: ImbuementHost + Sync {
     fn reward_occurrence(&self, mint: RewardClaimMintOutcome) -> [u8; 16];
 
     fn reward_use_unresolved(&self, error: &RewardClaimMintError) -> bool;
+
+    fn run_soulpits(&self, shutdown: &CancellationToken) -> impl Future<Output = RespawnExit>;
 
     fn same_authority(
         &self,

@@ -5,7 +5,9 @@ use crate::foundation::MovementLocalPosition;
 use crate::foundation::{ExactActorRef, GameSessionId};
 #[cfg(test)]
 use crate::map::overlay::TilePos;
+#[cfg(test)]
 use crate::monster_owner_cycle::respawn_job::RespawnExit;
+#[cfg(test)]
 use oteryn_foundation::CancellationToken;
 
 #[cfg(test)]
@@ -27,6 +29,7 @@ pub(super) async fn step_in(
     .await;
 }
 
+#[cfg(test)]
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn run_echo_wardens(&self, shutdown: &CancellationToken) -> RespawnExit {
         self.quests().run_echo_wardens(shutdown).await
