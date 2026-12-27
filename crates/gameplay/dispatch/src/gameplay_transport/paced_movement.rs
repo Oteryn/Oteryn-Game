@@ -18,8 +18,10 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::player_trade::STEP_TRADE_CHECKOUT_BARRIER;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_movement::gameplay_transport::paced_movement::{
-    FIELD_STEP_DOOR_WAIT, STEP_CALLBACK_BARRIER, STEP_PREFLIGHT_BARRIER, STEP_SPITE_RESOLUTION_FAULT,
+    FIELD_STEP_DOOR_WAIT, STEP_CALLBACK_BARRIER, STEP_PREFLIGHT_BARRIER,
 };
+#[cfg(test)]
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_quests::gameplay_transport::spite_step::STEP_SPITE_RESOLUTION_FAULT;
 pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::paced_movement::{PendingStepReward, StepPublication, monster_trap, tile_mechanics};
 pub(super) use special_movement::door_step_out_destination;
 

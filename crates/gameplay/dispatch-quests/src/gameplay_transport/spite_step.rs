@@ -4,6 +4,7 @@
 //! callback uses the physical Item ledger and the same movement reservation.
 //! SQL uncertainty retains that original translation and its exact Items.
 
+use crate::durability::spell_owner_commit::SpellLanePermit;
 pub mod creature;
 
 #[cfg(any(test, feature = "test-support"))]
@@ -17,6 +18,12 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpell
 use oteryn_gameplay_dispatch_core::gameplay_transport::spite_step::PendingStep;
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::Arc;
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    pub static STEP_SPITE_RESOLUTION_FAULT:
+        (crate::foundation::ExactActorRef, crate::foundation::GameSessionId, std::cell::Cell<bool>);
+}
 
 /// Called synchronously at the physical movement commit, before field cleanup
 /// awaits. The paced caller also covers the synchronous entry-room fallback;
@@ -168,5 +175,53 @@ pub async fn pause_captured_step_for_test() {
     if let Ok(entered) = SPITE_STEP_CAPTURED_TEST_BARRIER.try_with(Arc::clone) {
         entered.notify_one();
         std::future::pending::<()>().await;
+    }
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    pub async fn resolve_spite_steps(
+        &self,
+        permit: &SpellLanePermit,
+    ) -> Result<bool, oteryn_gameplay_dispatch_core::gameplay_transport::LaneStepError> {
+        #[cfg(any(test, feature = "test-support"))]
+        if STEP_SPITE_RESOLUTION_FAULT.try_with(|(actor, session, fired)| {
+            if !fired.get() && self.states.step_publications.contains(*actor, *session) {
+                fired.set(true);
+                true
+            } else {
+                false
+            }
+        }) == Ok(true)
+        {
+            return Ok(false);
+        }
+        // A preceding field COMMIT must install or prove rollback first. The
+        // retained source reservation already protects this exact translation.
+        if permit.has_unresolved() {
+            return Ok(false);
+        }
+        // Every entry is one actual admitted actor's already committed movement;
+        // a pass snapshots that finite queue, without a new retry budget.
+        let count = self
+            .states
+            .spell_states
+            .lock()
+            .await
+            .spite_steps
+            .pending
+            .iter()
+            .map(|pending| pending.movement.callback_count().saturating_add(1))
+            .sum::<usize>();
+        for _ in 0..count {
+            self.resolve_one_spite_step(permit).await?;
+        }
+        Ok(self
+            .states
+            .spell_states
+            .lock()
+            .await
+            .spite_steps
+            .pending
+            .is_empty())
     }
 }

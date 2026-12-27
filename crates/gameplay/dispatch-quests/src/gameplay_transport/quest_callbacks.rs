@@ -2421,8 +2421,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .iter()
                 .all(|callback| callback.effects.paired_transform.is_some())
         {
-            self.host
-                .refresh_quest_session(command.game_session_id, true)
+            self.refresh_quest_session(command.game_session_id, true)
                 .await;
         }
         if selected

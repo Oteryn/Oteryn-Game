@@ -21,7 +21,9 @@ use crate::durability::character_revision_sequencer::RevisionSlot;
 use crate::durability::command_replay::CommandReceipt;
 use crate::durability::creature_source_items::RottenPortalCallback;
 use crate::durability::item_loop_move::HouseMoveBinding;
+use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::item_use::ItemUseInventory;
 use crate::durability::monster_turn_facts::{FactArea, MonsterTurnFacts};
 use crate::durability::quest_world_callback::QuestWorldContext;
 use crate::durability::reward_claim_mint::{RewardClaimMintError, RewardClaimMintOutcome};
@@ -50,9 +52,11 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::ReceiptOut
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
     AdmittedSession, UseCommand, UseOutcome,
 };
+use oteryn_gameplay_dispatch_core::gameplay_transport::cosmetic_item_use::QuestItemCommand;
 use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::{Hosted, ImbuementHost};
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{LoopMove, LoopMoveResult};
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::{ItemKey, SessionItemView};
 use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::DrainOutcome;
 use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::AdmissionPosition;
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::LoopGroundOverlay;
@@ -65,10 +69,13 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::source_boss_exit::SourceB
 use oteryn_gameplay_dispatch_core::gameplay_transport::source_volatile_items::SourceVolatileProjection;
 use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator::RegisteredSpellAccessOwner;
 use oteryn_gameplay_dispatch_core::gameplay_transport::vocation_choice::RetainedNpcVocation;
+use oteryn_gameplay_encounters::bosses::rotten_blood::RoomPosition;
 use oteryn_gameplay_quests::quest::quest_scripts::Condition;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
+use oteryn_protocol_oteryn::actor_spell::SpellTargetPosition;
 use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
 use oteryn_protocol_oteryn::world_spatial::WorldSpatialObservation;
 use std::future::Future;
 use std::sync::Arc;
@@ -186,12 +193,6 @@ pub trait QuestHost: ImbuementHost + Sync {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> impl Future<Output = bool>;
-
-    fn refresh_quest_session(
-        &self,
-        session: GameSessionId,
-        insert: bool,
-    ) -> impl Future<Output = ()>;
 
     fn special_movement_policy(
         &self,
@@ -455,4 +456,27 @@ pub trait QuestHost: ImbuementHost + Sync {
         admitted: AdmittedSession,
         proof: SourceBossExitProof,
     ) -> impl Future<Output = Result<NativeActivityOutcome, ()>>;
+
+    fn bigfoot_tool_feedback(
+        &self,
+        request: QuestItemCommand,
+        tool: &str,
+        views: Option<&SessionItemView>,
+        used_on: &oteryn_protocol_oteryn::world_object::MapUseTarget,
+        target: Option<ItemKey>,
+        inventory: &ItemUseInventory,
+    ) -> impl Future<Output = Result<Option<UseDisposition>, ()>>;
+
+    fn fluid_pour_target(
+        &self,
+        map: &BundleMap,
+        callbacks: &[Callback],
+        position: SpellTargetPosition,
+    ) -> Option<WorldObjectTarget>;
+
+    fn is_destroy_weapon(&self, item_id: u32) -> bool;
+
+    fn item_id(&self, definition: &TypedDefinitionRef) -> Option<u32>;
+
+    fn near(&self, a: RoomPosition, b: RoomPosition, r: u32) -> bool;
 }

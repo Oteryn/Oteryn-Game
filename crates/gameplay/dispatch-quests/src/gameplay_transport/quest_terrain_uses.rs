@@ -76,7 +76,6 @@ pub async fn after_tool(
     });
     if keys.len() != before {
         owner
-            .host
             .refresh_quest_session(command.game_session_id, false)
             .await;
     }

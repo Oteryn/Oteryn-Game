@@ -29,6 +29,7 @@ use oteryn_gameplay_quests::quest::quest_scripts::{Area, Direction, FormHealth, 
 use oteryn_gameplay_quests::quest::quest_scripts::{Check, Condition};
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_protocol_oteryn::world_object::UseIntent;
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
@@ -813,5 +814,45 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         if let (Some(effect), Some(at)) = (condition.effect, place_of(runtime, turn.actor)) {
             map.facts.emit_movement_effect(tile(at), effect);
         }
+    }
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    /// Asks the scripts of a carried-item row. Nothing means that a condition refused the use.
+    pub async fn admit_reward_scripts(
+        &self,
+        callback: &str,
+        actor: ExactActorRef,
+        command: CommandRef,
+        intent: &UseIntent,
+    ) -> Option<RewardScripts<'_>> {
+        let registry = &self.states.quest_callbacks.scripts;
+        if quest_scripts::of_callback(callback).is_empty() {
+            return Some(RewardScripts {
+                registry,
+                pending: None,
+            });
+        }
+        // The tile of the creature that the item is used on, else the player's own.
+        let (target, at) = {
+            let runtime = self.runtime.lock().await;
+            let target = intent.use_with.and_then(|wanted| {
+                let entities = runtime.visible_entities();
+                let target = entities.creatures.iter().find(|creature| {
+                    creature.actor.placement_identity() == wanted.identity
+                        && creature.generation == wanted.generation
+                });
+                target.map(|creature| creature.actor)
+            });
+            (target, place_of(&runtime, target.unwrap_or(actor))?)
+        };
+        let mut turn = Turn::of_player(actor, command, at);
+        turn.target = target;
+        self.scripts_admit(callback, &turn)
+            .await
+            .then(|| RewardScripts {
+                registry,
+                pending: Some((callback.to_owned(), turn)),
+            })
     }
 }

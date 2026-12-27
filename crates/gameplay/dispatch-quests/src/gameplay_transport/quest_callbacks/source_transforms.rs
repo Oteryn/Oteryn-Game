@@ -132,7 +132,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         ) {
             return rejected();
         }
-        self.host.refresh_quest_session(session, false).await;
+        self.refresh_quest_session(session, false).await;
         Ok(Some(UseOutcome {
             disposition: UseDisposition::Committed,
             ..UseOutcome::rejected()
@@ -171,8 +171,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             selected.retain(|callback| callback.key == pending.callback);
             return;
         }
-        self.host
-            .refresh_quest_session(command.game_session_id, true)
+        self.refresh_quest_session(command.game_session_id, true)
             .await;
         let Ok(sessions) = self.states.quest_sessions.lock() else {
             selected.clear();

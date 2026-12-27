@@ -298,7 +298,7 @@ pub async fn settle_owed_collects_inner(
         }
     }
     if paid {
-        owner.host.refresh_quest_session(session, false).await;
+        owner.refresh_quest_session(session, false).await;
     }
     if owed.len() == 64 {
         owner.schedule_quest_refresh(session);

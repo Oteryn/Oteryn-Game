@@ -88,9 +88,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 cache.hits.acknowledge(&pending);
             }
             if accepted {
-                self.host
-                    .refresh_quest_session(pending.session, false)
-                    .await;
+                self.refresh_quest_session(pending.session, false).await;
             } else {
                 self.schedule_quest_refresh(pending.session);
             }

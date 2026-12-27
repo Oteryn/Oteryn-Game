@@ -21,7 +21,9 @@ use crate::durability::character_revision_sequencer::RevisionSlot;
 use crate::durability::command_replay::CommandReceipt;
 use crate::durability::creature_source_items::RottenPortalCallback;
 use crate::durability::item_loop_move::HouseMoveBinding;
+use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::item_use::ItemUseInventory;
 use crate::durability::monster_turn_facts::{FactArea, MonsterTurnFacts};
 use crate::durability::quest_world_callback::QuestWorldContext;
 use crate::durability::reward_claim_mint::{RewardClaimMintError, RewardClaimMintOutcome};
@@ -46,9 +48,11 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::combat_lock_fact::CombatL
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
     AdmittedSession, UseCommand, UseOutcome,
 };
+use oteryn_gameplay_dispatch_core::gameplay_transport::cosmetic_item_use::QuestItemCommand;
 use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{LoopMove, LoopMoveResult};
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::{ItemKey, SessionItemView};
 use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::DrainOutcome;
 use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::AdmissionPosition;
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::LoopGroundOverlay;
@@ -66,9 +70,12 @@ use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scene_
 };
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::BossWaits;
 use oteryn_gameplay_dispatch_quests::gameplay_transport::rotten_blood_callbacks::SourcePrefix;
+use oteryn_gameplay_encounters::bosses::rotten_blood::RoomPosition;
 use oteryn_gameplay_quests::quest::quest_scripts::Condition;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
+use oteryn_protocol_oteryn::actor_spell::SpellTargetPosition;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
 use oteryn_protocol_oteryn::world_spatial::WorldSpatialObservation;
 use std::sync::Arc;
 
@@ -240,10 +247,6 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
     ) -> bool {
         ComposedFreshAdmission::refresh_pvp_locks_for_use(self, actor, session).await
-    }
-
-    async fn refresh_quest_session(&self, session: GameSessionId, insert: bool) {
-        ComposedFreshAdmission::refresh_quest_session(self, session, insert).await;
     }
 
     async fn special_movement_policy(
@@ -621,5 +624,45 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         proof: SourceBossExitProof,
     ) -> Result<NativeActivityOutcome, ()> {
         ComposedFreshAdmission::return_source_boss_exit(self, admitted, proof).await
+    }
+
+    async fn bigfoot_tool_feedback(
+        &self,
+        request: QuestItemCommand,
+        tool: &str,
+        views: Option<&SessionItemView>,
+        used_on: &oteryn_protocol_oteryn::world_object::MapUseTarget,
+        target: Option<ItemKey>,
+        inventory: &ItemUseInventory,
+    ) -> Result<Option<UseDisposition>, ()> {
+        ComposedFreshAdmission::bigfoot_tool_feedback(
+            self, request, tool, views, used_on, target, inventory,
+        )
+        .await
+    }
+
+    fn fluid_pour_target(
+        &self,
+        map: &BundleMap,
+        callbacks: &[Callback],
+        position: SpellTargetPosition,
+    ) -> Option<WorldObjectTarget> {
+        oteryn_gameplay_dispatch_items::gameplay_transport::mount_taming::fluid_pour_target(
+            map, callbacks, position,
+        )
+    }
+
+    fn is_destroy_weapon(&self, item_id: u32) -> bool {
+        oteryn_gameplay_dispatch_house::gameplay_transport::house_furnishing::is_destroy_weapon(
+            item_id,
+        )
+    }
+
+    fn item_id(&self, definition: &TypedDefinitionRef) -> Option<u32> {
+        oteryn_gameplay_dispatch_house::gameplay_transport::house_destroy::item_id(definition)
+    }
+
+    fn near(&self, a: RoomPosition, b: RoomPosition, r: u32) -> bool {
+        oteryn_gameplay_dispatch_monsters::gameplay_transport::rotten_blood_callbacks::near(a, b, r)
     }
 }

@@ -837,9 +837,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             }
             drop(slot);
             if changed {
-                self.host
-                    .refresh_quest_session(recipient.session, false)
-                    .await;
+                self.refresh_quest_session(recipient.session, false).await;
             }
         }
         Ok(())

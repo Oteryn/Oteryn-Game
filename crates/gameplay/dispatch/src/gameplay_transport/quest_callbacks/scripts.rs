@@ -16,7 +16,6 @@ use oteryn_gameplay_quests::quest::quest_scripts::Check;
 #[allow(unused_imports)]
 use oteryn_gameplay_quests::quest::quest_scripts::LockScope;
 use oteryn_gameplay_quests::quest::quest_scripts::{Action, Area, Condition, Killers, Script};
-use oteryn_protocol_oteryn::world_object::UseIntent;
 #[cfg(test)]
 #[allow(unused_imports)]
 use std::collections::BTreeSet;
@@ -37,7 +36,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts:
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::spawn_on_entry;
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{
-    BossWaits, Guards, place_of,
+    BossWaits, Guards,
 };
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{
     Look, Paid, failing,
@@ -99,23 +98,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         waits: &BossWaits,
     ) -> bool {
         self.quests().admits(map, arg2, turn, script, waits)
-    }
-
-    pub(super) async fn scripts_admit(&self, callback: &str, turn: &Turn) -> bool {
-        self.quests().scripts_admit(callback, turn).await
-    }
-
-    pub(in crate::gameplay_transport) async fn use_tool_script(
-        &self,
-        actor: ExactActorRef,
-        command: UseCommand,
-        intent: &UseIntent,
-        source: Option<[u8; 16]>,
-        key: u64,
-    ) -> Option<UseOutcome> {
-        self.quests()
-            .use_tool_script(actor, command, intent, source, key)
-            .await
     }
 
     pub(in crate::gameplay_transport) fn play(

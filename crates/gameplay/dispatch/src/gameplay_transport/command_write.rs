@@ -22,7 +22,7 @@ pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write:
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::{
     forget_failed_read, park_unsaved_corpse, prewrite_checkout_parked, record_definitive_refusal,
-    record_prewrite_read_error, repeat_cancelled_read,
+    record_prewrite_read_error,
 };
 
 #[cfg(test)]
