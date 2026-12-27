@@ -397,6 +397,40 @@ async fn defeat_root_guards(
         .ok_or("encounter")?;
     let player = room.players.first().ok_or("player")?;
     relocate(o, a, player.from).await?;
+    let actor = a.runtime_actor.ok_or("actor")?;
+    assert!(
+        o.refresh_source_party_presence(actor, a.game_session_id)
+            .await
+    );
+    {
+        let runtime = o.runtime.lock().await;
+        let states = o.states.spell_states.lock().await;
+        assert!(
+            states
+                .get(&runtime, actor, a.game_session_id)
+                .ok_or("live character")?
+                .character_facts()
+                .level
+                >= room.minimum_level
+        );
+        crate::gameplay_transport::grizzly_kills::capture_encounter_admission(
+            o,
+            &runtime,
+            &[(actor, a.game_session_id)],
+        )
+        .map_err(debug)?;
+    }
+    assert_eq!(at(o, a).await?, player.from);
+    let selector = callbacks
+        .iter()
+        .find(|c| c.selector.native.as_ref() == Some(entry))
+        .ok_or("roots callback")?;
+    assert!(crate::gameplay_transport::quest_callbacks::matches(
+        o.bundle_map().ok_or("map")?,
+        selector,
+        crate::map::view::placement_key(tile(entry.position), entry.ordinal)
+            .ok_or("roots placement")?
+    ));
     assert_eq!(
         native::use_object(o, a, entry.position, entry.ordinal).await?,
         UseDisposition::Committed,
