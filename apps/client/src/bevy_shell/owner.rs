@@ -635,7 +635,7 @@ impl HostOwner {
         self.finish_forget_intent();
         self.flush_local_saves();
         // An explicit device revocation has already recorded its intent on disk.
-        if let Some(entry) = self.entry.take() {
+        if let Some(mut entry) = self.entry.take() {
             entry.cancel_entry();
             entry.shutdown();
         }

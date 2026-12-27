@@ -3,7 +3,6 @@ use super::route::{Entry, PingCell};
 use super::*;
 use crate::bevy_shell::login::EntryArt;
 use crate::bevy_shell::preview_selection::{Availability, capacity};
-use bevy::text::LetterSpacing;
 
 const COLS: [f32; 5] = [22., 24., 14., 20., 20.];
 
