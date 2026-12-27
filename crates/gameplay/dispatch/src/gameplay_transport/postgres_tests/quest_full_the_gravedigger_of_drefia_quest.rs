@@ -19,6 +19,7 @@ use crate::gameplay_transport::connection::{
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::{
     loader::load_embedded_quest_state,
     reward_callbacks,
@@ -162,6 +163,9 @@ async fn play(h: &Harness) -> TestResult {
         8,
     )?;
     deps.combat_room = Some(room);
+    native
+        .install_companion_policies(deps.runtime.get_mut())
+        .map_err(debug)?;
     let (consumer, clock, premium_pin, _) = purchase_fixture::current(id(40));
     h.root
         .latch_premium_activation(
