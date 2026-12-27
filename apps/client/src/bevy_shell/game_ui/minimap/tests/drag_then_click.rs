@@ -70,11 +70,13 @@ fn a_click_after_a_minimap_drag_walks_to_the_tile_now_under_the_pointer() -> Tes
     let centre = pointer_layout::center(&app, image)?;
     pointer_layout::hit(&mut app, centre, image)?;
     // The pointer that `hit` left is the mouse; Startup already ran, so no second one appears.
-    app.add_message::<WindowEvent>().add_plugins((
-        bevy::picking::input::PointerInputPlugin,
-        bevy::picking::PickingPlugin,
-        bevy::picking::InteractionPlugin,
-    ));
+    app.add_message::<WindowEvent>()
+        .add_message::<bevy::input::touch::TouchInput>()
+        .add_plugins((
+            bevy::picking::input::PointerInputPlugin,
+            bevy::picking::PickingPlugin,
+            bevy::picking::InteractionPlugin,
+        ));
     let window = app
         .world_mut()
         .query_filtered::<Entity, With<PrimaryWindow>>()

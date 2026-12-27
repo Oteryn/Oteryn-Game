@@ -93,7 +93,7 @@ fn gliding(
             step_duration_ms: 60_000,
             ..Default::default()
         });
-        place(view, entity.clone())?;
+        place(view, entity)?;
         view.set_presentations(vec![VisibleAppearance {
             entity,
             look: None,

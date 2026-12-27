@@ -27,7 +27,7 @@ fn guild_message_of_the_day_is_a_visible_console_line() -> TestResult {
                 Ok(())
             })?;
             assert!(client.link()?.open_guild_chat());
-            client.shown("the message of the day", |app| {
+            let shown = client.shown("the message of the day", |app| {
                 let world = app.world_mut();
                 world
                     .query::<(Entity, &EditableText)>()
@@ -38,7 +38,21 @@ fn guild_message_of_the_day_is_a_visible_console_line() -> TestResult {
                             .contains("Message of the Day: Hail")
                             .then_some(entity)
                     })
-            })?;
+            });
+            if let Err(error) = shown {
+                let world = client.app.world_mut();
+                let texts: Vec<_> = world
+                    .query::<&EditableText>()
+                    .iter(world)
+                    .map(|text| text.value().to_string())
+                    .collect();
+                let panel = client.link()?.chat_panel();
+                return Err(format!(
+                    "{error}; texts {texts:?}; notice {:?}; current {:?}; channels {:?}",
+                    panel.guild_motd_notice, panel.console.current, panel.console.channels
+                )
+                .into());
+            }
         }
         Ok(())
     })

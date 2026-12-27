@@ -6,7 +6,10 @@ use oteryn_client_runtime::pvp_expert::{
     decode_expert_fight_modes,
 };
 
-fn find(app: &mut App, wanted: fn(Command) -> bool) -> Option<Entity> {
+/// Tells one mode button from the others.
+type Button = fn(Command) -> bool;
+
+fn find(app: &mut App, wanted: Button) -> Option<Entity> {
     let world = app.world_mut();
     world
         .query::<(Entity, &HudAction)>()
@@ -56,7 +59,7 @@ fn secure_mode_click_queues_the_opposite_secure_mode() -> TestResult {
 
 #[test]
 fn expert_mode_clicks_queue_each_opened_mode() -> TestResult {
-    let choices: [(ExpertMode, fn(Command) -> bool); 3] = [
+    let choices: [(ExpertMode, Button); 3] = [
         (ExpertMode::WhiteHand, |command| {
             matches!(command, Command::Expert(1))
         }),

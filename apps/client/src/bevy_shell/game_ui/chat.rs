@@ -524,7 +524,7 @@ fn project(
     let composer_mode = match panel.console.mode {
         oteryn_client_ui::chat::ComposerMode::On => {
             if pl {
-                "Czat wÅ‚."
+                "Czat wł."
             } else {
                 "Chat On"
             }
@@ -539,7 +539,7 @@ fn project(
         oteryn_client_ui::chat::ComposerMode::Off
         | oteryn_client_ui::chat::ComposerMode::Temporary => {
             if pl {
-                "Czat wyÅ‚."
+                "Czat wył."
             } else {
                 "Chat Off"
             }

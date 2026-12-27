@@ -130,12 +130,15 @@ impl PlayView {
                         })
                         .flatten();
                 } else {
-                    self.walk = Glide::new(from, self.own, duration).map(|glide| {
-                        let glide = previous.map_or(glide, |(old, start)| {
-                            glide.continuing(old, now.saturating_duration_since(start))
-                        });
-                        (glide, now)
-                    });
+                    // The step's own visibility update may arrive first and start the walk.
+                    self.walk = Glide::new(from, self.own, duration)
+                        .map(|glide| {
+                            let glide = previous.map_or(glide, |(old, start)| {
+                                glide.continuing(old, now.saturating_duration_since(start))
+                            });
+                            (glide, now)
+                        })
+                        .or(self.walk);
                 }
             }
         }

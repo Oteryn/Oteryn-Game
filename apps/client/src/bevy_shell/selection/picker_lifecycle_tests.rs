@@ -251,7 +251,7 @@ fn character_roster_scrolls_and_shows_server_names_and_optional_emblems()
         "Pokaż emblematy",
         "Character 0",
         "Antica",
-        "Automatyczny",
+        "Antica  /  Automatyczny",
     ] {
         assert!(labels.iter().any(|text| text == label), "{label}");
     }
