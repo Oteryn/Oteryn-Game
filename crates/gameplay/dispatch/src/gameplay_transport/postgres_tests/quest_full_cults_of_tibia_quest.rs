@@ -6,6 +6,7 @@ use super::{
     classic_quests_fixtures::{install, talk},
     fixture::Harness,
     quest_world_callbacks_fixtures::scenario::quest_npc_scenario,
+    rottin_rewards_fixtures::experience,
 };
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use std::{collections::BTreeMap, time::Instant};
@@ -58,6 +59,7 @@ fn gerimor_to_barkless_trials() -> TestResult {
                         .ok_or("Barkless track")?;
                     let [gerimor, tigo] =
                         install(owner, a, ["oteryn:npc.gerimor", "oteryn:npc.tigo"]).await?;
+                    let before = experience(h).await?;
                     let mut expected = BTreeMap::new();
                     talk(owner, a, gerimor, 100, "hi").await?;
                     super::questpc2_oldrak_fixtures::unoffered_yes(owner, a, gerimor, 101).await?;
@@ -97,10 +99,14 @@ fn gerimor_to_barkless_trials() -> TestResult {
                             .any(|s| s.starts_with("You have not finished your work yet."))
                     );
                     assert_eq!(progress(h, quest).await?, expected);
-                    let receipts: i64 =
-                        sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts")
-                            .fetch_one(&h.pool)
-                            .await?;
+                    let receipts: i64 = sqlx::query_scalar(
+                        "SELECT count(*) FROM game_character_quest_receipts
+                             WHERE quest_key=$1 AND character_id=encode($2,'hex')::uuid",
+                    )
+                    .bind(quest)
+                    .bind(super::fixture::id(41).as_slice())
+                    .fetch_one(&h.pool)
+                    .await?;
                     assert_eq!(receipts, 7, "one receipt per confirmed assignment");
                     talk(owner, a, gerimor, id + 3, "bye").await?;
                     // Crystal 201189f8 tigo.lua:58-99. Observe the door handoff without
@@ -113,6 +119,11 @@ fn gerimor_to_barkless_trials() -> TestResult {
                             talk(owner, a, tigo, 200 + u64::try_from(offset)?, word).await?;
                         eprintln!("Tigo {word}: {reply:?}");
                     }
+                    assert_eq!(
+                        experience(h).await?,
+                        before,
+                        "no XP before a completed report"
+                    );
                     let state = progress(h, quest).await?;
                     assert_eq!(state.get(&format!("{prefix}barkless/mission")), Some(&1));
                     eprintln!(
