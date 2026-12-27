@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from live_preset import compile_preset, run
+from live_preset import compile_preset, run, sync_typography
 
 BAR = (b"id: options\r\nlayout:\r\n  type: grid\r\n  cell-size: 20 20\r\n"
        b"  cell-spacing: 2\r\nPanel\r\n  cell-size: 20 20\r\n")
@@ -29,6 +29,14 @@ class LivePreset(unittest.TestCase):
                     run(preset,bar,False)
                 self.assertEqual(bar.read_bytes(),BAR)
                 self.assertEqual(sheet.read_bytes(),b"{}")
+
+    def test_typography_is_independent_of_grid(self):
+        changed = b"// Oteryn typography: 0 1 0\n" + BAR
+        self.assertEqual(sync_typography(BAR, changed), changed)
+        baseline = BAR.replace(b"20 20", b"19 19")
+        self.assertEqual(sync_typography(BAR, changed, baseline), changed.replace(b"20 20", b"19 19"))
+        with self.assertRaises(RuntimeError):
+            sync_typography(BAR, changed.replace(b"20 20", b"19 19"))
 
     def test_bad_grid(self):
         for pair in ([20,4],[12,3],[22,0],[20,False]):

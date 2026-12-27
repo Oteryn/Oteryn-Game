@@ -77,6 +77,17 @@ def compile_preset(preset, base, sidebar):
     return result, sidebar
 
 
+def sync_typography(expected, observed, baseline=None):
+    """F10 can change the typography header independently of grid rules."""
+    header = re.compile(rb"^// Oteryn typography: (?:-1|[012]) [01] [01]\r?\n")
+    if header.sub(b"", expected, count=1) != header.sub(b"", observed, count=1):
+        raise RuntimeError("External sidebar edit detected. Review before restarting.")
+    if baseline is None:
+        return observed
+    match = header.match(observed)
+    return (match.group() if match else b"") + header.sub(b"", baseline, count=1)
+
+
 def run(preset, sidebar, watch):
     sheet = sidebar.with_name("widget-styles.json")
     original = current = (sheet.read_bytes(), sidebar.read_bytes())
@@ -92,8 +103,13 @@ def run(preset, sidebar, watch):
                     raise
                 print("Keeping last good style:", exc, flush=True)
             else:
-                if (sheet.read_bytes(), sidebar.read_bytes()) != current:
-                    raise RuntimeError("External edit detected. Restart after reviewing the files.")
+                if sheet.read_bytes() != current[0]:
+                    raise RuntimeError("External stylesheet edit detected. Review before restarting.")
+                observed = sync_typography(current[1], sidebar.read_bytes())
+                if observed != current[1]:
+                    original = (original[0], sync_typography(current[1], observed, original[1]))
+                    current = (current[0], observed)
+                    new = compile_preset(json.loads(raw), *original)
                 if new[0] != current[0]:
                     publish(sheet, current[0], new[0])
                 try:
