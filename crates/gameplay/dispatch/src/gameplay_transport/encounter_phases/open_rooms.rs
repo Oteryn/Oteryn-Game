@@ -25,17 +25,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.quests()
             .wake_open_rooms(runtime, states, cells, now_us);
     }
-
-    pub(in crate::gameplay_transport) fn start_open_fight(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &ChannelSpellStates,
-        cells: &crate::content::NativeEntryMovementCells,
-        start: &OpenStart<'_>,
-    ) -> Result<(), CarrierError> {
-        self.quests()
-            .start_open_fight(runtime, states, cells, start)
-    }
 }
 
 #[cfg(test)]

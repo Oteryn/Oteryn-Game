@@ -98,7 +98,7 @@ pub(in crate::gameplay_transport) async fn step_in(
     }
 }
 
-pub(super) fn committed(
+pub(in crate::gameplay_transport) fn committed(
     owner: &super::super::super::ComposedFreshAdmission<'_, '_, '_>,
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,

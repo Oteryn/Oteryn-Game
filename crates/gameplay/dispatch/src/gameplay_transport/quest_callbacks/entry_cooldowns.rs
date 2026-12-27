@@ -1,28 +1,18 @@
 //! The lever of a native fight writes the cooldown of its boss for the whole party, with the paid
 //! entry of `court_warlock`.
-use super::court_warlock::{SourceBossMember, time_in_words};
+use super::court_warlock::SourceBossMember;
 use super::*;
 use crate::durability::boss_encounter::SourceBossLever;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+#[cfg(test)]
 use oteryn_gameplay_quests::quest::entry_cooldowns as source;
-use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::entry_cooldowns::POFF;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::entry_cooldowns::lever_of;
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::entry_cooldowns::{lever};
-
-/// Crystal data/libs/functions/boss_lever.lua:196-209: what the waiting player reads and what the
-/// player at the lever reads about another one.
-fn wait_words(name: &str, left: u64) -> (String, String) {
-    let rest = format!("{} to face {name} again!", time_in_words(left));
-    (
-        format!("You have to wait {rest}"),
-        format!("A member in your team has to wait {rest}"),
-    )
-}
+#[cfg(test)]
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::entry_cooldowns::wait_words;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Tells a refused party who has to wait and how long. Another reason for the refusal, and a
-    /// time that could not be read, stay without words.
     pub(super) async fn tell_entry_waits(
         &self,
         map: &BundleMap,
@@ -31,26 +21,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         members: &[SourceBossMember],
         party: &[CurrentCharacterItemFence],
     ) {
-        let Some(row) = source::of_boss(lever.boss()) else {
-            return;
-        };
-        for (&(_, position, member, _), fence) in members.iter().zip(party) {
-            let left = self
-                .root
-                .read_boss_cooldown_left(self.character, self.holder, *fence, row.boss_key)
-                .await;
-            let Ok(Some(left @ 1..)) = left else {
-                continue;
-            };
-            let (own, about) = wait_words(row.name, left);
-            self.states.chat.push_quest_feedback(member, &own);
-            if member != session {
-                self.states.chat.push_quest_feedback(session, &about);
-            }
-            if let Some(at) = native(position.position()) {
-                map.facts.emit_movement_effect(at, POFF);
-            }
-        }
+        self.quests()
+            .tell_entry_waits(map, lever, session, members, party)
+            .await;
     }
 }
 

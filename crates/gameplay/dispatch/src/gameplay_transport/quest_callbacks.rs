@@ -33,7 +33,6 @@ mod effects;
 mod encounter;
 mod endurance;
 mod entry_cooldowns;
-pub(super) use encounter::room_contains;
 pub(super) mod erayo;
 mod execute;
 mod fireworks;
@@ -197,239 +196,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session: GameSessionId,
     ) -> bool {
-        let tomb_reserved = self
-            .states
-            .quest_callbacks
-            .records
-            .lock()
-            .map_or(true, |records| {
-                records
-                    .get(&session)
-                    .is_some_and(|record| record.ground_actors.is_some())
-            });
-        if tomb_reserved {
-            self.reconcile_quest_callback_receipts(session).await
-        } else {
-            self.reconcile_ground_use_receipt(session).await
-        }
+        self.quests()
+            .reconcile_reserved_uses_before_control_loss(session)
+            .await
     }
 
-    /// Resolve a closed transport's reserved USE before the session stream can reopen.
-    /// Historical receipt recovery can settle a reserved actor effect in its original owner.
     pub(super) async fn reconcile_quest_callback_receipts(&self, session: GameSessionId) -> bool {
-        if !self.reconcile_scene_receipts_for_session(session).await
-            || !self.reconcile_ground_use_receipt(session).await
-            || !self.reconcile_soul_war_reward_receipts(session).await
-            || !self.reconcile_mummy_use(session).await
-        {
-            return false;
-        }
-        let pending = match self.states.quest_callbacks.records.lock() {
-            Ok(records) => records
-                .get(&session)
-                .into_iter()
-                .filter(|p| matches!(p.cause, QuestCause::Use(_)) && !p.ingress_settled)
-                .cloned()
-                .collect::<Vec<_>>(),
-            Err(_) => return false,
-        };
-        if pending.is_empty() {
-            return true;
-        }
-        if pending.iter().any(|pending| {
-            callbacks().iter().any(|callback| {
-                callback.key == pending.callback
-                    && (callback.requires_live_premium()
-                        || callback
-                            .item_reward()
-                            .as_ref()
-                            .is_some_and(|reward| reward.premium))
-            })
-        }) {
-            // Settle delivery before channel locks. A historical receipt still
-            // replays when the current account gate is closed.
-            let _ = self.session_premium_gate(session).await;
-        }
-        let Some(permit) = self.optional_spell_lane_permit().await else {
-            return false;
-        };
-        for pending in pending {
-            let QuestCause::Use(command) = pending.cause else {
-                return false;
-            };
-            let (Some(context), Some(catalogue)) = (pending.context, self.quest_catalogue.as_ref())
-            else {
-                return false;
-            };
-            // Replay the exact durable binding, including a bound carried tool.
-            let context = match pending.selected_tool {
-                Some((source, intent)) => match context.with_selected_tool(source, intent) {
-                    Some(context) => context,
-                    None => return false,
-                },
-                None => context.into(),
-            }
-            .with_paid_arrivals(pending.paid_arrivals);
-            let Ok(Some(fence)) = self.current_quest_fence(pending.session).await else {
-                return false;
-            };
-            let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-            let native = self.active_generation.and_then(|g| g.native_gameplay());
-            let weights = native.map(|n| {
-                crate::gameplay_transport::item_ref_admission::NativeItemWeights(n)
-                    .for_admission(self)
-            });
-            let shared_offering = self.callback_content().iter().any(|callback| {
-                callback.key == pending.callback && callback.shared_encounter_offering().is_some()
-            });
-            let admission = self
-                .callback_content()
-                .iter()
-                .find(|c| c.key == pending.callback)
-                .filter(|c| c.has_item_reward())
-                .and_then(|_| native.zip(weights.as_ref()))
-                .map(|(native, weights)| {
-                    crate::durability::reward_claim_mint::QuestRewardAdmission {
-                        selected_fish: None,
-                        actor_conditions: None,
-                        carried_use: None,
-                        creature_use: None,
-                        peer_use: None,
-
-                        native,
-                        weights,
-                        fee_payment: None,
-                    }
-                });
-            let flame = pending.flame.clone();
-            let launches_fryclops = pending.callback == cook_quest::FIRE;
-            let outcome =
-                if pending.callback == oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY {
-                    let Some(callback) = self
-                        .callback_content()
-                        .iter()
-                        .find(|c| c.key == pending.callback)
-                    else {
-                        return false;
-                    };
-                    let Ok(receipt) = self
-                        .root
-                        .reconcile_tomb_entry(
-                            self.character,
-                            fence.character_id,
-                            command,
-                            callback,
-                            &context,
-                        )
-                        .await
-                    else {
-                        return false;
-                    };
-                    let Some(ground_actors) = &pending.ground_actors else {
-                        return false;
-                    };
-                    ground_actors.release(&mut *self.runtime.lock().await);
-                    match receipt {
-                        Some(receipt) => Ok(QuestTransitionOutcome::AlreadyCommitted(receipt)),
-                        None => Ok(QuestTransitionOutcome::Refused(
-                            oteryn_gameplay_quests::quest::QuestRefusal::StageMismatch,
-                        )),
-                    }
-                } else if let Some(input) = pending.flame {
-                    slot.commit_rotten_flame_use(
-                        self.root,
-                        self.character,
-                        self.holder,
-                        fence,
-                        input,
-                        std::sync::Arc::clone(catalogue),
-                        &permit,
-                    )
-                    .await
-                } else {
-                    slot.commit_world_callback_with_items_selected(
-                        self.root,
-                        self.character,
-                        self.holder,
-                        fence,
-                        QuestTransitionRequest {
-                            transition_key: pending.callback,
-                            cause: pending.cause,
-                        },
-                        std::sync::Arc::clone(catalogue),
-                        &permit,
-                        context,
-                        self.active_generation
-                            .and_then(|generation| generation.native_gameplay()),
-                        admission,
-                        &self.premium_coordinator,
-                    )
-                    .await
-                };
-            let disposition = match outcome {
-
-                Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => UseDisposition::Committed,
-                Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(_)) => return false,
-                Ok(QuestTransitionOutcome::Refused(oteryn_gameplay_quests::quest::QuestRefusal::StageMismatch))
-                    if flame.as_ref().and_then(|input|input.no_change()).is_some()=>UseDisposition::Committed,
-                Ok(_) | Err(_) => UseDisposition::Rejected,
-            };
-            if launches_fryclops {
-                let Some(reservation) = &pending.ground_actors else {
-                    return false;
-                };
-                if !cook_quest::settle(
-                    &mut *self.runtime.lock().await,
-                    reservation,
-                    disposition == UseDisposition::Committed,
-                ) {
-                    return false;
-                }
-            }
-            let offering_publication =
-                if disposition == UseDisposition::Committed && shared_offering {
-                    let Some(map) = self.bundle_map() else {
-                        return false;
-                    };
-                    Some((
-                        map,
-                        self.runtime.lock().await,
-                        self.states.spell_states.lock().await,
-                    ))
-                } else {
-                    None
-                };
-            if self
-                .states
-                .command_ingress
-                .complete_quest_callback(command, disposition)
-                .is_none()
-            {
-                return false;
-            }
-            if let Some((map, runtime, states)) = offering_publication {
-                self.publish_encounter_offering(
-                    &runtime,
-                    map,
-                    pending.key,
-                    pending.revision,
-                    &states.owner_wake,
-                );
-            }
-            let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
-                return false;
-            };
-            if shared_offering {
-                records.remove(&pending.session);
-            } else if disposition == UseDisposition::Committed {
-                if let Some(record) = records.get_mut(&pending.session) {
-                    record.ingress_settled = true;
-                }
-            } else {
-                records.remove(&pending.session);
-            }
-        }
-        true
+        self.quests()
+            .reconcile_quest_callback_receipts(session)
+            .await
     }
 
     #[cfg(test)]
@@ -453,21 +228,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.quests().callback_needs_end_path_settlement(pending)
     }
 
-    /// A paid occurrence or reserved ground effect needs its original actors for settlement.
     pub(super) fn has_pending_paid_quest_callback(&self, session: GameSessionId) -> bool {
-        if self.source_boss_publishing(session) {
-            return true;
-        }
-        self.states
-            .quest_callbacks
-            .records
-            .lock()
-            .map_or(true, |records| {
-                records.values().any(|pending| {
-                    (pending.session == session || pending.participants.contains(&session))
-                        && self.callback_needs_end_path_settlement(pending)
-                })
-            })
+        self.quests().has_pending_paid_quest_callback(session)
     }
 
     pub(super) async fn settle_paid_quest_callbacks(&self, session: GameSessionId) -> bool {
@@ -562,211 +324,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .release_unadmitted_gate(session, actor, expected, callback, cause, object)
     }
 
-    /// Before further player input, reconcile an interrupted commit with its original cause.
-    /// The Channel's existing input gate closes a connection if a result is still unknown.
     pub(super) async fn reconcile_quest_callbacks(&self, session: GameSessionId) -> bool {
-        match self.reconcile_quest_callback_steps(session).await {
-            Ok(()) => true,
-            Err(step) => {
-                super::record_callback_resume_refusal(step);
-                false
-            }
-        }
-    }
-
-    /// The steps of [`Self::reconcile_quest_callbacks`]; an error names the one that refused.
-    async fn reconcile_quest_callback_steps(
-        &self,
-        session: GameSessionId,
-    ) -> Result<(), &'static str> {
-        if !self.reconcile_source_boss(Some(session)).await {
-            return Err("source_boss");
-        }
-        if !self.reconcile_grizzly_boss(session).await {
-            return Err("grizzly_boss");
-        }
-        let session = match self.states.quest_callbacks.records.lock() {
-            Ok(records) => records
-                .iter()
-                .find_map(|(owner, pending)| {
-                    pending.participants.contains(&session).then_some(*owner)
-                })
-                .unwrap_or(session),
-            Err(_) => return Err("records_lock"),
-        };
-        if !self.reconcile_quest_callback_receipts(session).await {
-            return Err("receipts");
-        }
-        let pending = match self.states.quest_callbacks.records.lock() {
-            Ok(p) => p.get(&session).cloned().into_iter().collect::<Vec<_>>(),
-            Err(_) => return Err("records_lock"),
-        };
-        if pending.is_empty() {
-            return Ok(());
-        }
-        let Some(permit) = self.optional_spell_lane_permit().await else {
-            return Err("spell_lane");
-        };
-        for pending in pending {
-            let Some(map) = self.bundle_map() else {
-                return Err("map");
-            };
-            let Some(callback) = self
-                .callback_content()
-                .iter()
-                .find(|c| c.key == pending.callback)
-            else {
-                return Err("callback_content");
-            };
-            let Ok(Some(fence)) = self.current_quest_fence(pending.session).await else {
-                return Err("session_fence");
-            };
-            let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-            if requires_encounter_copy(callback) && !self.prepare_encounter_quest_copy(fence).await
-            {
-                return Err("encounter_copy");
-            }
-            let observation = self
-                .observe_stateless_world_callback(
-                    &permit,
-                    Some(fence),
-                    pending.actor,
-                    pending.session,
-                    map,
-                    callback,
-                    pending.key,
-                    pending.revision,
-                    Some(pending.expected),
-                )
-                .await;
-            let optional_pvp = match self
-                .special_movement_policy(&permit, pending.actor, pending.session)
-                .await
-            {
-                Ok(policy) => policy,
-                Err(busy) => {
-                    super::flag_busy(busy);
-                    return Err("movement_policy");
-                }
-            };
-            if stateless_observation_required(callback) {
-                // A timed-out read has no unknown personal value/receipt to reconcile.
-                // Its now-known result follows the normal native return-on-failure path.
-                let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
-                    return Err("records_lock");
-                };
-                records.remove(&pending.session);
-            }
-            let mut runtime = self.runtime.lock().await;
-            // A cancelled replay of an already settled receipt may have parked a
-            // new turn. Release it under this owner before revalidating the roster.
-            if pending.ingress_settled
-                && let Some(ground_actors) = &pending.ground_actors
-            {
-                ground_actors.release(&mut runtime);
-            }
-            let at_origin = runtime.read_actor_position(pending.actor) == Ok(pending.expected);
-            if pending.ingress_settled
-                && let Some(ground_actors) = &pending.ground_actors
-                && (!at_origin
-                    || map.facts.object_revision(pending.key) != pending.revision
-                    || ground_actors
-                        .actors
-                        .iter()
-                        .any(|actor| runtime.read_actor_position(*actor).is_err()))
-            {
-                // The receipt is settled. A new life, target or object revision
-                // cannot inherit the interrupted effect.
-                drop(runtime);
-                let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
-                    return Err("records_lock");
-                };
-                records.remove(&pending.session);
-                drop(records);
-                self.schedule_quest_refresh(pending.session);
-                continue;
-            }
-            if !at_origin {
-                return Err("actor_moved");
-            }
-            drop(runtime);
-            let mut guards = Some(self.lock_callback_guards().await);
-            let result = match observation {
-                Ok(observation) => {
-                    let execution = Box::pin(self.execute_quest_callback(
-                        &permit,
-                        &mut guards,
-                        Some(pending.expected),
-                        pending.actor,
-                        pending.session,
-                        map,
-                        callback,
-                        pending.key,
-                        pending.revision,
-                        pending.cause,
-                        Some(fence),
-                        Some(&mut slot),
-                        observation.as_ref(),
-                        optional_pvp,
-                        None,
-                        pending.selected_tool.as_ref(),
-                        None,
-                        None,
-                        pending.ingress_settled,
-                        None,
-                        None,
-                        None,
-                        None,
-                    ));
-                    encounter::STEP_ORIGIN
-                        .scope(pending.origin.map(|origin| origin.position()), execution)
-                        .await
-                }
-                Err(disposition) => disposition,
-            };
-            drop(guards);
-            let released = matches!(
-                result,
-                UseDisposition::Rejected | UseDisposition::StaleState
-            ) && self.release_unadmitted_gate(
-                session,
-                pending.actor,
-                pending.expected,
-                callback,
-                pending.cause,
-                (pending.key, pending.revision),
-            );
-            self.apply_spike_transform(callback, result, pending.session)
-                .await;
-            if result != UseDisposition::Committed {
-                if self.has_pending_quest_callback(pending.session) {
-                    return Err("callback_unsettled");
-                }
-                if let Some(origin) = pending.origin {
-                    let (mut runtime, mut states) = self.lock_callback_guards().await;
-                    if runtime.read_actor_position(pending.actor) != Ok(pending.expected) {
-                        if released && result == UseDisposition::StaleState {
-                            continue;
-                        }
-                        return Err("actor_moved");
-                    }
-                    self.refuse_quest_step(
-                        optional_pvp,
-                        &mut runtime,
-                        &mut states,
-                        pending.actor,
-                        pending.session,
-                        map,
-                        callback,
-                        pending.expected,
-                        origin,
-                        false,
-                        None,
-                    );
-                }
-            }
-        }
-        Ok(())
+        self.quests().reconcile_quest_callbacks(session).await
     }
 
     pub(super) async fn use_shared_callback_handle(
@@ -2135,14 +1694,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         origin: MovementPositionSnapshot,
         entered: MovementPositionSnapshot,
     ) -> MovementPositionSnapshot {
-        let position = self
-            .run_step_quest_callbacks(permit, actor, session, origin, entered, None)
-            .await;
-        if cook_quest::left_ratha_apartment(origin.position(), position.position()) {
-            self.retire_departed_visit(actor, session, origin, position)
-                .await;
-        }
-        position
+        self.quests()
+            .step_quest_callback(permit, actor, session, origin, entered)
+            .await
     }
 
     pub(super) fn is_mimar_floor_step(
@@ -2178,20 +1732,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> MovementPositionSnapshot {
         self.quests()
             .rollback_blocked_quest_step(actor, session, generation, origin, entered, callback)
-            .await
-    }
-
-    async fn run_step_quest_callbacks(
-        &self,
-        permit: &SpellLanePermit,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        origin: MovementPositionSnapshot,
-        entered: MovementPositionSnapshot,
-        binding: Option<(&Callback, u64)>,
-    ) -> MovementPositionSnapshot {
-        self.quests()
-            .run_step_quest_callbacks(permit, actor, session, origin, entered, binding)
             .await
     }
 

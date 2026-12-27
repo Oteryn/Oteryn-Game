@@ -19,12 +19,14 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_a
     Killer, Trigger, WornCopies, creature_event, on_map, wait_for_owner,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::{Scripts, Turn};
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::tile;
 use oteryn_gameplay_domain::domain::carrier_values::CarrierError;
 use oteryn_gameplay_entities::OwnerDamageCommand;
 use oteryn_gameplay_entities::carrier::encounter_damage::EncounterDamageRule;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::quest_scripts;
 use oteryn_gameplay_quests::quest::quest_scripts::{Area, Direction, FormHealth, Script};
+use oteryn_gameplay_quests::quest::quest_scripts::{Check, Condition};
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use oteryn_simulation_determinism::{
@@ -520,7 +522,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             };
             if !gone
                 && shown
-                && self.host.admits(
+                && self.admits(
                     map,
                     (&mut runtime, &mut states),
                     &turn,
@@ -606,7 +608,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             scripts.hits = seen;
         }
         for Trigger { script, turn } in started {
-            if self.host.admits(
+            if self.admits(
                 map,
                 (&mut runtime, &mut states),
                 &turn,
@@ -697,7 +699,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 continue;
             };
             let turn = Turn::of_player(actor, CommandRef::new(session, id), at);
-            if self.host.admits(
+            if self.admits(
                 map,
                 (&mut runtime, &mut states),
                 &turn,
@@ -743,7 +745,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 target: None,
                 ..Turn::of_creature(actor, id, at)
             };
-            if self.host.admits(
+            if self.admits(
                 map,
                 (&mut runtime, &mut states),
                 &turn,
@@ -752,6 +754,64 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             ) {
                 self.start_script((&mut runtime, &mut states), map, script, turn);
             }
+        }
+    }
+}
+
+/// The words of a refusal. A retry time that could not be read tells nothing false.
+pub fn refusal_words(condition: &Condition, waits: &BossWaits) -> Option<String> {
+    let message = condition.message.as_deref()?;
+    let Check::BossReady { boss, .. } = &condition.check else {
+        return Some(message.to_owned());
+    };
+    let left = *waits.get(boss.as_str())?;
+    Some(message.replace(
+        "{time}",
+        &crate::gameplay_transport::quest_callbacks::court_warlock::time_in_words(left),
+    ))
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    /// Tells the player why, and takes the player to the landing of the refusal.
+    pub fn refuse(
+        &self,
+        (runtime, states): Guards<'_, '_>,
+        map: &BundleMap,
+        (turn, session): (&Turn, GameSessionId),
+        condition: &Condition,
+        waits: &BossWaits,
+    ) {
+        if let Some(words) = refusal_words(condition, waits) {
+            self.states.chat.push_quest_feedback(session, &words);
+        }
+        if let Some(way) = condition.face {
+            turn_player(runtime, turn.actor, way);
+        }
+        let above = condition.say_at.or_else(|| place_of(runtime, turn.actor));
+        if let (Some(text), Some(at)) = (&condition.say, above) {
+            map.facts
+                .emit_movement_speech(crate::map::facts::MovementSpeech {
+                    speaker: turn.actor,
+                    position: tile(at),
+                    talk_type: 36,
+                    text: text.clone(),
+                    captured_name: None,
+                });
+        }
+        if let Some(to) = condition.to {
+            let left = place_of(runtime, turn.actor);
+            let moved = self.move_player(
+                (&mut *runtime, &mut *states),
+                map,
+                (turn.actor, session),
+                to,
+            );
+            if let (true, Some(effect), Some(left)) = (moved, condition.leave_effect, left) {
+                map.facts.emit_movement_effect(tile(left), effect);
+            }
+        }
+        if let (Some(effect), Some(at)) = (condition.effect, place_of(runtime, turn.actor)) {
+            map.facts.emit_movement_effect(tile(at), effect);
         }
     }
 }

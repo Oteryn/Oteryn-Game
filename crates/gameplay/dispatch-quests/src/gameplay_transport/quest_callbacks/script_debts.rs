@@ -2,12 +2,15 @@
 
 use crate::durability::quest_state::SourceStepOccurrence;
 use crate::foundation::GameSessionId;
+#[cfg(any(test, feature = "test-support"))]
+use crate::foundation::{CommandRef, ExactActorRef};
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_debts::{
     Debt, DebtKey, Lease, Owed, Payment, ScriptDebts,
 };
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 /// How many debts one pass of the Channel pays; the others wait for the next one.
 const PAYMENTS_PER_PASS: usize = 32;
@@ -225,5 +228,65 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     /// An unreadable ledger counts as one open debt.
     pub fn open_script_debts(&self) -> usize {
         self.with_script_debts(|debts| debts.len()).unwrap_or(1)
+    }
+}
+
+/// An end asks this often before its caller has to come again.
+pub const PASSES_AT_END: usize = 3;
+
+pub const PAUSE_AT_END: Duration = Duration::from_millis(100);
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    /// As a script that credits this player.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn owe_credit_for_test(
+        &self,
+        (actor, session): (ExactActorRef, GameSessionId),
+        command: CommandRef,
+        row: &str,
+    ) {
+        let debt = Debt::Credit {
+            callback: row.to_owned(),
+            wearing: &[],
+        };
+        self.with_script_debts(|debts| {
+            debts.owe(Owed {
+                debt,
+                actor,
+                session,
+                command,
+                due_us: 0,
+            });
+        });
+    }
+
+    /// Settle what the scripts owe this session, before it ends or loses its control. `false`
+    /// keeps the end waiting. `last`: nobody comes back to these debts, so one that the rules
+    /// refuse ends here; before that it only waits no longer.
+    pub async fn settle_script_debts(&self, session: GameSessionId, last: bool) -> bool {
+        for pass in 0..PASSES_AT_END {
+            if pass > 0 {
+                tokio::time::sleep(PAUSE_AT_END).await;
+            }
+            let Some(owes) = self.with_script_debts(|debts| debts.of(session).next().is_some())
+            else {
+                return false;
+            };
+            if !owes {
+                return true;
+            }
+            match self.debt_owner(session).await {
+                Ok(Some(_)) => {}
+                Ok(None) => {
+                    self.close_script_debts(session);
+                    return true;
+                }
+                Err(_) => return false,
+            }
+            if self.settle_script_debts_once(session, last).await == AtEnd::Settled {
+                return true;
+            }
+        }
+        false
     }
 }

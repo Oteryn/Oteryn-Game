@@ -10,7 +10,6 @@ use crate::foundation::{ExactActorRef, GameSessionId, MovementPositionSnapshot};
 #[cfg(test)]
 use oteryn_gameplay_quests::quest::grizzly_adams as quest;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::grizzly_boss::Pending;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::grizzly_boss::{Room, local, room};
 
@@ -33,9 +32,5 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.quests()
             .step_grizzly_boss(permit, actor, session, origin, entered)
             .await
-    }
-
-    async fn execute_grizzly_boss(&self, permit: &SpellLanePermit, pending: &Pending) -> bool {
-        self.quests().execute_grizzly_boss(permit, pending).await
     }
 }

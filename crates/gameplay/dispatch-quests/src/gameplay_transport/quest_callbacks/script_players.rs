@@ -132,10 +132,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     ) {
         let waits = BossWaits::new();
         for script in quest_scripts::after_miss(callback) {
-            if self
-                .host
-                .admits(map, (&mut *runtime, &mut *states), turn, script, &waits)
-            {
+            if self.admits(map, (&mut *runtime, &mut *states), turn, script, &waits) {
                 self.start_script((&mut *runtime, &mut *states), map, script, turn.clone());
             }
         }
@@ -309,9 +306,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let (mut runtime, mut states) = self.host.lock_callback_guards().await;
         if states.is_dead(actor)
             || !states.spell_idle(&runtime, actor, session)
-            || !self
-                .host
-                .admits(map, (&mut runtime, &mut states), &turn, script, &waits)
+            || !self.admits(map, (&mut runtime, &mut states), &turn, script, &waits)
         {
             return Some(UseOutcome::rejected());
         }
@@ -341,10 +336,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             };
             let turn = Turn::of_player(actor, own, at);
             let waits = BossWaits::new();
-            if self
-                .host
-                .admits(map, (&mut runtime, &mut states), &turn, script, &waits)
-            {
+            if self.admits(map, (&mut runtime, &mut states), &turn, script, &waits) {
                 self.start_script((&mut runtime, &mut states), map, script, turn);
             }
         }

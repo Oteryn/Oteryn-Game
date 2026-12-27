@@ -13,16 +13,3 @@ pub(super) async fn settle(
     oteryn_gameplay_dispatch_quests::gameplay_transport::quest_kills::settle(&owner.quests(), entry)
         .await
 }
-
-pub(super) async fn resolve_source_party(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    entry: &PendingKillSettlement,
-    frozen: &super::grizzly_kills::FrozenGrizzlyDeath,
-) -> Result<(), DurabilityError> {
-    oteryn_gameplay_dispatch_quests::gameplay_transport::quest_kills::resolve_source_party(
-        &owner.quests(),
-        entry,
-        frozen,
-    )
-    .await
-}

@@ -4,17 +4,7 @@ use super::*;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::encounter::moonsnow::Attempt;
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::encounter::moonsnow::{ENTRY};
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in crate::gameplay_transport::quest_callbacks) fn tick_moonsnow(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        visits: &mut EncounterVisits,
-        map: &BundleMap,
-    ) {
-        self.quests().tick_moonsnow(runtime, states, visits, map);
-    }
-}
+impl ComposedFreshAdmission<'_, '_, '_> {}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn try_moonsnow_fiddle(

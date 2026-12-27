@@ -12,16 +12,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .observe_annihilator_stations(callback, initiator)
             .await
     }
-
-    pub(super) fn transfer_annihilator_group(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        map: &BundleMap,
-        run: &super::timed_encounter::TimedEncounter,
-        now: u64,
-    ) -> bool {
-        self.quests()
-            .transfer_annihilator_group(runtime, states, map, run, now)
-    }
 }

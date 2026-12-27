@@ -4,10 +4,6 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use oteryn_gameplay_quests::quest::reward_callbacks::TemporaryCreature;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) fn prepare_quest_spawn(&self, runtime: &mut ChannelRuntimeV1) -> bool {
-        self.quests().prepare_quest_spawn(runtime)
-    }
-
     pub(in crate::gameplay_transport) fn spawn_quest_creatures(
         &self,
         runtime: &mut ChannelRuntimeV1,
@@ -49,9 +45,5 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.quests()
             .settle_carried_quest_creature(command, actor, committed)
             .await;
-    }
-
-    pub(super) fn drain_temporary_quest_creatures(&self, runtime: &mut ChannelRuntimeV1) {
-        self.quests().drain_temporary_quest_creatures(runtime);
     }
 }
