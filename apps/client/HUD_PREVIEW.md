@@ -137,7 +137,10 @@ sidebar file alone still affects only the compiled defaults.
 
 The importer checks all ten 34 by 34 slots under maininventorypanel/onPanel
 before deriving equipment.row width and column_gap and equipment.column row_gap.
-The 106 by 142 layout uses a two-unit gap. Backpack cells retain their own gap.
+The 106 by 142 layout uses a two-unit gap.
+To adjust the shade behind the icons while retaining the sidebar texture, use
+`{"names":["equipment.backdrop"],"style":{"background":[0,0,0,160]}}`.
+The last channel controls opacity. Remove this rule to restore the native tint. Backpack cells retain their own gap.
 To check that the renderer reads these values, use a temporary preset rule
 `{"names":["equipment.column"],"style":{"row_gap":3}}` at 100% scale.
 The helmet should stay fixed and the boots should move down three pixels.
