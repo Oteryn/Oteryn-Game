@@ -23,7 +23,6 @@ use std::time::Duration;
 use oteryn_gameplay_items::hotkey_search::HotkeyRefusal;
 #[cfg(test)]
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
-use sha2::Sha256;
 
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::RetainedConsumable;
@@ -47,9 +46,11 @@ use crate::content::{
 };
 use crate::durability::character_authority::SERVER_BUILD_ID;
 use crate::durability::item_mint::TypedDefinitionRef;
-use crate::durability::item_transfer::{BackpackEntry, CurrentCharacterItemFence, InventoryItem};
+#[cfg(test)]
+use crate::durability::item_transfer::BackpackEntry;
+use crate::durability::item_transfer::{CurrentCharacterItemFence, InventoryItem};
 use crate::durability::item_use::{
-    ItemUseError, ItemUseFlaskPlan, ItemUseInventory, ItemUseKind, ItemUseOutcome, ItemUseRequest,
+    ItemUseError, ItemUseFlaskPlan, ItemUseInventory, ItemUseKind, ItemUseRequest,
 };
 use crate::durability::spell_owner_commit::SpellLanePermit;
 #[cfg(test)]

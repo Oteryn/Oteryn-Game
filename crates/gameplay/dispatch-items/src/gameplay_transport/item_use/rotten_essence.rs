@@ -4,19 +4,18 @@ use crate::durability::character_authority::SERVER_BUILD_ID;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_use::{ItemUseError, ItemUseFlaskPlan, ItemUseKind, ItemUseRequest};
 use crate::durability::quest_state::{QuestTransitionOutcome, rotten_essence::RottenEssenceUse};
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use crate::foundation::ExactActorRef;
 use crate::gameplay_transport::host::{ItemsHost, ItemsOwner};
 use crate::gameplay_transport::item_use::{UseSource, unix_ms};
 use crate::interaction_chest_use::entry_chest;
-use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::bundle_map_position::bundle_map_position;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::UseCommand;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::pinned_index;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::ConsumableReceipt;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::drome_cube::item_use_commit_unknown;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::rotten_essence::{
-    PendingEssenceUse, current,
+    PendingEssenceUse, current, gate,
 };
-use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::{ConsumableReceipt, ItemUseGate};
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
 use oteryn_gameplay_dispatch_core::gameplay_transport::{command_write, use_admission};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -37,32 +36,6 @@ pub fn binding(source: &UseSource) -> Option<[u8; 32]> {
         _ => return None,
     }
     Some(hash.finalize().into())
-}
-
-pub fn gate<'a>(
-    states: &'a mut ChannelSpellStates,
-    runtime: &ChannelRuntimeV1,
-    actor: ExactActorRef,
-    session: GameSessionId,
-) -> &'a mut ItemUseGate {
-    states.item_uses.0.retain(|(actor, session, _)| {
-        runtime.player_control_facts(*actor, *session).is_ok()
-            || runtime.house_player_control_facts(*actor, *session).is_ok()
-    });
-    if let Some(index) = states
-        .item_uses
-        .0
-        .iter()
-        .position(|(a, s, _)| *a == actor && *s == session)
-    {
-        return &mut states.item_uses.0[index].2;
-    }
-    let index = states.item_uses.0.len();
-    states
-        .item_uses
-        .0
-        .push((actor, session, ItemUseGate::default()));
-    &mut states.item_uses.0[index].2
 }
 
 /// Resolve retained PREPARE before selecting another stack. A cancellation or

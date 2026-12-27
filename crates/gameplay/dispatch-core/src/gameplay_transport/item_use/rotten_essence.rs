@@ -33,3 +33,29 @@ pub fn current(runtime: &ChannelRuntimeV1, actor: ExactActorRef, command: UseCom
             .player_control_facts(actor, command.game_session_id)
             .is_ok_and(|facts| facts.control_loss.is_none())
 }
+
+pub fn gate<'a>(
+    states: &'a mut ChannelSpellStates,
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    session: GameSessionId,
+) -> &'a mut ItemUseGate {
+    states.item_uses.0.retain(|(actor, session, _)| {
+        runtime.player_control_facts(*actor, *session).is_ok()
+            || runtime.house_player_control_facts(*actor, *session).is_ok()
+    });
+    if let Some(index) = states
+        .item_uses
+        .0
+        .iter()
+        .position(|(a, s, _)| *a == actor && *s == session)
+    {
+        return &mut states.item_uses.0[index].2;
+    }
+    let index = states.item_uses.0.len();
+    states
+        .item_uses
+        .0
+        .push((actor, session, ItemUseGate::default()));
+    &mut states.item_uses.0[index].2
+}
