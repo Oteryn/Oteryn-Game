@@ -964,7 +964,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             delivery
         };
         if matches!(delivery, Ok(true)) {
-            let (mut runtime, mut states) = self.host.lock_callback_guards().await;
+            let (mut runtime, mut states) = self.lock_callback_guards().await;
             // The durable delivery row owns recovery even if the live publication conflicts.
             if let Ok(mut records) = self.states.quest_callbacks.records.lock()
                 && records
@@ -2687,7 +2687,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         origin: MovementPositionSnapshot,
         destination: MovementPositionSnapshot,
     ) {
-        let (mut runtime, states) = self.host.lock_callback_guards().await;
+        let (mut runtime, states) = self.lock_callback_guards().await;
         if runtime.bound_attacker_lease(actor, session).is_err()
             || runtime.read_actor_position(actor) != Ok(destination)
         {

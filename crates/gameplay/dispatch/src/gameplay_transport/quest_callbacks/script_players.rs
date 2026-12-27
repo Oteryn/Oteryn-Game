@@ -1,6 +1,5 @@
 //! What a quest script knows about its player's items, the feigned death, items that a player
 //! uses on nothing, and the scripts after a credit.
-use super::scripts::{Guards, Turn};
 use super::*;
 use crate::durability::item_use::ItemUseInventory;
 use oteryn_protocol_oteryn::world_object::UseIntent;
@@ -19,15 +18,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         look: Option<(u16, u32)>,
     ) {
         self.quests().disguise(arg1, arg2, look);
-    }
-
-    pub(super) fn run_missed_scripts(
-        &self,
-        arg1: Guards<'_, '_>,
-        map: &BundleMap,
-        arg3: (&Turn, &str),
-    ) {
-        self.quests().run_missed_scripts(arg1, map, arg3);
     }
 
     pub(in crate::gameplay_transport) async fn use_item_script(

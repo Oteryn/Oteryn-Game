@@ -18,7 +18,7 @@ use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::court_
 };
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::court_warlock::{PRE_SOURCE_BOSS_CHARGE, SOURCE_BOSS_COMMIT_ACK_LOST, SOURCE_BOSS_PAID};
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::court_warlock::{SourceBossMember, SourceBossUse, source_boss_lever};
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::court_warlock::{SourceBossMember, SourceBossUse};
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::court_warlock::time_in_words;
 
@@ -122,7 +122,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.quests().source_boss_fence(session).await
     }
 
-    pub(super) async fn execute_source_boss_lever(
+    pub(in crate::gameplay_transport) async fn execute_source_boss_lever(
         &self,
         actor: ExactActorRef,
         expected: MovementPositionSnapshot,
@@ -436,18 +436,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         })
                 })
     }
-    pub(super) async fn retry_direct_source_boss(
-        &self,
-        actor: ExactActorRef,
-        command: crate::gameplay_transport::connection::UseCommand,
-        map: &BundleMap,
-        key: u64,
-        revision: u64,
-    ) -> Option<UseDisposition> {
-        self.quests()
-            .retry_direct_source_boss(actor, command, map, key, revision)
-            .await
-    }
 
     async fn finish_source_boss_payment(
         &self,
@@ -480,10 +468,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) fn boss_of_the_day(&self, callback: &Callback) -> Option<Callback> {
-        self.quests().boss_of_the_day(callback)
-    }
-
     pub(in crate::gameplay_transport) async fn settle_kill_charges(
         &self,
         session: GameSessionId,

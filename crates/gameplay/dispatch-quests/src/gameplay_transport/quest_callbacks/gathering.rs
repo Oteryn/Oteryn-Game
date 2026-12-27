@@ -225,7 +225,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
 impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     /// All players move or none does.
     pub async fn move_gathering(&self, map: &BundleMap, gathering: &Gathering, members: &[Member]) {
-        let (mut runtime, mut states) = self.host.lock_callback_guards().await;
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
         if gathered(&runtime, gathering).as_deref() != Some(members)
             || members.iter().any(|(actor, _, _)| states.is_dead(*actor))
         {

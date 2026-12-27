@@ -1,5 +1,6 @@
 //! Ground handles share the World callback's selected-tool transaction.
 
+use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::item_use::ItemUseInventory;
 use crate::durability::quest_state::QuestCause;
 use crate::durability::quest_state::{QuestTransitionOutcome, QuestTransitionRequest};
@@ -10,10 +11,12 @@ use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use crate::gameplay_transport::quest_callbacks::{changes_carried_items, hex};
 use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::Corpses;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::definition_target::GroundUseGuard;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::definition_target::GroundUseReceipt;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::definition_target::{
     GroundUseProof, GroundUseTurn, PendingGroundUse,
 };
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::local;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::native;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -261,7 +264,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let mut revision = self.revision_sequencer.acquire(current.character_id).await;
         let retained = self.states.command_ingress.pending(command_ref);
         let (callback, context, request) = {
-            let (mut runtime, states) = self.host.lock_callback_guards().await;
+            let (mut runtime, states) = self.lock_callback_guards().await;
             self.states
                 .quest_callbacks
                 .finish_cancelled_ground_uses(&mut runtime);
@@ -539,7 +542,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let retained = self.states.command_ingress.pending(command_ref);
         let mut revision = self.revision_sequencer.acquire(current.character_id).await;
         let context = {
-            let (mut runtime, states) = self.host.lock_callback_guards().await;
+            let (mut runtime, states) = self.lock_callback_guards().await;
             self.states
                 .quest_callbacks
                 .finish_cancelled_ground_uses(&mut runtime);
@@ -733,7 +736,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             }
         }
         let Ok((mut runtime, states)) =
-            tokio::time::timeout_at(expires, self.host.lock_callback_guards()).await
+            tokio::time::timeout_at(expires, self.lock_callback_guards()).await
         else {
             return outcome(UseDisposition::Rejected);
         };
@@ -784,5 +787,65 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 UseDisposition::Rejected
             },
         )
+    }
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    pub fn reserve_tomb_entry(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        actor: ExactActorRef,
+        command: CommandRef,
+        fence: CurrentCharacterGameplayFence,
+        callback: &Callback,
+    ) -> Option<GroundUseGuard<'_, '_>> {
+        let encounter = callback.effects.encounter.as_ref()?;
+        let census = runtime.positioned_melee_census().ok()?;
+        let mut affected = vec![
+            crate::gameplay_transport::quest_callbacks::encounter::koshei_defender(
+                runtime, encounter, &census,
+            )
+            .ok()?,
+        ];
+        for member in &encounter.players {
+            let who = census
+                .iter()
+                .find(|(_, at, session)| session.is_some() && at.position() == local(member.from))?
+                .0;
+            if who != actor {
+                affected.push(who);
+            }
+        }
+        self.reserve_ground_actors(runtime, actor, command, fence, callback, affected)
+    }
+
+    pub fn reserve_ground_actors(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        actor: ExactActorRef,
+        command: CommandRef,
+        fence: CurrentCharacterGameplayFence,
+        callback: &Callback,
+        affected: Vec<ExactActorRef>,
+    ) -> Option<GroundUseGuard<'_, '_>> {
+        use sha2::Digest;
+        use sha2::Sha256;
+        let proof = GroundUseProof {
+            actor,
+            command,
+            fence,
+            at: runtime.read_actor_position(actor).ok()?,
+            binding: Sha256::digest(callback.key.as_bytes()).into(),
+            affected,
+        };
+        let mut reservation = runtime.prepare_source_actor_reservation(&proof).ok()?;
+        runtime
+            .reserve_source_actors(&mut reservation, &proof)
+            .ok()?;
+        Some(GroundUseGuard {
+            owner: &self.runtime,
+            cancelled: &self.states.quest_callbacks.ground_use_cleanup,
+            turn: Some(GroundUseTurn(proof, reservation)),
+        })
     }
 }

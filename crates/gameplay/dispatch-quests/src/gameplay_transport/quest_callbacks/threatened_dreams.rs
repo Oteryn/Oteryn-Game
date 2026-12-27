@@ -1,7 +1,11 @@
 //! The light vessels use the same World light visible to the native client.
 
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
+use crate::world_clock::{
+    DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS, NIGHT_LIGHT_LEVEL, WorldClockSource, light_level,
+};
 use oteryn_gameplay_quests::quest::threatened_dreams::is_light_use;
+use oteryn_gameplay_quests::quest::threatened_dreams::light_needs_night;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position};
 
 #[cfg(any(test, feature = "test-support"))]
@@ -112,4 +116,22 @@ pub static SWAN_POND: std::sync::LazyLock<SwanPond<'static>> = std::sync::LazyLo
 #[test]
 pub fn loads_swan_pond() {
     assert!(SWAN_POND.cooldown.matches("{}").count() == 2);
+}
+
+pub fn admits_light(
+    owner: &QuestOwner<'_, '_, '_, '_, impl QuestHost>,
+    callback: &Callback,
+) -> bool {
+    let Some(expect_night) = light_needs_night(callback) else {
+        return true;
+    };
+    #[cfg(any(test, feature = "test-support"))]
+    let now = LIGHT_TEST_TIME.try_with(|now| *now).ok();
+    #[cfg(not(any(test, feature = "test-support")))]
+    let now = None;
+    let utc = now.or_else(|| owner.host.world_clock_utc_ms());
+    // Crystal data/libs/functions/functions.lua:33–40 treats world light 40 as
+    // night and any brighter level, including twilight, as day.
+    utc.and_then(|now| WorldClockSource::new(DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS).tibian_minute(now))
+        .is_some_and(|minute| (light_level(minute) == NIGHT_LIGHT_LEVEL) == expect_night)
 }

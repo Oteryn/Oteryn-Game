@@ -1,21 +1,8 @@
 //! Native USE consumer for the Goblin Merchant elevator's retained winches.
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 use crate::gameplay_transport::lock_runtime_and_spell_states;
-
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn use_rafzane_elevator(
-        &self,
-        actor: ExactActorRef,
-        command: UseCommand,
-        map: &BundleMap,
-        target: &WorldObjectTarget,
-    ) -> Option<UseOutcome> {
-        self.quests()
-            .use_rafzane_elevator(actor, command, map, target)
-            .await
-    }
-}
 
 #[cfg(test)]
 mod tests {

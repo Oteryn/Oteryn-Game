@@ -175,7 +175,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         if !selected {
             return None;
         }
-        let (runtime, states) = self.host.lock_callback_guards().await;
+        let (runtime, states) = self.lock_callback_guards().await;
         let played = !states.is_dead(actor)
             && states.spell_idle(&runtime, actor, command.game_session_id)
             && self

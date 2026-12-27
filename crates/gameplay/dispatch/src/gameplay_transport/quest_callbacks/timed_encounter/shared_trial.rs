@@ -1,30 +1,16 @@
 //! Shared machine windows and wave runs serviced by the quest encounter owner.
+#[cfg(test)]
 use super::*;
+#[cfg(test)]
 use world_callbacks::SharedTrial;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::timed_encounter::shared_trial::{Player, Run};
+#[cfg(test)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::timed_encounter::shared_trial::Run;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::timed_encounter::shared_trial::after_ms;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::timed_encounter::shared_trial::Group;
-
-impl ComposedFreshAdmission<'_, '_, '_> {
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::gameplay_transport::quest_callbacks) fn shared_trial_gate(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        map: &BundleMap,
-        player: Player,
-        key: u64,
-        effect: &SharedTrial,
-        expected: MovementPositionSnapshot,
-    ) -> Option<UseDisposition> {
-        self.quests()
-            .shared_trial_gate(runtime, states, map, player, key, effect, expected)
-    }
-}
 
 #[cfg(test)]
 mod tests {

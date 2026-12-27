@@ -16,18 +16,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) fn start_recifar_gong(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        pattern: i64,
-    ) {
-        self.quests()
-            .start_recifar_gong(runtime, states, actor, session, pattern);
-    }
-
     pub(in crate::gameplay_transport) async fn drain_recifar_gong(&self) {
         self.quests().drain_recifar_gong().await;
     }

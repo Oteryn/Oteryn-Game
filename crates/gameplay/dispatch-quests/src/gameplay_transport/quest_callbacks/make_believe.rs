@@ -71,8 +71,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             else {
                 continue;
             };
-            let (mut runtime, mut states) =
-                self.host.quest_turn_with(&self.states.spell_states).await;
+            let (mut runtime, mut states) = self.quest_turn_with(&self.states.spell_states).await;
             let Ok(before) = runtime.read_actor_position(actor) else {
                 continue;
             };
@@ -149,7 +148,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         {
             return;
         }
-        let (runtime, mut states) = self.host.lock_callback_guards().await;
+        let (runtime, mut states) = self.lock_callback_guards().await;
         if let Ok(mut pulses) = self.states.quest_callbacks.gong.lock() {
             pulses.show_due(&runtime, &mut states, self.owner_now().get());
         }

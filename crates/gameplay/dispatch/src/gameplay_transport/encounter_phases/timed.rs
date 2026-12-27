@@ -8,19 +8,6 @@ use crate::gameplay_transport::{
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::timed::TimedFight;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in crate::gameplay_transport) async fn use_encounter_curse_pole(
-        &self,
-        actor: ExactActorRef,
-        command: UseCommand,
-        map: &crate::map::boot::BundleMap,
-        placement_key: u64,
-        revision: u64,
-    ) -> Option<UseOutcome> {
-        self.quests()
-            .use_encounter_curse_pole(actor, command, map, placement_key, revision)
-            .await
-    }
-
     pub(in crate::gameplay_transport) async fn use_dream_catcher(
         &self,
         actor: ExactActorRef,

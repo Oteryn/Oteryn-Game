@@ -1,23 +1,9 @@
 //! The storage credit of every other player near a committed Use, such as the lava pumps
 //! of the Dangerous Depths, which open the way for the whole team at once.
-use super::script_debts::Payment;
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::nearby_credit::near;
-
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn credit_players_nearby(
-        &self,
-        callback: &Callback,
-        source: TilePos,
-        user: ExactActorRef,
-        command: UseCommand,
-    ) {
-        self.quests()
-            .credit_players_nearby(callback, source, user, command)
-            .await;
-    }
-}
 
 #[cfg(test)]
 mod tests {

@@ -1,12 +1,17 @@
 //! A quest death that costs nothing: a body, the usual lines, and the home temple with full life
 //! and mana. The committed row is the only durable part.
-use super::*;
-use crate::map::floor::{SceneEvacuation, SceneOccupants};
 
-impl ComposedFreshAdmission<'_, '_, '_> {
+use crate::foundation::{ExactActorRef, GameSessionId, MovementPositionSnapshot};
+use crate::gameplay_transport::host::{QuestHost, QuestOwner};
+use crate::map::boot::BundleMap;
+use crate::map::floor::{SceneEvacuation, SceneOccupants};
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{local, tile};
+use oteryn_gameplay_quests::quest::world_callbacks::Callback;
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     /// Runs once after the step's commit. A player who moved meanwhile keeps the place and still
     /// gets the lines.
-    pub(super) async fn staged_death(
+    pub async fn staged_death(
         &self,
         map: &BundleMap,
         callback: &Callback,
@@ -18,7 +23,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         for line in &death.lines {
             self.states.chat.push_quest_feedback(session, line);
         }
-        let home = self.home_temple(session).await?;
+        let home = self.host.home_temple(session).await?;
         let (mut runtime, mut states) = self.lock_callback_guards().await;
         let now = self.owner_now().get();
         if states.is_dead(actor)
