@@ -1,5 +1,6 @@
-//! Yalaharian Outfits begins on In Service of Yalahar's questline. The live
-//! sewer map blocks mission one, before either base outfit or crest exchange.
+//! Yalaharian Outfits begins on In Service of Yalahar's questline. The sewer
+//! grate counts once, and one repair of four keeps mission one open before
+//! either base outfit or crest exchange.
 use super::classic_quests_fixtures::{install_positions, progress, talk};
 use super::fixture::{Harness, debug, id};
 use super::{Dependencies, TestResult, prepare_current_session};
@@ -283,13 +284,14 @@ async fn scenario(h: &Harness) -> TestResult {
         .tile(grate.x, grate.y, grate.floor)
         .ok_or("grate tile")?;
     assert_eq!(object.depths(), &[0, 0]);
-    assert!(object.unique(1).is_none());
+    assert_eq!(object.unique(1), Some(3073));
     let crowbar = tool
         .item
         .strip_prefix("oteryn:item.tibia.i")
         .ok_or("tool key")?
         .parse()?;
-    for _ in 0..2 {
+    // Crystal register_actions.lua:921-927 counts the grate once.
+    for expected in [UseDisposition::Committed, UseDisposition::Rejected] {
         assert_eq!(
             super::classic_quest_native_fixtures::use_tool(
                 &mut owner,
@@ -300,11 +302,12 @@ async fn scenario(h: &Harness) -> TestResult {
                 0
             )
             .await?,
-            UseDisposition::Rejected
+            expected
         );
-        assert_eq!(progress(&owner, &admitted, &authority, pipe).await?, 0);
-        assert_eq!(progress(&owner, &admitted, &authority, mission).await?, 1);
+        assert_eq!(progress(&owner, &admitted, &authority, pipe).await?, 1);
+        assert_eq!(progress(&owner, &admitted, &authority, mission).await?, 2);
     }
+    // One of four repairs does not satisfy Palimuth.
     super::l6_native_signs_fixtures::relocate(&owner, actor, admitted.game_session_id, start)
         .await?;
     for (id, word) in (104..).zip(["hi", "mission", "yes", "addon", "yes"]) {

@@ -1441,6 +1441,39 @@
       "attribute": "action",
       "value": 26001,
       "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_key.lua:248:sha256:e5368703030072fcb400980274408ee2cbcfa51a6bf7d435da3dc2c9fcd2438b"
+    },
+    {
+      "position": [
+        32823,
+        31161,
+        8
+      ],
+      "item": 8435,
+      "attribute": "unique",
+      "value": 3071,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4483-4486:sha256:f0361f9fd2e0b5b954f3c23bf3b60cb81f819e7fdd077ed2bc1497ac002efa1e"
+    },
+    {
+      "position": [
+        32842,
+        31250,
+        8
+      ],
+      "item": 8615,
+      "attribute": "unique",
+      "value": 3072,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4487-4490:sha256:f0361f9fd2e0b5b954f3c23bf3b60cb81f819e7fdd077ed2bc1497ac002efa1e"
+    },
+    {
+      "position": [
+        32796,
+        31191,
+        8
+      ],
+      "item": 8431,
+      "attribute": "unique",
+      "value": 3074,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4495-4498:sha256:f0361f9fd2e0b5b954f3c23bf3b60cb81f819e7fdd077ed2bc1497ac002efa1e"
     }
   ]
 }
