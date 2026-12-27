@@ -37,6 +37,7 @@ use crate::gameplay_transport::loop_move::{
     item_move_current, items_on_tile, seed_drop,
 };
 use crate::map::overlay::{TilePos, map_revision};
+use crate::map::view::MapFacts as _;
 use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::{
     ChannelJournal, NotRecorded,
 };

@@ -6,7 +6,7 @@ use crate::gameplay_transport::host::{MovementHost, MovementOwner};
 #[cfg(any(test, feature = "test-support"))]
 use crate::movement::CardinalStep;
 #[cfg(any(test, feature = "test-support"))]
-use field_step_turn::FieldStepTurn;
+use crate::gameplay_transport::paced_movement::FieldStepTurn;
 #[cfg(any(test, feature = "test-support"))]
 use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::MovementWitness;
 
@@ -189,7 +189,7 @@ pub struct ContactContent {
 #[allow(clippy::expect_used)]
 pub static CONTACT: std::sync::LazyLock<ContactContent> = std::sync::LazyLock::new(|| {
     serde_json::from_str(include_str!(
-        "../../../../../content/combat/field-contact.json"
+        "../../../../../../content/combat/field-contact.json"
     ))
     .expect("invalid combat/field-contact content")
 });
