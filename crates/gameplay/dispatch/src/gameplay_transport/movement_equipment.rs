@@ -5,7 +5,6 @@ use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::character_equipment::MovementEquipmentSnapshot;
 use crate::foundation::{ExactActorRef, GameSessionId};
 use oteryn_gameplay_dispatch_movement::gameplay_transport::movement_equipment::MovementEquipmentRead;
-use std::sync::Arc;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) fn equipment_delta(
@@ -14,14 +13,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: &NativeGameplayState,
     ) -> Option<WornEquipmentSpeed> {
         self.combat().equipment_delta(read, source)
-    }
-
-    pub(in crate::gameplay_transport) async fn worn_copy(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-    ) -> Option<Arc<MovementEquipmentSnapshot>> {
-        self.movement().worn_copy(actor, session).await
     }
 
     pub(in crate::gameplay_transport) async fn worn_equipment(
