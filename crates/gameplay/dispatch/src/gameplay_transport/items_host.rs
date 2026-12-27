@@ -2,10 +2,12 @@
 use super::ComposedFreshAdmission;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::domain::premium::PremiumGate;
-use crate::durability::character_equipment::EquipmentSnapshot;
+use crate::durability::character_equipment::{EquipmentSnapshot, HotkeyPress};
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::command_replay::CommandReceipt;
 use crate::durability::consume_transform::{ConsumeTransformRequest, ConsumeTransformResult};
+use crate::durability::item_loop_move::QuickLootInput;
+use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::{ItemUseInventory, ItemUseRequest};
 use crate::durability::map_item_mint::MapItemMintRequest;
@@ -20,10 +22,16 @@ use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::ChannelJournal;
 use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::ReceiptOutcome;
-use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
+    AdmittedSession, UseCommand, UseOutcome,
+};
 use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
-use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{
+    EquipmentMove, EquipmentMoveResult, LoopMoveResult,
+};
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::StoredItems;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::{ItemKey, SessionItemView};
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
     LaneGroundError, LoopGroundOverlay,
 };
@@ -199,11 +207,48 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
         super::loop_move::loop_ground_in_lane(self, permit, base, index).await
     }
 
+    async fn move_hotkey_carried(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        definition: TypedDefinitionRef,
+        slot: u8,
+        upgrade_tier: Option<u8>,
+    ) -> EquipmentMoveResult {
+        super::equipment_move::move_hotkey_carried(
+            self,
+            actor,
+            command,
+            definition,
+            slot,
+            upgrade_tier,
+        )
+        .await
+    }
+
+    async fn move_hotkey_equipment(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: EquipmentMove,
+    ) -> EquipmentMoveResult {
+        super::equipment_move::move_hotkey_equipment(self, actor, command, request).await
+    }
+
     fn optional_spell_lane_permit(
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>
     {
         ComposedFreshAdmission::optional_spell_lane_permit(self)
+    }
+
+    async fn press_hotkey_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        press: &HotkeyPress,
+    ) -> Option<LoopMoveResult> {
+        ComposedFreshAdmission::press_hotkey_from_memory(self, actor, command, press).await
     }
 
     async fn probe_owner_receipt(
@@ -235,11 +280,27 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::queued_spell_lane_permit(self).await
     }
 
+    async fn quick_loot_from_memory(
+        &self,
+        admitted: AdmittedSession,
+        command: UseCommand,
+        input: &QuickLootInput<'_>,
+        wire: (u32, &[u8]),
+        view: Option<&SessionItemView>,
+    ) -> Option<Vec<u8>> {
+        ComposedFreshAdmission::quick_loot_from_memory(self, admitted, command, input, wire, view)
+            .await
+    }
+
     async fn read_admission_effects(
         &self,
         session: GameSessionId,
     ) -> Result<Option<AdmissionEffects>, ()> {
         ComposedFreshAdmission::read_admission_effects(self, session).await
+    }
+
+    async fn read_current_equipment(&self, session: GameSessionId) -> Option<EquipmentSnapshot> {
+        super::equipment_move::read_current_equipment(self, session).await
     }
 
     async fn recover_mint_origin(
@@ -274,6 +335,10 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
         super::wheel_allocation::removal_permitted(self, actor, session).await
     }
 
+    async fn repeats_move_from_memory(&self, actor: ExactActorRef, command: UseCommand) -> bool {
+        ComposedFreshAdmission::repeats_move_from_memory(self, actor, command).await
+    }
+
     async fn reshape_hireling_stash(
         &self,
         actor: Option<ExactActorRef>,
@@ -305,6 +370,10 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
             generic_wire,
         )
         .await
+    }
+
+    async fn save_before_stored_items(&self, fence: &CurrentCharacterItemFence) -> StoredItems {
+        ComposedFreshAdmission::save_before_stored_items(self, fence).await
     }
 
     fn schedule_quest_refresh(&self, session: GameSessionId) {
