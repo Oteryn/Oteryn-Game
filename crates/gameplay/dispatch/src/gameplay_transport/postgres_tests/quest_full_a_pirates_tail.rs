@@ -74,6 +74,14 @@ async fn opening(
         .read_actor_position(actor)
         .map_err(debug)?
         .position();
+    // Settle the delivery latch before the NPC reads the in-memory account view.
+    assert_eq!(
+        owner
+            .session_premium_gate(admitted.game_session_id)
+            .await
+            .premium_current(),
+        premium
+    );
     let greeting = talk(owner, admitted, npc, 1, "hi").await?;
     if !premium {
         assert!(greeting.is_empty(), "free account received {greeting:?}");
