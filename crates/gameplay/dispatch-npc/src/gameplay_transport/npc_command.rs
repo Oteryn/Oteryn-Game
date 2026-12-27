@@ -1282,6 +1282,7 @@ pub async fn npc_bank_talk<H: NpcHost>(
         }
         return match settled {
             Ok(Some(completion)) => {
+                follow_bank_visit(admission, actor, reference, &npc_key, &completion).await;
                 completed_bank_talk(
                     admission,
                     actor,
@@ -1729,6 +1730,19 @@ async fn settle_bank_talk<H: NpcHost>(
                 },
                 text: String::new(),
             };
+            let npc = {
+                let runtime = admission.runtime.lock().await;
+                admission.host.npc_conversations().current_npc(
+                    admission.host.chat(),
+                    &runtime,
+                    actor,
+                    command.game_session_id,
+                    &intent,
+                )
+            };
+            if let Some((_, _, npc)) = npc {
+                follow_bank_visit(admission, actor, reference, &npc, &completion).await;
+            }
             Some(
                 completed_bank_talk(
                     admission,
@@ -1883,6 +1897,37 @@ pub fn bank_request(
     };
     matches.then_some(request)
 }
+/// The balance move of a settled bank command. A refused one moved nothing.
+fn balance_move(
+    kind: crate::durability::bank::BankOperationKind,
+    result: crate::durability::bank::BankResult,
+) -> Option<oteryn_gameplay_quests::quest::quest_scripts::BalanceMove> {
+    use crate::durability::bank::{BankOperationKind, BankResult};
+    use oteryn_gameplay_quests::quest::quest_scripts::BalanceMove;
+    (result == BankResult::Ok).then_some(match kind {
+        BankOperationKind::Deposit => BalanceMove::Raised,
+        BankOperationKind::Withdraw | BankOperationKind::Transfer => BalanceMove::Lowered,
+    })
+}
+
+/// Starts the quest scripts of the banker. A replayed settlement starts them too, because the
+/// first answer may be lost: a credit is bound to the command and lands once.
+async fn follow_bank_visit<H: NpcHost>(
+    admission: &host::NpcOwner<'_, '_, '_, '_, H>,
+    actor: ExactActorRef,
+    command: crate::foundation::CommandRef,
+    npc: &str,
+    completion: &crate::durability::bank::BankNpcCompletion,
+) {
+    use crate::durability::bank::BankOperationOutcome;
+    let (BankOperationOutcome::Committed(record) | BankOperationOutcome::Replayed(record)) =
+        &completion.outcome;
+    if let Some(balance) = balance_move(record.kind, record.result) {
+        let visit = (npc, balance);
+        Box::pin(admission.host.run_bank_scripts(visit, actor, command)).await;
+    }
+}
+
 async fn completed_bank_talk<H: NpcHost>(
     admission: &host::NpcOwner<'_, '_, '_, '_, H>,
     actor: ExactActorRef,

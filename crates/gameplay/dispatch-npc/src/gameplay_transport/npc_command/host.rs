@@ -306,6 +306,16 @@ pub trait NpcHost: ImbuementHost + Sync {
         actor: ExactActorRef,
         command: CommandRef,
     ) -> impl Future<Output = bool>;
+    /// Runs the scripts of a banker after the bank committed that change of the balance.
+    fn run_bank_scripts(
+        &self,
+        visit: (
+            &str,
+            oteryn_gameplay_quests::quest::quest_scripts::BalanceMove,
+        ),
+        actor: ExactActorRef,
+        command: CommandRef,
+    ) -> impl Future<Output = ()>;
     /// Runs the scripts of a reward row after its commit, or ends them when it was refused.
     fn settle_talk_scripts(
         &self,

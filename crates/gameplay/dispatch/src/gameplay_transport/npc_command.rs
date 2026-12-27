@@ -306,6 +306,18 @@ impl NpcHost for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    async fn run_bank_scripts(
+        &self,
+        visit: (
+            &str,
+            oteryn_gameplay_quests::quest::quest_scripts::BalanceMove,
+        ),
+        actor: ExactActorRef,
+        command: CommandRef,
+    ) {
+        self.quests().run_bank_scripts(visit, actor, command).await;
+    }
+
     async fn settle_talk_scripts(
         &self,
         callback: &str,

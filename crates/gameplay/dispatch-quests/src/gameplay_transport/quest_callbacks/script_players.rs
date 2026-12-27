@@ -332,6 +332,18 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         })
     }
 
+    /// The scripts that follow a visit to this banker, once the bank has committed.
+    pub async fn run_bank_scripts(
+        &self,
+        (npc, balance): (&str, quest_scripts::BalanceMove),
+        actor: ExactActorRef,
+        command: CommandRef,
+    ) {
+        let scripts = quest_scripts::after_bank(npc, balance);
+        self.run_own_scripts((actor, command.game_session_id()), command, &scripts)
+            .await;
+    }
+
     /// The scripts that follow a write for this player, under the player's own command.
     pub async fn run_own_scripts(
         &self,

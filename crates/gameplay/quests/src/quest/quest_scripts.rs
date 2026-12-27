@@ -695,6 +695,22 @@ pub struct Exchange {
     pub to: String,
 }
 
+/// Which way a bank visit moved the balance of the player.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BalanceMove {
+    Raised,
+    Lowered,
+}
+
+/// This banker just changed the balance of a player.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BankVisit {
+    pub npc: String,
+    pub balance: BalanceMove,
+}
+
 /// Again and again while a player is in the area.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -718,6 +734,7 @@ pub enum On {
     /// trigger is the object's.
     Missed(String),
     Exchanged(Exchange),
+    Banked(BankVisit),
     /// A step that belongs to no callback row.
     Step(StepOn),
     CreatureStep(CreatureOn),
@@ -1241,6 +1258,7 @@ impl On {
             Self::Use(on) => !on.items.is_empty() && item_names(&on.items),
             Self::Credited(key) | Self::Missed(key) => name(key, "oteryn:quest-callback/"),
             Self::Exchanged(on) => exchange(&on.from, &on.to),
+            Self::Banked(on) => name(&on.npc, "oteryn:npc."),
             Self::CreatureStep(on) => {
                 creature_names(&on.creatures) && tiles_of(&on.positions, &on.area, on.appearance)
             }
@@ -1324,7 +1342,7 @@ impl Script {
         if (self.asks_carried() || self.asks_premium())
             && matches!(
                 self.on,
-                On::Worn(_) | On::Credited(_) | On::Missed(_) | On::Exchanged(_)
+                On::Worn(_) | On::Credited(_) | On::Missed(_) | On::Exchanged(_) | On::Banked(_)
             )
         {
             return false;
@@ -1349,7 +1367,7 @@ impl Script {
                     && (!matches!(self.on, On::Every(_)) || !self.uses_trigger_tile())
             }
             // The retry times are read before the trigger, and nobody waits for them here.
-            On::Worn(_) | On::Credited(_) | On::Missed(_) | On::Exchanged(_) => {
+            On::Worn(_) | On::Credited(_) | On::Missed(_) | On::Exchanged(_) | On::Banked(_) => {
                 !behind && self.bosses().next().is_none()
             }
             _ => !behind,
@@ -1523,6 +1541,7 @@ struct Index {
     paid: BTreeMap<&'static str, Vec<&'static Script>>,
     missed: BTreeMap<&'static str, Vec<&'static Script>>,
     exchanges: BTreeMap<(&'static str, &'static str), Vec<&'static Script>>,
+    banks: BTreeMap<&'static str, Vec<(BalanceMove, &'static Script)>>,
     credited: BTreeSet<String>,
 }
 
@@ -1541,6 +1560,10 @@ fn index_of(scripts: &'static [Script]) -> Index {
             On::Exchanged(on) => {
                 let scripts = index.exchanges.entry((&on.from, &on.to)).or_default();
                 scripts.push(script);
+            }
+            On::Banked(on) => {
+                let scripts = index.banks.entry(&on.npc).or_default();
+                scripts.push((on.balance, script));
             }
             On::Step(step) => {
                 if step.area.is_some() {
@@ -1687,6 +1710,18 @@ pub fn after_exchange(from: &'static str, to: &'static str) -> &'static [&'stati
         .get(&(from, to))
         .map(Vec::as_slice)
         .unwrap_or_default()
+}
+
+/// The scripts after this banker moved the balance of a player that way.
+#[must_use]
+pub fn after_bank(npc: &str, balance: BalanceMove) -> Vec<&'static Script> {
+    let scripts = index().banks.get(npc).map(Vec::as_slice);
+    scripts
+        .unwrap_or_default()
+        .iter()
+        .filter(|(moved, _)| *moved == balance)
+        .map(|(_, script)| *script)
+        .collect()
 }
 
 /// A row that a script names and that nothing provides.

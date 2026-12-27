@@ -644,6 +644,16 @@ fn a_worn_item_is_exchanged_and_dropped() {
     assert!(with(death, killers.clone()).is_ok_and(|script| script.asks_killers()));
     assert!(with(lever.clone(), killers).is_err());
 
+    let banked = |npc: &str, balance: &str| json!({"banked": {"npc": npc, "balance": balance}});
+    let credit = json!({"credit": {"callback": "oteryn:quest-callback/test/deposit"}});
+    let raised = with(banked("oteryn:npc.adrian", "raised"), credit.clone());
+    assert!(raised.is_ok_and(|script| matches!(
+        &script.on,
+        On::Banked(on) if on.npc == "oteryn:npc.adrian" && on.balance == BalanceMove::Raised
+    )));
+    assert!(with(banked("adrian", "lowered"), credit.clone()).is_err());
+    assert!(with(banked("oteryn:npc.adrian", "same"), credit).is_err());
+
     let after = json!({"exchanged": {"from": OLD, "to": NEW}});
     let drop = json!({"drop_worn": {"items": [NEW]}});
     assert!(with(after, drop.clone()).is_ok());
