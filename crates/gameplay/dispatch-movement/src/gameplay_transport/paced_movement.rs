@@ -1265,34 +1265,32 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             let Some(current) = turn.as_mut() else {
                 unreachable!("ordinary step retains the physical turn");
             };
-            self.host
-                .step_without_field_ingress(
-                    current,
-                    pass.and_then(Result::ok),
-                    actor,
-                    session,
-                    now,
-                    cardinal,
-                    blocking,
-                    equipped_speed_delta,
-                    Some(&mut publication),
-                )
-                .await
+            self.step_without_field_ingress(
+                current,
+                pass.and_then(Result::ok),
+                actor,
+                session,
+                now,
+                cardinal,
+                blocking,
+                equipped_speed_delta,
+                Some(&mut publication),
+            )
+            .await
         } else {
-            self.host
-                .step_with_field_publication(
-                    &mut turn,
-                    field_pass,
-                    actor,
-                    session,
-                    now,
-                    cardinal,
-                    blocking,
-                    equipped_speed_delta,
-                    witness,
-                    Some(&mut publication),
-                )
-                .await
+            self.step_with_field_publication(
+                &mut turn,
+                field_pass,
+                actor,
+                session,
+                now,
+                cardinal,
+                blocking,
+                equipped_speed_delta,
+                witness,
+                Some(&mut publication),
+            )
+            .await
         };
         if let Err(error) = outcome {
             if publication.recollects() {
@@ -2005,7 +2003,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
         ])
     );
     assert!(
-        include_str!("../../../dispatch/src/gameplay_transport/field_step_ingress.rs")
+        include_str!("actor_spell/field_step_ingress.rs")
             .contains("event=step_rejected_holder_busy")
     );
     // The source-owned Rotten movement-time check adds one closed refusal.

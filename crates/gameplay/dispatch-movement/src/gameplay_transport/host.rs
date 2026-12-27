@@ -1,7 +1,7 @@
 //! Everything that the movement uses from the rest of the transport. The other files of this
 //! feature name no module outside it, except in tests.
-use super::paced_movement::{FieldStepTurn, StepPublication};
 use crate::content::PlacementRef;
+use crate::content::QualifiedNativeEntryRoom;
 use crate::content::bosses::activity_template::QualifiedActivityRoomTemplate;
 use crate::content::bosses::activity_template::herald::HeraldRedFloors;
 use crate::content::daily_reward::DailyRewardContent;
@@ -9,16 +9,21 @@ use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::CheckoutResult;
 use crate::durability::DurabilityError;
 use crate::durability::channel_batch::SaveSession;
+use crate::durability::character_death::PlayerDeathOccurrence;
 use crate::durability::character_equipment::MovementEquipmentSnapshot;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::imbuement::ImbuementElapsed;
 use crate::durability::item_loop_move::MailInboxRead;
+use crate::durability::item_mint_audit::Type2Transaction;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::ItemUseInventory;
 use crate::durability::mail::MailPostTarget;
 use crate::durability::quest_state::collect_outcome::CollectProbe;
+use crate::durability::spell_item_transaction::{
+    PlayerStepRead, StandingTileRead, StandingTileWrite,
+};
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::durability::{CheckoutOutcome, HolderBusy, IssuedSemanticPass};
+use crate::durability::{CheckoutOutcome, HolderBusy};
 use crate::foundation::CommandRef;
 use crate::foundation::ScopeOwnershipGeneration;
 use crate::foundation::VisibleRuntimeCorpse;
@@ -30,10 +35,13 @@ use crate::map::floor::CellBlocker;
 use crate::map::overlay::TilePos;
 use crate::movement::{CardinalStep, MovementError};
 use crate::spell::Vocation;
-use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_movement::StepInChannel;
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::field_step_ingress::{
+    PlayerFieldContact, StepFieldEntry, StepFieldReceipt,
+};
 use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::ChannelJournal;
 use oteryn_gameplay_dispatch_core::gameplay_transport::container_view::ContainerObservation;
 use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
+use oteryn_gameplay_dispatch_core::gameplay_transport::field_removal::PendingFieldRemoval;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::{Hosted, ImbuementHost};
 use oteryn_gameplay_dispatch_core::gameplay_transport::logout::LogoutZones;
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::elemental_arrival::PendingElementalArrival;
@@ -45,6 +53,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::vocation_choice::Retained
 use oteryn_gameplay_dispatch_core::gameplay_transport::wire_position::WirePositionFrame;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_gameplay_quests::tutorial::TutorialEvent;
+use oteryn_gameplay_world::world_runtime::LocalObjectRuntime;
 use oteryn_protocol_oteryn::channel_switch::SwitchLock;
 use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
 use oteryn_protocol_oteryn::world_spatial::WorldSpatialObservation;
@@ -116,6 +125,11 @@ impl<'o, 'a, 'f, 's, H> std::ops::Deref for MovementOwner<'o, 'a, 'f, 's, H> {
 
 /// What the movement needs from owners that the core does not hold. The dispatch implements it.
 pub trait MovementHost: ImbuementHost + Sync {
+    /// A player's entry into the field of another player, before its effect is recorded.
+    type FieldEntry: StepFieldEntry;
+    /// The recorded effect of that entry until the step installs it.
+    type PlayerField: StepFieldReceipt;
+
     /// Always locked after `runtime`, never before.
     fn spell_states(&self) -> &Mutex<ChannelSpellStates>;
     /// Always locked after the spell states, never before.
@@ -417,6 +431,54 @@ pub trait MovementHost: ImbuementHost + Sync {
         entered: MovementPositionSnapshot,
         binding: (&Callback, u64),
     ) -> impl Future<Output = MovementPositionSnapshot>;
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "capture the actual field, actor and room owners"
+    )]
+    fn capture_field_entry(
+        room: &QualifiedNativeEntryRoom,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        objects: &LocalObjectRuntime,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        position: MovementLocalPosition,
+        now_us: u64,
+        contact: PlayerFieldContact,
+    ) -> Result<Self::FieldEntry, DurabilityError>;
+    /// Records the effect of the entry in the transaction of the step.
+    fn record_field_entry(
+        &self,
+        entry: &Self::FieldEntry,
+        tx: &mut Type2Transaction<'_>,
+        write: &StandingTileWrite<'_>,
+        step: &PlayerStepRead,
+        room: &QualifiedNativeEntryRoom,
+        mint_death: fn() -> Option<PlayerDeathOccurrence>,
+    ) -> impl Future<Output = Result<Option<Self::PlayerField>, DurabilityError>> + Send;
+    fn park_field_removal(pending: PendingFieldRemoval) -> Box<dyn Any + Send>;
+    fn park_player_field(pending: Self::PlayerField) -> Box<dyn Any + Send>;
+    /// Retains the committed step for the Spite listener.
+    #[allow(clippy::result_unit_err)]
+    fn stage_spite_step(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        movement: MovementPositionSnapshot,
+    ) -> Result<(), ()>;
+    /// The same with the Items that the step already read at its destination.
+    #[allow(clippy::result_unit_err)]
+    fn stage_spite_step_from_read(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        movement: MovementPositionSnapshot,
+        read: &StandingTileRead,
+    ) -> Result<(), ()>;
     fn step_grizzly_boss(
         &self,
         permit: &SpellLanePermit,
@@ -425,41 +487,6 @@ pub trait MovementHost: ImbuementHost + Sync {
         origin: MovementPositionSnapshot,
         entered: MovementPositionSnapshot,
     ) -> impl Future<Output = MovementPositionSnapshot>;
-    /// The step that reads the fields of its destination in a transaction first.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "preserves the qualified STEP inputs"
-    )]
-    fn step_with_field_publication<'t>(
-        &'t self,
-        turn: &mut Option<FieldStepTurn<'t>>,
-        pass: Result<IssuedSemanticPass, AdmissionRefusal>,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        now_us: u64,
-        direction: CardinalStep,
-        blocking: &dyn CellBlocker,
-        equipment_delta: Option<i32>,
-        witness: Option<MovementWitness>,
-        publication: Option<&mut StepPublication<'_>>,
-    ) -> impl Future<Output = StepInChannel>;
-    /// The step that needs no read of stored fields.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "preserves the qualified STEP inputs"
-    )]
-    fn step_without_field_ingress(
-        &self,
-        turn: &mut FieldStepTurn<'_>,
-        pass: Option<IssuedSemanticPass>,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        now_us: u64,
-        direction: CardinalStep,
-        blocking: &dyn CellBlocker,
-        equipment_delta: Option<i32>,
-        publication: Option<&mut StepPublication<'_>>,
-    ) -> impl Future<Output = StepInChannel>;
     fn wait_source_boss_publication(&self, session: GameSessionId) -> impl Future<Output = bool>;
     fn wire_observation(
         &self,

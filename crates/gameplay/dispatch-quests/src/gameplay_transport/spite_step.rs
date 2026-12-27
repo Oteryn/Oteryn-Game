@@ -16,7 +16,9 @@ use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::spite_step::PendingStep;
 #[cfg(any(test, feature = "test-support"))]
-use std::sync::Arc;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::spite_step::{
+    SPITE_STEP_CAPTURED_TEST_BARRIER, pause_captured_step_for_test,
+};
 
 /// Called synchronously at the physical movement commit, before field cleanup
 /// awaits. The paced caller also covers the synchronous entry-room fallback;
@@ -155,18 +157,5 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .first()?
             .selected
             .clone()
-    }
-}
-
-#[cfg(any(test, feature = "test-support"))]
-tokio::task_local! {
-    pub static SPITE_STEP_CAPTURED_TEST_BARRIER: Arc<tokio::sync::Notify>;
-}
-
-#[cfg(any(test, feature = "test-support"))]
-pub async fn pause_captured_step_for_test() {
-    if let Ok(entered) = SPITE_STEP_CAPTURED_TEST_BARRIER.try_with(Arc::clone) {
-        entered.notify_one();
-        std::future::pending::<()>().await;
     }
 }

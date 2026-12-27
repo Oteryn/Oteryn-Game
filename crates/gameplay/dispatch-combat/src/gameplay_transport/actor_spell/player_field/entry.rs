@@ -22,6 +22,7 @@ use oteryn_gameplay_combat_rules::pvp::{
     ExpertMode, PvpActor, PvpTarget, check_pvp_legality, pvp_damage,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::field_step_ingress::StepFieldEntry;
 use oteryn_gameplay_foundation::foundation::condition::{ConditionTick, TickKind};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -76,6 +77,13 @@ pub struct PreparedPlayerFieldEntry {
     pub shielding: u32,
     pub content_digest: [u8; 32],
     pub reentry_protected: bool,
+}
+
+impl StepFieldEntry for PreparedPlayerFieldEntry {
+    // The inherent method of the same name.
+    fn matches_current(&self, runtime: &ChannelRuntimeV1, states: &ChannelSpellStates) -> bool {
+        PreparedPlayerFieldEntry::matches_current(self, runtime, states)
+    }
 }
 
 impl PreparedPlayerFieldEntry {

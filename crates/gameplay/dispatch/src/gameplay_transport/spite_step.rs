@@ -16,9 +16,7 @@ use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, Movement
 use std::sync::Arc;
 
 #[cfg(test)]
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::spite_step::{
-    SPITE_STEP_CAPTURED_TEST_BARRIER, pause_captured_step_for_test,
-};
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::spite_step::SPITE_STEP_CAPTURED_TEST_BARRIER;
 
 pub(super) fn stage(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
