@@ -1,8 +1,6 @@
 //! Everything that the monsters use from the rest of the transport. The other files of this feature
 //! name no module outside it, except in tests.
-use crate::content::QualifiedPublishedWorldContext;
 use crate::durability::{DurabilityError, DurabilityRoot};
-use crate::foundation::GameSessionId;
 use crate::movement::monster_map::CurrentMonsterMap;
 use oteryn_gameplay_dispatch_core::gameplay_transport::creature_death::CreatureDeathSubscribers;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::training_save::TrainingSave;
@@ -107,14 +105,6 @@ pub trait MonsterHost: Sync {
         map: &mut CurrentMonsterMap<'_, '_>,
         now: u64,
         published: Option<&QualifiedPublishedWorldContext>,
-    ) -> impl Future<Output = Result<(), ()>>;
-
-    fn refresh_taints(
-        &self,
-        root: &DurabilityRoot,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        map: &mut CurrentMonsterMap<'_, '_>,
     ) -> impl Future<Output = Result<(), ()>>;
 
     fn save_weapon_proficiency(

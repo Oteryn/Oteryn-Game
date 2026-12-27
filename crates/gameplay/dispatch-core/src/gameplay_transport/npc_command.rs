@@ -1317,3 +1317,43 @@ pub fn end(
 }
 
 // A method that calls one of the same name calls the inherent one.
+
+pub fn travel_failure_kind(
+    error: &crate::durability::npc_travel::TravelStoreError,
+) -> &'static str {
+    use crate::durability::npc_travel::TravelStoreError;
+    match error {
+        TravelStoreError::Storage(error) => super::logout::durability_failure_kind(error),
+        TravelStoreError::Fence(error) => progression_read_error(error)
+            .map(super::logout::durability_failure_kind)
+            .unwrap_or("authority"),
+        TravelStoreError::AuthorityRejected => "authority",
+        _ => "invalid_state",
+    }
+}
+
+pub fn npc_read_attempt<T, E>(
+    result: Result<T, E>,
+    durability: impl FnOnce(&E) -> Option<&crate::durability::DurabilityError>,
+) -> Result<Result<T, E>, crate::durability::DurabilityError> {
+    use crate::durability::DurabilityError;
+    match result.as_ref().err().and_then(durability) {
+        Some(DurabilityError::HolderBusy(busy)) => Err(DurabilityError::HolderBusy(*busy)),
+        Some(DurabilityError::RootNotReady) => Err(DurabilityError::RootNotReady),
+        Some(DurabilityError::RootPassDeadlineExceeded) => {
+            Err(DurabilityError::RootPassDeadlineExceeded)
+        }
+        _ => Ok(result),
+    }
+}
+
+pub fn progression_read_error(
+    error: &crate::durability::character_progression::CharacterProgressionError,
+) -> Option<&crate::durability::DurabilityError> {
+    match error {
+        crate::durability::character_progression::CharacterProgressionError::Unavailable(error) => {
+            Some(error)
+        }
+        _ => None,
+    }
+}
