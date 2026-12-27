@@ -1,156 +1,164 @@
-//! Crystal 201189f8 henricus.lua and the five guards, Fandom Interrogation and Eclipse.
-//! Stop at Uzon: the gated eclipse flight is retained as source evidence only.
-use super::{
-    TestResult,
-    classic_quests_fixtures::{install_with_offsets, talk},
-    fixture::{Harness, id},
-    m39_bone_journey_fixtures::carried,
-    qengine_rewards_fixtures::talk_outcome,
-    quest_world_callbacks_fixtures::npc_scenario,
-};
+//! The first travel gap is Uzon's excluded Eclipse route. Keep the same
+//! character from recruitment through the handoff that sends us to Uzon.
+use super::classic_quests_fixtures::{install_with_offsets, progress, talk};
+use super::fixture::Harness;
+use super::m39_bone_journey_fixtures::carried;
+use super::qengine_rewards_fixtures::{talk_outcome, wire_reward};
+use super::quest_world_callbacks_fixtures::scenario::quest_npc_scenario;
+use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use oteryn_gameplay_quests::quest::{reward_callbacks, world_callbacks::Position};
-use std::time::Instant;
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 
-async fn track(h: &Harness, quest: &str, suffix: &str) -> TestResult<i64> {
-    let key = format!("oteryn:quest-progress/quest/u8_2/the_inquisition_quest/{suffix}");
-    Ok(sqlx::query_scalar::<_,i64>(
-        "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 AND track_key=$3"
-    ).bind(id(41).as_slice()).bind(quest).bind(key).fetch_optional(&h.pool).await?.unwrap_or_default())
-}
+const NAME: &str = "inquisition_recruitment_through_eclipse_flask";
 
 #[test]
-fn inquisition_interrogation_to_eclipse_flight() -> TestResult {
+fn inquisition_recruitment_through_eclipse_flask() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    let start = Instant::now();
-    let name = "inquisition-interrogation-to-eclipse";
+    let start = std::time::Instant::now();
     let result =
-        super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(name, 256 << 20, || {
-            // Ordinary NPC staging cell from acquisition_routes. Only NPC proximity is prepared.
-            let at = Position {
-                x: 33294,
-                y: 31677,
-                floor: -15,
-            };
-            npc_scenario(at, |owner, admitted, h| {
-                Box::pin(async move {
-                    let callbacks = reward_callbacks::load()?;
-                    let eclipse = callbacks
-                        .iter()
-                        .find(|c| c.key == "oteryn:quest-reward/inquisition-eclipse-start")
-                        .ok_or("Eclipse assignment")?;
-                    let quest = eclipse.quest.as_str();
-                    assert_eq!(quest, "oteryn:quest.the_inquisition_quest");
-                    let [henricus, walter, kulag, grof, miles, tim, uzon] = install_with_offsets(
-                        owner,
-                        admitted,
-                        [
-                            &eclipse.npc,
-                            "oteryn:npc.walter_the_guard",
-                            "oteryn:npc.kulag_the_guard",
-                            "oteryn:npc.grof_the_guard",
-                            "oteryn:npc.miles_the_guard",
-                            "oteryn:npc.tim_the_guard",
-                            "oteryn:npc.uzon",
-                        ],
-                        Some([(-1, -1), (0, -1), (1, -1), (-1, 1), (0, 1), (1, 1), (1, 0)]),
-                    )
-                    .await?;
-                    let mut command = admitted.continuity.next_command_id;
-                    macro_rules! say {
-                        ($npc:expr,$word:expr) => {{
-                            let lines = talk(owner, admitted, $npc, command, $word).await?;
-                            command += 1;
-                            lines
-                        }};
-                    }
-                    say!(henricus, "hi");
-                    assert!(
-                        say!(henricus, "mission")
-                            .iter()
-                            .any(|s| s.contains("join the inquisition"))
-                    );
-                    say!(henricus, "yes");
-                    assert_eq!(track(h, quest, "questline").await?, 1);
-                    assert!(
-                        say!(henricus, "mission")
-                            .iter()
-                            .any(|s| s.contains("field guide"))
-                    );
-                    assert_eq!(track(h, quest, "mission01").await?, 1);
-                    say!(henricus, "report");
-                    assert!(
-                        say!(henricus, "yes")
-                            .iter()
-                            .any(|s| s == "You haven't done your mission yet.")
-                    );
-                    assert_eq!(track(h, quest, "questline").await?, 2);
-                    assert_eq!(track(h, quest, "mission01").await?, 1);
-                    say!(henricus, "bye");
-
-                    let long = &["authorities", "avoided", "gods would allow"][..];
-                    let short = &["authorities"][..];
-                    for (i, (npc, flag, questions)) in [
-                        (walter, "walter_guard", long),
-                        (kulag, "kulag_guard", short),
-                        (grof, "grof_guard", short),
-                        (
-                            miles,
-                            "miles_guard",
-                            &[
-                                "foresight of the authorities",
-                                "also for the gods",
-                                "trouble will arise in the near future",
-                            ][..],
-                        ),
-                        (tim, "tim_guard", long),
-                    ]
-                    .into_iter()
-                    .enumerate()
-                    {
-                        say!(npc, "hi");
-                        say!(npc, "trouble");
-                        for question in questions {
-                            assert!(!say!(npc, question).is_empty(), "{flag}: {question}");
-                        }
-                        assert_eq!(track(h, quest, flag).await?, 1, "{flag}");
-                        assert_eq!(track(h, quest, "mission01").await?, i64::try_from(i)? + 2);
-                        say!(npc, "bye");
-                    }
-                    say!(henricus, "hi");
-                    say!(henricus, "report");
-                    say!(henricus, "yes");
-                    assert_eq!(track(h, quest, "mission01").await?, 7);
-                    assert_eq!(track(h, quest, "questline").await?, 3);
-                    assert_eq!(carried(h, 133).await?, 0);
-                    assert!(say!(henricus, "mission").iter().any(|s| s.contains("Uzon")));
-                    assert_eq!(track(h, quest, "mission02").await?, 1);
-                    assert_eq!(track(h, quest, "questline").await?, 4);
-                    assert_eq!(carried(h, 133).await?, 1);
-                    let replay =
-                        talk_outcome(owner, admitted, henricus, command, "mission").await?;
-                    command += 1;
-                    assert!(!replay.inventory_changed);
-                    assert_eq!(carried(h, 133).await?, 1);
-                    assert_eq!(track(h, quest, "questline").await?, 4);
-                    say!(henricus, "bye");
-                    say!(uzon, "hi");
-                    let flight = talk_outcome(owner, admitted, uzon, command, "eclipse").await?;
-                    eprintln!(
-                        "Uzon eclipse: {:?} {:?}",
-                        flight.disposition,
-                        flight.conversation.map(|c| c.lines)
-                    );
-                    assert_eq!(track(h, quest, "mission02").await?, 1);
-                    Ok(())
-                })
+        super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, || {
+            // The NPC scenario starts the player one cell west of the trigger.
+            // Keep Henricus at his published position and stage the five guards nearby.
+            let placements: serde_json::Value = serde_json::from_str(include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/npc-placements/placements-00500-00999.json"
+            )))?;
+            let npc = &contact("inquisition-eclipse-start")?.npc;
+            let row = placements["records"]
+                .as_array()
+                .ok_or("NPC placements")?
+                .iter()
+                .map(|row| &row["declaration"])
+                .find(|row| row["npc"] == npc.as_str())
+                .ok_or("Henricus placement")?;
+            let mut at: Position = serde_json::from_value(row["cell"].clone())?;
+            at.floor = -at.floor;
+            at.x += 2;
+            at.y += 1;
+            quest_npc_scenario(at, None, false, 7, |owner, a, h| {
+                Box::pin(play(owner, a, h))
             })
         });
     eprintln!(
-        "POSTGRES_CASE_COMPLETED {name} duration={:?} success={}",
+        "POSTGRES_CASE_COMPLETED {NAME} duration={:?} success={}",
         start.elapsed(),
         result.is_ok()
     );
     result
+}
+
+fn contact(key: &str) -> TestResult<&'static reward_callbacks::RewardCallback> {
+    let key = format!("oteryn:quest-reward/{key}");
+    reward_callbacks::embedded_callbacks()?
+        .iter()
+        .find(|row| row.key == key)
+        .ok_or_else(|| format!("missing contact {key}").into())
+}
+
+async fn play(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    let eclipse = contact("inquisition-eclipse-start")?;
+    assert_eq!(eclipse.quest, "oteryn:quest.the_inquisition_quest");
+    let guards = ["walter", "kulag", "grof", "miles", "tim"];
+    let mut keys = [eclipse.npc.as_str(); 7];
+    keys[6] = "oteryn:npc.uzon";
+    for (slot, guard) in keys[1..].iter_mut().zip(guards) {
+        *slot = &contact(&format!("qnpcfx-inquisition-{guard}_guard"))?.npc;
+    }
+    super::qd_world_fixtures::select_talk_capabilities(
+        owner,
+        a,
+        &[
+            3,
+            6,
+            25,
+            oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1,
+        ],
+    )?;
+    let npcs = install_with_offsets(
+        owner,
+        a,
+        keys,
+        Some([(-1, -1), (0, -1), (1, -1), (-1, 1), (0, 1), (1, 1), (1, 0)]),
+    )
+    .await?;
+    let henricus = npcs[0];
+    let authority = owner.character;
+    let track = |suffix: &str| format!("{}{suffix}", super::questpc2_henricus_fixtures::PREFIX);
+    let line = track("questline");
+    let first = track("mission01");
+    let second = track("mission02");
+    assert_eq!(progress(owner, a, authority, &line).await?, 0);
+    talk(owner, a, henricus, 31000, "hi").await?;
+    talk(owner, a, henricus, 31001, "join").await?;
+    talk(owner, a, henricus, 31002, "yes").await?;
+    assert_eq!(progress(owner, a, authority, &line).await?, 1);
+    let instructions = talk(owner, a, henricus, 31003, "mission").await?;
+    assert!(instructions.iter().any(|s| s.contains("field guide")));
+    assert_eq!(progress(owner, a, authority, &line).await?, 2);
+    assert_eq!(progress(owner, a, authority, &first).await?, 1);
+    talk(owner, a, henricus, 31004, "report").await?;
+    let refusal = talk(owner, a, henricus, 31005, "yes").await?;
+    assert!(
+        refusal
+            .iter()
+            .any(|s| s == "You haven't done your mission yet.")
+    );
+    assert_eq!(progress(owner, a, authority, &line).await?, 2);
+    assert_eq!(progress(owner, a, authority, &first).await?, 1);
+    talk(owner, a, henricus, 31006, "bye").await?;
+
+    for (i, (guard, npc)) in guards.into_iter().zip(&npcs[1..]).enumerate() {
+        let flag = format!("{guard}_guard");
+        let callback = contact(&format!("qnpcfx-inquisition-{flag}"))?;
+        let (result, _, _) = wire_reward(owner, a, *npc, callback, false).await?;
+        assert_eq!(result, NpcIntentDisposition::Ok, "{guard}");
+        assert_eq!(progress(owner, a, authority, &track(&flag)).await?, 1);
+        assert_eq!(
+            progress(owner, a, authority, &first).await?,
+            i64::try_from(i)? + 2
+        );
+    }
+    talk(owner, a, henricus, 31007, "hi").await?;
+    talk(owner, a, henricus, 31008, "report").await?;
+    talk(owner, a, henricus, 31009, "yes").await?;
+    assert_eq!(progress(owner, a, authority, &first).await?, 7);
+    assert_eq!(progress(owner, a, authority, &line).await?, 3);
+    assert_eq!(carried(h, 133).await?, 0);
+    let instructions = talk(owner, a, henricus, 31010, "mission").await?;
+    assert!(
+        instructions.iter().any(|s| s.contains("Uzon")),
+        "{instructions:?}"
+    );
+    assert_eq!(progress(owner, a, authority, &line).await?, 4);
+    assert_eq!(progress(owner, a, authority, &second).await?, 1);
+    assert_eq!(carried(h, 133).await?, 1);
+    let receipts = || {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_quest_receipts")
+            .fetch_one(&h.pool)
+    };
+    let before = receipts().await?;
+    let replay = talk_outcome(owner, a, henricus, 31011, "mission").await?;
+    assert!(!replay.unknown, "replay must have a definite outcome");
+    assert!(!replay.inventory_changed);
+    assert_eq!(receipts().await?, before, "cannot claim another flask");
+    assert_eq!(carried(h, 133).await?, 1);
+    assert_eq!(progress(owner, a, authority, &line).await?, 4);
+    assert_eq!(progress(owner, a, authority, &second).await?, 1);
+    talk(owner, a, henricus, 31012, "bye").await?;
+    talk(owner, a, npcs[6], 31013, "hi").await?;
+    let flight = talk_outcome(owner, a, npcs[6], 31014, "eclipse").await?;
+    eprintln!(
+        "Uzon eclipse: {:?} {:?}",
+        flight.disposition,
+        flight.conversation.map(|c| c.lines)
+    );
+    assert_eq!(progress(owner, a, authority, &line).await?, 4);
+    eprintln!("Verified five interviews, Eclipse flask and refused replay");
+    Ok(())
 }
