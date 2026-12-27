@@ -1,0 +1,273 @@
+//! Triangle Tower on the retained map. The wall is shared, only the chest is personal.
+use super::classic_quest_native_fixtures::{expect_step, reward, use_object, walk_to};
+use super::fixture::{Harness, debug, id};
+use super::kill_reward_e2e_fixtures::scenario_thread;
+use super::l6_paradox_native_fixtures::at;
+use super::quest_catalogue_chests_fixtures::cases_including;
+use super::{Dependencies, TestResult};
+use crate::content::channel_content_pin::ChannelContentPin;
+use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::foundation::ChannelRuntimeV1;
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+use crate::gameplay_transport::last_position::AdmissionPosition;
+use crate::map::overlay::TilePos;
+use oteryn_gameplay_quests::quest::{
+    loader::load_embedded_quest_state,
+    world_callbacks::{self, Position},
+};
+use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_protocol_oteryn::world_spatial::{
+    CAPABILITY_DIAGONAL_MOVEMENT_V1, StepDirection, StepDisposition,
+};
+
+#[test]
+fn triangle_tower_full_journey() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    let started = std::time::Instant::now();
+    scenario_thread::run_async_with_stack(256 << 20, async move |admin| {
+        let h = Harness::create_with_admission_seed(admin, "triangle_tower", false, false).await?;
+        scenario_thread::with_fixture(h, play).await
+    })?;
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED triangle_tower_full_journey duration={:?}",
+        started.elapsed()
+    );
+    Ok(())
+}
+
+async fn play(h: &Harness) -> TestResult {
+    let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
+    let callback = world_callbacks::embedded_callbacks()?
+        .iter()
+        .find(|row| row.key == "oteryn:quest-callback/triangle-tower-lever")
+        .ok_or("tower lever")?;
+    let lever = callback.selector.position.ok_or("lever tile")?;
+    let wall = callback
+        .effects
+        .item_cycle
+        .as_ref()
+        .ok_or("wall cycle")?
+        .position;
+    let claims = cases_including(|key| key == "oteryn:reward-claim.kv.triangletower")?;
+    let [claim] = claims.as_slice() else {
+        return Err("one tower chest".into());
+    };
+    assert!(claim.servable);
+    let (x, y, floor) = claim.position;
+    let chest = Position { x, y, floor };
+    // Start one step east of the sealed entrance. Include both wings of the tower.
+    let start = TilePos {
+        x: wall.x + 1,
+        y: wall.y,
+        floor: wall.floor,
+    };
+    let minimum = TilePos {
+        x: wall.x - 10,
+        y: wall.y - 7,
+        floor: wall.floor,
+    };
+    let maximum = TilePos {
+        x: lever.x + 2,
+        y: lever.y + 5,
+        floor: chest.floor,
+    };
+    let admission = super::prepare_current_session(h).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let mut deps = Dependencies::new()?;
+    let (controller, activation) =
+        super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+            deps.admitted.world_id,
+            "content-1",
+        )?;
+    super::tutorial_vitals_fixture::publish_native_activation(h, &activation).await?;
+    let generation = controller.active().ok_or("production generation")?;
+    let native = generation.native_gameplay().ok_or("native gameplay")?;
+    let world = super::source_world_crop::compiled_region(minimum, maximum, start, native)?;
+    let cells = world
+        .movement_cells(activation.qualified_room().movement_cells())
+        .map_err(debug)?;
+    let pin = ChannelContentPin::from_activation(
+        deps.admitted.world_id,
+        1,
+        generation.identity().server_artifact_digest(),
+        generation.identity().client_artifact_digest(),
+        activation.frame_binding().digest(),
+        world.map_revision_digest(),
+        (
+            i32::from(start.x),
+            i32::from(start.y),
+            -i16::from(start.floor),
+        ),
+    );
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        deps.admitted.world_id,
+        deps.admitted.channel_id,
+        crate::foundation::NodeId::decode(&id(1)).map_err(debug)?,
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        2,
+        pin,
+    )
+    .map_err(debug)?;
+    let reserved = runtime
+        .reserve_fresh_session(deps.admitted.game_session_id)
+        .map_err(debug)?;
+    deps.actor = runtime.commit_fresh_session(reserved).map_err(debug)?;
+    runtime
+        .initialize_first_entry_position(deps.actor)
+        .map_err(debug)?;
+    deps.runtime = tokio::sync::Mutex::new(runtime);
+    let mut owner = deps.owner(h, &authority);
+    owner.active_generation = Some(generation);
+    owner.movement_cells = (&cells).into();
+    owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
+    let mut admitted = deps.admitted;
+    admitted.runtime_actor = Some(deps.actor);
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    let caps = &[4, 6, 13, 15, 16, CAPABILITY_DIAGONAL_MOVEMENT_V1];
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), caps)
+            .ok_or("journey capabilities")?;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "gameplay fence")?
+        .ok_or("session")?;
+    owner
+        .runtime
+        .lock()
+        .await
+        .bind_attacker_lease(
+            deps.actor,
+            admitted.game_session_id,
+            crate::foundation::CharacterLease::new(
+                crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
+                    .map_err(debug)?,
+                fence.character_lease_generation,
+            )
+            .map_err(debug)?,
+        )
+        .map_err(debug)?;
+    admitted.item_fence = Some(fence.item_fence());
+    h.root
+        .initialize_admission_equipment(
+            &authority,
+            &h.node,
+            &fence.item_fence(),
+            generation.identity().server_artifact_digest(),
+            admission.operation(),
+        )
+        .await
+        .map_err(debug)?;
+    owner.admit_progression_session(&mut admitted).await;
+    let template = crate::durability::starter_grant::StarterTemplate {
+        definition: crate::durability::item_mint::TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: "oteryn:item.tibia.i2854".into(),
+            revision_ref: "definition-r1".into(),
+        },
+        ..crate::durability::starter_grant::StarterTemplate::main()
+    };
+    h.root
+        .grant_starter_items(
+            &authority,
+            &h.node,
+            &fence.item_fence(),
+            &NativeItemWeights(native),
+            &template,
+        )
+        .await
+        .map_err(debug)?;
+    owner.admit_quest_session(&admitted).await;
+    deps.initialize(&owner).await;
+    assert!(owner.track_restored(
+        admitted.game_session_id,
+        deps.actor,
+        &AdmissionPosition::FirstLogin,
+        fence
+    ));
+    let outside = at(&owner, &admitted).await?;
+    expect_step(
+        &mut owner,
+        &mut admitted,
+        StepDirection::West,
+        StepDisposition::Blocked,
+    )
+    .await?;
+    assert_eq!(at(&owner, &admitted).await?, outside);
+    assert!(!world.enterable(TilePos {
+        x: wall.x,
+        y: wall.y,
+        floor: wall.floor
+    }));
+    walk_to(&mut owner, &mut admitted, lever, 1).await?;
+    assert_eq!(
+        use_object(&mut owner, &mut admitted, lever, 1).await?,
+        UseDisposition::Committed
+    );
+    walk_to(&mut owner, &mut admitted, outside, 0).await?;
+    expect_step(
+        &mut owner,
+        &mut admitted,
+        StepDirection::West,
+        StepDisposition::Moved,
+    )
+    .await?;
+    assert_eq!(at(&owner, &admitted).await?, wall);
+    // walk_to verifies the authoritative landing of every STEP, including each stair.
+    walk_to(&mut owner, &mut admitted, chest, 1).await?;
+    assert_eq!(at(&owner, &admitted).await?.floor, chest.floor);
+    let before = h
+        .root
+        .read_character_quest_state(&authority, fence.character_id)
+        .await
+        .map_err(debug)?;
+    assert!(!before.states().contains_key(&callback.quest));
+    reward(&mut owner, &mut admitted, chest, 1).await?;
+    let after = h
+        .root
+        .read_character_quest_state(&authority, fence.character_id)
+        .await
+        .map_err(debug)?;
+    assert!(
+        after
+            .states()
+            .get(&callback.quest)
+            .is_some_and(|state| state.completed)
+    );
+
+    let roots: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT i.definition_production_key,i.quantity FROM game_reward_claim_mint_receipts r
+         JOIN game_item_instances i USING (item_instance_id) LIMIT 2",
+    )
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(roots, vec![(claim.root.clone(), i64::from(claim.quantity))]);
+    let children: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT i.definition_production_key,i.quantity FROM game_reward_claim_mint_receipts r
+         JOIN game_item_nested_entries e ON e.parent_item_instance_id=r.item_instance_id
+         JOIN game_item_instances i ON i.item_instance_id=e.item_instance_id
+         ORDER BY i.definition_production_key LIMIT 4",
+    )
+    .fetch_all(&h.pool)
+    .await?;
+    let mut expected: Vec<_> = claim
+        .contents
+        .iter()
+        .map(|(key, count, _)| (key.clone(), *count))
+        .collect();
+    expected.sort();
+    assert_eq!(children, expected);
+    Ok(())
+}
