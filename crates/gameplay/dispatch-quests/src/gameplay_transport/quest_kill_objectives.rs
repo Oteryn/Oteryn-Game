@@ -7,6 +7,7 @@ use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::{
     KillSettlementQueue, PendingKillSettlement,
 };
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::quest_kill_objectives::has_grave_boss_credit;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_kill_objectives::{
     CapturedObjective, Snapshot,
 };
@@ -196,14 +197,6 @@ pub fn boss_objective_recipients(
 pub fn is_boss_objective(entry: &PendingKillSettlement, item: &CapturedObjective) -> bool {
     death_objectives::is_grave_boss(item.transition)
         || oteryn_gameplay_quests::quest::source_deaths::overlord(&entry.creature).is_some()
-}
-
-pub fn has_grave_boss_credit(entry: &PendingKillSettlement) -> bool {
-    entry.objectives.as_ref().is_some_and(|items| {
-        items
-            .iter()
-            .any(|item| death_objectives::is_grave_boss(item.transition))
-    })
 }
 
 /// Publish only after the enclosing XP/Quest transaction commits, while the

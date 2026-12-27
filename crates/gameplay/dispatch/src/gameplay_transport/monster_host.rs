@@ -124,6 +124,10 @@ impl MonsterHost for ComposedFreshAdmission<'_, '_, '_> {
         .await
     }
 
+    fn reward_table(&self) -> &crate::content::creature_reward::CreatureRewardTable {
+        ComposedFreshAdmission::reward_table(self)
+    }
+
     async fn save_weapon_proficiency(
         &self,
         actor: ExactActorRef,
