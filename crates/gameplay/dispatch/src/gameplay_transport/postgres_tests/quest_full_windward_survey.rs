@@ -97,10 +97,11 @@ fn journey() -> TestResult {
                 },
             )
             .ok_or("Windward bundle room")?;
-        let mut deps = Dependencies::with_content(
+        let mut deps = Dependencies::with_content_and_capacity(
             pin,
             room.clone(),
             crate::spell::cast::v1_spell_book().map_err(debug)?,
+            3, // Player, Onfroi and Eldoran.
         )?;
         deps.combat_room = Some(room);
         deps.runtime
