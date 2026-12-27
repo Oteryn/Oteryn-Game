@@ -78,7 +78,7 @@ static JOURNEY: std::sync::LazyLock<oteryn_gameplay_quests::quest::authored_bind
         .expect("invalid Make Believe journey")
     });
 /// Parses the large embedded content of this module before the node serves.
-pub(super) fn preload_content() {
+pub(in crate::gameplay_transport) fn preload_content() {
     std::sync::LazyLock::force(&PASSAGES);
 }
 // The authored journey owns each portal's callback identity and native position.
