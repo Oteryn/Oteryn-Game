@@ -280,6 +280,9 @@ pub struct CakeActions {
     /// What a player reads and shouts on the steps of the baker's errand.
     #[serde(default)]
     pub errand: Option<CakeErrandTexts>,
+    /// What the whole World reads about the event.
+    #[serde(default)]
+    pub news: Option<oteryn_gameplay_world_change::cake_news::CakeNews>,
 }
 
 /// Crystal movements_cake_base_isle.lua:25-31 and movements_extraction_spot.lua:51-75.
@@ -357,6 +360,7 @@ pub static CAKE_ACTIONS: std::sync::LazyLock<CakeActions> = std::sync::LazyLock:
 #[test]
 fn loads_cake_actions() {
     assert!(CAKE_ACTIONS.goal > 0 && CAKE_ACTIONS.isle[0] <= CAKE_ACTIONS.isle[1]);
+    assert!(CAKE_ACTIONS.news.as_ref().is_none_or(|news| news.valid()));
 }
 
 #[test]

@@ -64,6 +64,7 @@ use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::spell_owner_commit::SpellLanePermit;
 use super::terrain_tool::{MapMutation, TerrainScope, TerrainState};
 use crate::foundation::CommandRef;
+use oteryn_gameplay_world_change::cake_news::{CakePhase, CakeView};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use serde::Serialize;
 use sqlx::Row;
@@ -90,6 +91,42 @@ pub struct CakeBite {
     pub scope: TerrainScope,
     pub mutation: MapMutation,
     pub floor: u8,
+}
+
+fn cake_view(row: &sqlx::postgres::PgRow) -> Result<CakeView, DurabilityError> {
+    let count = |name: &str| {
+        u16::try_from(row.try_get::<i16, _>(name)?).map_err(|_| DurabilityError::InvalidStoredState)
+    };
+    let phase = match row.try_get::<Option<i16>, _>("stage")? {
+        None => None,
+        Some(stage) => {
+            let layer = u8::try_from(row.try_get::<i16, _>("layer")?)
+                .map_err(|_| DurabilityError::InvalidStoredState)?;
+            Some(CakePhase {
+                // The third stage starts once the last layer is gone.
+                eaten: if stage == 3 {
+                    layer
+                } else {
+                    layer.saturating_sub(1)
+                },
+                window: row
+                    .try_get::<String, _>("opened")?
+                    .parse()
+                    .map_err(|_| DurabilityError::InvalidStoredState)?,
+                eating: row.try_get("eating")?,
+                bites: count("layer_progress")?,
+                bonus: row.try_get("bonus")?,
+                ended: row.try_get("event_end_cleaned_up")?,
+            })
+        }
+    };
+    Ok(CakeView {
+        year: row.try_get("event_year")?,
+        open: row.try_get("open")?,
+        substances: count("substances")?,
+        golems: count("golems")?,
+        phase,
+    })
 }
 
 async fn latest_year(
@@ -497,6 +534,36 @@ impl DurabilityRoot {
 }
 
 impl DurabilityRoot {
+    /// The newest event year of the World, for its news.
+    pub async fn read_cake_view(
+        &self,
+        world: WorldId,
+    ) -> Result<Option<CakeView>, DurabilityError> {
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                let row = sqlx::query(
+                    "SELECT w.event_year,w.substances,w.golems,p.stage,p.layer,
+                            p.window_generation::text AS opened,
+                            p.window_opened_at IS NOT NULL AS eating,p.layer_progress,
+                            p.bonus_activated_at IS NOT NULL AS bonus,p.event_end_cleaned_up,
+                            EXISTS(SELECT 1 FROM game_world_reset_active a
+                              JOIN game_world_event_epochs e USING(world_id,reset_epoch)
+                              WHERE a.world_id=w.world_id
+                                AND 'piece_of_cake'=ANY(e.seasonal_event_keys)) AS open
+                     FROM game_cake_world_progress w LEFT JOIN game_cake_phases p
+                       ON p.world_id=w.world_id AND p.event_year=w.event_year
+                     WHERE w.world_id=encode($1,'hex')::uuid
+                     ORDER BY w.event_year DESC LIMIT 1",
+                )
+                .bind(world.as_bytes().as_slice())
+                .fetch_optional(&mut **tx)
+                .await?;
+                row.as_ref().map(cake_view).transpose()
+            })
+        })
+        .await
+    }
+
     pub async fn current_cake_year(&self, world: WorldId) -> Result<Option<i32>, DurabilityError> {
         self.run_unfenced_look(move |tx| {
             Box::pin(async move {
