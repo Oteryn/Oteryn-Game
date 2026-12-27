@@ -82,11 +82,13 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         _ => None,
     };
     let npc_talk = owners.npc_talk.clone();
-    // The list of the Channel is saved before the last positions, and has its own time.
+    // What the players owe is settled first, then the list of the Channel is saved, then come the
+    // last positions. Each has its own time.
+    let settle_budget = LAST_POSITION_FLUSH_BUDGET + crate::gameplay_transport::DEBTS_AT_STOP;
     let flush_budget = if owners.background_save {
-        LAST_POSITION_FLUSH_BUDGET + crate::gameplay_transport::LIST_SAVED_AT_STOP
+        settle_budget + crate::gameplay_transport::LIST_SAVED_AT_STOP
     } else {
-        LAST_POSITION_FLUSH_BUDGET
+        settle_budget
     };
     let raids = super::super::raid_scheduler::RaidScheduler {
         root,

@@ -5,9 +5,7 @@ use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::memory_cast_fixtures::{Owner, prove};
 use super::owner_swing_fixtures::{Fight, swing};
 use super::worn_gear_fixtures::remember;
-use crate::durability::item_mint::TypedDefinitionRef;
-use crate::durability::item_timed_state::TimedExpiryTarget;
-use crate::gameplay_transport::channel_journal::RunEnd;
+use crate::gameplay_transport::channel_journal::{ChannelJournal, RunEnd, Timing};
 use crate::gameplay_transport::item_move::{ItemMoveStep, item_move, observe_inventory};
 use crate::gameplay_transport::item_use::from_memory::StoredItems;
 use oteryn_foundation::CancellationToken;
@@ -21,12 +19,22 @@ const SWORD: u8 = 90;
 const ENCHANTED: &str = "oteryn:item.tibia.i660";
 const PLAIN: &str = "oteryn:item.tibia.i3271";
 
+/// How often the clock of the worn items may pass until it has read the row of the sword.
+const CLOCK_PASSES: usize = 8;
+
 #[derive(Clone, Copy)]
 enum Case {
     Saved,
     LastCharge,
     Empty,
     Dropped,
+    NoList,
+    Unequipped,
+    UsedUnread,
+    Braked,
+    Stopped,
+    StoppedBraked,
+    LeftEmpty,
 }
 
 #[test]
@@ -47,6 +55,41 @@ fn an_empty_weapon_turns_into_its_plain_form_postgres() -> TestResult {
 #[test]
 fn a_dropped_weapon_has_paid_for_its_swings_postgres() -> TestResult {
     run_case("weapon-charges-dropped", Case::Dropped)
+}
+
+#[test]
+fn without_a_list_the_charges_are_written_before_they_would_be_lost_postgres() -> TestResult {
+    run_case("weapon-charges-no-list", Case::NoList)
+}
+
+#[test]
+fn an_empty_weapon_is_not_moved_before_it_has_its_plain_form_postgres() -> TestResult {
+    run_case("weapon-charges-unequipped", Case::Unequipped)
+}
+
+#[test]
+fn a_weapon_emptied_before_its_row_was_read_is_not_moved_postgres() -> TestResult {
+    run_case("weapon-charges-unread", Case::UsedUnread)
+}
+
+#[test]
+fn the_end_of_a_session_saves_charges_that_a_brake_refuses_postgres() -> TestResult {
+    run_case("weapon-charges-braked", Case::Braked)
+}
+
+#[test]
+fn a_planned_stop_writes_the_charges_of_a_channel_without_a_list_postgres() -> TestResult {
+    run_case("weapon-charges-stop", Case::Stopped)
+}
+
+#[test]
+fn a_planned_stop_writes_the_charges_that_a_brake_refuses_postgres() -> TestResult {
+    run_case("weapon-charges-stop-braked", Case::StoppedBraked)
+}
+
+#[test]
+fn a_weapon_emptied_before_the_end_of_its_session_is_ended_postgres() -> TestResult {
+    run_case("weapon-charges-left-empty", Case::LeftEmpty)
 }
 
 fn run_case(name: &str, case: Case) -> TestResult {
@@ -78,7 +121,15 @@ fn scenario(case: Case) -> TestResult {
          admitted| {
             wield(
                 &h,
-                if matches!(case, Case::Saved | Case::Dropped) {
+                if matches!(
+                    case,
+                    Case::Saved
+                        | Case::Dropped
+                        | Case::NoList
+                        | Case::Braked
+                        | Case::Stopped
+                        | Case::StoppedBraked
+                ) {
                     1_000
                 } else {
                     2
@@ -193,29 +244,43 @@ async fn fight_on(
     case: Case,
 ) -> TestResult {
     let session = fight.session;
+    if matches!(case, Case::NoList) {
+        return without_a_list(h, owner, fight).await;
+    }
+    if matches!(case, Case::Braked) {
+        return leave_in_a_brake(h, owner, fight).await;
+    }
+    if matches!(case, Case::Stopped | Case::StoppedBraked) {
+        return stop_with_a_debt(h, owner, fight, matches!(case, Case::StoppedBraked)).await;
+    }
     remember(owner, session).await?;
-    // The first swing fills the copies. The clock then reads once what the sword has left.
+    if matches!(case, Case::UsedUnread) {
+        empty_before_the_read(owner, fight).await?;
+        return wait_for_the_plain_form(h, owner, fight).await;
+    }
+    if matches!(case, Case::LeftEmpty) {
+        empty_before_the_read(owner, fight).await?;
+        return leave_with_an_empty_sword(h, owner, fight).await;
+    }
+    // The first swing fills the copies. The clock then reads once what the sword has left. A pass
+    // of the clock that finds another copy of the worn items reads nothing, and the next one does.
     swing(owner, fight).await?;
-    assert!(
-        owner
-            .checkpoint_timed_equipment(fight.actor, session, false)
-            .await
-    );
-    prove(owner).await?;
-    if matches!(case, Case::Empty) {
-        owner.states.timed_items.weapon_charges.turns_into(
-            session,
-            id(SWORD),
-            TimedExpiryTarget {
-                definition: TypedDefinitionRef {
-                    family: "Item".into(),
-                    production_key: PLAIN.into(),
-                    revision_ref: "definition-r1".into(),
-                },
-                full: None,
-                lit_continuous: false,
-            },
+    for _ in 0..CLOCK_PASSES {
+        assert!(
+            owner
+                .checkpoint_timed_equipment(fight.actor, session, false)
+                .await
         );
+        prove(owner).await?;
+        if is_known(owner, session) {
+            break;
+        }
+    }
+    assert!(is_known(owner, session), "the clock read the row");
+    // The content names the plain form of this sword.
+    if matches!(case, Case::LastCharge) {
+        let charges = &owner.states.timed_items.weapon_charges;
+        charges.turns_into_nothing(session, id(SWORD));
     }
     let unsaved = |owner: &Owner<'_, '_, '_>| {
         let charges = &owner.states.timed_items.weapon_charges;
@@ -228,15 +293,29 @@ async fn fight_on(
     }
     let spent = unsaved(owner);
     match case {
-        Case::Saved | Case::Dropped => assert_eq!(spent, before + 4, "one charge for each swing"),
+        Case::Saved | Case::Dropped => {
+            assert_eq!(spent, before + 4, "one charge for each swing");
+        }
+        // Whatever the turns before the read counted, no swing goes below the last charge.
         Case::LastCharge => assert_eq!(spent, 1),
-        Case::Empty => assert_eq!(spent, 2, "an empty sword has nothing more to lose"),
+        Case::Empty | Case::Unequipped => {
+            assert_eq!(spent, 2, "an empty sword has nothing more to lose")
+        }
+        Case::NoList
+        | Case::UsedUnread
+        | Case::Braked
+        | Case::Stopped
+        | Case::StoppedBraked
+        | Case::LeftEmpty => return Err("this case ended above".into()),
     }
     let (charges, writes) = stored(h).await?;
     assert_eq!(writes, 1, "no swing wrote the row");
     if matches!(case, Case::Dropped) {
         let left = charges.map(|charges| charges - spent);
         return drop_the_sword(h, owner, fight, left).await;
+    }
+    if matches!(case, Case::Unequipped) {
+        return wait_for_the_plain_form(h, owner, fight).await;
     }
 
     let stop = CancellationToken::new();
@@ -267,6 +346,242 @@ async fn fight_on(
         let sword = sword.ok_or("the plain sword stays in the hand")?;
         assert_eq!(sword.definition.production_key, PLAIN);
     }
+    Ok(())
+}
+
+/// Whether the clock has read the row of the sword.
+fn is_known(owner: &Owner<'_, '_, '_>, session: GameSessionId) -> bool {
+    let charges = &owner.states.timed_items.weapon_charges;
+    charges.is_known(session, id(SWORD))
+}
+
+/// The row of an empty sword keeps one charge. No command may take the sword away with it, and
+/// after the next pass of the clock the sword is the plain one and moves.
+async fn wait_for_the_plain_form(
+    h: &Harness,
+    owner: &mut Owner<'_, '_, '_>,
+    fight: Fight,
+) -> TestResult {
+    let journal = owner
+        .states
+        .journal
+        .get()
+        .cloned()
+        .ok_or("the list is on")?;
+    assert_eq!(before_command(owner, &fight).await?, StoredItems::Behind);
+    assert_eq!(stored(h).await?, (Some(1), 2), "the count is saved");
+    assert!(journal.end_command(fight.session));
+    assert!(
+        owner
+            .checkpoint_timed_equipment(fight.actor, fight.session, false)
+            .await
+    );
+    assert_eq!(definition(h).await?, PLAIN);
+    assert_eq!(before_command(owner, &fight).await?, StoredItems::Saved);
+    Ok(())
+}
+
+/// The sword loses both charges before the clock asks for its row.
+async fn empty_before_the_read(owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
+    swing(owner, fight).await?;
+    owner
+        .worn_equipment(fight.actor, fight.session)
+        .await
+        .ok_or("the worn items")?;
+    swing(owner, fight).await?;
+    let charges = &owner.states.timed_items.weapon_charges;
+    while charges.unsaved(fight.session, id(SWORD)) < 2 {
+        assert!(
+            charges.unsaved(fight.session, id(SWORD)) > 0,
+            "a swing counts"
+        );
+        charges.swing_again(fight.session, id(SWORD));
+    }
+    Ok(())
+}
+
+/// The session ends before any clock read the row of the empty sword. Its last clock still turns
+/// the sword into the plain one, and no charge comes back with the next session.
+async fn leave_with_an_empty_sword(
+    h: &Harness,
+    owner: &mut Owner<'_, '_, '_>,
+    fight: Fight,
+) -> TestResult {
+    let (actor, session) = (fight.actor, fight.session);
+    assert!(!is_known(owner, session), "nobody read the row");
+    // The store refuses the first looks. The count alone would leave the sword one charge.
+    let charges = &owner.states.timed_items.weapon_charges;
+    let failing = &charges.failing_reads;
+    failing.store(2, std::sync::atomic::Ordering::Relaxed);
+    {
+        let never = CancellationToken::new();
+        let leaving = tokio::select! {
+            end = owner.run_list_saver(&never) => {
+                return Err(format!("the saver ended: {end:?}").into());
+            }
+            leaving = owner.leave_list([fight.fence], Duration::from_secs(20)) => leaving,
+        };
+        assert!(leaving.is_some(), "the end of the session has to wait");
+        assert_eq!(stored(h).await?, (Some(1), 2), "the count is saved");
+        assert!(owner.stop_timed_actor(actor, session).await);
+    }
+    assert_eq!(definition(h).await?, PLAIN);
+    Ok(())
+}
+
+/// The first swings of a session that no clock of the worn items knows yet.
+async fn swing_without_a_clock(owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult<i64> {
+    let (actor, session) = (fight.actor, fight.session);
+    prove(owner).await?;
+    let _ = owner.states.owner_copies.note(session);
+    prove(owner).await?;
+    swing(owner, fight).await?;
+    owner
+        .worn_equipment(actor, session)
+        .await
+        .ok_or("the worn items")?;
+    for _ in 0..3 {
+        swing(owner, fight).await?;
+    }
+    let charges = &owner.states.timed_items.weapon_charges;
+    Ok(i64::from(charges.unsaved(session, id(SWORD))))
+}
+
+/// The Channel stops while the player stands in the fight. Every charge is paid before the list is
+/// told to stop, without a list and beside one in a brake, also for a session without a clock.
+async fn stop_with_a_debt(
+    h: &Harness,
+    owner: &mut Owner<'_, '_, '_>,
+    fight: Fight,
+    braked: bool,
+) -> TestResult {
+    if braked {
+        set_a_braked_list(owner).await?;
+    } else {
+        owner.open_list(false).await.ok_or("no list")?;
+    }
+    let spent = swing_without_a_clock(owner, fight).await?;
+    assert!(spent > 0, "a swing counts");
+    let (before, writes) = stored(h).await?;
+    assert_eq!(owner.settle_all_charges().await, 0, "somebody still owes");
+    let left = before.map(|charges| charges - spent);
+    assert_eq!(stored(h).await?, (left, writes + 1), "one write for all");
+    assert_eq!(owner.settle_all_charges().await, 0);
+    assert_eq!(stored(h).await?, (left, writes + 1), "nothing more is owed");
+    Ok(())
+}
+
+/// A list that takes no item entry.
+async fn set_a_braked_list(owner: &Owner<'_, '_, '_>) -> TestResult {
+    let journal = {
+        let runtime = owner.runtime.lock().await;
+        let binding = runtime.binding();
+        let timing = Timing {
+            brake: Duration::ZERO,
+            hold: Duration::from_secs(600),
+            ..Timing::default()
+        };
+        ChannelJournal::new(
+            true,
+            binding.runtime_scope(),
+            binding.scope_generation(),
+            None,
+            timing,
+        )
+    };
+    let set = owner.states.journal.set(std::sync::Arc::new(journal));
+    set.map_err(|_| "a list is set")?;
+    Ok(())
+}
+
+/// A list in a brake takes no item entry. The end of the session writes the charges beside it.
+async fn leave_in_a_brake(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
+    let session = fight.session;
+    set_a_braked_list(owner).await?;
+    let spent = swing_without_a_clock(owner, fight).await?;
+    let charges = &owner.states.timed_items.weapon_charges;
+    assert!(spent > 0, "a swing counts in a brake too");
+    let (before, writes) = stored(h).await?;
+    assert_eq!(before_command(owner, &fight).await?, StoredItems::Behind);
+    assert_eq!(stored(h).await?, (before, writes), "the list took nothing");
+
+    let never = CancellationToken::new();
+    let left = tokio::select! {
+        end = owner.run_list_saver(&never) => return Err(format!("the saver ended: {end:?}").into()),
+        left = owner.leave_list([fight.fence], Duration::from_secs(20)) => left.is_some(),
+    };
+    assert!(left, "the end of the session has to wait");
+    assert_eq!(charges.unsaved(session, id(SWORD)), 0);
+    let left = before.map(|charges| charges - spent);
+    assert_eq!(stored(h).await?, (left, writes + 1));
+    Ok(())
+}
+
+/// `background_save = false`: no swing writes the row. A command on stored items and the end of the
+/// session write the count once, each in one transaction.
+async fn without_a_list(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
+    let (actor, session) = (fight.actor, fight.session);
+    owner.open_list(false).await.ok_or("no list")?;
+    let unsaved = |owner: &Owner<'_, '_, '_>| {
+        let charges = &owner.states.timed_items.weapon_charges;
+        i64::from(charges.unsaved(session, id(SWORD)))
+    };
+    let spent = swing_without_a_clock(owner, fight).await?;
+    assert!(spent > 0, "a swing counts without a list too");
+    let (charges, writes) = stored(h).await?;
+    assert_eq!(writes, 1, "no swing wrote the row");
+    let left = |spent: i64| charges.map(|charges| charges - spent);
+
+    assert_eq!(
+        owner.save_before_stored_items(&fight.fence).await,
+        StoredItems::NothingRemembered
+    );
+    assert_eq!(unsaved(owner), 0);
+    assert_eq!(stored(h).await?, (left(spent), 2), "one write for them all");
+    assert_eq!(
+        owner.save_before_stored_items(&fight.fence).await,
+        StoredItems::NothingRemembered
+    );
+    assert_eq!(stored(h).await?, (left(spent), 2), "nothing more is owed");
+
+    // The command may take the sword out of the hand, so its next swing waits for the end of it.
+    prove(owner).await?;
+    owner
+        .worn_equipment(actor, session)
+        .await
+        .ok_or("the worn items")?;
+    assert!(owner.charged_weapon_may_move(session));
+    swing(owner, fight).await?;
+    assert_eq!(unsaved(owner), 0, "a swing hit during the command");
+    owner.end_stored_command(session);
+    assert!(!owner.charged_weapon_may_move(session));
+    assert_eq!(stored(h).await?, (left(spent), 2), "the row changed");
+
+    // One more use, and the player leaves.
+    owner
+        .states
+        .timed_items
+        .weapon_charges
+        .swing_again(session, id(SWORD));
+    assert!(
+        owner
+            .checkpoint_timed_equipment(actor, session, false)
+            .await
+    );
+    assert_eq!(stored(h).await?.1, 2, "too soon after the last write");
+    let wait = Duration::from_secs(20);
+    let left_list = owner.leave_list([fight.fence], wait).await.is_some();
+    assert!(left_list, "the end of the session has to wait");
+    assert_eq!(stored(h).await?, (left(spent + 1), 3));
+
+    // A death settles it too, before the store draws the lost items.
+    owner
+        .states
+        .timed_items
+        .weapon_charges
+        .swing_again(session, id(SWORD));
+    assert!(owner.settle_charges_before_death(session).await);
+    assert_eq!(stored(h).await?, (left(spent + 2), 4));
     Ok(())
 }
 

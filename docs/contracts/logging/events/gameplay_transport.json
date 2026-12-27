@@ -81,6 +81,17 @@
       "note": "GCOREFIX A: one census entity skipped during appearance observation instead of failing the live connection; class is visibility, reason is entity_left_census, player_hidden, peer_appearance_unavailable, companion_snapshot_unavailable or object_look_unpinned. Identity and generation are the opaque wire entity reference (hex), not an account or character name."
     },
     {
+      "event": "appearance_observation_unresolved",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "class",
+        "look"
+      ],
+      "codes": [],
+      "note": "A temporary look of a player that the active content cannot show; the base look is shown instead. Logged once per look and process. look is an item or outfit key, no player identifiers."
+    },
+    {
       "event": "appearance_refresh_slow",
       "level": "info",
       "span": false,
@@ -210,6 +221,16 @@
       ],
       "codes": [],
       "note": "Once when a Channel starts to serve: state is on or off, as [database] background_save says."
+    },
+    {
+      "event": "channel_debts_unsettled",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "open"
+      ],
+      "codes": [],
+      "note": "The planned stop could not settle everything that players owe within its bound: open counts used weapon charges by session, taken fight items without an effect, unwritten cooldowns of dead bosses and unanswered door entries. No player identity."
     },
     {
       "event": "channel_limits",
@@ -2222,6 +2243,14 @@
       ],
       "codes": [],
       "note": "Visibility refresh failed; names the refresh step that failed."
+    },
+    {
+      "event": "weapon_charges_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "With background_save off the store refused the used charges of a weapon, so they are dropped. The weapon keeps a few charges too many."
     }
   ]
 }

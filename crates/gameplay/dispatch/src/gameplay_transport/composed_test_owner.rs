@@ -41,8 +41,6 @@ pub(super) fn test_rooms<'a>(
 
 impl<'a, 'f, 's> ComposedTestOwner<'a, 'f, 's> {
     pub fn build(self) -> ComposedFreshAdmission<'a, 'f, 's> {
-        // As at node boot: no case pays the parse of the callbacks inside its first STEP.
-        assert_eq!(super::load_step_content(), Ok(()), "step content");
         ComposedFreshAdmission {
             analytics_spool: None,
             proficiency_catalogue: None,

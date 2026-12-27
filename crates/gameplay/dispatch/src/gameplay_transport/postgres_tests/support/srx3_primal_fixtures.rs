@@ -10,6 +10,7 @@ pub(super) async fn drain_actual_native_through(
     finish_thinks: bool,
 ) -> TestResult {
     let now = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now);
+    let mut stalled = 0;
     for turn in 0..256 {
         let (due, before) = actual_native_progress(view, now.get(), finish_thinks).await?;
         if !due {
@@ -20,7 +21,14 @@ pub(super) async fn drain_actual_native_through(
         if !due {
             return Ok(());
         }
-        if before == after {
+        // A pass whose lane was refused keeps its work for the next turn.
+        if before != after {
+            stalled = 0;
+            continue;
+        }
+        stalled += 1;
+        view.root.await_ready().await?;
+        if stalled == 8 {
             return Err(format!(
                 "actual native predecessor made no progress at fixed clock {}; turn={turn}; {after}",
                 now.get()

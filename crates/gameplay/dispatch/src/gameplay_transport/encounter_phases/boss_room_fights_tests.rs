@@ -11,6 +11,8 @@ use std::collections::BTreeSet;
 mod emperor;
 #[path = "boss_room_ferumbras_tests.rs"]
 mod ferumbras;
+#[path = "boss_room_lost_use_tests.rs"]
+mod lost_use;
 #[path = "boss_room_open_tests.rs"]
 mod open;
 

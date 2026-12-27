@@ -71,6 +71,86 @@ fn a_short_or_abandoned_wait_is_not_reported() {
     assert_eq!(fresh.map(|wait| wait.attempts), Some(1));
 }
 
+/// PG-CHAOS S2: a background pass with a one-second tick, refused once, is no waiter. One that
+/// finds the holder busy again at its next tick is, and so is any foreground owner.
+#[test]
+fn a_background_pass_refused_once_is_not_a_wait() -> Result<(), Box<dyn std::error::Error>> {
+    let reported = |refusals: u64, background: bool| -> Result<bool, Box<dyn std::error::Error>> {
+        let waiter = site();
+        let owner = Blocker::Pass(site());
+        let runtime = current_thread()?;
+        let lines = oteryn_error_codes::capture(|| {
+            let pass = async {
+                let now = Instant::now();
+                if let Ok(mut waits) = HOLDER_WAITS.lock() {
+                    for tick in (1..=refusals).rev() {
+                        let refused = now - Duration::from_millis(1_100 * tick);
+                        note_wait_refused(&mut waits, waiter, owner, refused);
+                    }
+                }
+                record_checkout(waiter, now, None);
+            };
+            if background {
+                runtime.block_on(DurabilityRoot::with_background_holder(pass));
+            } else {
+                runtime.block_on(pass);
+            }
+        });
+        let waiter = format!("waiter={waiter}");
+        Ok(lines
+            .iter()
+            .any(|line| line.contains("event=holder_wait") && line.contains(&waiter)))
+    };
+    assert!(!reported(1, true)?);
+    assert!(reported(2, true)?);
+    assert!(reported(1, false)?);
+    Ok(())
+}
+
+/// A player refused at a site that background work uses too. Whichever of the two gets the holder
+/// first, the wait of the other stays its own: the player's is reported once, by its own checkout.
+#[test]
+fn a_checkout_ends_only_a_wait_of_its_own_kind() -> Result<(), Box<dyn std::error::Error>> {
+    let runtime = current_thread()?;
+    for player_first in [false, true] {
+        let waiter = site();
+        let owner = Blocker::Pass(site());
+        let refuse = async || {
+            if let Ok(mut waits) = HOLDER_WAITS.lock() {
+                let refused = Instant::now() - Duration::from_millis(600);
+                note_wait_refused(&mut waits, waiter, owner, refused);
+            }
+        };
+        let get = async || record_checkout(waiter, Instant::now(), None);
+        let text = format!("waiter={waiter}");
+        let count = |lines: Vec<String>| {
+            let ours = |line: &&String| line.contains("event=holder_wait") && line.contains(&text);
+            lines.iter().filter(ours).count()
+        };
+        runtime.block_on(refuse());
+        runtime.block_on(DurabilityRoot::with_background_holder(refuse()));
+        let background = || {
+            count(oteryn_error_codes::capture(|| {
+                runtime.block_on(DurabilityRoot::with_background_holder(get()));
+            }))
+        };
+        let player = || count(oteryn_error_codes::capture(|| runtime.block_on(get())));
+        let reported = if player_first {
+            let player = player();
+            (player, background())
+        } else {
+            let background = background();
+            (player(), background)
+        };
+        assert_eq!(
+            reported,
+            (1, 0),
+            "the player waited, the background pass did not"
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn refusals_tally_by_owner_and_an_unowned_holder_is_named_by_its_state() {
     let owner = Blocker::Pass(site());
