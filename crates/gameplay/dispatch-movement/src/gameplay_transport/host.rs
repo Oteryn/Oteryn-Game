@@ -50,10 +50,10 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
-pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{holder_wait_guarded, item_command_retry_deadline, repeatable_read_refusal};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{holder_wait_guarded, repeatable_read_refusal};
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{command_refused, flag_checkout, park_command, transient_preparation};
 #[cfg(any(test, feature = "test-support"))]
-pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::fixture_checkout;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{fixture_checkout, item_command_retry_deadline};
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::{ReceiptOutcome, ReceiptReadFailure, record_committed, record_unresolved};
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::native_for_move;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};

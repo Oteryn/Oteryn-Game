@@ -5,7 +5,6 @@ pub mod companion;
 use super::actor_spell::ChannelSpellStates;
 use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::ExactActorRef;
-use sha2::Digest;
 
 impl ChannelSpellStates {
     pub fn next_monster_ai_due_us(&self, runtime: &ChannelRuntimeV1) -> u64 {

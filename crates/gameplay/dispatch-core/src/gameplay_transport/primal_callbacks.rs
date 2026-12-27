@@ -6,7 +6,6 @@ pub mod normal;
 use crate::foundation::ExactActorRef;
 use deferred::DeferredCallbacks;
 use oteryn_gameplay_encounters::bosses::hazard_primal::primal_menace_think::PrimalMenaceThinkOwner;
-use sha2::Digest;
 
 #[derive(Debug)]
 pub struct PendingPodStep {
