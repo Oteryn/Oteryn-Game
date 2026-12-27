@@ -616,7 +616,7 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn offered_capability_set(&self) -> &'static [OfferedCapability] {
-        super::connection::authority::FreshAdmissionAuthority::offered_capabilities(self)
+        super::connection::FreshAdmissionAuthority::offered_capabilities(self)
     }
 
     async fn return_source_boss_exit(
