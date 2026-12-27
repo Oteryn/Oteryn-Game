@@ -206,6 +206,228 @@
           "failure_reply": [
             "Bring more of the required materials before we trade."
           ]
+        },
+        {
+          "key": "oteryn:quest-reward/l10-brotherhood-join-after-report",
+          "quest": "oteryn:quest.brotherhood_outfits_quest",
+          "npc": "oteryn:npc.the_bone_master",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 2,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            }
+          ],
+          "take": [],
+          "give": null,
+          "outfit": null,
+          "achievement": "oteryn:achievement/bone_brother",
+          "reply": [
+            "Welcome to the Brotherhood! From now on you will walk the path of Bones. A life full of promises and power has just been offered to you ...",
+            "Take it, if you are up to that challenge ... or perish in agony if you deserve this fate ...",
+            "You can always ask me about your current rank and about the privileges the ranks grant to those who hold them."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4",
+              "minimum": 1,
+              "maximum": 1
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+              "minimum": 0,
+              "maximum": 0
+            },
+            {
+              "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
+              "minimum": 1,
+              "maximum": 1
+            },
+            {
+              "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s7",
+              "minimum": 1,
+              "maximum": 1
+            }
+          ],
+          "requires_premium": true,
+          "participants": [
+            {
+              "quest": "oteryn:quest.dreamer_s_challenge_quest",
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/knightwatch_tower_door",
+                  "minimum": -1,
+                  "maximum": 1,
+                  "set": 1
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l10-brotherhood-use-leader-complete",
+          "quest": "oteryn:quest.brotherhood_outfits_quest",
+          "npc": "oteryn:npc.the_bone_master",
+          "keywords": [
+            "document leader"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+              "minimum": 3,
+              "maximum": 4,
+              "set": 3,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/document_claim_2",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/document_claim_1",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 1,
+              "preserve": true
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i770",
+              "count": 1
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.brotherhood",
+            "addons": 2
+          },
+          "achievement": "oteryn:achievement/skull_and_bones",
+          "reply": [
+            "You have received the second brotherhood addon!"
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16",
+            "https://tibia.fandom.com/wiki/Skull_and_Bones"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4",
+              "minimum": 1,
+              "maximum": 1
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+              "minimum": 0,
+              "maximum": 0
+            }
+          ],
+          "carried_item": "oteryn:item.tibia.i770",
+          "requires_premium": true,
+          "requires_outfits": [
+            "oteryn:outfit.brotherhood"
+          ],
+          "forbids_addons": [
+            {
+              "outfit": "oteryn:outfit.brotherhood",
+              "addons": 2
+            }
+          ],
+          "addon_only": true,
+          "achievement_requires_full_outfit": true,
+          "completes": true
+        },
+        {
+          "key": "oteryn:quest-reward/l10-brotherhood-use-officer-complete",
+          "quest": "oteryn:quest.brotherhood_outfits_quest",
+          "npc": "oteryn:npc.the_bone_master",
+          "keywords": [
+            "document officer"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+              "minimum": 2,
+              "maximum": 4,
+              "set": 2,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/document_claim_1",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/document_claim_2",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 1,
+              "preserve": true
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i769",
+              "count": 1
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.brotherhood",
+            "addons": 1
+          },
+          "achievement": "oteryn:achievement/skull_and_bones",
+          "reply": [
+            "You have received the first brotherhood addon!"
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16",
+            "https://tibia.fandom.com/wiki/Skull_and_Bones"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4",
+              "minimum": 1,
+              "maximum": 1
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+              "minimum": 0,
+              "maximum": 0
+            }
+          ],
+          "carried_item": "oteryn:item.tibia.i769",
+          "requires_premium": true,
+          "requires_outfits": [
+            "oteryn:outfit.brotherhood"
+          ],
+          "forbids_addons": [
+            {
+              "outfit": "oteryn:outfit.brotherhood",
+              "addons": 1
+            }
+          ],
+          "addon_only": true,
+          "achievement_requires_full_outfit": true,
+          "completes": true
         }
       ]
     },
@@ -466,6 +688,469 @@
     },
     "content/quests/shared-reward-callbacks.json": {
       "callbacks": [
+        {
+          "key": "oteryn:quest-reward/l10-brotherhood-dread-lord",
+          "quest": "oteryn:quest.brotherhood_outfits_quest",
+          "npc": "oteryn:npc.the_bone_master",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 5,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+              "minimum": 3,
+              "maximum": 3,
+              "set": 4
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/door",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i6499",
+              "count": 1500
+            }
+          ],
+          "give": null,
+          "outfit": null,
+          "achievement": "oteryn:achievement/dread_lord",
+          "reply": [
+            "You advanced to Dread Lord rank!"
+          ],
+          "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_bone_master.lua:78-80,123-128:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4",
+              "minimum": 1,
+              "maximum": 1
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+              "minimum": 0,
+              "maximum": 0
+            }
+          ],
+          "requires_premium": true,
+          "failure_reply": [
+            "Come back when you gather all essences."
+          ],
+          "magic_effects": [
+            {
+              "effect": "CONST_ME_MAGIC_BLUE"
+            }
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l10-brotherhood-join",
+          "quest": "oteryn:quest.brotherhood_outfits_quest",
+          "npc": "oteryn:npc.the_bone_master",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 2,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            }
+          ],
+          "take": [],
+          "give": {
+            "item": "oteryn:item.tibia.i768",
+            "count": 1,
+            "contents": []
+          },
+          "outfit": null,
+          "achievement": "oteryn:achievement/bone_brother",
+          "reply": [
+            "Welcome to the Brotherhood! From now on you will walk the path of Bones. A life full of promises and power has just been offered to you ...",
+            "Take it, if you are up to that challenge ... or perish in agony if you deserve this fate ...",
+            "You can always ask me about your current rank and about the privileges the ranks grant to those who hold them."
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4",
+              "minimum": 1,
+              "maximum": 1
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+              "minimum": 0,
+              "maximum": 0
+            },
+            {
+              "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1",
+              "minimum": 0,
+              "maximum": 0
+            }
+          ],
+          "requires_premium": true,
+          "participants": [
+            {
+              "quest": "oteryn:quest.dreamer_s_challenge_quest",
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/knightwatch_tower_door",
+                  "minimum": -1,
+                  "maximum": 1,
+                  "set": 1
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l10-brotherhood-leader",
+          "quest": "oteryn:quest.brotherhood_outfits_quest",
+          "npc": "oteryn:npc.the_bone_master",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 4,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 3
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i6499",
+              "count": 1000
+            }
+          ],
+          "give": {
+            "item": "oteryn:item.tibia.i770",
+            "count": 1,
+            "contents": [],
+            "additional": [
+              {
+                "item": "oteryn:item.tibia.i6432",
+                "count": 1
+              }
+            ]
+          },
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "You advanced to Death Dealer rank!"
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
+            "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4",
+              "minimum": 1,
+              "maximum": 1
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+              "minimum": 0,
+              "maximum": 0
+            }
+          ],
+          "requires_premium": true,
+          "failure_reply": [
+            "Come back when you gather all essences."
+          ],
+          "magic_effects": [
+            {
+              "effect": "CONST_ME_MAGIC_BLUE"
+            }
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l10-brotherhood-officer",
+          "quest": "oteryn:quest.brotherhood_outfits_quest",
+          "npc": "oteryn:npc.the_bone_master",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 3,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 2
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i6499",
+              "count": 500
+            }
+          ],
+          "give": {
+            "item": "oteryn:item.tibia.i769",
+            "count": 1,
+            "contents": []
+          },
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "You advanced to Hyaena rank!"
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4",
+              "minimum": 1,
+              "maximum": 1
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+              "minimum": 0,
+              "maximum": 0
+            }
+          ],
+          "requires_premium": true,
+          "failure_reply": [
+            "Come back when you gather all essences."
+          ],
+          "magic_effects": [
+            {
+              "effect": "CONST_ME_MAGIC_BLUE"
+            }
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l10-brotherhood-use-follower",
+          "quest": "oteryn:quest.brotherhood_outfits_quest",
+          "npc": "oteryn:npc.the_bone_master",
+          "keywords": [
+            "document follower"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+              "minimum": 1,
+              "maximum": 4,
+              "set": 1,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/document_claim_0",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i768",
+              "count": 1
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.brotherhood",
+            "addons": 0
+          },
+          "achievement": null,
+          "reply": [
+            "You have received the brotherhood outfit!"
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4",
+              "minimum": 1,
+              "maximum": 1
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+              "minimum": 0,
+              "maximum": 0
+            }
+          ],
+          "carried_item": "oteryn:item.tibia.i768",
+          "requires_premium": true,
+          "forbids_outfits": [
+            "oteryn:outfit.brotherhood"
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l10-brotherhood-use-leader",
+          "quest": "oteryn:quest.brotherhood_outfits_quest",
+          "npc": "oteryn:npc.the_bone_master",
+          "keywords": [
+            "document leader"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+              "minimum": 3,
+              "maximum": 4,
+              "set": 3,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/document_claim_2",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/document_claim_1",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 0,
+              "preserve": true
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i770",
+              "count": 1
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.brotherhood",
+            "addons": 2
+          },
+          "achievement": "oteryn:achievement/skull_and_bones",
+          "reply": [
+            "You have received the second brotherhood addon!"
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16",
+            "https://tibia.fandom.com/wiki/Skull_and_Bones"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4",
+              "minimum": 1,
+              "maximum": 1
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+              "minimum": 0,
+              "maximum": 0
+            }
+          ],
+          "carried_item": "oteryn:item.tibia.i770",
+          "requires_premium": true,
+          "requires_outfits": [
+            "oteryn:outfit.brotherhood"
+          ],
+          "forbids_addons": [
+            {
+              "outfit": "oteryn:outfit.brotherhood",
+              "addons": 2
+            }
+          ],
+          "addon_only": true,
+          "achievement_requires_full_outfit": true
+        },
+        {
+          "key": "oteryn:quest-reward/l10-brotherhood-use-officer",
+          "quest": "oteryn:quest.brotherhood_outfits_quest",
+          "npc": "oteryn:npc.the_bone_master",
+          "keywords": [
+            "document officer"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+              "minimum": 2,
+              "maximum": 4,
+              "set": 2,
+              "preserve": true
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/document_claim_1",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/document_claim_2",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 0,
+              "preserve": true
+            }
+          ],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i769",
+              "count": 1
+            }
+          ],
+          "give": null,
+          "outfit": {
+            "outfit": "oteryn:outfit.brotherhood",
+            "addons": 1
+          },
+          "achievement": "oteryn:achievement/skull_and_bones",
+          "reply": [
+            "You have received the first brotherhood addon!"
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16",
+            "https://tibia.fandom.com/wiki/Skull_and_Bones"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4",
+              "minimum": 1,
+              "maximum": 1
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+              "minimum": 0,
+              "maximum": 0
+            }
+          ],
+          "carried_item": "oteryn:item.tibia.i769",
+          "requires_premium": true,
+          "requires_outfits": [
+            "oteryn:outfit.brotherhood"
+          ],
+          "forbids_addons": [
+            {
+              "outfit": "oteryn:outfit.brotherhood",
+              "addons": 1
+            }
+          ],
+          "addon_only": true,
+          "achievement_requires_full_outfit": true
+        },
         {
           "key": "oteryn:quest-reward/l4-royal-costume-base",
           "quest": "oteryn:quest.royal_costume_outfits_quest",
@@ -741,6 +1426,142 @@
           ],
           "reply": [
             "Would you like to donate 7,500 silver tokens and 6,250 gold tokens for the shield?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.the_bone_master",
+          "keywords": [
+            "advancement",
+            "demonic",
+            "essence"
+          ],
+          "topic": 0,
+          "next_topic": 3,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 1,
+              "preserve": true
+            }
+          ],
+          "reply": [
+            "So you want to advance to a Hyaena rank? Did you bring 500 demonic essences with you?"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4",
+              "minimum": 1,
+              "maximum": 1
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+              "minimum": 0,
+              "maximum": 0
+            }
+          ]
+        },
+        {
+          "npc": "oteryn:npc.the_bone_master",
+          "keywords": [
+            "advancement",
+            "demonic",
+            "essence"
+          ],
+          "topic": 0,
+          "next_topic": 4,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 2,
+              "preserve": true
+            }
+          ],
+          "reply": [
+            "So you want to advance to a Death Dealer rank? Did you bring 1000 demonic essences with you?"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4",
+              "minimum": 1,
+              "maximum": 1
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+              "minimum": 0,
+              "maximum": 0
+            }
+          ]
+        },
+        {
+          "npc": "oteryn:npc.the_bone_master",
+          "keywords": [
+            "join"
+          ],
+          "topic": 0,
+          "next_topic": 1,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 0,
+              "preserve": true
+            }
+          ],
+          "reply": [
+            "The Brotherhood of Bones has suffered greatly in the past, but we did survive as we always will ...",
+            "You have proven resourceful by beating the silly riddles the Nightmare Knights set up to test their candidates ...",
+            "It's an amusing thought that after passing their test you might choose to join the ranks of their sworn enemies ...",
+            "Do you want to join the Brotherhood of Bones?"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4",
+              "minimum": 1,
+              "maximum": 1
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+              "minimum": 0,
+              "maximum": 0
+            }
+          ]
+        },
+        {
+          "npc": "oteryn:npc.the_bone_master",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 1,
+          "next_topic": 2,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 0,
+              "preserve": true
+            }
+          ],
+          "reply": [
+            "But know that your decision will be irrevocable. You will abandon the opportunity to join any order whose doctrine is in contrast to our own ...",
+            "Do you still want to join the Brotherhood?"
+          ],
+          "requires": [
+            {
+              "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4",
+              "minimum": 1,
+              "maximum": 1
+            },
+            {
+              "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+              "minimum": 0,
+              "maximum": 0
+            }
           ]
         }
       ]

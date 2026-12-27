@@ -704,6 +704,17 @@
       "attribute": "action",
       "value": 34120,
       "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2503-2508:sha256:f0361f9fd2e0b5b954f3c23bf3b60cb81f819e7fdd077ed2bc1497ac002efa1e"
+    },
+    {
+      "position": [
+        32883,
+        32526,
+        11
+      ],
+      "item": 1949,
+      "attribute": "action",
+      "value": 15998,
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:135-138:sha256:9e8f807264ec6ab85e263976136666ff38c195f1921cc30e73fd4431370fe87e"
     }
   ]
 }

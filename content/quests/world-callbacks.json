@@ -16818,6 +16818,127 @@
         }
       },
       "success_message": "A ray of sunlight comes down from the heaven and hits the crystal. Wow. That probably means Fasuon is supporting."
+    },
+    {
+      "key": "oteryn:quest-callback/ornamented-shield-switch-29001-close",
+      "quest": "oteryn:quest.ornamented_shield_quest",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 32770,
+          "y": 32282,
+          "floor": -10
+        },
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [
+            {
+              "position": {
+                "x": 32771,
+                "y": 32297,
+                "floor": -10
+              },
+              "create": 389,
+              "passable": false
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2267-2272",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/others/remove-create_item.lua:42-66"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/ornamented-shield-switch-29001-open",
+      "quest": "oteryn:quest.ornamented_shield_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32770,
+          "y": 32282,
+          "floor": -10
+        },
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 32771,
+                "y": 32297,
+                "floor": -10
+              },
+              "remove": 389,
+              "allow_missing": true
+            }
+          ],
+          "close": []
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2267-2272",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/others/remove-create_item.lua:11-33"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/schrodinger-island-exit",
+      "quest": "oteryn:quest.schrodingers_island_visit",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32833,
+          "y": 32436,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 9100
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32883,
+        "y": 32527,
+        "floor": -11
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/schrodingers_island/visited",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "minimum_level": 999,
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/schrodingers_island_teleport_lvl_999_exit.lua:3-20",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1832-1835"
+      ]
     }
   ]
 }

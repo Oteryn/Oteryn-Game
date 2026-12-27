@@ -1,5 +1,5 @@
 //! Plains of Havoc slice. A fresh character carries bought tools and no rune.
-//! The static fire does not gate the corpse, and the partner tile has no switch.
+//! The static fire does not gate the corpse. The switch opens the partner passage only while occupied.
 use super::TestResult;
 use super::fixture::debug;
 use super::mintwallin_cyclops_quest_journey_fixtures::{Journey, Route, cell, run_journey};
@@ -115,15 +115,15 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
     j.assert_at(cell(32774, 32290, -10)).await?;
     j.walk(&[South, West, West, West]).await?;
     // Crystal tile.lua:2267 and remove-create_item.lua:11: any player
-    // standing here should remove 389. Check the shared passage while occupied.
+    // standing on the switch removes 389, and leaving it puts 389 back.
     let barrier = cell(32771, 32297, -10);
     assert!(!j.world.enterable(barrier));
     j.walk(&[North; 9]).await?;
     j.walk(&[West]).await?;
     j.assert_at(cell(32770, 32282, -10)).await?;
     assert!(
-        !j.world.enterable(barrier),
-        "switch now opens the passage, extend this slice with a partner"
+        j.world.enterable(barrier),
+        "the occupied switch opens the passage"
     );
     j.walk(&[East]).await?;
     j.walk(&[South; 14]).await?;
