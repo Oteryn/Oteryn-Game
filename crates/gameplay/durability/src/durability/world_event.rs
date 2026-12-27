@@ -55,6 +55,7 @@ fn embedded_announcements_loads() {
     std::sync::LazyLock::force(&ANNOUNCEMENTS);
 }
 
+mod announcements;
 pub mod bank_robbery;
 mod board;
 pub mod changes;
@@ -814,7 +815,11 @@ pub const THAWING_TOWNCRYER_LINE: &str = {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Towncryer<'a> {
+    /// First in the file: `THAWING_TOWNCRYER_LINE` reads it from there.
     thawing: &'a str,
+    /// More changes by key, spoken after the thaw.
+    #[serde(default)]
+    changes: oteryn_gameplay_world_change::announcements::Texts,
 }
 
 #[allow(
@@ -822,15 +827,39 @@ struct Towncryer<'a> {
     reason = "invalid embedded text is a build defect"
 )]
 static TOWNCRYER: std::sync::LazyLock<Towncryer<'static>> = std::sync::LazyLock::new(|| {
-    assert!(TOWNCRYER_SOURCE.trim_start().starts_with('{'));
-    let lines: Towncryer = serde_json::from_str(TOWNCRYER_SOURCE).expect("invalid towncryer text");
+    let lines = parse_towncryer(TOWNCRYER_SOURCE);
     assert_eq!(lines.thawing, THAWING_TOWNCRYER_LINE);
     lines
 });
 
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+fn parse_towncryer(source: &str) -> Towncryer<'_> {
+    assert!(source.trim_start().starts_with('{'));
+    let lines: Towncryer = serde_json::from_str(source).expect("invalid towncryer text");
+    assert!(oteryn_gameplay_world_change::announcements::valid(
+        &lines.changes,
+        oteryn_protocol_oteryn::chat::MAX_CHAT_TEXT_BYTES,
+    ));
+    assert!(!lines.changes.contains_key("thawing"));
+    lines
+}
+
 #[test]
 fn embedded_towncryer_loads() {
     std::sync::LazyLock::force(&TOWNCRYER);
+}
+
+#[test]
+fn the_towncryer_file_may_add_changes_by_key() {
+    let lines = parse_towncryer(
+        r#"{"thawing": "Thaw", "changes": {"fury_gates": "Hear ye!", "nightmare_isle/darashia-west": "Beware!"}}"#,
+    );
+    assert_eq!(lines.thawing, "Thaw");
+    assert_eq!(lines.changes.len(), 2);
+    assert_eq!(lines.changes["fury_gates"], "Hear ye!");
 }
 
 impl DurabilityRoot {
@@ -870,9 +899,14 @@ impl DurabilityRoot {
                     }
                     if epoch != 0
                         && let Some(day) = changes::load(&mut tx, world, epoch).await?
-                        && oteryn_gameplay_world_change::owner::is_active(&day, "thawing")
                     {
-                        lines.push(TOWNCRYER.thawing);
+                        if oteryn_gameplay_world_change::owner::is_active(&day, "thawing") {
+                            lines.push(TOWNCRYER.thawing);
+                        }
+                        lines.extend(
+                            announcements::active_lines(&mut tx, world, &day, &TOWNCRYER.changes)
+                                .await?,
+                        );
                     }
                     commit_semantic_read(tx, deadline).await?;
                     Ok(lines)
