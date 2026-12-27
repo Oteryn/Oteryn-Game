@@ -65,10 +65,10 @@ async fn attempt(
     admitted: &mut AdmittedSession,
     seed: u8,
     answered: &Notify,
-) -> TestResult<wire::StorePurchaseCode> {
+) -> TestResult<wire::StorePurchaseResult> {
     let result = purchase(owner, admitted, purchase_request(seed, OFFER, 900)?).await;
     answered.notify_one();
-    Ok(result?.code)
+    Ok(result?)
 }
 
 async fn exercise(harness: &Harness) -> TestResult {
@@ -146,7 +146,8 @@ async fn exercise(harness: &Harness) -> TestResult {
         attempt(&second, &mut second_session, 81, &answered),
     )
     .await;
-    let codes = [left?, right?];
+    let results = [left?, right?];
+    let codes = results.each_ref().map(|result| result.code);
     let answers = |code| codes.iter().filter(|answer| **answer == code).count();
     let accepted = answers(wire::StorePurchaseCode::Accepted);
     // The second purchase is refused, or it is a retry of the first and gets the same answer.
@@ -156,6 +157,10 @@ async fn exercise(harness: &Harness) -> TestResult {
         2,
         "{codes:?}"
     );
+    if accepted == 2 {
+        assert!(results[0].order_id.is_some());
+        assert_eq!(results[0].order_id, results[1].order_id, "one order");
+    }
     {
         let platform = ledger.lock().map_err(|_| "ledger")?;
         assert!((1..=accepted).contains(&platform.purchases));

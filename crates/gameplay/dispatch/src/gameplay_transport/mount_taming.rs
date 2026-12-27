@@ -635,11 +635,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Ok(Some(answer));
                 }
             }
-            // A different liquid retains the ordinary map-fluid route.
-            return Ok(
-                (target.is_some() && tools.iter().any(|(_, _, fluid, _)| fluid.is_none()))
-                    .then(|| outcome(UseDisposition::NothingToUse)),
-            );
+            // A quest row on this object owns only its own tool: a rod, a vessel or a key
+            // keeps its ordinary handler there, which also gives the refusal.
+            return Ok(None);
         };
         let weapon_attack = if roll {
             let definition = &selected.definition;

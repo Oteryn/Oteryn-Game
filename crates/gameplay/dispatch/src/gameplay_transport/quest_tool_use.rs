@@ -547,6 +547,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(None)
             };
         }
+        // A carried row never names a World object. The same tool can have a row of its own
+        // there, like the birdcage at the parrots' tree, and an ordinary tool its handler.
+        if corpse.is_none()
+            && matches!(
+                intent.use_with_map_item,
+                Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Object(
+                    _
+                ))
+            )
+        {
+            return Ok(None);
+        }
         if (corpse.is_none() && intent.use_with_map_item.is_some())
             || (corpse.is_some()
                 && (!matches!(
