@@ -450,7 +450,7 @@ async fn scenario() -> Result<(), Error> {
         while link
             .cooldown_bar_icons_at(std::time::Instant::now())
             .iter()
-            .any(|icon| icon.group || icon.id == HEAL.get())
+            .any(|icon| icon.remaining_ms > 0 && (icon.group || icon.id == HEAL.get()))
         {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }

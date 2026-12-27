@@ -108,7 +108,7 @@ mod tests {
     #[test]
     fn the_cheapest_offer_to_buy_is_chosen() {
         let quote = |side, price| Quote {
-            npc: EntityRef {
+            npc: oteryn_session::EntityRef {
                 identity: [1; 16],
                 generation: 1,
             },
