@@ -354,7 +354,7 @@ pub struct PhosphorusContent {
 #[allow(clippy::expect_used)]
 pub static PHOSPHORUS: std::sync::LazyLock<PhosphorusContent> = std::sync::LazyLock::new(|| {
     let content: PhosphorusContent = serde_json::from_str(include_str!(
-        "../../../../../content/loot/phosphorus-rewards.json"
+        "../../../../../../content/loot/phosphorus-rewards.json"
     ))
     .expect("invalid loot/phosphorus-rewards content");
     assert!(content.drops[0].1 <= content.drops[1].1);
