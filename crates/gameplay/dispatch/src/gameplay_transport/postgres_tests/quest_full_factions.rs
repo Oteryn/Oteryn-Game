@@ -1,187 +1,206 @@
-//! Crystal 201189f8, melchior.lua, umar.lua and ubaid.lua. Each oath ends
-//! Factions. The generals' missions belong to the separate Djinn War quests.
-use super::classic_quests_fixtures::{install, talk, talk_expecting};
-use super::fixture::{Harness, debug};
-use super::m39_bone_journey_fixtures::stage;
-use super::{Dependencies, TestResult};
-use oteryn_gameplay_quests::quest::{loader::load_embedded_quest_state, reward_callbacks};
+//! Factions ends with fortress access. The generals' missions belong to separate quests.
+use super::fixture::Harness;
+use super::qengine_rewards_fixtures::talk;
+use super::quest_world_callbacks_fixtures::scenario::quest_npc_scenario;
+use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
+use oteryn_gameplay_quests::quest::{reward_callbacks, world_callbacks::Position};
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use std::time::Instant;
 
 #[test]
 fn factions_full_journey() -> TestResult {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
-    }
+    };
+    drop(admin);
     let start = Instant::now();
+    let name = "factions";
+    // Ordinary NPC scenario staging cell (orc_king_greeting). Prepare level 30
+    // and Premium for the fortress approach, with all three contacts in reach.
+    let at = Position {
+        x: 33294,
+        y: 31677,
+        floor: -15,
+    };
     let result = super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
-        "factions_full_journey",
+        name,
         256 << 20,
-        || {
-            for marid in [true, false] {
-                super::fixture::run(async move |admin| {
-                    super::reset();
-                    let h = Harness::create_quest_reward(admin, "factions", true).await?;
-                    let result = journey(&h, marid).await;
-                    h.cleanup().await?;
-                    result
-                })?;
-            }
-            Ok(())
+        move || {
+            quest_npc_scenario(at, Some(30), true, 16, |owner, a, h| {
+                Box::pin(play(owner, a, h, true))
+            })?;
+            quest_npc_scenario(at, Some(30), true, 16, |owner, a, h| {
+                Box::pin(play(owner, a, h, false))
+            })
         },
     );
     eprintln!(
-        "POSTGRES_CASE_COMPLETED factions_full_journey duration={:?} success={}",
+        "POSTGRES_CASE_COMPLETED {name} duration={:?} success={}",
         start.elapsed(),
         result.is_ok()
     );
     result
 }
 
-async fn journey(h: &Harness, marid: bool) -> TestResult {
-    super::prepare_current_session(h).await?;
-    let seal = h.recovery.seal_current().map_err(debug)?;
-    let authority = h
-        .root
-        .open_character_authority(&seal)
-        .await
-        .map_err(debug)?;
-    let world = super::fixture::fence(1)?.runtime_scope.world_id();
-    let (controller, pin) =
-        super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
-    let room = pin.qualified_room().clone();
-    let deps = Dependencies::with_content_and_capacity(
-        pin.into_channel_pin(),
-        room,
-        crate::spell::cast::v1_spell_book().map_err(debug)?,
-        4,
-    )?;
-    let mut owner = deps.owner(h, &authority);
-    owner.active_generation = Some(controller.active().ok_or("active generation")?);
-    let catalogue = load_embedded_quest_state("content-1").map_err(debug)?;
-    owner.quest_catalogue = Some(std::sync::Arc::new(catalogue.catalogue().clone()));
-    let mut admitted = deps.admitted;
-    super::w11_journey_session::prepare(&deps, &owner, &mut admitted).await?;
-
+async fn play(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+    marid: bool,
+) -> TestResult {
+    owner.quest_catalogue = Some(super::quest_container_chests_fixtures::embedded_catalogue()?);
+    owner.refresh_quest_session(a.game_session_id, false).await;
+    super::qd_world_fixtures::select_talk_capabilities(owner, a, &[3, 4, 6, 11, 15, 18, 25])?;
     let callbacks = reward_callbacks::load()?;
     let find = |suffix: &str| {
         callbacks
             .iter()
             .find(|c| c.key.ends_with(suffix))
-            .ok_or("missing Factions callback")
+            .ok_or("Factions callback")
     };
     let greeting = find("/djinn-greeting-word")?;
     let blue = find("/marid-umar-passage")?;
     let green = find("/efreet-passage")?;
-    let (chosen, other) = if marid { (blue, green) } else { (green, blue) };
-    assert_eq!(chosen.quest, greeting.quest);
-    assert_eq!(other.quest, greeting.quest);
-    // Only travel is compressed. Install the content NPCs beside the player.
-    let [melchior, guard, rival] =
-        install(&owner, &admitted, [&greeting.npc, &chosen.npc, &other.npc]).await?;
-    let progress = |suffix: &str| {
-        greeting
-            .storage
-            .iter()
-            .chain(&chosen.storage)
-            .chain(&other.storage)
+    let quest = &greeting.quest;
+    assert_eq!(quest, "oteryn:quest.factions");
+    for passage in [blue, green] {
+        assert_eq!(&passage.quest, quest);
+        assert!(passage.give.is_none() && passage.take.is_empty());
+    }
+    let [melchior, umar, ubaid] =
+        super::classic_quests_fixtures::install(owner, a, [&greeting.npc, &blue.npc, &green.npc])
+            .await?;
+    let tracks = [
+        "/factions",
+        "/faction/greeting",
+        "/faction/marid_door",
+        "/faction/efreet_door",
+    ]
+    .map(|suffix| {
+        [greeting, blue, green]
+            .into_iter()
+            .flat_map(|c| &c.storage)
             .find(|s| s.track.ends_with(suffix))
             .map(|s| s.track.as_str())
-            .ok_or("missing faction track")
-    };
-    let started = progress("/factions")?;
-    let word = progress("/greeting")?;
-    let blue_door = progress("/marid_door")?;
-    let green_door = progress("/efreet_door")?;
-    let snapshot = async || -> TestResult<_> {
-        let completed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_quest_states WHERE quest_key=$1 AND completed_character_revision IS NOT NULL)")
-            .bind(&greeting.quest).fetch_one(&h.pool).await?;
-        Ok((
-            stage(h, started).await?,
-            stage(h, word).await?,
-            stage(h, blue_door).await?,
-            stage(h, green_door).await?,
-            completed,
-        ))
-    };
-    talk_expecting(
-        &mut owner,
-        &admitted,
-        guard,
-        1,
-        "hi",
-        NpcIntentDisposition::NoConversation,
-    )
-    .await?;
-    assert_eq!(snapshot().await?, (None, None, None, None, false));
-    talk(&mut owner, &admitted, melchior, 2, "hi").await?;
-    let lines = talk(&mut owner, &admitted, melchior, 3, "word of greeting").await?;
-    assert!(lines.join(" ").to_lowercase().contains("djanni'hah"));
-    let learned = (Some(1), Some(1), None, None, false);
-    assert_eq!(snapshot().await?, learned);
-    talk(&mut owner, &admitted, melchior, 4, "bye").await?;
-    let prompts: &[&str] = if marid {
-        &["djanni'hah", "passage", "yes"]
-    } else {
-        &["djanni'hah", "passage", "no", "yes"]
-    };
-    for (id, text) in (5..).zip(prompts) {
-        assert!(
-            !talk(&mut owner, &admitted, guard, id, text)
-                .await?
-                .is_empty(),
-            "{text}"
-        );
-        assert_eq!(snapshot().await?, learned, "{text}");
-    }
-    assert_eq!(
-        talk(&mut owner, &admitted, guard, 9, "yes").await?,
-        chosen.reply
-    );
-    let final_state = (
-        Some(1),
-        Some(0),
-        marid.then_some(1),
-        (!marid).then_some(1),
-        true,
-    );
-    assert_eq!(snapshot().await?, final_state);
-    let replay = talk(&mut owner, &admitted, guard, 10, "passage").await?;
-    assert_eq!(
-        replay,
-        if marid {
-            ["You already have the permission to enter Ashta'daramai."]
-        } else {
-            ["You already pledged loyalty to king Malor!"]
+            .ok_or("Factions track")
+    });
+    let [started, word, blue_door, green_door] = tracks;
+    let keys = [started?, word?, blue_door?, green_door?];
+    let check = async |expected: [i64; 4], completed: bool| -> TestResult {
+        for (key, value) in keys.into_iter().zip(expected) {
+            let actual: i64 = sqlx::query_scalar(
+                "SELECT COALESCE((SELECT value FROM game_character_quest_tracks
+                 WHERE track_key=$1),0)",
+            )
+            .bind(key)
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(actual, value, "{key}");
         }
+        let counts: (i64, i64) = sqlx::query_as(
+            "SELECT
+            (SELECT count(*) FROM game_character_quest_states WHERE quest_key=$1
+             AND completed_character_revision IS NOT NULL),
+            (SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND completes)",
+        )
+        .bind(quest)
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(counts, (i64::from(completed), i64::from(completed)));
+        Ok(())
+    };
+    let (guard, other) = if marid { (umar, ubaid) } else { (ubaid, umar) };
+    assert_eq!(
+        talk(owner, a, guard, 1, "hi").await?,
+        NpcIntentDisposition::NoConversation
     );
-    talk(&mut owner, &admitted, guard, 11, "bye").await?;
-    talk(&mut owner, &admitted, rival, 12, "djanni'hah").await?;
-    talk_expecting(
-        &mut owner,
-        &admitted,
-        rival,
-        13,
-        "passage",
-        NpcIntentDisposition::Rejected,
-    )
-    .await?;
-    assert_eq!(snapshot().await?, final_state);
+    check([0; 4], false).await?;
+    assert_eq!(
+        talk(owner, a, guard, 2, "passage").await?,
+        NpcIntentDisposition::NoConversation
+    );
+    check([0; 4], false).await?;
+    let mut command = 2;
+    macro_rules! say {
+        ($npc:expr,$text:expr) => {{
+            command += 1;
+            assert_eq!(
+                talk(owner, a, $npc, command, $text).await?,
+                NpcIntentDisposition::Ok,
+                "command {command}: {}",
+                $text
+            );
+        }};
+    }
+    say!(melchior, "hi");
+    command += 1;
+    let lesson =
+        super::classic_quests_fixtures::talk(owner, a, melchior, command, "word of greeting")
+            .await?;
+    assert!(lesson.join(" ").to_lowercase().contains("djanni'hah"));
+    check([1, 1, 0, 0], false).await?;
+    say!(melchior, "bye");
+    // Hear the other offer and decline before pledging to the chosen side.
+    for npc in [other, guard] {
+        say!(npc, "djanni'hah");
+        say!(npc, "passage");
+        if npc == ubaid {
+            say!(npc, "no");
+        }
+        say!(npc, "yes");
+        check([1, 1, 0, 0], false).await?;
+        if npc == other {
+            say!(npc, "no");
+            say!(npc, "bye");
+        }
+    }
+    command += 1;
+    let welcome = super::classic_quests_fixtures::talk(owner, a, guard, command, "yes").await?;
+    assert_eq!(
+        welcome,
+        if marid { &blue.reply } else { &green.reply }.as_slice()
+    );
+    let final_tracks = [1, 0, i64::from(marid), i64::from(!marid)];
+    check(final_tracks, true).await?;
+    // Topic zero cannot award the pledge again. The talk service accepts
+    // unrecognised text during a conversation (npc_command.rs), so check
+    // the actual reply and receipt as well as a fresh, out-of-focus replay.
+    command += 1;
+    let replay =
+        super::qengine_rewards_fixtures::talk_outcome(owner, a, guard, command, "yes").await?;
+    assert!(!replay.inventory_changed);
+    assert!(replay.conversation.is_none());
+    check(final_tracks, true).await?;
+    {
+        command += 1;
+        let reply =
+            super::classic_quests_fixtures::talk(owner, a, guard, command, "passage").await?;
+        assert_eq!(
+            reply,
+            if marid {
+                ["You already have the permission to enter Ashta'daramai."]
+            } else {
+                ["You already pledged loyalty to king Malor!"]
+            }
+        );
+    }
+    say!(guard, "bye");
+    assert_eq!(
+        talk(owner, a, guard, command + 1, "yes").await?,
+        NpcIntentDisposition::NoConversation
+    );
+    check(final_tracks, true).await?;
     let sessions = owner
         .states
         .quest_sessions
         .lock()
         .map_err(|_| "quest sessions")?;
     let copy = sessions
-        .get(&admitted.game_session_id)
-        .and_then(|s| s.copy.as_ref())
+        .get(&a.game_session_id)
+        .and_then(|state| state.copy.as_ref())
         .ok_or("quest copy")?;
-    // quest-door-bindings.json, Marid and Efreet fortress entrances.
     assert_eq!(copy.meets_door_storage(40431), marid);
     assert_eq!(copy.meets_door_storage(40432), !marid);
-    eprintln!(
-        "Factions PostgreSQL completion and exclusive passage verified for {}",
-        chosen.npc
-    );
+    eprintln!("FACTIONS_POSTGRES {quest} marid={marid} completed once");
     Ok(())
 }
