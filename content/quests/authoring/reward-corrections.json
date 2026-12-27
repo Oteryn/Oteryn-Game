@@ -1040,6 +1040,29 @@
         }
       ]
     },
+    "content/quests/npc-offers/nomads-land.json": {
+      "offers": [
+        {
+          "npc": "oteryn:npc.muhad",
+          "keywords": [
+            "mission"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task",
+              "minimum": 1,
+              "maximum": 1,
+              "set": 1
+            }
+          ],
+          "reply": [
+            "So who sent you to me?"
+          ]
+        }
+      ]
+    },
     "content/quests/shared-reward-callbacks.json": {
       "callbacks": [
         {

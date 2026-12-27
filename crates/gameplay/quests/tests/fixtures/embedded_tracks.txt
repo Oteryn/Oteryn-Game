@@ -2287,8 +2287,12 @@ oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/catapult-1
 oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/catapult-2
 oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/catapult-3
 oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/catapult-4
+oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/crypt-box
+oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/crypt-coffin
+oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/den-chest
 oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/eggs
 oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/lair-chest
+oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/leather-legs
 oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/pillar-1
 oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/pillar-2
 oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/pillar-3
