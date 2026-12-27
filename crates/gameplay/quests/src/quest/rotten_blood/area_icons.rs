@@ -9,6 +9,12 @@ facts! {
     pub QUEST: text,
     pub PREFIX: text,
     pub AREA_STEP_SECONDS: u64,
+    pub SPECTATOR_RANGE_TILES: u16,
+    pub PARTY_CACHE_SECONDS: u64,
+    pub AREA_MAX_COUNT: u8,
+    pub CROSS_TRIGGER_COUNT: u8,
+    pub CROSS_DAMAGE_MIN: u32,
+    pub CROSS_DAMAGE_MAX: u32,
     HAZARD: text,
     UPPER_LEFT: text,
     LOWER_LEFT: text,
@@ -26,6 +32,9 @@ facts! {
 }
 
 pub const TRACKS: [&str; 3] = [HAZARD, UPPER_LEFT, LOWER_LEFT];
+const _: () = assert!(HAZARD_SECONDS >= 0 && LOWER_SECONDS >= 0);
+pub const HAZARD_REFRESH_SECONDS: u64 = HAZARD_SECONDS as u64;
+pub const CROSS_STEP_SECONDS: u64 = LOWER_SECONDS as u64;
 pub const SECONDS: [i64; 3] = [HAZARD_SECONDS, AREA_STEP_SECONDS as i64, LOWER_SECONDS];
 
 pub fn minions() -> &'static [&'static str] {
@@ -97,6 +106,8 @@ mod tests {
     #[test]
     fn srx3_rotten_area_three_persistent_kv_clocks_use_exact_database_time_thresholds()
     -> Result<(), String> {
+        assert_eq!(SECONDS, [8, 20, 1]);
+        assert_eq!((HAZARD_REFRESH_SECONDS, CROSS_STEP_SECONDS), (8, 1));
         let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
             .map_err(|e| format!("{e:?}"))?;
         let catalogue = loaded.catalogue();
