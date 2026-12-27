@@ -59,3 +59,22 @@ pub struct ChannelEntities {
     /// The owner time of the read in milliseconds; it paces `light` updates.
     pub observed_at_ms: u64,
 }
+
+/// Where any placed actor looks. The combat reader leaves NPCs out, so this asks the Movement
+/// reader: an NPC faces the way it last stepped, like everybody else.
+pub fn shown_direction(
+    runtime: &crate::foundation::ChannelRuntimeV1,
+    actor: crate::foundation::ExactActorRef,
+) -> StepDirection {
+    use crate::foundation::MovementFacing;
+    match runtime
+        .read_movement_actor_position(actor)
+        .ok()
+        .and_then(|at| at.facing())
+    {
+        Some(MovementFacing::North) => StepDirection::North,
+        Some(MovementFacing::East) => StepDirection::East,
+        Some(MovementFacing::West) => StepDirection::West,
+        Some(MovementFacing::South) | None => StepDirection::South,
+    }
+}
