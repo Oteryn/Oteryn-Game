@@ -450,6 +450,12 @@ async fn world_steps(
         steps.fail("trade-too-far", &format!("trade setup: {error}"));
         steps.fail("trade-walk-away", &format!("trade setup: {error}"));
     }
+    steps
+        .check(
+            "trade-partner-busy",
+            trade_partner_busy(clients, a, b, world),
+        )
+        .await;
     if let Err(error) = npc_dialogue(a, b, steps, world, &metadata.npcs).await {
         steps.fail("npc-bystander-greeting", &format!("Sam approach: {error}"));
         steps.fail("npc-bystander-farewell", &format!("Sam approach: {error}"));
@@ -624,6 +630,13 @@ async fn neighbour_steps(
         .await;
 
     steps
+        .check(
+            "character-look-consented",
+            consented_look(a, b, peer_character),
+        )
+        .await;
+
+    steps
         .check("party-journey", async {
             // The Party picker works on a visible adjacent peer, even if LOOK failed.
             walk_to(b, a, world, |at| {
@@ -668,6 +681,28 @@ async fn neighbour_steps(
             })
             .await?;
             speech_absent(a, b, Say, "A07 other floor").await
+        })
+        .await;
+
+    steps
+        .check("yell-outside-floors", async {
+            // CHAT-0 uses projected x/y coordinates and a separate floor window for yells.
+            // Keep the listener inside the projected 18-by-14 rectangle so only the floor excludes it.
+            let floor = -i32::from(origin.floor);
+            let (low, high) = match floor {
+                0..=5 => (0, 7),
+                6 | 7 => (0, floor + 2),
+                _ => (floor - 2, (floor + 2).min(15)),
+            };
+            walk_to(b, a, world, |at| {
+                let listener = -i32::from(at.floor);
+                let offset = floor - listener;
+                !(low..=high).contains(&listener)
+                    && i32::from(origin.x).abs_diff(i32::from(at.x) - offset) <= 18
+                    && i32::from(origin.y).abs_diff(i32::from(at.y) - offset) <= 14
+            })
+            .await?;
+            speech_absent(a, b, Yell, "A07 beyond yell floors").await
         })
         .await;
 
@@ -1278,4 +1313,147 @@ async fn filtered_show_me(client: &mut DevClientSession) -> TestResult {
         .into());
     }
     Ok(())
+}
+
+async fn vip_operation(
+    client: &mut DevClientSession,
+    operation: oteryn_protocol_oteryn::vip::Operation,
+    number: u64,
+    text: String,
+) -> TestResult<oteryn_protocol_oteryn::vip::ResultView> {
+    use oteryn_protocol_oteryn::vip as wire;
+    let request = wire::Request {
+        operation,
+        number,
+        text,
+        icon: 0,
+        notify: false,
+        groups: Vec::new(),
+    };
+    let (kind, payload) =
+        wire::encode_request(&request).map_err(|error| format!("VIP encode: {error:?}"))?;
+    let reply =
+        character_prep::command_unless_busy(client, wire::CAPABILITY_VIP_V1, kind, &payload)
+            .await?;
+    let result =
+        wire::decode_result(&reply.payload).map_err(|error| format!("VIP decode: {error:?}"))?;
+    if reply.status != CommandStatus::Accepted || result.code != 1 {
+        return Err(format!(
+            "VIP {operation:?} refused: {:?} code={}",
+            reply.status, result.code
+        )
+        .into());
+    }
+    Ok(result)
+}
+
+async fn consented_look(
+    viewer: &mut DevClientSession,
+    target: &mut DevClientSession,
+    character: [u8; 16],
+) -> TestResult {
+    use oteryn_protocol_oteryn::{character_info as wire, vip::Operation};
+    let requester = own_name(viewer)?;
+    let entry = vip_operation(viewer, Operation::Add, 0, own_name(target)?)
+        .await?
+        .number;
+    let observed = async {
+        let list = vip_operation(target, Operation::Query, 0, String::new()).await?;
+        let view: serde_json::Value = serde_json::from_str(&list.view)?;
+        let invite = view["consents"]
+            .as_array()
+            .and_then(|entries| {
+                entries
+                    .iter()
+                    .find(|entry| entry["name"].as_str() == Some(requester.as_str()))
+            })
+            .and_then(|entry| entry["handle"].as_u64())
+            .ok_or("target did not see viewer's consent request")?;
+        vip_operation(target, Operation::Accept, invite, String::new()).await?;
+        let mut payload = vec![4];
+        payload.extend_from_slice(&character);
+        let reply = character_prep::command_unless_busy(
+            viewer,
+            wire::CAPABILITY_CHARACTER_INFO_V1,
+            wire::COMMAND_TYPE_CHARACTER_INFO,
+            &payload,
+        )
+        .await?;
+        // QueryVisible with a one-entry page is the LookVisible projection. The leading zero
+        // and little-endian level are independent of the response, using the target's fixture.
+        let expected = [vec![0], 100_i64.to_le_bytes().to_vec()].concat();
+        if reply.status != CommandStatus::Accepted || !reply.payload.starts_with(&expected) {
+            return Err(format!(
+                "consent failed to reveal the seeded level-100 summary: {reply:?}"
+            )
+            .into());
+        }
+        Ok(())
+    }
+    .await;
+    let cleanup = vip_operation(viewer, Operation::Remove, entry, String::new()).await;
+    observed.and(cleanup.map(|_| ()))
+}
+
+async fn trade_partner_busy(
+    clients: &SeamClients<'_>,
+    a: &mut DevClientSession,
+    b: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult {
+    use oteryn_protocol_oteryn::player_trade::{self as wire, ResultCode};
+    let fixture =
+        character_prep::dedicated_character(clients, "NODE_BOOT_E04_FIRST_ACCOUNT").await?;
+    let scope = fixture.clients(clients);
+    let mut c = full_e2ef4::keep_alive(a, connect_character(&scope, 0xb1, 0)).await?;
+    let probe = async {
+        let target = tile(b.world_spatial().actor_position)?;
+        let adjacent = |at: TilePos| {
+            at != target
+                && at.floor == target.floor
+                && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) <= 1
+        };
+        walk_to(a, b, world, adjacent).await?;
+        walk_to(&mut c, b, world, adjacent).await?;
+        let index = provisioning::item_index()?;
+        let rope = provisioning::item_reference(&index, 3003)?;
+        let item = |client: &DevClientSession| {
+            client
+                .inventory()
+                .and_then(|inventory| {
+                    inventory
+                        .entries
+                        .iter()
+                        .find(|entry| entry.item_definition_ref == rope)
+                })
+                .map(|entry| entry.handle.get())
+                .ok_or("no carried starter rope")
+        };
+        let actor = own_actor(b)?;
+        trade_offer(a, actor, item(a)?, ResultCode::Offered).await?;
+        let third_item = item(&c)?;
+        let result = trade_offer(&mut c, actor, third_item, ResultCode::PartnerBusy).await;
+        let cancel = async {
+            let payload = wire::encode_intent(wire::Intent::Cancel)
+                .map_err(|error| format!("cancel encode: {error:?}"))?;
+            let reply = character_prep::command_unless_busy(
+                a,
+                wire::CAPABILITY_PLAYER_TRADE_V1,
+                wire::COMMAND_TYPE_PLAYER_TRADE_INTENT,
+                &payload,
+            )
+            .await?;
+            if reply.status != CommandStatus::Accepted
+                || wire::decode_result(&reply.payload).ok() != Some(ResultCode::Cancelled)
+            {
+                return Err(format!("trade cleanup refused: {reply:?}").into());
+            }
+            Ok(())
+        }
+        .await;
+        result.and(cancel)
+    }
+    .await;
+    let cleanup = logout(&mut c).await;
+    probe.and(cleanup)
 }
