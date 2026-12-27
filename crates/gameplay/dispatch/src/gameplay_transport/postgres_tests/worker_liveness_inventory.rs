@@ -26,7 +26,7 @@ const INVENTORY: &[Worker] = &[
         name: "Soulpit room returns",
         owner: "drive_soulpit_locked",
         source: "crates/gameplay/dispatch/src/gameplay_transport/soulpit/handoff_owner.rs",
-        line: 242,
+        line: 243,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/soulpit_worker_liveness.rs",
             "soulpit_worker_liveness_parks_unavailable_room_and_returns_successor",
@@ -72,7 +72,7 @@ const INVENTORY: &[Worker] = &[
         name: "Store reopened services",
         owner: "reopened_store_services",
         source: "crates/gameplay/dispatch/src/gameplay_transport/store/service_worker.rs",
-        line: 785,
+        line: 806,
         case: None,
         finding: "",
     },
@@ -80,7 +80,7 @@ const INVENTORY: &[Worker] = &[
         name: "Store service purchases",
         owner: "settle_purchases",
         source: "crates/gameplay/dispatch/src/gameplay_transport/store/service_worker.rs",
-        line: 556,
+        line: 577,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_service_worker.rs",
             "store_service_worker_liveness_keeps_unsettled_rows_and_settles_successors",
@@ -91,7 +91,7 @@ const INVENTORY: &[Worker] = &[
         name: "Store service receipts",
         owner: "publish_pending",
         source: "crates/gameplay/dispatch/src/gameplay_transport/store/service_worker.rs",
-        line: 489,
+        line: 510,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_service_worker.rs",
             "store_service_worker_liveness_keeps_unsettled_rows_and_settles_successors",
@@ -170,7 +170,7 @@ const INVENTORY: &[Worker] = &[
         name: "kill and task rewards",
         owner: "task_board_lane_after_kills",
         source: "crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs",
-        line: 4013,
+        line: 4132,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/task_reward_worker_liveness.rs",
             "task_reward_worker_discards_stale_lease_and_settles_current_death",
@@ -303,7 +303,7 @@ const INVENTORY: &[Worker] = &[
         name: "Premium scroll grants",
         owner: "take_premium_scroll_grant",
         source: "crates/gameplay/durability/src/durability/item_use/premium_scroll.rs",
-        line: 133,
+        line: 139,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/premium_scroll_grants.rs",
             "premium_scroll_grants_postgres_consumes_once_and_returns_a_refused_scroll_once",
@@ -418,7 +418,7 @@ const INVENTORY: &[Worker] = &[
         name: "return shared soulpit",
         owner: "return_shared_soulpit",
         source: "crates/gameplay/dispatch/src/gameplay_transport/soulpit/handoff_owner.rs",
-        line: 476,
+        line: 477,
         case: None,
         finding: "",
     },
@@ -600,7 +600,7 @@ const INVENTORY: &[Worker] = &[
         name: "fluid splash decay",
         owner: "expire_item_fluid_splashes",
         source: "crates/gameplay/durability/src/durability/item_use/fluid.rs",
-        line: 193,
+        line: 194,
         case: Some((
             "apps/game-server/tests/support/item_use_postgres_cases/item_use_fluid_tests.rs",
             "pouring_on_ground_empties_the_container_and_the_splash_decays_in_donor_stages",
