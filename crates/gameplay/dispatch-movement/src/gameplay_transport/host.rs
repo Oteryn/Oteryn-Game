@@ -9,7 +9,7 @@ use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::CheckoutResult;
 use crate::durability::DurabilityError;
 use crate::durability::channel_batch::SaveSession;
-use crate::durability::character_equipment::MovementEquipmentSnapshot;
+use crate::durability::character_equipment::{EquipmentSnapshot, MovementEquipmentSnapshot};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::imbuement::ImbuementElapsed;
 use crate::durability::item_loop_move::MailInboxRead;
@@ -576,6 +576,33 @@ pub trait MovementHost: ImbuementHost + Sync {
     ) -> impl Future<Output = Option<()>>;
 
     fn owner_ms(&self) -> u64;
+
+    fn load_proficiency_equipment(
+        &self,
+        session: GameSessionId,
+        equipment: &EquipmentSnapshot,
+    ) -> impl Future<Output = Result<(), ClockCheckpointError>>;
+    /// The weapon of the proficiency, its defence and its shield modifier.
+    fn equipped_proficiency_defense(
+        &self,
+        session: GameSessionId,
+        equipment: &EquipmentSnapshot,
+    ) -> Option<(Option<String>, i32, i32)>;
+    fn install_proficiency_equipment(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        equipment: &EquipmentSnapshot,
+    ) -> impl Future<Output = Option<()>>;
+    fn install_house_proficiency_equipment(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        fence: CurrentCharacterItemFence,
+        equipment: &EquipmentSnapshot,
+    ) -> impl Future<Output = Option<()>>;
 
     fn vocation_key(&self, vocation: Vocation) -> &'static str;
 }
