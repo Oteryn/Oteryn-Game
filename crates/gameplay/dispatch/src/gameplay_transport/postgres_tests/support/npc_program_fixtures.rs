@@ -39,10 +39,12 @@ pub(super) async fn exercise(
                 && p.document.quest != "oteryn:quest.troll_sabotage_quest"
                 && p.document.quest != "oteryn:quest.spike_task"
                 && !matches!(p.document.program_key.as_deref(),
-                    Some("oteryn:quest-npc-program.citizen-source-sagas" | "oteryn:quest-npc-program.dangerous-depths-subterranean-life"))
+                    Some("oteryn:quest-npc-program.citizen-source-sagas"
+                        | "oteryn:quest-npc-program.dangerous-depths-subterranean-life"
+                        | "oteryn:quest-npc-program.dream-courts-unsafe-release"))
         })
         .collect::<Vec<_>>();
-    assert_eq!(source.programs().len(), 29);
+    assert_eq!(source.programs().len(), 30);
     assert_eq!(inherited.len(), 24);
     // Quest package 3 (#3290) added seven rules for Gelidrazah's Thirst.
     // Under oteryn:quest-npc/the_first_dragon_quest/gelidrazahs_thirst/:

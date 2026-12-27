@@ -91,7 +91,7 @@ pub struct Lane {
     /// may be unknown, so a repeat has the same id, in the list too.
     writing: Option<([u8; 16], u32)>,
     /// Since when something is owed, or the last try to write it without a list.
-    owed: Option<Instant>,
+    pub owed: Option<Instant>,
 }
 
 impl Lane {

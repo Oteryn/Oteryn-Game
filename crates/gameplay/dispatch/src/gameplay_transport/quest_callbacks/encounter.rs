@@ -24,6 +24,8 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callback
     EncounterVisits, ReservedSourceBoss,
 };
 
+#[cfg(test)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::encounter::OPEN_LOAD_US;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::encounter::cannon_window;
 pub(in crate::gameplay_transport) mod escape_sources;
 mod fight_item;
