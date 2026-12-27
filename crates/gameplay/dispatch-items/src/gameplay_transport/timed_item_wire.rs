@@ -4,7 +4,7 @@ use oteryn_protocol_oteryn::timed_item::{TimedDisposition, decode_timed_item_res
 
 // Keep negotiation scoped to this dispatch across the shared authority interface.
 tokio::task_local! {
-    static ALLOW_REFUSAL_REVISION: bool;
+    pub static ALLOW_REFUSAL_REVISION: bool;
 }
 
 pub fn refusal_revision_selected() -> bool {

@@ -43,7 +43,7 @@ pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::{
     carried_ingredient_action_allowed, dirty_loot_roll, fishing_rolls, retry_item_use_holder,
 };
 use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::{
-    item_id, retry_busy, write_disposition,
+    item_id, retry_busy, sculpture_tile, write_disposition,
 };
 #[cfg(test)]
 pub(super) use skinning::FAIL_SKINNING_PROJECTION;

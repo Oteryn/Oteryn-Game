@@ -221,7 +221,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     request.station = Some(entry.item.definition.clone());
                 }
             } else {
-                let Some(placement) = sculpture_tile(self, actor).await else {
+                let Some(placement) = sculpture_tile(&self.items(), actor).await else {
                     return disposition(UseDisposition::Rejected);
                 };
                 let (Some(index), Some(map)) = (native.item_index(), self.bundle_map()) else {
@@ -861,7 +861,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .is_some_and(|attempt| attempt.yield_item.is_some())
             });
         if terrain_marble_yield || carried_marble_yield {
-            let placement = sculpture_tile(self, actor).await;
+            let placement = sculpture_tile(&self.items(), actor).await;
             if terrain_marble_yield && placement.is_none() {
                 return None;
             }
