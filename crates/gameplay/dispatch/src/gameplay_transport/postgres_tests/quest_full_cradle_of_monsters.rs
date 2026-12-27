@@ -97,10 +97,11 @@ async fn exercise(h: &Harness) -> TestResult {
         bundle.map_revision_digest(),
         (start.x, start.y, start.floor),
     );
-    let deps = Dependencies::with_content(
+    let deps = Dependencies::with_content_and_capacity(
         pin,
         activated.qualified_room().clone(),
         native.spell_book().clone(),
+        3, // Player, Ysbasra and The Monster.
     )?;
     deps.runtime
         .lock()
