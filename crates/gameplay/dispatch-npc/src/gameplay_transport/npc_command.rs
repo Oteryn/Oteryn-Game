@@ -248,6 +248,7 @@ mod planegazer_finale;
 mod premium_purchase;
 mod quest_dialogue;
 mod quest_shop;
+pub(super) use quest_shop::refresh_conditional_prices;
 mod rathleton;
 pub mod reward_callbacks;
 #[path = "npc_command/vintage.rs"]

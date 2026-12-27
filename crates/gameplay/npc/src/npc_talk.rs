@@ -605,6 +605,7 @@ fn event_offers(text: &str) -> Option<HashMap<String, Vec<ProjectV2ServiceOffer>
 /// Parses every embedded talk document of this crate, so an invalid one fails the boot by name
 /// and none is parsed for the first time during play.
 fn check_documents() -> Result<(), &'static str> {
+    crate::content::npc_catalogue::shop_hours::check()?;
     reward_greetings()?;
     reward_callback_npcs()?;
     ordinary::document()?;
@@ -712,10 +713,12 @@ impl NpcTalkBook {
         let mut book = Self {
             catalogue_revision: revision_of(&format!(
                 "npc-trade-3:v3|npc-marriage-1|oriental-trader-v1|al-dee-exchange-v1|uzgod-knife-v1|seymour-present-v1|sinatuki-fish-v1|c16-shops-v1|valentina-focus-v1\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",
-                crate::content::npc_catalogue::quest_access::book_digest(
-                    &crate::content::npc_catalogue::quest_shops::book_digest(
-                        &crate::content::npc_catalogue::grizzly_shop::book_digest(
-                            model.source_tree_digest()
+                crate::content::npc_catalogue::shop_hours::book_digest(
+                    &crate::content::npc_catalogue::quest_access::book_digest(
+                        &crate::content::npc_catalogue::quest_shops::book_digest(
+                            &crate::content::npc_catalogue::grizzly_shop::book_digest(
+                                model.source_tree_digest()
+                            )
                         )
                     )
                 ),

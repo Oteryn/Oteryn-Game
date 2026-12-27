@@ -2,7 +2,15 @@
 
 use crate::durability::quest_state::QuestTransitionOutcome;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
+use oteryn_gameplay_quests::quest::reward_callbacks::DrivenOut;
 use std::cell::Cell;
+
+/// What a row says about the creature that its receipt removes.
+#[derive(Clone, Copy)]
+pub struct Capture<'a> {
+    pub key: &'a str,
+    pub driven_out: Option<&'a DrivenOut>,
+}
 
 pub struct CaptureCommitGuard<'a> {
     pub runtime: &'a mut ChannelRuntimeV1,
@@ -28,16 +36,18 @@ impl<'a> CaptureCommitGuard<'a> {
         &mut self,
         outcome: &QuestTransitionOutcome,
         target: Option<ExactActorRef>,
-        key: Option<&str>,
+        capture: Option<Capture<'_>>,
     ) -> Result<(), ()> {
         // A historical receipt grants no fresh authority over this runtime's
         // target, which may be a different creature or incarnation.
         if self.capture && matches!(outcome, QuestTransitionOutcome::Committed(_)) {
-            let (Some(target), Some(key)) = (target, key) else {
+            let (Some(target), Some(capture)) = (target, capture) else {
                 return Err(());
             };
+            // The same terms admitted the target before the commit.
+            let summoned = capture.driven_out.is_some_and(|out| out.summoned);
             self.runtime
-                .remove_mount_taming_subject(target, key)
+                .remove_quest_capture_subject(target, capture.key, summoned)
                 .map_err(|_| ())?;
         }
         self.uncertain.set(false);

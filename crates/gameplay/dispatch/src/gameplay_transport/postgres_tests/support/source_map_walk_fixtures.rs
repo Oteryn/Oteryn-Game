@@ -117,7 +117,8 @@ async fn scenario(admin: String, place: Place, case: Case, premium: bool) -> Tes
         1,
         1,
         "runtime-scope-assignment:1",
-        2,
+        // The player, a spare one, and the creatures that a case places.
+        8,
         pin,
     )
     .map_err(debug)?;

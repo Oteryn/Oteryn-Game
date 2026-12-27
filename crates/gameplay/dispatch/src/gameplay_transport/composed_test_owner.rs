@@ -180,11 +180,15 @@ pub fn finish_capture(
     key: &str,
     outcome: &crate::durability::quest_state::QuestTransitionOutcome,
 ) -> Result<(), String> {
-    let mut guard =
-        super::cosmetic_item_use::capture_commit::CaptureCommitGuard::new(runtime, true);
+    use super::cosmetic_item_use::capture_commit::{Capture, CaptureCommitGuard};
+    let mut guard = CaptureCommitGuard::new(runtime, true);
     guard.arm();
+    let capture = Capture {
+        key,
+        driven_out: None,
+    };
     guard
-        .finish(outcome, Some(target), Some(key))
+        .finish(outcome, Some(target), Some(capture))
         .map_err(|_| "capture retirement failed".into())
 }
 
