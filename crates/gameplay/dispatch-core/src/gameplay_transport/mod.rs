@@ -68,6 +68,7 @@ pub mod fresh_evidence;
 pub mod furniture_catalog;
 pub mod game_reconnect_key;
 pub mod gameplay_idle_presence;
+pub mod gem_atelier_drops;
 pub mod grizzly_boss;
 pub mod grizzly_kills;
 pub mod guild_chat;

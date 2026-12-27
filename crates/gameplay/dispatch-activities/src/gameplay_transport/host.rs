@@ -5,11 +5,13 @@ use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
 use crate::durability::activity_handoff::boss_room::{BossRoomDefinition, QualifiedBossPadPrefix};
 use crate::durability::activity_handoff::{ActivityEnterRequest, ActivityRefusal};
 use crate::durability::character_death::{CommittedCharacterDeath, PlayerDeathOccurrence};
+use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::quest_state::soul_war::CurrentSoulWarEntryClock;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{DurabilityError, HolderBusy};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use oteryn_foundation::CancellationToken;
 use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::{
     ActivityRuntimeRegistry, RegisteredRuntime,
 };
@@ -18,13 +20,16 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
-    AdmittedSession, GameplayIdlePolicy,
+    AdmissionRefusal, AdmittedSession, GameplayIdlePolicy, GraceExpiryResult, ResumeAttempt,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::fresh_evidence::FreshEvidenceSource;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::{Hosted, ImbuementHost};
 use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::DrainOutcome;
 use oteryn_gameplay_dispatch_core::gameplay_transport::list_end::Leaving;
-use oteryn_gameplay_dispatch_core::gameplay_transport::{AdmissionOwners, SessionDeath};
+use oteryn_gameplay_dispatch_core::gameplay_transport::logout::LogoutReply;
+use oteryn_gameplay_dispatch_core::gameplay_transport::{
+    AdmissionOwners, AdmissionRetryBudget, SessionDeath, TerminalRelease,
+};
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::future::Future;
 use std::ops::Deref;
@@ -162,6 +167,84 @@ pub trait ActivitiesHost<'a>: ImbuementHost + Sync {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> impl Future<Output = Result<Option<bool>, HolderBusy>>;
+
+    /// The view of the runtime that `admitted` belongs to, or none for this one.
+    #[allow(clippy::result_unit_err)]
+    fn resolve_runtime_view(
+        &self,
+        admitted: AdmittedSession,
+    ) -> impl Future<Output = Result<Option<Self>, ()>>
+    where
+        Self: Sized;
+
+    fn expire_session_control_loss(
+        &self,
+        admitted: AdmittedSession,
+    ) -> impl Future<Output = GraceExpiryResult>;
+
+    fn finish_resumed_session(&self, admitted: AdmittedSession) -> impl Future<Output = ()>;
+
+    fn hold_while_in_fight(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = bool>;
+
+    fn keep_ground_read(&self) -> impl Future<Output = ()>;
+
+    fn logout_preflight(
+        &self,
+        admitted: AdmittedSession,
+    ) -> impl Future<Output = Result<(), LogoutReply>>;
+
+    fn logout_session(&self, admitted: AdmittedSession) -> impl Future<Output = LogoutReply>;
+
+    #[allow(clippy::result_unit_err)]
+    fn publish_activity_raid_presence(&self) -> impl Future<Output = Result<(), ()>>;
+
+    fn reconcile_terminal_session(
+        &self,
+        admitted: AdmittedSession,
+    ) -> impl Future<Output = GraceExpiryResult>;
+
+    fn release_abandoned(
+        &self,
+        admitted: AdmittedSession,
+    ) -> impl Future<Output = GraceExpiryResult>;
+
+    fn release_terminal_in_scope(
+        &self,
+        admitted: AdmittedSession,
+        release: TerminalRelease,
+    ) -> impl Future<Output = GraceExpiryResult>;
+
+    fn release_terminal_with_store(
+        &self,
+        admitted: AdmittedSession,
+        release: TerminalRelease,
+        store: FreshAdmissionStore,
+    ) -> impl Future<Output = GraceExpiryResult>;
+
+    fn resume_lost(
+        &self,
+        retry: &AdmissionRetryBudget<'_>,
+        attempt: ResumeAttempt<'_>,
+    ) -> impl Future<Output = Result<AdmittedSession, AdmissionRefusal>>;
+
+    fn run_scope_owner_cycles(&self, shutdown: &CancellationToken) -> impl Future<Output = ()>;
+
+    #[allow(clippy::result_unit_err)]
+    fn settle_activity_connection(
+        &self,
+        admitted: AdmittedSession,
+    ) -> impl Future<Output = Result<AdmittedSession, ()>>;
+
+    fn settle_released_death(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        settled: &mut Option<PlayerDeath>,
+    ) -> impl Future<Output = bool>;
 
     fn optional_spell_lane_permit(
         &self,

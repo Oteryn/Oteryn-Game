@@ -10,7 +10,6 @@ pub mod cyclopedia_character;
 pub mod cyclopedia_tracker;
 pub mod daily_boost;
 pub mod daily_reward;
-pub mod gem_atelier_drops;
 pub mod gem_presentation;
 pub mod host;
 pub mod hunting_stamina;

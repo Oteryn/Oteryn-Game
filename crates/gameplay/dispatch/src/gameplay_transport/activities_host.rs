@@ -7,25 +7,30 @@ use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
 use crate::durability::activity_handoff::boss_room::{BossRoomDefinition, QualifiedBossPadPrefix};
 use crate::durability::activity_handoff::{ActivityEnterRequest, ActivityRefusal};
 use crate::durability::character_death::{CommittedCharacterDeath, PlayerDeathOccurrence};
+use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::quest_state::soul_war::CurrentSoulWarEntryClock;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{DurabilityError, HolderBusy};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use oteryn_foundation::CancellationToken;
 use oteryn_gameplay_dispatch_activities::gameplay_transport::host::{
     ActivitiesHost, ActivitiesOwner,
 };
-use oteryn_gameplay_dispatch_core::gameplay_transport::SessionDeath;
 use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::RegisteredRuntime;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{
     ChannelSpellStates, PlayerDeath,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
-    AdmittedSession, GameplayIdlePolicy,
+    AdmissionRefusal, AdmittedSession, GameplayIdlePolicy, GraceExpiryResult, ResumeAttempt,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::DrainOutcome;
+use oteryn_gameplay_dispatch_core::gameplay_transport::logout::LogoutReply;
+use oteryn_gameplay_dispatch_core::gameplay_transport::{
+    AdmissionRetryBudget, SessionDeath, TerminalRelease,
+};
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::time::Duration;
 
@@ -172,6 +177,95 @@ impl<'a> ActivitiesHost<'a> for ComposedFreshAdmission<'a, '_, '_> {
         session: GameSessionId,
     ) -> Result<Option<bool>, HolderBusy> {
         ComposedFreshAdmission::special_movement_policy(self, permit, actor, session).await
+    }
+
+    async fn resolve_runtime_view(&self, admitted: AdmittedSession) -> Result<Option<Self>, ()> {
+        ComposedFreshAdmission::resolve_runtime_view(self, admitted).await
+    }
+
+    async fn expire_session_control_loss(&self, admitted: AdmittedSession) -> GraceExpiryResult {
+        ComposedFreshAdmission::expire_session_control_loss(self, admitted).await
+    }
+
+    async fn finish_resumed_session(&self, admitted: AdmittedSession) {
+        ComposedFreshAdmission::finish_resumed_session(self, admitted, false).await;
+    }
+
+    async fn hold_while_in_fight(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        ComposedFreshAdmission::hold_while_in_fight(self, actor, session).await
+    }
+
+    async fn keep_ground_read(&self) {
+        ComposedFreshAdmission::keep_ground_read(self).await;
+    }
+
+    async fn logout_preflight(&self, admitted: AdmittedSession) -> Result<(), LogoutReply> {
+        ComposedFreshAdmission::logout_preflight(self, admitted)
+            .await
+            .map(|_| ())
+    }
+
+    async fn logout_session(&self, admitted: AdmittedSession) -> LogoutReply {
+        ComposedFreshAdmission::logout_session(self, admitted).await
+    }
+
+    async fn publish_activity_raid_presence(&self) -> Result<(), ()> {
+        ComposedFreshAdmission::publish_activity_raid_presence(self).await
+    }
+
+    async fn reconcile_terminal_session(&self, admitted: AdmittedSession) -> GraceExpiryResult {
+        ComposedFreshAdmission::reconcile_terminal_session(self, admitted).await
+    }
+
+    async fn release_abandoned(&self, admitted: AdmittedSession) -> GraceExpiryResult {
+        FreshAdmissionAuthority::release_abandoned(self, admitted).await
+    }
+
+    async fn release_terminal_in_scope(
+        &self,
+        admitted: AdmittedSession,
+        release: TerminalRelease,
+    ) -> GraceExpiryResult {
+        ComposedFreshAdmission::release_terminal_in_scope(self, admitted, release).await
+    }
+
+    async fn release_terminal_with_store(
+        &self,
+        admitted: AdmittedSession,
+        release: TerminalRelease,
+        store: FreshAdmissionStore,
+    ) -> GraceExpiryResult {
+        ComposedFreshAdmission::release_terminal_with_store(self, admitted, release, store, false)
+            .await
+    }
+
+    async fn resume_lost(
+        &self,
+        retry: &AdmissionRetryBudget<'_>,
+        attempt: ResumeAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        let mut wrote = false;
+        ComposedFreshAdmission::resume_lost(self, retry, attempt, &mut wrote, None, None).await
+    }
+
+    async fn run_scope_owner_cycles(&self, shutdown: &CancellationToken) {
+        ComposedFreshAdmission::run_scope_owner_cycles(self, shutdown).await;
+    }
+
+    async fn settle_activity_connection(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Result<AdmittedSession, ()> {
+        FreshAdmissionAuthority::settle_activity_connection(self, admitted).await
+    }
+
+    async fn settle_released_death(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        settled: &mut Option<PlayerDeath>,
+    ) -> bool {
+        ComposedFreshAdmission::settle_released_death(self, actor, session, settled).await
     }
 
     fn optional_spell_lane_permit(

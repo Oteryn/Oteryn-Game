@@ -2,6 +2,7 @@
 
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::boss_reward_contribution::slot_bonus_rolls;
 use oteryn_protocol_oteryn::boss_encounter as wire;
 pub mod catalogue;
 
@@ -184,21 +185,6 @@ pub fn apply_slot_loot_bonus(
         boosted_entries,
     };
 }
-
-pub fn slot_bonus_rolls(percent: u16, death: [u8; 16], recipient: &[u8]) -> u8 {
-    use sha2::Digest;
-    use sha2::Sha256;
-    // Crystal src/io/io_bosstiary.cpp:225-232 supplies the percentage and
-    // src/lua/functions/creatures/player/player_functions.cpp getBossBonus applies it per player.
-    let hash = Sha256::new()
-        .chain_update(b"oteryn:boss-slot-roll:v1")
-        .chain_update(death)
-        .chain_update(recipient)
-        .finalize();
-    let draw = u16::from_be_bytes([hash[0], hash[1]]) % 100;
-    (percent / 100 + u16::from(draw < percent % 100)).min(3) as u8
-}
-
 impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     pub async fn boss_cooldowns_wire(
         &self,
