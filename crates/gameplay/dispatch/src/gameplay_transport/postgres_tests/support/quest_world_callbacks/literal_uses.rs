@@ -496,6 +496,18 @@ fn exercise_case(
         );
         if beside.is_some() {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            // The first USE advanced the shared object, as the client's view then shows.
+            let target = {
+                use crate::map::view::MapFacts;
+                WorldObjectTarget {
+                    expected_revision: owner
+                        .bundle_map()
+                        .ok_or("map")?
+                        .facts
+                        .object_revision(key),
+                    ..target
+                }
+            };
             let reply = wire(
                 &owner,
                 &mut admitted,
