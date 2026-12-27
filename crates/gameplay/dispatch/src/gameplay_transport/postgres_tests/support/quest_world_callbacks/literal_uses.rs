@@ -398,6 +398,14 @@ fn exercise_case(
             h.cleanup().await?;
             return result;
         }
+        if stage.is_some()
+            && !oteryn_gameplay_quests::quest::quest_scripts::of_callback(&callback.key).is_empty()
+        {
+            // The conditions of a script read the session's copy; the seed wrote only the store.
+            owner
+                .refresh_quest_session(admitted.game_session_id, true)
+                .await;
+        }
         let before = owner
             .root
             .read_character_quest_state(&authority, fence.character_id)
@@ -488,6 +496,18 @@ fn exercise_case(
         );
         if beside.is_some() {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            // The first USE advanced the shared object, as the client's view then shows.
+            let target = {
+                use crate::map::view::MapFacts;
+                WorldObjectTarget {
+                    expected_revision: owner
+                        .bundle_map()
+                        .ok_or("map")?
+                        .facts
+                        .object_revision(key),
+                    ..target
+                }
+            };
             let reply = wire(
                 &owner,
                 &mut admitted,

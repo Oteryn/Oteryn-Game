@@ -311,20 +311,38 @@ async fn dig_cellar(
             use_with_position: None,
         })
         .map_err(debug)?;
-        let states = owner.states.clone();
-        let runtime = owner.runtime.clone();
-        let use_tool = quest_world_callbacks_fixtures::wire(owner, admitted, command, 2, payload);
-        let response = if name == DIG {
-            let pause = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
-            *states.quest_callbacks.before_commit.lock().map_err(|_| "commit pause")? = Some(pause.clone());
-            quest_world_callbacks_fixtures::use_with_commit_probe(use_tool, &pause, || {
-                assert!(runtime.try_lock().is_ok(), "dig commit holds the channel");
-                assert!(states.spell_states.try_lock().is_ok(), "dig commit holds spell state");
-            }).await?
+        if name == WRONG_TOOL {
+            // The ordinary conversion handler requests resync for a non-gathering
+            // hotkey (item_craft/conversion.rs). Also check the carried handle below.
+            let reply = quest_world_callbacks_fixtures::wire(
+                owner, admitted, command, 2, payload.clone(),
+            ).await?;
+            assert_eq!(decode_use_result(&reply).map_err(debug)?, UseDisposition::StaleState);
+            assert_eq!(live(h, 5908).await?, 1);
+            owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(2))
+                .ok_or("dig tool clock")?;
+            let (next, result, _) = super::item_craft_fixtures::exchange(
+                owner, *admitted, admitted.continuity.next_command_id, &payload, Some(reference),
+            ).await?;
+            *admitted = next;
+            assert_eq!(live(h, 5908).await?, 1);
+            result
         } else {
-            use_tool.await?
-        };
-        decode_use_result(&response).map_err(debug)?
+            let states = owner.states.clone();
+            let runtime = owner.runtime.clone();
+            let use_tool = quest_world_callbacks_fixtures::wire(owner, admitted, command, 2, payload);
+            let response = if name == DIG {
+                let pause = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+                *states.quest_callbacks.before_commit.lock().map_err(|_| "commit pause")? = Some(pause.clone());
+                quest_world_callbacks_fixtures::use_with_commit_probe(use_tool, &pause, || {
+                    assert!(runtime.try_lock().is_ok(), "dig commit holds the channel");
+                    assert!(states.spell_states.try_lock().is_ok(), "dig commit holds spell state");
+                }).await?
+            } else {
+                use_tool.await?
+            };
+            decode_use_result(&response).map_err(debug)?
+        }
     };
     let expected = match name {
         DIG => UseDisposition::Committed,

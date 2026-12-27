@@ -5278,17 +5278,28 @@ async fn acquire_inner(
         }
         let actor = vendor_actor.entity;
         for text in ["hi", "trade"] {
-            let result = acquisition_step("vendor-dialogue", async {
-                Ok(shop::talk(
-                    client.session_mut(),
-                    &npc::NpcTalkIntent {
-                        npc_actor: actor,
-                        text: text.into(),
-                    },
-                )
-                .await?)
-            })
-            .await?;
+            // A second purchase can talk too soon after the first; a player says the line again.
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+            let (asked, result) = loop {
+                let asked = client.last_server_sequence();
+                let result = acquisition_step("vendor-dialogue", async {
+                    Ok(shop::talk(
+                        client.session_mut(),
+                        &npc::NpcTalkIntent {
+                            npc_actor: actor,
+                            text: text.into(),
+                        },
+                    )
+                    .await?)
+                })
+                .await?;
+                if result != npc::NpcIntentDisposition::RateLimited
+                    || tokio::time::Instant::now() >= deadline
+                {
+                    break (asked, result);
+                }
+                client.service_liveness(Duration::from_millis(250)).await?;
+            };
             if result != npc::NpcIntentDisposition::Ok {
                 return Err(format!(
                     "player acquisition {key}:NPC={name};dialogue={text};served={result:?}"
@@ -5300,7 +5311,16 @@ async fn acquire_inner(
             } else {
                 npc::STATE_DOMAIN_NPC_TRADE_WINDOW
             };
-            let delta = client.session_mut().read_gated_delta(domain, 1).await?;
+            // Frames up to `asked` answer an earlier line or a refused attempt.
+            let delta = acquisition_step("vendor-reply", async {
+                loop {
+                    let delta = client.session_mut().read_gated_delta(domain, 1).await?;
+                    if delta.server_sequence > asked {
+                        return Ok(delta);
+                    }
+                }
+            })
+            .await?;
             if text == "hi" {
                 if npc::decode_npc_conversation(&delta.payload)
                     .map_err(|e| format!("conversation:{e:?}"))?

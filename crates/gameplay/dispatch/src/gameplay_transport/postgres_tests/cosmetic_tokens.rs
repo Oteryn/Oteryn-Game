@@ -1587,8 +1587,9 @@ async fn buy_catalogue_expansion(
         .is_some();
     let mut request_seed = 160;
     for (category, kind, prefix, picks, initial_total, archive_additions) in [
-        // Global Store additions: Arctic Unicorn, Batcat and Jungle Tiger.
-        ("cosmetics.mounts", 3, "mount", MOUNTS, 19, 143),
+        // Global Store additions: Arctic Unicorn, Batcat, Djinntaur, Flame Bear, Guardian Lion
+        // and Jungle Tiger.
+        ("cosmetics.mounts", 3, "mount", MOUNTS, 22, 143),
         // Ceremonial Garb and Retro Citizen, Hunter, Knight and Mage. Lion of War and
         // Dragon Slayer are not for sale: they come from the Tibiadrome and their quest.
         ("cosmetics.outfits", 2, "outfit", OUTFITS, 61, 8),

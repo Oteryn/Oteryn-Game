@@ -1637,7 +1637,15 @@ async fn first_vocation(
         let earned = earn_level_eight(&mut client, world, spawns).await?;
         assert_build(&mut client, earned, vocation).await?;
         row.pass("earned-level-eight", earned);
+        // The cave rats keep the fight lock running. It ends in the town, before the placement.
+        return_to_town(&mut client, slot, world).await?;
         let npc = approach_service(&mut client, slot, world, npcs, "oteryn:npc.oressa").await?;
+        // A creature fought on the way home gives experience too; it can only add to the build.
+        let hunted = earned;
+        let earned = progress(&mut client).await?;
+        if earned.0 < hunted.0 || earned.1 < hunted.1 {
+            return Err(format!("the way home lost progress: hunted={hunted:?} observed={earned:?}").into());
+        }
         oressa_talk(&mut client, npc, "hi", Accepted, "Welcome. Ask about a vocation when you are ready to choose.").await?;
         oressa_talk(&mut client, npc, other, Accepted, &question).await?;
         assert_build(&mut client, earned, vocation).await?;

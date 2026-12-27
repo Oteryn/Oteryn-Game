@@ -2080,6 +2080,15 @@
       "note": "The blood crystal charge became repeatable. Measured with load_embedded_quest_state on 802a2dc914 and fc2317930a."
     },
     {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "current": "279e2a343eafe15928bc05a956e5193b61591e90f7102d3132e0bd7acc946b4e",
+      "previous": [
+        "bdf1bc374f63e51c8a7f32e462a09405b45d425755e3d119da5e4df5977ad58c"
+      ],
+      "note": "The two parrot and rebel pools of the crate route use native map selectors. Measured with load_embedded_quest_state on 1c0c5db906."
+    },
+    {
       "kind": "native_gameplay",
       "quest": "oteryn:quest.the_new_frontier_quest",
       "current": "61034f9e3365c8817d659f8ffa59a0f21e404d2a41dfc6099a48a5cedd71018f",
@@ -3161,6 +3170,20 @@
       "note": "The blood crystal charge became repeatable. Measured with load_embedded_quest_state on 802a2dc914 and fc2317930a."
     },
     {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "unit": "94d55a22bc0ef6116c81a4bfb86cab5a1d8e69c11f0a81eec0464bf2702f78ab",
+      "train": "279e2a343eafe15928bc05a956e5193b61591e90f7102d3132e0bd7acc946b4e",
+      "note": "The two parrot and rebel pools of the crate route use native map selectors. Measured with load_embedded_quest_state on 1c0c5db906."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "unit": "bdf1bc374f63e51c8a7f32e462a09405b45d425755e3d119da5e4df5977ad58c",
+      "train": "279e2a343eafe15928bc05a956e5193b61591e90f7102d3132e0bd7acc946b4e",
+      "note": "The two parrot and rebel pools of the crate route use native map selectors. Measured with load_embedded_quest_state on 1c0c5db906."
+    },
+    {
       "kind": "authored_gameplay",
       "quest": "oteryn:quest.bored_mini_world_change",
       "current": "fdd442fa935b131c13ee941c9f04b7fcf879c8a3f9c401e41e33832351a72dcf",
@@ -3806,6 +3829,41 @@
       "current_npc": "fde3ffe6f1c9df8a4177e3b495ad61f89ce157680bf9391378176df9b2526571",
       "previous": "dfe6bb5c8b930d54b72eec6ac8092638ec142437e0e9277984770e617641bf6e",
       "added_tracks": []
+    },
+    {
+      "kind": "daily_npc",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "active": "279e2a343eafe15928bc05a956e5193b61591e90f7102d3132e0bd7acc946b4e",
+      "current_npc": "1d351928eaff96a189f52e7989f6078900142391fbb6022c4db99339fa076938",
+      "previous": "f3d60b1ad2225008433ceaea7e987126f6303e627da3a332c4ef54d4dedd3adb",
+      "added_tracks": [
+        "oteryn:quest-progress/wrath-city/completed",
+        "oteryn:quest-progress/wrath-city/crate-collected-at",
+        "oteryn:quest-progress/wrath-city/fish-collected-at",
+        "oteryn:quest-progress/wrath-city/last-report"
+      ]
+    },
+    {
+      "kind": "daily_npc",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "active": "279e2a343eafe15928bc05a956e5193b61591e90f7102d3132e0bd7acc946b4e",
+      "current_npc": "1d351928eaff96a189f52e7989f6078900142391fbb6022c4db99339fa076938",
+      "previous": "6eaae3ce74eaedd8e8bd32d9714a148691090c7db9ba5be350f4f7bf6584c7b6",
+      "added_tracks": [
+        "oteryn:quest-progress/1150",
+        "oteryn:quest-progress/chosen/wrath/crystals",
+        "oteryn:quest-progress/chosen/wrath/magistrati",
+        "oteryn:quest-progress/chosen/wrath/nobles",
+        "oteryn:quest-progress/chosen/wrath/stage",
+        "oteryn:quest-progress/wrath-city/completed",
+        "oteryn:quest-progress/wrath-city/crate",
+        "oteryn:quest-progress/wrath-city/crate-collected-at",
+        "oteryn:quest-progress/wrath-city/fish",
+        "oteryn:quest-progress/wrath-city/fish-collected-at",
+        "oteryn:quest-progress/wrath-city/last-report",
+        "oteryn:quest-progress/wrath-city/prisoners",
+        "oteryn:quest-progress/wrath-city/supplies"
+      ]
     }
   ]
 }

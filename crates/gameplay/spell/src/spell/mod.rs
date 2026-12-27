@@ -31,6 +31,8 @@ pub use oteryn_gameplay_content::content::spell_data::formula;
 pub mod harmony;
 #[cfg(test)]
 mod harmony_crystal_parity_tests;
+#[cfg(feature = "qualification-cast-evidence")]
+pub mod harmony_evidence;
 #[cfg(test)]
 mod harmony_tests;
 #[cfg(test)]
@@ -824,10 +826,15 @@ fn resolve_effect(
         } => {
             // §A.2 step 3b: each bound is multiplied and truncated toward zero before the roll.
             let (low, high) = formula.bounds(inputs)?;
+            #[cfg(feature = "qualification-cast-evidence")]
+            let before_harmony = (low, high);
             let (low, high) = (multiplier.apply(low), multiplier.apply(high));
+            let magnitude = draw(low, high).clamp(low, high);
+            #[cfg(feature = "qualification-cast-evidence")]
+            harmony_evidence::record(before_harmony, multiplier, magnitude);
             ResolvedEffect::Damage {
                 damage_type: damage_type.clone(),
-                magnitude: draw(low, high).clamp(low, high),
+                magnitude,
             }
         }
         SpellEffect::Heal { formula } => {

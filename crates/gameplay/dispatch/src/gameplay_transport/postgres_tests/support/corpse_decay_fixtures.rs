@@ -336,7 +336,10 @@ pub(super) async fn retire_hunted_corpses(
             .lock()
             .await
             .next_item_deadline_pass_us = 0;
+        // A pass whose COMMIT answer was lost opens its connection again on its own.
+        owner.root.await_ready().await?;
         owner.drain_source_item_deadlines().await;
+        owner.root.await_ready().await?;
         owner.drain_corpse_deadline_batch(remaining).await;
         passes += remaining;
         let retired: i64 = sqlx::query_scalar(

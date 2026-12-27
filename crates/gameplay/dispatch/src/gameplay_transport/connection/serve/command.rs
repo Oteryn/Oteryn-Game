@@ -2300,7 +2300,9 @@ fn retain_walk_failure(
     Ok(())
 }
 
-fn resolve_input_unavailable(
+/// The answer to a command that got no input permit because its guard was busy. The party and VIP
+/// commands say so, like the charm queries, so that the client asks again.
+pub(super) fn resolve_input_unavailable(
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
     write: WriteState,
@@ -2310,11 +2312,17 @@ fn resolve_input_unavailable(
     use oteryn_protocol_oteryn::charm_progression::{
         COMMAND_TYPE_CHARM_PROGRESSION, catalogue::COMMAND_TYPE_BESTIARY_ANIMUS_XP_QUERY,
     };
+    use oteryn_protocol_oteryn::party::{COMMAND_TYPE_PARTY_INTENT, COMMAND_TYPE_PARTY_QUERY};
+    use oteryn_protocol_oteryn::vip::COMMAND_TYPE_VIP_QUERY;
 
     if write.is_not_issued()
         && matches!(
             command.command_type,
-            COMMAND_TYPE_CHARM_PROGRESSION | COMMAND_TYPE_BESTIARY_ANIMUS_XP_QUERY
+            COMMAND_TYPE_CHARM_PROGRESSION
+                | COMMAND_TYPE_BESTIARY_ANIMUS_XP_QUERY
+                | COMMAND_TYPE_PARTY_QUERY
+                | COMMAND_TYPE_PARTY_INTENT
+                | COMMAND_TYPE_VIP_QUERY
         )
     {
         return Ok(Dispatch::Reply(

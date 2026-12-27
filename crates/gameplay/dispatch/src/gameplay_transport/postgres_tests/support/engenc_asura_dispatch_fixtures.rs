@@ -11,6 +11,10 @@ use oteryn_gameplay_quests::quest::{
     world_callbacks::{Callback, Position},
 };
 
+/// The Secret Library's credit for the Flaming Orchid.
+const ORCHID_CREDIT: &str =
+    "oteryn:quest-progress/quest/u11_80/the_secret_library/asuras/flamming_orchid";
+
 pub(super) fn stage(name: &str) -> TestResult<&str> {
     name.rsplit('-').next().ok_or_else(|| "Asura stage".into())
 }
@@ -103,7 +107,9 @@ pub(super) fn catalogue(name: &str) -> TestResult<QuestStateCatalogue> {
         let published = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1").map_err(debug)?;
         let tarun = published.catalogue().track("oteryn:quest-progress/quest/u10_80/the_lost_brother_quest")
             .ok_or("published Tarun report")?.clone();
-        QuestStateCatalogue::new("content-1", vec![tarun], vec![]).map_err(debug)?
+        let orchid = published.catalogue().track(ORCHID_CREDIT)
+            .ok_or("published Orchid credit")?.clone();
+        QuestStateCatalogue::new("content-1", vec![tarun, orchid], vec![]).map_err(debug)?
     } else {
         QuestStateCatalogue::empty("content-1").ok_or("catalogue")?
     };
@@ -708,8 +714,13 @@ async fn exercise_orchid(
     );
     assert_eq!(carried(h, 3029).await?, 3);
 
+    // The owner cycle, which this case does not run, plays the Orchid's death script. The credit
+    // of that script is therefore seeded; the level is what the library door still refuses.
     super::rottin_rewards_fixtures::seed_tracks(
-        h, owner, admitted, &[("oteryn:quest-progress/quest/u10_80/the_lost_brother_quest", 3)],
+        h, owner, admitted, &[
+            ("oteryn:quest-progress/quest/u10_80/the_lost_brother_quest", 3),
+            (ORCHID_CREDIT, 1),
+        ],
     ).await?;
     assert_eq!(super::lost_brother_fixtures::palace_raider_grants(h).await?, 0);
 
@@ -816,6 +827,8 @@ async fn exercise_orchid(
         UseDisposition::Rejected
     );
     super::questpc8_secret_library_fixtures::raise_level(owner, admitted, 250, 202).await?;
+    // The door's script reads the live level, which the award above wrote only to PostgreSQL.
+    super::quest_journey_runner_fixtures::durable_cast_state(owner, admitted).await?;
     let command = admitted.continuity.next_command_id;
     assert_eq!(
         use_target(owner, admitted, command, &target).await?,
