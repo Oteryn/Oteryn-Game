@@ -221,8 +221,8 @@ pub struct WeaponCharges {
     /// Sessions whose command may move their weapon, where no list knows of the command.
     commands: Mutex<HashSet<GameSessionId>>,
     /// How many of the next looks at the rows of used weapons fail.
-    #[cfg(test)]
-    pub(super) failing_reads: std::sync::atomic::AtomicU32,
+    #[cfg(any(test, feature = "test-support"))]
+    pub failing_reads: std::sync::atomic::AtomicU32,
 }
 
 impl WeaponCharges {

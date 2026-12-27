@@ -83,8 +83,8 @@ impl Attempt {
     }
 
     /// A battery without the checks of [`Self::arm`]: the boss, both cannons, both souls.
-    #[cfg(test)]
-    pub(super) fn unarmed(actors: [ExactActorRef; 5]) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn unarmed(actors: [ExactActorRef; 5]) -> Self {
         let [boss, left, right, first_soul, second_soul] = actors;
         Self {
             boss,
