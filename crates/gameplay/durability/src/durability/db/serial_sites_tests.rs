@@ -111,7 +111,7 @@ const MEMORY_LOCKS_IN_A_PASS: &[(&str, usize)] = &[
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/source_death.rs",
+        "crates/gameplay/dispatch-monsters/src/gameplay_transport/source_death.rs",
         1,
     ),
     (

@@ -248,7 +248,9 @@ impl SocialHost for ComposedFreshAdmission<'_, '_, '_> {
         oteryn_gameplay_dispatch_quests::gameplay_transport::quest_kill_objectives::apply_in_transaction(tx, node, entry, participants, quest_fences, catalogue).await
     }
 
-    fn beregar_victory(&self) -> (&'static str, (i32, i32), (i32, i32), (u16, u16, i8)) {
+    fn beregar_victory(
+        &self,
+    ) -> oteryn_gameplay_dispatch_social::gameplay_transport::host::BeregarVictory {
         crate::gameplay_transport::chat_intent::host::beregar_victory()
     }
 
