@@ -1,5 +1,6 @@
 //! House part of `gameplay_transport`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod bed_regen;
 pub mod bed_sleep;
 pub mod bed_sleep_production;
 pub mod furniture_catalog;
@@ -14,4 +15,5 @@ pub mod house_podium;
 pub mod house_query;
 pub mod house_rotation;
 pub mod house_sale;
+pub mod house_transfer;
 pub mod house_wrap;

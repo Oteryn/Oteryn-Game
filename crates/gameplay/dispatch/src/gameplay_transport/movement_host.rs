@@ -26,17 +26,20 @@ use crate::content::daily_reward::DailyRewardContent;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::CheckoutResult;
 use crate::durability::DurabilityError;
+use crate::durability::channel_batch::SaveSession;
 use crate::durability::character_equipment::MovementEquipmentSnapshot;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::imbuement::ImbuementElapsed;
 use crate::durability::item_loop_move::MailInboxRead;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::item_use::ItemUseInventory;
 use crate::durability::mail::MailPostTarget;
 use crate::durability::quest_state::collect_outcome::CollectProbe;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{CheckoutOutcome, HolderBusy, IssuedSemanticPass};
 use crate::foundation::CommandRef;
 use crate::foundation::ScopeOwnershipGeneration;
+use crate::foundation::VisibleRuntimeCorpse;
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
 };
@@ -44,8 +47,11 @@ use crate::map::boot::BundleMap;
 use crate::map::floor::CellBlocker;
 use crate::map::overlay::TilePos;
 use crate::movement::{CardinalStep, MovementError};
+use crate::spell::Vocation;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_movement::StepInChannel;
+use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::ChannelJournal;
 use oteryn_gameplay_dispatch_core::gameplay_transport::container_view::ContainerObservation;
+use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::elemental_arrival::PendingElementalArrival;
 use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::pale_count::PaleCountAccess;
@@ -870,5 +876,49 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
 
     fn schedule_quest_refresh(&self, session: GameSessionId) {
         ComposedFreshAdmission::schedule_quest_refresh(self, session);
+    }
+
+    fn bound_corpse_for_key(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        key: ItemKey,
+    ) -> Option<VisibleRuntimeCorpse> {
+        crate::gameplay_transport::item_ref_admission::bound_corpse_for_key(runtime, key)
+    }
+
+    async fn carried_up_to(
+        &self,
+        journal: &ChannelJournal,
+        saved: SaveSession,
+        fence: CurrentCharacterItemFence,
+    ) -> Option<(Arc<ItemUseInventory>, u64)> {
+        ComposedFreshAdmission::carried_up_to(self, journal, saved, fence).await
+    }
+
+    fn carries_a_collection(&self, carried: &ItemUseInventory) -> bool {
+        crate::gameplay_transport::quest_collections::carries_a_collection(self, carried)
+    }
+
+    async fn install_admission_suppressions(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        effects: Option<AdmissionEffects>,
+    ) -> Option<()> {
+        ComposedFreshAdmission::install_admission_suppressions(
+            self, runtime, actor, session, effects,
+        )
+        .await
+    }
+
+    fn owner_ms(&self) -> u64 {
+        ComposedFreshAdmission::owner_ms(self)
+    }
+
+    fn vocation_key(&self, vocation: Vocation) -> &'static str {
+        oteryn_gameplay_dispatch_combat::gameplay_transport::spell_character_facts::vocation_key(
+            vocation,
+        )
     }
 }

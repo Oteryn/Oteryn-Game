@@ -19,6 +19,7 @@ mod capture_pickup;
 pub mod dreamer_ring;
 pub mod elemental_arrival;
 pub mod floor_assembly;
+pub mod from_memory;
 mod fuse_push;
 pub mod ground_add;
 pub mod ground_teleport;

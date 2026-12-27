@@ -2,8 +2,8 @@
 //! the turn of the creatures of players.
 //!
 //! The module tree mirrors `oteryn-gameplay-dispatch`, which drives the turns and settles what they
-//! do. Nothing here reads or writes the database. This crate depends on no other feature and never
-//! on `oteryn-gameplay-dispatch`.
+//! do; what a turn needs from the rest of the transport it asks of [`gameplay_transport::host::MonsterHost`].
+//! This crate depends on no other feature and never on `oteryn-gameplay-dispatch`.
 #![allow(
     clippy::result_unit_err,
     reason = "moved from the Dispatch crate, where these items were private to it"
@@ -29,3 +29,4 @@ use oteryn_gameplay_spell::creature_damage_spell;
 use oteryn_gameplay_spell::spell;
 use oteryn_gameplay_world::map;
 use oteryn_gameplay_world::movement;
+use oteryn_gameplay_world::world_runtime;

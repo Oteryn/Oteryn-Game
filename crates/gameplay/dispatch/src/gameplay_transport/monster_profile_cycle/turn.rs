@@ -2,13 +2,13 @@
 //! transaction of a semantic pass, or the Channel's facts in memory. With facts
 //! in memory the turn awaits no database and holds no connection.
 use super::*;
+use crate::durability::DurabilityError;
 use crate::durability::monster_turn_facts::MonsterTurnFacts;
 use crate::durability::spell_item_transaction::{
-    SpellItemScopeAuthority, assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
+    assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
 };
-use crate::durability::{DurabilityError, DurabilityRoot};
-use crate::movement::monster_map::PlannedMonsterPush;
-use sqlx::{Postgres, Transaction, pool::PoolConnection};
+pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_profile_cycle::turn::TurnConnection;
+use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_profile_cycle::turn::TurnReads;
 
 /// The guards and immutable inputs of one turn. Its caller holds the guards.
 pub(super) struct ProfileTurn<'t, 'a, 'f, 's> {
@@ -28,111 +28,6 @@ pub(super) struct ProfileTurn<'t, 'a, 'f, 's> {
     pub(super) execution_now: u64,
     pub(super) has_due_source: bool,
     pub(super) resume_profile: bool,
-}
-
-/// The holder of a semantic pass and its deadline.
-pub(super) type TurnConnection<'h> = (&'h mut PoolConnection<Postgres>, tokio::time::Instant);
-
-/// Where this turn reads current rows.
-enum TurnReads<'db> {
-    Database {
-        tx: Transaction<'db, Postgres>,
-        authority: SpellItemScopeAuthority,
-    },
-    Memory(Arc<MonsterTurnFacts>),
-}
-
-impl<'db> TurnReads<'db> {
-    fn map<'a>(
-        &'a mut self,
-        runtime: &ChannelRuntimeV1,
-        room: &'a QualifiedNativeEntryRoom,
-        objects: &'a crate::world_runtime::LocalObjectRuntime,
-        native: &'a NativeGameplayState,
-    ) -> CurrentMonsterMap<'a, 'db> {
-        match self {
-            Self::Database { tx, authority } => {
-                CurrentMonsterMap::new(tx, authority, runtime, room, objects, native)
-            }
-            Self::Memory(facts) => {
-                CurrentMonsterMap::from_facts(facts, runtime, room, objects, native)
-            }
-        }
-    }
-
-    async fn parties(
-        &mut self,
-        root: &DurabilityRoot,
-        runtime: &ChannelRuntimeV1,
-        states: &ChannelSpellStates,
-        required: bool,
-    ) -> physical_spell::ReferenceParties {
-        match self {
-            Self::Database { tx, authority } => {
-                physical_spell::read_reference_parties(
-                    tx, authority, root, runtime, states, required,
-                )
-                .await
-            }
-            Self::Memory(facts) => {
-                physical_spell::reference_parties_from_facts(facts, runtime, states, required)
-            }
-        }
-    }
-
-    /// The transaction, for a rule the facts do not cover. The next turn then
-    /// runs on the database.
-    fn database(
-        &mut self,
-    ) -> Result<(&mut Transaction<'db, Postgres>, &SpellItemScopeAuthority), DurabilityError> {
-        match self {
-            Self::Database { tx, authority } => Ok((tx, authority)),
-            Self::Memory(facts) => {
-                facts.require_database();
-                Err(DurabilityError::Unavailable)
-            }
-        }
-    }
-
-    fn into_transaction(self) -> Result<Transaction<'db, Postgres>, DurabilityError> {
-        match self {
-            Self::Database { tx, .. } => Ok(tx),
-            Self::Memory(facts) => {
-                facts.require_database();
-                Err(DurabilityError::Unavailable)
-            }
-        }
-    }
-
-    /// A turn only reads: nothing of its transaction is kept.
-    async fn finish(self) -> Result<(), DurabilityError> {
-        match self {
-            Self::Database { tx, .. } => tx
-                .rollback()
-                .await
-                .map_err(|_| DurabilityError::Unavailable),
-            Self::Memory(_) => Ok(()),
-        }
-    }
-
-    /// A database turn commits the push it wrote. A memory turn hands its plan
-    /// to the caller, which writes it after the guards are released.
-    async fn finish_push(
-        self,
-        planned: Option<Box<PlannedMonsterPush>>,
-        ground: &super::super::loop_move::LoopGroundCache,
-    ) -> Result<Option<ProfileSqlResult>, DurabilityError> {
-        let progress = match self {
-            Self::Database { tx, .. } => {
-                commit_prepared_monster_push(tx, ground).await?;
-                ProfileProgress::MonsterPushCommitted
-            }
-            Self::Memory(_) => {
-                ProfileProgress::MonsterPushPlanned(planned.ok_or(DurabilityError::Unavailable)?)
-            }
-        };
-        Ok(Some((None, Vec::new(), Vec::new(), progress)))
-    }
 }
 
 /// One turn. `Ok(None)` asks the caller to run a detached Ghulosh beam first.
