@@ -63,6 +63,7 @@ pub mod encounter_phases;
 pub mod endgame_entry;
 pub mod equipment_move;
 pub mod equipment_reflection;
+pub mod field_removal;
 pub mod first_vocation_vitals;
 pub mod fresh_evidence;
 pub mod furniture_catalog;
@@ -228,6 +229,7 @@ pub mod wire_position;
 pub mod world_login_info;
 pub mod world_map;
 pub mod world_required_capabilities;
+pub mod world_required_field_guard;
 pub mod world_respawns;
 pub mod world_spatial;
 

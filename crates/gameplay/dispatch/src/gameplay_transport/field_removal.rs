@@ -1,12 +1,10 @@
 //! Retain a completed physical entry while its Ground retirement is uncertain.
 use super::ComposedFreshAdmission;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::field_removal::PendingFieldRemoval;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::field_removal::faults;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_combat::gameplay_transport::field_removal::is_machete;
-pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::field_removal::park;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn use_machete_impl(

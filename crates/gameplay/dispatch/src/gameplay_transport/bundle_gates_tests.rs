@@ -343,7 +343,7 @@ const INVENTORY: &[Entry] = &[
         calls: &[
             // Initial field damage now captures the qualified damage room
             // before it returns the Channel guards for SQL staging.
-            ("gameplay_transport/field_step_ingress.rs", 1),
+            ("gameplay_transport/actor_spell/field_step_ingress.rs", 1),
             ("gameplay_transport/actor_spell/player_field.rs", 2),
             ("gameplay_transport/actor_spell/spell_periodic.rs", 1),
         ],
@@ -423,7 +423,7 @@ const INVENTORY: &[Entry] = &[
             ("gameplay_transport/field_removal.rs", 1),
             // One qualified room is captured before the detached STEP read
             // and reused for its generation-fenced publication.
-            ("gameplay_transport/field_step_ingress.rs", 1),
+            ("gameplay_transport/actor_spell/field_step_ingress.rs", 1),
             // Paced movement admits the native blood listener only through this field gate.
             ("gameplay_transport/paced_movement.rs", 1),
             ("gameplay_transport/postgres_tests/field_runes.rs", 2),

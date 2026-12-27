@@ -20,8 +20,10 @@ use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, Movement
 use crate::monster_combat_lane::native_ticks::PlayerDeath;
 use crate::spell::cast::PlayerSpellState;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::field_step_ingress::PlayerFieldContact;
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::field_step_ingress::StepFieldReceipt;
+use oteryn_gameplay_foundation::foundation::condition::ConditionLineage;
 use oteryn_gameplay_foundation::foundation::condition::ConditionTick;
-use oteryn_gameplay_foundation::foundation::condition::{ConditionDefinition, ConditionLineage};
 use sha2::{Digest, Sha256};
 
 #[derive(Debug)]
@@ -132,18 +134,28 @@ impl PendingPlayerField {
     }
 }
 
+// Each method is the inherent one of the same name.
+impl StepFieldReceipt for PendingPlayerField {
+    fn retain_step_cooldowns(&mut self, runtime: &ChannelRuntimeV1, states: &ChannelSpellStates) {
+        PendingPlayerField::retain_step_cooldowns(self, runtime, states);
+    }
+
+    fn reserve_install(&self, states: &mut ChannelSpellStates) -> Result<(), DurabilityError> {
+        PendingPlayerField::reserve_install(self, states)
+    }
+
+    fn matches_current(&self, runtime: &ChannelRuntimeV1, states: &ChannelSpellStates) -> bool {
+        PendingPlayerField::matches_current(self, runtime, states)
+    }
+
+    fn install(self, runtime: &mut ChannelRuntimeV1, states: &mut ChannelSpellStates) {
+        PendingPlayerField::install(self, runtime, states);
+    }
+}
+
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
     pub static FIELD_RESTAGE_BUSY_LANE: ();
-}
-
-#[derive(Debug)]
-pub struct PlayerFieldContact {
-    pub origin: DurableFieldOrigin,
-    pub item: [u8; 16],
-    pub definition: ConditionDefinition,
-    pub element: Option<oteryn_gameplay_domain::domain::condition::DotElement>,
-    pub attributed: bool,
 }
 
 pub fn park(pending: PendingPlayerField) -> Box<dyn std::any::Any + Send> {

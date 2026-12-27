@@ -3,9 +3,7 @@ use super::AdmissionRetryBudget;
 use super::ComposedFreshAdmission;
 use super::LaneStepError;
 use super::actor_spell::ChannelSpellStates;
-use super::actor_spell::field_step_ingress::FieldStepTurn;
 use super::attack::ChannelAttackStates;
-use super::connection::AdmissionRefusal;
 use super::connection::AdmittedSession;
 use super::connection::{UseCommand, UseOutcome};
 use super::equipment_move::equipment_effects_owner::WornEquipmentSpeed;
@@ -13,13 +11,13 @@ use super::item_move::LoopMoveResult;
 use super::item_view::ItemKey;
 use super::logout::{LogoutReply, LogoutZones};
 use super::owner_copy::OwnerCopies;
-use super::paced_movement::MovementWitness;
-use super::paced_movement::{PendingStepPublication, StepPublication};
+use super::paced_movement::PendingStepPublication;
 use super::quest_callbacks::CallbackPortals;
 use super::timed_item_clock::ClockCheckpointError;
 use super::wire_position::WirePositionFrame;
 use super::world_spatial::StepDirection;
 use crate::content::PlacementRef;
+use crate::content::QualifiedNativeEntryRoom;
 use crate::content::bosses::activity_template::QualifiedActivityRoomTemplate;
 use crate::content::bosses::activity_template::herald::HeraldRedFloors;
 use crate::content::daily_reward::DailyRewardContent;
@@ -27,16 +25,21 @@ use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::CheckoutResult;
 use crate::durability::DurabilityError;
 use crate::durability::channel_batch::SaveSession;
+use crate::durability::character_death::PlayerDeathOccurrence;
 use crate::durability::character_equipment::MovementEquipmentSnapshot;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::imbuement::ImbuementElapsed;
 use crate::durability::item_loop_move::MailInboxRead;
+use crate::durability::item_mint_audit::Type2Transaction;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::ItemUseInventory;
 use crate::durability::mail::MailPostTarget;
 use crate::durability::quest_state::collect_outcome::CollectProbe;
+use crate::durability::spell_item_transaction::{
+    PlayerStepRead, StandingTileRead, StandingTileWrite,
+};
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::durability::{CheckoutOutcome, HolderBusy, IssuedSemanticPass};
+use crate::durability::{CheckoutOutcome, HolderBusy};
 use crate::foundation::CommandRef;
 use crate::foundation::ScopeOwnershipGeneration;
 use crate::foundation::VisibleRuntimeCorpse;
@@ -48,10 +51,13 @@ use crate::map::floor::CellBlocker;
 use crate::map::overlay::TilePos;
 use crate::movement::{CardinalStep, MovementError};
 use crate::spell::Vocation;
-use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_movement::StepInChannel;
+use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::player_field::PendingPlayerField;
+use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::player_field::entry::PreparedPlayerFieldEntry;
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::field_step_ingress::PlayerFieldContact;
 use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::ChannelJournal;
 use oteryn_gameplay_dispatch_core::gameplay_transport::container_view::ContainerObservation;
 use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
+use oteryn_gameplay_dispatch_core::gameplay_transport::field_removal::PendingFieldRemoval;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::elemental_arrival::PendingElementalArrival;
 use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::pale_count::PaleCountAccess;
@@ -60,6 +66,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::vocation_choice::Retained
 use oteryn_gameplay_dispatch_movement::gameplay_transport::host::{MovementHost, MovementOwner};
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_gameplay_quests::tutorial::TutorialEvent;
+use oteryn_gameplay_world::world_runtime::LocalObjectRuntime;
 use oteryn_protocol_oteryn::channel_switch::SwitchLock;
 use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
 use oteryn_protocol_oteryn::world_spatial::WorldSpatialObservation;
@@ -96,6 +103,9 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
 
 // A method that calls one of the same name calls the inherent one.
 impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
+    type FieldEntry = PreparedPlayerFieldEntry;
+    type PlayerField = PendingPlayerField;
+
     fn spell_states(&self) -> &Mutex<ChannelSpellStates> {
         &self.states.spell_states
     }
@@ -640,6 +650,71 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
         .await
     }
 
+    fn capture_field_entry(
+        room: &QualifiedNativeEntryRoom,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        objects: &LocalObjectRuntime,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        position: MovementLocalPosition,
+        now_us: u64,
+        contact: PlayerFieldContact,
+    ) -> Result<PreparedPlayerFieldEntry, DurabilityError> {
+        PreparedPlayerFieldEntry::capture(
+            room, runtime, states, objects, actor, session, position, now_us, contact,
+        )
+    }
+
+    async fn record_field_entry(
+        &self,
+        entry: &PreparedPlayerFieldEntry,
+        tx: &mut Type2Transaction<'_>,
+        write: &StandingTileWrite<'_>,
+        step: &PlayerStepRead,
+        room: &QualifiedNativeEntryRoom,
+        mint_death: fn() -> Option<PlayerDeathOccurrence>,
+    ) -> Result<Option<PendingPlayerField>, DurabilityError> {
+        entry
+            .record(&self.combat(), tx, write, step, room, mint_death)
+            .await
+    }
+
+    fn park_field_removal(pending: PendingFieldRemoval) -> Box<dyn Any + Send> {
+        oteryn_gameplay_dispatch_combat::gameplay_transport::field_removal::park(pending)
+    }
+
+    fn park_player_field(pending: PendingPlayerField) -> Box<dyn Any + Send> {
+        oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::player_field::park(
+            pending,
+        )
+    }
+
+    fn stage_spite_step(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        movement: MovementPositionSnapshot,
+    ) -> Result<(), ()> {
+        super::spite_step::stage(self, runtime, states, actor, session, movement)
+    }
+
+    fn stage_spite_step_from_read(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        movement: MovementPositionSnapshot,
+        read: &StandingTileRead,
+    ) -> Result<(), ()> {
+        super::spite_step::stage_from_current_read(
+            self, runtime, states, actor, session, movement, read,
+        )
+    }
+
     async fn step_grizzly_boss(
         &self,
         permit: &SpellLanePermit,
@@ -650,70 +725,6 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
     ) -> MovementPositionSnapshot {
         ComposedFreshAdmission::step_grizzly_boss(self, permit, actor, session, origin, entered)
             .await
-    }
-
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "preserves the qualified STEP inputs"
-    )]
-    async fn step_with_field_publication<'t>(
-        &'t self,
-        turn: &mut Option<FieldStepTurn<'t>>,
-        pass: Result<IssuedSemanticPass, AdmissionRefusal>,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        now_us: u64,
-        direction: CardinalStep,
-        blocking: &dyn CellBlocker,
-        equipment_delta: Option<i32>,
-        witness: Option<MovementWitness>,
-        publication: Option<&mut StepPublication<'_>>,
-    ) -> StepInChannel {
-        ComposedFreshAdmission::step_with_field_publication(
-            self,
-            turn,
-            pass,
-            actor,
-            session,
-            now_us,
-            direction,
-            blocking,
-            equipment_delta,
-            witness,
-            publication,
-        )
-        .await
-    }
-
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "preserves the qualified STEP inputs"
-    )]
-    async fn step_without_field_ingress(
-        &self,
-        turn: &mut FieldStepTurn<'_>,
-        pass: Option<IssuedSemanticPass>,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        now_us: u64,
-        direction: CardinalStep,
-        blocking: &dyn CellBlocker,
-        equipment_delta: Option<i32>,
-        publication: Option<&mut StepPublication<'_>>,
-    ) -> StepInChannel {
-        ComposedFreshAdmission::step_without_field_ingress(
-            self,
-            turn,
-            pass,
-            actor,
-            session,
-            now_us,
-            direction,
-            blocking,
-            equipment_delta,
-            publication,
-        )
-        .await
     }
 
     async fn wait_source_boss_publication(&self, session: GameSessionId) -> bool {
