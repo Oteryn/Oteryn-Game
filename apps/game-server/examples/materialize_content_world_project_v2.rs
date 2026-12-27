@@ -1753,6 +1753,15 @@ fn mount_key(name: &str) -> Result<String, Box<dyn std::error::Error>> {
     Ok(format!("oteryn:content.mount.{slug}"))
 }
 
+/// The English label of a mount that the source packet names in Portuguese. The key keeps the
+/// source name.
+fn mount_label(title: &str) -> &str {
+    match title {
+        "Rented Horse (Marrom Escuro)" => "Rented Horse (Dark Brown)",
+        other => other,
+    }
+}
+
 fn populate_mounts(
     records: &[ProjectReferenceRecord],
     item_bindings: &[ProjectV2SourceIdentityBinding],
@@ -1865,7 +1874,7 @@ fn populate_mounts(
         });
         editor.push(ProjectV2EditorEntry {
             target,
-            display_name: title.to_owned(),
+            display_name: mount_label(title).to_owned(),
             description: String::new(),
             categories: Vec::new(),
             notes: Vec::new(),
