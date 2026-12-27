@@ -1,33 +1,13 @@
 //! CHARACTER-INFO-1 transport seam. Native owners resolve identity and facts.
+use oteryn_protocol_oteryn::character_info::CharacterInfoOperation;
 #[cfg(test)]
-#[allow(unused_imports)]
-use oteryn_protocol_oteryn::character_info::{CharacterInfoOperation, CharacterTitle};
+use oteryn_protocol_oteryn::character_info::CharacterTitle;
 
-use super::{capabilities::OfferedCapability, connection::AdmittedSession};
+use super::ComposedFreshAdmission;
+use super::connection::AdmittedSession;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::character_info::unix_now_ms;
-
-pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {
-    let mut result: Vec<_> = base
-        .iter()
-        .copied()
-        .filter(|entry| {
-            entry.id != oteryn_protocol_oteryn::character_info::CAPABILITY_CHARACTER_INFO_V1
-        })
-        .collect();
-    if available {
-        let at = result.partition_point(|entry| {
-            entry.id < oteryn_protocol_oteryn::character_info::CAPABILITY_CHARACTER_INFO_V1
-        });
-        result.insert(
-            at,
-            OfferedCapability {
-                id: 97,
-                requires: &[],
-            },
-        );
-    }
-    result
-}
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::character_info::offered;
 
 macro_rules! authority_methods {
     () => {
@@ -48,8 +28,38 @@ macro_rules! authority_methods {
 pub(super) use authority_methods;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn refresh_login_titles(
+        &self,
+        character: crate::domain::CharacterId,
+        item_fence: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
+    ) {
+        self.progression()
+            .refresh_login_titles(character, item_fence)
+            .await;
+    }
+
+    pub(super) async fn refresh_marked_titles(
+        &self,
+        actor: crate::foundation::ExactActorRef,
+        session: crate::foundation::GameSessionId,
+    ) {
+        self.progression()
+            .refresh_marked_titles(actor, session)
+            .await;
+    }
+
     pub(super) async fn retry_house_login_awards(&self, admitted: AdmittedSession) {
-        self.owners.retry_house_login_awards(admitted).await
+        self.progression().retry_house_login_awards(admitted).await;
+    }
+
+    pub(super) async fn character_info_command(
+        &self,
+        admitted: AdmittedSession,
+        operation: CharacterInfoOperation,
+    ) -> CharacterInfoReply {
+        self.progression()
+            .character_info_command(admitted, operation)
+            .await
     }
 }
 
@@ -70,8 +80,6 @@ macro_rules! composed_methods {
 pub(super) use composed_methods;
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::character_info::{CharacterInfoReply, DecodeError, decode};
-
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::character_info::badge_now_ms;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {

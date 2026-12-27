@@ -1,14 +1,10 @@
 //! C14 authoritative trained progress projection.
+#[cfg(test)]
 use super::capabilities::OfferedCapability;
+#[cfg(test)]
 use oteryn_protocol_oteryn::skill_progress::CAPABILITY_SKILL_PROGRESS_V1;
-
-/// Preserve bundle membership and withhold the read when the training formula is absent.
-pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {
-    base.iter()
-        .copied()
-        .filter(|entry| available || entry.id != CAPABILITY_SKILL_PROGRESS_V1)
-        .collect()
-}
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::skill_progress::offered;
 
 macro_rules! authority_methods {
     () => {
@@ -45,9 +41,11 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::skill_progress::{
-    percent, project_skill,
-};
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::skill_progress::percent;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::skill_progress::project_skill;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {

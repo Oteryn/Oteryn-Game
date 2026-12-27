@@ -49,7 +49,6 @@ pub mod corpse_decay;
 pub mod cosmetic_item_use;
 pub mod creature_death;
 pub mod creature_push;
-pub mod cyclopedia;
 pub mod cyclopedia_character;
 pub mod cyclopedia_tracker;
 pub mod daily_boost;

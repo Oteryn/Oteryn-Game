@@ -77,28 +77,7 @@ async fn gift_status_snapshot(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> Option<(u8, Option<u64>)> {
-    let runtime = owner.runtime.lock().await;
-    if !super::task_board::host::actor_is_current(&runtime, admitted) {
-        return None;
-    }
-    let states = owner.states.spell_states.lock().await;
-    let actor = admitted.runtime_actor?;
-    let session = admitted.game_session_id;
-    if !states.current_cooldown_transport(actor, session, admitted.continuity.connection_generation)
-    {
-        return None;
-    }
-    let state = states.get(&runtime, actor, session)?;
-    let now = owner.owner_now().get();
-    let stage = state.wheel_gift_stage(now);
-    let remaining = if stage == 0 {
-        Some(0)
-    } else {
-        state
-            .wheel_gift_save(now, true)
-            .map(|(_, remaining)| remaining)
-    };
-    Some((stage, remaining))
+    oteryn_gameplay_dispatch_progression::gameplay_transport::wheel_presentation::gift_status_snapshot(&owner.progression(), admitted).await
 }
 
 macro_rules! authority_methods {

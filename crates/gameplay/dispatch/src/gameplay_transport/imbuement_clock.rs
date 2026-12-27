@@ -5,7 +5,9 @@ use super::task_board::host::ComposedFreshAdmission;
 use super::task_board::host::Part;
 use super::task_board::host::Unsaved;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
-use crate::durability::imbuement::{ImbuementCheckpoint, ImbuementCheckpointOutcome};
+#[cfg(test)]
+use crate::durability::imbuement::ImbuementCheckpoint;
+use crate::durability::imbuement::ImbuementCheckpointOutcome;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_gameplay_dispatch_core::gameplay_transport::imbuement_clock::ImbuementCheckpointFailure;
@@ -13,6 +15,8 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::imbuement_cloc
     FightSource, ImbuementAvailability, ImbuementClock,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::LiveWeightOwner;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::imbuement_clock::FAIL_NEXT_WORN_IMBUEMENT_READ;
 
 impl<'a> LiveWeightOwner<'a> for ComposedFreshAdmission<'a, '_, '_> {
     fn live_premium(
@@ -242,22 +246,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 }
 
 #[cfg(test)]
-tokio::task_local! {
-    pub(super) static FAIL_NEXT_WORN_IMBUEMENT_READ: std::cell::Cell<bool>;
-}
-
-#[cfg(test)]
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
     pub(super) fn seed_pending_imbuement_for_test(
         &self,
         session: GameSessionId,
         pending: ImbuementCheckpoint,
     ) {
-        let timed = &self.states.timed_items;
-        let mut clocks = timed.imbuement_clocks();
-        let mut clock = ImbuementClock::new(0, timed.next_imbuement_revision());
-        clock.pending = Some(pending);
-        clock.fail_write(0);
-        clocks.insert(session, clock);
+        self.progression()
+            .seed_pending_imbuement_for_test(session, pending);
     }
 }
