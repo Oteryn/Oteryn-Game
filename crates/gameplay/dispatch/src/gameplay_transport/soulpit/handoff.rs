@@ -4,7 +4,6 @@
 use super::super::connection::UseCommand;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::foundation::ExactActorRef;
-use std::sync::{Arc, OnceLock};
 
 /// Source custody selected from the pinned inventory after a historical receipt probe.
 /// The shared owner revalidates it in `write_soulpit_entry_in_transaction` before commit.
@@ -31,32 +30,4 @@ pub struct SoulpitEntryIntent {
 /// The one concrete shared activity owner, backed by the existing native handoff.
 pub use super::handoff_owner::NativeSoulpitHandoff as BossActivityHandoff;
 
-/// The native shared owner is installed lazily for every composed runtime. Its
-/// qualified template and independently ready allocation remain the capacity gate.
-#[derive(Default)]
-pub struct BossActivityHandoffSlot(OnceLock<Arc<BossActivityHandoff>>);
-
-impl Clone for BossActivityHandoffSlot {
-    fn clone(&self) -> Self {
-        // Activity views retain the exact installed canonical owner Arc.
-        Self(OnceLock::from(
-            self.0
-                .get_or_init(|| Arc::new(super::handoff_owner::NativeSoulpitHandoff))
-                .clone(),
-        ))
-    }
-}
-
-impl BossActivityHandoffSlot {
-    pub fn install(&self, owner: Arc<BossActivityHandoff>) -> Result<(), Arc<BossActivityHandoff>> {
-        self.0.set(owner)
-    }
-
-    pub(super) fn get(&self) -> Option<Arc<BossActivityHandoff>> {
-        Some(
-            self.0
-                .get_or_init(|| Arc::new(super::handoff_owner::NativeSoulpitHandoff))
-                .clone(),
-        )
-    }
-}
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::soulpit::handoff::BossActivityHandoffSlot;

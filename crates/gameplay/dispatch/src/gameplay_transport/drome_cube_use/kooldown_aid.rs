@@ -7,8 +7,6 @@ use super::super::*;
 use crate::durability::item_use::concoction::kooldown_aid::KOOLDOWN_AID_KEY;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 
-const RESET_TEXT: &str = "Your spells are no longer on cooldown.";
-
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[cfg(test)]
     pub(in crate::gameplay_transport) fn lose_next_kooldown_ack() {
@@ -280,25 +278,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map(Some)
     }
 
-    async fn current_kooldown_aid_receipt(
-        &self,
-        retry: &AdmissionRetryBudget<'_>,
-        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-        command: CommandRef,
-        wire: &[u8],
-    ) -> Result<bool, ItemUseError> {
-        retry_cube_read(retry, "kooldown_aid_current_receipt", || {
-            self.root.read_current_kooldown_aid_receipt(
-                self.character,
-                self.holder,
-                fence,
-                command,
-                wire.to_vec(),
-            )
-        })
-        .await
-    }
-
     async fn commit_kooldown_attempt(
         &self,
         actor: ExactActorRef,
@@ -550,13 +529,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         states.owner_wake.notify_one();
         Ok(true)
-    }
-
-    pub(in crate::gameplay_transport) fn kooldown_aid_notice(&self, session: GameSessionId) {
-        self.states.tutorial_sessions.notice(
-            session,
-            oteryn_protocol_oteryn::tutorial_notices::TutorialNotice::StatusText(RESET_TEXT.into()),
-        );
     }
 }
 

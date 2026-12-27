@@ -9,29 +9,6 @@ use crate::map::overlay::TilePos;
 use crate::map::view::{EntrySource, MapFacts};
 use oteryn_gameplay_entities::SceneActorKind;
 
-// Crystal 201189f8 data-global/scripts/lib/register_actions.lua:1,337.
-// The selected entry must be the hole, including a currently opened terrain transform.
-pub(in crate::gameplay_transport) fn is_hole(
-    map: &MapViewSource<'_, impl MapFacts>,
-    placement: u64,
-) -> bool {
-    let Some((pos, ordinal)) = view::placement_of(placement) else {
-        return false;
-    };
-    map.overlay
-        .base()
-        .tile(pos.x, pos.y, pos.floor)
-        .and_then(|tile| {
-            tile.ids()
-                .iter()
-                .zip(tile.depths())
-                .filter(|(_, depth)| **depth == 0)
-                .nth(usize::from(ordinal))
-        })
-        .and_then(|(&id, _)| map.facts.base_entry(pos, ordinal, id))
-        .is_some_and(|entry| PULL.holes.binary_search(&entry.appearance_id).is_ok())
-}
-
 pub(super) enum Pull {
     Item {
         item: ItemKey,
@@ -299,32 +276,4 @@ pub(super) fn pull(
             })
             .collect(),
     })
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PullContent {
-    #[serde(borrow)]
-    tools: Vec<&'static str>,
-    holes: Vec<u16>,
-}
-
-// Invalid embedded content is a build defect.
-#[allow(clippy::expect_used)]
-static PULL: std::sync::LazyLock<PullContent> = std::sync::LazyLock::new(|| {
-    let content: PullContent = serde_json::from_str(include_str!(
-        "../../../../../../content/interactions/rope-holes.json"
-    ))
-    .expect("invalid interactions/rope-holes content");
-    assert!(content.holes.windows(2).all(|pair| pair[0] < pair[1]));
-    content
-});
-
-#[test]
-fn load_pull_content() {
-    assert!(!PULL.holes.is_empty() && !PULL.tools.is_empty());
-}
-
-pub(super) fn ordinary_rope(key: &str) -> bool {
-    PULL.tools.contains(&key)
 }

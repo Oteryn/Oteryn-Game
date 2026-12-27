@@ -8,45 +8,26 @@ use crate::durability::consume_transform::{
 };
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::foundation::{CommandId, CommandRef, ExactActorRef, MovementLocalPosition};
+use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::gameplay_transport::actor_spell::NoveltyEffectRequest;
 use oteryn_gameplay_items::novelty_items::{
     self, GHOSTSILVER_LANTERN_UNLIT, NoveltyEffects, NoveltyKind,
 };
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget};
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::novelty_item_use::{
+    carries_lantern_key, is_watch, is_watch_id, lantern_feedback,
+};
+
 #[path = "novelty_ground_use.rs"]
 mod ground;
 #[path = "novelty_item_pending.rs"]
 mod pending;
 
-#[derive(Debug)]
-pub(super) struct PendingItemEffect {
-    pub actor: ExactActorRef,
-    pub fence: CurrentCharacterItemFence,
-    pub request: ConsumeTransformRequest,
-    pub effects: NoveltyEffects,
-    pub lantern_clue: Option<&'static str>,
-    pub cue_position: crate::foundation::MovementLocalPosition,
-    pub before_revision: u64,
-    pub after: Option<crate::spell::cast::PlayerSpellState>,
-    pub death: Option<super::actor_spell::PlayerDeath>,
-}
-
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static NOVELTY_PROBE_COMMIT_LOSS: std::sync::Arc<std::sync::atomic::AtomicBool>;
     pub(super) static BEFORE_NOVELTY_WRITE: std::cell::Cell<Option<super::logout::RetryBarrier>>;
-}
-
-pub(super) fn is_watch(key: &str) -> bool {
-    key.strip_prefix("oteryn:item.tibia.i")
-        .and_then(|id| id.parse().ok())
-        .is_some_and(is_watch_id)
-}
-
-pub(super) fn is_watch_id(id: u16) -> bool {
-    (NOVELTY_SOURCES.range.0..=NOVELTY_SOURCES.range.1).contains(&id)
-        || NOVELTY_SOURCES.watches.contains(&id)
 }
 
 fn outcome(disposition: UseDisposition) -> UseOutcome {
@@ -567,63 +548,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         Ok(outcome(receipt.disposition))
     }
-}
-
-pub(super) fn carries_lantern_key(
-    inventory: &crate::durability::item_use::ItemUseInventory,
-) -> bool {
-    inventory
-        .equipment
-        .iter()
-        .chain(
-            inventory
-                .backpack
-                .iter()
-                .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item)),
-        )
-        .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
-        .any(|item| item.definition.production_key == NOVELTY_SOURCES.key)
-}
-
-pub(super) fn lantern_feedback(at: MovementLocalPosition, has_key: bool) -> &'static str {
-    if at.floor.abs_diff(NOVELTY_SOURCES.floor) >= 2
-        || at.x.abs_diff(NOVELTY_SOURCES.x) >= 2
-        || at.y.abs_diff(NOVELTY_SOURCES.y) >= 2
-    {
-        NOVELTY_SOURCES.glow
-    } else if has_key {
-        NOVELTY_SOURCES.unlocked
-    } else {
-        NOVELTY_SOURCES.locked
-    }
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct NoveltySources<'a> {
-    lantern: &'a str,
-    range: (u16, u16),
-    watches: [u16; 3],
-    key: &'a str,
-    glow: &'a str,
-    unlocked: &'a str,
-    locked: &'a str,
-    x: i32,
-    y: i32,
-    floor: i16,
-}
-
-// Invalid embedded content is a build defect.
-#[allow(clippy::expect_used)]
-static NOVELTY_SOURCES: std::sync::LazyLock<NoveltySources<'static>> =
-    std::sync::LazyLock::new(|| {
-        serde_json::from_str(include_str!(
-            "../../../../../content/items/watches-and-lantern.json"
-        ))
-        .expect("invalid watches-and-lantern content")
-    });
-
-#[test]
-fn loads_novelty_sources() {
-    assert!(NOVELTY_SOURCES.range.0 <= NOVELTY_SOURCES.range.1);
 }

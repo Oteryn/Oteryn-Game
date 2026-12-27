@@ -12,10 +12,7 @@ use crate::durability::{
     item_transfer::CurrentCharacterItemFence,
 };
 use crate::foundation::{CommandId, CommandRef};
-use oteryn_protocol_oteryn::{
-    item_forge::{CAPABILITY_ITEM_FORGE_V1, COMMAND_TYPE_FORGE_DUST_QUERY, COMMAND_TYPE_ITEM_FORGE, Operation, RefusalReason, Request},
-    refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1,
-};
+use oteryn_protocol_oteryn::{item_forge::{CAPABILITY_ITEM_FORGE_V1, COMMAND_TYPE_ITEM_FORGE, Operation, RefusalReason, Request}, refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1};
 
 pub(super) fn refusal_detail(admitted: &AdmittedSession, reason: RefusalReason) -> Option<Vec<u8>> {
     admitted
@@ -23,10 +20,6 @@ pub(super) fn refusal_detail(admitted: &AdmittedSession, reason: RefusalReason) 
         .selected_capabilities
         .contains(CAPABILITY_REFUSAL_DETAIL_V1)
         .then(|| reason.encode().to_vec())
-}
-
-pub(super) fn is_command(command_type: u32) -> bool {
-    matches!(command_type, COMMAND_TYPE_ITEM_FORGE | COMMAND_TYPE_FORGE_DUST_QUERY)
 }
 
 pub(super) fn result_bytes(admitted: &AdmittedSession, result: ForgeReply) -> Vec<u8> {
@@ -95,6 +88,8 @@ macro_rules! composed_methods {
     };
 }
 pub(super) use composed_methods;
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_forge::is_command;
 
 pub(super) async fn balance(
     owner: &ComposedFreshAdmission<'_, '_, '_>,

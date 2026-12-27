@@ -12,13 +12,12 @@ use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::ChannelRuntimeV1;
 use crate::gameplay_transport::ComposedFreshAdmission;
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::source_items::SOURCE_CASTS;
+
 pub(super) type SourceItemResults = Vec<(
     ProjectV2DefinitionRef,
     Result<CreatureGroundReceipt, SpellItemError>,
 )>;
-
-/// Captured casts one Channel may hold before they are written.
-pub(super) const SOURCE_CASTS: usize = 1024;
 
 /// The field casts among these proposals, with the creature each belongs to.
 fn sources<'a>(

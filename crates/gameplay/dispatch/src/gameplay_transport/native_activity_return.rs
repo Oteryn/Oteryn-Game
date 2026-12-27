@@ -1,12 +1,10 @@
 //! Live return half of ActivityHandoffOwner: reserve, retain, commit and rebind.
 //! The retained source room supplies its exit; no client chooses a Channel/cell.
-use super::activity_runtime::{RegisteredRuntime, ScopeKey};
-use super::actor_spell::PreparedActivitySpellStates;
-use super::attack::PreparedActivityAttackStates;
+use super::activity_runtime::ScopeKey;
 use super::connection::{
     AdmittedSession, ConnectionIdentifiers, ControllerBinding, FirstEntryOutcome,
 };
-use super::kill_reward::{DrainOutcome, KillReleaseMark, ReleaseEnd};
+use super::kill_reward::{DrainOutcome, ReleaseEnd};
 use super::native_activity::{
     NativeActivityCommit, NativeActivityOutcome, activity_continuity, finish_activity_kills,
     seal_activity_kills,
@@ -18,45 +16,17 @@ use crate::durability::activity_handoff::{
 };
 use crate::durability::character_last_position::LastVitals;
 use crate::durability::fresh_admission::FreshAdmissionStore;
+#[cfg(test)]
+use crate::foundation::GameSessionId;
 use crate::foundation::{
-    ActivityTransferMember, ActivityTransferReservation, ActivityTransferredActor, CharacterLease,
-    ControlLossMark, GameSessionId, GameSessionState, MovementLocalPosition, RuntimeScopeRefV1,
+    ActivityTransferMember, CharacterLease, ControlLossMark, GameSessionState,
+    MovementLocalPosition, RuntimeScopeRefV1,
 };
 use std::sync::Arc;
 
-/// Client commands and autonomous lifecycle occurrences occupy separate keys.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) struct ActivityReturnAttemptKey {
-    session: GameSessionId,
-    connection_generation: u64,
-    command: Option<u64>,
-    server_reason: u8,
-    death_occurrence: Option<[u8; 16]>,
-    native_step_occurrence: Option<[u8; 32]>,
-}
-
-pub(super) struct NativeActivityReturnAttempt<'a> {
-    source: RegisteredRuntime<'a>,
-    source_exit: Option<super::source_boss_exit::SourceBossExitProof>,
-    exit_effect_start: Option<u64>,
-    destination: RegisteredRuntime<'a>,
-    admitted: AdmittedSession,
-    // The original autonomous trigger keeps its exact retry identity even when
-    // a proven native death selects the temple return instead of a room exit.
-    trigger_reason: ActivityReturnReason,
-    placement: ActivityReturnPlacement,
-    request: ActivityReturnRequest,
-    physical: ActivityTransferReservation,
-    spells: PreparedActivitySpellStates,
-    attacks: PreparedActivityAttackStates,
-    kill_marks: Vec<KillReleaseMark>,
-    receipt: Option<ActivityReturnReceipt>,
-    moved: Option<ActivityTransferredActor>,
-    states_installed: bool,
-    ancillary_installed: bool,
-    death_completed: bool,
-    outcome: Option<NativeActivityOutcome>,
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity_return::{
+    ActivityReturnAttemptKey, NativeActivityReturnAttempt,
+};
 
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     pub(super) async fn prune_refused_activity_returns(

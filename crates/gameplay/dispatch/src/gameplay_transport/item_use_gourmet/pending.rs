@@ -1,61 +1,8 @@
 //! A native USE whose outcome is unknown retains its exact prepared successor.
 //! The shared pending-spell gate freezes conflicting owner writes until replay.
 use super::*;
-use crate::spell::cast::PlayerSpellState;
 
-#[derive(Debug, Clone)]
-pub(in crate::gameplay_transport) struct PendingUse {
-    pub(in crate::gameplay_transport) actor: ExactActorRef,
-    pub(in crate::gameplay_transport) session: GameSessionId,
-    fence: CurrentCharacterItemFence,
-    request: GourmetUseRequest,
-    prepared: PlayerSpellState,
-    before_revision: u64,
-}
-
-impl PendingUse {
-    pub(in crate::gameplay_transport) fn new(
-        actor: ExactActorRef,
-        session: GameSessionId,
-        fence: CurrentCharacterItemFence,
-        request: GourmetUseRequest,
-        prepared: PlayerSpellState,
-        before_revision: u64,
-    ) -> Self {
-        Self {
-            actor,
-            session,
-            fence,
-            request,
-            prepared,
-            before_revision,
-        }
-    }
-
-    /// Park before awaiting the native writer. Cancellation therefore leaves the
-    /// same item occurrence and successor available to the next owner pass.
-    pub(in crate::gameplay_transport) fn park(self, states: &mut ChannelSpellStates) -> bool {
-        if states
-            .pending_gourmet
-            .iter()
-            .any(|p| p.actor == self.actor && p.session == self.session)
-            || !states.actors.iter().any(|(actor, session, state)| {
-                *actor == self.actor
-                    && *session == self.session
-                    && state.revision() == self.before_revision
-            })
-            || self.fence.game_session_id != self.session
-            || self.prepared.revision() != self.before_revision.saturating_add(1)
-        {
-            return false;
-        }
-        if states.pending_gourmet.try_reserve(1).is_err() {
-            return false;
-        }
-        states.pending_gourmet.push(self);
-        true
-    }
-}
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::gourmet::pending::PendingUse;
 
 /// The caller holds the runtime and spell owner locks. Only a known commit
 /// installs the retained successor, exactly once; uncertainty leaves the marker.

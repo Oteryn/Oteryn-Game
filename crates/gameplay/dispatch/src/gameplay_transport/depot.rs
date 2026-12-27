@@ -6,13 +6,15 @@ use super::item_ref_admission::{NativeItemWeights, definition_ref};
 use super::item_view::ItemKey;
 use crate::durability::item_loop_move::{DepotMove, LoopMoveRefusal, LoopMoveReplay};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
-use crate::map::boot::BundleMap;
-use crate::map::overlay::TilePos;
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::depot::{
+    LOCKER_REACH, locker_in,
+};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::depot::{locker, locker_within};
 use oteryn_protocol_oteryn::depot::{
     DepotAction, DepotEntry, DepotIntent, DepotOutcome, DepotReply, DepotRequest,
     encode_depot_request,
 };
-use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 use sha2::{Digest, Sha256};
 
 fn empty(intent: DepotIntent, outcome: DepotOutcome) -> DepotObservation {
@@ -27,66 +29,6 @@ fn empty(intent: DepotIntent, outcome: DepotOutcome) -> DepotObservation {
             entries: Vec::new(),
         },
     }
-}
-
-pub(super) const LOCKER_REACH: i32 = 1;
-
-/// The nearest visible authored locker, with deterministic position/ordinal tie-breaking.
-pub(super) fn locker(at: &super::bundle_map_position::BundleMapPosition<'_>) -> Option<u16> {
-    locker_in(&at.map.overlay, &at.map.facts, at.at, LOCKER_REACH)
-}
-
-pub(super) fn locker_within(map: &BundleMap, center: ActorPosition, radius: i32) -> Option<u16> {
-    locker_in(&map.overlay, &map.facts, center, radius)
-}
-
-pub(super) fn locker_in(
-    overlay: &crate::map::overlay::ChannelOverlay,
-    facts: &crate::map::facts::BundleFacts,
-    center: ActorPosition,
-    radius: i32,
-) -> Option<u16> {
-    let mut found = Vec::new();
-    for dy in -radius..=radius {
-        for dx in -radius..=radius {
-            let pos = TilePos {
-                x: match center.x.checked_add(dx).and_then(|x| u16::try_from(x).ok()) {
-                    Some(x) => x,
-                    None => continue,
-                },
-                y: match center.y.checked_add(dy).and_then(|y| u16::try_from(y).ok()) {
-                    Some(y) => y,
-                    None => continue,
-                },
-                floor: i8::try_from(center.floor).ok()?,
-            };
-            let Some(tile) = overlay.base().tile(pos.x, pos.y, pos.floor) else {
-                continue;
-            };
-            let tile_overlay = overlay.tile(pos);
-            for (ordinal, _) in tile
-                .depths()
-                .iter()
-                .filter(|depth| **depth == 0)
-                .enumerate()
-            {
-                let Ok(ordinal) = u8::try_from(ordinal) else {
-                    continue;
-                };
-                if tile_overlay
-                    .as_ref()
-                    .is_some_and(|overlay| overlay.is_hidden(ordinal))
-                {
-                    continue;
-                }
-                if let Some(town) = facts.depot_at(pos, ordinal) {
-                    found.push((dx.abs().max(dy.abs()), pos.x, pos.y, ordinal, town));
-                }
-            }
-        }
-    }
-    found.sort_unstable();
-    found.first().map(|entry| entry.4)
 }
 
 pub(super) async fn execute(

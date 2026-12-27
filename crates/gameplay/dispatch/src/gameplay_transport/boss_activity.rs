@@ -4,6 +4,7 @@ use super::connection::{AdmittedSession, ConnectionIdentifiers};
 use super::native_activity::{NativeActivityError, NativeActivityOutcome, boss_room_native_ready};
 use super::soul_war_entry::SoulWarCatalogueError;
 use super::{ComposedFreshAdmission, SecureIdentifiers};
+#[cfg(test)]
 use crate::durability::DurabilityError;
 use crate::durability::activity_handoff::{
     ActivityContentPin, ActivityEnterRequest, ActivityHandoffOwner, ActivityParticipant,
@@ -11,19 +12,20 @@ use crate::durability::activity_handoff::{
 };
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::foundation::{CharacterId, CommandStatus, MovementLocalPosition, RuntimeScopeRefV1};
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::boss_activity::{
+    BOSS_ROOM_READ_DEADLINE, PRE_BOSS_PAD_QUALIFICATION, PRIMAL_ROOM_LOOKUP,
+};
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::boss_activity::{
+    BossActivityResult, HERALD_BOSS,
+};
+use oteryn_gameplay_dispatch_quests::gameplay_transport::boss_activity::{
+    activity_refusal, activity_unavailable, boss_read_refusal, boss_room_read_error,
+    herald_lever_in_reach,
+};
 use oteryn_protocol_oteryn::boss_encounter as wire;
 
 mod staged_room_admission;
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static PRIMAL_ROOM_LOOKUP: (
-        std::sync::Arc<tokio::sync::Notify>,
-        std::sync::Arc<tokio::sync::Notify>,
-    );
-}
-
-pub(super) type BossActivityResult = Option<(CommandStatus, Vec<u8>)>;
 
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     pub(super) async fn boss_activity_wire(
@@ -709,74 +711,6 @@ fn log_native_activity_error(command_id: u64, error: NativeActivityError) {
     ));
 }
 
-fn activity_unavailable<T>(stage: &str) -> Option<T> {
-    super::operator_event(&format!("event=boss_activity_unavailable stage={stage}"));
-    None
-}
-
-fn boss_room_read_error(
-    kind: u32,
-    id: u64,
-    error: DurabilityError,
-    detail_selected: bool,
-) -> BossActivityResult {
-    if kind == wire::COMMAND_TYPE_BOSS_LEVER {
-        super::operator_event(&format!(
-            "event=boss_activity_unavailable phase=room_read error={error:?} command_id={id}",
-        ));
-        if super::transient_preparation(&error) {
-            return activity_refusal(ActivityRefusal::Busy, detail_selected);
-        }
-    }
-    activity_unavailable("room_read")
-}
-
-/// A transient read refusal is the typed Busy outcome; anything else is unavailable.
-fn boss_read_refusal(
-    phase: &'static str,
-    id: u64,
-    error: &DurabilityError,
-    detail_selected: bool,
-) -> BossActivityResult {
-    super::operator_event(&format!(
-        "event=boss_activity_unavailable phase={phase} error={error:?} command_id={id}",
-    ));
-    if super::transient_preparation(error) {
-        activity_refusal(ActivityRefusal::Busy, detail_selected)
-    } else {
-        None
-    }
-}
-
-fn activity_refusal(reason: ActivityRefusal, detail_selected: bool) -> BossActivityResult {
-    use wire::BossActivityRefusal as Refusal;
-    let reason = match reason {
-        ActivityRefusal::Busy if detail_selected => {
-            return Some((CommandStatus::Rejected, wire::COMMAND_BUSY_REFUSAL.to_vec()));
-        }
-        ActivityRefusal::Busy => Refusal::ContentUnavailable,
-        ActivityRefusal::InvalidInput => Refusal::InvalidInput,
-        ActivityRefusal::AuthorityRejected => Refusal::AuthorityRejected,
-        ActivityRefusal::NoCapacity => Refusal::NoCapacity,
-        ActivityRefusal::ContentUnavailable => Refusal::ContentUnavailable,
-        ActivityRefusal::ContentChanged => Refusal::ContentChanged,
-        ActivityRefusal::ReplayConflict => Refusal::ReplayConflict,
-        ActivityRefusal::NotDue => Refusal::NotDue,
-        ActivityRefusal::AlreadyReturned => Refusal::AlreadyReturned,
-        ActivityRefusal::OwnerStillCurrent => Refusal::OwnerStillCurrent,
-        ActivityRefusal::PartyCount => Refusal::PartyCount,
-        ActivityRefusal::Position => Refusal::Position,
-        ActivityRefusal::Level => Refusal::Level,
-        ActivityRefusal::Cooldown => Refusal::Cooldown,
-    };
-    Some((
-        CommandStatus::Rejected,
-        wire::encode_boss_activity_reply(&wire::BossActivityReply::Refused(reason))
-            .ok()
-            .or_else(|| activity_unavailable("refusal_encoding"))?,
-    ))
-}
-
 #[path = "boss_activity/source_extra.rs"]
 mod source_extra;
 
@@ -875,18 +809,4 @@ mod tests {
         );
         Ok(())
     }
-}
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static BOSS_ROOM_READ_DEADLINE: ();
-    pub(super) static PRE_BOSS_PAD_QUALIFICATION: super::logout::RetryBarrier;
-}
-
-pub(super) const HERALD_BOSS: &str = "oteryn:boss.herald_of_fire";
-fn herald_lever_in_reach(at: MovementLocalPosition, lever: crate::content::LogicalCell) -> bool {
-    oteryn_gameplay_items::reach::within_reach(
-        (at.x, at.y, i32::from(at.floor)),
-        (lever.x, lever.y, lever.z),
-    )
 }

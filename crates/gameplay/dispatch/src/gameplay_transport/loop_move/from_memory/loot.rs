@@ -11,12 +11,9 @@ use super::*;
 use crate::durability::item_transfer::queued::{
     CorpseCopy, CorpseLoot, LastingCapacity, LootFacts, LootIds, carried_limit, plan_corpse_loot,
 };
-use crate::durability::item_transfer::{
-    BackpackEntry, ItemTransferDestination, ItemTransferError, ItemTransferRequest,
-};
-use crate::gameplay_transport::channel_journal::Corpses;
+use crate::durability::item_transfer::{ItemTransferDestination, ItemTransferRequest};
 use crate::gameplay_transport::item_ref_admission::bound_corpse_for_key;
-use crate::gameplay_transport::item_use::from_memory::{SAVED_BEFORE_COMMAND, StoredItems};
+use crate::gameplay_transport::item_use::from_memory::StoredItems;
 use crate::gameplay_transport::item_view::corpse_open::within_reach;
 use crate::gameplay_transport::world_spatial::ActorPosition;
 use crate::interaction_chest_use::entry_chest;
@@ -79,30 +76,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         Some(LoopMoveResult::Refused(LoopMoveRefusal::Rejected))
-    }
-
-    /// The copy of the corpse that all players take from.
-    async fn corpse_copy(
-        &self,
-        journal: &ChannelJournal,
-        fence: CurrentCharacterItemFence,
-        corpse: [u8; 16],
-    ) -> Option<Arc<CorpseCopy>> {
-        if let Some(known) = journal.corpse(corpse) {
-            return Some(known);
-        }
-        let read = journal.begin_corpse_read(corpse)?;
-        let stored = self
-            .root
-            .read_corpse_copy(self.character, fence.runtime_scope, corpse)
-            .await
-            .ok()??;
-        let copy = Arc::new(stored.copy);
-        // The window began before the answer, so it ends here a little later than it does there.
-        let free = Instant::now() + stored.exclusive;
-        journal
-            .keep_corpse(read, Arc::clone(&copy), free)
-            .then_some(copy)
     }
 
     /// What is carried and the most that it may weigh. The first loot reads both, and with
@@ -276,60 +249,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 | NotRecorded::Closed,
             ) => rejected(),
         }
-    }
-
-    /// Before the stored contents of `corpse` are shown: what memory knows of it, or `Stored` when
-    /// all loot from it is saved.
-    pub(in crate::gameplay_transport) async fn remembered_corpse(
-        &self,
-        corpse: [u8; 16],
-    ) -> Remembered<Arc<CorpseCopy>> {
-        let Some(journal) = self.states.journal.get() else {
-            return Remembered::Stored;
-        };
-        if let Some(known) = journal.corpse(corpse) {
-            return Remembered::Known(known);
-        }
-        let corpses = [corpse];
-        if journal
-            .loot_saved(
-                Corpses::These(&corpses),
-                Instant::now() + SAVED_BEFORE_COMMAND,
-            )
-            .await
-        {
-            Remembered::Stored
-        } else {
-            Remembered::Behind
-        }
-    }
-
-    /// What `corpse` holds as every player sees it, unsaved loot included. As
-    /// `read_corpse_contents`.
-    pub(in crate::gameplay_transport) async fn read_shown_corpse(
-        &self,
-        corpse: [u8; 16],
-    ) -> Result<Option<Vec<BackpackEntry>>, ItemTransferError> {
-        match self.remembered_corpse(corpse).await {
-            Remembered::Known(known) => return Ok(Some(known.entries.clone())),
-            Remembered::Stored => {}
-            Remembered::Behind => {
-                return Err(ItemTransferError::Unavailable(
-                    crate::durability::DurabilityError::RootNotReady,
-                ));
-            }
-        }
-        let stored = self
-            .root
-            .read_corpse_contents(self.character, corpse)
-            .await?;
-        // Somebody may have looted from memory while the read ran.
-        Ok(self
-            .states
-            .journal
-            .get()
-            .and_then(|journal| journal.corpse(corpse))
-            .map_or(stored, |known| Some(known.entries.clone())))
     }
 }
 
