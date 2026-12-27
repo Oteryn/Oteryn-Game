@@ -288,17 +288,25 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             Err(()) => return UsedWeapons::Later,
         };
         for (item, marks) in unread {
-            let row = budget
-                .retry_unavailable(async || {
-                    self.root
-                        .read_timed_row(self.character, self.holder, fence, item)
-                        .await
-                        .map_err(|error| match error {
-                            TimedWriteError::Unavailable(_) => AdmissionRefusal::Unavailable,
-                            _ => AdmissionRefusal::Rejected,
-                        })
-                })
-                .await;
+            // A plain loop: the callers' packages cannot prove a retry closure `Send`.
+            let row = loop {
+                let read = self
+                    .root
+                    .read_timed_row(self.character, self.holder, fence, item)
+                    .await
+                    .map_err(|error| match error {
+                        TimedWriteError::Unavailable(_) => AdmissionRefusal::Unavailable,
+                        _ => AdmissionRefusal::Rejected,
+                    });
+                match read {
+                    Ok(row) => break Ok(row),
+                    Err(refusal) => {
+                        if !budget.retries_unavailable(refusal).await {
+                            break Err(refusal);
+                        }
+                    }
+                }
+            };
             let row = match row {
                 Ok(row) => row,
                 Err(AdmissionRefusal::Unavailable) => return UsedWeapons::Later,
@@ -314,6 +322,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 }
             });
         }
+        drop(budget);
         UsedWeapons::Read
     }
 

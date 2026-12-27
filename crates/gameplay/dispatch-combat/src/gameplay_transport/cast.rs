@@ -43,30 +43,40 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 Message::ConsentQuery => None,
                 _ => return None,
             };
-            let fence = budget
-                .retry_unavailable(async || {
-                    oteryn_gameplay_dispatch_core::gameplay_transport::character_gameplay_fence::current(self, admitted.game_session_id, false)
-                        .await
-                        .ok_or(oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmissionRefusal::Unavailable)
-                })
-                .await
-                .ok()?;
+            // Plain loops: the callers' packages cannot prove a retry closure `Send`.
+            let fence = loop {
+                let read = oteryn_gameplay_dispatch_core::gameplay_transport::character_gameplay_fence::current(self, admitted.game_session_id, false).await;
+                if let Some(fence) = read {
+                    break fence;
+                }
+                if !budget
+                    .retries_unavailable(oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmissionRefusal::Unavailable)
+                    .await
+                {
+                    return None;
+                }
+            };
             // The Root publishes the cross-worker denial floor and commits
             // only after every media lease is invalidated or expired.
             // NODEBOOT-1: the privacy worker shares this holder. Retry only
             // its explicit busy refusal under the existing command budget.
-            let value = budget
-                .retry_unavailable(async || {
-                    self.root
-                        .character_cast_consent(self.character, self.holder, fence, change)
-                        .await
-                        .map_err(|error| match error {
-                            crate::durability::character_progression::CharacterProgressionError::Unavailable(error) if error.is_holder_unavailable() => oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmissionRefusal::Unavailable,
-                            _ => oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmissionRefusal::Rejected,
-                        })
-                })
-                .await
-                .ok()?;
+            let value = loop {
+                let read = self.root
+                    .character_cast_consent(self.character, self.holder, fence, change)
+                    .await
+                    .map_err(|error| match error {
+                        crate::durability::character_progression::CharacterProgressionError::Unavailable(error) if error.is_holder_unavailable() => oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmissionRefusal::Unavailable,
+                        _ => oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmissionRefusal::Rejected,
+                    });
+                match read {
+                    Ok(value) => break value,
+                    Err(refusal) => {
+                        if !budget.retries_unavailable(refusal).await {
+                            return None;
+                        }
+                    }
+                }
+            };
             use crate::durability::cast_consent::CastConsentOutcome as O;
             let consent = match value {
                 O::Read(v) | O::Written(v) | O::Unchanged(v) => v,
@@ -78,6 +88,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                     .apply(Operation::Consent(fence.character_id, consent))
                     .await;
             }
+            drop(budget);
             return Message::ConsentState {
                 revision: consent.revision.try_into().ok()?,
                 allowed: consent.allowed,
