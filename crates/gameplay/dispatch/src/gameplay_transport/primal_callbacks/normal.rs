@@ -3,6 +3,8 @@ use super::*;
 #[cfg(test)]
 use std::sync::Arc;
 
+#[cfg(test)]
+#[allow(unused_imports)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::primal_callbacks::normal::PendingNormalPrimal;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::primal_callbacks::normal::source_snapshot_or_skip;

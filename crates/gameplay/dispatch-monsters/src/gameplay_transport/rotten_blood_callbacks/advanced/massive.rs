@@ -10,7 +10,7 @@ use crate::gameplay_transport::host::rotten_blood_callbacks::advanced::massive::
     Pending, set_paused,
 };
 
-pub const MAX_PENDING: usize = 16;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::advanced::massive::MAX_PENDING;
 
 #[allow(clippy::result_unit_err)]
 pub fn deadlines(step_us: u64) -> Result<[u64; 2], ()> {

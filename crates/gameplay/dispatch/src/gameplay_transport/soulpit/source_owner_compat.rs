@@ -13,7 +13,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             Ok(wake) => Ok(wake.scheduled_due()),
             Err(failure) if failure.transient() => Ok(Some(
                 now.max(self.owner_now().get())
-                    .saturating_add(super::handoff_owner::READ_RETRY_MICROS),
+                    .saturating_add(oteryn_gameplay_dispatch_activities::gameplay_transport::soulpit::handoff_owner::READ_RETRY_MICROS),
             )),
             Err(_) => Err(()),
         }
@@ -41,8 +41,8 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             .soulpit_members(self.character, self.holder, binding)
             .await
             .map_err(|_| SoulpitRuntimeError::AdapterUnavailable)?;
-        super::owner_runtime::drive_registered(
-            self,
+        oteryn_gameplay_dispatch_activities::gameplay_transport::soulpit::owner_runtime::drive_registered(
+            &self.activities(),
             registered,
             SoulpitActivityBinding {
                 handoff_id: binding.handoff_id,

@@ -203,6 +203,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             return Err(refusal.disposition());
         }
         let temple = self
+            .host
             .home_temple(session)
             .await
             .ok_or(UseDisposition::NotPossible)?;

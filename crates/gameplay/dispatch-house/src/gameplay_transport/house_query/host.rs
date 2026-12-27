@@ -1,29 +1,39 @@
 //! Everything that this feature uses from the rest of the transport. Its other files name no module
 //! outside the crate, except in tests.
 use crate::content::NativeEntryMovementCells;
+use crate::domain::CharacterId;
 use crate::durability::DurabilityError;
+use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::character_last_position::FinalLastPosition;
+use crate::durability::character_last_position::LastPositionRecord;
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence,
 };
 use crate::durability::command_replay::CommandReceipt;
-use crate::durability::house_scope_handoff::HouseId;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::prey::PreyCatalogue;
 use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::durability::{CheckoutResult, DurabilityRoot};
 use crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1;
 use crate::foundation::{ChannelRuntimeV1, CommandRef, GameSessionId, RuntimeScopeRefV1};
-use crate::gameplay_transport::house_transfer::admission::unpublished::SavedHousePlacement;
+use crate::gameplay_transport::house_transfer::admission::source::HouseSourceViews;
 use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
+use crate::spell::Vocation;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::join_recovery::UnpublishedJoin;
+use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
 use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::AdmissionPosition;
+use oteryn_gameplay_dispatch_core::gameplay_transport::list_end::Leaving;
+use oteryn_gameplay_dispatch_core::gameplay_transport::spell_character_facts::CastFactsLoad;
+use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::ClockCheckpointError;
+use oteryn_gameplay_domain::domain::hireling::food::GourmetConditions;
 use oteryn_gameplay_domain::domain::premium::PremiumGate;
 use oteryn_protocol_oteryn::prey;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::future::Future;
 use std::ops::DerefMut;
+use std::time::Duration;
 
 pub use crate::foundation::ExactActorRef;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::bestiary_race_completion_threshold;
@@ -228,13 +238,6 @@ pub trait HouseHost: Sync {
         request: &FreshAdmissionCommitRequestV1,
     ) -> impl Future<Output = Result<AdmittedSession, AdmissionRefusal>>;
 
-    fn place_saved_house(
-        &self,
-        fence: CurrentCharacterItemFence,
-        house: &HouseId,
-        placement: &SavedHousePlacement,
-    ) -> impl Future<Output = Result<bool, DurabilityError>>;
-
     fn prey_catalogue(&self) -> Option<PreyCatalogue>;
 
     fn read_house_admission_prey(
@@ -265,4 +268,141 @@ pub trait HouseHost: Sync {
         permit: &SpellLanePermit,
         fence: CurrentCharacterGameplayFence,
     ) -> impl Future<Output = Result<(), CharacterProgressionError>>;
+
+    fn admission_wheel_vital_bonuses(
+        &self,
+        character: CharacterId,
+        account: Option<[u8; 16]>,
+        vocation: &str,
+        level: u32,
+    ) -> impl Future<Output = Option<(u32, u32)>>;
+
+    fn admit_quest_session(&self, admitted: &AdmittedSession) -> impl Future<Output = ()>;
+
+    fn checkpoint_equipment_clock(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+    ) -> impl Future<Output = Result<(), ClockCheckpointError>>;
+
+    fn ensure_source_map_initialized(&self) -> impl Future<Output = bool> + Send;
+
+    fn fresh_house_selection(
+        &self,
+        supported: &[u32],
+    ) -> impl Future<
+        Output = Option<
+            oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::SelectedCapabilities,
+        >,
+    >;
+
+    fn install_admission_suppressions(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        effects: Option<AdmissionEffects>,
+    ) -> impl Future<Output = Option<()>>;
+
+    fn leave_list(
+        &self,
+        fences: impl IntoIterator<Item = CurrentCharacterItemFence>,
+        wait: Duration,
+    ) -> impl Future<Output = Option<Leaving<'_>>>;
+
+    fn load_character_cast_facts(
+        &self,
+        root: &DurabilityRoot,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+    ) -> impl Future<Output = CastFactsLoad>;
+
+    fn monk_values_of(&self, vocation: Vocation, stored: (u8, u64)) -> (u8, u64);
+
+    fn prepare_house_source(
+        &self,
+        source: AdmittedSession,
+    ) -> impl Future<Output = Result<HouseSourceViews, AdmissionRefusal>>;
+
+    fn prepare_house_transfer_checkpoints(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = Result<bool, DurabilityError>>;
+
+    fn read_admission_effects(
+        &self,
+        session: GameSessionId,
+    ) -> impl Future<Output = Result<Option<AdmissionEffects>, ()>>;
+
+    fn recover_at_login(&self, admitted: AdmittedSession) -> impl Future<Output = ()>;
+
+    fn refresh(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> impl Future<Output = Option<bool>>;
+
+    fn refresh_house_account(
+        &self,
+        account: &str,
+        until: tokio::time::Instant,
+    ) -> impl Future<
+        Output = Result<
+            (),
+            oteryn_gameplay_dispatch_core::gameplay_transport::fresh_evidence::EvidenceUnavailable,
+        >,
+    >;
+
+    fn refresh_house_recovery(
+        &self,
+        account: &str,
+        key: &str,
+    ) -> impl Future<
+        Output = Result<
+            (),
+            oteryn_gameplay_dispatch_core::gameplay_transport::fresh_evidence::EvidenceUnavailable,
+        >,
+    >;
+
+    fn remember(
+        &self,
+        states: &mut ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        saved: GourmetConditions,
+        now_us: u64,
+    );
+
+    fn resolve(&self, actor: ExactActorRef, session: GameSessionId) -> impl Future<Output = bool>;
+
+    fn resolve_pending_lamp(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = bool> + Send;
+
+    fn restore_house(
+        &self,
+        budget: &AdmissionRetryBudget<'_>,
+        admitted: &AdmittedSession,
+        saved: &LastPositionRecord,
+        fresh: bool,
+    ) -> impl Future<Output = Option<()>>;
+
+    fn retained_house_selection(
+        &self,
+        retained: &[u32],
+    ) -> impl Future<
+        Output = Option<
+            oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::SelectedCapabilities,
+        >,
+    >;
+
+    fn try_spell_lane_permit(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = CheckoutResult<SpellLanePermit>> + Send + '_>,
+    >;
 }

@@ -8,6 +8,7 @@ use super::npc_travel::TravelCapture;
 use super::npc_travel::TravelHoldSlot;
 use crate::content::newhaven_travel::NewhavenRoute;
 use crate::durability::character_last_position::FinalLastPosition;
+use crate::durability::npc_travel::TravelRefusal;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
 use oteryn_gameplay_npc::travel_prompt::TravelPrompt;
@@ -15,6 +16,12 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::collections::HashMap;
 
 pub type Prompt = TravelPrompt<NewhavenRoute, (EntityRef, u64, u64)>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TravelOutcome {
+    Completed,
+    Refused(TravelRefusal),
+}
 
 #[derive(Clone)]
 pub enum Departure {

@@ -74,7 +74,6 @@ pub(super) use shared_gate::TIMED_GATE_READ;
 mod soul_war_reward;
 mod source_transforms;
 pub(super) mod startup_transforms;
-mod survey;
 mod target_range;
 pub(super) mod temporary_portal;
 pub(super) mod threatened_dreams;
@@ -85,8 +84,6 @@ mod timira_bonus;
 pub(super) mod vitals;
 mod worn_exchange;
 
-use super::paced_movement::underwater_drown::underwater;
-use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::quest_state::QuestCause;
 use crate::durability::quest_world_callback::QuestWorldContext;
 #[cfg(test)]
@@ -102,16 +99,16 @@ use crate::map::overlay::TilePos;
 use crate::map::view::EntryFacts;
 use crate::map::view::{MapFacts, placement_key};
 use oteryn_gameplay_quests::quest::world_callbacks;
+use oteryn_gameplay_quests::quest::world_callbacks::Callback;
+#[cfg(test)]
+use oteryn_gameplay_quests::quest::world_callbacks::Position;
 #[cfg(test)]
 use oteryn_gameplay_quests::quest::world_callbacks::Trigger;
-use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::callbacks;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::local;
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{
-    callbacks, world_requirements_match,
-};
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{
     matches, native, tile,
 };
@@ -121,9 +118,9 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callback
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::Pending;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::PendingCallbacks;
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{
-    QuestToolUse, step_command,
-};
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::step_command;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::QuestToolUse;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::changes_carried_items;
 #[cfg(test)]
@@ -141,18 +138,6 @@ pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callba
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{
     ROOKIE_REVISION_WAIT, ROOKIE_SNAPSHOT_WAIT, held_counterspell_step_ins,
 };
-
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) fn owns_lured_damselfly(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        entrant: (ExactActorRef, GameSessionId),
-        creature: ExactActorRef,
-    ) -> bool {
-        self.quests()
-            .owns_lured_damselfly(runtime, entrant, creature)
-    }
-}
 
 pub(super) fn claims_use(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -287,6 +272,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    #[cfg(test)]
     pub(super) async fn use_quest_callback_with_tool(
         &self,
         actor: ExactActorRef,

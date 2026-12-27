@@ -77,45 +77,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &SpellLanePermit,
     ) -> Result<bool, super::LaneStepError> {
-        #[cfg(test)]
-        if super::paced_movement::STEP_SPITE_RESOLUTION_FAULT.try_with(|(actor, session, fired)| {
-            if !fired.get() && self.states.step_publications.contains(*actor, *session) {
-                fired.set(true);
-                true
-            } else {
-                false
-            }
-        }) == Ok(true)
-        {
-            return Ok(false);
-        }
-        // A preceding field COMMIT must install or prove rollback first. The
-        // retained source reservation already protects this exact translation.
-        if permit.has_unresolved() {
-            return Ok(false);
-        }
-        // Every entry is one actual admitted actor's already committed movement;
-        // a pass snapshots that finite queue, without a new retry budget.
-        let count = self
-            .states
-            .spell_states
-            .lock()
-            .await
-            .spite_steps
-            .pending
-            .iter()
-            .map(|pending| pending.movement.callback_count().saturating_add(1))
-            .sum::<usize>();
-        for _ in 0..count {
-            self.resolve_one_spite_step(permit).await?;
-        }
-        Ok(self
-            .states
-            .spell_states
-            .lock()
-            .await
-            .spite_steps
-            .pending
-            .is_empty())
+        self.quests().resolve_spite_steps(permit).await
     }
 }

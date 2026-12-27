@@ -198,3 +198,115 @@ pub fn slot_bonus_rolls(percent: u16, death: [u8; 16], recipient: &[u8]) -> u8 {
     let draw = u16::from_be_bytes([hash[0], hash[1]]) % 100;
     (percent / 100 + u16::from(draw < percent % 100)).min(3) as u8
 }
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    pub async fn boss_cooldowns_wire(
+        &self,
+        admitted: AdmittedSession,
+        id: u64,
+        kind: u32,
+        payload: &[u8],
+    ) -> oteryn_gameplay_dispatch_core::gameplay_transport::guild_intent::GuildReply {
+        use oteryn_gameplay_dispatch_core::gameplay_transport::guild_intent::GuildReply;
+        if kind == oteryn_protocol_oteryn::bosstiary_slots::COMMAND_TYPE_BOSSTIARY_SLOTS {
+            return self.bosstiary_slots_wire(admitted, id, payload).await;
+        }
+        let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
+            return GuildReply::Rejected;
+        };
+        let catalogue_query = if kind == wire::COMMAND_TYPE_BOSS_COOLDOWNS {
+            wire::catalogue::Query::decode(payload)
+        } else {
+            None
+        };
+        let mut catalogue_page = None;
+        if id == 0
+            || !matches!(
+                kind,
+                wire::COMMAND_TYPE_BOSS_COOLDOWNS
+                    | wire::COMMAND_TYPE_BOSS_REWARD_OPEN
+            )
+            || !admitted
+                .continuity
+                .selected_capabilities
+                .contains(wire::CAPABILITY_BOSS_ENCOUNTER_V1)
+            || (kind == wire::COMMAND_TYPE_BOSS_COOLDOWNS
+                && catalogue_query.is_none() && wire::decode_cooldown_query(payload).is_err())
+            || (kind == wire::COMMAND_TYPE_BOSS_REWARD_OPEN
+                && (wire::decode_reward_chest_query(payload).is_err()
+                    || (!payload.is_empty()
+                        && (!admitted.continuity.selected_capabilities.contains(
+                                oteryn_protocol_oteryn::boss_rewards::CAPABILITY_BOSS_REWARDS_V1)
+                            || !self.host.offered_capability_set().iter().any(|capability|
+                                capability.id == oteryn_protocol_oteryn::boss_rewards::CAPABILITY_BOSS_REWARDS_V1)))))
+            || fence.game_session_id != admitted.game_session_id
+            || fence.connection_generation.get() != admitted.continuity.connection_generation
+        {
+            return GuildReply::Rejected;
+        }
+        {
+            let runtime = self.runtime.lock().await;
+            let binding = runtime.binding();
+            // The admitted Channel id is retained origin metadata after an activity
+            // handoff. The current exact tagged scope is carried by the item fence.
+            if admitted.world_id != binding.world_id()
+                || fence.runtime_scope != binding.runtime_scope()
+                || fence.scope_ownership_generation != binding.scope_generation()
+                || runtime.owner_fence().is_err()
+                || !runtime
+                    .player_control_facts(actor, admitted.game_session_id)
+                    .is_ok_and(|f| f.control_loss.is_none())
+            {
+                return GuildReply::Rejected;
+            }
+            if let Some(query) = &catalogue_query {
+                catalogue_page = crate::gameplay_transport::boss_encounter::catalogue::project(
+                    self, query, &runtime,
+                );
+                if catalogue_page.is_none() {
+                    return GuildReply::Rejected;
+                }
+            }
+        }
+        // A plain read issues nothing, so a busy holder is asked again for a bounded time.
+        let budget =
+            oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget::for_command(
+                self.root,
+            );
+        let result = if let Some(page) = catalogue_page {
+            budget
+                .retry_durability("boss_catalogue", || {
+                    self.root.read_boss_catalogue_page(
+                        self.character,
+                        self.holder,
+                        fence,
+                        page.clone(),
+                    )
+                })
+                .await
+        } else if kind == wire::COMMAND_TYPE_BOSS_REWARD_OPEN {
+            budget
+                .retry_durability("boss_reward_chest", || {
+                    self.root.read_boss_reward_chest_page(
+                        self.character,
+                        self.holder,
+                        fence,
+                        payload,
+                    )
+                })
+                .await
+        } else {
+            budget
+                .retry_durability("boss_cooldowns", || {
+                    self.root
+                        .read_boss_cooldown_list(self.character, self.holder, fence, payload)
+                })
+                .await
+        };
+        match result {
+            Ok(Some(bytes)) => GuildReply::Payload(bytes),
+            Ok(None) => GuildReply::Rejected,
+            Err(_) => GuildReply::Unavailable,
+        }
+    }
+}

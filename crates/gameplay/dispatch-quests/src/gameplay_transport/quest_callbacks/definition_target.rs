@@ -422,8 +422,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             }
         }
         if committed {
-            self.host
-                .refresh_quest_session(command.game_session_id, false)
+            self.refresh_quest_session(command.game_session_id, false)
                 .await;
         }
         #[cfg(any(test, feature = "test-support"))]
@@ -670,8 +669,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             }
         }
         if committed {
-            self.host
-                .refresh_quest_session(command.game_session_id, false)
+            self.refresh_quest_session(command.game_session_id, false)
                 .await;
             if let Some(message) = &callback.success_message {
                 self.states

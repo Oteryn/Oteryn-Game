@@ -39,8 +39,6 @@ tokio::task_local! {
     pub static FIELD_STEP_DOOR_WAIT: std::sync::Arc<tokio::sync::Notify>;
     pub static STEP_CALLBACK_BARRIER:
         (StepCallback, std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>);
-    pub static STEP_SPITE_RESOLUTION_FAULT:
-        (ExactActorRef, GameSessionId, std::cell::Cell<bool>);
     /// Parks a STEP between its lane-entry drain and its detached preflight.
     pub static STEP_PREFLIGHT_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;

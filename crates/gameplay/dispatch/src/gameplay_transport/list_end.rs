@@ -7,11 +7,11 @@
 //! names all these places.
 //!
 //! The caller holds no lane, no `RevisionSlot` and no guard of the runtime: the save needs them.
-use super::channel_journal::{CommitFirst, Ended};
+use super::channel_journal::Ended;
 use super::connection::AdmittedSession;
 use super::{ComposedFreshAdmission, GraceExpiryResult, TerminalRelease};
-use crate::durability::channel_batch::SaveSession;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::list_end::Leaving;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -22,20 +22,6 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::list_end::{hol
 /// How long the end of a session waits for the save. A logout has five seconds for all of its
 /// steps, and one that is refused here is tried again.
 pub(super) const LEFT_WITHIN: Duration = Duration::from_secs(2);
-
-/// These sessions add nothing to their list, and all they added is saved. Dropped without
-/// [`Leaving::released`], their play goes on.
-#[must_use]
-pub(super) struct Leaving<'a>(Vec<(CommitFirst<'a>, SaveSession)>);
-
-impl Leaving<'_> {
-    /// The end is durable. A late change of these sessions is refused from now on.
-    pub(super) fn released(self) {
-        for (ready, session) in self.0 {
-            ready.released(session);
-        }
-    }
-}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// `None`: not everything is saved within `wait`, or another action has one of the sessions.

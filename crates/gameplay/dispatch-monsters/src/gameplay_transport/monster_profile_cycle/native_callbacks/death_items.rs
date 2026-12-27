@@ -1,14 +1,16 @@
 //! Same canonical copied-death head; Item I/O runs only after volatile guards drop.
-use super::*;
 
-impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
+use crate::gameplay_transport::host::{MonsterHost, MonsterOwner};
+
+impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
     /// Same native liveness pass, before taking Runtime/Map guards. Original
     /// deadlines arbitrate against the canonical death head and older callbacks.
-    pub(in crate::gameplay_transport) async fn drain_w01_death_item_expiry(
+    pub async fn drain_w01_death_item_expiry(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         now: u64,
-    ) -> Result<bool, crate::gameplay_transport::source_death::KillDrainError> {
+    ) -> Result<bool, oteryn_gameplay_dispatch_core::gameplay_transport::source_death::KillDrainError>
+    {
         for _ in 0..8 {
             let (callbacks, callback) = {
                 let runtime = self.runtime.lock().await;
@@ -38,10 +40,8 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     Ok(None) => return Ok(true),
                     Err(_) => return Ok(false),
                 };
-                match crate::gameplay_transport::source_death::next_source_work(
-                    &runtime, &states, native,
-                ) {
-                    Ok(Some((_, due))) if due < callback.due_us() && due <= now => return Ok(true),
+                match self.host.next_source_work_due(&runtime, &states, native) {
+                    Ok(Some(due)) if due < callback.due_us() && due <= now => return Ok(true),
                     Ok(_) => {}
                     Err(()) => return Ok(false),
                 }
@@ -51,7 +51,10 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 .root
                 .commit_w01_death_ground(permit, self.holder, &callback, now)
                 .await
-                && !crate::gameplay_transport::source_callback_ended("w01_death_item", &error)
+                && !oteryn_gameplay_dispatch_core::gameplay_transport::source_callback_ended(
+                    "w01_death_item",
+                    &error,
+                )
             {
                 return Err(error.into());
             }

@@ -22,17 +22,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .boss_activity_wire(admitted, id, kind, payload)
             .await
     }
-
-    pub(super) async fn boss_activity_source_lever(
-        &self,
-        admitted: AdmittedSession,
-        id: u64,
-        lever: crate::content::LogicalCell,
-    ) -> Result<oteryn_protocol_oteryn::world_object::UseDisposition, ()> {
-        self.quests()
-            .boss_activity_source_lever(admitted, id, lever)
-            .await
-    }
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

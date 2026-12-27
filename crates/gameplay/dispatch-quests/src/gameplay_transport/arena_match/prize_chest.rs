@@ -5,10 +5,16 @@ use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::gameplay_transport::arena_match::ArenaCaller;
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::UseCommand;
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::UseOutcome;
 use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::UseReceipt;
+use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::{
+    MapViewSource, resolve_map_target,
+};
 use oteryn_protocol_oteryn::arena as wire;
 use oteryn_protocol_oteryn::arena::{ArenaAction as A, ArenaDisposition as D};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
+use std::time::Duration;
 
 pub const FIRST_CHEST: u16 = 6220;
 
@@ -100,5 +106,40 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let disposition = answer(result.disposition);
         self.host.complete_consumable(command, disposition);
         disposition
+    }
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    /// `None` leaves every other object to its own owner.
+    pub async fn use_arena_prize_chest(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        map: &crate::map::boot::BundleMap,
+        target: &WorldObjectTarget,
+    ) -> Option<UseOutcome> {
+        let source = MapViewSource {
+            overlay: &map.overlay,
+            facts: &map.facts,
+            content_generation: self.active_generation?.identity().client_artifact_digest(),
+            reset_epoch: self.reset_epoch,
+        };
+        let resolved = resolve_map_target(&source, target, |key| {
+            prizes().find_map(|(unique, claim)| {
+                map.facts
+                    .quest_callback_matches(key, Some(unique), None, None)
+                    .then_some(claim)
+            })
+        })
+        .ok()?;
+        let claim = resolved.canonical?;
+        let claimed = tokio::time::timeout(
+            Duration::from_secs(10),
+            self.claim_arena_prize(actor, command, resolved.pos, claim),
+        );
+        Some(
+            self.host
+                .outcome(claimed.await.unwrap_or(UseDisposition::Rejected)),
+        )
     }
 }

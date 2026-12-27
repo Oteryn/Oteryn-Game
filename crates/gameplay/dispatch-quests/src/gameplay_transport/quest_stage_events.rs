@@ -79,7 +79,6 @@ pub async fn commit_keys(
                     | QuestTransitionOutcome::AlreadyCommitted(_),
                 ) => {
                     owner
-                        .host
                         .refresh_quest_session(command.game_session_id, false)
                         .await;
                     break;

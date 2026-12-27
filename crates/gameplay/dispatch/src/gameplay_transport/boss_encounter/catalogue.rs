@@ -1,21 +1,8 @@
 //! Canonical Bosstiary identities plus the admitted generation's actual presentation policy.
-use super::*;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::boss_encounter::catalogue::page;
 #[cfg(test)]
-use wire::catalogue::Entry;
-use wire::catalogue::{Page, Query};
-pub(super) fn project(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    query: &Query,
-    runtime: &crate::foundation::ChannelRuntimeV1,
-) -> Option<Page> {
-    oteryn_gameplay_dispatch_quests::gameplay_transport::boss_encounter::catalogue::project(
-        &owner.quests(),
-        query,
-        runtime,
-    )
-}
+use oteryn_protocol_oteryn::boss_encounter::catalogue::{Entry, Query};
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;

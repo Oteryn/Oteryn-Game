@@ -1,6 +1,7 @@
 //! Literal Outburst source recipe through the shared native handoff owner.
 
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom as Room;
+use crate::content::bosses::activity_template::QualifiedActivityRoomTemplate;
 use crate::durability::activity_handoff::boss_room::BossRoomDefinition;
 use crate::durability::activity_handoff::{ActivityHandoffOwner, ActivityRefusal};
 use crate::foundation::MovementLocalPosition;
@@ -21,7 +22,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         admitted: AdmittedSession,
         key: &str,
     ) -> Result<(), ActivityRefusal> {
-        let template = self.host.outburst_template(key)?;
+        let template = self.outburst_template(key)?;
         let active = self
             .active_generation
             .ok_or(ActivityRefusal::ContentUnavailable)?;
@@ -56,7 +57,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         &self,
         definition: &BossRoomDefinition,
     ) -> Result<(), ActivityRefusal> {
-        let template = self.host.outburst_template(&definition.boss_key)?;
+        let template = self.outburst_template(&definition.boss_key)?;
         let cell = |p: crate::content::LogicalCell| {
             crate::durability::character_last_position::LastPositionCell {
                 x: p.x,
@@ -138,4 +139,28 @@ pub static OUTBURST_ENTRY: std::sync::LazyLock<OutburstEntry<'static>> =
 #[test]
 pub fn loads_outburst_entry() {
     assert!(OUTBURST_ENTRY.minimum_players <= OUTBURST_ENTRY.maximum_players);
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    pub fn outburst_template(
+        &self,
+        key: &str,
+    ) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal> {
+        let kind = source(key).ok_or(ActivityRefusal::ContentUnavailable)?;
+        let active = self
+            .active_generation
+            .ok_or(ActivityRefusal::ContentUnavailable)?;
+        let room = self
+            .host
+            .activity_source_room(kind)
+            .ok_or(ActivityRefusal::ContentUnavailable)?;
+        let revision = active
+            .native_gameplay()
+            .and_then(|n| n.training_formula())
+            .map(|f| f.content_revision())
+            .ok_or(ActivityRefusal::ContentUnavailable)?;
+        active
+            .qualify_outburst_activity_template(room, revision)
+            .map_err(|_| ActivityRefusal::ContentUnavailable)
+    }
 }

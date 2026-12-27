@@ -2,16 +2,16 @@
 //! arena window. Crystal 201189f8 data-global/startup/tables/chest.lua:2308-2420.
 use super::ComposedFreshAdmission;
 use crate::foundation::ExactActorRef;
-use crate::gameplay_transport::bundle_chest::outcome;
 use crate::gameplay_transport::connection::{UseCommand, UseOutcome};
-use crate::gameplay_transport::world_map::{MapViewSource, resolve_map_target};
+#[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::arena_match::prize_chest::prizes;
+#[cfg(test)]
 use oteryn_protocol_oteryn::arena::ArenaAction as A;
-use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
-use std::time::Duration;
+#[cfg(test)]
+use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// `None` leaves every other object to its own owner.
     pub(in crate::gameplay_transport) async fn use_arena_prize_chest(
         &self,
         actor: ExactActorRef,
@@ -19,37 +19,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         map: &crate::map::boot::BundleMap,
         target: &WorldObjectTarget,
     ) -> Option<UseOutcome> {
-        let source = MapViewSource {
-            overlay: &map.overlay,
-            facts: &map.facts,
-            content_generation: self.active_generation?.identity().client_artifact_digest(),
-            reset_epoch: self.reset_epoch,
-        };
-        let resolved = resolve_map_target(&source, target, |key| {
-            prizes().find_map(|(unique, claim)| {
-                map.facts
-                    .quest_callback_matches(key, Some(unique), None, None)
-                    .then_some(claim)
-            })
-        })
-        .ok()?;
-        let claim = resolved.canonical?;
-        let claimed = tokio::time::timeout(
-            Duration::from_secs(10),
-            self.claim_arena_prize(actor, command, resolved.pos, claim),
-        );
-        Some(outcome(claimed.await.unwrap_or(UseDisposition::Rejected)))
-    }
-
-    async fn claim_arena_prize(
-        &self,
-        actor: ExactActorRef,
-        command: UseCommand,
-        chest: crate::map::overlay::TilePos,
-        claim: A,
-    ) -> UseDisposition {
         self.quests()
-            .claim_arena_prize(actor, command, chest, claim)
+            .use_arena_prize_chest(actor, command, map, target)
             .await
     }
 }

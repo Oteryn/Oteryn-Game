@@ -164,22 +164,9 @@ fn soulseal_fights_admit_common_and_uncommon_occurrences() -> Result<(), String>
         .map_err(|_| "Soulseal eligibility scenario panicked".to_owned())?
 }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SoulpitStations<'a> {
-    pub leader: (i32, i32, i16),
-    pub refusal: &'a str,
-}
-
-// Invalid embedded content is a build defect.
-#[allow(clippy::expect_used)]
-pub static SOULPIT_STATIONS: std::sync::LazyLock<SoulpitStations<'static>> =
-    std::sync::LazyLock::new(|| {
-        serde_json::from_str(include_str!(
-            "../../../../../../content/encounters/soulpit-stations.json"
-        ))
-        .expect("invalid soulpit-stations content")
-    });
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::task_board::soulseals::{
+    SOULPIT_STATIONS, SoulpitStations,
+};
 
 #[test]
 pub fn loads_soulpit_stations() {
