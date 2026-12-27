@@ -234,7 +234,7 @@ const CHECKOUT_ROUTES: [(&str, &str); 17] = [
     ),
     (
         "item_craft/conversion.rs",
-        include_str!("item_craft/conversion.rs"),
+        include_str!("../../../dispatch-items/src/gameplay_transport/item_craft/conversion.rs"),
     ),
     ("item_craft/rope.rs", include_str!("item_craft/rope.rs")),
     (

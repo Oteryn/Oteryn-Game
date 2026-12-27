@@ -1,22 +1,17 @@
 //! CRAFT-1: existing bounded USE/use-with → current map station → atomic item owner.
 
 use super::connection::{FreshAdmissionAuthority, UseCommand, UseOutcome};
-use super::item_ref_admission::{NativeItemWeights, pinned_index};
+use super::item_ref_admission::pinned_index;
 use super::item_view::{ItemKey, SessionItemView};
 use super::{AdmissionRefusal, AdmissionRetryBudget, ComposedFreshAdmission};
-use crate::durability::DurabilityError;
-use crate::durability::item_craft::{
-    CRUSHER_KEY, GroundSculpture, ItemCraftRequest, SculptureGroundTarget,
-};
+#[cfg(test)]
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_use::ItemUseError;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
-use crate::map::view::{self, MapEntryKey};
+use crate::map::view;
 use oteryn_gameplay_progression::hit_training::{FISHING_TRIES_PER_USE, SkillFamily};
-use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
-use oteryn_protocol_oteryn::world_map::MapDefinition;
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget};
-use std::sync::{Arc, atomic::Ordering};
+use std::sync::atomic::Ordering;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::FishingTry;
 
@@ -30,25 +25,21 @@ mod harvest;
 mod planting;
 pub(super) mod rope;
 mod skinning;
+pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::retry_item_use_holder;
+#[cfg(test)]
+use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::sacred_antler_feedback;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::{
     CRAFT_RECEIPT_BARRIER, FISHING_CHECKOUT_BARRIER, FISHING_CREDIT_ATTEMPTS,
     HARVEST_INITIAL_READ_BARRIER, HOLD_EVENT_CRAFT_HOLDER, STALL_EVENT_CRAFT_COMMIT,
-    test_event_craft_writer,
 };
-use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::{
-    CraftAttempt, sacred_antler_feedback,
-};
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::{
-    carried_ingredient_action_allowed, dirty_loot_roll, fishing_rolls, retry_item_use_holder,
-};
-use oteryn_gameplay_dispatch_items::gameplay_transport::item_craft::{
-    item_id, retry_busy, sculpture_tile, write_disposition,
+    carried_ingredient_action_allowed, dirty_loot_roll,
 };
 #[cfg(test)]
 pub(super) use skinning::FAIL_SKINNING_PROJECTION;
 pub(super) mod terrain;
-mod thornfire;
 
 pub(super) async fn dispatch<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -187,35 +178,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(None) => {}
             Err(()) => return None,
         }
-        let budget = AdmissionRetryBudget::for_command(self.root);
-        loop {
-            let mut attempt = CraftAttempt::default();
-            let outcome = self
-                .use_cooking_conversion_once(actor, command, &intent, source, target, &mut attempt)
-                .await;
-            if attempt.busy.is_none()
-                || outcome
-                    .as_ref()
-                    .is_some_and(|result| result.disposition == UseDisposition::Committed)
-            {
-                if outcome.is_some()
-                    && let Some(attempt) = attempt.fishing_try
-                {
-                    self.credit_fishing_try(actor, command.game_session_id, &attempt)
-                        .await;
-                }
-                return outcome;
-            }
-            if !budget
-                .retries_unavailable(AdmissionRefusal::Unavailable)
-                .await
-            {
-                if let Some(busy) = attempt.busy {
-                    super::park_command(busy);
-                }
-                return None;
-            }
-        }
+        self.items()
+            .convert(actor, command, intent, source, target)
+            .await
     }
 
     pub(super) async fn credit_fishing_try(
@@ -255,9 +220,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-use crate::map::view::MapFacts as _;
-include!("item_craft/conversion.rs");
-
+#[cfg(test)]
 pub(in crate::gameplay_transport) use crate::durability::item_craft::gathering_roll;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
