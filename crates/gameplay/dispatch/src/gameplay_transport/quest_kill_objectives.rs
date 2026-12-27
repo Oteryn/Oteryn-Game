@@ -4,9 +4,10 @@ use super::kill_reward::PendingKillSettlement;
 #[cfg(test)]
 use crate::foundation::GameSessionId;
 
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_kill_objectives::apply_in_transaction;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_kill_objectives::boss_objective_recipients;
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_kill_objectives::{
-    boss_objective_recipients, capture, has_grave_boss_credit, publish,
+    capture, has_grave_boss_credit,
 };
 
 impl ComposedFreshAdmission<'_, '_, '_> {

@@ -23,9 +23,7 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_movement::gamepla
     DIRECT_DOOR_GROUND_BARRIER, SPECIAL_MOVEMENT_POLICY_CHECKOUT,
 };
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::door::DepartedDoorway;
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_movement::gameplay_transport::paced_movement::special_movement::{
-    DoorClose, door_step_out_destination,
-};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_movement::gameplay_transport::paced_movement::special_movement::DoorClose;
 
 impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
     #[cfg(test)]

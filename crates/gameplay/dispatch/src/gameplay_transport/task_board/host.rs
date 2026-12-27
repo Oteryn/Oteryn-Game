@@ -8,6 +8,7 @@ pub(in crate::gameplay_transport) use super::super::command_write::test_use_writ
 pub(in crate::gameplay_transport) use super::super::connection::{
     AdmissionRefusal, AdmittedSession, FreshAdmissionAuthority, UseCommand, UseOutcome,
 };
+#[cfg(test)]
 pub(in crate::gameplay_transport) use super::super::guild_intent::GuildReply;
 pub(in crate::gameplay_transport) use super::super::item_view::SessionItemView;
 pub(in crate::gameplay_transport) use super::super::kill_reward::PendingKillSettlement;

@@ -36,7 +36,9 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::offer
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::{NativeItemWeights, pinned_index};
 #[cfg(test)]
 pub(super) use oteryn_gameplay_items::item_ref_admission::generation_inbox_item_facts;
-pub(super) use oteryn_gameplay_items::item_ref_admission::{definition_ref, generation_item_facts};
+pub(super) use oteryn_gameplay_items::item_ref_admission::definition_ref;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_items::item_ref_admission::generation_item_facts;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_items::gameplay_transport::item_ref_admission::{
     corpse_for_take, take_position,

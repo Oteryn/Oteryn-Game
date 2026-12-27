@@ -9,15 +9,16 @@ use crate::durability::coin_exchange::{
 };
 #[cfg(test)]
 use crate::durability::item_mint::TypedDefinitionRef;
+use crate::foundation::ExactActorRef;
 #[cfg(test)]
 use crate::foundation::GameSessionId;
-use crate::foundation::{CommandRef, ExactActorRef};
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::coin_use::CONVERTER_COMMIT_LANE_BARRIER;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_items::gameplay_transport::coin_use::{
     CONVERTERS, GOLD_COIN, converter_facts, exchange_refusal,
 };
+#[cfg(test)]
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 impl ComposedFreshAdmission<'_, '_, '_> {

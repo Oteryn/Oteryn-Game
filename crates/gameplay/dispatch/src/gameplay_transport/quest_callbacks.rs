@@ -83,6 +83,7 @@ mod timira_bonus;
 pub(super) mod vitals;
 mod worn_exchange;
 
+#[cfg(test)]
 use crate::durability::quest_state::QuestCause;
 use crate::durability::quest_world_callback::QuestWorldContext;
 #[cfg(test)]

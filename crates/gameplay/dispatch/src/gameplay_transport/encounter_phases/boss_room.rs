@@ -20,7 +20,9 @@ use oteryn_gameplay_quests::quest::world_callbacks::boss_room::{BossCharge, inte
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::boss_room::{Feedback, swap};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::boss_room::{Aim, ChargeSource, DoorCall, ItemAnswer, ItemOffer, KillCharge, LostItem};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::boss_room::LostItem;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::boss_room::{Aim, ChargeSource, DoorCall, ItemAnswer, ItemOffer, KillCharge};
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::boss_room::RoomFight;
 

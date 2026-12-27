@@ -15,7 +15,7 @@ fn creature_push_can_name_spell_state_without_test_reexports() {
         .split_once("enum Target")
         .map_or("", |(imports, _)| imports);
     assert!(
-        imports.contains("use super::actor_spell::ChannelSpellStates;"),
+        imports.contains("\nuse oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;"),
         "creature push needs the production spell state import"
     );
 }

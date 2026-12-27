@@ -2,9 +2,9 @@
 
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 
-pub use oteryn_gameplay_dispatch_core::gameplay_transport::connection::gameplay_idle::{
-    GameplayIdlePolicy, GameplayIdleState,
-};
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::connection::gameplay_idle::GameplayIdlePolicy;
+#[cfg(test)]
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::connection::gameplay_idle::GameplayIdleState;
 
 /// One classification for received gameplay actions. Queries, unknown commands, liveness
 /// acknowledgements and server-driven movement/attacks never refresh the timer. Dispatch

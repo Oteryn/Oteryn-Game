@@ -9,7 +9,6 @@ use oteryn_gameplay_spell_rules::native_actor_states::EquipmentFacts;
 use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::preparation::{native_aim, qualify_magnitude};
 #[cfg(test)]
 use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::preparation::{paid_combat, wheel_combat_footprint};
-pub use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::preparation::{prepare_from_owners};
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "aim_tests.rs"]

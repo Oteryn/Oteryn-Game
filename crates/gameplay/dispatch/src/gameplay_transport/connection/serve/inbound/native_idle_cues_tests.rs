@@ -216,6 +216,8 @@ fn srx3_idle_native_map_cue_reaches_wire_without_player_movement() -> TestResult
 
 struct CueEncodingOwner {
     emit: Cell<bool>,
+    /// The master of a creature whose hit is the visual, in place of the missile.
+    companion_master: Option<ExactActorRef>,
     actor: ExactActorRef,
     session: GameSessionId,
 }
@@ -278,7 +280,22 @@ impl FreshAdmissionAuthority for CueEncodingOwner {
         &self,
         after: u64,
     ) -> Vec<(u64, crate::map::facts::CreatureVisualKind)> {
-        if self.emit.get() && after == 0 {
+        if let Some(master) = self.companion_master
+            && self.emit.get()
+            && after == 0
+        {
+            vec![(
+                1,
+                crate::map::facts::CreatureVisualKind::CompanionDamage {
+                    position: self.position(),
+                    master,
+                    attacker: self.actor,
+                    target: self.actor,
+                    applied: std::num::NonZeroU64::MIN,
+                    element: oteryn_protocol_oteryn::damage_element::DamageElement::Physical,
+                },
+            )]
+        } else if self.emit.get() && after == 0 {
             vec![(
                 1,
                 crate::map::facts::CreatureVisualKind::Missile {
@@ -319,7 +336,7 @@ fn native_cue_encoders_follow_negotiation_for_effect_missile_and_speech() -> Tes
             for native_v1 in [false, true] {
                 let mut admitted = admitted(false)?;
                 let actor = admitted.runtime_actor.ok_or("actor")?;
-                let authority = CueEncodingOwner {emit: Cell::new(false), actor, session: admitted.game_session_id};
+                let authority = CueEncodingOwner {emit: Cell::new(false), companion_master: None, actor, session: admitted.game_session_id};
                 let mut supported = vec![6, 7, 23, 30];
                 if native_v1 { supported.push(385); }
                 admitted.continuity.selected_capabilities = crate::gameplay_transport::connection::fresh_capability_selection(
@@ -366,4 +383,94 @@ fn native_cue_encoders_follow_negotiation_for_effect_missile_and_speech() -> Tes
             Ok(())
         })
     })?.join().map_err(|_| "cue encoding thread panicked")?
+}
+
+/// The hit of a summon is shown to its master as the hit of the creature, and to nobody else.
+#[test]
+fn a_companion_hit_names_the_creature_to_its_master_only() -> TestResult {
+    use oteryn_protocol_oteryn::presentation as wire;
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> TestResult {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    for own in [true, false] {
+                        let mut admitted = admitted(false)?;
+                        let actor = admitted.runtime_actor.ok_or("actor")?;
+                        let elsewhere =
+                            [9, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 9];
+                        let other = ExactActorRef::transport_fixture(
+                            actor.world_id(),
+                            crate::foundation::ChannelId::decode(&elsewhere)?,
+                        );
+                        let authority = CueEncodingOwner {
+                            emit: Cell::new(false),
+                            companion_master: Some(if own { actor } else { other }),
+                            actor,
+                            session: admitted.game_session_id,
+                        };
+                        admitted.continuity.selected_capabilities =
+                            crate::gameplay_transport::connection::fresh_capability_selection(
+                                &authority,
+                                &[6, 7, 23, 30],
+                            )
+                            .await
+                            .ok_or("cue selection")?;
+                        let (mut server, mut client) = tokio::io::duplex(1 << 20);
+                        let baseline = authority.observe(actor).await.ok_or("observer")?;
+                        let mut state = super::super::super::setup::prepare(
+                            &mut server,
+                            &mut admitted,
+                            &authority,
+                            IDLE_LIVENESS,
+                            actor,
+                            baseline,
+                            super::super::super::integrity::Integrity::default(),
+                        )
+                        .await
+                        .map_err(|_| "cue setup")?;
+                        while decode_wire_envelope(
+                            &tokio::time::timeout(VISIBILITY_REFRESH * 8, read_frame(&mut client))
+                                .await??,
+                        )?
+                        .message_type()
+                            != MessageType::SnapshotCommit
+                        {}
+                        authority.emit.set(true);
+                        super::super::super::native_cues::refresh(
+                            &mut server,
+                            &authority,
+                            &mut state,
+                        )
+                        .await
+                        .map_err(|_| "cue refresh")?;
+                        let frame =
+                            tokio::time::timeout(VISIBILITY_REFRESH * 8, read_frame(&mut client))
+                                .await??;
+                        let envelope = decode_wire_envelope(&frame)?;
+                        let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())?;
+                        let events = wire::decode_presentation_batch(delta.payload)
+                            .map_err(|error| format!("presentation: {error:?}"))?;
+                        let hits: Vec<_> = events
+                            .iter()
+                            .filter_map(|event| match event.kind {
+                                wire::PresentationEventKind::ValueText {
+                                    kind, attacker, ..
+                                } => Some((kind, attacker.map(|entity| entity.identity))),
+                                _ => None,
+                            })
+                            .collect();
+                        let expected = (
+                            wire::PresentationValueKind::DamageOthers,
+                            Some(actor.placement_identity()),
+                        );
+                        assert_eq!(hits, if own { vec![expected] } else { Vec::new() });
+                    }
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "companion cue thread panicked")?
 }

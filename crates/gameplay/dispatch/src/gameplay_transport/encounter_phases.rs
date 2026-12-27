@@ -2,7 +2,9 @@
 use super::actor_spell::ChannelSpellStates;
 #[cfg(test)]
 use crate::foundation::MovementLocalPosition;
-use crate::foundation::{CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessionId};
+#[cfg(test)]
+use crate::foundation::{CarrierError, GameSessionId};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
 #[cfg(test)]
 use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
 

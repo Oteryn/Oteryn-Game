@@ -6,13 +6,14 @@
 use super::ComposedFreshAdmission;
 #[cfg(test)]
 use super::item_ref_admission::pinned_index;
+use super::item_view::SessionItemView;
 #[cfg(test)]
 use super::item_view::ViewItem;
-use super::item_view::{ItemKey, SessionItemView};
 #[cfg(test)]
 use super::world_spatial::ActorPosition;
 #[cfg(test)]
 use crate::content::ActiveGeneration;
+#[cfg(test)]
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 #[cfg(test)]
@@ -25,8 +26,10 @@ use crate::spell::Carrier;
 #[cfg(test)]
 use crate::spell::Vocation;
 #[cfg(test)]
+use oteryn_protocol_oteryn::item_look::ItemLookRefusal;
+use oteryn_protocol_oteryn::item_look::ItemLookResult;
+#[cfg(test)]
 use oteryn_protocol_oteryn::item_look::MAX_ITEM_LOOK_TEXT_BYTES;
-use oteryn_protocol_oteryn::item_look::{ItemLookRefusal, ItemLookResult};
 use oteryn_protocol_oteryn::item_view::ItemHandle;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 #[cfg(test)]
@@ -52,6 +55,7 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::{
 };
 #[cfg(test)]
 pub use oteryn_gameplay_dispatch_items::gameplay_transport::item_look::ItemLookOutcome;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_look::ItemObservationError;
 #[cfg(test)]
 pub use oteryn_gameplay_dispatch_items::gameplay_transport::item_look::ObservedLookItem;

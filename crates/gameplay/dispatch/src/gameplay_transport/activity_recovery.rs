@@ -5,6 +5,7 @@ use super::{
     connection::{ActivityScopeProjection, AdmittedSession},
 };
 
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::activity_recovery::projection_refusal;
 
 impl ComposedFreshAdmission<'_, '_, '_> {

@@ -12,10 +12,12 @@ use crate::gameplay_transport::paced_movement::special_movement::tile_entries;
 use oteryn_gameplay_quests::quest::quest_scripts;
 #[cfg(test)]
 use oteryn_gameplay_quests::quest::quest_scripts::Check;
+use oteryn_gameplay_quests::quest::quest_scripts::Condition;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_quests::quest::quest_scripts::LockScope;
-use oteryn_gameplay_quests::quest::quest_scripts::{Action, Area, Condition, Killers, Script};
+#[cfg(test)]
+use oteryn_gameplay_quests::quest::quest_scripts::{Action, Script};
 #[cfg(test)]
 #[allow(unused_imports)]
 use std::collections::BTreeSet;
@@ -28,6 +30,7 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callback
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_debts::{
     Debt, Owed,
 };
+#[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Running;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Scripts;
@@ -37,7 +40,7 @@ pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callba
     BossWaits, Guards,
 };
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{
-    Look, Paid, failing,
+    Look, failing,
 };
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{

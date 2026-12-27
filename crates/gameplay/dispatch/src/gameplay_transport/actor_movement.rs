@@ -6,9 +6,7 @@
 )]
 #[cfg(test)]
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_movement::StepInChannel;
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_movement::{
-    bundle_duration_onto, prewalk_forecast, spell_state_speed,
-};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_movement::{prewalk_forecast, spell_state_speed};
 
 #[cfg(test)]
 use crate::content::NativeEntryMovementCells;

@@ -71,6 +71,7 @@ mod list_experience;
 mod list_kill;
 pub(super) mod loot_notice;
 mod orc_sam_backpack;
+#[cfg(test)]
 pub(super) use boss_reward_settlement::personal_death_id;
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::KillSink;

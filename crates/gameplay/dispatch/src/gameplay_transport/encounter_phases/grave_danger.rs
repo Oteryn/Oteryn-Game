@@ -2,9 +2,8 @@
 #[cfg(test)]
 #[allow(unused_imports)]
 use super::stage::Cue;
+#[cfg(test)]
 use super::*;
-use crate::map::boot::BundleMap;
-use crate::map::overlay::TilePos;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_entities::carrier::encounter_damage::EncounterDamageRule;

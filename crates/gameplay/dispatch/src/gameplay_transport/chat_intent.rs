@@ -27,6 +27,7 @@ use oteryn_protocol_oteryn::chat::ChatLine;
 use oteryn_protocol_oteryn::chat::{ChatDisposition, ChatRoom, ChatSpeechMode};
 use oteryn_protocol_oteryn::chat::{ChatIntent, ChatIntentResult};
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
+#[cfg(test)]
 use oteryn_simulation_determinism::SemanticTimeMicros;
 
 #[cfg(test)]

@@ -5,7 +5,6 @@ use super::*;
 #[allow(unused_imports)]
 use oteryn_gameplay_entities::carrier::encounter_access::EncounterDefenders;
 
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::grizzly_kills::encounters::{KosheiVisitClaim, PreparedEncounter};
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::grizzly_kills::encounters::EncounterRun;
 #[cfg(test)]

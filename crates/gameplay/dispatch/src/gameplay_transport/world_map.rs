@@ -30,12 +30,10 @@
 
 #![cfg_attr(not(test), allow(dead_code))]
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::HouseBaseMapEntry;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::house;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::{
-    DecoratedFacts, HouseBaseMapEntry,
-};
 
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -76,8 +74,10 @@ use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
 
 #[cfg(test)]
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::MapHandleTarget;
+#[cfg(test)]
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::resolve_map_handle;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::{
-    MapObjectTarget, MapTargetRefusal, MapViewSource, resolve_map_handle, resolve_map_target,
+    MapTargetRefusal, MapViewSource, resolve_map_target,
 };
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

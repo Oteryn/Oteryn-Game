@@ -1,5 +1,4 @@
 //! Read the current shared Map/Item owners before borrowing the physical kernel.
-use super::super::ComposedFreshAdmission;
 #[cfg(test)]
 use super::runtime::ActivityHandoffScene;
 #[cfg(test)]

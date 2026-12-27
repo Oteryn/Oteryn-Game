@@ -1,7 +1,7 @@
 //! Stations that need one player each: the last step credits the players and moves all of them,
 //! such as the four symbols before Vengoth castle.
+#[cfg(test)]
 use super::*;
-use crate::map::floor::SceneEvacuation;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::gathering::admits;
 

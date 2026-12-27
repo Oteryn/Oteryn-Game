@@ -1,7 +1,6 @@
 //! The tutorial steps of `oteryn-gameplay-dispatch-movement`, and the kit that one of them grants.
 use super::ComposedFreshAdmission;
 use super::connection::StepOutcome;
-use super::paced_movement::MovementWitness;
 use super::world_spatial::StepDirection;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::foundation::{ExactActorRef, GameSessionId};
