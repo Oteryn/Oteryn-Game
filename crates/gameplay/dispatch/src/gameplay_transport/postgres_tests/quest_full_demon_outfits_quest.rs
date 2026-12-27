@@ -2,15 +2,17 @@
 use super::{
     Dependencies, TestResult,
     annihilator_route_fixtures::{use_target, use_target_with_achievement_status},
-    classic_quests_fixtures::{install_positions, progress, talk},
+    classic_quests_fixtures::{install_positions, talk},
     fixture::{Harness, debug, id, run},
     quest_catalogue_chests_fixtures::cases_including,
 };
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::ChannelRuntimeV1;
 use crate::gameplay_transport::{
-    capabilities::SelectedCapabilities, connection::FirstEntryOutcome,
-    item_ref_admission::NativeItemWeights, last_position::AdmissionPosition,
+    capabilities::SelectedCapabilities,
+    connection::{FirstEntryOutcome, FreshAdmissionAuthority},
+    item_ref_admission::NativeItemWeights,
+    last_position::AdmissionPosition,
 };
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_quests::quest::{reward_callbacks, world_callbacks::Position};
@@ -46,8 +48,8 @@ fn annihilator_chest_to_avar_tar() -> TestResult {
 
 async fn play(h: &Harness) -> TestResult {
     let catalogue = super::quest_container_chests_fixtures::embedded_catalogue()?;
-    let base = reward_callbacks::embedded_callbacks()?
-        .iter()
+    let base = reward_callbacks::offered_rows(&catalogue)?
+        .into_iter()
         .find(|c| c.key == "oteryn:quest-reward/l3-demon-base")
         .ok_or("Demon base callback")?;
     let [gate] = base.storage.as_slice() else {
@@ -174,7 +176,7 @@ async fn play(h: &Harness) -> TestResult {
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);
     owner.movement_cells = (&cells).into();
-    owner.quest_catalogue = Some(catalogue);
+    owner.quest_catalogue = Some(catalogue.clone());
     let mut admitted = deps.admitted;
     admitted.runtime_actor = Some(deps.actor);
     admitted.first_entry = FirstEntryOutcome::Positioned;
@@ -243,10 +245,20 @@ async fn play(h: &Harness) -> TestResult {
     owner.premium_coordinator = Some(&premium);
     owner.admit_premium(id(40), admitted.game_session_id);
     super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, 100).await?;
-    assert_eq!(
-        progress(&owner, &admitted, &authority, &gate.track).await?,
-        0
-    );
+    let assert_unearned = || async {
+        let state = h
+            .root
+            .read_character_quest_state(&authority, fence.character_id)
+            .await
+            .map_err(debug)?;
+        assert_eq!(
+            state.tracks().get(&gate.track),
+            None,
+            "no Annihilator storage despite the independent claim"
+        );
+        TestResult::Ok(())
+    };
+    assert_unearned().await?;
     assert_eq!(
         use_target_with_achievement_status(
             &mut owner,
@@ -266,31 +278,56 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(earned, (1, 1, 1));
     super::explorer_society_journey_fixtures::relocate(&owner, &admitted, approach).await?;
     let [npc] = install_positions(&owner, &admitted, [base.npc.as_str()], [avar]).await?;
+    // Check the Fandom plural separately before using Crystal's singular prompt.
     assert!(
         !talk(&mut owner, &admitted, npc, 2600, "hi")
             .await?
             .is_empty()
     );
-    for (id, word) in [(2601, "outfit"), (2602, "yes")] {
-        assert_eq!(
-            talk(&mut owner, &admitted, npc, id, word).await?,
-            ["Choose the base, shield or helmet."]
-        );
-    }
-    // Slice boundary: the native chest claim does not advance the NPC's storage.
-    assert_eq!(
-        progress(&owner, &admitted, &authority, &gate.track).await?,
-        0
+    let plural = super::qengine_rewards_fixtures::talk_outcome(
+        &mut owner,
+        &mut admitted,
+        npc,
+        2601,
+        "outfits",
+    )
+    .await?;
+    eprintln!(
+        "outfits {:?} {:?}",
+        plural.disposition,
+        plural.conversation.map(|c| c.lines)
     );
-    for (id, word) in [(2603, "shield"), (2604, "base")] {
-        let reply =
-            super::qengine_rewards_fixtures::talk_outcome(&mut owner, &mut admitted, npc, id, word)
-                .await?;
-        eprintln!("Avar Tar {word}: {:?}", reply.disposition);
-        assert_eq!(
-            progress(&owner, &admitted, &authority, &gate.track).await?,
-            0
+    // The chest claim does not advance the NPC's storage. Try base first, then
+    // restart the conversation to exercise the shield gate independently.
+    assert_unearned().await?;
+    for (id, word) in [(2602, "base"), (2607, "shield")] {
+        talk(&mut owner, &admitted, npc, id, "bye").await?;
+        assert!(
+            !talk(&mut owner, &admitted, npc, id + 1, "hi")
+                .await?
+                .is_empty()
         );
+        for (command, prompt) in [(id + 2, "outfit"), (id + 3, "yes")] {
+            assert_eq!(
+                talk(&mut owner, &admitted, npc, command, prompt).await?,
+                ["Choose the base, shield or helmet."]
+            );
+        }
+        let reply = super::qengine_rewards_fixtures::talk_outcome(
+            &mut owner,
+            &mut admitted,
+            npc,
+            id + 4,
+            word,
+        )
+        .await?;
+        eprintln!(
+            "Avar Tar {word} {:?} {:?}",
+            reply.disposition,
+            reply.conversation.map(|c| c.lines)
+        );
+        assert!(!reply.inventory_changed);
+        assert_unearned().await?;
         let grants:(i64,i64) = sqlx::query_as("SELECT (SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key LIKE 'oteryn:outfit.demon/quest-grant/%'), (SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/true_dedication')").fetch_one(&h.pool).await?;
         assert_eq!(grants, (0, 0));
     }
