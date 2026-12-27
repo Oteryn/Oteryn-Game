@@ -1,5 +1,15 @@
 //! Selected quest tools retain a live target through the fenced value commit.
 
+use crate::durability::reward_claim_mint::quest_creature::{
+    QuestCreatureRequest, QuestCreatureUseProof, QuestParticipantReservation, ReservedQuestCreature,
+};
+use crate::foundation::{ChannelRuntimeV1, CommandId};
+use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
+use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::Corpses;
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::UseOutcome;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::NativeItemWeights;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
+use oteryn_protocol_oteryn::world_object::UseDisposition;
 pub mod carried_demand;
 pub mod corpse_transform;
 
@@ -220,5 +230,740 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             return Ok(false);
         }
         Ok(true)
+    }
+}
+
+pub struct CreatureTurn<'a, 'lane> {
+    pub runtime: &'a tokio::sync::Mutex<ChannelRuntimeV1>,
+    pub cancelled: &'a std::sync::Mutex<Vec<ExactActorRef>>,
+    pub cleanup: &'a std::sync::Mutex<Vec<QuestParticipantReservation>>,
+    pub capture: bool,
+    pub actor: ExactActorRef,
+    pub reservation: Option<ReservedQuestCreature<'lane>>,
+}
+
+impl<'a, 'lane> CreatureTurn<'a, 'lane> {
+    pub async fn acquire(
+        owner: &'a QuestOwner<'_, '_, '_, '_, impl QuestHost>,
+        request: QuestCreatureRequest<'_>,
+        corpse: Option<[u8; 16]>,
+        fresh: Option<crate::durability::reward_claim_mint::quest_creature::QuestCorpseOperand>,
+        permit: &'lane crate::durability::spell_owner_commit::SpellLanePermit,
+    ) -> Result<Option<Self>, UseDisposition> {
+        let QuestCreatureRequest {
+            actor,
+            fence,
+            callback,
+            ..
+        } = request;
+        if callback.creature_target.is_none() && callback.self_target.is_none() {
+            return Ok(None);
+        }
+        let corpse_cell = if let Some(operand) = &fresh {
+            Some(operand.ground.spatial_position.clone())
+        } else if let Some(target) = &callback.corpse_target {
+            let (definition, _, position) = owner
+                .root
+                .read_world_callback_ground_target(
+                    fence.runtime_scope,
+                    corpse.ok_or(UseDisposition::Rejected)?,
+                )
+                .await
+                .map_err(|_| UseDisposition::Rejected)?
+                .ok_or(UseDisposition::Rejected)?;
+            if definition != format!("oteryn:item.tibia.i{}", target.appearance) {
+                return Err(UseDisposition::Rejected);
+            }
+            Some(position)
+        } else {
+            None
+        };
+        let mut runtime = owner.runtime.lock().await;
+        if callback.key == TOOL_BINDINGS.capture {
+            let proof = QuestCreatureUseProof::read_current(
+                &runtime,
+                actor,
+                fence,
+                request.command,
+                callback,
+                request.intent,
+            )
+            .ok_or(UseDisposition::Rejected)?;
+            let creature = proof.live_target().ok_or(UseDisposition::Rejected)?;
+            if !owner.owns_lured_damselfly(&runtime, (actor, fence.game_session_id), creature) {
+                return Err(UseDisposition::NothingToUse);
+            }
+        }
+        if let Some(position) = corpse_cell {
+            let cell = crate::durability::spell_items_abi::decode_ground_cell(&position)
+                .map_err(|_| UseDisposition::Rejected)?;
+            let at = runtime
+                .read_actor_position(actor)
+                .map_err(|_| UseDisposition::Rejected)?
+                .position();
+            if at.x.abs_diff(cell.x) > 1
+                || at.y.abs_diff(cell.y) > 1
+                || i32::from(at.floor) != cell.z
+            {
+                return Err(UseDisposition::TooFar);
+            }
+        }
+        let reservation =
+            ReservedQuestCreature::acquire(&mut runtime, request, corpse, fresh, permit)
+                .ok_or(UseDisposition::Rejected)?;
+        Ok(Some(Self {
+            runtime: &owner.runtime,
+            cleanup: &owner.states.quest_participant_cleanup,
+            capture: callback.capture_creature || callback.corpse_transform().is_some(),
+            cancelled: &owner.states.quest_callbacks.cancelled_creature_uses,
+            actor,
+            reservation: Some(reservation),
+        }))
+    }
+
+    pub fn proof(&self) -> Option<&QuestCreatureUseProof<'_>> {
+        self.reservation.as_ref().map(ReservedQuestCreature::proof)
+    }
+
+    #[allow(clippy::result_unit_err)]
+    pub async fn finish(
+        turn: Option<Self>,
+        outcome: &crate::durability::quest_state::QuestTransitionOutcome,
+        capture_key: Option<&str>,
+    ) -> Result<(), ()> {
+        let Some(mut turn) = turn else {
+            return Ok(());
+        };
+        let mut runtime = turn.runtime.lock().await;
+        let reservation = turn.reservation.take().ok_or(())?;
+        let target = reservation.proof().live_target();
+        if reservation.release(&mut runtime).is_err() {
+            runtime.retire_owner_cycle();
+            return Err(());
+        }
+        let mut guard =
+            crate::gameplay_transport::cosmetic_item_use::capture_commit::CaptureCommitGuard::new(
+                &mut runtime,
+                capture_key.is_some(),
+            );
+        guard.arm();
+        guard.finish(outcome, target, capture_key)
+    }
+}
+
+impl Drop for CreatureTurn<'_, '_> {
+    fn drop(&mut self) {
+        if let Some(reservation) = self.reservation.take() {
+            // Only capture has a live removal to publish after the durable commit.
+            if !self.capture {
+                let participants = reservation.into_participants();
+                if let Ok(mut runtime) = self.runtime.try_lock() {
+                    participants.release_if_current(&mut runtime);
+                } else {
+                    self.cleanup
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push(participants);
+                }
+                return;
+            }
+            if let Ok(mut runtime) = self.runtime.try_lock() {
+                if runtime.binding().runtime_scope() == self.actor.runtime_scope()
+                    && runtime.binding().scope_generation() == self.actor.scope_generation()
+                {
+                    runtime.retire_owner_cycle();
+                }
+            } else {
+                self.cancelled
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(self.actor);
+            }
+        }
+    }
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    /// Ordinary carried quest tools borrow the same fenced quest/value owner as
+    /// NPC exchanges. The selected instance and ingress remain in its input proof.
+    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::result_unit_err)]
+    pub async fn use_carried_quest_item(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: &UseIntent,
+        source: Option<ItemKey>,
+        corpse: Option<[u8; 16]>,
+        views: Option<
+            &oteryn_gameplay_dispatch_core::gameplay_transport::item_view::SessionItemView,
+        >,
+        visible_target: bool,
+    ) -> Result<Option<UseOutcome>, ()> {
+        use crate::durability::character_progression::CharacterProgressionError;
+        use crate::durability::quest_state::QuestCause;
+        use crate::durability::quest_state::QuestTransitionOutcome;
+        use crate::durability::quest_state::QuestTransitionRequest;
+        use crate::durability::reward_claim_mint::QuestCarriedUse;
+        use crate::durability::reward_claim_mint::QuestRewardAdmission;
+        use oteryn_gameplay_quests::quest::reward_callbacks;
+        let Some(item_fence) = command.item_fence else {
+            return Ok(None);
+        };
+        if !matches!(
+            item_fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Channel { .. }
+        ) {
+            return Ok(None);
+        }
+        let command_ref = CommandRef::new(
+            command.game_session_id,
+            CommandId::new(command.command_id).map_err(|_| ())?,
+        );
+        let encoded =
+            oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent).map_err(|_| ())?;
+        let outcome = |disposition| UseOutcome {
+            disposition,
+            ..UseOutcome::rejected()
+        };
+        // This read also precedes ordinary map tools such as a rope. Give a busy
+        // checkout the normal command budget before deciding whether to dispatch.
+        let receipt = AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("carried_quest_use_receipt", || async {
+                if oteryn_gameplay_dispatch_core::gameplay_transport::use_admission::is_fresh(command) {
+                    return Ok(Ok(None));
+                }
+                match self
+                    .root
+                    .reconcile_quest_carried_use(
+                        self.character,
+                        item_fence.character_id,
+                        command_ref,
+                        encoded.clone(),
+                    )
+                    .await
+                {
+                    Err(CharacterProgressionError::Unavailable(error)) => {
+                        Err(oteryn_gameplay_dispatch_core::gameplay_transport::command_write::repeat_cancelled_read(error))
+                    }
+                    result => Ok(result),
+                }
+            })
+            .await
+            // The receipt read precedes every write of this owner: nothing was issued. A busy
+            // holder parks the command, any other failure leaves the receipt unread.
+            .map_err(|error| oteryn_gameplay_dispatch_core::gameplay_transport::command_write::record_prewrite_read_error(&error))?
+            .map_err(|_| ())?;
+        if let Some(matches) = receipt {
+            if matches && intent.use_with_map_item.is_some() {
+                self.states.loop_ground.invalidate();
+                self.refresh_quest_session(command.game_session_id, false)
+                    .await;
+            }
+            if matches {
+                self.resume_carried_quest_creature(command_ref, actor)
+                    .await?;
+            }
+            return Ok(Some(outcome(if matches {
+                UseDisposition::Committed
+            } else {
+                UseDisposition::Rejected
+            })));
+        }
+        let selected = match (&intent.target, source) {
+            (_, Some(ItemKey::Instance(item))) => Some(item),
+            (oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(_), None)
+                if corpse.is_some() =>
+            {
+                None
+            }
+            _ => return Ok(None),
+        };
+        let Ok(inventory) = self.use_inventory(item_fence).await else {
+            return Ok(None);
+        };
+        if let Some(outcome) = self
+            .use_ground_definition_callback(
+                actor, command, intent, selected, corpse, &inventory, &encoded,
+            )
+            .await?
+        {
+            return Ok(Some(outcome));
+        }
+        let Some(source) = selected else {
+            return self
+                .use_carried_quest_item_selected(
+                    oteryn_gameplay_dispatch_core::gameplay_transport::cosmetic_item_use::QuestItemCommand { actor, command },
+                    intent,
+                    None,
+                    corpse.map(ItemKey::Instance),
+                    false,
+                    Some(CarriedQuestUseRead {
+                        command: command_ref,
+                        encoded,
+                        inventory: &inventory,
+                    }),
+                    views,
+                )
+                .await;
+        };
+        let Some(item) = inventory
+            .backpack
+            .iter()
+            .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item))
+            .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
+            .chain(inventory.equipment.iter().filter(|item| {
+                corpse.is_some() && item.definition.production_key == TOOL_BINDINGS.corpse_tool
+            }))
+            .find(|item| item.item_instance_id == source)
+        else {
+            return self
+                .use_survey_tool(actor, command, intent, source, None)
+                .await;
+        };
+        if let Some(outcome) = self
+            .use_survey_tool(
+                actor,
+                command,
+                intent,
+                source,
+                Some(&item.definition.production_key),
+            )
+            .await?
+        {
+            return Ok(Some(outcome));
+        }
+        let Some(catalogue) = self.quest_catalogue.as_deref() else {
+            return Ok(None);
+        };
+        // Historical exchange commands still reconcile above. Fresh packages use the Item writer.
+        if item.definition.production_key == crate::durability::consume_transform::CRYSTAL_PACKAGE {
+            return Ok(None);
+        }
+        // The lantern's own writer also names the hidden door; an exchange row must not hide it.
+        if oteryn_gameplay_items::novelty_items::is_ghostsilver_lantern(
+            &item.definition.production_key,
+        ) {
+            return Ok(None);
+        }
+        let callbacks = reward_callbacks::resolved_callbacks(catalogue).map_err(|_| ())?;
+        let mut bound = callbacks
+            .iter()
+            .filter(|c| c.carried_item.as_deref() == Some(&item.definition.production_key))
+            // Selected two-input recipes retain their own M20 admission owner.
+            .filter(|c| c.carried_target.is_none() && !c.fresh_corpse)
+            .filter(|c| c.corpse_target.is_some() == corpse.is_some())
+            .collect::<Vec<_>>();
+        let use_selected = || {
+            self.use_carried_quest_item_selected(
+                oteryn_gameplay_dispatch_core::gameplay_transport::cosmetic_item_use::QuestItemCommand { actor, command },
+                intent,
+                Some(ItemKey::Instance(source)),
+                corpse.map(ItemKey::Instance),
+                false,
+                Some(CarriedQuestUseRead {
+                    command: command_ref,
+                    encoded: encoded.clone(),
+                    inventory: &inventory,
+                }),
+                views,
+            )
+        };
+        let target_appearance = if let Some(corpse) = corpse
+            && !bound.is_empty()
+            // Without a World map no body has a known appearance: the row's own target decides.
+            && let Some(map) = self.bundle_map()
+        {
+            let index = {
+                let runtime = self.runtime.lock().await;
+                oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::pinned_index(
+                    &runtime,
+                    self.active_generation,
+                )
+                .ok_or(())?
+            };
+            self.host
+                .loop_ground(map.overlay.base(), Some(index))
+                .await
+                .and_then(|ground| ground.appearance(corpse))
+        } else {
+            None
+        };
+        // A row for one body does not take the tool away from every other body: a knife with
+        // a quest corpse still skins the ordinary ones. A body this row already transformed
+        // stays with the row, so a repeated command finds its receipt.
+        if let Some(appearance) = target_appearance {
+            bound.retain(|callback| {
+                callback.corpse_target.as_ref().is_none_or(|target| {
+                    target.appearance == appearance
+                        || target
+                            .transform
+                            .as_ref()
+                            .is_some_and(|spec| u32::from(spec.replacement) == appearance)
+                })
+            });
+        }
+        if bound.is_empty() {
+            return if corpse.is_some() || intent.use_with.is_some() {
+                use_selected().await
+            } else {
+                Ok(None)
+            };
+        }
+        if (corpse.is_none() && intent.use_with_map_item.is_some())
+            || (corpse.is_some()
+                && (!matches!(
+                    intent.use_with_map_item,
+                    Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Item(_))
+                ) || intent.use_with.is_some()))
+            || intent.use_with_position.is_some()
+            || !self
+                .states
+                .player_trades
+                .physical(command.game_session_id, Some(source))
+        {
+            return Ok(Some(outcome(UseDisposition::Rejected)));
+        }
+        {
+            let (runtime, states) =
+                oteryn_gameplay_dispatch_core::gameplay_transport::lock_runtime_and_spell_states(
+                    &self.runtime,
+                    &self.states.spell_states,
+                )
+                .await;
+            if states.is_dead(actor) || !states.spell_idle(&runtime, actor, command.game_session_id)
+            {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+        }
+        let Some(catalogue) = self.quest_catalogue.as_ref() else {
+            return Ok(Some(outcome(UseDisposition::Rejected)));
+        };
+        let survey_position = self.carried_survey_position(actor, &bound).await?;
+        let callback = {
+            let sessions = self.states.quest_sessions.lock().map_err(|_| ())?;
+            let tracks = sessions
+                .get(&command.game_session_id)
+                .and_then(|s| s.copy.as_ref())
+                .ok_or(())?
+                .tracks();
+            let eligible =
+                |storage: &[oteryn_gameplay_quests::quest::world_callbacks::Storage]| {
+                    storage.iter().all(|s| {
+                        tracks
+                            .get(&s.track)
+                            .copied()
+                            .or_else(|| catalogue.track(&s.track).map(|t| t.initial))
+                            .is_some_and(|v| (s.minimum..=s.maximum).contains(&v))
+                    })
+                };
+            let mut selected = bound.into_iter().filter(|c| {
+                (if let Some(target) = &c.corpse_target {
+                    corpse.is_some()
+                        && (!target.advance_decay || target_appearance == Some(target.appearance))
+                } else {
+                    (c.peer_requires.is_some()
+                        || c.creature_target.is_some()
+                        || c.self_target.is_some())
+                        == intent.use_with.is_some()
+                }) && matches_carried_site(c, survey_position)
+                    && reward_callbacks::fresh_carried_source(c, catalogue, tracks)
+                    && eligible(&c.storage)
+                    && c.requires.iter().all(|r| r.holds(catalogue, tracks))
+                    && c.state_ops
+                        .iter()
+                        .all(|op| op.advisory_holds(catalogue, tracks))
+                    && c.participants.iter().all(|p| {
+                        eligible(&p.storage)
+                            && p.state_ops
+                                .iter()
+                                .all(|op| op.advisory_holds(catalogue, tracks))
+                    })
+            });
+            let callback = selected.next().cloned();
+            if selected.next().is_some() {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            callback
+        };
+        let Some(callback) = callback else {
+            // The same tool's fresh-corpse callback keeps its target owner.
+            if corpse.is_some()
+                && callbacks.iter().any(|c| {
+                    c.fresh_corpse
+                        && c.carried_item.as_deref() == Some(&item.definition.production_key)
+                })
+            {
+                return use_selected().await;
+            }
+            return Ok(Some(outcome(UseDisposition::Rejected)));
+        };
+        let Some(permit) = self.host.optional_spell_lane_permit().await else {
+            return Ok(Some(outcome(UseDisposition::Rejected)));
+        };
+        // A queued duplicate may have probed before the first use committed.
+        // Reconcile again after serialization, while its former target can be absent.
+        if (callback.capture_creature
+            || callback.temporary_creature.is_some()
+            || callback.npc_tool_target().is_some())
+            && let Some(matches) = self
+                .root
+                .reconcile_quest_carried_use(
+                    self.character,
+                    item_fence.character_id,
+                    command_ref,
+                    encoded.clone(),
+                )
+                .await
+                .map_err(|_| ())?
+        {
+            if matches && callback.temporary_creature.is_some() {
+                self.settle_carried_quest_creature(command_ref, actor, true)
+                    .await;
+            }
+            return Ok(Some(outcome(if matches {
+                UseDisposition::Committed
+            } else {
+                UseDisposition::Rejected
+            })));
+        }
+        let fence = self
+            .current_quest_fence(command.game_session_id)
+            .await
+            .map_err(|_| ())?
+            .ok_or(())?;
+        if fence.item_fence() != item_fence {
+            return Ok(Some(outcome(UseDisposition::Rejected)));
+        }
+        if !self
+            .survey_allows_use(actor, command, callback.survey.as_ref())
+            .await?
+        {
+            return Ok(Some(outcome(UseDisposition::Committed)));
+        }
+        let peer = if callback.peer_requires.is_some() {
+            match self.quest_peer_use(actor, command, intent).await {
+                Ok(peer) => peer,
+                Err(()) => return Ok(Some(outcome(UseDisposition::Rejected))),
+            }
+        } else {
+            None
+        };
+        // Some of these tools take the corpse with what is in it. The lane is held, so the use is
+        // tried again while loot from it is unsaved.
+        let used: Vec<_> = corpse.into_iter().collect();
+        let Some(_corpse_write) = self.states.corpse_write(Corpses::These(&used)) else {
+            oteryn_gameplay_dispatch_core::gameplay_transport::command_write::park_unsaved_corpse();
+            return Ok(Some(outcome(UseDisposition::Rejected)));
+        };
+        // Reserve only the participants during the Character commit.
+        let mut revision = self.revision_sequencer.acquire(fence.character_id).await;
+        let npc_tool = callback.npc_tool_target().is_some();
+        let npc_snapshot = if npc_tool {
+            if !visible_target {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            let (runtime, states) =
+                oteryn_gameplay_dispatch_core::gameplay_transport::lock_runtime_and_spell_states(
+                    &self.runtime,
+                    &self.states.spell_states,
+                )
+                .await;
+            if states.is_dead(actor) || !states.spell_idle(&runtime, actor, command.game_session_id)
+            {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            let Some(proof) = QuestCreatureUseProof::read_current(
+                &runtime,
+                actor,
+                fence,
+                command_ref,
+                &callback,
+                intent,
+            )
+            .and_then(QuestCreatureUseProof::into_npc_snapshot) else {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            };
+            Some(proof)
+        } else {
+            None
+        };
+        let native = self
+            .active_generation
+            .and_then(|g| g.native_gameplay())
+            .ok_or(())?;
+        let creature = if npc_tool {
+            None
+        } else {
+            match CreatureTurn::acquire(
+                self,
+                QuestCreatureRequest {
+                    actor,
+                    fence,
+                    command: command_ref,
+                    callback: &callback,
+                    intent,
+                },
+                corpse,
+                None,
+                &permit,
+            )
+            .await
+            {
+                Ok(turn) => turn,
+                Err(disposition) => return Ok(Some(outcome(disposition))),
+            }
+        };
+        let weights = NativeItemWeights(native).for_admission(&self.0);
+        let use_ = QuestCarriedUse {
+            recipe_target: None,
+            source,
+            intent: encoded,
+        };
+        let samples_corpse = callback.corpse_target.is_some();
+        let capture_key = callback
+            .creature_target
+            .as_deref()
+            .filter(|_| callback.capture_creature);
+        let transform = callback.corpse_transform().cloned();
+        let ground_change =
+            oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::GroundChange(
+                transform.as_ref().map(|_| &self.states.loop_ground),
+            );
+        let temporary_creature = if let Some(effect) = callback.temporary_creature.clone() {
+            let Some(new) =
+                self.reserve_carried_quest_creature(actor, command_ref, item_fence, effect)
+            else {
+                return Ok(Some(outcome(UseDisposition::Exhausted)));
+            };
+            Some(new)
+        } else {
+            None
+        };
+        let result = revision
+            .commit_quest_reward(
+                self.root,
+                self.character,
+                self.holder,
+                fence,
+                QuestTransitionRequest {
+                    transition_key: callback.key,
+                    cause: QuestCause::Command(command_ref),
+                },
+                std::sync::Arc::clone(catalogue),
+                QuestRewardAdmission {
+                    selected_fish: None,
+                    native,
+                    weights: &weights,
+                    fee_payment: None,
+                    actor_conditions: None,
+                    carried_use: Some(&use_),
+                    creature_use: creature
+                        .as_ref()
+                        .and_then(|turn| turn.proof())
+                        .or(npc_snapshot.as_ref()),
+                    peer_use: peer.as_ref(),
+                },
+                &self.premium_coordinator,
+            )
+            .await
+            .map_err(|_| ())?;
+        let transformed = creature
+            .as_ref()
+            .and_then(CreatureTurn::proof)
+            .and_then(|proof| proof.staged_corpse_outcome());
+        CreatureTurn::finish(creature, &result, capture_key).await?;
+        if matches!(result, QuestTransitionOutcome::Committed(_))
+            && let Some(rule) = &transform
+        {
+            let (draw, cell) = transformed.ok_or(())?;
+            let mut runtime = self.runtime.lock().await;
+            self.project_corpse_outcome(&mut runtime, actor, command_ref, rule, draw, cell)
+                .await?;
+        }
+        drop(ground_change);
+        if let Some(new) = temporary_creature {
+            #[cfg(any(test, feature = "test-support"))]
+            if matches!(result, QuestTransitionOutcome::Committed(_))
+                && self
+                    .states
+                    .quest_callbacks
+                    .interrupt_after_commit
+                    .swap(false, std::sync::atomic::Ordering::AcqRel)
+            {
+                return Err(());
+            }
+            let publish = matches!(result, QuestTransitionOutcome::Committed(_))
+                || (!new && matches!(result, QuestTransitionOutcome::AlreadyCommitted(_)));
+            self.settle_carried_quest_creature(command_ref, actor, publish)
+                .await;
+        }
+        drop(revision);
+        if matches!(result, QuestTransitionOutcome::Committed(_)) && callback.survey.is_some() {
+            let session = command.game_session_id;
+            for line in &callback.reply {
+                self.states.chat.push_quest_feedback(session, line);
+            }
+            if callback.carried_item.as_deref() == Some(TOOL_BINDINGS.thermometer) {
+                self.states
+                    .chat
+                    .push_quest_feedback(session, TOOL_BINDINGS.melted);
+                let runtime = self.runtime.lock().await;
+                if let Some(map) = self.bundle_map()
+                    && let Ok(position) = runtime.read_actor_position(actor)
+                    && let Some(tile) =
+                        oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::native(
+                            position.position(),
+                        )
+                {
+                    map.facts.emit_movement_effect(tile, 16);
+                }
+            } else if !callback.take.is_empty() {
+                self.states
+                    .chat
+                    .push_quest_feedback(session, TOOL_BINDINGS.report);
+            }
+        }
+        drop(permit);
+        let disposition = if matches!(
+            result,
+            QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)
+        ) {
+            if matches!(result, QuestTransitionOutcome::Committed(_)) {
+                for line in &callback.reply {
+                    self.states
+                        .chat
+                        .push_quest_feedback(command.game_session_id, line);
+                }
+            }
+            if samples_corpse {
+                if matches!(result, QuestTransitionOutcome::Committed(_)) {
+                    self.show_corpse_cues(actor, &callback.magic_effects).await;
+                }
+                self.states.loop_ground.invalidate();
+            }
+            self.refresh_quest_session(command.game_session_id, false)
+                .await;
+            UseDisposition::Committed
+        } else {
+            // Of a corpse only the closed values, such as its waiting time, have an own text.
+            if callback.mount.is_some()
+                || (samples_corpse
+                    && matches!(
+                        result,
+                        QuestTransitionOutcome::Refused(
+                            oteryn_gameplay_quests::quest::QuestRefusal::StageMismatch
+                        )
+                    ))
+            {
+                for line in &callback.failure_reply {
+                    self.states
+                        .chat
+                        .push_quest_feedback(command.game_session_id, line);
+                }
+            }
+            UseDisposition::Rejected
+        };
+        Ok(Some(outcome(disposition)))
     }
 }

@@ -341,9 +341,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             drop(states);
             drop(runtime);
             drop(slot);
-            self.host
-                .refresh_quest_session(pending.session, false)
-                .await;
+            self.refresh_quest_session(pending.session, false).await;
             return true;
         }
         // The exact active policy and native collision were checked under this same owner
@@ -395,9 +393,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         drop(states);
         drop(runtime);
         drop(slot);
-        self.host
-            .refresh_quest_session(pending.session, false)
-            .await;
+        self.refresh_quest_session(pending.session, false).await;
         self.states.chat.push_quest_feedback(
             pending.session,
             if installed {

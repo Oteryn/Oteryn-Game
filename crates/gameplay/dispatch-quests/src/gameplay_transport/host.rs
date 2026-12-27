@@ -21,7 +21,9 @@ use crate::durability::character_revision_sequencer::RevisionSlot;
 use crate::durability::command_replay::CommandReceipt;
 use crate::durability::creature_source_items::RottenPortalCallback;
 use crate::durability::item_loop_move::HouseMoveBinding;
+use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::item_use::ItemUseInventory;
 use crate::durability::monster_turn_facts::{FactArea, MonsterTurnFacts};
 use crate::durability::quest_world_callback::QuestWorldContext;
 use crate::durability::reward_claim_mint::{RewardClaimMintError, RewardClaimMintOutcome};
@@ -29,12 +31,10 @@ use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{CheckoutResult, DurabilityError, HolderBusy};
 use crate::foundation::{
     ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
-    MovementPositionSnapshot, RuntimeScopeRefV1,
+    RuntimeScopeRefV1,
 };
-use crate::gameplay_transport::quest_callbacks::court_warlock::{SourceBossRoster, SourceBossUse};
 use crate::gameplay_transport::quest_callbacks::scene_items::{PreparedSceneItems, SceneItem};
 use crate::gameplay_transport::quest_callbacks::scripts::BossWaits;
-use crate::gameplay_transport::raid_live::RaidEffectProgress;
 use crate::gameplay_transport::rotten_blood_callbacks::SourcePrefix;
 use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
@@ -46,14 +46,17 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::{
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::training_save::TrainingSave;
+use oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::OfferedCapability;
 use oteryn_gameplay_dispatch_core::gameplay_transport::combat_lock_fact::CombatLockFact;
 use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::ReceiptOutcome;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
     AdmittedSession, UseCommand, UseOutcome,
 };
+use oteryn_gameplay_dispatch_core::gameplay_transport::cosmetic_item_use::QuestItemCommand;
 use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::{Hosted, ImbuementHost};
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{LoopMove, LoopMoveResult};
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::{ItemKey, SessionItemView};
 use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::DrainOutcome;
 use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::AdmissionPosition;
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::LoopGroundOverlay;
@@ -62,17 +65,20 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity::{
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Turn;
 use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::advanced::DueKind;
+use oteryn_gameplay_dispatch_core::gameplay_transport::source_boss_exit::SourceBossExitProof;
+use oteryn_gameplay_dispatch_core::gameplay_transport::source_volatile_items::SourceVolatileProjection;
 use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator::RegisteredSpellAccessOwner;
 use oteryn_gameplay_dispatch_core::gameplay_transport::vocation_choice::RetainedNpcVocation;
-use oteryn_gameplay_encounter_rules::raid::source_claustrophobic::Raid;
+use oteryn_gameplay_encounters::bosses::rotten_blood::RoomPosition;
 use oteryn_gameplay_quests::quest::quest_scripts::Condition;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
+use oteryn_protocol_oteryn::actor_spell::SpellTargetPosition;
 use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
 use oteryn_protocol_oteryn::world_spatial::WorldSpatialObservation;
 use std::future::Future;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 
 /// The owners of one admission as the quest features use them.
 pub struct QuestOwner<'o, 'a, 'f, 's, H>(pub Hosted<'o, 'a, 'f, 's, H>);
@@ -118,14 +124,6 @@ pub trait QuestHost: ImbuementHost + Sync {
 
     fn drain_released_boss_clocks(&self) -> impl Future<Output = ()>;
 
-    fn drive_claustrophobic_raid(
-        &self,
-        firing: [u8; 16],
-        raid: Raid,
-        now_ms: i64,
-        progress: &mut RaidEffectProgress,
-    ) -> impl Future<Output = Result<(), ()>>;
-
     fn ensure_pinned_source_runtime(
         &self,
         source: PinnedActivitySourceRoom,
@@ -159,11 +157,6 @@ pub trait QuestHost: ImbuementHost + Sync {
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>;
 
-    fn outburst_template(
-        &self,
-        key: &str,
-    ) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal>;
-
     #[allow(clippy::too_many_arguments)]
     fn prepare_scene_item_batch(
         &self,
@@ -178,8 +171,6 @@ pub trait QuestHost: ImbuementHost + Sync {
         checked_drop: bool,
         close: bool,
     ) -> impl Future<Output = Result<PreparedSceneItems, UseDisposition>>;
-
-    fn primal_template(&self) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal>;
 
     fn probe_owner_receipt(
         &self,
@@ -203,36 +194,6 @@ pub trait QuestHost: ImbuementHost + Sync {
         session: GameSessionId,
     ) -> impl Future<Output = bool>;
 
-    fn refresh_quest_session(
-        &self,
-        session: GameSessionId,
-        insert: bool,
-    ) -> impl Future<Output = ()>;
-
-    fn rotten_blood_template(
-        &self,
-        key: &str,
-    ) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal>;
-
-    fn soul_war_template(
-        &self,
-        key: &str,
-    ) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal>;
-
-    fn sparkle(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        position: MovementLocalPosition,
-        now_ms: u64,
-    ) -> bool;
-
-    fn spawn(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        position: MovementLocalPosition,
-        now_ms: u64,
-    ) -> bool;
-
     fn special_movement_policy(
         &self,
         permit: &SpellLanePermit,
@@ -245,8 +206,6 @@ pub trait QuestHost: ImbuementHost + Sync {
     ) -> std::pin::Pin<
         Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
     >;
-
-    fn tick_primal_pods(&self, runtime: &mut ChannelRuntimeV1, now_ms: u64);
 
     fn probe_loop_move_receipt(
         &self,
@@ -385,15 +344,6 @@ pub trait QuestHost: ImbuementHost + Sync {
 
     fn session_premium_gate(&self, session: GameSessionId) -> impl Future<Output = PremiumGate>;
 
-    fn source_boss_roster_current(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        actor: ExactActorRef,
-        source: &SourceBossUse<'_>,
-        roster: &SourceBossRoster,
-        party: &[CurrentCharacterItemFence],
-    ) -> bool;
-
     fn source_prefix(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -451,28 +401,6 @@ pub trait QuestHost: ImbuementHost + Sync {
         reason: ActivityReturnReason,
     ) -> impl Future<Output = Result<NativeActivityOutcome, ()>>;
 
-    #[allow(clippy::too_many_arguments)]
-    fn execute_reward_door(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        map: &BundleMap,
-        key: u64,
-        expected_revision: u64,
-        optional_pvp: Option<bool>,
-    ) -> UseDisposition;
-
-    fn execute_source_boss_lever(
-        &self,
-        actor: ExactActorRef,
-        expected: MovementPositionSnapshot,
-        permit: SpellLanePermit,
-        publication: &AtomicBool,
-        source_use: SourceBossUse<'_>,
-    ) -> impl Future<Output = UseDisposition>;
-
     fn home_temple(
         &self,
         session: GameSessionId,
@@ -486,5 +414,67 @@ pub trait QuestHost: ImbuementHost + Sync {
         attack: i32,
     ) -> bool;
 
+    fn create_source_pod(
+        &self,
+        projection: &SourceVolatileProjection,
+        runtime: &ChannelRuntimeV1,
+        position: MovementLocalPosition,
+    ) -> Option<u64>;
+
+    fn emit_source_pod_effect(
+        &self,
+        projection: &SourceVolatileProjection,
+        runtime: &ChannelRuntimeV1,
+        position: MovementLocalPosition,
+        effect: u16,
+    ) -> bool;
+
+    fn source_volatile_projection(
+        &self,
+        runtime: &ChannelRuntimeV1,
+    ) -> Option<Arc<SourceVolatileProjection>>;
+
     fn world_clock_utc_ms(&self) -> Option<u64>;
+
+    fn activity_source_room(
+        &self,
+        source: PinnedActivitySourceRoom,
+    ) -> Option<&QualifiedNativeEntryRoom>;
+
+    fn activity_template(
+        &self,
+        key: &str,
+        revision: &str,
+    ) -> Option<&QualifiedActivityRoomTemplate>;
+
+    fn offered_capability_set(&self) -> &'static [OfferedCapability];
+
+    fn return_source_boss_exit(
+        &self,
+        admitted: AdmittedSession,
+        proof: SourceBossExitProof,
+    ) -> impl Future<Output = Result<NativeActivityOutcome, ()>>;
+
+    fn bigfoot_tool_feedback(
+        &self,
+        request: QuestItemCommand,
+        tool: &str,
+        views: Option<&SessionItemView>,
+        used_on: &oteryn_protocol_oteryn::world_object::MapUseTarget,
+        target: Option<ItemKey>,
+        inventory: &ItemUseInventory,
+    ) -> impl Future<Output = Result<Option<UseDisposition>, ()>>;
+
+    fn fluid_pour_target(
+        &self,
+        map: &BundleMap,
+        callbacks: &[Callback],
+        position: SpellTargetPosition,
+    ) -> Option<WorldObjectTarget>;
+
+    fn is_destroy_weapon(&self, item_id: u32) -> bool;
+
+    fn item_id(&self, definition: &TypedDefinitionRef) -> Option<u32>;
+
+    fn near(&self, a: RoomPosition, b: RoomPosition, r: u32) -> bool;
 }

@@ -797,8 +797,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         drop(slot);
         match outcome {
             QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_) => {
-                self.host
-                    .refresh_quest_session(command.game_session_id(), false)
+                self.refresh_quest_session(command.game_session_id(), false)
                     .await;
                 Some(())
             }

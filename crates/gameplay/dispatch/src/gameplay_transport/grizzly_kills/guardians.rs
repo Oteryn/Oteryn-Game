@@ -4,6 +4,7 @@ use super::*;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_quests::gameplay_transport::grizzly_kills::guardians::{note_projected_death};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
     pub(in crate::gameplay_transport) async fn refresh_quest_guardians(
         &self,
         session: GameSessionId,

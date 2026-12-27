@@ -771,7 +771,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 }
                 Err(_) => return refused(),
             }
-            return self.host.execute_reward_door(
+            return self.execute_reward_door(
                 runtime,
                 states,
                 actor,

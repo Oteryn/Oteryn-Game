@@ -111,7 +111,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     self.states
                         .server_messages
                         .send_current(session, ServerMessage::Advance(step.rule().notice.clone()));
-                    self.host.refresh_quest_session(session, false).await;
+                    self.refresh_quest_session(session, false).await;
                 }
                 continue;
             }

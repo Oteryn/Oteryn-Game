@@ -172,7 +172,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         }
         if copy() == Some(true) {
             // An earlier credit may be missing in it.
-            self.host.refresh_quest_session(session, false).await;
+            self.refresh_quest_session(session, false).await;
         }
         copy() == Some(false) && refuses()
     }

@@ -2,7 +2,6 @@
 use super::*;
 #[cfg(test)]
 use crate::content::{CollisionClass, LogicalCell};
-use crate::map::{facts::QuestCallbackProjection, view::EntryFacts};
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::encounter::EncounterVisits;
 #[cfg(test)]
@@ -48,40 +47,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> bool {
         self.quests()
             .encounter_blocks_channel_switch(runtime, actor, session, position)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn execute_quest_encounter(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        map: &BundleMap,
-        callback: &Callback,
-        key: u64,
-        expected_revision: u64,
-        after: EntryFacts,
-        preflight: bool,
-        cause: QuestCause,
-        reservation: Option<&mut personal_encounter::Reservation<'_>>,
-        projection: Option<&QuestCallbackProjection>,
-    ) -> UseDisposition {
-        self.quests().execute_quest_encounter(
-            runtime,
-            states,
-            actor,
-            session,
-            map,
-            callback,
-            key,
-            expected_revision,
-            after,
-            preflight,
-            cause,
-            reservation,
-            projection,
-        )
     }
 }
 

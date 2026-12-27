@@ -327,7 +327,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let Some(map) = self.bundle_map().filter(|_| !scripts.is_empty()) else {
             return;
         };
-        self.host.refresh_quest_session(session, false).await;
+        self.refresh_quest_session(session, false).await;
         let (mut runtime, mut states) = self.lock_callback_guards().await;
         let own = CommandRef::new(session, command.command_id());
         for script in scripts {
