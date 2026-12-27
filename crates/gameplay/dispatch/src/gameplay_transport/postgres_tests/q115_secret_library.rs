@@ -216,6 +216,10 @@ fn scenario(name: &'static str, check: Check) -> TestResult {
                 .map_err(debug)?;
 
             owner.admit_quest_session(&admitted).await;
+            owner
+                .states
+                .chat
+                .admit(admitted.game_session_id, "Reader", owner.owner_now());
             super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
                 &h,
                 &owner,
