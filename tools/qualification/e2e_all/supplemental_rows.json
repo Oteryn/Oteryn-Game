@@ -79,7 +79,8 @@
     ["A06", "Fury Gates completion survives relog"],
     ["A05", "NPC dialogue, range, shop quote and bank refusals"],
     ["A07", "Social refusals and visible replies"],
-    ["A03", "Casts by vocation, observer cues and a gem reshape"]
+    ["A03", "Casts by vocation, observer cues and a gem reshape"],
+    ["A10", "House access, transfer offers, furniture, mailbox and reward wall"]
   ],
   "client": [
     ["N01", "House guest list capture"],
