@@ -14,12 +14,13 @@ use crate::durability::item_timed_runtime::WornTime;
 const MARK_AFTER_MS: u64 = 4_000;
 
 impl ItemClock {
-    /// The time that the list takes now. The end of an item belongs to the clock, which changes
-    /// or burns it, and a request of the clock that waits settles its own time.
+    #[cfg(test)]
     fn unsaved_ms(&self, now: u64) -> Option<u64> {
         self.unsaved_after(now, MARK_AFTER_MS)
     }
 
+    /// The time that the list takes now. The end of an item belongs to the clock, which changes
+    /// or burns it, and a request of the clock that waits settles its own time.
     fn unsaved_after(&self, now: u64, least_ms: u64) -> Option<u64> {
         let elapsed = now.saturating_sub(self.at_ms);
         (!self.retired
@@ -30,7 +31,7 @@ impl ItemClock {
     }
 
     /// What an item that is taken off now was worn since the last mark, and what it has left.
-    /// `None` when that is for the clock, as in [`Self::unsaved_ms`].
+    /// `None` when that is for the clock, as in [`Self::unsaved_after`].
     pub(super) fn last_wear(&self, now: u64) -> Option<(u64, u64)> {
         let left = self
             .deadline_ms?

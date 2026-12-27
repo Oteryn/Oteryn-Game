@@ -19,7 +19,7 @@ use crate::player_lethal::{PlayerLethalVitals, SourceAppearanceTarget};
 /// What a cast does on its tiles.
 pub(super) enum Deed {
     Heal(Box<AreaHealSource>),
-    Look(ConditionDefinition),
+    Look(Box<ConditionDefinition>),
     Show,
 }
 
@@ -198,7 +198,7 @@ pub(super) fn deed_of(
     .ok()
     .filter(SpellSource::has_appearance_area)?;
     let mut looks = look.current_appearance_conditions(runtime, native).ok()?;
-    looks.pop().map(Deed::Look)
+    looks.pop().map(|look| Deed::Look(Box::new(look)))
 }
 
 /// The number of the think in `ai-profile:<placement>:<think>:defence:<entry>`.

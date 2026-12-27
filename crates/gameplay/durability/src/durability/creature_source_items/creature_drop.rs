@@ -1,9 +1,11 @@
 //! What a creature loses when it is hurt: one plain item on its tile. Its commit runs outside
-//! the monster turn and takes no spell lane, so no fight waits for it.
+//! the monster turn, under the spell lane and only when the holder is free, so no fight waits
+//! for the database.
 use super::*;
 use crate::content::QualifiedNativeEntryRoom;
 use crate::content::native_gameplay::NativeGameplayState;
-use crate::durability::spell_item_transaction::assert_creature_drop_scope_in_transaction;
+use crate::durability::spell_item_transaction::assert_creature_event_scope_in_transaction;
+use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition};
 
 const UGLY_MONSTER: &str = "oteryn:creature.ugly_monster";
@@ -144,21 +146,24 @@ impl CreatureDropCallback {
 
 impl DurabilityRoot {
     /// Puts the item of this drop on the Ground once, however often it is asked.
+    /// It never waits for the holder, because its caller holds the spell lane.
     pub async fn commit_creature_drop(
         &self,
         node: &NodeIncarnationProof,
+        permit: &SpellLanePermit,
         callback: &CreatureDropCallback,
     ) -> Result<CreatureGroundReceipt> {
         let node = node.clone();
-        let mut callback = callback;
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run_with_context(&mut callback, move |holder, deadline, callback| {
+        let mut context = (permit, callback);
+        self.try_issue_semantic_pass()?
+            .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
+                    let (permit, callback) = *context;
                     let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
                     let outcome: Result<CreatureGroundReceipt> = async {
-                        let authority = assert_creature_drop_scope_in_transaction(
+                        let authority = assert_creature_event_scope_in_transaction(
                             &mut tx,
+                            permit,
                             &node,
                             callback.cause.scope,
                             callback.cause.scope_generation,

@@ -2933,29 +2933,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(actor_at) = self.runtime.lock().await.read_actor_position(actor) else {
                 return Some(UseOutcome::rejected());
             };
-            let Ok(sessions) = self.states.quest_sessions.lock() else {
-                return Some(UseOutcome::rejected());
+            let eligible = {
+                let Ok(sessions) = self.states.quest_sessions.lock() else {
+                    return Some(UseOutcome::rejected());
+                };
+                let Some(copy) = sessions
+                    .get(&command.game_session_id)
+                    .and_then(|state| state.copy.as_ref())
+                else {
+                    return Some(UseOutcome::rejected());
+                };
+                let Some(tracks) = self
+                    .quest_catalogue
+                    .as_deref()
+                    .and_then(|catalogue| copy.read_tracks(catalogue))
+                else {
+                    return Some(UseOutcome::rejected());
+                };
+                unique_eligible_at(
+                    selected.iter().copied(),
+                    &tracks,
+                    Some(actor_at.position()),
+                    database_now,
+                )
             };
-            let Some(copy) = sessions
-                .get(&command.game_session_id)
-                .and_then(|state| state.copy.as_ref())
-            else {
-                return Some(UseOutcome::rejected());
-            };
-            let Some(tracks) = self
-                .quest_catalogue
-                .as_deref()
-                .and_then(|catalogue| copy.read_tracks(catalogue))
-            else {
-                return Some(UseOutcome::rejected());
-            };
-            let eligible = unique_eligible_at(
-                selected.iter().copied(),
-                &tracks,
-                Some(actor_at.position()),
-                database_now,
-            );
-            drop(sessions);
             let Some(callback) = eligible else {
                 if selected_tool.is_some() {
                     return Some(UseOutcome::rejected());

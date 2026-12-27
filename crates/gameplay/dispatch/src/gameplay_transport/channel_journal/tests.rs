@@ -3596,7 +3596,7 @@ async fn the_save_of_everything_looks_again_and_tells_when_its_look_began() {
         end = journal.save_all(soon()) => end,
     };
     let SavedAll::Saved { at } = end else {
-        panic!("not saved: {end:?}")
+        unreachable!("not saved: {end:?}")
     };
     assert!(at > asked, "the first look left somebody out");
     assert!(at.elapsed() >= Duration::from_millis(200));
