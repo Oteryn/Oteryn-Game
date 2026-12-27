@@ -1,10 +1,11 @@
-//! The city requires a stamp. The Lost Cavern entrance and return count without one.
+//! Slice through both blocked starts. No NPC grants the city stamp, and the
+//! native house guard excludes the Lost Cavern entrance from quest USE.
 use super::TestResult;
 use super::explorer_society_journey_fixtures::relocate;
 use super::fixture::debug;
 use super::mintwallin_cyclops_quest_journey_fixtures::{Journey, Route, cell, run_journey};
-use super::quest_world_callbacks_fixtures::wire;
 use crate::map::overlay::TilePos;
+use crate::map::view::MapFacts;
 use oteryn_gameplay_progression::achievement_catalogue::{SHARDS, parse_shards};
 use oteryn_gameplay_quests::quest::reward_callbacks::StateCondition;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position, embedded_callbacks};
@@ -28,7 +29,7 @@ async fn use_wagon(
     j: &mut Journey<'_, '_, '_>,
     row: &Callback,
     expected: UseDisposition,
-    replay: bool,
+    house: bool,
 ) -> TestResult {
     let at = row.selector.position.ok_or("wagon location")?;
     let ordinal = u8::try_from(row.selector.ordinal.ok_or("wagon ordinal")?)?;
@@ -39,27 +40,26 @@ async fn use_wagon(
         .ok_or("wagon tile")?;
     let appearance = row.selector.appearance.ok_or("wagon appearance")?;
     assert_eq!(source.appearance(ordinal), Some(appearance), "{}", row.key);
+    assert_eq!(j.world.facts().house_tile(tile(at)), house);
     let target = j.target(tile(at), ordinal)?;
     let command = j.admitted.continuity.next_command_id;
     j.use_at(tile(at), ordinal, expected).await?;
-    if replay {
-        // The wire returns the retained success. The ledger below must show no second ride or grant.
-        let payload = encode_use_intent(&target).map_err(debug)?;
-        let reply = wire(
-            &j.owner,
-            &mut j.admitted,
-            command,
-            COMMAND_TYPE_USE_INTENT,
-            payload,
-        )
-        .await?;
-        assert_eq!(decode_use_result(&reply).map_err(debug)?, expected);
-    }
+    // Replaying the refused command must not create a ride or achievement.
+    let payload = encode_use_intent(&target).map_err(debug)?;
+    let reply = wire(
+        &j.owner,
+        &mut j.admitted,
+        command,
+        COMMAND_TYPE_USE_INTENT,
+        payload,
+    )
+    .await?;
+    assert_eq!(decode_use_result(&reply).map_err(debug)?, expected);
     Ok(())
 }
 
 #[test]
-fn kazordoon_ore_wagons_journey() -> TestResult {
+fn kazordoon_ore_wagons_slice() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -120,41 +120,27 @@ fn kazordoon_ore_wagons_journey() -> TestResult {
         run_journey(route, async move |j| {
             use_wagon(j, paid, UseDisposition::Rejected, false).await?;
             j.assert_at(start).await?;
-            let untouched: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM game_character_quest_tracks WHERE track_key IN ($1,$2)",
+            // Only the approach from the northern station to Lost Cavern is prepared.
+            relocate(&j.owner, &j.admitted, outside).await?;
+            assert!(enter.state_ops.is_empty());
+            // quest_callback_matches rejects house tiles before checking the selector.
+            use_wagon(j, enter, UseDisposition::NothingToUse, true).await?;
+            j.assert_at(tile(outside)).await?;
+            let (tracks, grants, requests): (i64, i64, i64) = sqlx::query_as(
+                "SELECT
+                   (SELECT count(*) FROM game_character_quest_tracks WHERE track_key IN ($1,$2)),
+                   (SELECT count(*) FROM game_account_achievements WHERE achievement_key=$3),
+                   (SELECT count(*) FROM game_account_achievement_grant_requests
+                     WHERE achievement_key=$3)",
             )
             .bind(&ticket.track)
             .bind(&guard.track)
+            .bind(reward)
             .fetch_one(&j.h.pool)
             .await?;
-            assert_eq!(untouched, 0);
-            // Only the approach from the northern station to Lost Cavern is prepared.
-            relocate(&j.owner, &j.admitted, outside).await?;
-            for n in 1..=guard.minimum + 1 {
-                let (row, destination) = if n % 2 == 1 {
-                    (enter, inside)
-                } else {
-                    (leave, outside)
-                };
-                use_wagon(j, row, UseDisposition::Committed, n == guard.minimum).await?;
-                j.assert_at(tile(destination)).await?;
-                let (rides, grants, attempts): (i64, i64, i64) = sqlx::query_as(
-                    "SELECT value,
-                       (SELECT count(*) FROM game_account_achievements WHERE achievement_key=$2),
-                       (SELECT count(*) FROM game_account_achievement_grant_requests
-                         WHERE achievement_key=$2)
-                     FROM game_character_quest_tracks WHERE track_key=$1",
-                )
-                .bind(&guard.track)
-                .bind(reward)
-                .fetch_one(&j.h.pool)
-                .await?;
-                let earned = i64::from(n >= guard.minimum);
-                assert_eq!((rides, grants, attempts), (n, earned, earned), "ride {n}");
-            }
+            assert_eq!((tracks, grants, requests), (0, 0, 0));
             eprintln!(
-                "POSTGRES_WAGONS ticket refused, {} rides, one Rollercoaster grant",
-                guard.minimum + 1
+                "POSTGRES_WAGONS_SLICE city and house refused, replays inert, no credit or achievement"
             );
             Ok(())
         })
