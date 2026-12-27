@@ -340,6 +340,12 @@ pub(super) async fn record(
         if selected.down_the_drain.is_some() {
             selected.down_the_drain = Some(drawn("down_the_drain"));
         }
+        if epoch != 0 {
+            selected.encounters = oteryn_gameplay_world_change::owner::encounters::follow_recipes(
+                selected.encounters,
+                selected.recipes,
+            );
+        }
     }
     let previous: Option<(String, serde_json::Value)> = sqlx::query_as(
         "SELECT reset_epoch::text, decision FROM game_world_change_days
