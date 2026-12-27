@@ -60,74 +60,72 @@
 //! write captured later always orders after one captured earlier in the same lease, including
 //! the final write after an in-flight periodic one.
 
-use crate::map::boot::BundleCollisionIndexExt;
 #[cfg(test)]
 #[allow(unused_imports)]
 use std::sync::atomic::Ordering;
 #[cfg(test)]
 use std::time::Duration;
+#[cfg(test)]
 use std::time::Instant;
 
-use super::{ComposedFreshAdmission, operator_event, respawn_cell, respawn_cell_admissible};
+use super::{ComposedFreshAdmission, operator_event};
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::domain::CharacterRevision;
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::durability::character_death::ConsumedRespawn;
+use crate::durability::character_last_position::{FinalLastPosition, HouseLastPosition};
 #[cfg(test)]
 #[allow(unused_imports)]
-use crate::durability::character_last_position::LastPositionRecord;
-#[cfg(test)]
-#[allow(unused_imports)]
-use crate::durability::character_last_position::StoredLastPosition;
 use crate::durability::character_last_position::{
-    FinalLastPosition, HouseLastPosition, LAST_POSITION_WRITE_BATCH, LastPositionCell,
-    LastPositionWrite, LastVitals, PeriodicLastPosition, ScopedPeriodicLastPosition,
+    LastPositionCell, LastPositionRecord, LastVitals, StoredLastPosition,
 };
+#[cfg(test)]
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::fresh_admission::FreshAdmissionStore;
+#[cfg(test)]
+#[allow(unused_imports)]
+use crate::foundation::{MovementLocalPosition, WorldId};
 use {
-    crate::foundation::{
-        ChannelRuntimeV1, ExactActorRef, FirstEntryPosition, GameSessionId, MovementLocalPosition,
-        WorldId,
-    },
+    crate::foundation::{ChannelRuntimeV1, ExactActorRef, FirstEntryPosition, GameSessionId},
     oteryn_gameplay_domain::domain::carrier_values::CarrierError,
 };
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::MAX_TRACKED_SESSIONS;
-
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::LAST_POSITION_WRITE_INTERVAL;
-#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::AdmissionPosition;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::LastPositions;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::MAX_TRACKED_SESSIONS;
+#[cfg(test)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::admission_position;
 #[cfg(test)]
 #[allow(unused_imports)]
-use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::NEXT_DUE;
-#[cfg(test)]
-use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::WRITE_PASS_SLACK;
-use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::{Saved, Track};
-
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::AdmissionPosition;
-use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::cell_of;
-
-use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::Capture;
-#[cfg(test)]
-pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::RETAINED_CAPTURE_PAUSE;
-#[cfg(test)]
-pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::RetainedCaptureBoundary;
-#[cfg(test)]
-use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::retained_capture_pause;
-use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::{
-    Captured, FLUSH_ATTEMPTS, FLUSH_RETRY_PAUSE, RetainedPosition, VocationCapture,
-    WRITER_MAX_SLEEP, WRITER_MIN_PAUSE, position_of,
+use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::{
+    LAST_POSITION_WRITE_INTERVAL, NEXT_DUE, Saved, Track, WRITE_PASS_SLACK, cell_of,
 };
 #[cfg(test)]
-use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::{
-    MAX_BATCH_WORK, MAX_WRITE_BATCHES, MAX_WRITE_LAG, MAX_WRITE_PASS,
-};
-
+use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::Captured;
+use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::FLUSH_ATTEMPTS;
+use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::FLUSH_RETRY_PAUSE;
 #[cfg(test)]
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::admission_position;
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::admission::{
+    FirstEntryInput, first_entry_input, initialize_first_entry_at,
+};
+pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::admission::{
+    admitted_vitals, respawn_cell_recorded,
+};
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::capture::PRE_FINAL_POSITION_RELEASE;
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::{
+    MAX_BATCH_WORK, MAX_WRITE_BATCHES, MAX_WRITE_LAG, MAX_WRITE_PASS, WRITER_MAX_SLEEP,
+    WRITER_MIN_PAUSE,
+};
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::{
+    RETAINED_CAPTURE_PAUSE, RetainedCaptureBoundary,
+};
 
 /// The node's shutdown write of every tracked last position: requested by the node before it
 /// withdraws readiness (which fences every session write), and marked done by the gameplay seam
@@ -232,12 +230,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-mod listed;
-
-include!("last_position/admission.rs");
-
 include!("last_position/capture.rs");
-
-include!("last_position/periodic.rs");
 
 include!("last_position/tests.rs");

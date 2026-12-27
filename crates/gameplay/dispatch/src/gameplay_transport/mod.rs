@@ -674,6 +674,8 @@ pub use connection::SERVER_SCHEMA_REVISION;
 pub use monster_ai_cycle::drive_owner_spawns;
 pub use monster_plan::{MonsterPlanning, set_monster_planning};
 
+#[cfg(test)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::respawn_cell;
 use oteryn_gameplay_dispatch_core::gameplay_transport::{
     ACCEPT_ERROR_PAUSE, AdmissionRetryBudget, AuthorizedRespawn, COMMAND_HOLDER_WINDOW,
     DeathCommit, EXPIRY_ATTEMPTS, EXPIRY_MAX_BACKOFF, EXPIRY_SLACK, FRESH_ADMISSION_ROUNDS,
@@ -690,11 +692,11 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::{
     owns_fresh_session, park_command, pending_holder_busy, place_authorized_respawn_at,
     player_death_request, progression_pass_refused, record_entry_decision,
     record_entry_decision_with_holder, record_join_progress, record_join_progress_with_cause,
-    refuse_arrival, report_checkout_failure, respawn_cell, respawn_cell_admissible,
-    respawn_in_order, respawned_first_entry, retries_release, retries_training_after,
-    settle_session_death, settled_respawn_disposition, source_callback_ended,
-    transient_preparation, unix_seconds, with_fresh_command_window, within_operation,
-    without_command_parking, without_holder_wait, writes_after_progression,
+    refuse_arrival, report_checkout_failure, respawn_cell_admissible, respawn_in_order,
+    respawned_first_entry, retries_release, retries_training_after, settle_session_death,
+    settled_respawn_disposition, source_callback_ended, transient_preparation, unix_seconds,
+    with_fresh_command_window, within_operation, without_command_parking, without_holder_wait,
+    writes_after_progression,
 };
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::{
