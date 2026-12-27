@@ -42,7 +42,9 @@ fn rookie_guard_from_vascalir() -> TestResult {
 }
 
 async fn xp(w: &Walk<'_, '_, '_, '_>) -> TestResult<i64> {
-    Ok(sqlx::query_scalar("SELECT coalesce((SELECT total_experience FROM game_character_progression_state),0)::bigint").fetch_one(&w.h.pool).await?)
+    // World USE schedules the owner's refresh, which settles pending XP.
+    super::questpc8_venore_fixtures::refresh(w.owner, w.admitted).await;
+    super::questpc8_venore_fixtures::experience(w.h).await
 }
 
 async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
@@ -50,16 +52,13 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     let barn = at(&pile)?;
     let ordinal = pile.selector.native.as_ref().ok_or("barn")?.ordinal;
     let mission = &pile.storage[0].track;
-    let start = reward_callbacks::embedded_callbacks()?
-        .iter()
-        .find(|r| r.quest == pile.quest && r.key.ends_with("/rookie-start"))
-        .ok_or("Vascalir")?;
     let reward = |key: &str| {
         reward_callbacks::embedded_callbacks()?
             .iter()
             .find(|r| r.quest == pile.quest && r.key.ends_with(key))
             .ok_or_else(|| format!("missing {key}"))
     };
+    let start = reward("/rookie-start")?;
     let herbs = reward("/rookie-herbs")?;
     let delivery = reward("/rookie-herbs-delivered")?;
     let [npc, lily, hyacinth] =
@@ -68,10 +67,7 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     let _clock = w.h.root.scoped_test_quest_clock(now)?;
     eprintln!("POSTGRES_STARTED rookie_guard_from_vascalir");
     assert_eq!(w.track(mission).await?, None);
-    assert_ne!(
-        w.use_object(barn, ordinal).await?,
-        UseDisposition::Committed
-    );
+    assert_eq!(w.use_object(barn, ordinal).await?, UseDisposition::Rejected);
     assert_eq!(carried(w.h, 12724).await?, 0);
     for (id, word) in [(101, "hi"), (102, "mission"), (103, "yes"), (104, "bye")] {
         talk(w.owner, w.admitted, npc, id, word).await?;
@@ -89,11 +85,7 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         );
         assert_eq!(w.track(mission).await?, Some(i + 1));
         assert_eq!(carried(w.h, 12724).await?, 1);
-        w.pass(2)?;
-        assert_ne!(
-            w.use_object(barn, ordinal).await?,
-            UseDisposition::Committed
-        );
+        assert_eq!(w.use_object(barn, ordinal).await?, UseDisposition::Rejected);
         assert_eq!(carried(w.h, 12724).await?, 1);
         let row = callback(name)?;
         let roof = at(&row)?;
@@ -106,6 +98,7 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
             UseDisposition::Committed
         );
         assert_eq!(w.track(mission).await?, Some(i + 2));
+        assert_eq!(w.track(&row.storage[1].track).await?, Some(1));
         assert_eq!(carried(w.h, 12724).await?, 0);
         assert_eq!(xp(w).await?, before + i * 5);
     }
@@ -118,6 +111,7 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     // The report is no longer eligible, even under a fresh command ID.
     talk(w.owner, w.admitted, npc, 107, "yes").await?;
     assert_eq!(carried(w.h, 3426).await?, 1);
+    assert_eq!(w.track(mission).await?, Some(5));
     let rats = reward("/rookie-rats")?;
     let hunt = &rats.storage[1].track;
     let kills = &rats.storage[2].track;
