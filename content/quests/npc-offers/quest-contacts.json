@@ -670,6 +670,639 @@
       "reply": [
         "Have you finished helping Storkus?"
       ]
+    },
+    {
+      "npc": "oteryn:npc.lizzie",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/ancient_enemy/mission",
+          "minimum": 3,
+          "maximum": 4,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Thank you again for putting an end to that ancient lizard clan. Make sure to visit {Camilla} at her office, and talk to {Sterling} and {Emiliana} if you're in for more trouble."
+      ],
+      "any_topic": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.lizzie",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/ancient_enemy/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/ancient_enemy/lizard_commander_killed",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "The lizards still lurk inside the temple. Find and defeat their {Lizard Commander} deep within, then come back to me!"
+      ],
+      "any_topic": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.lizzie",
+      "keywords": [
+        "save",
+        "lizard"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/ancient_enemy/mission",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "We've already started, the lizards won't wait for us! Tell me about our {mission}."
+      ],
+      "any_topic": true,
+      "msg_contains": true,
+      "exclude_keywords": [
+        "mission"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.lizzie",
+      "keywords": [
+        "save",
+        "lizard",
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/ancient_enemy/mission",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Finally! I need your help here adventurer.",
+        "My research suggests there is an ancient lizard group, which poses a real threat to us here on Targuna. We need to put a stop to that NOW! Are you ready?"
+      ],
+      "any_topic": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.lizzie",
+      "keywords": [
+        "no"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Please come back when your interests might have changed for the better."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.camilla",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/ancient_enemy/camilla_reward",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Thank you again for ending the threat of those ancient lizards. Targuna is safe thanks to you."
+      ],
+      "any_topic": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.camilla",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/ancient_enemy/camilla_reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/ancient_enemy/lizard_commander_killed",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "What mission? I didn't order any mission here."
+      ],
+      "any_topic": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.camilla",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/ancient_enemy/camilla_reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/ancient_enemy/lizard_commander_killed",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "What mission? The hidden temple?! Ohh my, they were hiding inside the temple ruins on Targuna? How many you say?! How could we be so blind ...",
+        "Now tell me, did you put an end to their commander?"
+      ],
+      "any_topic": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.camilla",
+      "keywords": [
+        "no"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Then make sure to deal with that commander deep inside the temple. We can't take any risks."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.sterling",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "I do have something that's been bothering me as of late. On the closest island, Aragonia, some pirates crash landed.",
+        "Ever since they arrived, these pirates have been wreaking havoc on the surrounding islands and capturing wild turtles, including Targuna itself. Could you help me and this island by taking care of this threat with that?"
+      ],
+      "any_topic": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.sterling",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Matilda is waiting for you, just sit on her back whenever you're ready to travel to Aragonia."
+      ],
+      "any_topic": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.sterling",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Have you dealt with those pirates on Aragonia and saved the turtle eggs yet? Once you have, speak to Morla in the cave to the south of the island."
+      ],
+      "any_topic": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.sterling",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 4,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "The X that marks the spot is here on Targuna. Don't wait too long to grab the treasure, it'd be a shame if you were too late ..."
+      ],
+      "any_topic": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.sterling",
+      "keywords": [
+        "no"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Alright, come back if you change your mind."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.sterling",
+      "keywords": [
+        "no"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Alright, come back if you change your mind."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.morla",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/morla_done",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Thank you again for saving my eggs and dealing with those pirates. Go and see where that map leads you!"
+      ],
+      "any_topic": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.morla",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/morla_done",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Oh, you wandered all the way here? Talk to Sterling on Targuna, he'll tell you how you can help us."
+      ],
+      "any_topic": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.morla",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/morla_done",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 1,
+          "maximum": 5,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Yes, I indeed have a mission for you though I bet Sterling might have already told you about it.",
+        "Please take care of these pirates and collect and save my eggs around the island, did you already complete your objective?"
+      ],
+      "any_topic": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.morla",
+      "keywords": [
+        "no"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Please hurry, those pirates won't stop on their own and my eggs need saving!"
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.emiliana",
+      "keywords": [
+        "help",
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/turnips_reward",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Thank you again for your help, adventurer. Take good care of that ram of yours!"
+      ],
+      "any_topic": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.emiliana",
+      "keywords": [
+        "help",
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/turnips_reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/herald_killed",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "I can feel it already, the Herald has been defeated by your very own hands.",
+        "I can't tell you how happy I am that my wicked portal won't be the beginning of a tragedy. Here this is for you, take it as a sign of gratitude for your hard work. Would you like to have it now?"
+      ],
+      "any_topic": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.emiliana",
+      "keywords": [
+        "help",
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/turnips_reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/herald_killed",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/mission",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Go upstairs, open the door and walk through the portal. I'll be waiting for you on the other side."
+      ],
+      "any_topic": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.emiliana",
+      "keywords": [
+        "help",
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/turnips_reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/herald_killed",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/mission",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Ah yes, finally someone's ready for a real challenge. Are you willing to help me defeat the yet unknown danger inside the portal upstairs?"
+      ],
+      "any_topic": true,
+      "msg_contains": true,
+      "minimum_level": 12,
+      "failure_reply": [
+        "I respect your interest, but you're not strong enough yet for this challenge. Please come back when you're stronger."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.emiliana",
+      "keywords": [
+        "lose"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/turnips_reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You haven't earned your reward yet, there's nothing for me to replace."
+      ],
+      "any_topic": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.emiliana",
+      "keywords": [
+        "lose"
+      ],
+      "topic": 0,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/turnips_reward",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Did you lose your Bunch of Turnips? I can get you another one for 1000 gold coins. Would you like that?"
+      ],
+      "any_topic": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.emiliana",
+      "keywords": [
+        "no"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Good bye!"
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.emiliana",
+      "keywords": [
+        "no"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Good bye!"
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.emiliana",
+      "keywords": [
+        "no"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Good bye!"
+      ],
+      "msg_contains": true
     }
   ]
 }

@@ -1,5 +1,6 @@
 //! Crystal 201189f8 movements_main_continent_hint.lua and lizzie.lua.
-//! Slice ends at the missing save/yes callback. No quest progress is seeded.
+//! Slice ends when Lizzie, Sterling and Emiliana have given their missions.
+//! No quest progress is seeded.
 use super::TestResult;
 use super::classic_quests_fixtures::{install, talk};
 use super::fixture::{Harness, id};
@@ -11,6 +12,7 @@ use oteryn_gameplay_quests::quest::{
     targuna_ram::QUEST,
     world_callbacks::{self, Callback},
 };
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 use std::time::Instant;
 
@@ -63,6 +65,20 @@ async fn assert_arrival(h: &Harness, callback: &Callback) -> TestResult {
     Ok(())
 }
 
+async fn mission(h: &Harness, track: &str) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT value FROM game_character_quest_tracks
+         WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 AND track_key=$3",
+    )
+    .bind(id(41).as_slice())
+    .bind(QUEST)
+    .bind(format!(
+        "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/{track}"
+    ))
+    .fetch_one(&h.pool)
+    .await?)
+}
+
 #[test]
 fn arrival_once_then_lizzie() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
@@ -99,8 +115,17 @@ fn arrival_once_then_lizzie() -> TestResult {
                             .checked_sub(duration.unwrap_or_default())
                             .ok_or("step clock")?;
                     }
-                    // Place Lizzie within speaking distance of the player.
-                    let [npc] = install(owner, a, ["oteryn:npc.lizzie"]).await?;
+                    // Place the three quest givers within speaking distance of the player.
+                    let [npc, sterling, emiliana] = install(
+                        owner,
+                        a,
+                        [
+                            "oteryn:npc.lizzie",
+                            "oteryn:npc.sterling",
+                            "oteryn:npc.emiliana",
+                        ],
+                    )
+                    .await?;
                     assert_eq!(
                         talk(owner, a, npc, 101, "hi").await?,
                         ["Hey there. I need your help urgently, we have to {save} Targuna!"]
@@ -108,16 +133,23 @@ fn arrival_once_then_lizzie() -> TestResult {
                     // Premature confirmation must not accept a mission.
                     talk_outcome(owner, a, npc, 102, "yes").await?;
                     assert_arrival(h, &callback).await?;
-                    for (command, word) in [(103, "save"), (104, "yes")] {
-                        let outcome = talk_outcome(owner, a, npc, command, word).await?;
-                        eprintln!(
-                            "Lizzie {word}: {:?} {:?}",
-                            outcome.disposition,
-                            outcome.conversation.map(|c| c.lines)
-                        );
+                    for (command, npc, opening, track, stage) in [
+                        (103, npc, "save", "ancient_enemy/mission", 2),
+                        (106, sterling, "mission", "long_lost_treasure/mission", 1),
+                        (109, emiliana, "help", "burning_heart/mission", 1),
+                    ] {
+                        for (offset, word) in ["hi", opening, "yes"].into_iter().enumerate() {
+                            let command = command + u64::try_from(offset)?;
+                            let outcome = talk_outcome(owner, a, npc, command, word).await?;
+                            assert_eq!(
+                                outcome.disposition,
+                                NpcIntentDisposition::Ok,
+                                "{track}: {word}"
+                            );
+                        }
+                        assert_eq!(mission(h, track).await?, stage, "{track}");
                     }
-                    assert_arrival(h, &callback).await?;
-                    eprintln!("POSTGRES_CASE_EXECUTED {QUEST} arrival once, no Lizzie transition");
+                    eprintln!("POSTGRES_CASE_EXECUTED {QUEST} arrival once, then three missions");
                     Ok(())
                 })
             })

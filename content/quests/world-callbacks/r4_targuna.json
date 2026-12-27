@@ -1,0 +1,2897 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/targuna/temple-return",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 31941,
+            "y": 31928,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": {
+        "x": 31935,
+        "y": 31861,
+        "floor": -7
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/movements_temple_teleport.lua:2-23"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/matilda-to-aragonia",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 31924,
+            "y": 31904,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 5756
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": {
+        "x": 33479,
+        "y": 32734,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 1,
+          "maximum": 5,
+          "set": 2,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You should speak to Sterling before riding Matilda to Aragonia.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/movements_aragonia.lua:5-34"
+      ],
+      "success_message": "Matilda carries you across the sea to Aragonia. Defeat the pirates and rescue the turtle eggs!",
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/matilda-to-targuna",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33478,
+            "y": 32729,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 5756
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": {
+        "x": 31925,
+        "y": 31907,
+        "floor": -7
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/movements_aragonia.lua:37-59"
+      ],
+      "success_message": "Matilda carries you back across the sea to Targuna.",
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33485-32695-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33485,
+            "y": 32695,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33485,
+            "y": 32695,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33490-32692-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33490,
+            "y": 32692,
+            "floor": -8
+          },
+          "ordinal": 3,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33490,
+            "y": 32692,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33515-32691-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33515,
+            "y": 32691,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33515,
+            "y": 32691,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33518-32690-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33518,
+            "y": 32690,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33518,
+            "y": 32690,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33508-32695-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33508,
+            "y": 32695,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33508,
+            "y": 32695,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33507-32703-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33507,
+            "y": 32703,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33507,
+            "y": 32703,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33522-32695-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33522,
+            "y": 32695,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33522,
+            "y": 32695,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33520-32696-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33520,
+            "y": 32696,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33520,
+            "y": 32696,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33481-32704-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33481,
+            "y": 32704,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33481,
+            "y": 32704,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33482-32711-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33482,
+            "y": 32711,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33482,
+            "y": 32711,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33495-32709-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33495,
+            "y": 32709,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33495,
+            "y": 32709,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33494-32711-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33494,
+            "y": 32711,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33494,
+            "y": 32711,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33494-32717-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33494,
+            "y": 32717,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33494,
+            "y": 32717,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33511-32710-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33511,
+            "y": 32710,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33511,
+            "y": 32710,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33512-32709-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33512,
+            "y": 32709,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33512,
+            "y": 32709,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33513-32710-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33513,
+            "y": 32710,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33513,
+            "y": 32710,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33510-32716-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33510,
+            "y": 32716,
+            "floor": -7
+          },
+          "ordinal": 3,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33510,
+            "y": 32716,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33520-32707-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33520,
+            "y": 32707,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33520,
+            "y": 32707,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33528-32707-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33528,
+            "y": 32707,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33528,
+            "y": 32707,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33534-32710-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33534,
+            "y": 32710,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33534,
+            "y": 32710,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33527-32718-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33527,
+            "y": 32718,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33527,
+            "y": 32718,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33534-32718-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33534,
+            "y": 32718,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33534,
+            "y": 32718,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33532-32719-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33532,
+            "y": 32719,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33532,
+            "y": 32719,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33482-32729-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33482,
+            "y": 32729,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33482,
+            "y": 32729,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33481-32732-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33481,
+            "y": 32732,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33481,
+            "y": 32732,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33489-32721-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33489,
+            "y": 32721,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33489,
+            "y": 32721,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33496-32722-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33496,
+            "y": 32722,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33496,
+            "y": 32722,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33495-32727-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33495,
+            "y": 32727,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33495,
+            "y": 32727,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33493-32726-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33493,
+            "y": 32726,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33493,
+            "y": 32726,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33516-32721-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33516,
+            "y": 32721,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33516,
+            "y": 32721,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33512-32734-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33512,
+            "y": 32734,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33512,
+            "y": 32734,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33527-32727-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33527,
+            "y": 32727,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33527,
+            "y": 32727,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33530-32732-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33530,
+            "y": 32732,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33530,
+            "y": 32732,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33532-32735-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33532,
+            "y": 32735,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33532,
+            "y": 32735,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33533-32732-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33533,
+            "y": 32732,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33533,
+            "y": 32732,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33534-32737-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33534,
+            "y": 32737,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33534,
+            "y": 32737,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33521-32741-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33521,
+            "y": 32741,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33521,
+            "y": 32741,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33537-32696-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33537,
+            "y": 32696,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33537,
+            "y": 32696,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33543-32698-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33543,
+            "y": 32698,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33543,
+            "y": 32698,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33550-32710-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33550,
+            "y": 32710,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33550,
+            "y": 32710,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33552-32710-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33552,
+            "y": 32710,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33552,
+            "y": 32710,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33541-32722-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33541,
+            "y": 32722,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33541,
+            "y": 32722,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33543-32727-7",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33543,
+            "y": 32727,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33543,
+            "y": 32727,
+            "floor": -7
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33537-32729-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33537,
+            "y": 32729,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33537,
+            "y": 32729,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33541-32731-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33541,
+            "y": 32731,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33541,
+            "y": 32731,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/turtle-egg-33547-32731-8",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33547,
+            "y": 32731,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 53140
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [
+        {
+          "position": {
+            "x": 33547,
+            "y": 32731,
+            "floor": -8
+          },
+          "appearance": 53140
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/tortoise_egg_count",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Speak to Sterling or Morla before rescuing these eggs.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_tortoise_eggs.lua:7-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/treasure-chest",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 31944,
+            "y": 31924,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 53160
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/treasure_chest",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/mission",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "It's locked tight. Sterling must mark the spot on your map before you can claim this treasure.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_treasure_chest.lua:5-41"
+      ],
+      "item_reward": {
+        "item": "oteryn:item.tibia.i53074",
+        "count": 1,
+        "contents": [
+          {
+            "item": "oteryn:item.tibia.i3003",
+            "count": 1
+          }
+        ]
+      },
+      "success_message": "You have found an adventurer backpack."
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/energy-portal",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 31962,
+            "y": 31897,
+            "floor": -5
+          },
+          "ordinal": 1,
+          "appearance": 25051
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": {
+        "x": 32414,
+        "y": 32690,
+        "floor": -12
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/mission",
+          "minimum": 1,
+          "maximum": 5,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You should speak to Emiliana before stepping through the portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/movements_crimson_court.lua:5-68"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/return-portal",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32414,
+            "y": 32691,
+            "floor": -12
+          },
+          "ordinal": 1,
+          "appearance": 25051
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": {
+        "x": 31962,
+        "y": 31898,
+        "floor": -5
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/movements_crimson_court.lua:9-11"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/targuna/lever-area",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32424,
+            "y": 32652,
+            "floor": -14
+          },
+          "ordinal": 3,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": {
+        "x": 32432,
+        "y": 32656,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/herald_killed",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You cannot enter the room beyond ... yet.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/movements_crimson_court.lua:13-90"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    }
+  ]
+}
