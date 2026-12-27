@@ -102,7 +102,7 @@
         }
       ],
       "reply": [
-        "Ask the beggar in Edron about the inventor and bring back any plans you find."
+        "Ask the beggar in Edron about the {device} and bring back any plans you find."
       ],
       "effects": [
         {
@@ -149,7 +149,7 @@
         }
       ],
       "reply": [
-        "The beggar in Edron knows about the device. Ask him about his work."
+        "Ask the beggar in Edron about the {device}."
       ],
       "effects": [],
       "sources": [
@@ -287,9 +287,14 @@
         }
       ],
       "reply": [
-        "Bring two gold coins and ask me again."
+        "Bring two gold coins and ask me again about my work as a {scientist}."
       ],
-      "effects": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/shoddy_beggar.lua:77-103"
       ],
