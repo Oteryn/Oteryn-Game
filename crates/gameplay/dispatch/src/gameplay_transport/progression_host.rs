@@ -227,7 +227,7 @@ impl ProgressionHost for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     async fn query(&self, admitted: AdmittedSession) -> CharacterInfoReply {
-        crate::gameplay_transport::premium_overview::query(self, admitted).await
+        oteryn_gameplay_dispatch_core::gameplay_transport::premium_overview::query(self, admitted).await
     }
 
     async fn read_displayed_effects(

@@ -69,6 +69,9 @@ impl<'o, 'a, 'f, 's, H> std::ops::Deref for SocialOwner<'o, 'a, 'f, 's, H> {
     }
 }
 
+/// Boss key, two storage steps and the exit tile of the Beregar victory.
+pub type BeregarVictory = (&'static str, (i32, i32), (i32, i32), (u16, u16, i8));
+
 /// What the social features need from owners that the core does not hold. The dispatch implements
 /// it.
 pub trait SocialHost: Sync {
@@ -165,7 +168,7 @@ pub trait SocialHost: Sync {
         catalogue: Option<&QuestStateCatalogue>,
     ) -> impl Future<Output = Result<Vec<CommittedQuestTransition>, CharacterProgressionError>> + Send;
 
-    fn beregar_victory(&self) -> (&'static str, (i32, i32), (i32, i32), (u16, u16, i8));
+    fn beregar_victory(&self) -> BeregarVictory;
 
     fn boss_objective_recipients(
         &self,

@@ -3,7 +3,6 @@
 use super::capabilities::OfferedCapability;
 #[cfg(test)]
 use oteryn_protocol_oteryn::skill_progress::CAPABILITY_SKILL_PROGRESS_V1;
-#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::skill_progress::offered;
 
 macro_rules! authority_methods {

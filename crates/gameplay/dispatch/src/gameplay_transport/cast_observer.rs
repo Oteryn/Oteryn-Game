@@ -10,10 +10,6 @@ pub(super) use oteryn_gameplay_dispatch_social::gameplay_transport::cast_observe
 use oteryn_gameplay_dispatch_social::gameplay_transport::cast_observer::{
     observer_input_result, write_immediate_frame,
 };
-pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::cast_observer::ingress;
-use oteryn_gameplay_dispatch_combat::gameplay_transport::cast_observer::{
-    observer_input_result, write_immediate_frame,
-};
 use oteryn_gameplay_social::cast::{
     Content, Error,
     service::{Operation, Reply},
