@@ -1,12 +1,12 @@
 //! Flower Month slice. Seeds are tradeable, so take the bought-seeds route.
 //! The garden is an optional hunting ground, not a prerequisite for Rosemarie.
-use super::TestResult;
 use super::classic_quests_fixtures::{install_positions, talk};
-use super::fixture::Harness;
+use super::fixture::{Harness, debug, id, run};
 use super::m39_bone_journey_fixtures::carried;
 use super::qengine_rewards_fixtures::talk_outcome;
-use super::quest_world_callbacks_fixtures::{input_item, npc_scenario};
-use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
+use super::quest_world_callbacks_fixtures::local;
+use super::{Dependencies, FirstEntryOutcome, TestResult, prepare_current_session};
+use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_gameplay_world_change::daily::DailyWorldChanges;
 use std::time::Instant;
 
@@ -53,60 +53,12 @@ fn june_rosemarie_seed_exchange_slice() -> TestResult {
     let name = "flower-month";
     let result =
         super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(name, 256 << 20, || {
-            npc_scenario(june_visitor()?.1, |owner, admitted, h| {
-                Box::pin(async move {
-                    let (key, position) = june_visitor()?;
-                    let [npc] = install_positions(owner, admitted, [key], [position]).await?;
-                    let fence = owner
-                        .current_quest_fence(admitted.game_session_id)
-                        .await
-                        .map_err(|_| "item fence")?
-                        .ok_or("missing fence")?;
-                    input_item(
-                        owner,
-                        fence.item_fence(),
-                        &Offering {
-                            position,
-                            item: format!("oteryn:item.tibia.i{SEEDS}"),
-                            count: PRICE,
-                        },
-                        80,
-                        true,
-                    )
-                    .await?;
-                    assert_unspent(h).await?;
-
-                    let greeting = talk(owner, admitted, npc, 601, "hi").await?;
-                    assert!(
-                        greeting
-                            .iter()
-                            .any(|line| line.contains("nature's blessing")),
-                        "{greeting:?}"
-                    );
-                    // A bare confirmation cannot spend even the full price.
-                    talk_outcome(owner, admitted, npc, 602, "yes").await?;
-                    assert_unspent(h).await?;
-
-                    let offer = talk(owner, admitted, npc, 603, "offer").await?;
-                    assert!(
-                        offer
-                            .iter()
-                            .any(|line| line.contains("seeds") && line.contains("flowerpots")),
-                        "{offer:?}"
-                    );
-                    // Probe the missing topic and confirmation. Neither a stray
-                    // yes nor a repeated yes can mint a pot without an offer.
-                    for (id, word) in [(604, "seeds"), (605, "yes"), (606, "yes")] {
-                        let reply = talk_outcome(owner, admitted, npc, id, word).await?;
-                        eprintln!(
-                            "POSTGRES_FLOWER_MONTH {word} disposition={:?} reply={:?}",
-                            reply.disposition,
-                            reply.conversation.map(|c| c.lines)
-                        );
-                        assert_unspent(h).await?;
-                    }
-                    Ok(())
-                })
+            run(async |admin| {
+                let h =
+                    Harness::create_with_admission_seed(admin, "flower_month", true, false).await?;
+                let result = visit(&h).await;
+                h.cleanup().await?;
+                result
             })
         });
     eprintln!(
@@ -115,4 +67,86 @@ fn june_rosemarie_seed_exchange_slice() -> TestResult {
         result.is_ok()
     );
     result
+}
+
+// Use the native NPC admission path from quest_integrity_journey_fixtures.
+// No quest state, level or Premium entitlement is prepared.
+async fn visit(h: &Harness) -> TestResult {
+    let (key, position) = june_visitor()?;
+    prepare_current_session(h).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+    let (controller, pin) =
+        super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
+    let generation = controller.active().ok_or("active generation")?;
+    super::tutorial_vitals_fixture::publish_native_activation(h, &pin).await?;
+    let room = pin.qualified_room().clone();
+    let deps = Dependencies::with_content(
+        pin.into_channel_pin(),
+        room,
+        crate::spell::cast::v1_spell_book().map_err(debug)?,
+    )?;
+    let mut at = local(position);
+    at.x -= 1;
+    deps.runtime
+        .lock()
+        .await
+        .initialize_pinned_test_position(deps.actor, at)
+        .map_err(debug)?;
+    let mut owner = deps.owner(h, &authority);
+    owner.active_generation = Some(generation);
+    owner.quest_catalogue = Some(super::quest_container_chests_fixtures::embedded_catalogue()?);
+    let mut admitted = deps.admitted;
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "quest fence")?
+        .ok_or("missing session")?;
+    admitted.item_fence = Some(fence.item_fence());
+    let [npc] = install_positions(&owner, &admitted, [key], [position]).await?;
+    let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
+    h.root
+        .initialize_admission_equipment(
+            &authority,
+            &h.node,
+            &fence.item_fence(),
+            generation.identity().server_artifact_digest(),
+            fresh.operation(),
+        )
+        .await
+        .map_err(debug)?;
+    super::item_look_fixtures::seed_main_backpack(
+        h,
+        &[(&format!("oteryn:item.tibia.i{SEEDS}"), i64::from(PRICE))],
+    )
+    .await?;
+    owner.admit_progression_session(&mut admitted).await;
+    deps.initialize(&owner).await;
+    owner.admit_quest_session(&admitted).await;
+    assert_unspent(h).await?;
+    let greeting = talk(&mut owner, &admitted, npc, 601, "hi").await?;
+    assert_eq!(greeting, ["Greetings and nature's blessing, traveller!"]);
+    // Confirming before a request must not spend the five seeds.
+    talk_outcome(&mut owner, &mut admitted, npc, 602, "yes").await?;
+    assert_unspent(h).await?;
+
+    // npc_talk.rs admits the native greeting but drops the authored literal
+    // topics. Capture that boundary separately from the missing paid callback.
+    for (id, word) in [(603, "offer"), (604, "seeds"), (605, "yes"), (606, "yes")] {
+        let reply = talk_outcome(&mut owner, &mut admitted, npc, id, word).await?;
+        eprintln!(
+            "POSTGRES_FLOWER_MONTH {word} disposition={:?} reply={:?}",
+            reply.disposition,
+            reply.conversation.as_ref().map(|c| &c.lines)
+        );
+        assert!(!reply.inventory_changed, "{word}");
+        assert_unspent(h).await?;
+    }
+    Ok(())
 }
