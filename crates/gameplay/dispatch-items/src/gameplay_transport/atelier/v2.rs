@@ -7,6 +7,7 @@ use crate::durability::character_wheel::{WheelPresentationRead, WheelRuleset};
 use crate::gameplay_transport::atelier::{AtelierWireReply, project_atelier_board};
 use crate::gameplay_transport::host::{ItemsHost, ItemsOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession;
+use oteryn_gameplay_dispatch_core::gameplay_transport::wheel_allocation::FencedWheelChange;
 use oteryn_gameplay_progression::atelier::{AtelierRefusal, vessels};
 use oteryn_gameplay_progression::wheel::{WheelIneligibility, WheelRefusal};
 use oteryn_protocol_oteryn::atelier as v1;
@@ -398,5 +399,137 @@ pub fn quality_code(quality: oteryn_gameplay_progression::atelier::GemQuality) -
         oteryn_gameplay_progression::atelier::GemQuality::Lesser => 0,
         oteryn_gameplay_progression::atelier::GemQuality::Regular => 1,
         oteryn_gameplay_progression::atelier::GemQuality::Greater => 2,
+    }
+}
+
+impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
+    pub async fn atelier_v2_wire(
+        &self,
+        admitted: AdmittedSession,
+        kind: u32,
+        payload: &[u8],
+    ) -> AtelierWireReply {
+        if !admitted
+            .continuity
+            .selected_capabilities
+            .contains(wire::CAPABILITY_GEM_ATELIER_V2)
+        {
+            return AtelierWireReply::Rejected;
+        }
+        let choice = admitted
+            .continuity
+            .selected_capabilities
+            .contains(wire::CAPABILITY_GEM_RESHAPE_CHOICE);
+        if kind == wire::COMMAND_TYPE_RESOLVE_RESHAPE {
+            return if choice {
+                self.resolve_reshape(admitted, payload).await
+            } else {
+                AtelierWireReply::Rejected
+            };
+        }
+        // Lock and paid requests carry the v1 bytes and run through the one Atelier writer.
+        let (v1_kind, replace, reshape) = match kind {
+            wire::COMMAND_TYPE_ATELIER_V2_QUERY if wire::decode_query(payload).is_ok() => {
+                (v1::COMMAND_TYPE_ATELIER_QUERY, None, None)
+            }
+            wire::COMMAND_TYPE_ATELIER_V2_SET_LOCK if wire::decode_set_lock(payload).is_ok() => {
+                (v1::COMMAND_TYPE_ATELIER_SET_LOCK, None, None)
+            }
+            wire::COMMAND_TYPE_ATELIER_V2_MUTATE if wire::decode_mutate(payload).is_ok() => {
+                (v1::COMMAND_TYPE_ATELIER_MUTATE, None, None)
+            }
+            wire::COMMAND_TYPE_ATELIER_V2_REPLACE_VESSEL => {
+                let Ok(request) = wire::decode_replace_vessel(payload) else {
+                    return AtelierWireReply::RejectedWithDetail(Reason::InvalidRequest);
+                };
+                (v1::COMMAND_TYPE_ATELIER_QUERY, Some(request), None)
+            }
+            wire::COMMAND_TYPE_ATELIER_V2_RESHAPE => {
+                let Ok(request) = wire::decode_reshape(payload) else {
+                    return AtelierWireReply::RejectedWithDetail(Reason::InvalidRequest);
+                };
+                (v1::COMMAND_TYPE_ATELIER_MUTATE, None, Some(request))
+            }
+            _ => return AtelierWireReply::RejectedWithDetail(Reason::InvalidRequest),
+        };
+        let vessel_refusal = match replace {
+            None => None,
+            Some(request) => match self.host.replace_vessel(admitted, request).await {
+                FencedWheelChange::Done(refusal) => refusal.map(wheel_refusal),
+                FencedWheelChange::RecordedRefusal(mut bytes, reason) => {
+                    append_command_refusal_detail(
+                        &mut bytes,
+                        &admitted.continuity.selected_capabilities.to_vec(),
+                        wheel_refusal(reason),
+                    );
+                    return board_wire_reply(bytes);
+                }
+                FencedWheelChange::Rejected(reason) => {
+                    return AtelierWireReply::RejectedWithDetail(reason);
+                }
+                FencedWheelChange::Unavailable => return AtelierWireReply::Unavailable,
+            },
+        };
+        let v1_payload: &[u8] = if v1_kind == v1::COMMAND_TYPE_ATELIER_QUERY {
+            &[]
+        } else {
+            payload
+        };
+        let reply = match &reshape {
+            Some(request) => self.reshape(admitted, request, choice).await,
+            None => {
+                self.atelier_v1_wire(
+                    admitted,
+                    v1_kind,
+                    v1_payload,
+                    kind == wire::COMMAND_TYPE_ATELIER_V2_QUERY,
+                )
+                .await
+            }
+        };
+        let (bytes, refusal) = match reply {
+            AtelierWireReply::Payload(bytes) => (bytes, vessel_refusal),
+            AtelierWireReply::RefusedPayload(bytes, reason) => {
+                (bytes, vessel_refusal.or(Some(reason)))
+            }
+            AtelierWireReply::RecordedRefusal(reply) => {
+                return recorded_atelier_board(reply.board, admitted);
+            }
+            other => return other,
+        };
+        let Ok(reply) = v1::decode_reply(&bytes) else {
+            return AtelierWireReply::Unavailable;
+        };
+        // Quotes ride on query replies only (contract); a Replace Vessel reply carries none.
+        let quotes = kind == wire::COMMAND_TYPE_ATELIER_V2_QUERY;
+        let offer = if choice && (quotes || reshape.is_some() && !reply.refused) {
+            let Some(fence) = admitted.item_fence else {
+                return AtelierWireReply::RejectedWithDetail(Reason::AuthorityChanged);
+            };
+            match self
+                .root
+                .read_reshape_offer(self.character, fence.character_id, None)
+                .await
+            {
+                // A paid receipt can outlive its choice. Send only the unresolved
+                // offer, and bind mutation replies to their own occurrence.
+                Ok(offer) => offer.filter(|offer| {
+                    reshape
+                        .as_ref()
+                        .is_none_or(|request| offer.id == request.occurrence)
+                }),
+                Err(_) => return AtelierWireReply::Unavailable,
+            }
+        } else {
+            None
+        };
+        match self
+            .atelier_v2_reply(admitted, reply, refusal, quotes, offer.as_ref())
+            .await
+        {
+            Some(bytes) => AtelierWireReply::Payload(bytes),
+            // The refresh may already have committed initialization.
+            None => AtelierWireReply::Unavailable,
+        }
     }
 }

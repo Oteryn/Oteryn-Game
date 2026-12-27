@@ -2,7 +2,17 @@
 
 use super::task_board::host::AdmissionOwners;
 use super::task_board::host::AdmittedSession;
+use oteryn_gameplay_progression::wheel::WheelRefusal;
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
+
+/// The outcome of one fenced Wheel write: a rule refusal or a commit is a reply; anything
+/// else ends the request without one.
+pub enum FencedWheelChange {
+    Done(Option<WheelRefusal>),
+    RecordedRefusal(Vec<u8>, WheelRefusal),
+    Rejected(RefusalDetail),
+    Unavailable,
+}
 
 impl AdmissionOwners<'_, '_, '_> {
     /// The admitted Character's current item fence when the actor may use the Wheel now: the

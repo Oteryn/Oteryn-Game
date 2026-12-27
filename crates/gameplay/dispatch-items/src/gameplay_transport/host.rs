@@ -4,7 +4,6 @@ use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::{ItemProfileRecord, NativeGameplayState};
 use crate::domain::premium::PremiumGate;
 use crate::durability::character_equipment::{EquipmentSnapshot, HotkeyPress};
-use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::command_replay::CommandReceipt;
 use crate::durability::consume_transform::{ConsumeTransformRequest, ConsumeTransformResult};
 use crate::durability::house_hireling::HirelingLampInput;
@@ -19,7 +18,6 @@ use crate::durability::{CheckoutOutcome, CheckoutResult, DurabilityError};
 use crate::foundation::{
     ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
-use crate::gameplay_transport::atelier::{GemBuildAttempt, GemBuildCommand, GemBuildOutcome};
 use crate::gameplay_transport::inspection::InspectionRetry;
 use crate::gameplay_transport::item_use::from_memory::{CarriedUse, Turn};
 use crate::map::WorldBase;
@@ -44,9 +42,10 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
     LaneGroundError, LoopGroundOverlay,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::RotationReply;
+use oteryn_gameplay_dispatch_core::gameplay_transport::wheel_allocation::FencedWheelChange;
 use oteryn_gameplay_progression::condition_potions::PotionCondition;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
-use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
+use oteryn_protocol_oteryn::atelier::v2;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, WorldObjectTarget};
 use std::any::Any;
 use std::future::Future;
@@ -95,15 +94,6 @@ pub trait ItemsHost: ImbuementHost + Sync {
         session: GameSessionId,
     ) -> impl Future<Output = CombatLockFact>;
 
-    fn commit_gem_build_at(
-        &self,
-        session: GameSessionId,
-        command: GemBuildCommand<'_>,
-        at_temple: bool,
-        expected: Option<CurrentCharacterItemFence>,
-        refusal: Option<RefusalDetail>,
-    ) -> impl Future<Output = GemBuildAttempt>;
-
     fn committed_equipment_move(
         &self,
         actor: ExactActorRef,
@@ -129,12 +119,6 @@ pub trait ItemsHost: ImbuementHost + Sync {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> impl Future<Output = ()>;
-
-    fn finish_gem_build(
-        &self,
-        session: GameSessionId,
-        result: GemBuildAttempt,
-    ) -> impl Future<Output = Result<GemBuildOutcome, CharacterProgressionError>>;
 
     fn finish_house_clue(
         &self,
@@ -476,4 +460,10 @@ pub trait ItemsHost: ImbuementHost + Sync {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> impl Future<Output = Option<EquipmentSnapshot>>;
+
+    fn replace_vessel(
+        &self,
+        admitted: AdmittedSession,
+        request: v2::ReplaceVesselRequest,
+    ) -> impl Future<Output = FencedWheelChange>;
 }

@@ -2,24 +2,14 @@
 
 use crate::gameplay_transport::host::{ProgressionHost, ProgressionOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::wheel_allocation::FencedWheelChange;
 use oteryn_gameplay_progression::atelier::vessels as gem_vessels;
-use oteryn_gameplay_progression::wheel::WheelRefusal;
-use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 use oteryn_protocol_oteryn::wheel as wire;
 
 #[derive(Debug)]
 pub enum WheelAllocationReply {
     Rejected,
     Payload(Vec<u8>),
-    Unavailable,
-}
-
-/// The outcome of one fenced Wheel write: a rule refusal or a commit is a reply; anything
-/// else ends the request without one.
-pub enum FencedWheelChange {
-    Done(Option<WheelRefusal>),
-    RecordedRefusal(Vec<u8>, WheelRefusal),
-    Rejected(RefusalDetail),
     Unavailable,
 }
 
