@@ -1,9 +1,7 @@
 //! Literal Outburst source recipe through the shared native handoff owner.
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::ComposedFreshAdmission;
 use crate::content::bosses::activity_template::QualifiedActivityRoomTemplate;
 use crate::durability::activity_handoff::ActivityRefusal;
-use crate::durability::activity_handoff::boss_room::BossRoomDefinition;
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::outburst_entry::is_outburst;
 use oteryn_gameplay_dispatch_quests::gameplay_transport::outburst_entry::source;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -27,23 +25,5 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         active
             .qualify_outburst_activity_template(room, revision)
             .map_err(|_| ActivityRefusal::ContentUnavailable)
-    }
-
-    pub(super) async fn prepare_outburst_catalogue(
-        &self,
-        admitted: AdmittedSession,
-        key: &str,
-    ) -> Result<(), ActivityRefusal> {
-        self.quests()
-            .prepare_outburst_catalogue(admitted, key)
-            .await
-    }
-    pub(super) async fn ensure_outburst_definition_runtime(
-        &self,
-        definition: &BossRoomDefinition,
-    ) -> Result<(), ActivityRefusal> {
-        self.quests()
-            .ensure_outburst_definition_runtime(definition)
-            .await
     }
 }

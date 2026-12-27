@@ -89,10 +89,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                             else {
                                 return GuildReply::Rejected;
                             };
-                            let Some((status, _)) = self
-                                .host
-                                .boss_activity_start(admitted, command_id, &key)
-                                .await
+                            let Some((status, _)) =
+                                self.boss_activity_start(admitted, command_id, &key).await
                             else {
                                 return GuildReply::Unavailable;
                             };

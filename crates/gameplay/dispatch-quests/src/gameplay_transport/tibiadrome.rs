@@ -5,11 +5,18 @@
 
 pub mod modifiers;
 
-use crate::durability::tibiadrome as rules;
+use crate::durability::tibiadrome::{self as rules, Record};
 use crate::foundation::{
-    ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
+    ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::NativeItemWeights;
+use oteryn_gameplay_dispatch_core::gameplay_transport::tibiadrome::{Battle, Live};
+use oteryn_gameplay_entities::runtime_actor_carrier::tibiadrome_modifiers::drome_wave_opponent;
+use oteryn_protocol_oteryn::arena::{self as wire, DromeAction as A};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 pub fn walkable(
     owner: &QuestOwner<'_, '_, '_, '_, impl QuestHost>,
@@ -130,6 +137,545 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .then_some(result);
         }
         None
+    }
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    pub async fn drome_command(
+        &self,
+        admitted: AdmittedSession,
+        id: u64,
+        action: A,
+        payload: &[u8],
+    ) -> Option<Vec<u8>> {
+        let actor = admitted.runtime_actor?;
+        let supplied = admitted.item_fence?;
+        if !admitted
+            .continuity
+            .selected_capabilities
+            .contains(wire::CAPABILITY_ARENA_V1)
+            || supplied.connection_generation.get() != admitted.continuity.connection_generation
+        {
+            return None;
+        }
+        let command = CommandRef::new(admitted.game_session_id, CommandId::new(id).ok()?);
+        let _gate = self.states.tibiadrome.command.lock().await;
+        let mut fence = self
+            .current_quest_fence(admitted.game_session_id)
+            .await
+            .ok()??;
+        if fence.item_fence() != supplied {
+            return None;
+        }
+        let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
+        fence.expected_character_revision = slot.cursor(self.root, self.character).await.ok()?;
+        let at_shop = {
+            let runtime = self.runtime.lock().await;
+            if runtime.owner_fence().is_err()
+                || runtime
+                    .player_control_facts(actor, admitted.game_session_id)
+                    .ok()?
+                    .control_loss
+                    .is_some()
+                || runtime.binding().runtime_scope() != fence.runtime_scope
+                || runtime.binding().scope_generation() != fence.scope_ownership_generation
+                || !runtime
+                    .bound_attacker_lease(actor, admitted.game_session_id)
+                    .is_ok_and(|lease| {
+                        lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                            && lease.generation() == fence.character_lease_generation
+                    })
+            {
+                return None;
+            }
+            at_hall(runtime.read_actor_position(actor).ok()?.position())
+        };
+        let read = self
+            .root
+            .read_tibiadrome(self.character, self.holder, fence, command, payload)
+            .await
+            .ok()?;
+        if let Some(reply) = read.replay {
+            if !read.state.active
+                && !self
+                    .drome_exit(actor, admitted.game_session_id, false)
+                    .await
+            {
+                return None;
+            }
+            return wire::project_drome_result(&reply).ok();
+        }
+        let purchase = if let A::Buy(selector) = action {
+            Some(selector)
+        } else {
+            None
+        };
+        let reward = if let Some(selector) = purchase {
+            rules::shop_reward(selector).map(|(item, _)| (rules::shop_key(command), item))
+        } else if action == A::ClaimPotion {
+            read.potion.map(|(rotation, claimed, item)| {
+                (
+                    format!("oteryn:reward.tibiadrome.{rotation}.{claimed}"),
+                    item,
+                )
+            })
+        } else {
+            None
+        };
+        let requested_reward = reward.is_some();
+        if at_shop
+            && !read.state.active
+            && let Some((key, item)) = reward
+            && let Some(request) = self.drome_reward_request(command, key, item).await
+        {
+            let native = self.active_generation?.native_gameplay()?;
+            return self
+                .root
+                .claim_drome_reward(
+                    self.character,
+                    self.holder,
+                    fence,
+                    request,
+                    payload.to_vec(),
+                    purchase,
+                    &NativeItemWeights(native).with_suspended_imbuements(&self.0, None),
+                )
+                .await
+                .ok();
+        }
+        let before = read.state;
+        let mut after = before.clone();
+        let rotation = read.now / rules::ROTATION_SECONDS;
+        // A newly seen Character has no unplayed historical rotations to settle.
+        if after == Record::default() {
+            after.progress.rotation = rotation;
+        }
+        if !read.rotation_points_eligible {
+            after.progress.waves = 0;
+        }
+        after.progress.rotate(rotation);
+        let mut disposition = 1;
+        let premium = self
+            .host
+            .session_premium_gate(admitted.game_session_id)
+            .await
+            .premium_current();
+        let level = self
+            .root
+            .read_character_progression(self.character, fence.character_id)
+            .await
+            .ok()?
+            .map_or(0, |p| p.level);
+        {
+            let mut runtime = self.runtime.lock().await;
+            tick(self, &mut runtime);
+            let mut live = self.states.tibiadrome.live.lock().ok()?;
+            if after.active {
+                let current = live
+                    .get(&admitted.game_session_id)
+                    .filter(|l| l.actor == actor && l.run == after.run);
+                if let Some(current) = current {
+                    let battle = current.battle.lock().ok()?;
+                    if after.progress.rotation == before.progress.rotation
+                        && battle.clears > after.completed
+                    {
+                        // Manual combat.md:264: each missed clear adds one
+                        // starting level; the latest wave level is a single floor.
+                        // Match the durable server-cadence settlement calculation.
+                        let count = battle.clears - after.completed;
+                        let level = battle.completed.saturating_add(1);
+                        after.progress.reached_level(level);
+                        after.progress.start =
+                            after.progress.start.saturating_add(count).max(level);
+                        after.progress.waves = after.progress.waves.saturating_add(count);
+                        after.completed = battle.clears;
+                    }
+                    after.wave = battle.wave;
+                    after.preparing = battle.preparing;
+                    after.expires = read.now.saturating_add(
+                        u32::try_from(
+                            battle
+                                .deadline
+                                .saturating_duration_since(Instant::now())
+                                .as_secs(),
+                        )
+                        .ok()?,
+                    );
+                    if current.ended || battle.ended {
+                        after.active = false;
+                        after.progress.finish(read.now);
+                    }
+                } else {
+                    // oteryn-choice: a restart cancels an unfinished battle and applies its cooldown;
+                    // only server-observed completed waves already committed remain creditable.
+                    after.active = false;
+                    after.progress.finish(read.now);
+                }
+                if after.progress.rotation != before.progress.rotation {
+                    after.active = false;
+                }
+            }
+            match action {
+                A::Status => {}
+                A::Enter if !after.active => {
+                    if !rules::eligible(level, premium) {
+                        disposition = 3;
+                    } else if after.progress.cooldown_until > read.now {
+                        disposition = 4;
+                    } else if live.values().filter(|l| !l.ended).count() >= 5
+                        || live.values().any(|l| {
+                            !l.ended
+                                && l.battle.lock().is_ok_and(|b| {
+                                    b.rotation != rotation
+                                        || !b.preparing
+                                        || !b.opponents.is_empty()
+                                        || b.clears > 0
+                                })
+                        })
+                    {
+                        disposition = 5;
+                    } else {
+                        let at = runtime.read_actor_position(actor).ok()?.position();
+                        let vitals = self
+                            .states
+                            .spell_states
+                            .try_lock()
+                            .ok()?
+                            .get(&runtime, actor, admitted.game_session_id)?
+                            .vitals();
+                        let requested_run =
+                            crate::durability::arena_match::identity(command, b"drome");
+                        // A participant joins a preparing battle only from its gathering area;
+                        // elsewhere in the hall the Enter is refused, never the connection.
+                        let outside_gathering = live.values().find(|l| !l.ended).is_some_and(|l| {
+                            l.battle.lock().is_ok_and(|battle| {
+                                at.floor != battle.center.floor
+                                    || at.x.abs_diff(battle.center.x) > 3
+                                    || at.y.abs_diff(battle.center.y) > 3
+                            })
+                        });
+                        if outside_gathering {
+                            disposition = 2;
+                        } else if let Some(modifier_context) = modifiers::qualified_context(
+                            self,
+                            &runtime,
+                            requested_run,
+                            after.progress.rotation,
+                            at,
+                        ) {
+                            let existing = live
+                                .values()
+                                .find(|l| !l.ended)
+                                .map(|l| (l.run, Arc::clone(&l.battle)));
+                            let (run, battle) = existing.unwrap_or_else(|| {
+                                (
+                                    requested_run,
+                                    Arc::new(Mutex::new(Battle {
+                                        modifiers: Some(modifier_context),
+                                        rotation,
+                                        modifier_deaths: Vec::new(),
+                                        center: at,
+                                        opponents: Vec::new(),
+                                        wave: after.progress.start,
+                                        completed: after.progress.start,
+                                        clears: 0,
+                                        preparing: true,
+                                        deadline: Instant::now()
+                                            + Duration::from_secs(u64::from(
+                                                rules::PREPARATION_SECONDS,
+                                            )),
+                                        wave_deadline_ms: 0,
+                                        ended: false,
+                                    })),
+                                )
+                            });
+                            {
+                                let mut battle = battle.lock().ok()?;
+                                battle.wave = battle.wave.min(after.progress.start);
+                                battle.completed = battle.wave.saturating_sub(1);
+                                after.completed = battle.clears;
+                                after.wave = battle.wave;
+                            }
+                            after.run = run;
+                            after.session = *admitted.game_session_id.as_bytes();
+                            after.generation = fence.scope_ownership_generation.get();
+                            after.active = true;
+                            after.preparing = true;
+                            after.expires = read.now.saturating_add(rules::PREPARATION_SECONDS);
+                            live.insert(
+                                admitted.game_session_id,
+                                Live {
+                                    actor,
+                                    run,
+                                    origin: at,
+                                    battle,
+                                    ended: false,
+                                    persisted: 0,
+                                    health: vitals.health,
+                                    mana: vitals.mana,
+                                },
+                            );
+                            runtime.set_tibiadrome(actor, true).ok()?;
+                            if let Some(modifiers) = &live
+                                .get(&admitted.game_session_id)?
+                                .battle
+                                .lock()
+                                .ok()?
+                                .modifiers
+                            {
+                                runtime
+                                    .bind_tibiadrome_modifiers(actor, run, modifiers.selected())
+                                    .ok()?;
+                            }
+                            self.states
+                                .spell_states
+                                .try_lock()
+                                .ok()?
+                                .get_mut(&runtime, actor, admitted.game_session_id)?
+                                .drome_practice = true;
+                        } else {
+                            // No admitted native pool/room: never grant a legacy arena substitute.
+                            disposition = 6;
+                        }
+                    }
+                }
+                A::Leave if after.active => {
+                    after.active = false;
+                    after.progress.finish(read.now);
+                }
+                A::LowerStart if !after.active && at_shop => {
+                    after.progress.start = after.progress.start.saturating_sub(5);
+                }
+                A::Buy(17..=18) if !after.active && at_shop => {
+                    disposition = 1;
+                }
+                A::ClaimPotion | A::Buy(_) => {
+                    disposition = if !at_shop {
+                        2
+                    } else if requested_reward {
+                        6
+                    } else {
+                        7
+                    };
+                }
+                _ => {
+                    disposition = 2;
+                }
+            }
+            // Keep the physical reservation through the durable attempt. A failed commit is retried
+            // against the same run rather than spawning another set of opponents.
+        }
+        let cosmetics = {
+            let runtime = self.runtime.lock().await;
+            self.active_generation
+                .and_then(|g| g.native_gameplay())
+                .filter(|n| n.source_digest() == runtime.content_pin().server_artifact_digest())
+                .and_then(|n| n.cosmetics())
+                .cloned()
+        };
+        let reply = self
+            .root
+            .commit_tibiadrome(
+                self.character,
+                self.holder,
+                fence,
+                command,
+                payload.to_vec(),
+                before,
+                after.clone(),
+                disposition,
+                cosmetics,
+                modifiers::hazards::snapshot(self, admitted.game_session_id),
+            )
+            .await
+            .ok()?;
+        if !after.active
+            && !self
+                .drome_exit(actor, admitted.game_session_id, false)
+                .await
+        {
+            return None;
+        }
+        wire::project_drome_result(&reply).ok()
+    }
+}
+
+pub fn tick(owner: &QuestOwner<'_, '_, '_, '_, impl QuestHost>, runtime: &mut ChannelRuntimeV1) {
+    tick_at(owner, runtime, Instant::now());
+}
+pub fn tick_at(
+    owner: &QuestOwner<'_, '_, '_, '_, impl QuestHost>,
+    runtime: &mut ChannelRuntimeV1,
+    now: Instant,
+) {
+    let Ok(mut live) = owner.states.tibiadrome.live.lock() else {
+        return;
+    };
+    for (session, current) in live.iter_mut() {
+        if current.ended {
+            continue;
+        }
+        let present = runtime
+            .player_control_facts(current.actor, *session)
+            .is_ok();
+        let center = match current.battle.lock() {
+            Ok(battle) => battle.center,
+            Err(_) => {
+                current.ended = true;
+                continue;
+            }
+        };
+        let inside = runtime.read_actor_position(current.actor).is_ok_and(|p| {
+            p.position().floor == center.floor
+                && p.position().x.abs_diff(center.x) <= 6
+                && p.position().y.abs_diff(center.y) <= 6
+        });
+        if !present || !inside {
+            current.ended = true;
+        }
+    }
+    let mut visited = std::collections::HashSet::new();
+    for current in live.values() {
+        if !visited.insert(current.run) {
+            continue;
+        }
+        let players = live
+            .values()
+            .filter(|l| l.run == current.run && !l.ended)
+            .count();
+        let Ok(mut battle) = current.battle.lock() else {
+            continue;
+        };
+        if battle.ended {
+            continue;
+        }
+        // Manual combat.md:255,279: the committed native kills, rather
+        // than the later observer cadence, decide the 120-second wave result.
+        let defeated_in_time = !battle.preparing
+            && !battle.opponents.is_empty()
+            && battle.opponents.iter().all(|target| {
+                let deaths = runtime.borrow_combat_death();
+                deaths.projected_death(*target).is_ok()
+                    && deaths
+                        .projected_death_at_ms(*target)
+                        .is_ok_and(|at| at.is_some_and(|at| at <= battle.wave_deadline_ms))
+            });
+        // Manual combat.md:255,264: native victory earns one clear immediately.
+        // Corpse effects may await their HP owner, and participant exit must not
+        // erase an already completed wave. Keep physical advancement below gated.
+        if defeated_in_time && (battle.clears == 0 || battle.completed < battle.wave) {
+            battle.completed = battle.wave;
+            battle.clears = battle.clears.saturating_add(1);
+        }
+        if players == 0 || (!battle.preparing && now >= battle.deadline && !defeated_in_time) {
+            battle.ended = true;
+            for target in battle.opponents.drain(..) {
+                let _ = runtime.remove_arena_opponent(target);
+            }
+            continue;
+        }
+        let modifier_players: Vec<_> = live
+            .iter()
+            .filter(|(_, member)| member.run == current.run && !member.ended)
+            .map(|(session, member)| (member.actor, *session))
+            .collect();
+        modifiers::deaths(runtime, &mut battle, &modifier_players);
+        if !battle.preparing {
+            modifiers::tick(owner, runtime, &mut battle, &modifier_players);
+        }
+        if defeated_in_time
+            && battle
+                .modifiers
+                .as_ref()
+                .is_none_or(|modifiers| modifiers.settled())
+        {
+            battle.wave = battle.wave.saturating_add(1);
+            for target in battle.opponents.drain(..) {
+                let _ = runtime.remove_arena_opponent(target);
+            }
+            battle.modifier_deaths.clear();
+            // ARENA1 A4/RL-08: reaching300 has the ordinary left-battle
+            // settlement, after crediting clear299 and before preparing300.
+            if battle.wave >= rules::MAX_WAVE {
+                battle.ended = true;
+                battle.preparing = false;
+                continue;
+            }
+            battle.preparing = true;
+            battle.deadline = now + Duration::from_secs(u64::from(rules::PREPARATION_SECONDS));
+        }
+        if battle.preparing && now >= battle.deadline {
+            let count = rules::monster_count(players).unwrap_or(0);
+            let placements: Vec<_> = battle_cells(owner, runtime, battle.center)
+                .into_iter()
+                .filter(|at| runtime.native_summon_cell_free(*at))
+                .take(count)
+                .collect();
+            for (index, at) in placements.into_iter().enumerate() {
+                let Some(role) = drome_wave_opponent(current.run, battle.wave, index as u64) else {
+                    break;
+                };
+                let key = role.key();
+                #[cfg(any(test, feature = "test-support"))]
+                let fixture_key = modifiers::test_context::mechanics_test_opponent(
+                    &owner.states.tibiadrome,
+                    index,
+                );
+                #[cfg(any(test, feature = "test-support"))]
+                let key = fixture_key.as_deref().unwrap_or(key);
+                if let Ok(target) = runtime.spawn_arena_opponent(key, at, |r, p| {
+                    Some(walkable(owner, r, p) && r.native_summon_cell_free(p))
+                }) {
+                    if runtime
+                        .scale_tibiadrome_opponent(target, battle.wave)
+                        .is_err()
+                    {
+                        let _ = runtime.remove_arena_opponent(target);
+                        break;
+                    }
+                    if let Some(modifiers) = &battle.modifiers
+                        && runtime
+                            .bind_tibiadrome_modifiers(target, current.run, modifiers.selected())
+                            .is_err()
+                    {
+                        let _ = runtime.remove_arena_opponent(target);
+                        break;
+                    }
+                    battle.opponents.push(target);
+                }
+            }
+            if battle.opponents.len() != count {
+                for target in battle.opponents.drain(..) {
+                    let _ = runtime.remove_arena_opponent(target);
+                }
+                battle.ended = true;
+            } else {
+                let wave = battle.wave;
+                if let Some(modifiers) = &mut battle.modifiers
+                    && !modifiers.begin_wave(wave, owner.owner_now().get(), players)
+                {
+                    battle.ended = true;
+                }
+                if battle.opponents.iter().any(|actor| {
+                    runtime
+                        .begin_drome_native_wave(*actor, owner.owner_now().get(), battle.center)
+                        .is_err()
+                }) {
+                    battle.ended = true;
+                }
+                battle.preparing = false;
+                battle.deadline = now + Duration::from_secs(u64::from(rules::WAVE_SECONDS));
+                // The projection's ms clock is the same runtime clock_origin;
+                // this remains exact when observation is delayed or retried.
+                battle.wave_deadline_ms = u64::try_from(
+                    battle
+                        .deadline
+                        .saturating_duration_since(owner.clock_origin)
+                        .as_millis(),
+                )
+                .unwrap_or(u64::MAX);
+            }
+        }
     }
 }
 
@@ -289,7 +835,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let _gate = self.states.tibiadrome.command.lock().await;
         let snapshot = {
             let mut runtime = self.runtime.lock().await;
-            self.host.tick(&mut runtime);
+            tick(self, &mut runtime);
             let Ok(mut live) = self.states.tibiadrome.live.lock() else {
                 return false;
             };

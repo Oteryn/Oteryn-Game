@@ -1,20 +1,15 @@
 //! Literal Rotten Blood source recipes through the shared native handoff owner.
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::ComposedFreshAdmission;
 use crate::content::bosses::activity_template::{
     PinnedActivitySourceRoom as Room, QualifiedActivityRoomTemplate,
 };
 use crate::durability::activity_handoff::ActivityRefusal;
-use crate::durability::activity_handoff::boss_room::BossRoomDefinition;
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::rotten_blood_entry::is_rotten_blood;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::rotten_blood_entry::soul_war_source;
 use oteryn_gameplay_dispatch_quests::gameplay_transport::rotten_blood_entry::source;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn rotten_blood_source_qualified(&self, key: &str) -> bool {
-        self.quests().rotten_blood_source_qualified(key).await
-    }
     pub(super) fn rotten_blood_template(
         &self,
         key: &str,
@@ -50,23 +45,5 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .qualify_rotten_blood_activity_template(room, revision, kind)
                 .map_err(|_| ActivityRefusal::ContentUnavailable)
         }
-    }
-    pub(super) async fn prepare_rotten_blood_catalogue(
-        &self,
-        admitted: AdmittedSession,
-        key: &str,
-        command_id: u64,
-    ) -> Result<(), ActivityRefusal> {
-        self.quests()
-            .prepare_rotten_blood_catalogue(admitted, key, command_id)
-            .await
-    }
-    pub(super) async fn ensure_rotten_blood_definition_runtime(
-        &self,
-        definition: &BossRoomDefinition,
-    ) -> Result<(), ActivityRefusal> {
-        self.quests()
-            .ensure_rotten_blood_definition_runtime(definition)
-            .await
     }
 }

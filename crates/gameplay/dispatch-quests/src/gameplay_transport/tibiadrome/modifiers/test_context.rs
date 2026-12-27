@@ -1,10 +1,15 @@
 //! Explicit mechanics-only fixture; never a production native-pool grant.
-use super::*;
+use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
+use crate::gameplay_transport::host::{QuestHost, QuestOwner};
+use crate::gameplay_transport::tibiadrome::walkable;
+use oteryn_gameplay_dispatch_core::gameplay_transport::tibiadrome::Drome;
+use oteryn_gameplay_dispatch_core::gameplay_transport::tibiadrome::modifiers::ModifierOwner;
+use oteryn_gameplay_entities::runtime_actor_carrier::tibiadrome_modifiers::{
+    DromeModifier, DromeModifierState,
+};
 use std::sync::atomic::Ordering;
 
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::tibiadrome::modifiers::test_context::select;
-
-pub(in super::super) fn mechanics_test_opponent(drome: &Drome, index: usize) -> Option<String> {
+pub fn mechanics_test_opponent(drome: &Drome, index: usize) -> Option<String> {
     let legacy_fixture = drome.mechanics_test_context.load(Ordering::Acquire)
         && !drome.mechanics_test_native_pool.load(Ordering::Acquire);
     legacy_fixture.then(|| {
@@ -12,8 +17,8 @@ pub(in super::super) fn mechanics_test_opponent(drome: &Drome, index: usize) -> 
         format!("oteryn:creature.{}", pool[index % pool.len()])
     })
 }
-pub(super) fn context(
-    _owner: &ComposedFreshAdmission<'_, '_, '_>,
+pub fn context(
+    _owner: &QuestOwner<'_, '_, '_, '_, impl QuestHost>,
     _runtime: &ChannelRuntimeV1,
     _run: [u8; 16],
     _players: usize,

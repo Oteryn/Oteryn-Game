@@ -4,8 +4,9 @@ use crate::content::QualifiedNativeEntryRoom;
 use crate::content::bosses::activity_template::{PinnedActivitySourceRoom, QualifiedActivityRoomTemplate};
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
-use crate::durability::{CheckoutResult, DurabilityError, HolderBusy, arena_match};
-use crate::durability::activity_handoff::ActivityRefusal;
+use crate::durability::{CheckoutResult, DurabilityError, HolderBusy};
+use crate::durability::activity_handoff::{ActivityEnterRequest, ActivityRefusal, ActivityReturnReason};
+use crate::durability::activity_handoff::boss_room::BossRoomDefinition;
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::character_last_position::FinalLastPosition;
 use crate::durability::command_replay::CommandReceipt;
@@ -14,16 +15,16 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::monster_turn_facts::{FactArea, MonsterTurnFacts};
 use crate::durability::quest_world_callback::QuestWorldContext;
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot};
-use crate::gameplay_transport::arena_match::ArenaCaller;
-use crate::gameplay_transport::boss_activity::BossActivityResult;
+use crate::domain::premium::PremiumGate;
+use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot, RuntimeScopeRefV1};
 use crate::gameplay_transport::quest_callbacks::{CallbackGuards, QuestToolUse};
 use crate::gameplay_transport::quest_callbacks::scene_items::{PreparedSceneItems, SceneItem};
 use crate::gameplay_transport::quest_callbacks::scripts::{BossWaits, Guards};
 use crate::gameplay_transport::raid_live::RaidEffectProgress;
 use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
-use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::RegisteredRuntime;
+use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::{ActivityRefusalPrune, RegisteredRuntime};
+use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity::{NativeActivityCommit, NativeActivityOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::adventurers_stone::StoneMove;
 use oteryn_gameplay_dispatch_core::gameplay_transport::combat_lock_fact::CombatLockFact;
@@ -38,13 +39,12 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator
 use oteryn_gameplay_encounter_rules::raid::source_claustrophobic::Raid;
 use oteryn_gameplay_quests::quest::quest_scripts::Script;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position, Trigger};
-use oteryn_protocol_oteryn::arena::ArenaAction;
 use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use oteryn_protocol_oteryn::world_spatial::WorldSpatialObservation;
 use std::sync::Arc;
 use std::future::Future;
-use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
+use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::{Hosted, ImbuementHost};
 
 /// The owners of one admission as the quest features use them.
 pub struct QuestOwner<'o, 'a, 'f, 's, H>(pub Hosted<'o, 'a, 'f, 's, H>);
@@ -58,7 +58,10 @@ impl<'o, 'a, 'f, 's, H> std::ops::Deref for QuestOwner<'o, 'a, 'f, 's, H> {
 }
 
 /// What the quest features need from the composed admission. The dispatch implements it.
-pub trait QuestHost: Sync {
+pub trait QuestHost: ImbuementHost + Sync {
+    /// Why the activity owner could not answer; only its own log reads it.
+    type ActivityError: Send;
+
     fn admits(
         &self,
         map: &BundleMap,
@@ -74,23 +77,6 @@ pub trait QuestHost: Sync {
         native: &NativeGameplayState,
         areas: &[FactArea],
     ) -> impl Future<Output = Option<Arc<MonsterTurnFacts>>>;
-
-    fn arena_match_native(
-        &self,
-        caller: ArenaCaller,
-        cause: arena_match::MatchCause,
-        action: ArenaAction,
-        payload: &[u8],
-        expected: Option<MovementPositionSnapshot>,
-        native_permit: Option<&SpellLanePermit>,
-    ) -> impl Future<Output = Option<Vec<u8>>>;
-
-    fn boss_activity_start(
-        &self,
-        admitted: AdmittedSession,
-        id: u64,
-        payload: &[u8],
-    ) -> impl Future<Output = BossActivityResult>;
 
     fn callback_content(&self) -> &[Callback];
 
@@ -292,8 +278,6 @@ pub trait QuestHost: Sync {
         daily_passage_arrival: bool,
     ) -> impl Future<Output = MovementPositionSnapshot>;
 
-    fn tick(&self, runtime: &mut ChannelRuntimeV1);
-
     fn tick_primal_pods(&self, runtime: &mut ChannelRuntimeV1, now_ms: u64);
 
     fn probe_loop_move_receipt(
@@ -330,4 +314,54 @@ pub trait QuestHost: Sync {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> impl Future<Output = Option<EquipmentSnapshot>>;
+
+    fn session_premium_gate(&self, session: GameSessionId) -> impl Future<Output = PremiumGate>;
+
+    fn activity_connection(&self, session: GameSessionId) -> Option<AdmittedSession>;
+
+    #[allow(clippy::result_unit_err)]
+    fn activity_owners(&self) -> Result<Vec<RegisteredRuntime<'_>>, ()>;
+
+    fn activity_runtime(
+        &self,
+        scope: RuntimeScopeRefV1,
+        generation: u64,
+    ) -> Option<RegisteredRuntime<'_>>;
+
+    fn boss_room_native_ready(runtime: &ChannelRuntimeV1, definition: &BossRoomDefinition) -> bool;
+
+    fn ensure_activity_template_runtime(
+        &self,
+        definition: &BossRoomDefinition,
+    ) -> impl Future<Output = Result<(), ActivityRefusal>>;
+
+    fn enter_native_boss_activity(
+        &self,
+        request: ActivityEnterRequest,
+        wire: [u8; 32],
+    ) -> impl Future<Output = Result<NativeActivityOutcome, Self::ActivityError>>;
+
+    fn log_native_activity_error(command_id: u64, error: Self::ActivityError);
+
+    fn prune_refused_activity_attempts(
+        &self,
+        policy: ActivityRefusalPrune,
+    ) -> impl Future<Output = Result<(), ()>>;
+
+    #[allow(clippy::result_unit_err)]
+    fn publish_activity_commit(&self, commit: &NativeActivityCommit) -> Result<(), ()>;
+
+    fn retry_native_activity(
+        &self,
+        admitted: AdmittedSession,
+        command: u64,
+        activity_key: &str,
+    ) -> impl Future<Output = Result<Option<NativeActivityOutcome>, Self::ActivityError>>;
+
+    fn return_native_activity(
+        &self,
+        admitted: AdmittedSession,
+        command_id: u64,
+        reason: ActivityReturnReason,
+    ) -> impl Future<Output = Result<NativeActivityOutcome, ()>>;
 }

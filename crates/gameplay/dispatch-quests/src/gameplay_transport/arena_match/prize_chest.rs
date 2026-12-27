@@ -90,7 +90,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let cause = CommandRef::new(command.game_session_id, id);
         // Without an answer the claim may have been saved: its receipt settles this USE.
         let Some(result) = self
-            .host
             .arena_match_native(caller, cause.into(), claim, &payload, None, None)
             .await
             .and_then(|bytes| wire::decode_match_result(&bytes).ok())
