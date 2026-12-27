@@ -330,7 +330,9 @@ impl HostOwner {
         let explicit_character = if let Some(trace) = &self.automation_trace {
             // Qualification exercises OAuth and the ordinary Play button on each run.
             config.automation_trace = Some(trace.clone());
-            config.device_sessions = Default::default();
+            if !super::automation::keeps_sign_in() {
+                config.device_sessions = Default::default();
+            }
             false
         } else {
             explicit_character

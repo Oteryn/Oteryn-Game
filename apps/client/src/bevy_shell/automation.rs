@@ -140,6 +140,7 @@ impl Run {
             log: Rc::clone(&self.log),
             status: Rc::clone(&self.status),
             trace,
+            keeps_sign_in: keeps_sign_in(),
             channel: std::env::var("OTERYN_CHANNEL")
                 .ok()
                 .filter(|channel| !channel.is_empty()),
@@ -245,6 +246,8 @@ struct Runner {
     log: Rc<RefCell<File>>,
     status: Rc<Cell<Status>>,
     trace: Trace,
+    /// The run may use the remembered sign-in of its profile.
+    keeps_sign_in: bool,
     channel: Option<String>,
     reported: u8,
     screen_ready: bool,
@@ -319,7 +322,8 @@ impl Runner {
         }
         let observation = Observation {
             available,
-            oauth_received: Milestone::OauthRedirectReceived.observed(flags),
+            // A remembered device signs in without a browser, so no redirect ever arrives.
+            oauth_received: self.keeps_sign_in || Milestone::OauthRedirectReceived.observed(flags),
             character_selected: Milestone::CharacterSelected.observed(flags),
             admitted: Milestone::Admitted.observed(flags),
             snapshot_committed: Milestone::SnapshotCommitted.observed(flags),
@@ -413,6 +417,12 @@ struct Controls<'w, 's> {
     nodes: Query<'w, 's, &'static InheritedVisibility, With<Node>>,
     windows: Query<'w, 's, Entity, With<PrimaryWindow>>,
     keys: MessageWriter<'w, KeyboardInput>,
+}
+
+/// `OTERYN_SCENARIO_KEEP_SIGN_IN=1` lets a run use the profile's remembered sign-in, so repeated
+/// runs of the live tester need no browser. Off by default: qualification exercises OAuth.
+pub(super) fn keeps_sign_in() -> bool {
+    std::env::var_os("OTERYN_SCENARIO_KEEP_SIGN_IN").is_some_and(|value| value == "1")
 }
 
 impl Controls<'_, '_> {

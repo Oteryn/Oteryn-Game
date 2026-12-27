@@ -262,12 +262,22 @@ pub(super) struct Indicator(Entity);
 #[derive(Resource)]
 pub(crate) struct BuiltInFont;
 
+const BUNDLED_FONT: &[u8] = include_bytes!("login/art/barlow-condensed-semibold.ttf");
 pub(super) const EXTERNAL_FONT: &str = "fonts/verdanab.ttf";
 
 pub(crate) fn install_font_fallback(app: &mut App, assets: &std::path::Path) {
     if !assets.join(EXTERNAL_FONT).is_file() {
-        app.insert_resource(BuiltInFont);
+        app.insert_resource(BuiltInFont)
+            .add_systems(PreStartup, bundle_font);
     }
+}
+
+/// Bevy's own default font has no Polish letters, so an installation without the external font
+/// uses a bundled one for every text that names no font.
+fn bundle_font(mut fonts: ResMut<Assets<Font>>) -> Result {
+    let font = Font::from_bytes(BUNDLED_FONT.to_vec());
+    fonts.insert(&Handle::default(), font)?;
+    Ok(())
 }
 
 pub(crate) fn ui_font(assets: &AssetServer, fallback: bool) -> Handle<Font> {
