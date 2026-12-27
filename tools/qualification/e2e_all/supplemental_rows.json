@@ -82,7 +82,8 @@
     ["A03", "Casts by vocation, observer cues and a gem reshape"],
     ["A10", "House access, transfer offers, furniture, mailbox and reward wall"],
     ["A12", "Market sell offer, partial fill, coin buy offer and Store claims"],
-    ["A13", "Clock, rain, personal light and damage number in the desktop scene"]
+    ["A13", "Clock, rain, personal light and damage number in the desktop scene"],
+    ["A01", "Level door and earned quest door"]
   ],
   "client": [
     ["N01", "House guest list capture"],
