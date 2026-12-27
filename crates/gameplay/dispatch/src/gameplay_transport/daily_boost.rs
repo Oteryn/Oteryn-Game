@@ -3,41 +3,11 @@ use super::task_board::host::{AdmittedSession, ComposedFreshAdmission};
 use crate::durability::DurabilityError;
 use crate::foundation::RuntimeScopeRefV1;
 use oteryn_protocol_oteryn::daily_boost as wire;
-
-#[derive(Debug)]
-pub enum DailyBoostReply {
-    Rejected,
-    Busy,
-    Payload(Vec<u8>),
-    Unavailable,
-}
-
+pub use oteryn_gameplay_dispatch_progression::gameplay_transport::daily_boost::{DailyBoostReply};
 #[cfg(test)]
-tokio::task_local! {
-    pub(in crate::gameplay_transport) static PRE_DAILY_BOOST_REPLY: super::task_board::host::RetryBarrier;
-}
-
-pub(super) fn offered(
-    base: &[super::task_board::host::OfferedCapability],
-    available: bool,
-) -> Vec<super::task_board::host::OfferedCapability> {
-    let mut offers: Vec<_> = base
-        .iter()
-        .copied()
-        .filter(|c| c.id != wire::CAPABILITY_DAILY_BOOST_V1)
-        .collect();
-    if available {
-        let at = offers.partition_point(|c| c.id < wire::CAPABILITY_DAILY_BOOST_V1);
-        offers.insert(
-            at,
-            super::task_board::host::OfferedCapability {
-                id: wire::CAPABILITY_DAILY_BOOST_V1,
-                requires: &[],
-            },
-        );
-    }
-    offers
-}
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_progression::gameplay_transport::daily_boost::PRE_DAILY_BOOST_REPLY;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::daily_boost::offered;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[cfg(test)]

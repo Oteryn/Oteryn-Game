@@ -1,8 +1,11 @@
 //! Everything that the progression uses from the rest of the transport. The other files of this
 //! feature name no module outside it, except in tests.
+use crate::content::creature_reward::CreatureRewardTable;
 use crate::domain::CharacterId;
 use crate::domain::premium::PremiumGate;
 use crate::durability::DurabilityError;
+use crate::durability::character_wheel::WheelChangeRequest;
+use crate::durability::cyclopedia_character::combat::CombatSnapshotReceipt;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::{ItemUseError, ItemUseInventory};
 use crate::durability::spell_owner_commit::SpellLanePermit;
@@ -10,14 +13,18 @@ use crate::foundation::ExactActorRef;
 use crate::foundation::{CommandRef, GameSessionId};
 use crate::gameplay_transport::daily_reward::DailyRewardSessions;
 use crate::gameplay_transport::task_board::CachedCatalogue;
+use crate::gameplay_transport::wheel_allocation::FencedWheelChange;
 use oteryn_gameplay_dispatch_core::gameplay_transport::SessionProgressionBinding;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::character_info::CharacterInfoReply;
+use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::OwnerCopies;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_admission::QuestSession;
 use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_proficiency::WeaponProficiencyDispatch;
 use oteryn_protocol_oteryn::charm_progression::catalogue::Page;
+use oteryn_protocol_oteryn::cyclopedia_character;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use std::collections::HashMap;
 use std::future::Future;
@@ -130,19 +137,6 @@ pub trait ProgressionHost: Sync {
     fn player_trade_physical(&self, session: GameSessionId, item: Option<[u8; 16]>) -> bool;
     fn progression_binding(&self, session: GameSessionId)
     -> Option<Arc<SessionProgressionBinding>>;
-    fn save_weapon_proficiency(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        force: bool,
-    ) -> impl Future<Output = TrainingSave>;
-    fn save_weapon_proficiency_with_budget(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        force: bool,
-        budget: &AdmissionRetryBudget<'_>,
-    ) -> impl Future<Output = TrainingSave>;
     /// The carried tree as this attempt first read it.
     fn use_inventory(
         &self,
@@ -184,4 +178,41 @@ pub trait ProgressionHost: Sync {
     fn task_board_lane_after_kills(
         &self,
     ) -> impl Future<Output = CheckoutOutcome<Option<SpellLanePermit>>>;
+
+    fn cyclopedia_movement_speed(
+        &self,
+        admitted: AdmittedSession,
+        fence: CurrentCharacterItemFence,
+    ) -> impl Future<Output = Option<cyclopedia_character::MovementSpeed>>;
+
+    fn query(&self, admitted: AdmittedSession) -> impl Future<Output = CharacterInfoReply>;
+
+    fn read_displayed_effects(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = Result<Option<AdmissionEffects>, ()>>;
+
+    fn refresh_cyclopedia_combat(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        expected_fence: Option<CurrentCharacterItemFence>,
+    ) -> impl Future<Output = Result<CombatSnapshotReceipt, ()>>;
+
+    fn refresh_wheel_vitals(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = bool>;
+
+    fn reward_table(&self) -> &CreatureRewardTable;
+
+    fn wheel_fenced_change(
+        &self,
+        admitted: AdmittedSession,
+        item_fence: CurrentCharacterItemFence,
+        request: WheelChangeRequest,
+        permit: SpellLanePermit,
+    ) -> impl Future<Output = FencedWheelChange>;
 }
