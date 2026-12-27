@@ -39,6 +39,11 @@ pub enum MovementGoal {
     },
 }
 
+/// Crystal201189f `configmanager.cpp:294` `deSpawnRadius`.
+const DESPAWN_RADIUS: u16 = 50;
+/// Crystal201189f `monster.cpp:1588` `doRandomStep`.
+const RANDOM_STEP_MILLIS: u64 = 1_000;
+
 pub(crate) const CARDINALS: [CardinalStep; 4] = [
     CardinalStep::North,
     CardinalStep::East,
@@ -269,6 +274,15 @@ impl super::CreatureAiState {
                         anchor: self.anchor,
                         radius: wander.radius_tiles,
                         interval_ms: wander.interval_ms,
+                    },
+                    // Crystal 201189f8 `monster.cpp:1049-1071,1558-1592`: an awake monster,
+                    // hostile or not, that has nobody to follow (a player in a protection
+                    // zone, or one it may not attack yet) steps at random, a second or
+                    // more apart, inside its despawn radius.
+                    _ if !self.is_summon => MovementGoal::Wander {
+                        anchor: self.anchor,
+                        radius: DESPAWN_RADIUS,
+                        interval_ms: RANDOM_STEP_MILLIS,
                     },
                     _ => MovementGoal::Stand,
                 },

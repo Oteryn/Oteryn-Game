@@ -29,7 +29,6 @@ use oteryn_gameplay_dispatch_trade::gameplay_transport::player_trade::{
     TradeHost, TradeOwner, TradeSpellStates,
 };
 use oteryn_protocol_oteryn::player_trade::{Intent, ResultCode, State};
-use oteryn_protocol_oteryn::world_spatial::StepDirection;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::ops::Deref;
 use std::sync::Arc;
@@ -226,16 +225,9 @@ impl TradeHost for ComposedFreshAdmission<'_, '_, '_> {
                 motion: None,
                 display_name: None,
                 health_percent: 100,
-                direction: match runtime
-                    .read_actor_position(e.actor)
-                    .ok()
-                    .and_then(|at| at.facing())
-                {
-                    Some(crate::foundation::MovementFacing::North) => StepDirection::North,
-                    Some(crate::foundation::MovementFacing::East) => StepDirection::East,
-                    Some(crate::foundation::MovementFacing::West) => StepDirection::West,
-                    Some(crate::foundation::MovementFacing::South) | None => StepDirection::South,
-                },
+                direction: oteryn_gameplay_dispatch_core::gameplay_transport::world_spatial::shown_direction(
+                    &runtime, e.actor,
+                ),
                 kind,
                 identity: e.actor.placement_identity(),
                 generation: e.generation,
