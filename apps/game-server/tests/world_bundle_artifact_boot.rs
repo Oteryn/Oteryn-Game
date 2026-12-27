@@ -132,6 +132,8 @@ fn every_encounter_layer_boots(root: &Path, data: &[u8], pins: &BootPins, world:
             })
             .expect("the day's map")
     };
+    // One boot decodes the whole World: every day of the table runs on its own thread.
+    let mut days = Vec::new();
     for encounter in encounters::definitions() {
         for open in [true, false] {
             let (epoch, selection, recipes) = (1..=64)
@@ -142,20 +144,29 @@ fn every_encounter_layer_boots(root: &Path, data: &[u8], pins: &BootPins, world:
                     (encounter.is_open(selection) == open).then_some((epoch, selection, recipes))
                 })
                 .expect("a day with this layer");
-            assert_eq!(boot(epoch, selection, recipes).broken_encounter(), None);
+            days.push((epoch, selection, recipes, None));
             if open {
                 // The draw of another day, sealed, on a map whose recipe opened the encounter.
                 let sealed = (1..=64)
                     .map(|epoch| daily::roll_calendar(world.as_bytes(), epoch, 12, 27).encounters)
                     .find(|drawn| !encounter.is_open(*drawn))
                     .expect("a sealed draw");
-                assert_eq!(
-                    boot(epoch, sealed, recipes).broken_encounter(),
-                    Some((encounter.key.as_str(), encounter.sealed_layer.as_str()))
-                );
+                let broken = (encounter.key.as_str(), encounter.sealed_layer.as_str());
+                days.push((epoch, sealed, recipes, Some(broken)));
             }
         }
     }
+    std::thread::scope(|scope| {
+        for (epoch, selection, recipes, broken) in days {
+            let boot = &boot;
+            std::thread::Builder::new()
+                .stack_size(64 << 20)
+                .spawn_scoped(scope, move || {
+                    assert_eq!(boot(epoch, selection, recipes).broken_encounter(), broken);
+                })
+                .expect("start a day");
+        }
+    });
 }
 
 #[test]
