@@ -395,6 +395,16 @@ async fn journey(h: &Harness) -> TestResult {
         }),
     )
     .await?;
+    let key = crate::map::view::placement_key(tile(target.position), target.ordinal)
+        .ok_or("crane placement")?;
+    assert!(
+        crate::gameplay_transport::quest_callbacks::matches(
+            owner.bundle_map().ok_or("ship map")?,
+            &crane,
+            key
+        ),
+        "retained crane must match the bait callback"
+    );
     let item = native
         .item_index()
         .and_then(|idx| idx.definition_ref("Item", bait, "definition-r1"))
@@ -410,13 +420,14 @@ async fn journey(h: &Harness) -> TestResult {
         use_with_position: None,
     })
     .map_err(debug)?;
-    let (after, result, _) = super::rust_lottery_fixtures::exchange(
+    // Keep the client connected through the result, including map resyncs.
+    owner.clock_origin -= Duration::from_secs(2);
+    let (after, result, _) = super::item_craft_fixtures::exchange(
         owner,
         *admitted,
         admitted.continuity.next_command_id,
         &payload,
         Some(item),
-        None,
     )
     .await?;
     *admitted = after;
