@@ -9,37 +9,47 @@ use super::item_view::ItemKey;
 use super::session_ingress::{ItemMutationReceipt, SessionCommands, UseReceipt};
 use super::use_receipt_recovery::HouseGuildCommandReceipt;
 use crate::content::NativeEntryMovementCells;
+use crate::domain::CharacterId;
 use crate::domain::premium::PremiumGate;
 use crate::durability::DurabilityError;
+use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::character_last_position::FinalLastPosition;
+use crate::durability::character_last_position::LastPositionRecord;
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence,
 };
 use crate::durability::command_replay::CommandReceipt;
-use crate::durability::house_scope_handoff::HouseId;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::prey::PreyCatalogue;
 use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::durability::{CheckoutResult, DurabilityRoot};
 use crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1;
 use crate::foundation::{
     ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, RuntimeScopeRefV1,
 };
 use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
+use crate::spell::Vocation;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmissionRefusal;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::join_recovery::UnpublishedJoin;
+use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::AdmissionPosition;
+use oteryn_gameplay_dispatch_core::gameplay_transport::list_end::Leaving;
+use oteryn_gameplay_dispatch_core::gameplay_transport::spell_character_facts::CastFactsLoad;
+use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::ClockCheckpointError;
 use oteryn_gameplay_dispatch_house::gameplay_transport::house_query::host::{
     HouseHost, HouseOwner,
 };
-use oteryn_gameplay_dispatch_house::gameplay_transport::house_transfer::admission::unpublished::SavedHousePlacement;
+use oteryn_gameplay_dispatch_house::gameplay_transport::house_transfer::admission::source::HouseSourceViews;
+use oteryn_gameplay_domain::domain::hireling::food::GourmetConditions;
 use oteryn_protocol_oteryn::house::{self as wire, HouseDisposition as D};
 use oteryn_protocol_oteryn::prey;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::future::Future;
 use std::ops::DerefMut;
+use std::time::Duration;
 
 #[path = "house_query/host.rs"]
 pub(super) mod host;
@@ -267,15 +277,6 @@ impl HouseHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::finish_channel_entry(self, source, request).await
     }
 
-    async fn place_saved_house(
-        &self,
-        fence: CurrentCharacterItemFence,
-        house: &HouseId,
-        placement: &SavedHousePlacement,
-    ) -> Result<bool, DurabilityError> {
-        ComposedFreshAdmission::place_saved_house(self, fence, house, placement).await
-    }
-
     fn prey_catalogue(&self) -> Option<PreyCatalogue> {
         ComposedFreshAdmission::prey_catalogue(self)
     }
@@ -320,6 +321,225 @@ impl HouseHost for ComposedFreshAdmission<'_, '_, '_> {
         fence: CurrentCharacterGameplayFence,
     ) -> Result<(), CharacterProgressionError> {
         ComposedFreshAdmission::resume_pending_player_death_items(self, permit, fence).await
+    }
+
+    async fn admission_wheel_vital_bonuses(
+        &self,
+        character: CharacterId,
+        account: Option<[u8; 16]>,
+        vocation: &str,
+        level: u32,
+    ) -> Option<(u32, u32)> {
+        ComposedFreshAdmission::admission_wheel_vital_bonuses(
+            self, character, account, vocation, level,
+        )
+        .await
+    }
+
+    async fn admit_quest_session(&self, admitted: &AdmittedSession) {
+        ComposedFreshAdmission::admit_quest_session(self, admitted).await;
+    }
+
+    async fn checkpoint_equipment_clock(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+    ) -> Result<(), ClockCheckpointError> {
+        ComposedFreshAdmission::checkpoint_equipment_clock(self, actor, session, force).await
+    }
+
+    async fn ensure_source_map_initialized(&self) -> bool {
+        ComposedFreshAdmission::ensure_source_map_initialized(self).await
+    }
+
+    async fn fresh_house_selection(
+        &self,
+        supported: &[u32],
+    ) -> Option<oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::SelectedCapabilities>
+    {
+        ComposedFreshAdmission::fresh_house_selection(self, supported).await
+    }
+
+    async fn install_admission_suppressions(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        effects: Option<AdmissionEffects>,
+    ) -> Option<()> {
+        ComposedFreshAdmission::install_admission_suppressions(
+            self, runtime, actor, session, effects,
+        )
+        .await
+    }
+
+    async fn leave_list(
+        &self,
+        fences: impl IntoIterator<Item = CurrentCharacterItemFence>,
+        wait: Duration,
+    ) -> Option<Leaving<'_>> {
+        ComposedFreshAdmission::leave_list(self, fences, wait).await
+    }
+
+    async fn load_character_cast_facts(
+        &self,
+        root: &DurabilityRoot,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+    ) -> CastFactsLoad {
+        oteryn_gameplay_dispatch_combat::gameplay_transport::spell_character_facts::load_character_cast_facts(root, authority, character_id).await
+    }
+
+    fn monk_values_of(&self, vocation: Vocation, stored: (u8, u64)) -> (u8, u64) {
+        crate::gameplay_transport::monk_save::monk_values_of(vocation, stored)
+    }
+
+    async fn prepare_house_source(
+        &self,
+        source: AdmittedSession,
+    ) -> Result<HouseSourceViews, AdmissionRefusal> {
+        ComposedFreshAdmission::prepare_house_source(self, source).await
+    }
+
+    async fn prepare_house_transfer_checkpoints(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Result<bool, DurabilityError> {
+        ComposedFreshAdmission::prepare_house_transfer_checkpoints(self, actor, session).await
+    }
+
+    async fn read_admission_effects(
+        &self,
+        session: GameSessionId,
+    ) -> Result<Option<AdmissionEffects>, ()> {
+        ComposedFreshAdmission::read_admission_effects(self, session).await
+    }
+
+    async fn recover_at_login(&self, admitted: AdmittedSession) {
+        crate::gameplay_transport::store::recover_at_login(self, admitted).await;
+    }
+
+    async fn refresh(&self, actor: ExactActorRef, command: UseCommand) -> Option<bool> {
+        crate::gameplay_transport::hireling::refresh(self, actor, command).await
+    }
+
+    async fn refresh_house_account(
+        &self,
+        account: &str,
+        until: tokio::time::Instant,
+    ) -> Result<
+        (),
+        oteryn_gameplay_dispatch_core::gameplay_transport::fresh_evidence::EvidenceUnavailable,
+    > {
+        ComposedFreshAdmission::refresh_house_account(self, account, until).await
+    }
+
+    async fn refresh_house_recovery(
+        &self,
+        account: &str,
+        key: &str,
+    ) -> Result<
+        (),
+        oteryn_gameplay_dispatch_core::gameplay_transport::fresh_evidence::EvidenceUnavailable,
+    > {
+        ComposedFreshAdmission::refresh_house_recovery(self, account, key).await
+    }
+
+    fn remember(
+        &self,
+        states: &mut ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        saved: GourmetConditions,
+        now_us: u64,
+    ) {
+        oteryn_gameplay_dispatch_items::gameplay_transport::item_use::gourmet::remember(
+            states, actor, session, saved, now_us,
+        );
+    }
+
+    async fn resolve(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        crate::gameplay_transport::item_use::gourmet::pending::resolve(self, actor, session).await
+    }
+
+    async fn resolve_pending_lamp(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        crate::gameplay_transport::hireling::resolve_pending_lamp(self, actor, session).await
+    }
+
+    async fn restore_house(
+        &self,
+        budget: &AdmissionRetryBudget<'_>,
+        admitted: &AdmittedSession,
+        saved: &LastPositionRecord,
+        fresh: bool,
+    ) -> Option<()> {
+        crate::gameplay_transport::item_use::gourmet::recovery::restore_house(
+            self, budget, admitted, saved, fresh,
+        )
+        .await
+    }
+
+    async fn retained_house_selection(
+        &self,
+        retained: &[u32],
+    ) -> Option<oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::SelectedCapabilities>
+    {
+        ComposedFreshAdmission::retained_house_selection(self, retained).await
+    }
+
+    fn try_spell_lane_permit(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = CheckoutResult<SpellLanePermit>> + Send + '_>,
+    > {
+        ComposedFreshAdmission::try_spell_lane_permit(self)
+    }
+}
+
+/// What the House transfers ask of the evidence source and of the wire selection.
+impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn refresh_house_account(
+        &self,
+        account: &str,
+        until: tokio::time::Instant,
+    ) -> Result<
+        (),
+        oteryn_gameplay_dispatch_core::gameplay_transport::fresh_evidence::EvidenceUnavailable,
+    > {
+        self.evidence
+            .refresh_account_until(self.root, self.holder, account, until)
+            .await
+    }
+
+    pub(super) async fn refresh_house_recovery(
+        &self,
+        account: &str,
+        key: &str,
+    ) -> Result<
+        (),
+        oteryn_gameplay_dispatch_core::gameplay_transport::fresh_evidence::EvidenceUnavailable,
+    > {
+        self.evidence
+            .refresh_recovery(self.root, self.holder, account, key)
+            .await
+    }
+
+    pub(super) async fn retained_house_selection(
+        &self,
+        retained: &[u32],
+    ) -> Option<oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::SelectedCapabilities>
+    {
+        host::retained_fresh_capability_selection(self, retained).await
+    }
+
+    pub(super) async fn fresh_house_selection(
+        &self,
+        supported: &[u32],
+    ) -> Option<oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::SelectedCapabilities>
+    {
+        host::fresh_capability_selection(self, supported).await
     }
 }
 

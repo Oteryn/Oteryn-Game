@@ -2,21 +2,11 @@
 //! real active Channel session. No temporary Channel position is published.
 use super::super::super::house_query::host::{AdmissionRefusal, AdmittedSession};
 use super::super::super::house_query::host::{AdmissionRetryBudget, ComposedFreshAdmission};
-use crate::durability::character_last_position::ScopedLastPosition;
-use crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1;
 pub(super) use oteryn_gameplay_dispatch_house::gameplay_transport::house_transfer::admission::source::{HouseSourceViews};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn select_house_source(
-        &self,
-        source: AdmittedSession,
-        request: &FreshAdmissionCommitRequestV1,
-    ) -> Result<Option<ScopedLastPosition>, AdmissionRefusal> {
-        self.house().select_house_source(source, request).await
-    }
-
     /// The source participants of a saved House that takes the Character back.
-    pub(super) async fn prepare_house_source(
+    pub(in crate::gameplay_transport) async fn prepare_house_source(
         &self,
         source: AdmittedSession,
     ) -> Result<HouseSourceViews, AdmissionRefusal> {
@@ -67,16 +57,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .retry_unavailable(async || current_source(self, &source).await)
             .await?;
         Ok(HouseSourceViews { source })
-    }
-
-    pub(super) async fn install_house_source_views(
-        &self,
-        admitted: &AdmittedSession,
-        prepared: HouseSourceViews,
-    ) -> Result<(), AdmissionRefusal> {
-        self.house()
-            .install_house_source_views(admitted, prepared)
-            .await
     }
 
     pub(in crate::gameplay_transport) async fn restore_house_admission_views(
