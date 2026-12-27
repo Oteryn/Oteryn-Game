@@ -82,7 +82,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     row.finish(result);
 }
 
-fn units(client: &DevClientSession, definition: NonZeroU32) -> u64 {
+pub(super) fn units(client: &DevClientSession, definition: NonZeroU32) -> u64 {
     client.inventory().map_or(0, |inventory| {
         inventory
             .entries
@@ -94,7 +94,7 @@ fn units(client: &DevClientSession, definition: NonZeroU32) -> u64 {
     })
 }
 
-fn item(client: &DevClientSession, definition: NonZeroU32) -> TestResult<item_view::ItemEntry> {
+pub(super) fn item(client: &DevClientSession, definition: NonZeroU32) -> TestResult<item_view::ItemEntry> {
     client
         .inventory()
         .and_then(|inventory| {
@@ -132,14 +132,9 @@ async fn mail_command(
     intent: mail::MailIntent,
 ) -> TestResult<(CommandStatus, mail::MailOutcome)> {
     let payload = mail::encode_intent(&intent).map_err(|e| format!("mail encode: {e:?}"))?;
-    let reply = client
-        .session_mut()
-        .gated_command(
-            u32::from(mail::CAPABILITY_MAIL_V1),
-            u32::from(mail::COMMAND_TYPE_MAIL),
-            &payload,
-        )
-        .await?;
+    let reply = character_prep::command_unless_busy(
+        client, mail::CAPABILITY_MAIL_V1.into(), mail::COMMAND_TYPE_MAIL.into(), &payload,
+    ).await?;
     let outcome =
         match reply.payload.as_slice() {
             [1] => mail::MailOutcome::Posted,
@@ -162,7 +157,7 @@ async fn mail_command(
     Ok((reply.status, outcome))
 }
 
-async fn write(client: &mut DevClientSession, handle: u64, text: String) -> TestResult {
+pub(super) async fn write(client: &mut DevClientSession, handle: u64, text: String) -> TestResult {
     let observed = mail_command(
         client,
         mail::MailIntent::WriteText {
@@ -179,7 +174,7 @@ async fn write(client: &mut DevClientSession, handle: u64, text: String) -> Test
     Ok(())
 }
 
-async fn post(
+pub(super) async fn post(
     client: &mut DevClientSession,
     item_handle: u64,
     mailbox_handle: u64,
@@ -246,7 +241,7 @@ pub(super) async fn depot_search(
     }
 }
 
-fn search_readback(reply: depot_search::Reply, client_id: u32) -> TestResult<depot_search::Reply> {
+pub(super) fn search_readback(reply: depot_search::Reply, client_id: u32) -> TestResult<depot_search::Reply> {
     let valid = reply.retrieved == 0
         && match (reply.outcome, reply.results.as_slice()) {
             (depot_search::Outcome::Found, [row]) => row.client_id == client_id,
@@ -384,7 +379,7 @@ pub(super) async fn acquire(
     Err(format!("step=buy-mail-items observed=no-reachable-vendor-offer-definition-{definition} need=reachable-postal-NPC").into())
 }
 
-fn mailbox(
+pub(super) fn mailbox(
     world: &BundleWorld,
     index: &crate::content::item_ref::ItemDefinitionIndex,
     from: TilePos,
@@ -447,7 +442,7 @@ fn mailbox(
     )
 }
 
-fn visible_mailbox_handle(
+pub(super) fn visible_mailbox_handle(
     client: &mut DevClientSession,
     index: &crate::content::item_ref::ItemDefinitionIndex,
     at: TilePos,

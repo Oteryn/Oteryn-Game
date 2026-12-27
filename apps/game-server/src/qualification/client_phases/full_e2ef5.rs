@@ -1439,7 +1439,8 @@ async fn admit_with_runes(
     let runes: &[(u32, u32)] = match row {
         "C16b" => &[(3165, GRANTED_RUNES)],
         "C16c" => &[(3203, GRANTED_RUNES)],
-        "C16d" => &[(3197, GRANTED_RUNES)],
+        // The backpack is the item that Chameleon copies and Disintegrate removes.
+        "C16d" => &[(2854, 1), (3197, GRANTED_RUNES)],
         _ => &[(3180, GRANTED_RUNES), (3156, GRANTED_RUNES)],
     };
     let mut seed = admit_row(clients, tag, 1).await?;
@@ -5883,7 +5884,7 @@ mod companion_death_tests {
 const TILE_ITEM_ACTIONS: &[&str] = &[
     "buy-chameleon",
     "carried-disintegrate",
-    "buy-movable-target",
+    "carried-movable-target",
     "player-drop-target",
     "chameleon-floor-refusal",
     "chameleon-creature-refusal",
@@ -5900,8 +5901,8 @@ const TILE_ITEM_ACTIONS: &[&str] = &[
 async fn tile_item_row(clients: &SeamClients<'_>, world: &BundleWorld) {
     character_prep::declare_seeded(
         "C16d",
-        "carried-runes",
-        "the Disintegrate runes are a fixture: no reachable vendor sells them; the player buys the rest and casts every rune",
+        "carried-runes,one-backpack",
+        "no reachable vendor sells the Disintegrate runes, and the walk to a backpack seller leaves no time for the 200 s illusion to end; the player buys the Chameleon runes and casts every rune",
     );
     let mut row = Row::new("C16d", TILE_ITEM_ACTIONS);
     let watch = row.0.watch();
@@ -6103,7 +6104,7 @@ pub(super) async fn drop_single_item(
                 .find(|entry| entry.item_definition_ref == target_ref && entry.count.get() == 1)
         })
         .map(|entry| entry.handle)
-        .ok_or("C16d purchased single backpack handle absent")?;
+        .ok_or("C16d carried single backpack handle absent")?;
     client.take_events();
     let after = client.last_server_sequence();
     let moved = client
@@ -6140,10 +6141,13 @@ async fn tile_items(
     row.pass("buy-chameleon", sequence);
     let (disintegrate_ref, sequence) = granted_rune(client, 3197).await?;
     row.pass("carried-disintegrate", sequence);
-    // Ordinary shop purchase, never a provisioned object or a pre-existing map
-    // item whose disappearance could be decay. Backpacks have no decay clock.
-    let (target_ref, sequence) = acquire_units(client, world, 2854, 1).await?;
-    row.pass("buy-movable-target", sequence);
+    // The player's own backpack, never a pre-existing map item whose disappearance could be
+    // decay. Backpacks have no decay clock.
+    let target_ref = provisioning::item_reference(&provisioning::item_index()?, 2854)?;
+    if rune_quantity(client, target_ref)? == 0 {
+        return Err("C16d fixture backpack not served".into());
+    }
+    row.pass("carried-movable-target", sequence);
     // Shop travel changes the live viewport; obtain a current join map before
     // choosing a tile. Session::world_map_snapshot exposes only that join map.
     let purchased = [
