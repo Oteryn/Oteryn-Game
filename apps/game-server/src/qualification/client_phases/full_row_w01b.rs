@@ -547,21 +547,41 @@ async fn spawn_journey(
     // its authored tile is read from the delta that brings it into interest.
     let points: Vec<_> = rat_points(spawns).map(|(at, _)| at).collect();
     let mut replacement = None;
-    town_actions::walk_town_actions_observed(client, world, &back, None, |event| {
-        if replacement.is_none()
-            && let SessionEvent::WorldSpatialEntities(delta) = event
+    let mut remaining = back.as_slice();
+    while !remaining.is_empty() {
+        let elsewhere = tile(client.world_spatial().actor_position)?.floor != spawn.floor;
+        let (part, later) = remaining.split_at(if elsewhere { 1 } else { remaining.len() });
+        remaining = later;
+        town_actions::walk_town_actions_observed(client, world, part, None, |event| {
+            if replacement.is_none()
+                && let SessionEvent::WorldSpatialEntities(delta) = event
+            {
+                replacement = entered_from(&delta.value.enter, spawn, &points, &previous_rats);
+            }
+        })
+        .await?;
+        // The frame that brings the player to this floor can carry the Rat as part of the whole
+        // view instead of an enter delta. Only this first view counts: later a neighbour can
+        // walk up to the spawn.
+        if elsewhere
+            && replacement.is_none()
+            && tile(client.world_spatial().actor_position)?.floor == spawn.floor
         {
-            replacement = entered_from(&delta.value.enter, spawn, &points, &previous_rats);
+            let visible: Vec<_> = client
+                .world_entities()
+                .into_iter()
+                .flat_map(|entities| entities.iter())
+                .copied()
+                .collect();
+            replacement = entered_from(&visible, spawn, &points, &previous_rats);
         }
-    })
-    .await?;
+    }
     progress.begin("replacement-delta");
     if replacement.is_none() {
         // An occupied spawn tile postpones the Rat by one server retry and its warning.
         let deadline = tokio::time::Instant::now() + Duration::from_millis(OCCUPIED_RETRY_MS);
         verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
         while replacement.is_none() {
-            replacement = visible_new_rat_at(client, spawn, &previous_rats);
             for event in pump(client).await? {
                 if replacement.is_none()
                     && let SessionEvent::WorldSpatialEntities(delta) = event
@@ -574,13 +594,25 @@ async fn spawn_journey(
             }
         }
     }
-    let replacement = replacement
-        .filter(|entity| {
-            client
-                .world_entities()
-                .is_some_and(|entities| entities.get(entity).is_some())
-        })
-        .ok_or("no replacement Rat entered from the spawn, or it left the view again")?;
+    let Some(replacement) = replacement else {
+        let visible: Vec<_> = client
+            .world_entities()
+            .into_iter()
+            .flat_map(|entities| entities.iter())
+            .filter(|entity| is_rat(entity))
+            .map(|entity| (entity.entity, entity.position, previous_rats.contains(&entity.entity)))
+            .collect();
+        return Err(format!(
+            "no replacement Rat entered from the spawn: visible Rats (known before)={visible:?}"
+        )
+        .into());
+    };
+    if client
+        .world_entities()
+        .is_none_or(|entities| entities.get(&replacement).is_none())
+    {
+        return Err(format!("the replacement Rat {replacement:?} left the view again").into());
+    }
     progress.pass("replacement-delta", replacement);
     Ok((stand, target, replacement))
 }

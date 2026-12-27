@@ -2296,12 +2296,33 @@ async fn paralyze(
     // The target in slot 0 is a real player of the same Open PvP World.
     let mut peer = admit_row(clients, 0xb1, 0).await?;
     let result: TestResult = tokio::time::timeout(Duration::from_secs(140), async {
+        let to_corridor = |peer: &DevClientSession, caster_at: TilePos| -> TestResult<_> {
+            let players = seen_players(peer);
+            Ok(route_avoiding(
+                world,
+                tile(peer.world_spatial().actor_position)?,
+                |at| rune_corridor(world, at)
+                    .is_some_and(|cells| !cells.iter().any(|cell| players.contains(cell))
+                        && beside_corridor(world, caster_at, &cells).is_some()),
+                |at| !players.contains(&at),
+            ))
+        };
         let caster_at = tile(client.world_spatial().actor_position)?;
-        let players = seen_players(&peer);
-        let path = route(world, tile(peer.world_spatial().actor_position)?, |at| rune_corridor(world, at)
-            .is_some_and(|cells| !cells.iter().any(|cell| players.contains(cell))
-                && beside_corridor(world, caster_at, &cells).is_some()))
-            .ok_or("C16b no reachable non-PZ equal-ground target corridor")?;
+        let mut path = to_corridor(&peer, caster_at)?;
+        if path.is_none() {
+            // The caster starts where an earlier row left it, which can be the only doorway of
+            // the temple. It walks out of the way before the target starts.
+            let aside = route(world, caster_at, |at| {
+                at.floor == caster_at.floor
+                    && at.x.abs_diff(caster_at.x).max(at.y.abs_diff(caster_at.y)) >= 4
+                    && rune_corridor(world, at).is_some()
+            })
+            .ok_or("C16b caster cannot leave the target's way")?;
+            with_idle_observer(&mut peer, walk(client, world, &aside)).await?;
+            peer.service_liveness(Duration::from_millis(500)).await?;
+            path = to_corridor(&peer, tile(client.world_spatial().actor_position)?)?;
+        }
+        let path = path.ok_or("C16b no reachable non-PZ equal-ground target corridor")?;
         with_idle_observer(client, walk(&mut peer, world, &path)).await?;
         let cells = rune_corridor(world, tile(peer.world_spatial().actor_position)?)
             .ok_or("C16b target corridor vanished")?;
@@ -2314,7 +2335,13 @@ async fn paralyze(
         if !same_cadence(baseline, expected_cadence(None, target_level, ground)?) {
             return Err("C16b target baseline does not match production movement speed".into());
         }
-        let back = route(world, tile(peer.world_spatial().actor_position)?, |at| at == cells[0])
+        let players = seen_players(&peer);
+        let back = route_avoiding(
+            world,
+            tile(peer.world_spatial().actor_position)?,
+            |at| at == cells[0],
+            |at| !players.contains(&at),
+        )
             .ok_or("C16b target cannot return to speed trial start")?;
         with_idle_observer(client, walk(&mut peer, world, &back)).await?;
         row.pass("target-baseline", peer.last_server_sequence());
