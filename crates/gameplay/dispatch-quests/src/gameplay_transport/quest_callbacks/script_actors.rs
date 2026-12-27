@@ -331,7 +331,7 @@ pub fn lower_health(
     lowered
 }
 
-/// The scripts of one carried-item row between their conditions and the commit. Dropping it
+/// The scripts of one talk or carried-item row between their conditions and the commit. Dropping it
 /// opens the locks that the trigger took.
 pub struct RewardScripts<'a> {
     pub registry: &'a std::sync::Mutex<

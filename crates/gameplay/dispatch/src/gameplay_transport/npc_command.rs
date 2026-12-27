@@ -28,9 +28,13 @@ use crate::foundation::{
 };
 use crate::map::boot::BundleMap;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Turn;
 use oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::host::{NpcHost, NpcOwner};
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::script_actors::RewardScripts;
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::place_of;
 use oteryn_gameplay_domain::domain::premium::PremiumGate;
 use oteryn_gameplay_progression::atelier::AtelierState;
+use oteryn_gameplay_quests::quest::quest_scripts;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_protocol_oteryn::appearance as wire;
 use oteryn_protocol_oteryn::hireling::management::Reply;
@@ -268,6 +272,62 @@ impl NpcHost for ComposedFreshAdmission<'_, '_, '_> {
 
     fn callback_content(&self) -> &[Callback] {
         ComposedFreshAdmission::callback_content(self)
+    }
+
+    type TalkScripts<'t>
+        = RewardScripts<'t>
+    where
+        Self: 't;
+
+    async fn admit_talk_scripts(
+        &self,
+        callback: &str,
+        actor: ExactActorRef,
+        command: CommandRef,
+    ) -> Option<RewardScripts<'_>> {
+        let mut scripts = RewardScripts {
+            registry: &self.states.quest_callbacks.scripts,
+            pending: None,
+        };
+        if quest_scripts::of_callback(callback).is_empty() {
+            return Some(scripts);
+        }
+        let at = place_of(&self.runtime.lock().await, actor)?;
+        let turn = Turn::of_player(actor, command, at);
+        if !Box::pin(self.quests().scripts_admit(callback, &turn)).await {
+            return None;
+        }
+        scripts.pending = Some((callback.to_owned(), turn));
+        Some(scripts)
+    }
+
+    async fn settle_talk_scripts(&self, scripts: RewardScripts<'_>) {
+        Box::pin(
+            self.quests()
+                .settle_reward_scripts(scripts, UseDisposition::Committed),
+        )
+        .await;
+    }
+
+    async fn recover_talk_scripts(
+        &self,
+        callback: &str,
+        actor: ExactActorRef,
+        command: CommandRef,
+    ) {
+        if quest_scripts::of_callback(callback).is_empty() {
+            return;
+        }
+        // The player may be gone. Then nobody is left to move or to tell.
+        let Some(at) = place_of(&self.runtime.lock().await, actor) else {
+            return;
+        };
+        let turn = Turn::of_player(actor, command, at);
+        Box::pin(
+            self.quests()
+                .settle_scripts(callback, &turn, UseDisposition::Committed),
+        )
+        .await;
     }
 
     async fn refresh_quest_session(&self, session: GameSessionId, insert: bool) {

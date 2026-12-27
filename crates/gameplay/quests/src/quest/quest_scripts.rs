@@ -696,7 +696,7 @@ pub struct Every {
 pub enum On {
     /// `require` runs before this callback row, `then` after its commit.
     Callback(String),
-    /// The same around an NPC-callback row that a carried item starts.
+    /// The same around an NPC-callback row, which a talk or a carried item starts.
     Reward(String),
     Tool(ToolOnOther),
     Use(UsedItem),

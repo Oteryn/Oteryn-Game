@@ -443,6 +443,17 @@ pub(super) async fn apply<H: NpcHost>(
     } else {
         None
     };
+    let Some(scripts) = admission
+        .host
+        .admit_talk_scripts(
+            &transition,
+            actor,
+            CommandRef::new(command.game_session_id, id),
+        )
+        .await
+    else {
+        return rejected();
+    };
     let mut slot = admission
         .revision_sequencer
         .acquire(item_fence.character_id)
@@ -715,6 +726,8 @@ pub(super) async fn apply<H: NpcHost>(
                     callback,
                 )
             {
+                drop(runtime);
+                admission.host.settle_talk_scripts(scripts).await;
                 return rendered;
             }
             if newly_committed && let Some(callback) = reward_callback {
@@ -745,6 +758,8 @@ pub(super) async fn apply<H: NpcHost>(
                 &step.context,
                 &mut reply,
             );
+            drop(runtime);
+            admission.host.settle_talk_scripts(scripts).await;
             reply
         }
         // A COMMIT that PostgreSQL refused wrote nothing: the talk is refused, not unknown.
@@ -870,8 +885,14 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
         }
         // Clearing the NPC request and retaining its command result have no
         // suspension point between them.
+        let committed = reply.is_some();
         let completion = recovered_completion(reply, pending.failure_topic);
         finish(self, session, completion);
+        if committed {
+            self.host
+                .recover_talk_scripts(&pending.request.transition_key, pending.actor, original)
+                .await;
+        }
         true
     }
 }
@@ -995,6 +1016,15 @@ pub async fn resume<H: NpcHost>(
                         callback,
                     )
                 {
+                    drop(runtime);
+                    admission
+                        .host
+                        .recover_talk_scripts(
+                            &pending.request.transition_key,
+                            pending.actor,
+                            CommandRef::new(command.game_session_id, id),
+                        )
+                        .await;
                     return Some(rendered);
                 }
                 let mut reply = publish_committed_reply(
@@ -1014,6 +1044,15 @@ pub async fn resume<H: NpcHost>(
                     &pending.context,
                     &mut reply,
                 );
+                drop(runtime);
+                admission
+                    .host
+                    .recover_talk_scripts(
+                        &pending.request.transition_key,
+                        pending.actor,
+                        CommandRef::new(command.game_session_id, id),
+                    )
+                    .await;
                 Some(reply)
             } else {
                 finish(

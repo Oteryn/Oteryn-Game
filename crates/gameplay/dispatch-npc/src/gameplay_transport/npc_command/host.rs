@@ -282,6 +282,28 @@ pub trait NpcHost: ImbuementHost + Sync {
     ) -> impl Future<Output = ()>;
 
     fn callback_content(&self) -> &[Callback];
+    /// The scripts of a quest row between the talk that starts it and its commit. Dropping them
+    /// opens the locks that the talk took.
+    type TalkScripts<'a>: Send
+    where
+        Self: 'a;
+    /// Asks the scripts of the row. Nothing means that a condition refused the talk.
+    fn admit_talk_scripts(
+        &self,
+        callback: &str,
+        actor: ExactActorRef,
+        command: CommandRef,
+    ) -> impl Future<Output = Option<Self::TalkScripts<'_>>>;
+    /// Runs them after the commit. They may take the player away from the NPC, so the reply is
+    /// made before, and the caller holds no guard of the Channel.
+    fn settle_talk_scripts(&self, scripts: Self::TalkScripts<'_>) -> impl Future<Output = ()>;
+    /// The same for a talk whose commit was found again.
+    fn recover_talk_scripts(
+        &self,
+        callback: &str,
+        actor: ExactActorRef,
+        command: CommandRef,
+    ) -> impl Future<Output = ()>;
     fn refresh_quest_session(
         &self,
         session: GameSessionId,
