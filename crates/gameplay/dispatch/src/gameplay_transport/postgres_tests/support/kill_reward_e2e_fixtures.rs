@@ -1503,7 +1503,12 @@ fn scenario_with_creature_observed(
             use crate::domain::charm::{BestiaryRaceKey, CharmKey, CharmStage};
             use crate::durability::charm_state::{CharacterCharmState, CombatCharmState};
             let (rat_actor, maximum) = {
-                let runtime = owner.runtime.lock().await;
+                let mut runtime = owner.runtime.lock().await;
+                // The Forge population may choose the rat on its first tick, which raises its
+                // health. That tick runs here, so the first turn starts from the final health.
+                runtime
+                    .drive_spawn_respawns(59_000_000, |_, _| false)
+                    .map_err(debug)?;
                 let rat_actor = runtime.visible_entities().creatures[0].actor;
                 (
                     rat_actor,

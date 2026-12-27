@@ -1337,6 +1337,7 @@ impl DurabilityRoot {
                     matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. })
                         || essence.is_some()
                         || source_action.is_some()
+                        || nearby_credit
                 },
                 |death| death.permits_scope(&fence),
             )

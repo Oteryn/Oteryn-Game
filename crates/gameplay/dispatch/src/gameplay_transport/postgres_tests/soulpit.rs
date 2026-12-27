@@ -901,12 +901,14 @@ async fn exchange(
             if envelope.message_type() == crate::foundation::MessageType::CommandResult {
                 let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
                 if result.command_id == command_id {
-                    let disposition =
-                        oteryn_protocol_oteryn::world_object::decode_use_result(result.payload)
-                            .map_err(debug)?;
+                    // Before the answer is read: an unexpected one must not leave the server
+                    // waiting for this client.
                     if wait_for_retry {
                         client.shutdown().await?;
                     }
+                    let disposition =
+                        oteryn_protocol_oteryn::world_object::decode_use_result(result.payload)
+                            .map_err(debug)?;
                     return Ok::<_, Box<dyn std::error::Error>>((disposition, actual));
                 }
             }
