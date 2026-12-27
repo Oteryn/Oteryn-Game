@@ -21,6 +21,9 @@ pub struct ForgemasterDocument {
     #[serde(rename = "schema")]
     pub _schema: u32,
     pub callbacks: Vec<RewardCallback>,
+    // The quest state loader owns the tracks this file declares.
+    #[serde(default, rename = "tracks")]
+    pub _tracks: Vec<serde::de::IgnoredAny>,
 }
 
 // Invalid embedded callbacks are a build defect.
