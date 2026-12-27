@@ -342,7 +342,19 @@ async fn play(h: &Harness) -> TestResult {
     let (bytes, _) = super::qc_pinned_world::artifact()?;
     let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
     drop(bytes);
-    let [tarun, gilmak, nilavarna, dhira] = install_published(
+    let [
+        tarun,
+        gilmak,
+        nilavarna,
+        dhira,
+        candra,
+        tarisu,
+        vrisaki,
+        udu,
+        nihaka,
+        saraki,
+        kaumudi,
+    ] = install_published(
         owner,
         admitted,
         [
@@ -350,6 +362,13 @@ async fn play(h: &Harness) -> TestResult {
             "oteryn:npc.gilmak_copperbeard",
             "oteryn:npc.nilavarna",
             "oteryn:npc.dhira",
+            "oteryn:npc.candra",
+            "oteryn:npc.tarisu",
+            "oteryn:npc.vrisaki",
+            "oteryn:npc.udu",
+            "oteryn:npc.nihaka",
+            "oteryn:npc.saraki",
+            "oteryn:npc.kaumudi",
         ],
         &npcs,
     )
@@ -566,21 +585,6 @@ async fn play(h: &Harness) -> TestResult {
     select_reef_loot(owner, admitted).await?;
     Box::pin(coastal(owner, admitted, h, nilavarna, dhira)).await?;
     eprintln!("Timira redeemed");
-    let [candra, tarisu, vrisaki, udu, nihaka, saraki, kaumudi] = install_published(
-        owner,
-        admitted,
-        [
-            "oteryn:npc.candra",
-            "oteryn:npc.tarisu",
-            "oteryn:npc.vrisaki",
-            "oteryn:npc.udu",
-            "oteryn:npc.nihaka",
-            "oteryn:npc.saraki",
-            "oteryn:npc.kaumudi",
-        ],
-        &npcs,
-    )
-    .await?;
     make_space(owner, admitted, h, 94100, &[39548]).await?;
     Box::pin(observatory(
         owner,
@@ -589,10 +593,13 @@ async fn play(h: &Harness) -> TestResult {
         [candra, tarisu, vrisaki, udu],
     ))
     .await?;
+    eprintln!("Reached observatory completion");
     Box::pin(omens(owner, admitted, h, candra, tarisu)).await?;
     make_space(owner, admitted, h, 94200, &[39548]).await?;
+    eprintln!("Reached Nihaka");
     Box::pin(wedding(owner, admitted, h, nihaka, vrisaki)).await?;
     make_space(owner, admitted, h, 94300, &[39548, 39754, 39573]).await?;
+    eprintln!("Reached wedding completion");
     Box::pin(eggs(owner, admitted, h, [saraki, kaumudi, vrisaki])).await?;
     assert_eq!(track(h, "story").await?, 11);
     let completed: i64 = sqlx::query_scalar(
