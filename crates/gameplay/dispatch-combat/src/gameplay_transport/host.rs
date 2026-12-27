@@ -75,6 +75,14 @@ use std::future::Future;
 use std::sync::Arc;
 use tokio::sync::MutexGuard;
 
+/// The viewers of a cast, its scene, the consents it rests on and the entities it shows.
+pub type CastProjection = (
+    Vec<domain::CharacterId>,
+    oteryn_gameplay_social::cast::Scene,
+    Vec<(domain::CharacterId, CastConsent)>,
+    Vec<EntityRef>,
+);
+
 /// The owners of one admission as the combat uses them.
 pub struct CombatOwner<'o, 'a, 'f, 's, H>(pub Hosted<'o, 'a, 'f, 's, H>);
 
@@ -465,14 +473,7 @@ pub trait CombatHost: Sync {
         &self,
         admitted: AdmittedSession,
         viewport: Viewport,
-    ) -> impl Future<
-        Output = Option<(
-            Vec<domain::CharacterId>,
-            oteryn_gameplay_social::cast::Scene,
-            Vec<(domain::CharacterId, CastConsent)>,
-            Vec<EntityRef>,
-        )>,
-    >;
+    ) -> impl Future<Output = Option<CastProjection>>;
 
     fn checkpoint_at_actor_end(
         &self,
