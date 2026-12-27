@@ -210,7 +210,7 @@ fn asking_about_monk_cannot_confirm_an_older_four_vocation_quote() {
 fn every_refusal_before_retention_releases_the_confirmed_choice() {
     let source = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../dispatch/src/gameplay_transport/vocation_choice.rs"
+        "/../dispatch-progression/src/gameplay_transport/vocation_choice.rs"
     ));
     let start = source
         .find("pub async fn finish_npc_vocation_choice")
@@ -267,23 +267,16 @@ fn a_busy_database_keeps_the_quoted_vocation_for_the_next_yes() {
 fn an_unavailable_read_never_reports_a_stale_session() {
     let source = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../dispatch/src/gameplay_transport/vocation_choice.rs"
-    ));
-    let fence = include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
         "/../dispatch-progression/src/gameplay_transport/vocation_choice.rs"
     ));
-    let start = fence
+    let start = source
         .find("pub async fn npc_vocation_fence(")
         .expect("fence read");
-    let choice = source
-        .find("pub(super) async fn npc_vocation_fence(")
-        .expect("choice");
-    let retain = choice
-        + source[choice..]
+    let retain = start
+        + source[start..]
             .find(".retain_dawnport_choice(")
             .expect("retention");
-    let checked = format!("{}{}", &fence[start..], &source[choice..retain]);
+    let checked = &source[start..retain];
     assert!(!checked.contains(".await.ok()"));
     assert!(!checked.contains("let Ok(before)"));
     for line in checked

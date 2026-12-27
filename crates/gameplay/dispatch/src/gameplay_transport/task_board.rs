@@ -5,17 +5,19 @@ use std::sync::Arc;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::task_board::TaskBoardCatalogue;
 use host::{AdmittedSession, ComposedFreshAdmission};
-use oteryn_protocol_oteryn::task_board as wire;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::task_board::CachedCatalogue;
 pub use oteryn_gameplay_dispatch_progression::gameplay_transport::task_board::TaskBoardReply;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::task_board::offered;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::task_board::{
     TASK_BOARD_BEFORE_BIND, TASK_BOARD_LOST_ACK, TASK_BOARD_REVISION_READ_COMMIT_LOSS,
 };
 pub(super) use oteryn_gameplay_dispatch_progression::gameplay_transport::task_board::{
-    decode_action, offered, projection,
+    decode_action, projection,
 };
 
 #[path = "bounty_talisman.rs"]
@@ -56,23 +58,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         kind: u32,
         payload: &[u8],
     ) -> TaskBoardReply {
-        if kind == wire::soulpit::COMMAND_TYPE {
-            self.soulseal_wire(admitted, id, payload).await
-        } else {
-            self.normal_task_board_wire(admitted, id, kind, payload)
-                .await
-        }
-    }
-
-    pub(super) async fn normal_task_board_wire(
-        &self,
-        admitted: AdmittedSession,
-        id: u64,
-        kind: u32,
-        payload: &[u8],
-    ) -> TaskBoardReply {
         self.progression()
-            .normal_task_board_wire(admitted, id, kind, payload)
+            .task_board_wire(admitted, id, kind, payload)
             .await
     }
 

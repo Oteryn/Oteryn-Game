@@ -1,13 +1,18 @@
 //! Server-owned eligible-time sampling. The spell lane serializes equipment moves,
 //! checkpoints and release; no client command or capability advances these clocks.
 
+use crate::durability::character_progression::CurrentCharacterGameplayFence;
 #[cfg(any(test, feature = "test-support"))]
 use crate::durability::imbuement::ImbuementCheckpoint;
-#[cfg(any(test, feature = "test-support"))]
-use crate::foundation::GameSessionId;
+use crate::durability::imbuement::ImbuementCheckpointOutcome;
+use crate::foundation::{ExactActorRef, GameSessionId};
 use crate::gameplay_transport::host::{ProgressionHost, ProgressionOwner};
-#[cfg(any(test, feature = "test-support"))]
-use oteryn_gameplay_dispatch_core::gameplay_transport::imbuement_clock::ImbuementClock;
+use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::Unsaved;
+use oteryn_gameplay_dispatch_core::gameplay_transport::imbuement_clock::{
+    ImbuementCheckpointFailure, ImbuementClock,
+};
+use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::Part;
+use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::ClockCheckpointError;
 
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
@@ -26,5 +31,205 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
         clock.pending = Some(pending);
         clock.fail_write(0);
         clocks.insert(session, clock);
+    }
+}
+
+impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn checkpoint_imbuement_equipment(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        fence: CurrentCharacterGameplayFence,
+    ) -> bool {
+        self.checkpoint_imbuement_equipment_with_snapshot(actor, session, fence)
+            .await
+            .is_ok()
+    }
+
+    /// Called under the spell lane. A write failure provides a fenced worn sample for
+    /// fallback projection. Without a sample, the installed effects are kept.
+    pub async fn checkpoint_imbuement_equipment_with_snapshot(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        fence: CurrentCharacterGameplayFence,
+    ) -> Result<(), ImbuementCheckpointFailure> {
+        'sample: loop {
+            if fence.game_session_id != session {
+                return Err((ClockCheckpointError::rejected("imbuement session"), None));
+            }
+            let item_fence = fence.item_fence();
+            let timed = &self.states.timed_items;
+            let (house, revision) = {
+                let (runtime, states) = self.runtime_with_spell_states().await;
+                let Some(house) = oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionOwners::imbuement_fence_scope(&states, &runtime, actor, item_fence)
+                else {
+                    return Err((ClockCheckpointError::rejected("imbuement fence"), None));
+                };
+                let revision = timed
+                    .imbuement_clocks()
+                    .get(&session)
+                    .map(|clock| clock.revision);
+                (house, revision)
+            };
+            let house_origin = house.then(|| *self.channel_id.as_bytes());
+            let read_worn = async {
+                match house_origin {
+                    Some(origin) => {
+                        self.root
+                            .read_house_worn_imbuements(self.character, self.holder, fence, origin)
+                            .await
+                    }
+                    None => {
+                        self.root
+                            .read_worn_imbuements(self.character, self.holder, fence)
+                            .await
+                    }
+                }
+            };
+            #[cfg(any(test, feature = "test-support"))]
+            let observed = if FAIL_NEXT_WORN_IMBUEMENT_READ
+                .try_with(|fail| fail.replace(false))
+                .unwrap_or(false)
+            {
+                Err(crate::durability::DurabilityError::Unavailable)
+            } else {
+                read_worn.await
+            };
+            #[cfg(not(any(test, feature = "test-support")))]
+            let observed = read_worn.await;
+            let (worn, read_error) = match observed {
+                Ok(worn) => (Some(worn), None),
+                Err(error) => (None, Some(error)),
+            };
+            let stage = |clock: &mut ImbuementClock| {
+                clock
+                    .stage_checkpoint(
+                        session,
+                        self.holder.fact().registration_revision(),
+                        fence.connection_generation.get(),
+                        self.owner_now().get(),
+                    )
+                    .map_err(|()| (ClockCheckpointError::rejected("imbuement debit"), None))
+            };
+            let (mut pending, mut revision) = {
+                let (runtime, states) = self.runtime_with_spell_states().await;
+                if oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionOwners::imbuement_fence_scope(&states, &runtime, actor, item_fence) != Some(house)
+                {
+                    return Err((
+                        ClockCheckpointError::rejected("imbuement sample fence"),
+                        None,
+                    ));
+                }
+                let mut clocks = timed.imbuement_clocks();
+                if clocks.get(&session).map(|clock| clock.revision) != revision {
+                    continue;
+                }
+                let now = self.owner_now().get();
+                let revision = timed.next_imbuement_revision();
+                let clock = clocks
+                    .entry(session)
+                    .or_insert_with(|| ImbuementClock::new(now, revision));
+                clock.observe(now, worn);
+                clock.revision = revision;
+                (stage(clock)?, revision)
+            };
+            // At most the original batch and one batch of independently accrued use.
+            // Further use during either write belongs to the next owner pass.
+            let mut attempts = 0;
+            while let Some(request) = pending {
+                // Imbued items are worn, and no action in memory touches an imbued item.
+                let writing = self
+                    .states
+                    .server_item_write(session, Part::Worn, Unsaved::Overtake);
+                let write = self
+                    .root
+                    .checkpoint_imbuements_in_scope(
+                        self.character,
+                        self.holder,
+                        fence,
+                        request.clone(),
+                        house_origin,
+                    )
+                    .await;
+                let (runtime, states) = self.runtime_with_spell_states().await;
+                if oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionOwners::imbuement_fence_scope(&states, &runtime, actor, item_fence) != Some(house)
+                {
+                    return match write {
+                        Ok(_) => Err((
+                            ClockCheckpointError::rejected("imbuement write fence"),
+                            None,
+                        )),
+                        Err(error) => Err((error.into(), None)),
+                    };
+                }
+                let mut clocks = timed.imbuement_clocks();
+                let Some(clock) = clocks
+                    .get_mut(&session)
+                    .filter(|clock| clock.revision == revision)
+                else {
+                    continue 'sample;
+                };
+                let now = self.owner_now().get();
+                match write {
+                    Ok(ImbuementCheckpointOutcome::Committed) => {
+                        if let Some(writing) = writing {
+                            writing.imbuements_debited(&request.changes);
+                        }
+                        clock.confirm(now, &request);
+                    }
+                    Ok(ImbuementCheckpointOutcome::StaleWorn(worn)) => {
+                        clock.discard_stale_receipt(now, worn);
+                    }
+                    Err(error) => {
+                        clock.fail_write(now);
+                        return Err((error.into(), clock.fallback_worn()));
+                    }
+                }
+                revision = timed.next_imbuement_revision();
+                clock.revision = revision;
+                attempts += 1;
+                pending = if attempts == 1 { stage(clock)? } else { None };
+            }
+            if let Some(error) = read_error {
+                return Err((ClockCheckpointError::WornImbuementRead(error), None));
+            }
+            {
+                let clocks = timed.imbuement_clocks();
+                let Some(clock) = clocks
+                    .get(&session)
+                    .filter(|clock| clock.revision == revision)
+                else {
+                    continue 'sample;
+                };
+                if !clock.refresh_equipment {
+                    return Ok(());
+                }
+            }
+            let refreshed = self
+                .host
+                .refresh_clock_equipment_effects(
+                    actor,
+                    session,
+                    fence.item_fence(),
+                    house_origin.is_some(),
+                )
+                .await
+                .and_then(|installed| {
+                    (installed || house_origin.is_some())
+                        .then_some(())
+                        .ok_or_else(|| ClockCheckpointError::rejected("imbuement effects install"))
+                });
+            // A committed delete has already removed the occurrence from live
+            // reads. Publish the same confirmed worn rows if the refresh failed.
+            let clocks = timed.imbuement_clocks();
+            return ImbuementClock::finish_refresh(
+                refreshed,
+                clocks
+                    .get(&session)
+                    .filter(|clock| clock.revision == revision),
+            );
+        }
     }
 }

@@ -16,6 +16,7 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::character_progression
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::character_progression_binding::{
     ProgressionBinding, ProgressionDurable, ProgressionRounds, bind_character_progression,
+    level_up_binding_matches,
 };
 
 /// Prepared maxima replacement, never a vitals write or permission to install an actor.
@@ -45,16 +46,6 @@ pub enum LevelUpPlanError {
     BindingMismatch,
     FactsUnavailable,
     FactsMismatch,
-}
-
-/// Match the session, connection, lease and scope of the prepared work at the facts revision.
-pub(super) fn level_up_binding_matches(
-    binding: CurrentCharacterGameplayFence,
-    facts_revision: CharacterRevision,
-    current: CurrentCharacterGameplayFence,
-) -> bool {
-    binding.item_fence() == current.item_fence()
-        && facts_revision == current.expected_character_revision
 }
 
 /// Prepare only a newly acknowledged XP commit. Replay never emits another effect.
