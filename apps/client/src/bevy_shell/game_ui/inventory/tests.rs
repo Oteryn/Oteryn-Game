@@ -489,6 +489,8 @@ fn modal_fence_context_menu_blocks_background_and_keeps_its_own_open_command() -
 mod amount;
 #[path = "tests/extras.rs"]
 mod extras;
+#[path = "tests/pointer_moves.rs"]
+mod pointer_moves;
 
 #[test]
 fn fallback_backpack_contents_can_be_dragged() -> TestResult {

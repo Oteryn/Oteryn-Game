@@ -807,6 +807,8 @@ fn actor_motion_outfit_toggle_sends_mount_action_independently_of_selection()
 
 #[path = "gallery_tests.rs"]
 mod gallery_tests;
+#[path = "pointer_tests.rs"]
+mod pointer_tests;
 
 #[test]
 fn native_refusal_empty_appearance_receipt_reaches_outfit_ok()

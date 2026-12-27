@@ -7,6 +7,8 @@ pub(in crate::bevy_shell) mod editor;
 pub(in crate::bevy_shell) mod grid;
 mod live;
 mod manager;
+#[cfg(test)]
+mod pointer_tests;
 mod shortcuts;
 #[cfg(feature = "live-ui")]
 pub(in crate::bevy_shell) mod widget_styles;
