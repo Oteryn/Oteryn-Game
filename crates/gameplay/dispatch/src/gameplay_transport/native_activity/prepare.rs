@@ -247,7 +247,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             else {
                 return refuse(ActivityRefusal::AuthorityRejected);
             };
-            if !source_view.settle_activity_equipment(actor, session).await {
+            if !source_view.items().settle_activity_equipment(actor, session).await {
                 return Err(Stage("settle_equipment"));
             }
         }
@@ -466,6 +466,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         }
         if let Some(prefix) = &boss_pad_prefix
             && let Some(reason) = source_view
+                .activities()
                 .apply_source_pad_prefix(
                     &mut from,
                     &mut spells,
