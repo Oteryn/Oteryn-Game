@@ -112,9 +112,9 @@ use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::callbacks;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::local;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::native;
 #[cfg(any(test, feature = "test-support"))]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::matches;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::native;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::tile;
 
@@ -123,24 +123,24 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callback
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::Pending;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::PendingCallbacks;
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::step_command;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::QuestToolUse;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::changes_carried_items;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::commit_quest_step_refusal;
-#[cfg(test)]
-use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{
-    unique_eligible, unique_eligible_at,
-};
-pub use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{load_step_content};
+pub use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::load_step_content;
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::step_command;
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{
     CallbackPortals, blocked_step_destination,
 };
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{
     ROOKIE_REVISION_WAIT, ROOKIE_SNAPSHOT_WAIT, held_counterspell_step_ins,
+};
+#[cfg(test)]
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{
+    unique_eligible, unique_eligible_at,
 };
 
 pub(super) fn claims_use(
