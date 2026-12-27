@@ -138,7 +138,7 @@ pub(super) async fn grant_mount(
         content: cosmetics,
         facts: &facts,
     })
-    .mount(mount)
+    .mount(&mount.to_owned())
         == UnlockFact::Compatible
     {
         return Ok(None);
