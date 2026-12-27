@@ -142,12 +142,11 @@ async fn play(h: &Harness) -> TestResult {
             4,
             6,
             11,
-            13,
+            CAPABILITY_PACED_MOVEMENT_V1,
             15,
             16,
             18,
             CAPABILITY_DIAGONAL_MOVEMENT_V1,
-            CAPABILITY_PACED_MOVEMENT_V1,
         ],
     )
     .ok_or("journey capabilities")?;
