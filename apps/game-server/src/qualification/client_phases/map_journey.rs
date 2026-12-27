@@ -67,6 +67,11 @@ pub(super) async fn run(
         ["PASS", "FAIL"][index]
     ));
     let mut failures = 0;
+    // A spot without a way back is skipped; the rope itself must still have worked once.
+    if totals.get("rope_spot").is_some_and(|[pass, ..]| *pass == 0) {
+        failures += 1;
+        evidence("MAP_MINIMUM kind=rope_spot FAIL no_rope_probe_passed");
+    }
     for (kind, [pass, fail, skipped]) in totals {
         failures += fail;
         evidence(&format!(
@@ -153,10 +158,6 @@ async fn check(
             "no_reachable_approach_within_160_tile_2_floor_budget"
         }));
     };
-    if rope && !model.rope_lands_on_return_route(target, returnable) {
-        // As with a one-way approach: no walk back means no probe of this spot.
-        return Ok(Some("rope_landing_has_no_safe_return_route"));
-    }
     // An actor observation can use any of the already reachable adjacent cells.
     // The actor may have wandered onto the first approach before we get there.
     let actor = matches!(sample.kind, "npc" | "monster_spawn");
