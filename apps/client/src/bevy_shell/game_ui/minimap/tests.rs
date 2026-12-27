@@ -4,6 +4,8 @@ use crate::{
     play::{PlayView, play_channel},
 };
 use bevy::{asset::AssetPlugin, ui_widgets::Activate};
+#[path = "tests/drag_then_click.rs"]
+mod drag_then_click;
 #[path = "tests/layer_knob.rs"]
 mod layer_knob;
 

@@ -19,6 +19,11 @@ use winit::{
     event::{DeviceId, ElementState, MouseButton, WindowEvent},
     window::WindowId,
 };
+mod crosshair;
+mod gestures;
+mod world_click;
+mod world_objects;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 struct Fixture {
     app: App,
