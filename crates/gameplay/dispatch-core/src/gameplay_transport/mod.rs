@@ -190,6 +190,7 @@ pub mod source_death;
 pub mod source_names;
 pub mod source_volatile_items;
 pub mod spell_access_facts;
+pub mod spell_character_facts;
 pub mod spell_cooldowns;
 pub mod spell_premium_coordinator;
 pub mod spell_presentation_publisher;

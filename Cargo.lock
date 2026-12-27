@@ -5386,6 +5386,8 @@ dependencies = [
  "oteryn-gameplay-entities",
  "oteryn-gameplay-housing",
  "oteryn-gameplay-items",
+ "oteryn-gameplay-spell",
+ "oteryn-gameplay-spell-rules",
  "oteryn-gameplay-world",
  "oteryn-protocol-oteryn",
  "oteryn-simulation-determinism",

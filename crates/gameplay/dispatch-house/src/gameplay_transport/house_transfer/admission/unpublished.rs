@@ -1,8 +1,13 @@
 //! Resolve an unpublished join using independently read receipts and live fences.
 
+use crate::durability::DurabilityError;
 use crate::durability::fresh_admission::{FreshAdmissionStore, FreshReconciliation};
+use crate::durability::house_scope_handoff::HouseId;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{CharacterLease, ExactActorRef, GameSessionId, GameSessionState};
 use crate::gameplay_transport::house_query::host::{HouseHost, HouseOwner};
+use crate::gameplay_transport::house_transfer::movement::PlacementCheck;
+use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionOwners;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::join_recovery::{
     HouseJoinStage, JoinAction, PendingHouseJoin, UnpublishedJoin,
 };
@@ -194,7 +199,6 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
             record,
         };
         if !self
-            .host
             .place_saved_house(fence, &request.house, &placement)
             .await
             .map_err(|_| ())?
@@ -224,5 +228,97 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
                 _ => admitted,
             }
         })
+    }
+}
+
+impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
+    pub async fn place_saved_house(
+        &self,
+        fence: CurrentCharacterItemFence,
+        house: &HouseId,
+        placement: &SavedHousePlacement,
+    ) -> Result<bool, DurabilityError> {
+        let read = crate::durability::house_interior::HouseStepReadRequest {
+            fence,
+            origin_channel: *self.channel_id.as_bytes(),
+            house: house.clone(),
+            content_digest: placement.record.server_artifact_digest,
+            bundle: self.bundle_map().map(|map| map.overlay.base().digest()),
+        };
+        let owners: &AdmissionOwners<'_, '_, '_> = self;
+        let mut install = (owners, placement, None);
+        let result = self
+            .root
+            .with_house_step_read(
+                self.character,
+                self.holder,
+                read,
+                &mut install,
+                move |read, (owner, placement, result)| {
+                    // SQL has locked the collision facts. Contention on runtime
+                    // is retryable because no placement decision was made.
+                    let Some(_lane) = owner.spell_lane.try_acquire() else {
+                        return false;
+                    };
+                    let (Ok(mut runtime), Ok(doors)) =
+                        (owner.runtime.try_lock(), owner.door.try_lock())
+                    else {
+                        return false;
+                    };
+                    let SavedHousePlacement {
+                        source,
+                        source_lease,
+                        actor,
+                        house,
+                        record,
+                    } = *placement;
+                    let destination = fence.game_session_id;
+                    if let Ok(held) = runtime.house_actor_state(*actor, destination) {
+                        if held == *house {
+                            *result = Some(Ok(true));
+                        }
+                        return false;
+                    }
+                    let valid = PlacementCheck {
+                        owner,
+                        runtime: &runtime,
+                        candidate: house,
+                        record,
+                        doors: doors.blocking_cells(),
+                        except: Some(*actor),
+                        retain_hireling_overlap: false,
+                        allow_entry_threshold: false,
+                    }
+                    .validates(
+                        &crate::durability::house_transfer::HouseAdmissionRead {
+                            interior: read.interior,
+                            hirelings: read.hirelings,
+                            door_access: read.door_access,
+                            released_solids: read.released_solids,
+                        },
+                    );
+                    *result = Some(if valid {
+                        runtime
+                            .restore_admitted_house_actor(
+                                *actor,
+                                *source,
+                                destination,
+                                *source_lease,
+                                house.clone(),
+                            )
+                            .map(|()| true)
+                            .map_err(|_| DurabilityError::Unavailable)
+                    } else {
+                        Ok(false)
+                    });
+                    false
+                },
+            )
+            .await;
+        match (install.2, result) {
+            (Some(decision), _) => decision,
+            (None, Err(DurabilityError::CommitRejected)) => Ok(false),
+            (None, result) => result.and(Err(DurabilityError::RootNotReady)),
+        }
     }
 }

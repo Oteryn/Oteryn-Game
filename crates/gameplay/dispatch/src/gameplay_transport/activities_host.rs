@@ -11,7 +11,7 @@ use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{DurabilityError, HolderBusy};
 use crate::foundation::{ExactActorRef, GameSessionId};
 use oteryn_gameplay_dispatch_activities::gameplay_transport::host::{
-    ActivitiesHost, ActivitiesOwner, LeavingSessions,
+    ActivitiesHost, ActivitiesOwner,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::SessionDeath;
 use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::RegisteredRuntime;
@@ -26,12 +26,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::DrainOutcome;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::time::Duration;
-
-impl LeavingSessions for Leaving<'_> {
-    fn released(self: Box<Self>) {
-        Leaving::released(*self);
-    }
-}
 
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     pub(super) fn activities(&self) -> ActivitiesOwner<'_, 'a, 'f, 's, Self> {
@@ -73,12 +67,8 @@ impl<'a> ActivitiesHost<'a> for ComposedFreshAdmission<'a, '_, '_> {
         super::held_step(states, attack, actor, session, now, limit)
     }
 
-    async fn leave_list(
-        &self,
-        fences: Vec<CurrentCharacterItemFence>,
-    ) -> Option<Box<dyn LeavingSessions + Send + '_>> {
-        let leaving = ComposedFreshAdmission::leave_list(self, fences, LEFT_WITHIN).await?;
-        Some(Box::new(leaving))
+    async fn leave_list(&self, fences: Vec<CurrentCharacterItemFence>) -> Option<Leaving<'_>> {
+        ComposedFreshAdmission::leave_list(self, fences, LEFT_WITHIN).await
     }
 
     async fn settle_moving_sessions(&self, sessions: &[GameSessionId]) -> Result<(), &'static str> {

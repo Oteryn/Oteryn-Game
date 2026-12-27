@@ -20,20 +20,7 @@ use crate::durability::character_progression::{
 use crate::spell::Vocation;
 use crate::spell::cast::CharacterCastFacts;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CastFactsLoad {
-    Ready {
-        facts: CharacterCastFacts,
-        character_revision: CharacterRevision,
-    },
-    /// No class was chosen. Never substitute a class or initialize a durable build row here.
-    NoVocation {
-        facts: CharacterCastFacts,
-        character_revision: CharacterRevision,
-    },
-    /// Trained Character missing progression, corrupt content, failed reads, or a changing root.
-    Unavailable,
-}
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::spell_character_facts::CastFactsLoad;
 
 pub async fn load_character_cast_facts(
     root: &DurabilityRoot,

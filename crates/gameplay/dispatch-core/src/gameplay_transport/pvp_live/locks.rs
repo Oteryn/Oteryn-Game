@@ -101,3 +101,33 @@ pub fn pz_blocked(
         .iter()
         .any(|(a, s, l)| *a == actor && *s == session && l.blocks_pz_entry(now))
 }
+
+pub struct PvpBlocker<'a> {
+    pub inner: &'a dyn crate::map::floor::CellBlocker,
+    pub cells: &'a crate::content::NativeEntryMovementCells,
+    pub blocked: bool,
+}
+
+impl crate::map::floor::CellBlocker for PvpBlocker<'_> {
+    fn permits_house_door(&self, cell: crate::content::LogicalCell) -> bool {
+        self.inner.permits_house_door(cell)
+    }
+
+    fn releases_static_blocker(&self, cell: crate::content::LogicalCell) -> bool {
+        self.inner.releases_static_blocker(cell)
+    }
+
+    fn admits_door_entry(&self, requirement: crate::map::door::DoorEntryRequirement) -> bool {
+        self.inner.admits_door_entry(requirement)
+    }
+
+    fn blocks(&self, cell: crate::content::LogicalCell) -> bool {
+        self.inner.blocks(cell)
+            || (self.blocked
+                && self
+                    .cells
+                    .spell_tiles()
+                    .lookup(self.cells.scope(), cell)
+                    .map_or(true, |t| t.flags().protection_zone))
+    }
+}
