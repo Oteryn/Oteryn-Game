@@ -129,4 +129,4 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{Channel
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{NonPlayerFieldContact, NonPlayerFieldOrigin};
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_public_death_cause;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{PENDING_TRAINING, qualified_protection_zone};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::qualified_protection_zone;

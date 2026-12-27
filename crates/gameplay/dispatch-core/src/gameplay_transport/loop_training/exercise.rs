@@ -97,3 +97,145 @@ impl AdmissionOwners<'_, '_, '_> {
             .await;
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Advance {
+    Running,
+    Stopped,
+    StopDeferred,
+}
+
+impl Advance {
+    pub fn from_running(running: bool) -> Self {
+        if running {
+            Self::Running
+        } else {
+            Self::Stopped
+        }
+    }
+
+    pub fn after_commit_failure(
+        error: &crate::durability::DurabilityError,
+        stop: bool,
+    ) -> Option<Self> {
+        let progress = if stop {
+            Self::StopDeferred
+        } else {
+            Self::Running
+        };
+        defer_exercise_commit(error).then_some(progress)
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub struct ExerciseCommitBarrier {
+    pub reached: tokio::sync::Notify,
+    pub resume: tokio::sync::Notify,
+    pub release_before_reply: bool,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    pub static EXERCISE_COMMIT_BARRIER:
+        (std::cell::Cell<u32>, Arc<ExerciseCommitBarrier>);
+    pub static EXERCISE_READBACK_BARRIER:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+    pub static EXERCISE_SESSION_READ_BARRIER:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    /// Complete only the retained receipt. Failed reads keep it in the same
+    /// session owner; there is no retry wait or checkpoint write in this path.
+    pub async fn finish_exercise_checkpoint(
+        &self,
+        run: &mut Run,
+        stop: bool,
+        qualified: bool,
+    ) -> Option<Advance> {
+        let Checkpoint::Committed {
+            result,
+            checkpoint_due,
+        } = run.pending.as_ref()?
+        else {
+            return None;
+        };
+        let Some(current) = self.training_fence_durable(run.fence).await.ok()? else {
+            return Some(Advance::Stopped);
+        };
+        if current.expected_character_revision != result.revision {
+            // A receipt can outlive an unrelated Character write. It may still
+            // install only if its build is current under an unchanged fence.
+            let build = self
+                .root
+                .read_character_build_state(self.character, run.fence.character_id)
+                .await
+                .ok()?;
+            if build != result.build {
+                return Some(Advance::Stopped);
+            }
+            if self.training_fence_durable(run.fence).await.ok()? != Some(current) {
+                return None;
+            }
+        }
+        #[cfg(any(test, feature = "test-support"))]
+        if let Ok(barrier) = EXERCISE_SESSION_READ_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+        // The revision and build reads are historical evidence. Read the
+        // current session before renewing the reservation or publishing.
+        let fresh = FreshAdmissionStore::from_root(self.root.clone())
+            .try_current_session(run.fence.game_session_id)
+            .await
+            .ok()?;
+        if fresh.session_state() == crate::foundation::GameSessionState::Terminal
+            || super::super::item_fence_of(fresh) != Some(run.fence)
+        {
+            return Some(Advance::Stopped);
+        }
+        if let Some(key) = run.house_dummy
+            && !self
+                .root
+                .reserve_exercise_dummy(self.character, self.holder, current, key)
+                .await
+                .ok()?
+        {
+            return Some(Advance::Stopped);
+        }
+
+        // The training owner, spell lane and Character revision slot still
+        // serialize this receipt. Requalify the live actor after durable I/O.
+        let (runtime, mut states, _) = self.lock_spell_cast_owners(false).await;
+        let session = run.fence.game_session_id;
+        if runtime.owner_fence().is_err()
+            || runtime.player_control_facts(run.actor, session).is_err()
+            || runtime.binding().runtime_scope() != run.fence.runtime_scope
+            || runtime.binding().scope_generation() != run.fence.scope_ownership_generation
+            || !states.current_cooldown_transport(
+                run.actor,
+                session,
+                run.fence.connection_generation.get(),
+            )
+        {
+            return Some(Advance::Stopped);
+        }
+        let state = states.get_mut(&runtime, run.actor, session)?;
+        state.rebase_after_death(&result.build);
+        run.durable = result.weapon.clone();
+        run.spent = 0;
+        run.checkpoint_due = *checkpoint_due;
+        run.pending = None;
+        Some(Advance::from_running(
+            !stop && qualified && run.durable.charges > 0,
+        ))
+    }
+}
+
+pub fn defer_exercise_commit(error: &crate::durability::DurabilityError) -> bool {
+    error.is_holder_unavailable()
+        || matches!(
+            error,
+            crate::durability::DurabilityError::RootPassDeadlineExceeded
+        )
+}

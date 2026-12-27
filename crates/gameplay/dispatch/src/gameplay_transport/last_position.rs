@@ -85,7 +85,6 @@ use crate::durability::character_last_position::{
 };
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::fresh_admission::FreshAdmissionStore;
-use crate::durability::login_position::LoginPosition;
 use {
     crate::foundation::{
         ChannelRuntimeV1, ExactActorRef, FirstEntryPosition, GameSessionId, MovementLocalPosition,
@@ -120,6 +119,8 @@ use oteryn_gameplay_dispatch_movement::gameplay_transport::last_position::{
     MAX_WRITE_PASS, RetainedPosition, VocationCapture, WRITER_MAX_SLEEP, WRITER_MIN_PAUSE,
     position_of,
 };
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::admission_position;
 
 /// The node's shutdown write of every tracked last position: requested by the node before it
 /// withdraws readiness (which fences every session write), and marked done by the gameplay seam

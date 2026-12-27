@@ -73,17 +73,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         stored
     }
 
-    /// The command that [`Self::save_before_stored_items`] let begin is over.
-    pub(in crate::gameplay_transport) fn end_stored_command(&self, session: GameSessionId) {
-        if let Some(journal) = self.states.journal.get() {
-            // A command that was answered from memory changed nothing that a kill reads.
-            if journal.end_command(session) {
-                self.states.kill_copies.forget(session);
-            }
-        }
-        self.states.timed_items.weapon_charges.end_command(session);
-    }
-
     pub(in crate::gameplay_transport) async fn use_carried_from_memory(
         &self,
         actor: ExactActorRef,

@@ -429,12 +429,3 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
 }
-
-/// The first choice of the entry cell: the pending respawn, else the last position.
-pub(super) fn admission_position(read: &LoginPosition) -> AdmissionPosition {
-    match (&read.respawn, &read.last) {
-        (Some(pending), _) => AdmissionPosition::Respawn(pending.clone()),
-        (None, Some(stored)) => AdmissionPosition::Stored(*stored),
-        (None, None) => AdmissionPosition::FirstLogin,
-    }
-}
