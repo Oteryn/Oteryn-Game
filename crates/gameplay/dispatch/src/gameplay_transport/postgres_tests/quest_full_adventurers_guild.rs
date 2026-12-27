@@ -4,7 +4,7 @@ use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::NativeEntryStart;
 use crate::durability::starter_grant::StarterTemplate;
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, NodeId};
-use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use std::sync::Arc;
 
