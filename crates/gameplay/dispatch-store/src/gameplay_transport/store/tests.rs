@@ -26,7 +26,8 @@ fn store_purchase_history_cursor_round_trips_and_rejects_malformed() {
 
 #[test]
 fn store_purchase_history_capability_is_offered_only_with_store() {
-    const BASE: &[oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::OfferedCapability] = &[];
+    const BASE:
+        &[oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::OfferedCapability] = &[];
     assert!(
         !with_store_offer(BASE, false)
             .iter()
@@ -507,7 +508,8 @@ fn store_restored_backup_unit_refuses_without_platform_calls() {
 
 #[test]
 fn store_capability_requires_a_composed_platform_client() {
-    static BASE: &[oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::OfferedCapability] = &[];
+    static BASE:
+        &[oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::OfferedCapability] = &[];
     assert!(
         !with_store_offer(BASE, false)
             .iter()

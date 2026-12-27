@@ -3045,10 +3045,7 @@ impl Registry {
 
     /// The oldest open call of this session with the right to settle it, or without the right
     /// while another settlement still runs. The call stays open until [`Self::close_door_call`].
-    pub fn lease_door_call(
-        &self,
-        session: GameSessionId,
-    ) -> Option<(DoorCall, Option<Arc<()>>)> {
+    pub fn lease_door_call(&self, session: GameSessionId) -> Option<(DoorCall, Option<Arc<()>>)> {
         let mut calls = self.door_calls.lock().ok()?;
         let open = calls.get_mut(&session)?.first_mut()?;
         if open.payer.strong_count() > 0 {
@@ -3148,10 +3145,7 @@ impl Registry {
 
     /// The cooldowns this session owes for bosses it helped to kill. They stay owed until
     /// [`Self::settle_kill_charge`], so a cancelled settlement loses none.
-    pub fn kill_charges_of(
-        &self,
-        session: GameSessionId,
-    ) -> Vec<KillCharge> {
+    pub fn kill_charges_of(&self, session: GameSessionId) -> Vec<KillCharge> {
         self.kill_charges
             .lock()
             .ok()
@@ -3173,10 +3167,7 @@ impl Registry {
 
     /// The open cooldowns of the boss with this generation; the rewards of its death wait
     /// for them.
-    pub fn kill_charges_of_death(
-        &self,
-        death: u64,
-    ) -> Vec<KillCharge> {
+    pub fn kill_charges_of_death(&self, death: u64) -> Vec<KillCharge> {
         self.kill_charges.lock().map_or_else(
             |_| Vec::new(),
             |charges| {

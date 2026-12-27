@@ -491,7 +491,8 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
         ) else {
             return;
         };
-        let budget = crate::gameplay_transport::host::AdmissionRetryBudget::for_optional_read(self.root);
+        let budget =
+            crate::gameplay_transport::host::AdmissionRetryBudget::for_optional_read(self.root);
         let Ok(Ok((reply, permanent))) = crate::gameplay_transport::host::within_operation(
             budget.deadline,
             self.root
@@ -579,17 +580,15 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
             .with_background_operation(async {
                 // The stored slots come from a read connection, so a fight never waits for the
                 // write connection to get its bonus.
-                if self
-                    .host
-                    .spell_states()
-                    .lock()
-                    .await
-                    .prey_is_late(session)
-                {
-                    let budget = crate::gameplay_transport::host::AdmissionRetryBudget::for_optional_read(self.root);
+                if self.host.spell_states().lock().await.prey_is_late(session) {
+                    let budget =
+                        crate::gameplay_transport::host::AdmissionRetryBudget::for_optional_read(
+                            self.root,
+                        );
                     let read = self.observed_quest_fence(session);
                     if let Ok(Ok(Some(fence))) =
-                        crate::gameplay_transport::host::within_operation(budget.deadline, read).await
+                        crate::gameplay_transport::host::within_operation(budget.deadline, read)
+                            .await
                     {
                         admitted.item_fence = Some(fence.item_fence());
                         self.show_stored_prey(admitted).await;
@@ -599,12 +598,8 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                     crate::gameplay_transport::host::AdmissionRetryBudget::for_optional_read(
                         self.root,
                     );
-                let Ok(Some(fence)) = crate::gameplay_transport::host::current_once(
-                    self,
-                    session,
-                    true,
-                )
-                .await
+                let Ok(Some(fence)) =
+                    crate::gameplay_transport::host::current_once(self, session, true).await
                 else {
                     return;
                 };

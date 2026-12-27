@@ -10,7 +10,6 @@ oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../../../c
     radius: i32,
 );
 
-
 impl NativeTimeGuardian {
     pub(super) async fn drain(
         &mut self,
