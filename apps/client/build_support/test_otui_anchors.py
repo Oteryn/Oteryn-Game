@@ -16,6 +16,44 @@ def layout(source):
 
 
 class Anchors(unittest.TestCase):
+    def test_expanded_equipment_requires_consistent_complete_grid(self):
+        from import_otui import equipment_layout
+        slots = [("amulet", 8, 19), ("sword", 8, 55), ("ring", 8, 91),
+                 ("helmet", 44, 5), ("armor", 44, 41), ("legs", 44, 77),
+                 ("boots", 44, 113), ("backpack", 80, 19), ("shield", 80, 55),
+                 ("tools", 80, 91)]
+        rows = [dict(path=["maininventorypanel", "onPanel", key], rect=[x, y, 34, 34])
+                for key, x, y in slots]
+        def grid(items):
+            return equipment_layout({"game_inventory/inventory.otui": items})
+        self.assertEqual(grid(rows), {"equipment.row": {"column_gap": 2, "width": 106},
+                                      "equipment.column": {"row_gap": 2}})
+        self.assertFalse(grid(rows[:-1]))
+        self.assertFalse(grid(rows + rows[:1]))
+        rows[-1]["rect"][1] += 1
+        self.assertFalse(grid(rows))
+
+    def test_inventory_uses_host_width_without_mutating_sources(self):
+        host = "game_interface/gameinterface.otui"
+        inv = "game_inventory/inventory.otui"
+        child = ("PhantomMiniWindow\n  id: maininventorypanel\n  height: 162\n"
+                 "  Button\n    id: standPosture\n    size: 20 20\n"
+                 "    anchors.right: parent.right\n    margin-right: 7\n")
+        panel = "GameSidePanel < UIMiniWindowContainer\n  width: 176\n"
+        catalog = {inv: {"nodes": parse(child)[0]}}
+        def left():
+            return resolve_anchors(catalog)[0][inv][1]["rect"][0]
+        self.assertIsNone(left())
+        catalog[host] = {"nodes": parse(panel)[0]}
+        self.assertEqual(left(), 149)
+        catalog[host] = {"nodes": parse(panel.replace("176", "200"))[0]}
+        self.assertEqual(left(), 173)
+        catalog[host] = {"nodes": parse(panel * 2)[0]}
+        self.assertIsNone(left())
+        catalog[host] = {"nodes": parse(panel)[0]}
+        catalog[inv] = {"nodes": parse(child.replace("height:", "width: 150\n  height:"))[0]}
+        self.assertEqual(left(), 123)
+
     def test_compass_requires_a_complete_set_of_native_directions(self):
         from import_otui import compass_layout
         file = "game_minimap/minimap.otui"

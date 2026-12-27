@@ -394,6 +394,37 @@ def compass_layout(source, catalog, anchors):
     return result if len(result) == 9 else {}
 
 
+def equipment_layout(anchors):
+    """Infer spacing only when all ten slots fit the expanded Bevy grid."""
+    columns = (("amulet", "sword", "ring"), ("helmet", "armor", "legs", "boots"),
+               ("backpack", "shield", "tools"))
+    slots = {}
+    for row in anchors.get("game_inventory/inventory.otui", []):
+        path = row["path"]
+        if len(path) != 3 or path[:2] != ["maininventorypanel", "onPanel"]:
+            continue
+        if path[2] in slots:
+            return {}
+        slots[path[2]] = row["rect"]
+    for column in columns:
+        for name in column:
+            rect = slots.get(name)
+            if not rect or rect[2:] != [34, 34] or None in rect:
+                return {}
+    x, y = slots["amulet"][0], slots["helmet"][1]
+    dx = slots["helmet"][0] - x
+    dy = slots["armor"][1] - y
+    if not (34 <= dx <= 37 and 34 <= dy <= 37):
+        return {}
+    for i, column in enumerate(columns):
+        top = y if i == 1 else y + 12 + dy - 34
+        for j, name in enumerate(column):
+            if slots[name][:2] != [x + i * dx, top + j * dy]:
+                return {}
+    return {"equipment.row": {"column_gap": dx - 34, "width": 34 + 2 * dx},
+            "equipment.column": {"row_gap": dy - 34}}
+
+
 def native_layout(anchors):
     """Match full OTUI paths. Unknown or ambiguous nodes retain native defaults."""
     sheet = {}
@@ -494,6 +525,9 @@ def main():
                              unbound=sum(a[0]==file for a in actions))
     (args.out/"otui-catalog.json").write_bytes(json.dumps(inspector,ensure_ascii=False,separators=(",",":")).encode())
     code,sheet=native_layout(anchors)
+    equipment = equipment_layout(anchors)
+    sheet.update(equipment)
+    report["equipment_targets"] = len(equipment)
     from battle_grid import imported_grid
     source = catalog.get(BINDINGS["battleWindow"] + ".otui", {}).get("nodes", [])
     baseline, _ = parse(args.template.read_text(encoding="utf-8-sig"))

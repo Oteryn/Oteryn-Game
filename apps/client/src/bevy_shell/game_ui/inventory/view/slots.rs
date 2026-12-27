@@ -88,9 +88,10 @@ pub(super) fn equipment_grid(
     // the top corners and end in the Soul and Cap boxes.
     let row = commands
         .spawn((
+            Name::new("equipment.row"),
             Node {
                 width: px(EQUIPMENT.x),
-                column_gap: px(GAP),
+                column_gap: px(EQUIPMENT_GAP),
                 align_items: AlignItems::FlexStart,
                 ..default()
             },
@@ -109,10 +110,11 @@ pub(super) fn equipment_grid(
     for (indices, stat) in columns {
         let column = commands
             .spawn((
+                Name::new("equipment.column"),
                 Node {
                     width: px(CELL),
                     flex_direction: FlexDirection::Column,
-                    row_gap: px(GAP),
+                    row_gap: px(EQUIPMENT_GAP),
                     ..default()
                 },
                 Pickable::IGNORE,
@@ -186,7 +188,7 @@ pub(super) fn equipment_grid(
             WidgetButton::Blessings,
             "inventory-blessings",
             Vec2::splat(TOGGLE),
-            px(TOGGLE + GAP),
+            px(TOGGLE + EQUIPMENT_GAP),
             Val::Auto,
         ),
         (
