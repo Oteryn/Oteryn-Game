@@ -1,21 +1,3 @@
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct EncounterIcons {
-    echo_name: String,
-    cradle: (u8, u8, std::num::NonZeroU8),
-    torment: (String, u8, u8),
-    shield: (String, u8, u8, u16),
-}
-
-// A malformed embedded record is a build defect.
-#[allow(clippy::expect_used)]
-static ENCOUNTER_ICONS: std::sync::LazyLock<EncounterIcons> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../../content/presentations/encounter-icons.json"
-    ))
-    .expect("invalid embedded presentations/encounter-icons.json")
-});
-
 #[cfg(test)]
 #[test]
 fn loads_encounter_icons() {
@@ -23,6 +5,16 @@ fn loads_encounter_icons() {
 }
 
 use super::*;
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::world_map::{
+    ENCOUNTER_ICONS, first_by_key, slot_key, source_icons, timira_charge_room, timira_red_shield,
+};
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::world_map::{
+    SHIELD, TIMIRA, project_player_source_icons,
+};
+
 #[path = "house_hireling_view.rs"]
 mod house_hireling_view;
 
@@ -30,38 +22,22 @@ mod house_hireling_view;
 const VIEW_REACH: u16 = 32;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Bundle runtimes own positive z; entry fixtures retain their authored frame.
     pub(in crate::gameplay_transport) fn runtime_floor(&self, floor: i16) -> i16 {
-        if self.bundle_map().is_some() {
-            oteryn_protocol_oteryn::world_spatial::runtime_floor(floor)
-        } else {
-            floor
-        }
+        self.owners.runtime_floor(floor)
     }
 
     /// MAP-CUTOVER-1b: the map view of a bundle World, which its movement cells carry; `None`
     /// on a fixture World.
     pub(in crate::gameplay_transport) fn bundle_map(&self) -> Option<&crate::map::boot::BundleMap> {
-        match self.movement_cells().index() {
-            crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) => {
-                Some(index.map())
-            }
-            _ => None,
-        }
+        self.owners.bundle_map()
     }
 
+    #[cfg(test)]
     pub(in crate::gameplay_transport) fn observation(
         runtime: &ChannelRuntimeV1,
         position: crate::foundation::MovementLocalPosition,
     ) -> WorldSpatialObservation {
-        WorldSpatialObservation {
-            content_generation: runtime.content_pin().client_artifact_digest(),
-            actor_position: ActorPosition {
-                x: position.x,
-                y: position.y,
-                floor: position.floor,
-            },
-        }
+        AdmissionOwners::observation(runtime, position)
     }
 
     pub(in crate::gameplay_transport) fn wire_observation(
@@ -69,33 +45,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         runtime: &ChannelRuntimeV1,
         position: crate::foundation::MovementLocalPosition,
     ) -> Option<WorldSpatialObservation> {
-        Some(WorldSpatialObservation {
-            content_generation: runtime.content_pin().client_artifact_digest(),
-            actor_position: self.wire_position_frame(runtime)?.project(position)?,
-        })
-    }
-
-    pub(in crate::gameplay_transport) async fn observe_actor_position(
-        &self,
-        actor: ExactActorRef,
-    ) -> Option<WorldSpatialObservation> {
-        let wait = wait_runtime(RuntimeUser::View);
-        let mut runtime = wait.held(self.runtime.lock().await);
-        if let Some((_, state)) = runtime.house_observer(actor).ok()? {
-            return self.wire_observation(
-                &runtime,
-                crate::foundation::MovementLocalPosition {
-                    x: state.position.x,
-                    y: state.position.y,
-                    floor: state.position.floor,
-                },
-            );
-        }
-        let snapshot = runtime.borrow_movement_position().read(actor).ok()?;
-        if snapshot.context() != runtime.pinned_movement_context() {
-            return None;
-        }
-        self.wire_observation(&runtime, snapshot.position())
+        self.owners.wire_observation(runtime, position)
     }
 
     pub(in crate::gameplay_transport) async fn observe_channel_entities(
@@ -379,16 +329,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .ok()
                 }),
                 health_percent,
-                direction: match runtime
-                    .read_actor_position(entry.actor)
-                    .ok()
-                    .and_then(|at| at.facing())
-                {
-                    Some(crate::foundation::MovementFacing::North) => StepDirection::North,
-                    Some(crate::foundation::MovementFacing::East) => StepDirection::East,
-                    Some(crate::foundation::MovementFacing::West) => StepDirection::West,
-                    Some(crate::foundation::MovementFacing::South) | None => StepDirection::South,
-                },
+                direction: oteryn_gameplay_dispatch_core::gameplay_transport::world_spatial::shown_direction(
+                    &runtime,
+                    entry.actor,
+                ),
                 kind,
                 identity: entry.actor.placement_identity(),
                 generation: entry.generation,
@@ -402,7 +346,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
         .chain(corpses)
         .chain(self.source_volatile_entities(&runtime))
-        .map(|entry| frame.project_entity(entry))
+        .map(|entry| super::super::wire_position::project_entity(frame, entry))
         .collect::<Option<Vec<_>>>()?;
         if let Some(own_session) = own_session
             && let Some(own) = entities
@@ -504,120 +448,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-/// Names an actor inside the one runtime scope and generation a view is taken from.
-const fn slot_key(actor: ExactActorRef) -> (u32, u64) {
-    (actor.actor_local_id(), actor.actor_local_generation())
-}
-
-/// Each key with its first value, as a search of the list from its start finds it.
-fn first_by_key<K: Ord, V>(
-    list: impl IntoIterator<Item = (K, V)>,
-) -> std::collections::BTreeMap<K, V> {
-    let mut first = std::collections::BTreeMap::new();
-    for (key, value) in list {
-        first.entry(key).or_insert(value);
-    }
-    first
-}
-
-/// Source metadata is projected under the same current physical-owner lock as
-/// position and health. It carries no authority to change the source state. `session` is the
-/// player's while it holds control.
-fn source_icons(
-    runtime: &ChannelRuntimeV1,
-    kind: world_spatial::VisibleKind,
-    actor: ExactActorRef,
-    session: Option<GameSessionId>,
-    torment: Option<u16>,
-    red_shield: bool,
-) -> oteryn_protocol_oteryn::world_spatial_entities::NativeCreatureIcons {
-    use oteryn_protocol_oteryn::world_spatial_entities::{
-        NativeCreatureIcon, NativeCreatureIcons, SoulpitCreatureIcon,
-    };
-    let icons: Vec<_> = match kind {
-        world_spatial::VisibleKind::Player => {
-            let keys = runtime.rotten_blood_keyed_icons(actor).unwrap_or_default();
-            let hazard = session.and_then(|session| {
-                oteryn_gameplay_combat::hazard::effective_level(runtime, actor, session)
-            });
-            project_player_source_icons(keys, hazard, torment, red_shield)
-        }
-        world_spatial::VisibleKind::Creature
-            if runtime.matches_live_creature_identity(
-                actor,
-                crate::gameplay_transport::kill_reward::cradle_boss().as_bytes(),
-            ) =>
-        {
-            use oteryn_gameplay_entities::carrier::encounter_damage::EncounterDamageRule;
-            match runtime.encounter_damage_rule(actor) {
-                Some(EncounterDamageRule::Reduction { percent })
-                    if percent >= ENCOUNTER_ICONS.cradle.2.get() =>
-                {
-                    vec![NativeCreatureIcon {
-                        category: ENCOUNTER_ICONS.cradle.0,
-                        id: ENCOUNTER_ICONS.cradle.1,
-                        count: u16::from(percent / ENCOUNTER_ICONS.cradle.2),
-                    }]
-                }
-                _ => Vec::new(),
-            }
-        }
-        world_spatial::VisibleKind::Creature => runtime
-            .soulpit_variant(actor)
-            .and_then(|tag| SoulpitCreatureIcon::from_stack(tag.stack as u8).ok())
-            .map(|icon| NativeCreatureIcon {
-                category: 1,
-                id: icon.icon(),
-                count: u16::from(icon.count()),
-            })
-            .into_iter()
-            .collect(),
-        _ => Vec::new(),
-    };
-    NativeCreatureIcons::new(&icons).unwrap_or_default()
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TimiraBonus {
-    #[serde(rename = "water_x")]
-    _water_x: serde::de::IgnoredAny,
-    #[serde(rename = "water_y")]
-    _water_y: serde::de::IgnoredAny,
-    corruption_x: [i32; 2],
-    corruption_y: [i32; 2],
-    #[serde(rename = "passage_x")]
-    _passage_x: serde::de::IgnoredAny,
-    #[serde(rename = "passage_y")]
-    _passage_y: serde::de::IgnoredAny,
-    #[serde(rename = "water_gate")]
-    _water_gate: serde::de::IgnoredAny,
-    #[serde(rename = "corruption_gate")]
-    _corruption_gate: serde::de::IgnoredAny,
-    #[serde(rename = "duration_us")]
-    _duration_us: serde::de::IgnoredAny,
-    #[serde(rename = "open")]
-    _open: serde::de::IgnoredAny,
-    #[serde(rename = "closed")]
-    _closed: serde::de::IgnoredAny,
-    #[serde(rename = "water_minimum")]
-    _water_minimum: serde::de::IgnoredAny,
-    #[serde(rename = "water_floor")]
-    _water_floor: serde::de::IgnoredAny,
-    #[serde(rename = "corruption_minimum")]
-    _corruption_minimum: serde::de::IgnoredAny,
-    corruption_floor: i16,
-}
-
-// A malformed embedded record is a build defect.
-#[allow(clippy::expect_used)]
-static TIMIRA: std::sync::LazyLock<TimiraBonus> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../../content/quests/timira-bonus.json"
-    ))
-    .expect("invalid embedded quests/timira-bonus.json")
-});
-
 #[cfg(test)]
 #[test]
 fn loads_timira() {
@@ -627,97 +457,10 @@ fn loads_timira() {
     );
 }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TimiraShield {
-    room: String,
-    charges: String,
-    at: String,
-    stage: i64,
-    charges_range: [i64; 2],
-    seconds: i64,
-}
-
-// A malformed embedded record is a build defect.
-#[allow(clippy::expect_used)]
-static SHIELD: std::sync::LazyLock<TimiraShield> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../../content/quests/timira-shield.json"
-    ))
-    .expect("invalid embedded quests/timira-shield.json")
-});
-
 #[cfg(test)]
 #[test]
 fn loads_shield() {
     assert!(SHIELD.charges_range[0] < SHIELD.charges_range[1] && SHIELD.seconds > 0);
-}
-
-fn timira_charge_room(at: crate::foundation::MovementLocalPosition) -> bool {
-    at.floor == TIMIRA.corruption_floor
-        && (TIMIRA.corruption_x[0]..=TIMIRA.corruption_x[1]).contains(&at.x)
-        && (TIMIRA.corruption_y[0]..=TIMIRA.corruption_y[1]).contains(&at.y)
-}
-
-// Crystal actions_boss_timira_fight.lua:14 and 345–366.
-fn timira_red_shield(
-    tracks: &std::collections::BTreeMap<String, i64>,
-    now: i64,
-    shared: Option<bool>,
-) -> bool {
-    shared.unwrap_or_else(|| {
-        tracks.get(&SHIELD.room) == Some(&SHIELD.stage)
-            && tracks.get(&SHIELD.charges).is_some_and(|charges| {
-                (SHIELD.charges_range[0]..SHIELD.charges_range[1]).contains(charges)
-            })
-    }) && tracks
-        .get(&SHIELD.at)
-        .is_some_and(|at| *at > 0 && (0..SHIELD.seconds).contains(&now.saturating_sub(*at)))
-}
-
-// All source keys must be combined before Creature's three-icon wire bound.
-fn project_player_source_icons(
-    keys: [Option<(&'static str, u8, u8, u16)>; 4],
-    hazard: Option<u16>,
-    torment: Option<u16>,
-    red_shield: bool,
-) -> Vec<oteryn_protocol_oteryn::world_spatial_entities::NativeCreatureIcon> {
-    use oteryn_protocol_oteryn::world_spatial_entities::NativeCreatureIcon;
-    let mut keyed: Vec<_> = keys
-        .into_iter()
-        .flatten()
-        .chain(
-            hazard
-                .filter(|count| *count != 0)
-                .map(|count| ("hazard", 0, 22, count)),
-        )
-        .chain(torment.filter(|count| *count != 0).map(|count| {
-            (
-                ENCOUNTER_ICONS.torment.0.as_str(),
-                ENCOUNTER_ICONS.torment.1,
-                ENCOUNTER_ICONS.torment.2,
-                count,
-            )
-        }))
-        .chain(red_shield.then_some((
-            ENCOUNTER_ICONS.shield.0.as_str(),
-            ENCOUNTER_ICONS.shield.1,
-            ENCOUNTER_ICONS.shield.2,
-            ENCOUNTER_ICONS.shield.3,
-        )))
-        .collect();
-    // Crystal Creature::icons is std::map<string,CreatureIcon>; the protocol
-    // takes its first three entries, including distinct keys sharing an ID.
-    keyed.sort_unstable_by_key(|(key, _, _, _)| *key);
-    keyed
-        .into_iter()
-        .take(3)
-        .map(|(_, category, id, count)| NativeCreatureIcon {
-            category,
-            id,
-            count,
-        })
-        .collect()
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

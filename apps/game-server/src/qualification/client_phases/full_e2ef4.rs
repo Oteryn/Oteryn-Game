@@ -740,7 +740,7 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
     .await?;
     row.pass("buy", "exact-item-increase-and-gold-debit");
     let Some((sell_index, sell)) = sell else {
-        return Err("sell: Sam has no purchase quote for the bought item; need a reachable buyer for this definition; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:185".into());
+        return Err("sell: Sam has no purchase quote for the bought item; need a reachable buyer for this definition; source:crates/gameplay/dispatch-npc/src/gameplay_transport/npc_trade_command.rs:150".into());
     };
     let result = runtime::buy(
         client.session_mut(),
@@ -1347,7 +1347,7 @@ async fn magic_converter(
         if tokio::time::Instant::now() >= deadline {
             // Charges already spent mean the upgrade committed and this client was not told.
             let stored = converter_charges(clients, MAGIC_CONVERTER_ACTIVE).await?;
-            return Err(format!("magic-tick: {pending} stacks of 100 still shown: before={before:?} shown={coins:?} stored-converter={stored:02x?}; source:crates/gameplay/dispatch/src/gameplay_transport/coin_use.rs:230").into());
+            return Err(format!("magic-tick: {pending} stacks of 100 still shown: before={before:?} shown={coins:?} stored-converter={stored:02x?}; source:crates/gameplay/dispatch-items/src/gameplay_transport/coin_use.rs:235").into());
         }
         client.service_liveness(Duration::from_millis(25)).await?;
         client.take_events();
@@ -3859,14 +3859,48 @@ async fn logout_peer(
     row.pass("relog-position", "fresh-session-at-the-saved-PZ-tile");
 
     let probes: TestResult = async {
-        let from = tile(peer.world_spatial().actor_position)?;
-        // On foot only: a quest teleport puts back a character without its level.
-        let mut no_logout = route_with_landings(
-            from,
-            |at| is_no_logout(world, at),
-            |_| true,
-            |at, direction| on_foot(world, at, direction),
-        );
+        // On foot only: a quest teleport puts back a character without its level. Any other tile
+        // that puts the character back is closed to it too, and the next way leads around it.
+        let mut refused = std::collections::BTreeSet::new();
+        let mut no_logout = loop {
+            let from = tile(peer.world_spatial().actor_position)?;
+            let Some(path) = route_with_landings(
+                from,
+                |at| is_no_logout(world, at),
+                |at| !refused.contains(&at),
+                |at, direction| on_foot(world, at, direction),
+            ) else {
+                break None;
+            };
+            let Err(error) = walk(&mut peer, world, &path).await else {
+                break Some(Vec::new());
+            };
+            let here = tile(peer.world_spatial().actor_position)?;
+            let mut at = from;
+            let mut put_back = None;
+            for step in &path {
+                let Some(next) = on_foot(world, at, *step) else {
+                    break;
+                };
+                if at == here {
+                    put_back = Some(next);
+                    break;
+                }
+                at = next;
+            }
+            match put_back {
+                Some(tile)
+                    if error.is::<WalkLandingRedirect>()
+                        && refused.len() < 8
+                        && refused.insert(tile) =>
+                {
+                    evidence(&format!(
+                        "E2EF4_OBSERVATION S09 put-back at={here:?} refused={tile:?}"
+                    ));
+                }
+                _ => return Err(error),
+            }
+        };
         let placed = no_logout.is_none();
         if placed {
             fixture_logout_retrying_busy(&mut peer).await?;
