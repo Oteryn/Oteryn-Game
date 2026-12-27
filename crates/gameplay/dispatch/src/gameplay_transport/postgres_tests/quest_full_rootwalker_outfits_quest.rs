@@ -36,8 +36,7 @@ fn rootwalker_outfits_from_edron() -> TestResult {
         256 << 20,
         || {
             run(async |admin| {
-                let h =
-                    Harness::create_with_admission_seed(admin, "rootwalker", true, false).await?;
+                let h = Harness::create_appearance(admin, "rootwalker").await?;
                 let result = scenario(&h).await;
                 h.cleanup().await?;
                 result
