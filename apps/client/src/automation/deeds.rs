@@ -1,7 +1,7 @@
 //! What the `survey` step picks to do in the world. This module requires no renderer.
 use super::survey::distance;
+use oteryn_client_runtime::spell_catalog::SpellCatalogEntry;
 use oteryn_client_ui::npc_shop::{NpcTradeSide, Quote};
-use oteryn_protocol_oteryn::actor_spell_catalog::SpellCatalogEntry;
 use oteryn_session::{ActorPosition, EntityKind, EntityRef, WorldSpatialEntity};
 
 /// How far from an NPC the character may stand to talk to it.
