@@ -500,6 +500,12 @@ async fn spawn_journey(
     // The authored delay runs from the death, not from its receipt. A Rat is not held back by a
     // player nearby, so its replacement comes when the warning after the delay has ended.
     let blocked_until = killed_at + Duration::from_millis(u64::from(respawn_ms) + 1_000);
+    if tokio::time::Instant::now() >= blocked_until {
+        return Err(
+            "the death receipt or the corpse came after the respawn delay, so the refusal was not observed"
+                .into(),
+        );
+    }
     verdict::Harness::global().bounded_wait(blocked_until, "bounded-observation");
     while tokio::time::Instant::now() < blocked_until {
         pump(client).await?;

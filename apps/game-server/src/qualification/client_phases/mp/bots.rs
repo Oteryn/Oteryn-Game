@@ -596,12 +596,12 @@ async fn step_confirmed(
             "MP movement blocked;bot={index}:{};origin={origin:?};direction={direction:?};landing={landing:?};occupant={occupant:?}",
             bots[index].name,
         );
-        if tokio::time::Instant::now() >= deadline {
-            return Err(detail.into());
-        }
         evidence(&detail);
         for _ in 0..10 {
             pump(bots).await?;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(detail.into());
         }
     }
     Ok(())

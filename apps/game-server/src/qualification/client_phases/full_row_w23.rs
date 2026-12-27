@@ -344,11 +344,18 @@ async fn journey(
     let mut fresh = connect_world(clients, 0xd9).await?;
     let entered = fresh.world_spatial().actor_position;
     if entered != expected_position {
+        use oteryn_dev_client::EntityKind;
         // The server places a login beside its saved tile only when somebody stands on that tile.
         let occupant = fresh.world_entities().and_then(|entities| {
             entities
                 .others()
-                .find(|entry| entry.position == expected_position)
+                .find(|entry| {
+                    entry.position == expected_position
+                        && matches!(
+                            entry.kind,
+                            EntityKind::Player | EntityKind::Creature | EntityKind::Npc
+                        )
+                })
                 .map(|entry| (entry.kind, entry.entity))
         });
         let beside = entered.floor == expected_position.floor
