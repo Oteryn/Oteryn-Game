@@ -163,22 +163,24 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             };
             let fence = fence.item_fence();
             // Stage first so an ineligible effect leaves the deadline untouched.
-            let (revision, next) = {
+            {
                 let runtime = self.runtime.lock().await;
                 let states = self.host.spell_states().lock().await;
                 let Some(current) = current_player(&runtime, &states, actor, &fence, movement)
                 else {
                     return Some(());
                 };
-                let Some(next) = rule.successor(
-                    current,
-                    self.host.owner_now().get(),
-                    runtime.content_pin().server_artifact_digest(),
-                ) else {
+                if rule
+                    .successor(
+                        current,
+                        self.host.owner_now().get(),
+                        runtime.content_pin().server_artifact_digest(),
+                    )
+                    .is_none()
+                {
                     continue;
-                };
-                (current.revision(), next)
-            };
+                }
+            }
             if !matches!(
                 self.root
                     .claim_step_in_reuse(
@@ -198,17 +200,13 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             let Some(current) = current_player(&runtime, &states, actor, &fence, movement) else {
                 return Some(());
             };
-            let next = if current.revision() == revision {
-                next
-            } else {
-                let Some(next) = rule.successor(
-                    current,
-                    self.host.owner_now().get(),
-                    runtime.content_pin().server_artifact_digest(),
-                ) else {
-                    continue;
-                };
-                next
+            // From the live state again: training moves without a new revision.
+            let Some(next) = rule.successor(
+                current,
+                self.host.owner_now().get(),
+                runtime.content_pin().server_artifact_digest(),
+            ) else {
+                continue;
             };
             if next.revision() == current.revision()
                 || states.commit(&runtime, actor, session, next)

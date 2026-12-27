@@ -20,7 +20,6 @@ fn offer(fight: &mut Fight, use_id: u64, second: u64) -> Result<Option<ItemAnswe
             item: TOOL,
             vocation: None,
             command,
-            wire: &[7],
             now_us: second * SECOND,
         };
         fight.fight.offer_item(&fight.runtime, stage, &offer)
@@ -99,23 +98,43 @@ fn a_paid_item_still_counts_when_its_answer_comes_late() -> Result<(), CarrierEr
             "actions": [{"count": {"counter": "paid", "by": 1}}]}]),
         json!({}),
     )?;
-    let session = fight.party[0].1;
     assert_eq!(offer(&mut fight, 1, 1)?, Some(ItemAnswer::Claimed));
-    assert!(fight.fight.overdue_claims(session, 30 * SECOND).is_empty());
-    let overdue = fight.fight.overdue_claims(session, 31 * SECOND);
-    assert_eq!(overdue.len(), 1);
-    assert_eq!(overdue[0].1, [7], "the bytes that name the receipt");
-    let other = fight.party[1].1;
-    assert!(fight.fight.overdue_claims(other, 31 * SECOND).is_empty());
-    // The place stays taken, so nobody pays for the same step again.
+    let command = fight.fight.claims[0].command;
+    // The place stays taken however long it takes, so nobody pays for the same step again.
     assert_eq!(
-        offer(&mut fight, 2, 100)?,
+        offer(&mut fight, 2, 1_000)?,
         Some(ItemAnswer::Refused(Some("No.")))
     );
-    assert!(fight.fight.settle_item(overdue[0].0, true));
-    assert!(fight.tick(101 * SECOND)?);
+    assert!(fight.fight.settle_item(command, true));
+    assert!(fight.tick(1_001 * SECOND)?);
     assert_eq!(fight.fight.counter("paid"), 1);
-    assert!(!fight.fight.settle_item(overdue[0].0, true), "only once");
+    assert!(!fight.fight.settle_item(command, true), "only once");
+    Ok(())
+}
+
+/// The time of the fight is over.
+const OVER: u64 = 1_200;
+
+#[test]
+fn a_paid_creature_without_a_tile_does_not_keep_a_fight_open() -> Result<(), CarrierError> {
+    let never = json!({"alive": {"creature": FORM}});
+    let mut fight = start(
+        json!([{"when": used_on("No.", never), "actions": [
+            {"spawn": {"creature": FORM, "at": {"spots": [spot(105, 105)]}}},
+            {"count": {"counter": "paid", "by": 1}}]}]),
+        json!({}),
+    )?;
+    block(&mut fight)?;
+    assert_eq!(offer(&mut fight, 1, 1)?, Some(ItemAnswer::Claimed));
+    let command = fight.fight.claims[0].command;
+    assert!(fight.tick(OVER * SECOND)?, "the item may be taken already");
+    assert!(fight.fight.settle_item(command, true));
+    assert!(fight.tick(OVER * SECOND)?, "its effect is tried");
+    assert_eq!(fight.count(FORM), 0);
+    assert!(
+        !fight.tick((OVER + 1) * SECOND)?,
+        "and then the fight closes"
+    );
     Ok(())
 }
 

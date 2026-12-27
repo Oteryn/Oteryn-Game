@@ -4,7 +4,7 @@
 use super::{Captured, LAST_POSITION_WRITE_BATCH, Track};
 use crate::durability::channel_batch::SaveSession;
 use crate::gameplay_transport::ComposedFreshAdmission;
-use crate::gameplay_transport::channel_journal::ChannelJournal;
+use crate::gameplay_transport::channel_journal::{ChannelJournal, NotRecorded};
 use crate::gameplay_transport::condition_persistence::is_bare;
 use std::time::Instant;
 
@@ -18,10 +18,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut returned = Vec::new();
         for (session, track) in positions.due(Instant::now(), true) {
             let listed = track.listed.or_else(|| journal.session_of(session));
-            let Captured::At(capture) = self.capture_last_position(&track, session).await else {
-                continue;
+            let capture = match self.capture_last_position(&track, session).await {
+                Captured::At(capture) => capture,
+                Captured::Held(_) | Captured::Vocation(_) => {
+                    journal.values_left_out();
+                    continue;
+                }
+                Captured::Dead | Captured::Gone => continue,
             };
+            // The periodic writer writes these two.
             if capture.house.is_some() || capture.pending_vocation_refill.is_some() {
+                if capture.pending_vocation_refill.is_some()
+                    || track.written != Some(Saved::of(&capture.record))
+                {
+                    journal.values_left_out();
+                }
                 continue;
             }
             if let Some(listed) = listed {
@@ -32,12 +43,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         for batch in returned.chunks(LAST_POSITION_WRITE_BATCH) {
-            for (listed, (_, track, capture)) in self.leases(batch).await.into_iter().zip(batch) {
-                if let Some(listed) = listed {
-                    positions.listed_as(listed);
-                    self.record_position(journal, listed, track, capture.clone());
-                    self.record_conditions(journal, listed, track).await;
-                }
+            let mut leases = self.leases(batch).await.into_iter();
+            for (_, track, capture) in batch {
+                let Some(listed) = leases.next().flatten() else {
+                    journal.values_left_out();
+                    continue;
+                };
+                positions.listed_as(listed);
+                self.record_position(journal, listed, track, capture.clone());
+                self.record_conditions(journal, listed, track).await;
             }
         }
     }
@@ -57,7 +71,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let known = positions
             .tracked(listed.game_session)
             .is_some_and(|now| now.actor == track.actor && now.bare);
-        if (bare && known) || journal.record_conditions(listed, value).is_err() {
+        if bare && known {
+            return;
+        }
+        if let Err(refused) = journal.record_conditions(listed, value) {
+            if refused != NotRecorded::Ended {
+                journal.values_left_out();
+            }
             return;
         }
         if let Ok(mut tracks) = positions.tracks.lock()

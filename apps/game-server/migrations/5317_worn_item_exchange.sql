@@ -23,10 +23,11 @@ CREATE TRIGGER game_worn_item_exchange_immutable BEFORE UPDATE OR DELETE ON game
 CREATE TRIGGER game_worn_item_exchange_no_truncate BEFORE TRUNCATE ON game_worn_item_exchanges
  EXECUTE FUNCTION game_item_reject_truncate();
 
--- outcome 1: exchanged now. 2: this command did it before. 3: the item is not worn.
+-- p_slots: the places on the body that both items may take.
+-- outcome 1: exchanged now. 2: this command did it before. 3: the item is not worn there.
 -- 4: the session is not the current one, or the command was another exchange.
 CREATE FUNCTION game_worn_item_exchange(p_session UUID,p_command NUMERIC,p_generation NUMERIC,
- p_connection NUMERIC,p_from TEXT,p_to TEXT)
+ p_connection NUMERIC,p_from TEXT,p_to TEXT,p_slots SMALLINT[])
 RETURNS TABLE(outcome SMALLINT,transaction_ref UUID,item UUID,occurred BIGINT)
 LANGUAGE plpgsql SECURITY DEFINER AS $$
 DECLARE
@@ -61,7 +62,7 @@ BEGIN
  SELECT q.item_instance_id,q.slot INTO worn
   FROM game_character_equipment_slots q JOIN game_item_instances n USING(item_instance_id)
   WHERE q.character_id=s.character_id AND n.definition_family='Item'
-   AND n.definition_production_key=p_from
+   AND n.definition_production_key=p_from AND q.slot=ANY(p_slots)
   ORDER BY q.slot LIMIT 1;
  IF worn.item_instance_id IS NULL OR es.character_id IS NULL THEN
   RETURN QUERY SELECT 3::smallint,NULL::uuid,NULL::uuid,NULL::bigint;
@@ -144,7 +145,7 @@ BEGIN
   EXECUTE overlay(body placing E'BEGIN\n'||arm FROM start_at FOR 5);
  END LOOP;
 
- FOREACH proc IN ARRAY ARRAY['game_worn_item_exchange(uuid,numeric,numeric,numeric,text,text)',
+ FOREACH proc IN ARRAY ARRAY['game_worn_item_exchange(uuid,numeric,numeric,numeric,text,text,smallint[])',
   'game_worn_item_exchange_change(jsonb,jsonb)'] LOOP
   EXECUTE format('ALTER FUNCTION %s SET search_path=pg_catalog,%I,pg_temp',proc,current_schema());
   EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',proc);
@@ -154,5 +155,5 @@ END $migration$;
 REVOKE ALL ON game_worn_item_exchanges FROM PUBLIC;
 GRANT SELECT ON game_worn_item_exchanges TO oteryn_game_runtime;
 GRANT SELECT ON game_worn_item_exchanges TO oteryn_game_control;
-GRANT EXECUTE ON FUNCTION game_worn_item_exchange(uuid,numeric,numeric,numeric,text,text),
+GRANT EXECUTE ON FUNCTION game_worn_item_exchange(uuid,numeric,numeric,numeric,text,text,smallint[]),
  game_worn_item_exchange_change(jsonb,jsonb) TO oteryn_game_runtime;

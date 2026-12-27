@@ -5,7 +5,6 @@
 //! player keeps waits here except a due credit, which is tried again while the Channel runs.
 
 use crate::content::{LogicalCell, QualifiedNativeEntryRoom};
-use crate::durability::quest_state::SourceStepOccurrence;
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
 use crate::foundation::{CommandId, MovementPositionSnapshot};
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
@@ -23,8 +22,9 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, 
 use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::boss_room::KillCharge;
 use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::tile_entries;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_actors::creature_event;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_debts::{Debt, Owed};
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::{
-    Debt, Owed, Running, Scripts, Turn, lock_key,
+    Running, Scripts, Turn, lock_key,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{local, native, tile};
 use oteryn_gameplay_quests::quest::quest_scripts;
@@ -36,11 +36,6 @@ use oteryn_gameplay_quests::quest::world_callbacks::boss_room::interned;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
 use std::collections::BTreeMap;
 use std::sync::Arc;
-
-/// A credit that meets a busy Character or holder is tried again this often.
-pub const CREDIT_TRIES: u8 = 30;
-
-pub const SECOND_US: u64 = 1_000_000;
 
 /// What the conditions look at.
 pub struct Look<'a> {
@@ -589,7 +584,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     if !wearing.is_empty() && wears == Some(false) {
                         continue;
                     }
-                    let kept = scripts.owe(Owed {
+                    scripts.debts.owe(Owed {
                         debt: Debt::Credit {
                             callback: callback.clone(),
                             // Only what was not known is asked again at the payment.
@@ -602,14 +597,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         actor,
                         session,
                         command: turn.command_for(session),
-                        tries: CREDIT_TRIES,
                         due_us: now,
                     });
-                    if !kept {
-                        oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(
-                            "event=quest_script_credit_lost reason=full",
-                        );
-                    }
                 }
                 states.owner_wake.notify_one();
             }
@@ -631,7 +620,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         creature: interned(creature),
                         cooldown_s: *for_s,
                         replaces: true,
-                        death: turn.id.get(),
+                        source: ChargeSource::Script(turn.id),
                     });
                 }
                 states.owner_wake.notify_one();
@@ -838,69 +827,21 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .scripts
                 .lock()
                 .is_ok_and(|mut scripts| {
-                    scripts.owe(Owed {
+                    scripts.debts.owe(Owed {
                         debt,
                         actor,
                         session,
                         command: CommandRef::new(session, id),
-                        tries: CREDIT_TRIES,
                         due_us: self.owner_now().get(),
-                    })
+                    });
+                    true
                 })
         });
         if !kept {
             oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(
-                "event=quest_script_items_lost reason=full",
+                "event=quest_script_items_lost reason=command",
             );
         }
-    }
-
-    /// The player's own fenced transaction. A repeat for the same trigger writes nothing.
-    pub async fn pay_script_credit(&self, owed: &Owed, key: &str, wearing: &[String]) -> bool {
-        let Some(callback) = self
-            .host
-            .callback_content()
-            .iter()
-            .find(|callback| callback.key == key)
-        else {
-            oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(
-                "event=quest_script_credit_lost reason=row",
-            );
-            return true;
-        };
-        if !self.meets_storage(callback, owed.session) {
-            return true;
-        }
-        if !wearing.is_empty() {
-            let Some(worn) = self.host.worn_equipment(owed.actor, owed.session).await else {
-                return false;
-            };
-            let wears = worn
-                .items
-                .iter()
-                .any(|item| wearing.contains(&item.definition.production_key));
-            if !wears {
-                return true;
-            }
-        }
-        let fence = match self.current_quest_fence_durable(owed.session).await {
-            Ok(Some(fence)) => fence,
-            Ok(None) => return true,
-            Err(_) => return false,
-        };
-        let Some(slot) = self.revision_sequencer.try_acquire(fence.character_id) else {
-            return false;
-        };
-        let occurrence = SourceStepOccurrence::nearby_use(owed.command, key);
-        if !self.credit_player(callback, fence, slot, occurrence).await {
-            return false;
-        }
-        if let Some(message) = &callback.success_message {
-            self.states.chat.push_quest_feedback(owed.session, message);
-        }
-        self.run_credited_scripts((owed.actor, owed.session), owed.command, key)
-            .await;
-        true
     }
 }
 
@@ -1126,7 +1067,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         })
     }
 
-    /// Called by the source owner cycle, bounded by the waiting scripts and credits.
+    /// Called by the source owner cycle, bounded by the waiting scripts and the debts of one pass.
     pub async fn run_due_scripts(&self) {
         self.report_missing_rows();
         self.run_hurt_scripts().await;
@@ -1134,10 +1075,12 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         self.run_creature_scripts().await;
         self.run_repeated_scripts().await;
         let now = self.owner_now().get();
-        let (steps, credits) = {
-            let Ok(scripts) = self.states.quest_callbacks.scripts.lock() else {
-                return;
-            };
+        let steps = self
+            .states
+            .quest_callbacks
+            .scripts
+            .lock()
+            .is_ok_and(|scripts| scripts.has_due(now));
             let credits = scripts
                 .owed
                 .iter()
@@ -1159,31 +1102,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 self.host.play((&mut runtime, &mut states), map, running);
             }
         }
-        for (id, owed) in credits {
-            let player = (owed.actor, owed.session);
-            let done = match &owed.debt {
-                Debt::Credit { callback, wearing } => {
-                    self.pay_script_credit(&owed, callback, wearing).await
-                }
-                Debt::Exchange(from, to) => {
-                    self.exchange_worn(player, owed.command, (*from, *to)).await
-                }
-                Debt::Drop(items) => self.drop_worn(player, owed.command, *items).await,
-            };
-            let Ok(mut scripts) = self.states.quest_callbacks.scripts.lock() else {
-                return;
-            };
-            if !done && owed.tries == 0 {
-                oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(
-                    "event=quest_script_debt_lost reason=tries",
-                );
-            }
-            if done || owed.tries == 0 {
-                scripts.owed.remove(&id);
-            } else if let Some(owed) = scripts.owed.get_mut(&id) {
-                owed.tries -= 1;
-                owed.due_us = now.saturating_add(SECOND_US);
-            }
-        }
+        self.pay_due_script_debts().await;
     }
 }

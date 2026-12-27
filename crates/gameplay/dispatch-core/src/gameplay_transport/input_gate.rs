@@ -17,6 +17,7 @@ impl InputPermit<'_> {
 #[derive(Debug, Default)]
 pub struct InputGate {
     closed: CancellationToken,
+    still: CancellationToken,
     running: RwLock<()>,
 }
 
@@ -43,6 +44,15 @@ impl InputGate {
 
     pub async fn closed(&self) {
         self.closed.cancelled().await;
+    }
+
+    /// The Channel settles what is owed before it stops: from now on nobody hits or is hurt.
+    pub(super) fn stand_still(&self) {
+        self.still.cancel();
+    }
+
+    pub(super) fn stands_still(&self) -> bool {
+        self.still.is_cancelled()
     }
 
     /// Close the gate, then wait until every permit granted before is released. New work is

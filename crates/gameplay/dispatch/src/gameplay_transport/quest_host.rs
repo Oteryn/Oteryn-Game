@@ -412,6 +412,18 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         super::primal_pods::tick(self, runtime, now_ms);
     }
 
+    async fn probe_loop_move_receipt(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> Result<
+        super::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>,
+        super::HolderBusy,
+    > {
+        super::connection::FreshAdmissionAuthority::probe_loop_move_receipt(self, actor, command)
+            .await
+    }
+
     fn try_spell_lane_permit(
         &self,
     ) -> std::pin::Pin<

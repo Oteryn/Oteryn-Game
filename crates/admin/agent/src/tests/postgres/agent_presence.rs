@@ -73,14 +73,18 @@ async fn list(agent: &mut StoredAgent, params: serde_json::Value) -> Result<Agen
     }
 }
 
+fn listed(AgentPage { agents, .. }: &AgentPage) -> &[oteryn_admin_contracts::Agent] {
+    agents
+}
+
 fn ids(page: &AgentPage) -> Vec<&str> {
-    page.agents.iter().map(|a| a.agent_id.as_str()).collect()
+    listed(page).iter().map(|a| a.agent_id.as_str()).collect()
 }
 
 async fn cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
     crate::read::database::MIGRATOR.run(pool).await?;
     let mut first = agent(pool, "agent-a", 2).await?;
-    assert_eq!(list(&mut first, json!({"limit":10})).await?.agents.len(), 0);
+    assert!(listed(&list(&mut first, json!({"limit":10})).await?).is_empty());
 
     serve(&mut first).await?;
     let mut second = agent(pool, "agent-b", 1).await?;
@@ -92,14 +96,14 @@ async fn cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
 
     let page = list(&mut first, json!({"limit":10})).await?;
     assert_eq!(ids(&page), ["agent-a", "agent-b"]);
-    assert!(page.agents.iter().all(|agent| agent.connected));
-    assert_eq!(page.agents[0].build, first.config.build_revision);
-    assert_eq!(page.agents[1].build, "other-build");
+    assert!(listed(&page).iter().all(|agent| agent.connected));
+    assert_eq!(listed(&page)[0].build, first.config.build_revision);
+    assert_eq!(listed(&page)[1].build, "other-build");
     assert_eq!(
-        page.agents[0].catalog_digest,
+        listed(&page)[0].catalog_digest,
         crate::read::activity::catalog_digest().map_err(code)?
     );
-    assert!(crate::policy::timestamp(&page.agents[0].last_heartbeat).is_some());
+    assert!(crate::policy::timestamp(&listed(&page)[0].last_heartbeat).is_some());
 
     // A predecessor epoch does not replace the row of its successor.
     let mut stale = agent(pool, "agent-a", 1).await?;
@@ -113,11 +117,11 @@ async fn cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
     .await?;
     let head = list(&mut first, json!({"limit":1})).await?;
     assert_eq!(ids(&head), ["agent-a"]);
-    assert_eq!(head.agents[0].build, first.config.build_revision);
+    assert_eq!(listed(&head)[0].build, first.config.build_revision);
     assert_eq!(head.next_cursor.as_deref(), Some("agent-a"));
     let tail = list(&mut first, json!({"limit":1,"cursor":"agent-a"})).await?;
     assert_eq!(ids(&tail), ["agent-b"]);
-    assert!(!tail.agents[0].connected);
+    assert!(!listed(&tail)[0].connected);
     assert_eq!(tail.next_cursor, None);
 
     // Without a policy rule the operation is neither offered nor answered.

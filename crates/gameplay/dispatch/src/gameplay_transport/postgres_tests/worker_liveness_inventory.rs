@@ -300,6 +300,17 @@ const INVENTORY: &[Worker] = &[
         finding: "",
     },
     Worker {
+        name: "Premium scroll grants",
+        owner: "take_premium_scroll_grant",
+        source: "crates/gameplay/durability/src/durability/item_use/premium_scroll.rs",
+        line: 134,
+        case: Some((
+            "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/premium_scroll_grants.rs",
+            "premium_scroll_grants_postgres_consumes_once_and_returns_a_refused_scroll_once",
+        )),
+        finding: "",
+    },
+    Worker {
         name: "Channel save worker",
         owner: "run",
         source: "crates/gameplay/dispatch-core/src/gameplay_transport/channel_journal/saver.rs",

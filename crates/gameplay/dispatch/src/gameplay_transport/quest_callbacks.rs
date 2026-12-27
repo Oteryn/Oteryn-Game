@@ -75,6 +75,7 @@ mod scene_actors;
 mod scene_items;
 mod scheduler;
 pub(super) mod script_actors;
+mod script_debts;
 mod script_players;
 mod scripts;
 mod serpentine_lever;
@@ -470,10 +471,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(super) async fn settle_paid_quest_callbacks(&self, session: GameSessionId) -> bool {
-        if !self.settle_kill_charges(session).await {
+        if self.settle_session_debts(session, false).await.is_err() {
             return false;
         }
-        self.settle_fight_items(session).await;
         if self.has_pending_paid_quest_callback(session) {
             Box::pin(self.reconcile_quest_callbacks(session)).await
                 && !self.has_pending_paid_quest_callback(session)
@@ -1487,29 +1487,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(actor_at) = self.runtime.lock().await.read_actor_position(actor) else {
                 return Some(UseOutcome::rejected());
             };
-            let Ok(sessions) = self.states.quest_sessions.lock() else {
-                return Some(UseOutcome::rejected());
+            let eligible = {
+                let Ok(sessions) = self.states.quest_sessions.lock() else {
+                    return Some(UseOutcome::rejected());
+                };
+                let Some(copy) = sessions
+                    .get(&command.game_session_id)
+                    .and_then(|state| state.copy.as_ref())
+                else {
+                    return Some(UseOutcome::rejected());
+                };
+                let Some(tracks) = self
+                    .quest_catalogue
+                    .as_deref()
+                    .and_then(|catalogue| copy.read_tracks(catalogue))
+                else {
+                    return Some(UseOutcome::rejected());
+                };
+                unique_eligible_at(
+                    selected.iter().copied(),
+                    &tracks,
+                    Some(actor_at.position()),
+                    database_now,
+                )
             };
-            let Some(copy) = sessions
-                .get(&command.game_session_id)
-                .and_then(|state| state.copy.as_ref())
-            else {
-                return Some(UseOutcome::rejected());
-            };
-            let Some(tracks) = self
-                .quest_catalogue
-                .as_deref()
-                .and_then(|catalogue| copy.read_tracks(catalogue))
-            else {
-                return Some(UseOutcome::rejected());
-            };
-            let eligible = unique_eligible_at(
-                selected.iter().copied(),
-                &tracks,
-                Some(actor_at.position()),
-                database_now,
-            );
-            drop(sessions);
             let Some(callback) = eligible else {
                 if selected_tool.is_some() {
                     return Some(UseOutcome::rejected());

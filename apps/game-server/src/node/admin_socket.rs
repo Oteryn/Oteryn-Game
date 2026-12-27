@@ -534,9 +534,14 @@ async fn execute_with_receipt(
         Err(code) => return Node(refused(code)),
     };
     if matches!(input.command, NodeCommand::WorldSaveNow(_)) {
-        // The saver needs the write connection, so this ends before the checkout below. A repeated
-        // command still gets its stored receipt, so a failure is told only where none exists.
-        input.flushed = Some(save::flush(scope, &input.envelope.request).await);
+        // The saver needs the write connection, so this ends before the checkout below. Only a
+        // command that may run now starts a save. Any other gets its stored receipt or its refusal
+        // from the ordinary path, so a failure is told only where neither exists.
+        input.flushed = Some(if save::may_run(root, scope, &input).await {
+            save::flush(scope, &input.envelope.request).await
+        } else {
+            Err(E::AdmBusy)
+        });
         let ready = root.await_ready_by(tokio::time::Instant::now() + FRAME_TIMEOUT);
         if ready.await.is_err() {
             return Node(refused(E::AdmBusy));

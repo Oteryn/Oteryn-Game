@@ -9,7 +9,8 @@ use super::client::{
 use super::snapshot::canonical_uuid;
 use crate::durability::item_use::premium_scroll::{PREMIUM_SCROLL_ANSWER_MAX, PremiumScrollGrant};
 use crate::platform_streams::{
-    STREAMS_PLATFORM_CA_VAR, STREAMS_URL_VAR, check_identities, enabled, enabled_identity_paths,
+    self, STREAMS_PLATFORM_CA_VAR, STREAMS_URL_VAR, check_identities, enabled,
+    enabled_identity_paths,
 };
 use oteryn_gameplay_node_files::secure_file::FileClass;
 use rustls::pki_types::{CertificateDer, pem::PemObject};
@@ -95,12 +96,19 @@ pub struct Client {
     leaf: CertificateDer<'static>,
 }
 
+/// A test target mounts this module beside the library, where these are two types.
+fn named(
+    platform_streams::ClientConfigError::Invalid(var): platform_streams::ClientConfigError,
+) -> ClientConfigError {
+    ClientConfigError::Invalid(var)
+}
+
 impl Client {
     /// `None` while the switch is off. A partial configuration is an error, never silently off.
     pub fn from_lookup(
         lookup: impl Fn(&str) -> Option<OsString>,
     ) -> Result<Option<Self>, ClientConfigError> {
-        if !enabled(ENABLED_VAR, lookup(ENABLED_VAR))? {
+        if !enabled(ENABLED_VAR, lookup(ENABLED_VAR)).map_err(named)? {
             return Ok(None);
         }
         let mut identities = Vec::new();
@@ -121,7 +129,8 @@ impl Client {
                 .map(|(var, pem)| (*var, pem.as_slice()))
                 .collect::<Vec<_>>(),
             None,
-        )?;
+        )
+        .map_err(named)?;
         let leaf = CertificateDer::from_pem_slice(&identity_pem)
             .map_err(|_| ClientConfigError::Invalid(CLIENT_IDENTITY_VAR))?;
         let origin = lookup(STREAMS_URL_VAR)
@@ -196,14 +205,14 @@ pub fn alarm(reason: &'static str) {
 mod tests {
     use super::*;
 
-    type TestResult = Result<(), Box<dyn std::error::Error>>;
-
-    fn fixture(name: &str) -> std::io::Result<Vec<u8>> {
-        std::fs::read(format!(
-            "{}/../../../docs/contracts/fixtures/premium-scroll-grant-v1/{name}.json",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-    }
+    const REQUEST: &[u8] = include_bytes!(
+        "../../../../../docs/contracts/fixtures/premium-scroll-grant-v1/request.json"
+    );
+    const GRANTED: &[u8] = include_bytes!(
+        "../../../../../docs/contracts/fixtures/premium-scroll-grant-v1/granted.json"
+    );
+    const REFUSED: &str =
+        include_str!("../../../../../docs/contracts/fixtures/premium-scroll-grant-v1/refused.json");
 
     fn id(last: u8) -> [u8; 16] {
         let mut id = [0x01, 0x9b, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 0];
@@ -223,33 +232,31 @@ mod tests {
     }
 
     #[test]
-    fn the_encoder_produces_the_request_fixture() -> TestResult {
-        assert_eq!(request_body(&grant()), Some(fixture("request")?));
-        Ok(())
+    fn the_encoder_produces_the_request_fixture() {
+        assert_eq!(request_body(&grant()).as_deref(), Some(REQUEST));
     }
 
     #[test]
-    fn only_a_complete_answer_to_this_request_is_a_decision() -> TestResult {
-        let granted = fixture("granted")?;
-        let refused = fixture("refused")?;
-        assert_eq!(decode_answer(id(1), &granted), Some(Decision::Granted));
-        assert_eq!(decode_answer(id(1), &refused), Some(Decision::Refused));
-        assert_eq!(decode_answer(id(9), &granted), None);
-        let refused = String::from_utf8(refused)?;
+    fn only_a_complete_answer_to_this_request_is_a_decision() {
+        assert_eq!(decode_answer(id(1), GRANTED), Some(Decision::Granted));
+        assert_eq!(
+            decode_answer(id(1), REFUSED.as_bytes()),
+            Some(Decision::Refused)
+        );
+        assert_eq!(decode_answer(id(9), GRANTED), None);
         for undecided in [
-            refused.replace("REFUSED", "PENDING"),
-            refused.replace("LIMIT_REACHED", "TRY_LATER"),
-            refused.replace("REFUSED", "GRANTED"),
-            refused.replace(",\"reason\":\"LIMIT_REACHED\"", ""),
-            refused.replace("answer.v1", "answer.v2"),
-            refused.replace("\"result\"", "\"extra\":1,\"result\""),
+            REFUSED.replace("REFUSED", "PENDING"),
+            REFUSED.replace("LIMIT_REACHED", "TRY_LATER"),
+            REFUSED.replace("REFUSED", "GRANTED"),
+            REFUSED.replace(",\"reason\":\"LIMIT_REACHED\"", ""),
+            REFUSED.replace("answer.v1", "answer.v2"),
+            REFUSED.replace("\"result\"", "\"extra\":1,\"result\""),
         ] {
             assert_eq!(decode_answer(id(1), undecided.as_bytes()), None);
         }
-        let mut long = granted;
+        let mut long = GRANTED.to_vec();
         long.resize(PREMIUM_SCROLL_ANSWER_MAX + 1, b' ');
         assert_eq!(decode_answer(id(1), &long), None);
-        Ok(())
     }
 
     #[test]

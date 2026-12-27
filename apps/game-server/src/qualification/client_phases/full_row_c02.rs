@@ -182,8 +182,7 @@ pub(super) async fn earn_gold(
             )
             .into());
         }
-        travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await?;
-        client_hunt::hunt(client).await?;
+        client_hunt::hunt_rat(client, world, spawns).await?;
     }
     Ok(())
 }

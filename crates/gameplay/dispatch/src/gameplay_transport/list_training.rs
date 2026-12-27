@@ -82,11 +82,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         for (session, actor) in self.states.last_positions.tracked_actors() {
             if let Some((_, owner)) = self.training_list(session) {
                 // What is not recorded now is taken in the next round, or by the direct writers.
-                let _ = self
+                let listed = self
                     .record_training(journal, owner, actor, Take::Round)
                     .await;
+                if matches!(listed, Listed::Direct | Listed::Busy)
+                    && journal.wants_values()
+                    && self.training_is_left(actor, session).await
+                {
+                    journal.values_left_out();
+                }
             }
         }
+    }
+
+    /// Whether training waits that no run writes by itself.
+    async fn training_is_left(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        {
+            let states = self.states.spell_states.lock().await;
+            if !states.waits_to_train(actor, session) && !states.stamina_to_flush(actor, session) {
+                return false;
+            }
+        }
+        let run = tokio::time::timeout(RUN_WITHIN, self.has_exercise_run(session, actor)).await;
+        !matches!(run, Ok(true))
     }
 
     async fn record_training(

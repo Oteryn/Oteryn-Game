@@ -67,8 +67,10 @@ impl AdmissionOwners<'_, '_, '_> {
             record: capture.record,
         };
         // A refused one is taken again in the next round, or by the periodic writer.
-        if journal.record_position(listed, value).is_ok() {
-            positions.settled(session, track.actor, Some(saved), at);
+        match journal.record_position(listed, value) {
+            Ok(()) => positions.settled(session, track.actor, Some(saved), at),
+            Err(NotRecorded::Ended) => {}
+            Err(_) => journal.values_left_out(),
         }
     }
 

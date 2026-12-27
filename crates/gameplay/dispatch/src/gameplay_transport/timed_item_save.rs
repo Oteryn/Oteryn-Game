@@ -36,6 +36,21 @@ mod tests {
         assert_eq!(ItemClock::default().last_wear(1_000), None);
     }
 
+    /// A save of everything says so when it goes past wear: an item that the clock has not ended
+    /// yet, or one that a request of the clock holds.
+    #[test]
+    fn wear_that_no_mark_takes_is_still_owed() {
+        assert!(!lane(1_000, 90_000).owes(1_000));
+        assert!(lane(1_000, 90_000).owes(1_001));
+        assert!(lane(1_000, 90_000).owes(90_000));
+        assert!(!ItemClock::default().owes(20_000));
+        let ended = ItemClock {
+            retired: true,
+            ..lane(0, 90_000)
+        };
+        assert!(!ended.owes(20_000));
+    }
+
     #[test]
     fn an_item_that_has_ended_or_has_no_time_has_no_mark() {
         let ended = ItemClock {

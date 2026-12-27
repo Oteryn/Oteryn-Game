@@ -832,12 +832,8 @@ pub fn tick_phases(
                     fight.advance(runtime, stage, now_us, &mut feedback)
                 });
                 let calls = fight.take_calls(phase.key);
-                if !calls.is_empty()
-                    && let Ok(mut waiting) = states.encounter_phases.door_calls.lock()
-                {
-                    // A call whose player left the server has nobody who takes it.
-                    waiting.retain(|call| now_us < call.at_us.saturating_add(DOOR_CALL_US));
-                    waiting.extend(calls);
+                if !calls.is_empty() {
+                    states.encounter_phases.queue_door_calls(calls, now_us);
                 }
                 let lost = fight.take_lost_items();
                 if !lost.is_empty()

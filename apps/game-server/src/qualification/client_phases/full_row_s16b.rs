@@ -9,21 +9,22 @@
 //!
 //! Concrete player scenario derived from the S16b matrix/re-audit row and its
 //! `character_build` owner:
-//! 1. Admit the node-boot Character with its base vocation; query GeneralStats and
-//!    trained SkillProgress, then walk to Oressa.
+//! 1. Admit a dedicated Knight seeded one experience point short of level 8 (a rat gives 15 of
+//!    the 4,200 points, so no row can earn them all); query GeneralStats and trained
+//!    SkillProgress. It is placed near Oressa, whom no walking route from the town reaches.
 //! 2. Say `hi`, another vocation, `yes` before level 8; require the refusal of `yes`,
 //!    Oressa's level refusal conversation delta, and unchanged build/stat frames.
-//! 3. Walk to authored rat spawns and issue real ATTACK commands until exactly
+//! 3. Back in the town, walk to authored rat spawns and issue real ATTACK commands until exactly
 //!    level 8, requiring creature removal plus an XP delta after every kill.
 //! 4. Require genuinely earned nonzero training, GeneralStats and SkillProgress frames that
 //!    agree, the created vocation, and the level-8 health and mana maxima (185/90).
-//! 5. Walk back and say `hi`, another vocation, `yes`; the level no longer refuses, so require
+//! 5. Placed near Oressa again, say `hi`, another vocation, `yes`; the level no longer refuses, so require
 //!    the refusal of a second vocation and no change to vocation, stats, trained progress, or
 //!    live maxima.
 //! 6. Logout and freshly admit the Character; re-query every durable frame and
 //!    require the vocation, trained skill/ML state and maxima to match.
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityKind};
+use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_protocol_oteryn::skill_progress::SkillProgressSnapshot;
 use std::collections::BTreeSet;
@@ -197,46 +198,8 @@ pub(super) async fn earn_level_eight(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult<Stats> {
-    use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(300);
-    verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    let mut before = stats(client).await?;
-    while before.level < 8 {
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!("step level-8 timeout after ATTACK: observed={before:?}; server needs reachable credited spawns").into());
-        }
-        super::travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await
-            .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step level-8 legitimate rat route: {error}"), error) })?;
-        let here = client.world_spatial().actor_position;
-        let target = client.world_entities().and_then(|entities| entities.iter().find(|entry| {
-            entry.kind == EntityKind::Creature && entry.position.floor == here.floor
-                && entry.position.x.abs_diff(here.x).max(entry.position.y.abs_diff(here.y)) <= 1
-        })).copied().ok_or("step level-8: no adjacent creature after walking")?;
-        client.take_events();
-        let attack = client.session_mut().attack_target(Some(&target.entity)).await?;
-        if attack.disposition != AttackIntentDisposition::Ok {
-            return Err(format!("step level-8 ATTACK reply={attack:?}").into());
-        }
-        let kill_deadline = (tokio::time::Instant::now() + Duration::from_secs(60)).min(deadline);
-        loop {
-            client.service_liveness(Duration::from_millis(50)).await?;
-            client.take_events();
-            if client.world_entities().is_some_and(|entities| entities.get(&target.entity).is_none()) {
-                let after = stats(client).await?;
-                if after.xp <= before.xp || after.level < before.level {
-                    return Err(format!("step level-8 removed creature but missing XP delta: {before:?}->{after:?}").into());
-                }
-                before = after;
-                break;
-            }
-            if tokio::time::Instant::now() >= kill_deadline {
-                return Err(format!("step level-8 ATTACK accepted but creature/XP delta timed out: {attack:?}").into());
-            }
-        }
-    }
-    client.session_mut().attack_target(None).await?;
-    if before.level != 8 { return Err(format!("step level-8 overshot exact level: {before:?}").into()); }
-    Ok(before)
+    super::full_e2ef6::earn_level_eight(client, world, spawns).await?;
+    stats(client).await
 }
 
 fn assert_consistent(stats: &Stats, skills: &SkillProgressSnapshot) -> TestResult {
@@ -249,10 +212,20 @@ fn assert_consistent(stats: &Stats, skills: &SkillProgressSnapshot) -> TestResul
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err("logout refusal after vocation commands".into());
+    use oteryn_protocol_oteryn::logout::LogoutResult;
+    // The fight that earned the level refuses the logout for a while.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
+    loop {
+        let reply = client.session_mut().logout().await?;
+        match reply.result {
+            Some(LogoutResult::Accepted) => return Ok(()),
+            Some(LogoutResult::InFight { .. } | LogoutResult::Busy)
+                if tokio::time::Instant::now() < deadline => {}
+            _ => return Err(format!("step logout refused: {reply:?}").into()),
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+        client.take_events();
     }
-    Ok(())
 }
 
 /// Every vocation shares these health and mana maxima at level 8 (`characters::vitals`).
@@ -291,7 +264,27 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
-    // Character zero is intentionally used: S16a owns Character one later in this phase.
+    character_prep::declare_seeded(
+        "S16b",
+        "knight-near-level8,placement",
+        "a rat gives 15 of the 4200 experience points and no walking route leads to Oressa",
+    );
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(0, "NODE_BOOT_S16B_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    character_prep::prepare_build(clients, 0, 7, "knight-near-level8").await?;
+    let oressa = metadata
+        .npcs
+        .npcs
+        .iter()
+        .find(|npc| npc.key == "oteryn:npc.oressa")
+        .and_then(|npc| character_prep::npc_fixture_tile(world, npc))
+        .ok_or("step approach: no walkable tile near Oressa")?;
+    character_prep::place_released_character(clients, 0, "S16b", oressa, "oressa").await?;
     let mut client = connect_character(clients, 0xb0, 0).await?;
     let initial_session = client.join_snapshot().game_session_id;
     let initial = stats(&mut client).await?;
@@ -314,7 +307,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     // Clear retained refused conversation through an ordinary fresh admission.
     logout(&mut client).await?;
-    client = connect_character(clients, 0xb1, 0).await?;
+    drop(client);
+    character_prep::place_released_character(clients, 0, "S16b", TOWN, "rat-hunt").await?;
+    let mut client = connect_character(clients, 0xb1, 0).await?;
     let earned = earn_level_eight(&mut client, world, &metadata.spawns).await?;
     row.pass("player-earned-level-eight", &earned);
     let before = stats(&mut client).await?;
@@ -343,6 +338,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.pass("level-eight-maxima", pools);
 
+    // Away from the rats, which would train a skill after the snapshot and hold the logout.
+    let home = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| at == TOWN)
+        .ok_or("step return: no walking route from the rats to the town")?;
+    walk_town_actions(&mut client, world, &home).await?;
+    let saved = (stats(&mut client).await?, trained(&mut client).await?, pools);
+    logout(&mut client).await?;
+    drop(client);
+    character_prep::place_released_character(clients, 0, "S16b", oressa, "oressa").await?;
+    let mut client = connect_character(clients, 0xb3, 0).await?;
+    // Compared here, before the walk and the refusal take their own baseline.
+    let restored = (stats(&mut client).await?, trained(&mut client).await?, maxima(&client)?);
+    if restored != saved {
+        return Err(format!("step readmission near Oressa changed the earned state: {saved:?} -> {restored:?}").into());
+    }
     let npc = approach(&mut client, world, &metadata.npcs).await?;
     // Creatures on the way can still train a defensive skill, so the refusal has its own baseline.
     let before = stats(&mut client).await?;

@@ -54,8 +54,8 @@ pub struct PendingShot {
     pub actor: ExactActorRef,
     pub session: GameSessionId,
     pub fence: CurrentCharacterItemFence,
-    pub before: PlayerSpellState,
-    pub paid: PlayerSpellState,
+    /// The mana that the shot costs its shooter.
+    mana: u32,
     pub request: SpellItemTransactionRequest,
     pub impact: ShotImpact,
     /// The shooter's claim of [`ChannelAttackStates::claim_shot`] while the shot is being paid.
@@ -657,7 +657,9 @@ impl StagedShot {
             && states
                 .get(runtime, entry.actor, entry.session)
                 .is_some_and(|state| {
-                    state.revision() == self.before.revision()
+                    // An open training save holds the build: the shot waits for its answer.
+                    state.pending_training_checkpoint().is_none()
+                        && state.revision() == self.before.revision()
                         && state.vitals() == self.before.vitals()
                         && state.character_facts().level == self.before.character_facts().level
                 })
@@ -957,8 +959,11 @@ pub fn pending_shot(
             companion: None,
             direct_companion: None,
         },
-        before: staged.before.clone(),
-        paid: staged.paid.clone(),
+        mana: staged
+            .before
+            .vitals()
+            .mana
+            .saturating_sub(staged.paid.vitals().mana),
         impact,
         in_flight: None,
     })
@@ -974,19 +979,25 @@ pub fn open_shot_window(
     permit.open_commit_window(attempt, park)
 }
 
-/// Installs the cost of a shot that consumes no item, in the owner turn that rechecked it.
+/// Installs the cost of a shot that consumes no item, in the owner turn that rechecked it. The
+/// cost is taken from the live state, never from the staged copy: hits and the list of the Channel
+/// move the training without a new revision, and the copy would take that back.
 pub fn install_free_shot(
     runtime: &ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
     attempt: PendingShot,
+    now: SemanticTimeMicros,
 ) -> Option<ShotImpact> {
+    let next = states
+        .get(runtime, attempt.actor, attempt.session)?
+        .after_weapon_shot(attempt.mana, now.get())?;
     states
-        .commit(runtime, attempt.actor, attempt.session, attempt.paid)
+        .commit(runtime, attempt.actor, attempt.session, next)
         .then_some(attempt.impact)
 }
 
 /// Installs the durable cost of a shot and ends its claim. The shooter's state may have moved
-/// while the payment ran, so a changed state takes the same cost as its own successor. A dead or
+/// while the payment ran, so the live state takes the cost as its own successor. A dead or
 /// absent shooter has nothing left to settle.
 pub fn settle_shot_cost(
     runtime: &ChannelRuntimeV1,
@@ -1000,15 +1011,9 @@ pub fn settle_shot_cost(
     states
         .analyser
         .supplies(actor, session, &attempt.request.operations);
-    let (before, paid) = (&attempt.before, &attempt.paid);
-    let next = states.get(runtime, actor, session).and_then(|current| {
-        if current.revision() == before.revision() && current.vitals() == before.vitals() {
-            Some(paid.clone())
-        } else {
-            let mana = before.vitals().mana.saturating_sub(paid.vitals().mana);
-            current.after_weapon_shot(mana, now.get())
-        }
-    });
+    let next = states
+        .get(runtime, actor, session)
+        .and_then(|current| current.after_weapon_shot(attempt.mana, now.get()));
     if let Some(next) = next {
         states.commit(runtime, actor, session, next);
     }

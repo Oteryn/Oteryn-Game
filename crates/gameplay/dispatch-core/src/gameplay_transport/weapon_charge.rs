@@ -50,6 +50,11 @@ pub fn spell_uses_a_charge(key: &str) -> bool {
 
 /// The least time between two writes of a player's count without a list, as the list is saved.
 const UNLISTED_EVERY: Duration = Duration::from_secs(5);
+/// The pause before the end of a session looks at its weapon again.
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
+
+/// How often a command without a list writes the count again because a swing came after the write.
+const WRITES_BEFORE_COMMAND: usize = 3;
 
 #[derive(Debug, Clone)]
 pub struct ChargedWeapon {
@@ -82,8 +87,8 @@ pub struct Lane {
     pub left: Option<u32>,
     /// The end that was asked for. Its outcome may be unknown.
     pub ending: Option<TimedRequest>,
-    /// Without a list: the write that was begun and how much of `spent` it takes. Its outcome may
-    /// be unknown, so a repeat has the same id.
+    /// Outside the list: the write that was begun and how much of `spent` it takes. Its outcome
+    /// may be unknown, so a repeat has the same id, in the list too.
     writing: Option<([u8; 16], u32)>,
     /// Since when something is owed, or the last try to write it without a list.
     owed: Option<Instant>,
@@ -103,7 +108,7 @@ impl Lane {
     }
 
     /// What a weapon that turns into nothing never loses.
-    fn kept(&self) -> u32 {
+    pub fn kept(&self) -> u32 {
         u32::from(self.weapon.turns_into.is_none())
     }
 
@@ -123,8 +128,14 @@ impl Lane {
         self.left.is_none() || (self.spent == 0 && self.left == Some(0))
     }
 
+    /// Empty, and the clock has not ended it yet. Never a weapon that turns into nothing.
+    pub fn is_empty(&self) -> bool {
+        self.left == Some(0)
+    }
+
     /// Take what the row holds, when nothing was recorded since `marks`. True: the weapon is
-    /// empty and its count is saved.
+    /// empty and its count is saved. Uses that came before the read may be more than the weapon
+    /// had, and what it did not have is not owed.
     pub fn learn(&mut self, marks: u64, stored: u32) -> bool {
         if self.marks != marks || self.writing.is_some() {
             return false;
@@ -132,6 +143,10 @@ impl Lane {
         // The entry left the last charge of an empty weapon in the row.
         let empty = self.left == Some(0) && stored <= 1 && self.spent == 0;
         if !empty {
+            self.spent = self.spent.min(stored.saturating_sub(self.kept()));
+            if self.spent == 0 {
+                self.owed = None;
+            }
             self.left = Some(stored.saturating_sub(self.spent).max(self.kept()));
         }
         empty
@@ -153,37 +168,101 @@ impl Lane {
     /// The write `transaction` is over. Uses since it began are still owed.
     pub fn end_write(&mut self, transaction: [u8; 16]) {
         if let Some((_, charges)) = self.writing.take_if(|(id, _)| *id == transaction) {
-            self.spent = self.spent.saturating_sub(charges);
-            self.marks = self.marks.saturating_add(1);
-            self.owed = (self.spent > 0).then(Instant::now);
+            self.paid(charges);
         }
+    }
+
+    /// What goes into the list next. A write outside it that may be in the store goes first and
+    /// keeps its id, so it pays once.
+    pub fn next_entry(&self) -> Option<([u8; 16], u32)> {
+        match self.writing {
+            Some(begun) => Some(begun),
+            None => Some((super::channel_journal::new_id()?, self.spent)),
+        }
+    }
+
+    /// The list took `charges` of what is owed.
+    pub fn entered(&mut self, charges: u32) {
+        self.writing = None;
+        self.paid(charges);
+    }
+
+    pub fn paid(&mut self, charges: u32) {
+        self.spent = self.spent.saturating_sub(charges);
+        self.marks = self.marks.saturating_add(1);
+        self.owed = (self.spent > 0).then(Instant::now);
     }
 }
 
-/// What the clock has to do for the worn weapon of a session.
+/// What the clock has to do for the weapons of a session.
 pub enum Due {
     Nothing,
     Read { item: [u8; 16], marks: u64 },
     End(Box<TimedRequest>),
 }
 
+/// What a look at the rows of used weapons brought.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UsedWeapons {
+    Read,
+    /// The store is busy or behind the list: try again.
+    Later,
+    /// The store has no such row for this session, and another try changes nothing.
+    Refused,
+}
+
 pub type Lanes = HashMap<[u8; 16], Lane>;
 
-/// A leaf lock, never held across an await. Only the list of the Channel is locked under it.
+/// Leaf locks, never held across an await. Under `lanes` only `commands` and the list of the
+/// Channel are locked.
 #[derive(Default)]
-pub struct WeaponCharges(Mutex<HashMap<GameSessionId, Lanes>>);
+pub(super) struct WeaponCharges {
+    lanes: Mutex<HashMap<GameSessionId, Lanes>>,
+    /// Sessions whose command may move their weapon, where no list knows of the command.
+    commands: Mutex<HashSet<GameSessionId>>,
+    /// How many of the next looks at the rows of used weapons fail.
+    #[cfg(test)]
+    pub(super) failing_reads: std::sync::atomic::AtomicU32,
+}
 
 impl WeaponCharges {
     fn lock(&self) -> MutexGuard<'_, HashMap<GameSessionId, Lanes>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.lanes.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn commands(&self) -> MutexGuard<'_, HashSet<GameSessionId>> {
+        self.commands.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Let a command begin that may move the weapon, when nothing is owed. Its swings wait until
+    /// [`Self::end_command`]. False: a swing came after the last write, and no command began.
+    pub fn begin_command_if_paid(&self, session: GameSessionId) -> bool {
+        let sessions = self.lock();
+        let paid = sessions
+            .get(&session)
+            .is_none_or(|lanes| lanes.values().all(|lane| lane.spent == 0));
+        if paid {
+            self.commands().insert(session);
+        }
+        paid
+    }
+
+    pub fn end_command(&self, session: GameSessionId) {
+        self.commands().remove(&session);
+    }
+
+    pub fn in_command(&self, session: GameSessionId) -> bool {
+        self.commands().contains(&session)
     }
 
     pub fn retain(&self, present: &HashSet<GameSessionId>) {
         self.lock().retain(|session, _| present.contains(session));
+        self.commands().retain(|session| present.contains(session));
     }
 
     /// The player goes on in another session, maybe of another scope.
     pub fn follow(&self, old: GameSessionId, destination: &Self, new: GameSessionId) {
+        self.end_command(old);
         let lanes = self.lock().remove(&old);
         if let Some(lanes) = lanes {
             destination.lock().insert(new, lanes);
@@ -216,6 +295,13 @@ impl WeaponCharges {
         }
     }
 
+    /// Whether a weapon of anybody lost charges that no list took yet.
+    pub fn any_spent(&self) -> bool {
+        let sessions = self.lock();
+        let mut lanes = sessions.values().flatten();
+        lanes.any(|(_, lane)| lane.spent > 0)
+    }
+
     /// Put what the weapons of a session lost into the list, and only then let its command begin,
     /// because the list takes no such entry during a command. No swing comes between the two, and
     /// the swings of the weapon wait for the end of the command.
@@ -242,25 +328,62 @@ impl WeaponCharges {
         journal: &ChannelJournal,
     ) -> bool {
         let mut all = true;
-        for (item, lane) in lanes.iter_mut().filter(|(_, lane)| lane.spent > 0) {
-            let Some(transaction) = super::channel_journal::new_id() else {
-                all = false;
-                continue;
-            };
-            let spent = SpentCharges {
-                transaction,
-                item: *item,
-                definition: lane.weapon.definition.clone(),
-                charges: lane.spent,
-            };
-            if journal.record_beside(spent.into_queued(fence)).is_ok() {
-                lane.spent = 0;
-                lane.marks = lane.marks.saturating_add(1);
-            } else {
-                all = false;
+        for (item, lane) in lanes {
+            while lane.spent > 0 {
+                let Some((transaction, charges)) = lane.next_entry() else {
+                    all = false;
+                    break;
+                };
+                let spent = SpentCharges {
+                    transaction,
+                    item: *item,
+                    definition: lane.weapon.definition.clone(),
+                    charges,
+                };
+                if journal.record_beside(spent.into_queued(fence)).is_err() {
+                    all = false;
+                    break;
+                }
+                lane.entered(charges);
             }
         }
         all
+    }
+
+    /// Weapons that were used before their row was read, each with its `marks`.
+    pub fn unread(&self, session: GameSessionId) -> Vec<([u8; 16], u64)> {
+        let sessions = self.lock();
+        let lanes = sessions.get(&session).into_iter().flatten();
+        lanes
+            .filter(|(_, lane)| lane.left.is_none() && lane.spent > 0 && lane.writing.is_none())
+            .map(|(item, lane)| (*item, lane.marks))
+            .collect()
+    }
+
+    /// Whether a weapon that turns into another one was used before its row was read, so nobody
+    /// knows whether it is empty.
+    pub fn may_be_empty(&self, session: GameSessionId) -> bool {
+        self.lock().get(&session).is_some_and(|lanes| {
+            lanes
+                .values()
+                .any(|lane| lane.kept() == 0 && lane.left.is_none() && lane.spent > 0)
+        })
+    }
+
+    /// Whether the clock still has to end a weapon of this session.
+    pub fn has_empty(&self, session: GameSessionId) -> bool {
+        self.lock()
+            .get(&session)
+            .is_some_and(|lanes| lanes.values().any(Lane::is_empty))
+    }
+
+    /// Every session that owes something.
+    pub fn debtors(&self) -> Vec<GameSessionId> {
+        let sessions = self.lock();
+        let owing = sessions
+            .iter()
+            .filter(|(_, lanes)| lanes.values().any(|lane| lane.spent > 0));
+        owing.map(|(session, _)| *session).collect()
     }
 
     pub fn owes(&self, session: GameSessionId) -> bool {
@@ -285,13 +408,14 @@ impl WeaponCharges {
             .collect()
     }
 
-    /// The worn weapon is `item`. What is not worn any more only waits for its last entry.
+    /// The worn weapon is `item`. What is not worn any more only waits for its last entry, or for
+    /// its end when it is empty.
     pub fn due(&self, session: GameSessionId, item: Option<([u8; 16], ChargedWeapon)>) -> Due {
         let mut sessions = self.lock();
         let worn = item.as_ref().map(|(item, _)| *item);
         if let Some(lanes) = sessions.get_mut(&session) {
             lanes.retain(|item, lane| {
-                Some(*item) == worn || lane.spent > 0 || lane.ending.is_some()
+                Some(*item) == worn || lane.spent > 0 || lane.is_empty() || lane.ending.is_some()
             });
         }
         if let Some((item, weapon)) = item {
@@ -308,10 +432,15 @@ impl WeaponCharges {
         if let Some(request) = lanes.values().find_map(|lane| lane.ending.clone()) {
             return Due::End(Box::new(request));
         }
-        worn.and_then(|item| Some((item, lanes.get(&item)?)))
+        worn.and_then(|item| lanes.get_key_value(&item))
             .filter(|(_, lane)| lane.asks())
+            .or_else(|| {
+                lanes
+                    .iter()
+                    .find(|(_, lane)| lane.is_empty() && lane.asks())
+            })
             .map_or(Due::Nothing, |(item, lane)| Due::Read {
-                item,
+                item: *item,
                 marks: lane.marks,
             })
     }
@@ -331,6 +460,13 @@ impl WeaponCharges {
         }
     }
 
+    /// Whether the row of this weapon was read.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn is_known(&self, session: GameSessionId, item: [u8; 16]) -> bool {
+        self.with(session, item, |lane| lane.left.is_some())
+            .unwrap_or(false)
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     pub fn unsaved(&self, session: GameSessionId, item: [u8; 16]) -> u32 {
         self.with(session, item, |lane| lane.spent).unwrap_or(0)
@@ -342,9 +478,9 @@ impl WeaponCharges {
         self.with(session, item, Lane::spend);
     }
 
-    /// What the content would say with a target for this weapon.
+    /// The weapon as a content without a target for it has it.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn turns_into(&self, session: GameSessionId, item: [u8; 16], target: TimedExpiryTarget) {
-        self.with(session, item, |lane| lane.weapon.turns_into = Some(target));
+    pub fn turns_into_nothing(&self, session: GameSessionId, item: [u8; 16]) {
+        self.with(session, item, |lane| lane.weapon.turns_into = None);
     }
 }

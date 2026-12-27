@@ -80,6 +80,14 @@ impl From<sqlx::Error> for StageError {
 }
 
 impl StageError {
+    /// What the log names.
+    fn cause(&self) -> String {
+        match self {
+            Self::Invalid(what) => format!("invalid {what}"),
+            Self::Database(_) | Self::Admission(_) => format!("{self:?}"),
+        }
+    }
+
     /// Another transaction holds a lock the stage needs.
     pub(crate) fn busy(&self) -> bool {
         let (Self::Database(error)
@@ -348,7 +356,7 @@ pub(super) async fn run(
                 .field("state", oteryn_error_codes::FieldValue::Token("retry"))
                 .field(
                     "error",
-                    oteryn_error_codes::FieldValue::Owned(format!("{error:?}")),
+                    oteryn_error_codes::FieldValue::Owned(error.cause()),
                 ),
             ),
         }

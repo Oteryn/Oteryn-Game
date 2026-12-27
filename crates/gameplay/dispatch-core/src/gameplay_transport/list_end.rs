@@ -15,10 +15,12 @@ pub fn lets_in(journal: Option<&ChannelJournal>) -> bool {
 }
 
 impl AdmissionOwners<'_, '_, '_> {
-    /// Unsaved play is too old, so nobody moves, hurts or is hurt. Every loop that does any of it
-    /// asks this first, and every input of a player.
+    /// Unsaved play is too old, or the Channel settles its debts before it stops, so nobody moves,
+    /// hurts or is hurt. Every loop that does any of it asks this first, and every input of a
+    /// player.
     pub fn stands_still(&self) -> bool {
-        holds(self.states.journal.get().map(|journal| &**journal))
+        self.states.input_gate.stands_still()
+            || holds(self.states.journal.get().map(|journal| &**journal))
     }
 
     /// Whether a new session may enter this Channel. A resumed one always may.

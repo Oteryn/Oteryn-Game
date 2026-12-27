@@ -263,6 +263,21 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 }
             }
         }
+        // The same for what the player owes: the session ends with this move. While a debt cannot
+        // be settled, the player stays and every debt stays.
+        while source_view
+            .settle_moving_sessions(&[admitted.game_session_id])
+            .await
+            .is_err()
+        {
+            if !logging_out
+                || !budget
+                    .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                    .await
+            {
+                return Err(());
+            }
+        }
         // Shared-XP settlement acquires its lane before recipient revisions.
         // Both scope lanes must precede every participant slot here as well.
         let source_first = ScopeKey::new(source.scope, source.generation)

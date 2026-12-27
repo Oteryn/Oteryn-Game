@@ -31,7 +31,7 @@ rustix.workspace = true
 [dev-dependencies]
 futures = "=0.3.34"
 rcgen.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["macros", "test-util"] }
 
 [lints]
 workspace = true

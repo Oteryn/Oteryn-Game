@@ -79,6 +79,7 @@ pub mod phosphorus;
 pub mod scene_items;
 pub mod scheduler;
 pub mod script_actors;
+pub mod script_debts;
 pub mod scripts;
 pub mod shared_latch;
 pub mod soul_war_reward;

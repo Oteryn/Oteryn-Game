@@ -460,7 +460,8 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
 
     /// Prey of an entering player. Prey is no condition of being in the world, so a database
     /// that stays busy defers the load instead of refusing the login: the periodic pass and the
-    /// player's own Prey commands finish it. Any other failure still refuses.
+    /// player's own Prey commands finish it. Combat meanwhile uses the stored slots, read
+    /// beside the write connection. Any other failure still refuses.
     pub async fn admit_prey_or_defer(
         &self,
         admitted: AdmittedSession,
@@ -471,9 +472,47 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
             Err(crate::gameplay_transport::host::AdmissionRefusal::Unavailable) => {
                 self.host.spell_states().lock().await.defer_prey(admitted);
                 crate::gameplay_transport::host::operator_event("event=prey_load_deferred");
+                Box::pin(self.show_stored_prey(admitted)).await;
                 Ok(())
             }
             outcome => outcome,
+        }
+    }
+
+    /// Give combat the stored slots of a player whose load is deferred, so its selection counts
+    /// in the first fight: a creature that dies meanwhile is never counted again. The load stays
+    /// deferred, for only it opens new slots and answers commands. The attempt is short, and a
+    /// failure leaves the player as before.
+    async fn show_stored_prey(&self, admitted: AdmittedSession) {
+        let (Some(catalogue), Some(actor), Some(fence)) = (
+            self.prey_catalogue(),
+            admitted.runtime_actor,
+            admitted.item_fence,
+        ) else {
+            return;
+        };
+        let budget = crate::gameplay_transport::host::AdmissionRetryBudget::for_optional_read(self.root);
+        let Ok(Ok((reply, permanent))) = crate::gameplay_transport::host::within_operation(
+            budget.deadline,
+            self.root
+                .observe_prey_state(self.character, self.holder, fence, &catalogue),
+        )
+        .await
+        else {
+            return;
+        };
+        let runtime = self.runtime.lock().await;
+        let mut states = self.host.spell_states().lock().await;
+        if states.prey_is_deferred(admitted.game_session_id) {
+            states.load_prey(
+                &runtime,
+                actor,
+                admitted.game_session_id,
+                reply,
+                permanent,
+                catalogue.rules().defense_mode,
+            );
+            states.defer_prey(admitted);
         }
     }
 
@@ -535,15 +574,34 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
         let Some(mut admitted) = next else {
             return;
         };
+        let session = admitted.game_session_id;
         self.root
             .with_background_operation(async {
+                // The stored slots come from a read connection, so a fight never waits for the
+                // write connection to get its bonus.
+                if self
+                    .host
+                    .spell_states()
+                    .lock()
+                    .await
+                    .prey_is_late(session)
+                {
+                    let budget = crate::gameplay_transport::host::AdmissionRetryBudget::for_optional_read(self.root);
+                    let read = self.observed_quest_fence(session);
+                    if let Ok(Ok(Some(fence))) =
+                        crate::gameplay_transport::host::within_operation(budget.deadline, read).await
+                    {
+                        admitted.item_fence = Some(fence.item_fence());
+                        self.show_stored_prey(admitted).await;
+                    }
+                }
                 let budget =
                     crate::gameplay_transport::host::AdmissionRetryBudget::for_optional_read(
                         self.root,
                     );
                 let Ok(Some(fence)) = crate::gameplay_transport::host::current_once(
                     self,
-                    admitted.game_session_id,
+                    session,
                     true,
                 )
                 .await

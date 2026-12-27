@@ -4,7 +4,7 @@
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::character_revision_sequencer::RevisionSlot;
 use crate::durability::quest_state::{
-    QuestCause, QuestTransitionOutcome, QuestTransitionRequest, SourceStepOccurrence,
+    QuestCause, QuestTransitionRequest, SourceStepOccurrence,
 };
 use crate::foundation::{
     ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
@@ -13,6 +13,7 @@ use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::UseCommand;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::local;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_debts::Payment;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position};
 
 pub fn near(at: MovementLocalPosition, centre: MovementLocalPosition, radius: u8) -> bool {
@@ -105,11 +106,22 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         &self,
         callback: &Callback,
         fence: CurrentCharacterGameplayFence,
-        mut slot: RevisionSlot,
+        slot: RevisionSlot,
         occurrence: SourceStepOccurrence,
     ) -> bool {
+        self.pay_credit(callback, fence, slot, occurrence).await == Payment::Paid
+    }
+
+    /// As [`Self::credit_player`], and tells a refusal from a try without an answer.
+    pub async fn pay_credit(
+        &self,
+        callback: &Callback,
+        fence: CurrentCharacterGameplayFence,
+        mut slot: RevisionSlot,
+        occurrence: SourceStepOccurrence,
+    ) -> Payment {
         let Some(catalogue) = self.quest_catalogue.as_ref() else {
-            return false;
+            return Payment::Refused;
         };
         let session = fence.game_session_id;
         let outcome = slot
@@ -127,17 +139,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .await;
         drop(slot);
         self.schedule_quest_refresh(session);
-        match outcome {
-            Ok(
-                QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_),
-            ) => true,
-            Ok(_) => false,
-            Err(error) => {
-                oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(&format!(
-                    "event=nearby_quest_credit_skipped reason={error:?}"
-                ));
-                false
-            }
+        if let Err(error) = &outcome {
+            oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(&format!(
+                "event=nearby_quest_credit_skipped reason={error:?}"
+            ));
         }
+        Payment::of_transition(&outcome)
     }
 }

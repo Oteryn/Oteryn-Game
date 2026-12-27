@@ -203,12 +203,13 @@ impl Owner for Memory {
                 steps.push(format!("decide {}", &command.operation_id[33..]));
                 Reply::Result(None)
             }
-            Action::Advance {
+            Action::Examine(_) => self.unproven.map_or(Reply::Done, Reply::Unproven),
+            Action::Advance(Page {
                 items,
                 next,
                 checkpoint,
                 ..
-            } => {
+            }) => {
                 let next = next.as_deref().and_then(StreamPosition::parse);
                 steps.push(format!(
                     "advance {items} {:?} {}",
@@ -286,6 +287,18 @@ async fn the_cursor_moves_only_behind_the_last_receipt_of_its_page() -> TestResu
 }
 
 #[tokio::test]
+async fn a_page_of_another_epoch_decides_none_of_its_commands() -> TestResult {
+    let owner = Memory {
+        unproven: Some("ip_ban_epoch"),
+        ..Memory::default()
+    };
+    let halt = pull(&owner, &Platform::new([Ok(fixture("stream-page")?)])).await;
+    assert_eq!(halt.map_err(|halt| halt.reason), Err("ip_ban_epoch"));
+    assert!(owner.steps.take().is_empty());
+    Ok(())
+}
+
+#[tokio::test]
 async fn an_unproven_or_unreadable_page_is_a_named_halt() -> TestResult {
     let owner = Memory {
         unproven: Some("ip_ban_gap"),
@@ -336,7 +349,10 @@ async fn reconciliation_reattests_pending_and_reads_missing_operations() -> Test
         ..Memory::default()
     };
     let platform = Platform::new([Ok(fixture("reconcile-page")?)]);
-    assert_eq!(reconcile(&owner, &platform).await, Ok(Step::Idle));
+    assert_eq!(
+        reconcile(&owner, &platform, &mut None).await,
+        Ok(Step::Idle)
+    );
     assert_eq!(owner.steps.take(), ["reattest 702", "reconciled v2:1:2"]);
 
     let owner = Memory {
@@ -346,8 +362,12 @@ async fn reconciliation_reattests_pending_and_reads_missing_operations() -> Test
     let platform = Platform::new([
         Ok(fixture("reconcile-page")?),
         Ok(fixture("command-revoke")?),
+        Ok(fixture("stream-empty")?),
     ]);
-    assert_eq!(reconcile(&owner, &platform).await, Ok(Step::Idle));
+    assert_eq!(
+        reconcile(&owner, &platform, &mut None).await,
+        Ok(Step::Idle)
+    );
     assert_eq!(owner.steps.take(), ["decide 702", "reconciled v2:1:2"]);
 
     // Platform answered another operation than the one asked for.
@@ -355,8 +375,109 @@ async fn reconciliation_reattests_pending_and_reads_missing_operations() -> Test
         Ok(fixture("reconcile-page")?),
         Ok(fixture("command-apply")?),
     ]);
-    let halt = reconcile(&owner, &platform).await;
+    let halt = reconcile(&owner, &platform, &mut None).await;
     assert_eq!(halt.map_err(|halt| halt.reason), Err("ip_ban_defect"));
     assert!(owner.steps.take().is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn reconciliation_decides_a_missing_operation_only_under_the_proven_journal() -> TestResult {
+    let platform = |stream: &str| -> TestResult<Platform> {
+        Ok(Platform::new([
+            Ok(fixture("reconcile-page")?),
+            Ok(fixture("command-apply")?),
+            Ok(fixture(stream)?),
+        ]))
+    };
+    // Platform was restored after the last poll: its command may end a ban that is still ours.
+    let owner = Memory {
+        unproven: Some("ip_ban_epoch"),
+        ..Memory::default()
+    };
+    let halt = reconcile(&owner, &platform("stream-empty")?, &mut None).await;
+    assert_eq!(halt.map_err(|halt| halt.reason), Err("ip_ban_epoch"));
+    assert!(owner.steps.take().is_empty());
+
+    // The journal still has to bring commands: it decides them in their order.
+    let owner = Memory {
+        stored: HashMap::from([(
+            "019a0000-0000-7000-8000-000000000702".to_owned(),
+            fixture("result-revoked")?,
+        )]),
+        ..Memory::default()
+    };
+    let step = reconcile(&owner, &platform("stream-page")?, &mut None).await;
+    assert_eq!(step, Ok(Step::Idle));
+    assert_eq!(owner.steps.take(), ["reattest 702", "reconciled v2:1:2"]);
+    Ok(())
+}
+
+/// A Platform that answers each request after three seconds.
+struct Slow(Platform);
+impl Peer for Slow {
+    async fn request(&self, route: Route, body: Vec<u8>) -> Result<Vec<u8>, Failure> {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        self.0.request(route, body).await
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_reconcile_page_stops_for_the_next_poll_and_goes_on_behind_it() -> TestResult {
+    let owner = Memory::default();
+    let platform = Slow(Platform::new([
+        Ok(fixture("reconcile-page")?),
+        Ok(fixture("command-apply")?),
+        Ok(fixture("stream-empty")?),
+        Ok(fixture("command-revoke")?),
+        Ok(fixture("stream-empty")?),
+    ]));
+    let mut open = None;
+    assert_eq!(
+        reconcile(&owner, &platform, &mut open).await,
+        Ok(Step::More)
+    );
+    assert_eq!(owner.steps.take(), ["decide 701"]);
+    assert_eq!(
+        reconcile(&owner, &platform, &mut open).await,
+        Ok(Step::Idle)
+    );
+    assert_eq!(owner.steps.take(), ["decide 702", "reconciled v2:1:2"]);
+    assert!(open.is_none());
+    Ok(())
+}
+
+/// An owner whose every step takes three seconds.
+struct Busy(Memory);
+impl Owner for Busy {
+    async fn act(&self, action: Action) -> Result<Reply, DurabilityError> {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        self.0.act(action).await
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn stored_receipts_also_end_the_turn_and_keep_their_place() -> TestResult {
+    let operation = |n: u16| format!("019a0000-0000-7000-8000-000000000{n}");
+    let owner = Busy(Memory {
+        stored: HashMap::from([
+            (operation(701), fixture("result-applied")?),
+            (operation(702), fixture("result-revoked")?),
+        ]),
+        ..Memory::default()
+    });
+    let platform = Platform::new([Ok(fixture("reconcile-page")?)]);
+    let mut open = None;
+    assert_eq!(
+        reconcile(&owner, &platform, &mut open).await,
+        Ok(Step::More)
+    );
+    assert!(owner.0.steps.take().is_empty());
+    // The page is not asked for again and its last operation is reached.
+    assert_eq!(
+        reconcile(&owner, &platform, &mut open).await,
+        Ok(Step::Idle)
+    );
+    assert_eq!(owner.0.steps.take(), ["reattest 702", "reconciled v2:1:2"]);
     Ok(())
 }

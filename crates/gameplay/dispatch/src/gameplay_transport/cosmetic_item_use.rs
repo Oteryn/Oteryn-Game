@@ -1476,6 +1476,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             callback
         };
         if plain_ground.is_none() && !self.states.corpse_is_stored(body).await {
+            super::command_write::park_unsaved_corpse();
             return Ok(outcome(UseDisposition::Rejected));
         }
         let ground = match plain_ground {

@@ -555,7 +555,7 @@ pub struct List {
     asked: u64,
     served: u64,
     /// When that look ended, and whether it left somebody out.
-    looked: Option<(Instant, bool)>,
+    looked: Option<(Instant, Instant, bool)>,
     left_out: bool,
     /// How many entries were refused for good.
     refused: usize,
@@ -917,9 +917,13 @@ impl List {
         self.left_out = true;
     }
 
-    pub(super) const fn look_ended(&mut self, served: u64, now: Instant) {
+    pub(super) const fn look_ended(&mut self, served: u64, (began, ended): (Instant, Instant)) {
+        // A look that no new ask waited for leaves the older one in place. Players who move bring
+        // new values with every look, and an ask that waited for the newest would never end.
+        if served > self.served {
+            self.looked = Some((began, ended, self.left_out));
+        }
         self.served = served;
-        self.looked = Some((now, self.left_out));
     }
 
     pub(super) const fn count_refused(&mut self, entries: usize) {
@@ -937,8 +941,10 @@ impl List {
             return Some(SavedAll::Refused(self.refused - refused));
         }
         let looked = self.looked.filter(|_| self.served >= ask);
-        if let Some((at, left_out)) = looked
-            && self.oldest.is_none_or(|born| born > at)
+        // What the look found is younger than its begin, and what happened after the begin may
+        // have come after its owner was looked at.
+        if let Some((at, ended, left_out)) = looked
+            && self.oldest.is_none_or(|born| born > ended)
         {
             return Some(if left_out {
                 SavedAll::Unsaved(self.unsaved())

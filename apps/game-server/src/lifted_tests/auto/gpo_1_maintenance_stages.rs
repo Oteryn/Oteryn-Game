@@ -57,8 +57,8 @@ fn run(
         .map_err(Into::into)
 }
 
-/// The authority of both actors, the route owner and an open window.
-async fn prepare(h: &Harness) -> TestResult {
+/// Every grant of both actors.
+fn grants() -> Vec<Value> {
     let mut grants = Vec::new();
     for admin_id in ["requester", "approver"] {
         for permission in MaintenanceAction::PERMISSIONS {
@@ -70,13 +70,18 @@ async fn prepare(h: &Harness) -> TestResult {
             }
         }
     }
+    grants
+}
+
+/// The authority of both actors, the route owner and an open window.
+async fn prepare(h: &Harness) -> TestResult {
     let ready: (bool, bool, String) = sqlx::query_as(
         "SELECT game_admin_replace_effect_authority('test',1,$1), \
          game_admin_set_effect_owner('world/'||$2,$3,1), \
          game_register_maintenance_window_v1($4::text::uuid,$2::text::uuid, \
           statement_timestamp()-interval '1 hour',statement_timestamp()+interval '1 hour')",
     )
-    .bind(Json(grants))
+    .bind(Json(grants()))
     .bind(world())
     .bind(AGENT)
     .bind(WINDOW)
@@ -509,6 +514,71 @@ fn gpo_1_stage_refuses_a_replaced_owner_and_a_closed_window() -> TestResult {
         assert_eq!(pass(h, "1").await?, DECIDED);
         assert_eq!(decision(h, &enter[0]).await?, refused);
         assert_eq!(admission(h).await?, None);
+        Ok(())
+    })
+}
+
+/// The authority changes to `grants`, and the approver approves the command again under it.
+async fn approve_again(h: &Harness, stage: &str, revision: i64, grants: Vec<Value>) -> TestResult {
+    let replaced: bool =
+        sqlx::query_scalar("SELECT game_admin_replace_effect_authority('test',$1,$2)")
+            .bind(revision)
+            .bind(Json(grants))
+            .fetch_one(&h.pool)
+            .await?;
+    assert!(replaced);
+    let approval: String = sqlx::query_scalar("SELECT uuidv7()::text")
+        .fetch_one(&h.pool)
+        .await?;
+    let recorded: bool = sqlx::query_scalar(
+        "SELECT game_admin_record_effect_approval(first.evidence || jsonb_build_object( \
+          'approval_id',$2::text,'authority_revision',$3::bigint,'approval_revision',1, \
+          'approved_at',clock_timestamp()::text)) \
+         FROM admin_effect_approvals first JOIN admin_effect_job_stages s \
+           ON s.job_id::text=first.evidence->>'operation_id' \
+         WHERE s.stage_id=$1::text::uuid AND first.evidence->>'authority_revision'='1'",
+    )
+    .bind(stage)
+    .bind(&approval)
+    .bind(revision)
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(recorded);
+    let provisioned: bool = sqlx::query_scalar(
+        "SELECT game_admin_provision_stage_authority($1::text::uuid,$2,j.plan_digest,$3,1, \
+         clock_timestamp()+interval '1 minute',$4) FROM admin_effect_jobs j \
+         JOIN admin_effect_job_stages s USING(job_id) WHERE s.stage_id=$1::text::uuid",
+    )
+    .bind(stage)
+    .bind(revision)
+    .bind(AGENT)
+    .bind(&approval)
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(provisioned);
+    Ok(())
+}
+
+#[test]
+fn gpo_1_stage_needs_the_grants_of_every_planned_channel() -> TestResult {
+    run("gpo_1_stages_channels", async |h| {
+        let enter = admit(h, MaintenanceAction::EnterMaintenance).await?;
+        // The World grants stay, one Channel grant of the approver ends after the admission.
+        let mut fewer = grants();
+        fewer.retain(|grant| {
+            grant["admin_id"] != "approver" || grant["target"]["channel_id"] != CHANNEL
+        });
+        approve_again(h, &enter[0], 2, fewer).await?;
+        assert_eq!(pass(h, "1").await?, DECIDED);
+        assert_eq!(
+            decision(h, &enter[0]).await?,
+            ("refused".into(), Some("ADM_FORBIDDEN".into()), None)
+        );
+        assert_eq!(admission(h).await?, None);
+
+        approve_again(h, &enter[0], 3, grants()).await?;
+        assert_eq!(pass(h, "1").await?, DECIDED);
+        assert_eq!(decision(h, &enter[0]).await?.0, "committed");
         Ok(())
     })
 }

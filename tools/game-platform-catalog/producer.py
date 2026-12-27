@@ -495,6 +495,13 @@ def _validate_public_view_payloads(
         raise CatalogValidationError(
             "public view requires coverage states for all v1 capabilities"
         )
+    if any(
+        (support[cap], completeness[cap]) != ("supported", "complete")
+        for cap in OPTIONAL_CAPABILITIES & set(support)
+    ):
+        raise CatalogValidationError(
+            "an optional public capability is supported and complete"
+        )
     if tombstones:
         raise CatalogValidationError("public view has no native tombstone source")
 

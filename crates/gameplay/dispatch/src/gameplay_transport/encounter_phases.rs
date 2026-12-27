@@ -7,7 +7,10 @@ use crate::foundation::{CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessi
 use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
 
 mod boss_room;
-pub(super) use boss_room::{Aim, DoorCall, ItemAnswer, ItemOffer, LostItem};
+pub(super) use boss_room::{Aim, ChargeSource, DoorCall, ItemAnswer, ItemOffer, KillCharge, LostItem};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::{
+    PaidEffect, PaidUse,
+};
 mod crackler_vortex;
 mod grave_danger;
 mod shared_deaths;

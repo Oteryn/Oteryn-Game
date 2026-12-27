@@ -1,6 +1,7 @@
 //! Core part of `gameplay_transport::quest_callbacks::scripts`, moved unchanged from `oteryn-gameplay-dispatch`.
 
 use super::script_actors::Killer;
+use super::script_debts::ScriptDebts;
 use super::*;
 use oteryn_gameplay_quests::quest::quest_scripts::LockScope;
 use oteryn_gameplay_quests::quest::quest_scripts::Script;
@@ -70,8 +71,6 @@ const MAX_LOCKS: usize = 4_096;
 
 const MAX_RUNNING: usize = 1_024;
 
-pub const MAX_OWED: usize = 1_024;
-
 const MAX_PASSED: usize = 4_096;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -103,30 +102,6 @@ pub struct Running {
     pub due_us: u64,
 }
 
-/// What a script owes a player.
-#[derive(Clone, Debug)]
-pub enum Debt {
-    Credit {
-        callback: String,
-        /// The player has to wear one of these, or nothing is asked.
-        wearing: &'static [String],
-    },
-    /// The first of these worn items becomes the second.
-    Exchange(&'static str, &'static str),
-    /// One of these worn items falls to the ground.
-    Drop(&'static [String]),
-}
-
-#[derive(Clone)]
-pub struct Owed {
-    pub debt: Debt,
-    pub actor: ExactActorRef,
-    pub session: GameSessionId,
-    pub command: CommandRef,
-    pub tries: u8,
-    pub due_us: u64,
-}
-
 /// The conditions of this command hold, so its repeat is not asked again.
 pub struct Passed {
     pub command: CommandRef,
@@ -139,9 +114,8 @@ pub struct Passed {
 pub struct Scripts {
     pub locks: BTreeMap<LockKey, u64>,
     pub running: Vec<Running>,
-    pub owed: BTreeMap<u64, Owed>,
+    pub debts: ScriptDebts,
     pub passed: BTreeMap<GameSessionId, Passed>,
-    pub next: u64,
     /// When each repeated script runs next, in the order of the rows.
     repeats: Vec<u64>,
     /// The hits that each `on.hurt` script knows of each creature.
@@ -258,19 +232,10 @@ impl Scripts {
         due
     }
 
-    pub fn owe(&mut self, owed: Owed) -> bool {
-        if self.owed.len() >= MAX_OWED {
-            return false;
-        }
-        self.next = self.next.wrapping_add(1);
-        self.owed.insert(self.next, owed);
-        true
-    }
-
     pub fn next_due_us(&self) -> Option<u64> {
         let running = self.running.iter().map(|running| running.due_us);
         running
-            .chain(self.owed.values().map(|owed| owed.due_us))
+            .chain(self.debts.next_due_us())
             .chain(self.repeats.iter().copied())
             .chain((self.look_due_us != 0).then_some(self.look_due_us))
             .min()

@@ -79,6 +79,7 @@ pub mod scene_actors;
 pub mod scene_items;
 pub mod scheduler;
 pub mod script_actors;
+pub mod script_debts;
 pub mod script_players;
 pub mod scripts;
 pub mod serpentine_lever;

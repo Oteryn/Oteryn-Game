@@ -786,11 +786,19 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
                     .enchanting_pending
                     .retain(|pending| *pending != (actor, session));
             }
-            for _ in 0..2 {
+            // The clock pass gives way when the connection it needs is not back yet, so the
+            // pulse may come a pass later; it is paid once and never again.
+            for _ in 0..5 {
                 owner.clock_origin -= Duration::from_secs(1);
                 owner.tick_timed_items().await;
-                assert_eq!(ring_effects(&owner, &deps).await?, (false, 0, 27, 8));
+                if ring_effects(&owner, &deps).await? != (false, 0, 25, 0) {
+                    break;
+                }
             }
+            assert_eq!(ring_effects(&owner, &deps).await?, (false, 0, 27, 8));
+            owner.clock_origin -= Duration::from_secs(1);
+            owner.tick_timed_items().await;
+            assert_eq!(ring_effects(&owner, &deps).await?, (false, 0, 27, 8));
         }
         Case::ZoneBoundary => {
             owner.clock_origin -= Duration::from_secs(7);
