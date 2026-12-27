@@ -349,19 +349,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         equipment_delta: Option<i32>,
         witness: Option<MovementWitness>,
     ) -> super::actor_movement::StepInChannel {
-        self.movement()
-            .step_with_field_ingress(
-                turn,
-                pass,
-                actor,
-                session,
-                now_us,
-                direction,
-                blocking,
-                equipment_delta,
-                witness,
-            )
-            .await
+        self.step_with_field_publication(
+            turn,
+            pass,
+            actor,
+            session,
+            now_us,
+            direction,
+            blocking,
+            equipment_delta,
+            witness,
+            None,
+        )
+        .await
     }
 
     #[allow(

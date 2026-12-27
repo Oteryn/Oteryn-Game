@@ -2,10 +2,10 @@
 
 use super::super::item_view::{InventoryItems, ItemKey};
 use super::*;
-use oteryn_gameplay_world::map::view::MapFacts as _;
 use crate::content::native_gameplay::test_support::{
     activated_with_item_keys, activated_with_loot_tables,
 };
+use oteryn_gameplay_world::map::view::MapFacts as _;
 use std::num::NonZeroU32;
 use {
     crate::foundation::{ChannelId, NodeId, WorldId},

@@ -3,12 +3,6 @@
 
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
 use crate::gameplay_transport::host::{MovementHost, MovementOwner};
-#[cfg(any(test, feature = "test-support"))]
-use crate::gameplay_transport::paced_movement::FieldStepTurn;
-#[cfg(any(test, feature = "test-support"))]
-use crate::movement::CardinalStep;
-#[cfg(any(test, feature = "test-support"))]
-use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::MovementWitness;
 
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
@@ -133,43 +127,6 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             }
         })
         .await
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "preserves the field-only test entry point"
-    )]
-    pub async fn step_with_field_ingress<'owner>(
-        &'owner self,
-        turn: &mut Option<FieldStepTurn<'owner>>,
-        pass: Result<
-            crate::durability::IssuedSemanticPass,
-            oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmissionRefusal,
-        >,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        now_us: u64,
-        direction: CardinalStep,
-        blocking: &dyn crate::map::floor::CellBlocker,
-        equipment_delta: Option<i32>,
-        witness: Option<MovementWitness>,
-    ) -> oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_movement::StepInChannel
-    {
-        self.host
-            .step_with_field_publication(
-                turn,
-                pass,
-                actor,
-                session,
-                now_us,
-                direction,
-                blocking,
-                equipment_delta,
-                witness,
-                None,
-            )
-            .await
     }
 }
 

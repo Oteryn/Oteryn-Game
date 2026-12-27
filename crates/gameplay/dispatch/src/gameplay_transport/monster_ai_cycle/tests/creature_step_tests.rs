@@ -1,4 +1,6 @@
 use super::*;
+use crate::ai_think::targeting::TargetCandidate;
+use crate::content::ProjectV2BehaviorAuthoring;
 
 /// The accepted room's rat goals are searched and committed on their own deadlines. The
 /// den-north rat cannot enter a door or the occupied southern cell: it steps diagonally onto
