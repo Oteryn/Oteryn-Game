@@ -464,7 +464,7 @@ impl QuestHost for ComposedFreshAdmission<'_, '_, '_> {
         states: &mut ChannelSpellStates,
         callback: &Arc<RottenPortalCallback>,
     ) -> Result<(), ()> {
-        crate::gameplay_transport::rotten_blood_callbacks::advanced::step::committed(
+        crate::gameplay_transport::rotten_blood_callbacks::committed(
             self, runtime, states, callback,
         )
     }
