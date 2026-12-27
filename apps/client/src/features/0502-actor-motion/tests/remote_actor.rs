@@ -22,6 +22,11 @@ use std::{
 use tokio::io::DuplexStream;
 use wire::{world_spatial, world_spatial_entities as entities};
 
+#[path = "marks_follow.rs"]
+mod marks_follow;
+#[path = "own_walk.rs"]
+mod own_walk;
+
 type Failure = Box<dyn std::error::Error + Send + Sync>;
 
 const RAT: u32 = 21;
@@ -389,7 +394,7 @@ impl Client {
     }
 }
 
-fn run<T>(scenario: fn(Client, [Remote; 2]) -> T) -> TestResult
+fn run<T>(scenario: impl FnOnce(Client, [Remote; 2]) -> T + Send + 'static) -> TestResult
 where
     T: Future<Output = TestResult> + 'static,
 {
