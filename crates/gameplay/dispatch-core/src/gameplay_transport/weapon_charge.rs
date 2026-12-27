@@ -226,7 +226,7 @@ pub struct WeaponCharges {
 }
 
 impl WeaponCharges {
-    fn lock(&self) -> MutexGuard<'_, HashMap<GameSessionId, Lanes>> {
+    pub fn lock(&self) -> MutexGuard<'_, HashMap<GameSessionId, Lanes>> {
         self.lanes.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
