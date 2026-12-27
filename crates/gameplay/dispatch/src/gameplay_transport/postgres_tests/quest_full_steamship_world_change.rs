@@ -141,7 +141,11 @@ fn scenario() -> TestResult {
         assert!(!h.root.world_change_active(world, change).await?);
         owner.clock_origin -= Duration::from_secs(1);
         let offer = talk(&owner, &deps, npc, 6, "donate coal").await?;
-        assert!(line(&offer).contains("donate coal"));
+        assert!(
+            line(&offer).contains("donate some for my cause?"),
+            "{}",
+            line(&offer)
+        );
         assert_eq!(quantity(&h, &binding.item).await?, 2);
         let confirmed = talk(&owner, &deps, npc, 7, "yes").await?;
         assert!(confirmed.inventory_changed, "{}", line(&confirmed));
@@ -183,11 +187,16 @@ fn scenario() -> TestResult {
         // A second confirmation from the destination cannot buy another trip.
         owner.clock_origin -= Duration::from_secs(1);
         let again = dispatch_talk(&owner, &deps, npc, 13, "yes").await?;
-        assert_ne!(again.disposition, NpcIntentDisposition::Ok);
+        assert_eq!(again.disposition, NpcIntentDisposition::NotInRange);
         assert!(!again.inventory_changed);
-        let fares: Vec<i64>=sqlx::query_scalar("SELECT fare_gold_units FROM game_newhaven_travel_receipts WHERE arrived_at IS NOT NULL").fetch_all(&h.pool).await?;
+        let fares: Vec<i64> = sqlx::query_scalar(
+            "SELECT fare_gold_units FROM game_newhaven_travel_receipts WHERE arrived_at IS NOT NULL",
+        )
+        .fetch_all(&h.pool)
+        .await?;
         assert_eq!(fares, [fare]);
         assert_eq!(quantity(&h, platinum).await? * 100, fare);
+        // Current server policy is seven saves. Fandom lists only one saved day.
         for epoch in 4..=10 {
             save(&h, world, epoch).await?;
             assert_eq!(h.root.world_change_active(world, change).await?, epoch < 10);
