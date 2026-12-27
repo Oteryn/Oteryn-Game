@@ -23,8 +23,9 @@ pub struct PartyIconPlayer {
 /// One snapshot; every pair is directed.
 #[derive(Default)]
 pub struct PartyIconFacts {
-    /// Whether the World's policy shows skulls at all. The PvP pairs are empty otherwise.
-    pub open: bool,
+    /// Whether the World's policy shows skulls at all; `None` without a policy. The PvP pairs
+    /// are empty unless it does.
+    pub open: Option<bool>,
     pub players: BTreeMap<Id, PartyIconPlayer>,
     /// Placements of an attacker and its target.
     pub aggressions: BTreeSet<(Id, Id)>,
@@ -46,7 +47,8 @@ fn stored(error: SpellItemError) -> DurabilityError {
 
 impl DurabilityRoot {
     /// The icon facts of `players` in one Channel. It takes no lock and decides no value: an
-    /// icon is a picture of committed rows, and the caller repeats the look.
+    /// icon is a picture of committed rows. A caller that repeats the look itself makes one
+    /// attempt; a `waiting` one takes its turn.
     #[track_caller]
     pub fn observe_party_icon_facts<'a>(
         &'a self,
@@ -55,6 +57,7 @@ impl DurabilityRoot {
         scope: RuntimeScopeRefV1,
         generation: ScopeOwnershipGeneration,
         players: Vec<Id>,
+        waiting: bool,
     ) -> std::result::Result<
         impl Future<Output = std::result::Result<PartyIconFacts, DurabilityError>> + Send + 'a,
         DurabilityError,
@@ -64,26 +67,39 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let root = self.clone();
-        Ok(self.run_look_once(recovery, move |tx| {
+        let site = std::panic::Location::caller();
+        Ok(self.run_picture(site, recovery, waiting, move |tx| {
             Box::pin(async move {
                 if !observe_runtime_scope_fence(tx, scope, generation, &node).await? {
                     return Err(DurabilityError::Unavailable);
                 }
-                let open =
-                    super::super::spell_field_policy::read_world_field_policy_in_transaction(
-                        tx,
-                        &root,
-                        scope,
-                        generation.get(),
-                    )
+                let open = combat_type(tx, &root, scope, generation)
                     .await?
-                    .ok_or(DurabilityError::Unavailable)?
-                    .mode()
-                    .combat_type()
-                    .uses_frag_penalties();
+                    .map(|world| world.uses_frag_penalties());
                 read(tx, *scope.world_id().as_bytes(), generation, open, players).await
             })
         }))
+    }
+}
+
+/// `None` while the World has no readable policy.
+pub(super) async fn combat_type(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    scope: RuntimeScopeRefV1,
+    generation: ScopeOwnershipGeneration,
+) -> std::result::Result<Option<oteryn_gameplay_combat_rules::pvp::WorldPvpType>, DurabilityError> {
+    match super::super::spell_field_policy::read_world_field_policy_in_transaction(
+        tx,
+        root,
+        scope,
+        generation.get(),
+    )
+    .await
+    {
+        Ok(policy) => Ok(policy.map(|policy| policy.mode().combat_type())),
+        Err(DurabilityError::Unavailable) => Ok(None),
+        Err(error) => Err(error),
     }
 }
 
@@ -91,7 +107,7 @@ async fn read(
     tx: &mut Transaction<'_, Postgres>,
     world: Id,
     generation: ScopeOwnershipGeneration,
-    open: bool,
+    open: Option<bool>,
     players: Vec<Id>,
 ) -> std::result::Result<PartyIconFacts, DurabilityError> {
     let ids: Vec<String> = players
@@ -147,7 +163,7 @@ async fn read(
             uuid(invitee).map_err(stored)?,
         ));
     }
-    if !open {
+    if open != Some(true) {
         return Ok(facts);
     }
     facts.aggressions = sqlx::query_as::<_, (Vec<u8>, Vec<u8>)>(

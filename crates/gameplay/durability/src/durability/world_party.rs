@@ -17,8 +17,10 @@ use sqlx::{Postgres, Row, Transaction};
 mod icon_facts;
 pub mod ingress;
 mod notices;
+mod pvp_status;
 pub use icon_facts::{PartyIconFacts, PartyIconPlayer};
 pub use notices::MembershipNotice;
+pub use pvp_status::{PvpSituationFacts, PvpStatusFacts};
 type Result<T> = std::result::Result<T, SpellItemError>;
 fn reject(s: &'static str) -> SpellItemError {
     SpellItemError::Rejected(s)
