@@ -97,10 +97,6 @@
       ],
       "guards": [
         {
-          "kind": "premium",
-          "value": true
-        },
-        {
           "kind": "storage",
           "track": "oteryn:quest-progress/crystalserver/kilmaresh/second/investigating",
           "op": "eq",
@@ -129,10 +125,6 @@
         "yes"
       ],
       "guards": [
-        {
-          "kind": "premium",
-          "value": true
-        },
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/crystalserver/kilmaresh/second/investigating",
@@ -284,7 +276,6 @@
       "npc": "oteryn:npc.moe",
       "trigger": "say",
       "keywords": [
-        "thief",
         "help"
       ],
       "guards": [
@@ -361,7 +352,6 @@
       "npc": "oteryn:npc.moe",
       "trigger": "say",
       "keywords": [
-        "thief",
         "ring"
       ],
       "guards": [
