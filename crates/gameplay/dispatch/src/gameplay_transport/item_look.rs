@@ -91,26 +91,6 @@ pub(super) async fn look_item(
     .await
 }
 
-#[cfg(test)]
-pub(super) async fn observe_item(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    fence: Option<CurrentCharacterItemFence>,
-    views: &SessionItemView,
-    target: ItemHandle,
-) -> Result<(TypedDefinitionRef, u32, i32), ItemObservationError> {
-    oteryn_gameplay_dispatch_items::gameplay_transport::item_look::observe_item(
-        &admission.items(),
-        actor,
-        session,
-        fence,
-        views,
-        target,
-    )
-    .await
-}
-
 pub(super) async fn look_world_object(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -122,20 +102,6 @@ pub(super) async fn look_world_object(
         actor,
         session,
         target,
-    )
-    .await
-}
-
-#[cfg(test)]
-pub(super) async fn observe_map_look(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    actor: ExactActorRef,
-    key: ItemKey,
-) -> Result<(TypedDefinitionRef, u32, i32), ItemLookRefusal> {
-    oteryn_gameplay_dispatch_items::gameplay_transport::item_look::observe_map_look(
-        &admission.items(),
-        actor,
-        key,
     )
     .await
 }

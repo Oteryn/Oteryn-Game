@@ -90,52 +90,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         failing(&look, turn, conditions).map_or(Ok(()), |condition| Err(Some(condition)))
     }
-
-    #[cfg(test)]
-    pub(in crate::gameplay_transport) fn admits(
-        &self,
-        map: &BundleMap,
-        arg2: Guards<'_, '_>,
-        turn: &Turn,
-        script: &Script,
-        waits: &BossWaits,
-    ) -> bool {
-        self.quests().admits(map, arg2, turn, script, waits)
-    }
-
-    #[cfg(test)]
-    pub(in crate::gameplay_transport) fn play(
-        &self,
-        arg1: Guards<'_, '_>,
-        map: &BundleMap,
-        running: Running,
-    ) {
-        self.quests().play(arg1, map, running);
-    }
-
-    #[cfg(test)]
-    fn paid(
-        &self,
-        arg1: (&ChannelRuntimeV1, &ChannelSpellStates),
-        turn: &Turn,
-        killers: Option<Killers>,
-        area: Option<&Area>,
-    ) -> Vec<Paid> {
-        self.quests().paid(arg1, turn, killers, area)
-    }
-
-    #[cfg(test)]
-    fn act(
-        &self,
-        arg1: Guards<'_, '_>,
-        map: &BundleMap,
-        turn: &Turn,
-        action: &'static Action,
-        place: (usize, usize),
-        due_us: u64,
-    ) {
-        self.quests().act(arg1, map, turn, action, place, due_us);
-    }
 }
 
 #[cfg(test)]

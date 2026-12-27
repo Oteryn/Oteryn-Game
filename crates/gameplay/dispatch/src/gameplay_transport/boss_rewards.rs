@@ -8,8 +8,6 @@ use oteryn_gameplay_dispatch_quests::gameplay_transport::boss_rewards::{decode, 
 #[cfg(test)]
 use oteryn_protocol_oteryn::boss_rewards as wire;
 
-#[path = "boss_rewards/physical.rs"]
-mod physical;
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "boss_rewards/tests.rs"]
 mod tests;

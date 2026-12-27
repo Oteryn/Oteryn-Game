@@ -47,18 +47,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
-    #[cfg(test)]
-    pub(super) async fn recover_coin_use(
-        &self,
-        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
-        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-        reference: CommandRef,
-    ) -> Option<UseDisposition> {
-        self.items()
-            .recover_coin_use(permit, fence, reference)
-            .await
-    }
-
     pub(super) async fn use_coin(
         &self,
         actor: ExactActorRef,

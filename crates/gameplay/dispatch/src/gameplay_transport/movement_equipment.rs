@@ -16,15 +16,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.combat().equipment_delta(read, source)
     }
 
-    #[cfg(test)]
-    pub(in crate::gameplay_transport) async fn worn_copy(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-    ) -> Option<Arc<MovementEquipmentSnapshot>> {
-        self.movement().worn_copy(actor, session).await
-    }
-
     pub(in crate::gameplay_transport) async fn worn_equipment(
         &self,
         actor: ExactActorRef,

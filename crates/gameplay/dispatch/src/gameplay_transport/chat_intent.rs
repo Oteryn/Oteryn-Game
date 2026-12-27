@@ -106,17 +106,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .chat_speak(actor, session, command_id, intent)
             .await
     }
-
-    #[cfg(test)]
-    async fn chat_relay(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        intent: &ChatIntent,
-        now: SemanticTimeMicros,
-    ) -> ChatIntentResult {
-        self.social().chat_relay(actor, session, intent, now).await
-    }
 }
 
 #[cfg(test)]

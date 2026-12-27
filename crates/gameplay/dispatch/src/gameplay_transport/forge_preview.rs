@@ -12,14 +12,7 @@ use oteryn_gameplay_items::forge::ForgeOperation;
 use oteryn_protocol_oteryn::forge_preview as wire;
 #[cfg(test)]
 use oteryn_protocol_oteryn::item_forge::Operation;
-#[cfg(test)]
-async fn current(owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: AdmittedSession) -> bool {
-    oteryn_gameplay_dispatch_items::gameplay_transport::forge_preview::current(
-        &owner.items(),
-        admitted,
-    )
-    .await
-}
+
 pub(super) async fn read(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,

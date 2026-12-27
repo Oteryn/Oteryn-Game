@@ -19,20 +19,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
-    #[cfg(test)]
-    pub(super) async fn tutorial_paced_step_from(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        direction: StepDirection,
-        expected: Option<crate::foundation::MovementPositionSnapshot>,
-        witness: Option<MovementWitness>,
-    ) -> (StepOutcome, Option<Duration>) {
-        self.movement()
-            .tutorial_paced_step_from(actor, session, direction, expected, witness)
-            .await
-    }
-
     pub(super) async fn grant_tutorial_kit(
         &self,
         session: GameSessionId,

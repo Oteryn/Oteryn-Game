@@ -91,20 +91,6 @@ pub(super) async fn take_corpse_entry(
     .await
 }
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    #[cfg(test)]
-    pub(super) async fn read_use_inventory(
-        &self,
-        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-        outside_lane: impl AsyncFnMut(bool) -> bool,
-    ) -> Result<
-        std::sync::Arc<crate::durability::item_use::ItemUseInventory>,
-        crate::durability::item_use::ItemUseError,
-    > {
-        self.items().read_use_inventory(fence, outside_lane).await
-    }
-}
-
 pub(super) async fn join_inventory_from_memory(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
