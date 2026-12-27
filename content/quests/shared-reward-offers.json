@@ -9702,7 +9702,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "So you want to advance to a Hyaena rank? Did you bring 500 demonic essences with you?"
       ],
       "requires": [
         {
@@ -9736,7 +9736,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "So you want to advance to a Death Dealer rank? Did you bring 1000 demonic essences with you?"
       ],
       "requires": [
         {
@@ -9802,7 +9802,10 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "The Brotherhood of Bones has suffered greatly in the past, but we did survive as we always will ...",
+        "You have proven resourceful by beating the silly riddles the Nightmare Knights set up to test their candidates ...",
+        "It's an amusing thought that after passing their test you might choose to join the ranks of their sworn enemies ...",
+        "Do you want to join the Brotherhood of Bones?"
       ],
       "requires": [
         {
@@ -9834,7 +9837,8 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "But know that your decision will be irrevocable. You will abandon the opportunity to join any order whose doctrine is in contrast to our own ...",
+        "Do you still want to join the Brotherhood?"
       ],
       "requires": [
         {

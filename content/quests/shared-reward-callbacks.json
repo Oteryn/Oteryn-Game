@@ -1360,7 +1360,7 @@
       "outfit": null,
       "achievement": "oteryn:achievement/dread_lord",
       "reply": [
-        "You advanced to Dread Lord rank."
+        "You advanced to Dread Lord rank!"
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_bone_master.lua:78-80,123-128:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1"
@@ -1377,7 +1377,15 @@
           "maximum": 0
         }
       ],
-      "requires_premium": true
+      "requires_premium": true,
+      "failure_reply": [
+        "Come back when you gather all essences."
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/l10-brotherhood-join",
@@ -1405,7 +1413,9 @@
       "outfit": null,
       "achievement": "oteryn:achievement/bone_brother",
       "reply": [
-        "Thank you for your help."
+        "Welcome to the Brotherhood! From now on you will walk the path of Bones. A life full of promises and power has just been offered to you ...",
+        "Take it, if you are up to that challenge ... or perish in agony if you deserve this fate ...",
+        "You can always ask me about your current rank and about the privileges the ranks grant to those who hold them."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1"
@@ -1477,12 +1487,13 @@
         ]
       },
       "outfit": null,
-      "achievement": "oteryn:achievement/skull_and_bones",
+      "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "You advanced to Death Dealer rank!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -1496,7 +1507,15 @@
           "maximum": 0
         }
       ],
-      "requires_premium": true
+      "requires_premium": true,
+      "failure_reply": [
+        "Come back when you gather all essences."
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/l10-brotherhood-officer",
@@ -1529,7 +1548,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "You advanced to Hyaena rank!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1"
@@ -1546,7 +1565,15 @@
           "maximum": 0
         }
       ],
-      "requires_premium": true
+      "requires_premium": true,
+      "failure_reply": [
+        "Come back when you gather all essences."
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/l10-brotherhood-use-follower",
@@ -1585,7 +1612,7 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "You have received the brotherhood outfit!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
@@ -1631,6 +1658,13 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/document_claim_1",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "take": [
@@ -1644,13 +1678,14 @@
         "outfit": "oteryn:outfit.brotherhood",
         "addons": 2
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/skull_and_bones",
       "reply": [
-        "Thank you for your help."
+        "You have received the second brotherhood addon!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16",
+        "https://tibia.fandom.com/wiki/Skull_and_Bones"
       ],
       "requires": [
         {
@@ -1674,7 +1709,9 @@
           "outfit": "oteryn:outfit.brotherhood",
           "addons": 2
         }
-      ]
+      ],
+      "addon_only": true,
+      "achievement_requires_full_outfit": true
     },
     {
       "key": "oteryn:quest-reward/l10-brotherhood-use-officer",
@@ -1698,6 +1735,13 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/document_claim_2",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "take": [
@@ -1711,13 +1755,14 @@
         "outfit": "oteryn:outfit.brotherhood",
         "addons": 1
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/skull_and_bones",
       "reply": [
-        "Thank you for your help."
+        "You have received the first brotherhood addon!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_bone_master.lua:sha256:65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16",
+        "https://tibia.fandom.com/wiki/Skull_and_Bones"
       ],
       "requires": [
         {
@@ -1741,7 +1786,9 @@
           "outfit": "oteryn:outfit.brotherhood",
           "addons": 1
         }
-      ]
+      ],
+      "addon_only": true,
+      "achievement_requires_full_outfit": true
     },
     {
       "key": "oteryn:quest-reward/l10-golden-base",
