@@ -46,7 +46,7 @@ async fn access_token(
     }
     let flow = IdentityFlow::new(state, config.callback_timeout);
     let code = redirect
-        .await_code(&flow, cancellation.clone())
+        .await_code(&flow, client.website(), cancellation.clone())
         .await
         .map_err(retry_login)?;
     #[cfg(bevy_shell)]

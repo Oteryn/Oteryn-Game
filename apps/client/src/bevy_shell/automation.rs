@@ -6,7 +6,7 @@ use super::{
     gameplay_dialogs::Reply,
     login::LoginControl,
     owner::{HostOwner, Phase},
-    selection::PickerControl,
+    selection::{PickerControl, PickerState},
     ui::{Control, toolbar::grid::ControlButton},
 };
 use crate::{
@@ -408,6 +408,7 @@ struct Controls<'w, 's> {
     picker: Widgets<'w, 's, PickerControl>,
     toolbar: Widgets<'w, 's, ControlButton>,
     dialog: Widgets<'w, 's, Reply>,
+    directory: Option<Res<'w, PickerState>>,
     guard: ModalGuard<'w, 's>,
     nodes: Query<'w, 's, &'static InheritedVisibility, With<Node>>,
     windows: Query<'w, 's, Entity, With<PrimaryWindow>>,
@@ -465,11 +466,23 @@ fn drive(
             });
         match (matches.next(), matches.next()) {
             (Some((world, channel)), None) => {
-                let id = format!("selection.topology.{world}.{channel}");
-                targets[Input::ChooseRoute as usize] =
-                    controls.available(controls.picker.iter().filter_map(|(entity, control)| {
-                        (control.request_id == request.id && control.id == id).then_some(entity)
-                    }));
+                let step = controls
+                    .directory
+                    .as_deref()
+                    .and_then(|state| state.directory_step(request.id, world, channel));
+                if let Some(step) = step {
+                    let target = controls.available(controls.picker.iter().filter_map(
+                        |(entity, control)| {
+                            (control.request_id == request.id && control.id == step)
+                                .then_some(entity)
+                        },
+                    ));
+                    if step == "selection.next" {
+                        targets[Input::ChooseRoute as usize] = target;
+                    } else if let Some(entity) = target {
+                        commands.trigger(Activate { entity });
+                    }
+                }
             }
             _ => failure = Some("world_or_channel_missing_or_ambiguous"),
         }

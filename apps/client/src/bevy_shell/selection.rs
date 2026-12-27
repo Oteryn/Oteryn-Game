@@ -422,6 +422,29 @@ pub(super) fn project(
     state.rendered = Some(key);
 }
 impl PickerState {
+    /// The world picker control that a run aiming at `world` and `channel` presses next: a row
+    /// until that pair is selected, then the confirm button.
+    pub(super) fn directory_step(
+        &self,
+        request: u64,
+        world: usize,
+        channel: usize,
+    ) -> Option<String> {
+        if self.request != Some(request) {
+            return None;
+        }
+        let row = |entries: &[Entry], wanted: Entry| entries.iter().position(|&e| e == wanted);
+        if self.route.world_row != Some(world) {
+            return row(&self.route.worlds, Entry::World(world))
+                .map(|index| format!("selection.world.{index}"));
+        }
+        let index = row(&self.route.channels, Entry::Channel(world, channel))?;
+        Some(if index == self.route.channel_cursor {
+            "selection.next".into()
+        } else {
+            format!("selection.channel.{index}")
+        })
+    }
     fn pick_directory(&mut self, req: &bridge::TopologyRequest, entry: Entry) {
         match entry {
             Entry::World(i) if i < req.worlds.len() => {

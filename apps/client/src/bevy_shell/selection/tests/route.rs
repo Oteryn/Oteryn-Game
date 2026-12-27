@@ -137,3 +137,23 @@ fn world_channel_back_filter_and_late_ping_preserve_selection()
     );
     Ok(())
 }
+
+#[test]
+fn an_automatic_run_walks_the_world_picker_to_the_wanted_channel() {
+    let mut state = PickerState {
+        request: Some(7),
+        ..Default::default()
+    };
+    state.route.worlds = vec![Entry::World(0), Entry::World(1)];
+    state.route.world_row = Some(0);
+    state.route.channels = vec![Entry::Channel(0, 0)];
+    let step = |state: &PickerState| state.directory_step(7, 1, 1);
+    assert_eq!(step(&state).as_deref(), Some("selection.world.1"));
+    state.route.world_row = Some(1);
+    state.route.channels = vec![Entry::Channel(1, 0), Entry::Channel(1, 1)];
+    assert_eq!(step(&state).as_deref(), Some("selection.channel.1"));
+    state.route.channel_cursor = 1;
+    assert_eq!(step(&state).as_deref(), Some("selection.next"));
+    assert_eq!(state.directory_step(8, 1, 1), None);
+    assert_eq!(state.directory_step(7, 1, 2), None);
+}
