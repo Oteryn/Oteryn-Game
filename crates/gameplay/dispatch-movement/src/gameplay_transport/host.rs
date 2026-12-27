@@ -578,4 +578,14 @@ pub trait MovementHost: ImbuementHost + Sync {
     fn owner_ms(&self) -> u64;
 
     fn vocation_key(&self, vocation: Vocation) -> &'static str;
+
+    fn claims_use(&self, map: &BundleMap, position: TilePos, key: u64) -> bool;
+
+    fn commit_agent_jam(
+        &self,
+        permit: &SpellLanePermit,
+        command: UseCommand,
+        tool: [u8; 16],
+        intent: Vec<u8>,
+    ) -> impl Future<Output = Result<UseOutcome, Option<HolderBusy>>>;
 }
