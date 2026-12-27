@@ -118,6 +118,7 @@ async fn activate(
 }
 
 async fn state(h: &Harness, q: i64, m: u8, value: i64) -> TestResult {
+    eprintln!("Checking questline {q}, mission {m}, stage {value}");
     let mission = format!(
         "{}mission{m:02}",
         dance::QUESTLINE_TRACK.trim_end_matches("questline")
@@ -194,7 +195,63 @@ async fn play(
         super::new_frontier_journey_fixtures::start(),
         &places,
     )?;
-    o.movement_cells = Arc::new(map.movement_cells(&o.movement_cells).map_err(debug)?).into();
+    // Field ingress also reads the qualified room. Bind it, collision and
+    // the actor to the same crop before the first gameplay command.
+    let (_, activation) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+        o.world_id,
+        "content-1",
+    )?;
+    let entry = activation.qualified_room();
+    let cells = map.movement_cells(entry.movement_cells()).map_err(debug)?;
+    let start =
+        super::quest_world_callbacks_fixtures::local(super::new_frontier_journey_fixtures::start());
+    let frame = activation.frame_binding().digest();
+    let room = entry
+        .bundle_view(
+            cells.clone(),
+            frame,
+            map.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: start.x,
+                y: start.y,
+                floor: start.floor,
+            },
+        )
+        .ok_or("source room")?;
+    let generation = o.active_generation.ok_or("active generation")?.identity();
+    let pin = crate::content::channel_content_pin::ChannelContentPin::from_activation(
+        o.world_id,
+        1,
+        generation.server_artifact_digest(),
+        generation.client_artifact_digest(),
+        frame,
+        map.map_revision_digest(),
+        (start.x, start.y, start.floor),
+    );
+    let mut runtime = crate::foundation::ChannelRuntimeV1::from_committed_assignment(
+        o.world_id,
+        o.channel_id,
+        crate::foundation::NodeId::decode(&super::fixture::id(1)).map_err(debug)?,
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        24,
+        pin,
+    )
+    .map_err(debug)?;
+    runtime.use_classic_creature_deaths().map_err(debug)?;
+    let reservation = runtime
+        .reserve_fresh_session(a.game_session_id)
+        .map_err(debug)?;
+    let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+    assert_eq!(Some(actor), a.runtime_actor);
+    runtime
+        .initialize_pinned_test_position(actor, start)
+        .map_err(debug)?;
+    *o.runtime.lock().await = runtime;
+    o.rooms = crate::gameplay_transport::SeamRooms::owned(Arc::new(room), true);
+    o.movement_cells = Arc::new(cells).into();
     super::qd_world_fixtures::select_talk_capabilities(
         o,
         a,
