@@ -30,6 +30,7 @@
 
 #![cfg_attr(not(test), allow(dead_code))]
 
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::HouseBaseMapEntry;
 #[cfg(test)]
 #[allow(unused_imports)]

@@ -584,12 +584,6 @@ impl std::ops::DerefMut for ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) fn movement_cells(&self) -> &NativeEntryMovementCells {
-        self.owners.movement_cells()
-    }
-}
-
 /// DEATH-RESTART-SAFETY-1 (third and fourth Codex reviews of #2004): the placement of an in-session
 /// respawn, in one Channel owner step under the runtime lock and with no I/O. It runs inside the
 /// transaction that holds the session's durable fence ([`ComposedFreshAdmission::place_and_consume_settled_respawn`]),

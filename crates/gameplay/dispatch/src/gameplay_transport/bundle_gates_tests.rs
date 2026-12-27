@@ -958,7 +958,10 @@ fn every_gate_call_is_inventoried() {
                 .map(|(file, count)| ((entry.accessor.to_owned(), (*file).to_owned()), *count))
         })
         .collect();
-    let names: Vec<&str> = INVENTORY.iter().map(|entry| entry.accessor).collect();
+    // The arms of a keyed accessor share its name, which is to be counted once.
+    let mut names: Vec<&str> = INVENTORY.iter().map(|entry| entry.accessor).collect();
+    names.sort_unstable();
+    names.dedup();
     assert_eq!(
         mentions_of(&names),
         expected,
@@ -1191,7 +1194,8 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     // The combat package reads the rooms through its host: import and return types only.
     ("gameplay_transport/combat_host.rs", 3),
     ("gameplay_transport/host.rs", 3),
-    ("gameplay_transport/mod.rs", 4),
+    // The core defines the field and its accessor; both packages re-export the type.
+    ("gameplay_transport/mod.rs", 5),
     ("gameplay_transport/monk_save_postgres_tests.rs", 1),
     ("gameplay_transport/parameter_cast.rs", 3),
     ("gameplay_transport/postgres_tests/admit_cap_2.rs", 2),
@@ -1892,7 +1896,7 @@ fn source_room_compatibility_accessors_delegate_to_canonical_owner()
     };
     assert!(block.trait_.is_none() && block.unsafety.is_none());
     assert!(matches!(&*block.self_ty, syn::Type::Path(path)
-        if path_name(&path.path) == "super::ComposedFreshAdmission"));
+        if path_name(&path.path) == "super::AdmissionOwners"));
     assert_eq!(block.items.len(), 2);
     for (item, (alias, canonical)) in block.items.iter().zip([
         ("effective_movement_cells", "movement_cells"),
