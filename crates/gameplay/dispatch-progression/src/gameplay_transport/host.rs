@@ -2,18 +2,24 @@
 //! feature name no module outside it, except in tests.
 use crate::content::creature_reward::CreatureRewardTable;
 use crate::domain::CharacterId;
+use crate::domain::CharacterRevision;
 use crate::domain::premium::PremiumGate;
 use crate::durability::DurabilityError;
+use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::character_tutorial::StoredTutorialProgress;
 use crate::durability::character_wheel::WheelChangeRequest;
 use crate::durability::cyclopedia_character::combat::CombatSnapshotReceipt;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::{ItemUseError, ItemUseInventory};
 use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::durability::starter_grant::NewhavenStarterOutcome;
 use crate::foundation::ExactActorRef;
 use crate::foundation::{CommandRef, GameSessionId};
 use crate::gameplay_transport::daily_reward::DailyRewardSessions;
 use crate::gameplay_transport::task_board::CachedCatalogue;
 use crate::gameplay_transport::wheel_allocation::FencedWheelChange;
+use crate::spell::Vocation;
+use crate::spell::cast::CharacterCastFacts;
 use oteryn_gameplay_dispatch_core::gameplay_transport::SessionProgressionBinding;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
@@ -215,4 +221,75 @@ pub trait ProgressionHost: Sync {
         request: WheelChangeRequest,
         permit: SpellLanePermit,
     ) -> impl Future<Output = FencedWheelChange>;
+
+    fn enter_soulseal_fight(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        payload: &[u8],
+        species: String,
+    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>>;
+
+    fn grant_newhaven_starter(
+        &self,
+        fence: CurrentCharacterItemFence,
+    ) -> impl Future<Output = std::result::Result<NewhavenStarterOutcome, DurabilityError>>;
+
+    fn loaded_cast_facts(
+        &self,
+        character: CharacterId,
+    ) -> impl Future<Output = Option<(CharacterCastFacts, CharacterRevision, bool)>>;
+
+    fn newhaven_kit_has_room(
+        &self,
+        actor: ExactActorRef,
+        fence: CurrentCharacterGameplayFence,
+        choice: Option<u8>,
+    ) -> impl Future<Output = Option<()>>;
+
+    fn reconcile_automatic_spells(
+        &self,
+        character: CharacterId,
+        session: GameSessionId,
+        revision: CharacterRevision,
+        level: u32,
+        vocation: Vocation,
+    ) -> impl Future<Output = bool>;
+
+    fn refresh_clock_equipment_effects(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        fence: CurrentCharacterItemFence,
+        house: bool,
+    ) -> impl Future<Output = Result<bool, ClockCheckpointError>>;
+
+    fn replay_soulseal_entry(
+        &self,
+        admitted: AdmittedSession,
+        id: u64,
+        payload: &[u8],
+    ) -> impl Future<Output = Result<(), ()>>;
+
+    fn save_spell_training_checked(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+    ) -> impl Future<Output = Result<TrainingSave, DurabilityError>>;
+
+    fn save_spell_training_checked_with_budget(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> impl Future<Output = Result<TrainingSave, DurabilityError>>;
+
+    fn tutorial_enabled(&self) -> impl Future<Output = bool>;
+
+    fn tutorial_progress(
+        &self,
+        fence: CurrentCharacterGameplayFence,
+    ) -> impl Future<Output = Result<Option<StoredTutorialProgress>, ()>>;
 }

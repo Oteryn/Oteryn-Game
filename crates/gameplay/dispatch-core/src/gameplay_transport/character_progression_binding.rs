@@ -3,6 +3,7 @@
 #[cfg(any(test, feature = "test-support"))]
 pub mod seam;
 
+use crate::domain::CharacterRevision;
 use crate::domain::progression::FiniteProgressionPolicy;
 use crate::durability::DurabilityError;
 use crate::durability::DurabilityRoot;
@@ -237,4 +238,14 @@ async fn initialize<const N: usize>(
         ));
     }
     outcome
+}
+
+/// Match the session, connection, lease and scope of the prepared work at the facts revision.
+pub fn level_up_binding_matches(
+    binding: CurrentCharacterGameplayFence,
+    facts_revision: CharacterRevision,
+    current: CurrentCharacterGameplayFence,
+) -> bool {
+    binding.item_fence() == current.item_fence()
+        && facts_revision == current.expected_character_revision
 }

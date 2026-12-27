@@ -514,3 +514,20 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
 #[cfg(test)]
 #[path = "task_board_tests.rs"]
 mod tests;
+
+impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
+    pub async fn task_board_wire(
+        &self,
+        admitted: AdmittedSession,
+        id: u64,
+        kind: u32,
+        payload: &[u8],
+    ) -> TaskBoardReply {
+        if kind == wire::soulpit::COMMAND_TYPE {
+            self.soulseal_wire(admitted, id, payload).await
+        } else {
+            self.normal_task_board_wire(admitted, id, kind, payload)
+                .await
+        }
+    }
+}

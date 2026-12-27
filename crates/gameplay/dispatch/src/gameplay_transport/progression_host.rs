@@ -16,18 +16,28 @@ use super::task_board::CachedCatalogue;
 use super::weapon_proficiency::WeaponProficiencyDispatch;
 use crate::content::creature_reward::CreatureRewardTable;
 use crate::domain::CharacterId;
+use crate::domain::CharacterRevision;
 use crate::domain::premium::PremiumGate;
 use crate::durability::DurabilityError;
+use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::character_tutorial::StoredTutorialProgress;
 use crate::durability::character_wheel::WheelChangeRequest;
 use crate::durability::cyclopedia_character::combat::CombatSnapshotReceipt;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::{ItemUseError, ItemUseInventory};
 use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::durability::starter_grant::NewhavenStarterOutcome;
 use crate::foundation::ExactActorRef;
 use crate::foundation::{CommandRef, GameSessionId};
+use crate::spell::Vocation;
+use crate::spell::cast::CharacterCastFacts;
+use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::training_save::TrainingSave;
 use oteryn_gameplay_dispatch_core::gameplay_transport::character_info::CharacterInfoReply;
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::UseOutcome;
 use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::AdmissionEffects;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
+use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::ClockCheckpointError;
 use oteryn_gameplay_dispatch_progression::gameplay_transport::host::{
     ProgressionHost, ProgressionOwner,
 };
@@ -255,5 +265,105 @@ impl ProgressionHost for ComposedFreshAdmission<'_, '_, '_> {
     ) -> FencedWheelChange {
         ComposedFreshAdmission::wheel_fenced_change(self, admitted, item_fence, request, permit)
             .await
+    }
+
+    async fn enter_soulseal_fight(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        payload: &[u8],
+        species: String,
+    ) -> Result<Option<UseOutcome>, ()> {
+        ComposedFreshAdmission::enter_soulseal_fight(self, actor, command, payload, species).await
+    }
+
+    async fn grant_newhaven_starter(
+        &self,
+        fence: CurrentCharacterItemFence,
+    ) -> std::result::Result<NewhavenStarterOutcome, DurabilityError> {
+        ComposedFreshAdmission::grant_newhaven_starter(self, fence).await
+    }
+
+    async fn loaded_cast_facts(
+        &self,
+        character: CharacterId,
+    ) -> Option<(CharacterCastFacts, CharacterRevision, bool)> {
+        ComposedFreshAdmission::loaded_cast_facts(self, character).await
+    }
+
+    async fn newhaven_kit_has_room(
+        &self,
+        actor: ExactActorRef,
+        fence: CurrentCharacterGameplayFence,
+        choice: Option<u8>,
+    ) -> Option<()> {
+        ComposedFreshAdmission::newhaven_kit_has_room(self, actor, fence, choice).await
+    }
+
+    async fn reconcile_automatic_spells(
+        &self,
+        character: CharacterId,
+        session: GameSessionId,
+        revision: CharacterRevision,
+        level: u32,
+        vocation: Vocation,
+    ) -> bool {
+        ComposedFreshAdmission::reconcile_automatic_spells(
+            self, character, session, revision, level, vocation,
+        )
+        .await
+    }
+
+    async fn refresh_clock_equipment_effects(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        fence: CurrentCharacterItemFence,
+        house: bool,
+    ) -> Result<bool, ClockCheckpointError> {
+        ComposedFreshAdmission::refresh_clock_equipment_effects(self, actor, session, fence, house)
+            .await
+    }
+
+    async fn replay_soulseal_entry(
+        &self,
+        admitted: AdmittedSession,
+        id: u64,
+        payload: &[u8],
+    ) -> Result<(), ()> {
+        ComposedFreshAdmission::replay_soulseal_entry(self, admitted, id, payload).await
+    }
+
+    async fn save_spell_training_checked(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+    ) -> Result<TrainingSave, DurabilityError> {
+        ComposedFreshAdmission::save_spell_training_checked(self, actor, session, force).await
+    }
+
+    async fn save_spell_training_checked_with_budget(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> Result<TrainingSave, DurabilityError> {
+        ComposedFreshAdmission::save_spell_training_checked_with_budget(
+            self, actor, session, force, budget,
+        )
+        .await
+    }
+
+    async fn tutorial_enabled(&self) -> bool {
+        ComposedFreshAdmission::tutorial_enabled(self).await
+    }
+
+    async fn tutorial_progress(
+        &self,
+        fence: CurrentCharacterGameplayFence,
+    ) -> Result<Option<StoredTutorialProgress>, ()> {
+        ComposedFreshAdmission::tutorial_progress(self, fence).await
     }
 }
