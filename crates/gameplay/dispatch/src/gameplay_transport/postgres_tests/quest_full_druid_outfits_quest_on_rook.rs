@@ -123,7 +123,6 @@ async fn play(
     assert_eq!(progress().await?, Some(1));
 
     // Prepare purchased paws, withholding the wolves' stack for the first attempt.
-
     carry(owner, a, bear, 80).await?;
     let before = counts(h).await?;
     let question = ["Have you brought 50 bear paws and 50 wolf paws?"];
@@ -173,7 +172,16 @@ async fn play(
     carry(owner, a, bear, 82).await?;
     carry(owner, a, wolf, 83).await?;
     talk(owner, a, tom, 608, "hi").await?;
-    talk_expecting(owner, a, tom, 609, "paws", Rejected).await?;
+    // The keyword is ordinary chat at stage 2. It must not reopen the payment topic.
+    let reply = talk(owner, a, tom, 609, "paws").await?;
+    assert!(!reply.iter().any(|line| line == question[0]));
+    assert_eq!(
+        owner
+            .states
+            .npc_conversations
+            .fixture_quest_topic(a.game_session_id)?,
+        0
+    );
     talk_expecting(owner, a, tom, 610, "yes", Rejected).await?;
     assert_eq!(progress().await?, Some(2));
     assert_eq!(counts(h).await?, after);
