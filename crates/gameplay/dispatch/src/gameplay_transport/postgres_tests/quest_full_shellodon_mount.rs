@@ -86,7 +86,7 @@ fn contacts() -> TestResult<[Position; 3]> {
 }
 
 async fn play(h: &Harness) -> TestResult {
-    let [gnome, _, _] = contacts()?;
+    let [gnome, _, visor] = contacts()?;
     let start = Position {
         y: gnome.y + 1,
         ..gnome
@@ -97,6 +97,7 @@ async fn play(h: &Harness) -> TestResult {
         .selector
         .position
         .ok_or("portal")?;
+    let lever_tile = lever.selector.position.ok_or("lever tile")?;
     let initial_level = layout.minimum_level;
     super::prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -126,13 +127,13 @@ async fn play(h: &Harness) -> TestResult {
             floor: portal.floor,
         },
         TilePos {
-            x: super::too_hot_finale_fixtures::START.x + 1,
+            x: visor.x + 1,
             ..tile(start)
         },
         tile(start),
         native,
         |d| {
-            [portal, lever.selector.position.unwrap_or(portal), start]
+            [portal, lever_tile, start]
                 .iter()
                 .any(|p| (d.x, d.y, d.floor) == (p.x, p.y, p.floor))
         },
@@ -209,21 +210,19 @@ async fn play(h: &Harness) -> TestResult {
 
     let frame_binding = world.frame_binding_digest(deps.admitted.world_id);
     let entry_floor = start.floor;
-    let bundle_room = Some(
-        activated
-            .qualified_room()
-            .bundle_view(
-                cells.clone(),
-                frame_binding,
-                world.map_revision_digest(),
-                crate::content::NativeEntryStart {
-                    x: i32::from(start.x),
-                    y: i32::from(start.y),
-                    floor: -i16::from(entry_floor),
-                },
-            )
-            .ok_or("qualified native Bundle room")?,
-    );
+    let bundle_room = activated
+        .qualified_room()
+        .bundle_view(
+            cells.clone(),
+            frame_binding,
+            world.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: i32::from(start.x),
+                y: i32::from(start.y),
+                floor: -i16::from(entry_floor),
+            },
+        )
+        .ok_or("qualified native Bundle room")?;
     let pin = ChannelContentPin::from_activation(
         deps.admitted.world_id,
         1,
@@ -282,7 +281,7 @@ async fn play(h: &Harness) -> TestResult {
     owner.premium_coordinator = Some(&premium);
     owner.movement_cells = (&cells).into();
 
-    install_rooms(&mut owner, bundle_room.as_ref().ok_or("room")?, true);
+    install_rooms(&mut owner, &bundle_room, true);
     owner.quest_catalogue = Some(Arc::new(
         loader::load_embedded_quest_state("content-1")
             .map_err(debug)?
@@ -318,10 +317,9 @@ async fn play(h: &Harness) -> TestResult {
     sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
             .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
 
-    let activation_frame_binding = frame_binding;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")
             .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(generation.identity().server_artifact_digest().as_slice())
-            .bind(generation.identity().client_artifact_digest().as_slice()).bind(activation_frame_binding.as_slice()).execute(&h.pool).await?;
+            .bind(generation.identity().client_artifact_digest().as_slice()).bind(frame_binding.as_slice()).execute(&h.pool).await?;
     let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
     h.root
         .initialize_admission_equipment(
@@ -333,7 +331,6 @@ async fn play(h: &Harness) -> TestResult {
         )
         .await
         .map_err(|e| format!("callback admission equipment: {e:?}"))?;
-    let native = generation.native_gameplay().ok_or("native")?;
     let template = crate::durability::starter_grant::StarterTemplate {
         definition: crate::durability::item_mint::TypedDefinitionRef {
             family: "Item".into(),
@@ -467,47 +464,47 @@ async fn journey(
         assert_eq!(carried(h, item).await?, quantity);
     }
 
-    let cell = |x, y| Position {
-        x,
-        y,
-        floor: stand.floor,
-    };
     let callbacks = oteryn_gameplay_quests::quest::world_callbacks::load()?;
-    for (family, stands) in [
+    // Adjacent walkable approaches from the crypt fixture, relative to the authored objects.
+    let south = (0, 1);
+    for (family, total, approaches) in [
         (
             "m07/too-hot-column",
-            &[cell(32593, 31842), cell(32600, 31841), cell(32610, 31842)][..],
+            "oteryn:quest-progress/m07/too_hot/columns_repaired",
+            &[south, (-1, 0), south][..],
         ),
         (
             "too-hot/sarcophagus",
-            &[
-                cell(32594, 31844),
-                cell(32594, 31850),
-                cell(32594, 31854),
-                cell(32612, 31850),
-                cell(32612, 31854),
-            ][..],
+            "oteryn:quest-progress/too-hot/sarcophagus-total",
+            &[south; 5][..],
         ),
         (
             "too-hot/marble",
-            &[
-                cell(32596, 31845),
-                cell(32601, 31843),
-                cell(32606, 31842),
-                cell(32609, 31844),
-            ][..],
+            "oteryn:quest-progress/too-hot/marble-total",
+            &[south, south, (1, 0), south][..],
         ),
     ] {
-        for (index, &stand) in stands.iter().enumerate() {
+        for (index, &(dx, dy)) in approaches.iter().enumerate() {
             let key = format!("oteryn:quest-callback/{family}-{:02}", index + 1);
             let repair = callbacks
                 .iter()
                 .find(|row| row.key == key)
                 .ok_or("repair callback")?;
-            travel(owner, admitted, stand).await?;
+            let at = repair.selector.position.ok_or("repair tile")?;
+            let approach = Position {
+                x: at.x.checked_add_signed(dx).ok_or("x")?,
+                y: at.y.checked_add_signed(dy).ok_or("y")?,
+                ..at
+            };
+            travel(owner, admitted, approach).await?;
             assert_eq!(
                 use_object(owner, admitted, repair, 0).await?,
                 UseDisposition::Committed,
+                "{key}"
+            );
+            assert_eq!(
+                progress(owner, admitted, authority, total).await?,
+                i64::try_from(index + 1)?,
                 "{key}"
             );
             if index == 0 {
@@ -538,8 +535,7 @@ async fn journey(
         y: positions[2].y + 1,
         ..positions[2]
     };
-    let callback = lever;
-    let layout = callback
+    let layout = lever
         .effects
         .encounter
         .as_ref()
@@ -552,7 +548,6 @@ async fn journey(
         .and_then(|g| g.native_gameplay())
         .ok_or("native profiles")?;
     let actor = admitted.runtime_actor.ok_or("player")?;
-    let session = admitted.game_session_id;
     {
         let mut runtime = owner.runtime.lock().await;
         native
@@ -560,7 +555,7 @@ async fn journey(
             .map_err(debug)?;
     }
 
-    let portal = super::quest_world_callbacks_fixtures::callback("brainstealer-access")?;
+    let portal = callback("brainstealer-access")?;
     let source = portal.selector.position.ok_or("entrance tile")?;
     let approach = Position {
         x: source.x - 1,
@@ -583,7 +578,7 @@ async fn journey(
             .read_actor_position(actor)
             .map_err(debug)?
             .position(),
-        super::quest_world_callbacks_fixtures::local(approach)
+        local(approach)
     );
 
     travel(owner, admitted, start).await?;
@@ -611,13 +606,13 @@ async fn journey(
             .read_actor_position(actor)
             .map_err(debug)?
             .position(),
-        super::quest_world_callbacks_fixtures::local(arrival)
+        local(arrival)
     );
     let station = layout.players.first().ok_or("first station")?;
     travel(owner, admitted, station.from).await?;
     assert!(owner.refresh_source_party_presence(actor, session).await);
     assert_eq!(
-        super::too_hot_research_fixtures::use_object(owner, admitted, callback, 0).await?,
+        use_object(owner, admitted, lever, 0).await?,
         UseDisposition::Committed
     );
 
@@ -642,11 +637,7 @@ async fn journey(
             .ok_or_else(|| format!("missing {creature} at {at:?}").into())
     };
     let boss_spawn = layout.monsters.first().ok_or("boss spawn")?;
-    let boss = find(
-        &runtime,
-        &boss_spawn.creature,
-        super::quest_world_callbacks_fixtures::local(boss_spawn.position),
-    )?;
+    let boss = find(&runtime, &boss_spawn.creature, local(boss_spawn.position))?;
     let (_, maximum, _) = runtime.encounter_health_and_hits(boss).map_err(debug)?;
     let mut sequence = 800;
     let mut damage =
@@ -681,11 +672,7 @@ async fn journey(
             floor
         );
         for &spawn in &waves.add_spawns {
-            let add = find(
-                &runtime,
-                &waves.add_creature,
-                super::quest_world_callbacks_fixtures::local(spawn),
-            )?;
+            let add = find(&runtime, &waves.add_creature, local(spawn))?;
             for _ in 0..waves.hits_per_ward {
                 damage(&mut runtime, add, &waves.add_creature, 1)?;
             }
