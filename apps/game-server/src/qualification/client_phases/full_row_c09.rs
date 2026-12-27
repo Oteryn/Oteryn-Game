@@ -482,7 +482,7 @@ pub(super) async fn food_remaining(
     use oteryn_protocol_oteryn::rest_status as wire;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_REST_STATUS_V1,
             wire::COMMAND_TYPE_REST_STATUS_QUERY,
             &[],

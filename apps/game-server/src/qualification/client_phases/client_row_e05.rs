@@ -74,7 +74,7 @@ async fn exchange(
 ) -> TestResult<Vec<u8>> {
     let reply = client
         .session_mut()
-        .gated_command(capability, kind, payload)
+        .settled_reply(capability, kind, payload)
         .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!(

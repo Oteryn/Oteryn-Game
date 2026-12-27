@@ -818,7 +818,7 @@ async fn quick_payload(
 ) -> TestResult<(CommandStatus, loot::QuickLootResult)> {
     let response = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             loot::CAPABILITY_QUICK_LOOT_V1,
             loot::COMMAND_TYPE_QUICK_LOOT,
             payload,
@@ -914,7 +914,7 @@ async fn view_command(
         .map_err(|error| format!("container intent: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             tree::CAPABILITY_CONTAINER_TREE_V1,
             tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
             &payload,

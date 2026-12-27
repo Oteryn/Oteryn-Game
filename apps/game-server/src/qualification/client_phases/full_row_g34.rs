@@ -206,7 +206,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     .map_err(|error| format!("step=talk;encode={error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_NPC_SERVICE_V1,
             wire::COMMAND_TYPE_NPC_TALK_INTENT,
             &payload,

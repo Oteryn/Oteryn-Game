@@ -25,7 +25,7 @@ async fn send(
 ) -> TestResult<ServerMechanicResponse> {
     Ok(client
         .session_mut()
-        .gated_command(command.capability, command.kind, &command.payload)
+        .settled_reply(command.capability, command.kind, &command.payload)
         .await?)
 }
 

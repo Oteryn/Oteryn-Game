@@ -65,7 +65,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .map_err(|error| format!("I01 container intent encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_CONTAINER_TREE_V1,
             wire::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
             &payload,

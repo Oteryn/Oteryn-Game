@@ -441,7 +441,7 @@ async fn daily_wall(
     // Unlike the UI convenience Query, this raw Query does not implicitly USE.
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_DAILY_REWARD_V2,
             wire::COMMAND_TYPE_DAILY_REWARD_QUERY,
             &[],
@@ -740,7 +740,7 @@ async fn rest_status(
     use oteryn_protocol_oteryn::rest_status as wire;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_REST_STATUS_V1,
             wire::COMMAND_TYPE_REST_STATUS_QUERY,
             &[],
@@ -1298,7 +1298,7 @@ async fn self_look(client: &mut DevClientSession) -> TestResult<String> {
     .map_err(|error| format!("self look intent: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::ITEM_LOOK_CAPABILITY_ID.ok_or("native look capability unallocated")?,
             wire::ITEM_LOOK_COMMAND_ID.ok_or("native look command unallocated")?,
             &payload,
@@ -1739,7 +1739,7 @@ async fn tab(client: &mut DevClientSession, id: u8) -> TestResult<Vec<u8>> {
     use oteryn_protocol_oteryn::cyclopedia_character as wire;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
             &[id, 0, 0, 50],
@@ -2193,7 +2193,7 @@ async fn service_answer(
     let reply = loop {
         let reply = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 wire::CAPABILITY_NPC_SERVICE_V1,
                 wire::COMMAND_TYPE_NPC_TALK_INTENT,
                 &payload,
@@ -2233,7 +2233,7 @@ async fn service_answer(
             if std::mem::take(&mut greet_again) {
                 client
                     .session_mut()
-                    .gated_command(
+                    .settled_reply(
                         wire::CAPABILITY_NPC_SERVICE_V1,
                         wire::COMMAND_TYPE_NPC_TALK_INTENT,
                         &payload,
@@ -2284,7 +2284,7 @@ async fn service_confirm(
         let sent_after = client.last_server_sequence();
         let reply = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 wire::CAPABILITY_NPC_SERVICE_V1,
                 wire::COMMAND_TYPE_NPC_TALK_INTENT,
                 &payload,
@@ -2669,7 +2669,7 @@ async fn opened_container(
     .map_err(|error| format!("container open encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             tree::CAPABILITY_CONTAINER_TREE_V1,
             tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
             &payload,
@@ -2748,7 +2748,7 @@ async fn ground_entries(
     .map_err(|error| format!("death ground browse encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_BROWSE_FIELD_V1,
             wire::COMMAND_TYPE_BROWSE_FIELD_INTENT,
             &payload,
@@ -3296,7 +3296,7 @@ async fn settled_death_loss(
     }
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_DEATH_AND_BLESSINGS_V1,
             wire::COMMAND_TYPE_DEATH_REPORT_QUERY,
             &[],

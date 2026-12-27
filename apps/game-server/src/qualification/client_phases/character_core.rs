@@ -115,7 +115,7 @@ async fn core_slices(
         bytes_field(&mut payload, 3, &encode_step_intent(direction));
         let result = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 target_move::CAPABILITY_TARGET_MOVE_V1,
                 target_move::COMMAND_TYPE_TARGET_MOVE_INTENT,
                 &payload,

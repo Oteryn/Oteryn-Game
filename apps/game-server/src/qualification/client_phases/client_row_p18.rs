@@ -64,7 +64,7 @@ async fn forge(
     .ok_or("forge request was not canonical")?;
     let reply = client
         .session_mut()
-        .gated_command(CAPABILITY_ITEM_FORGE_V1, COMMAND_TYPE_ITEM_FORGE, &payload)
+        .settled_reply(CAPABILITY_ITEM_FORGE_V1, COMMAND_TYPE_ITEM_FORGE, &payload)
         .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("{operation:?} status={:?}", reply.status).into());

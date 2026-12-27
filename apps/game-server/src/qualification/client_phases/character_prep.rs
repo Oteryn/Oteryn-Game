@@ -147,26 +147,67 @@ pub(super) fn is_busy_refusal(status: CommandStatus, payload: &[u8]) -> bool {
             ))
 }
 
-/// A typed Busy refusal changed nothing, so the same command is sent again, within the bound
-/// that fixture logout gives a Busy reply. Any other reply is returned as it came.
+/// The client session empties the body of a busy reply (session `gated_command.rs`), so a row
+/// that reads only the typed reply takes a busy owner for a plain refusal. Busy changed nothing:
+/// the same command is sent again, within the bound that fixture logout gives a Busy reply. An
+/// answer that stays busy comes back with its busy body; any other reply comes back as it came.
+pub(in crate::qualification) trait SettledReply {
+    async fn settled_reply(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+    ) -> Result<
+        oteryn_dev_client::native_session::GatedCommandResult,
+        oteryn_dev_client::native_session::SessionError,
+    >;
+}
+
+impl<S: oteryn_dev_client::native_session::SessionStream> SettledReply
+    for oteryn_dev_client::native_session::Session<S>
+{
+    async fn settled_reply(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+    ) -> Result<
+        oteryn_dev_client::native_session::GatedCommandResult,
+        oteryn_dev_client::native_session::SessionError,
+    > {
+        let sent = tokio::time::Instant::now();
+        loop {
+            let (reply, frame) = self
+                .gated_command_with_frame(capability, command_type, payload)
+                .await?;
+            let (_, raw) =
+                oteryn_dev_client::native_session::GatedCommandResult::decode_wire_frame(&frame)?;
+            if !is_busy_refusal(raw.status, &raw.payload) {
+                return Ok(reply);
+            }
+            evidence(&format!(
+                "COMMAND busy type={command_type} after_ms={}",
+                sent.elapsed().as_millis()
+            ));
+            if sent.elapsed() >= Duration::from_secs(15) {
+                return Ok(raw);
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
+}
+
+/// The same bound for the raw reply of one command; see `SettledReply`.
 pub(super) async fn command_unless_busy(
     client: &mut oteryn_dev_client::DevClientSession,
     capability: u32,
     command_type: u32,
     payload: &[u8],
 ) -> TestResult<oteryn_dev_client::native_session::GatedCommandResult> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-    loop {
-        let reply = client
-            .session_mut()
-            .gated_command(capability, command_type, payload)
-            .await?;
-        let busy = is_busy_refusal(reply.status, &reply.payload);
-        if !busy || tokio::time::Instant::now() >= deadline {
-            return Ok(reply);
-        }
-        client.service_liveness(Duration::from_millis(250)).await?;
-    }
+    Ok(client
+        .session_mut()
+        .settled_reply(capability, command_type, payload)
+        .await?)
 }
 
 /// One item move with its raw reply payload and the time the answer took. The typed outcome

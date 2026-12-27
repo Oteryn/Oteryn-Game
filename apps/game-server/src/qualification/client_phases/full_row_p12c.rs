@@ -101,7 +101,7 @@ async fn query(client: &mut DevClientSession, offset: u16, limit: u8) -> TestRes
     );
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             info::CAPABILITY_CHARACTER_INFO_V1,
             info::COMMAND_TYPE_CHARACTER_INFO,
             &encode(operation),
@@ -324,7 +324,7 @@ async fn earn_pvp_kill(
     };
     let reply = attacker
         .session_mut()
-        .gated_command(
+        .settled_reply(
             pvp_expert::CAPABILITY_PVP_EXPERT_V1,
             pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
             &pvp_expert::encode_expert_fight_modes(&modes),
@@ -439,7 +439,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
     };
     let refused = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             info::CAPABILITY_CHARACTER_INFO_V1,
             info::COMMAND_TYPE_CHARACTER_INFO,
             &encode(visible),

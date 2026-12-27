@@ -299,7 +299,7 @@ mod e2ef1 {
         decode_target_move_intent(payload).map_err(|e| format!("target intent: {e:?}"))?;
         let result = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 CAPABILITY_TARGET_MOVE_V1,
                 COMMAND_TYPE_TARGET_MOVE_INTENT,
                 payload,
@@ -874,7 +874,7 @@ mod e2ef1 {
         .map_err(|e| format!("push encoding: {e:?}"))?;
         let result = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 CAPABILITY_CREATURE_PUSH_V1,
                 COMMAND_TYPE_CREATURE_PUSH_INTENT,
                 &payload,

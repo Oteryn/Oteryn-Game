@@ -270,7 +270,7 @@ async fn seed_prey_offer(clients: &SeamClients<'_>, slot: u8) -> TestResult {
 }
 
 async fn command(client: &mut DevClientSession, capability: u32, kind: u32, payload: &[u8]) -> TestResult<oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse> {
-    Ok(client.session_mut().gated_command(capability, kind, payload).await?)
+    Ok(client.session_mut().settled_reply(capability, kind, payload).await?)
 }
 
 async fn prey_request(client: &mut DevClientSession, request: &prey::Request) -> TestResult<prey::Reply> {

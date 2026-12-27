@@ -640,7 +640,7 @@ async fn inspect_timer(
     let (response, result) = loop {
         let response = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 timed::CAPABILITY_TIMED_ITEM_V1,
                 timed::COMMAND_TYPE_TIMED_ITEM_INTENT,
                 &payload,

@@ -83,7 +83,7 @@ async fn snapshot(c: &mut DevClientSession) -> TestResult<boss_encounter::Snapsh
     let q = boss_encounter::query("").ok_or("cooldown encoder")?;
     let r = c
         .session_mut()
-        .gated_command(q.capability, q.kind, &q.payload)
+        .settled_reply(q.capability, q.kind, &q.payload)
         .await?;
     if r.status != CommandStatus::Accepted {
         return Err(format!("step cooldown-query: reply={r:?}").into());
@@ -95,7 +95,7 @@ async fn slot(c: &mut DevClientSession, q: BossSlotRequest) -> TestResult<BossSl
     let p = q.encode().ok_or("slot encoder")?;
     let r = c
         .session_mut()
-        .gated_command(
+        .settled_reply(
             boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
             COMMAND_TYPE_BOSSTIARY_SLOTS,
             &p,

@@ -1457,7 +1457,7 @@ async fn read_stats(client: &mut DevClientSession) -> TestResult<(u64, u32, Opti
     .ok_or("GeneralStats request absent")?;
     let reply = client
         .session_mut()
-        .gated_command(command.capability, command.kind, &command.payload)
+        .settled_reply(command.capability, command.kind, &command.payload)
         .await?;
     if reply.status != CommandStatus::Accepted || !panel::apply_result(&mut view, &reply) {
         return Err(format!("GeneralStats reply={reply:?}").into());
@@ -1492,7 +1492,7 @@ async fn release(client: &mut DevClientSession) -> TestResult {
                     .map_err(|error| format!("Turn encode:{error:?}"))?;
                     client
                         .session_mut()
-                        .gated_command(
+                        .settled_reply(
                             target_move::CAPABILITY_TARGET_MOVE_V1,
                             target_move::COMMAND_TYPE_TARGET_MOVE_INTENT,
                             &payload,

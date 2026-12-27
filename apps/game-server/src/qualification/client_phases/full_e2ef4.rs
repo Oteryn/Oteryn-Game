@@ -730,7 +730,7 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
     for unit in 1..=quantity {
         let reply = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 wire::CAPABILITY_NPC_SERVICE_V1,
                 wire::COMMAND_TYPE_NPC_TRADE_INTENT,
                 &payload,
@@ -2515,7 +2515,7 @@ async fn inbox_retrieval(
     .map_err(|error| format!("inbox: retrieval input: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             search::CAPABILITY_DEPOT_SEARCH_V1,
             search::COMMAND_TYPE_DEPOT_SEARCH,
             &payload,
@@ -2797,7 +2797,8 @@ async fn party(
         let started = tokio::time::Instant::now();
         let reply = loop {
             let reply = runtime::send(client.session_mut(), &command).await?;
-            let busy = character_prep::is_busy_refusal(reply.status, &reply.operation);
+            // The client empties a busy body; every other refusal names its disposition.
+            let busy = reply.status == CommandStatus::Rejected && reply.operation.is_empty();
             if !busy || started.elapsed() >= Duration::from_secs(15) {
                 let operation = runtime::party::decode_party_result(&reply.operation)
                     .map_err(|e| {
@@ -3651,14 +3652,36 @@ fn own_name(client: &DevClientSession) -> TestResult<String> {
         .map_err(|error| format!("invalid display name: {error:?}").into())
 }
 
+/// Sends one guild command. A refusal without a typed result is the busy answer, whose body the
+/// client empties: nothing changed, so the command is sent again within the usual bound.
+async fn guild_send(
+    client: &mut DevClientSession,
+    command: &oteryn_dev_client::client_runtime::guild::GuildCommand,
+) -> TestResult<oteryn_dev_client::client_runtime::guild::GuildReply> {
+    use oteryn_dev_client::client_runtime::guild::{self as runtime, GuildReply};
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let reply = runtime::send(client.session_mut(), command).await?;
+        let busy = matches!(
+            &reply,
+            GuildReply::Intent { status: CommandStatus::Rejected, result: None }
+                | GuildReply::Query { status: CommandStatus::Rejected, result: None }
+        );
+        if !busy || tokio::time::Instant::now() >= deadline {
+            return Ok(reply);
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    }
+}
+
 /// Sends one guild edit and requires its committed receipt (code 1).
 async fn guild_act(
     client: &mut DevClientSession,
     step: &str,
     command: oteryn_dev_client::client_runtime::guild::GuildCommand,
 ) -> TestResult<oteryn_dev_client::client_runtime::guild::guild::GuildIntentResult> {
-    use oteryn_dev_client::client_runtime::guild::{self as runtime, GuildReply};
-    match runtime::send(client.session_mut(), &command).await? {
+    use oteryn_dev_client::client_runtime::guild::GuildReply;
+    match guild_send(client, &command).await? {
         GuildReply::Intent {
             status: CommandStatus::Accepted,
             result: Some(result),
@@ -3672,7 +3695,7 @@ async fn own_guild(
 ) -> TestResult<Option<oteryn_dev_client::client_runtime::guild::guild::GuildSummary>> {
     use oteryn_dev_client::client_runtime::guild::{self as runtime, GuildReply, guild as wire};
     let query = runtime::GuildCommand::Query(wire::GuildQuery::Own);
-    match runtime::send(client.session_mut(), &query).await? {
+    match guild_send(client, &query).await? {
         GuildReply::Query {
             status: CommandStatus::Accepted,
             result: Some(wire::GuildQueryResult::Own(summary)),
@@ -3700,7 +3723,7 @@ async fn guild_roster(
 ) -> TestResult<[u8; 16]> {
     use oteryn_dev_client::client_runtime::guild::{self as runtime, GuildReply, guild as wire};
     let query = runtime::GuildCommand::Query(wire::GuildQuery::Roster { guild, after: None });
-    let reply = runtime::send(client.session_mut(), &query).await?;
+    let reply = guild_send(client, &query).await?;
     if let GuildReply::Query {
         status: CommandStatus::Accepted,
         result: Some(wire::GuildQueryResult::Roster { members, .. }),

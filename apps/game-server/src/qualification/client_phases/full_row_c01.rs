@@ -98,7 +98,7 @@ fn own(client: &DevClientSession) -> TestResult<oteryn_dev_client::EntityRef> {
 
 async fn progress(client: &mut DevClientSession) -> TestResult<(u64, u32)> {
     use oteryn_protocol_oteryn::cyclopedia_character as wire;
-    let reply = client.session_mut().gated_command(wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+    let reply = client.session_mut().settled_reply(wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
         wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB, &[1, 0, 0, 1]).await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("step=xp-query observed={reply:?} need=GeneralStats-frame").into());
@@ -550,6 +550,12 @@ async fn chase_or_stand(
             verdict::record_error(verdict::IndexedError::as_error(&error));
             verdict::context(format!("step=chase observed=step-away:{error}"), error)
         })?;
+        // The walk fights a creature that stands in the way and then drops its target, so the
+        // compared creature is selected again before CHASE or STAND is watched.
+        let selected = client.session_mut().attack_target(Some(&creature)).await?;
+        if selected.disposition != AttackIntentDisposition::Ok {
+            return Err(format!("step=chase observed=reselect:{selected:?}").into());
+        }
         let left = tile(client.world_spatial().actor_position)?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
         let mut moved = false;

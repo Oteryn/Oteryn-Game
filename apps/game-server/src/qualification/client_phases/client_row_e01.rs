@@ -140,7 +140,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .map_err(|error| format!("look encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(shop::CAPABILITY_NPC_SHOP_V1, shop::COMMAND_TYPE_NPC_SHOP, &payload)
+        .settled_reply(shop::CAPABILITY_NPC_SHOP_V1, shop::COMMAND_TYPE_NPC_SHOP, &payload)
         .await?;
     capture("e01-look.bin", &reply.payload);
     let look = shop::decode_npc_shop_result(&reply.payload)

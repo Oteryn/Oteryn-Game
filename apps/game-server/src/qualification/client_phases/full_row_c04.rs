@@ -139,7 +139,7 @@ fn index(book: &crate::spell::SpellBook, words: &str) -> TestResult<std::num::No
 async fn conditions(client: &mut DevClientSession) -> TestResult<ConditionStatus> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             CAPABILITY_CONDITION_STATUS_V1,
             COMMAND_TYPE_CONDITION_STATUS_QUERY,
             &[],

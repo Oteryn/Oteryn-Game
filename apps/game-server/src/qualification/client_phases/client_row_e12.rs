@@ -24,7 +24,7 @@ async fn command(
 ) -> TestResult<(management::Reply, Vec<u8>)> {
     let response = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             management::CAPABILITY_HIRELING_MANAGEMENT_V1,
             management::COMMAND_TYPE_HIRELING_MANAGEMENT,
             &request.encode(),

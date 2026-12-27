@@ -95,7 +95,7 @@ async fn send(
         .map_err(|error| format!("quest-query-encode:{error:?}"))?;
     Ok(client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             runtime::CAPABILITY_QUEST_LOG_V1,
             runtime::COMMAND_TYPE_QUEST_LOG_QUERY,
             &payload,
@@ -172,7 +172,7 @@ async fn talk(
     let reply = loop {
         let reply = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 npc::CAPABILITY_NPC_SERVICE_V1,
                 npc::COMMAND_TYPE_NPC_TALK_INTENT,
                 &payload,

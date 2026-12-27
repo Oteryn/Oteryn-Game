@@ -43,7 +43,7 @@ async fn send(
 ) -> TestResult<ServerMechanicResponse> {
     Ok(client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             info::CAPABILITY_CHARACTER_INFO_V1,
             info::COMMAND_TYPE_CHARACTER_INFO,
             &info::encode_operation(operation),
@@ -76,7 +76,7 @@ async fn cooldown_now(client: &mut DevClientSession) -> TestResult<u64> {
     let query = boss::query_taints("").ok_or("step=cooldowns;observed=encoder")?;
     let reply = client
         .session_mut()
-        .gated_command(query.capability, query.kind, &query.payload)
+        .settled_reply(query.capability, query.kind, &query.payload)
         .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("step=cooldowns;observed={:?}", reply.status).into());

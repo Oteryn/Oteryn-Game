@@ -20,7 +20,7 @@ async fn query(
         .map_err(|error| format!("step=encode-query;observed={error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             tf::CAPABILITY_TEAM_FINDER_MEMBERS_V1,
             tf::COMMAND_TYPE_TEAM_FINDER_QUERY,
             &payload,
@@ -83,7 +83,7 @@ async fn member_action(
         .map_err(|error| format!("step=encode-member;observed={error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             tf::CAPABILITY_TEAM_FINDER_MEMBERS_V1,
             tf::COMMAND_TYPE_TEAM_FINDER_MEMBER_ACTION,
             &payload,
@@ -100,7 +100,7 @@ async fn upsert(
         .map_err(|error| format!("step=encode;observed={error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             leader::CAPABILITY_TEAM_FINDER_LEADER_V1,
             leader::COMMAND_TYPE_TEAM_FINDER_LEADER_UPSERT,
             &payload,
@@ -112,7 +112,7 @@ async fn upsert(
 async fn remove(client: &mut DevClientSession) -> TestResult<CommandStatus> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             leader::CAPABILITY_TEAM_FINDER_LEADER_V1,
             leader::COMMAND_TYPE_TEAM_FINDER_LEADER_REMOVE,
             &[],

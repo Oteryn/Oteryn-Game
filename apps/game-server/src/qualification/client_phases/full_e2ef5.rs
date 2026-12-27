@@ -3226,7 +3226,7 @@ async fn orient_once(
     // TARGET-MOVE-1's oneof field 3 contains the strict STEP direction codec.
     let result = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_TARGET_MOVE_V1,
             wire::COMMAND_TYPE_TARGET_MOVE_INTENT,
             &[26, 2, 8, direction as u8],
@@ -5887,7 +5887,7 @@ async fn recent_player_deaths(
     use oteryn_protocol_oteryn::cyclopedia_character as wire;
     let result = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
             &[wire::CharacterTab::RecentDeaths as u8, 0, 0, 2],
