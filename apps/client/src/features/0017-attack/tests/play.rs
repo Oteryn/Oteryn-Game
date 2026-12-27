@@ -527,6 +527,18 @@ impl crate::play::Outbox {
             combat.target = Some(target);
         }
     }
+    /// The server accepts the attack the battle list sent.
+    pub(crate) fn bevy_hud_attack_reply(&self, target: oteryn_session::EntityRef) {
+        self.battle_result(
+            CombatReport::Attack(AttackIntentDisposition::Ok),
+            Some(ActorCombatState {
+                target: Some(target),
+                modes: FightModes::DEFAULT,
+                in_fight: true,
+            }),
+            Some(CombatCommand::Attack(target)),
+        );
+    }
     pub(crate) fn bevy_hud_fixture(
         &self,
         rows: &[oteryn_session::WorldSpatialEntity],

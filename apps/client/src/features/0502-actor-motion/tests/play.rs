@@ -277,3 +277,82 @@ fn a_tick_samples_a_moving_actor_without_rebuilding_terrain() -> Result<(), Box<
     assert!(view.scene().actor_offset(id)[0] < 0.);
     Ok(())
 }
+
+/// A step the tick has sent and drawn, with no reply yet.
+struct Sent {
+    link: crate::play::PlayLink,
+    _commands: tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
+    outbox: crate::play::Outbox,
+    /// The view drawn while standing.
+    standing: oteryn_renderer::TileView,
+    started: std::time::Instant,
+    /// The camera scroll 150 ms into the step.
+    scroll: [f32; 2],
+}
+
+fn glide_before_reply(
+    view: &mut PlayView,
+    direction: StepDir,
+) -> Result<Sent, Box<dyn std::error::Error>> {
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    view.tick(&link).map_err(|_| "tick failed")?;
+    let standing = *view.scene().view();
+    view.arrow(direction);
+    view.tick(&link).map_err(|_| "tick failed")?;
+    let sent = std::iter::from_fn(|| commands.try_recv().ok())
+        .find_map(|command| link.fixture_step_command(command));
+    assert_eq!(sent, Some(direction));
+    let started = view.walk_started().ok_or("the step does not glide")?;
+    let scroll = view
+        .camera_offset(started + Duration::from_millis(150))
+        .ok_or("the glide is over")?;
+    assert_ne!(scroll, [0.; 2]);
+    Ok(Sent {
+        link,
+        _commands: commands,
+        outbox,
+        standing,
+        started,
+        scroll,
+    })
+}
+
+#[test]
+fn an_arrow_step_glides_before_the_reply_and_the_reply_does_not_restart_it()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut view = motion_view(300)?;
+    let sent = glide_before_reply(&mut view, StepDir::East)?;
+    let ahead = *view.scene().view();
+    assert_ne!(ahead, sent.standing);
+    let mut reply = moved_to(101, 200, 0);
+    reply.step_wait_ms = 300;
+    sent.outbox.stepped(reply);
+    view.tick(&sent.link).map_err(|_| "tick failed")?;
+    assert_eq!(view.own(), TileCoord::new(101, 200));
+    assert_eq!(*view.scene().view(), ahead);
+    assert_eq!(view.walk_started(), Some(sent.started));
+    assert_eq!(
+        view.camera_offset(sent.started + Duration::from_millis(150)),
+        Some(sent.scroll)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_refused_arrow_step_snaps_the_gliding_player_back() -> Result<(), Box<dyn std::error::Error>> {
+    let mut view = motion_view(300)?;
+    let sent = glide_before_reply(&mut view, StepDir::West)?;
+    assert_eq!(view.own(), TileCoord::new(99, 200));
+    let mut reply = moved_to(100, 200, 0);
+    reply.disposition = StepDisposition::Blocked;
+    reply.world_spatial_delta = None;
+    sent.outbox.stepped(reply);
+    view.tick(&sent.link).map_err(|_| "tick failed")?;
+    assert_eq!(view.own(), TileCoord::new(100, 200));
+    assert_eq!(*view.scene().view(), sent.standing);
+    assert_eq!(
+        view.camera_offset(sent.started + Duration::from_millis(150)),
+        None
+    );
+    Ok(())
+}

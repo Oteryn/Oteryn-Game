@@ -521,3 +521,38 @@ fn a_turn_without_a_step_changes_only_the_facing() -> TestResult {
     }
     run(scenario)
 }
+
+#[test]
+fn an_adjacent_teleport_snaps_to_the_new_tile() -> TestResult {
+    async fn scenario(mut client: Client, remotes: [Remote; 2]) -> TestResult {
+        let mut now = Instant::now();
+        client.frame(now)?;
+        for mut remote in remotes {
+            for walking in [false, true] {
+                if walking {
+                    remote.step(EAST, 400);
+                    client.receive(&remote).await?;
+                    now += Duration::from_millis(200);
+                    client.frame(now)?;
+                    let (_, halfway) = remote.drawn(&client.view)?;
+                    assert!(!near(halfway, client.tile(&remote)));
+                }
+                // A step of no duration is a relocation to the next tile.
+                remote.step(EAST, 0);
+                client.receive(&remote).await?;
+                for _ in 0..3 {
+                    client.frame(now)?;
+                    let when = format!("after a teleport, walking before: {walking}");
+                    client.assert_drawn(&remote, EAST.0, client.tile(&remote), &when)?;
+                    assert_eq!(
+                        client.view.scene().actor_offset(remote.entity.entity),
+                        [0.; 2]
+                    );
+                    now += Duration::from_millis(50);
+                }
+            }
+        }
+        Ok(())
+    }
+    run(scenario)
+}
