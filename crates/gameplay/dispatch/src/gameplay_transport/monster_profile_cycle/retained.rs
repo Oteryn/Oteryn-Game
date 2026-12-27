@@ -11,23 +11,6 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_tr
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::retained::{Consumer, Cursor};
 
-#[allow(clippy::too_many_arguments)]
-pub(in crate::gameplay_transport) async fn resume_one_due(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    runtime: &mut ChannelRuntimeV1,
-    states: &mut ChannelSpellStates,
-    attack: &mut ChannelAttackStates,
-    room: &QualifiedNativeEntryRoom,
-    native: &NativeGameplayState,
-    map: &mut CurrentMonsterMap<'_, '_>,
-    parties: &physical_spell::ReferenceParties,
-    through: u64,
-    execution_now: u64,
-    native_health_names: &super::super::source_names::NativeHealthNamesData,
-) -> Result<bool, ()> {
-    oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_profile_cycle::retained::resume_one_due(&owner.monsters(), runtime, states, attack, room, native, map, parties, through, execution_now, native_health_names).await
-}
-
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
