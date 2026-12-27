@@ -599,3 +599,28 @@ pub const fn base_vocation(vocation: Vocation) -> ReferenceBaseVocation {
         Vocation::Monk | Vocation::ExaltedMonk => ReferenceBaseVocation::Monk,
     }
 }
+
+impl AdmissionOwners<'_, '_, '_> {
+    pub fn owner_ms(&self) -> u64 {
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            let fixed = self
+                .states
+                .test_owner_time
+                .load(std::sync::atomic::Ordering::Relaxed);
+            // The injected clock stores semantic microseconds plus one.
+            if let Some(micros) = fixed.checked_sub(1) {
+                return micros / 1_000;
+            }
+        }
+        u64::try_from(self.clock_origin.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+}
+
+#[allow(clippy::result_unit_err)]
+pub fn unix_ms() -> Result<i64, ()> {
+    let elapsed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| ())?;
+    i64::try_from(elapsed.as_millis()).map_err(|_| ())
+}

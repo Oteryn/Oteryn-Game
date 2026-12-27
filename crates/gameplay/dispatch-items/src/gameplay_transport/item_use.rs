@@ -54,6 +54,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::drome_cube::ite
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::facts::{
     FLUIDS, FOODS, GROUND_FIELDS, PROMOTION_SCROLL,
 };
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::unix_ms;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::{
     ConsumableReceipt, DrinkCondition, DrinkEffect, Effect, ITEMUSE0_RL_04_AMBIGUOUS_MS,
     RetainedConsumable, RetainedStaminaExtension, base_vocation, hireling_refusal, production_ref,
@@ -330,21 +331,6 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 self.owner_now().get(),
             );
         }
-    }
-
-    pub fn owner_ms(&self) -> u64 {
-        #[cfg(any(test, feature = "test-support"))]
-        {
-            let fixed = self
-                .states
-                .test_owner_time
-                .load(std::sync::atomic::Ordering::Relaxed);
-            // The injected clock stores semantic microseconds plus one.
-            if let Some(micros) = fixed.checked_sub(1) {
-                return micros / 1_000;
-            }
-        }
-        u64::try_from(self.clock_origin.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
     #[allow(clippy::result_unit_err)]
@@ -2340,14 +2326,6 @@ pub fn apply_drink_condition(
     {
         let _ = states.commit(runtime, actor, session, next);
     }
-}
-
-#[allow(clippy::result_unit_err)]
-pub fn unix_ms() -> Result<i64, ()> {
-    let elapsed = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|_| ())?;
-    i64::try_from(elapsed.as_millis()).map_err(|_| ())
 }
 
 /// The flask output (§4.1): a compatible stack with room, else a fresh entry, else `Missing`

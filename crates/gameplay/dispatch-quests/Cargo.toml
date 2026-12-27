@@ -30,6 +30,7 @@ oteryn-gameplay-entities = { version = "=0.1.0", path = "../entities" }
 oteryn-gameplay-foundation = { version = "=0.1.0", path = "../foundation" }
 oteryn-gameplay-items = { version = "=0.1.0", path = "../items" }
 oteryn-gameplay-monster-ai = { version = "=0.1.0", path = "../monster-ai" }
+oteryn-gameplay-node-files = { version = "=0.1.0", path = "../node-files" }
 oteryn-gameplay-quests = { version = "=0.1.0", path = "../quests" }
 oteryn-gameplay-social = { version = "=0.1.0", path = "../social" }
 oteryn-gameplay-spell = { version = "=0.1.0", path = "../spell" }
