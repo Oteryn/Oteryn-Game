@@ -616,6 +616,14 @@ pub(super) struct PositionFixture {
 }
 
 impl PositionFixture {
+    pub(super) const fn new(row: &'static str, index: usize) -> Self {
+        Self {
+            row,
+            index,
+            origin: None,
+        }
+    }
+
     pub(super) async fn relocate(
         &mut self,
         clients: &SeamClients<'_>,

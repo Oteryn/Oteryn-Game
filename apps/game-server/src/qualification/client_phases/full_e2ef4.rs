@@ -685,13 +685,29 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
         }),
     )
     .await?;
-    if !result
-        .result
-        .is_some_and(|r| r.disposition == wire::NpcIntentDisposition::Ok && !r.look_text.is_empty())
+    let looked = result.result.ok_or("shop look returned no result")?;
+    let index = provisioning::item_index()?;
+    let (key, revision) = index
+        .definition_at(std::num::NonZeroU32::new(offer.item_definition_ref).ok_or("empty item definition")?)
+        .ok_or("shop item missing from the pinned index")?;
+    let profiles: crate::content::native_gameplay::ItemProfilesDocument = serde_json::from_slice(
+        &native_input()?.item_profiles.as_ref().ok_or("pinned item profiles absent")?.bytes,
+    )?;
+    let profile = profiles.records.iter().find(|record| {
+        record.production_definition.production_key == key
+            && record.production_definition.revision_ref == revision
+    }).ok_or("shop item profile absent")?;
+    // NPC Shop Look describes an item at distance one (npc_shop.rs).
+    let count = std::num::NonZeroU32::new(offer.count).ok_or("empty shop offer")?;
+    let expected = oteryn_gameplay_items::look::item_text(&profile.semantics, count, 1)
+        .ok_or("pinned item profile has no look description")?;
+    if looked.disposition != wire::NpcIntentDisposition::Ok
+        || looked.look_text.is_empty()
+        || looked.look_text != expected
     {
-        return Err("shop look did not return a description".into());
+        return Err(format!("shop look for {key}: expected {expected:?}, got {looked:?}").into());
     }
-    row.pass("look", "native-offer-description-nonempty");
+    row.pass("look", "native-offer-description-matches-pinned-item");
     let sell = window.offers.iter().enumerate().find(|(_, candidate)| {
         candidate.side == wire::NpcTradeSide::Sell
             && candidate.item_definition_ref == offer.item_definition_ref
@@ -797,6 +813,29 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
     )
     .await?;
     row.pass("sell-all", "all-carried-units-sold-and-exact-gold-credit");
+    let entities = client
+        .world_entities()
+        .ok_or("farewell: own entity snapshot absent")?;
+    let player = entities
+        .iter()
+        .find(|entry| &entry.entity.identity == entities.own_identity())
+        .and_then(|entry| entry.display_name.as_ref())
+        .ok_or("farewell: own display name absent")?
+        .as_str()
+        .map_err(|error| format!("farewell player name: {error:?}"))?;
+    let content = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
+    let book = npc_sweep::talk_book(&content)?;
+    let sam = book
+        .get("oteryn:npc.sam")
+        .ok_or("farewell: Sam's authored dialogue absent")?;
+    let expected = sam.render_source_text(sam.farewell(), player);
+    let farewell = npc_lookup::say_goodbye(client, actor).await?;
+    if farewell != [expected.as_str()] {
+        return Err(
+            format!("farewell after trade: expected {expected:?}, got {farewell:?}").into(),
+        );
+    }
+
     Ok(())
 }
 
