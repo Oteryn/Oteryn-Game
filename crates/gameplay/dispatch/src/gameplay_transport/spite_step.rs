@@ -8,30 +8,18 @@ use super::{ComposedFreshAdmission, actor_spell::ChannelSpellStates};
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
-use crate::durability::quest_state::soul_war_source::step::PreparedSpiteStep;
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::durability::quest_state::soul_war_source::step::SoulWarSourceStep;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementPositionSnapshot};
-#[cfg(test)]
-#[allow(unused_imports)]
-use oteryn_gameplay_dispatch_core::gameplay_transport::spite_step::megalomania;
-#[cfg(test)]
-#[allow(unused_imports)]
-use oteryn_gameplay_dispatch_core::gameplay_transport::spite_step::weeping;
-use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 use std::sync::Arc;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::spite_step::PendingStep;
-
 #[cfg(test)]
-#[allow(unused_imports)]
-use oteryn_gameplay_dispatch_core::gameplay_transport::spite_step::finish;
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::spite_step::{
+    SPITE_STEP_CAPTURED_TEST_BARRIER, pause_captured_step_for_test,
+};
 
-/// Called synchronously at the physical movement commit, before field cleanup
-/// awaits. The paced caller also covers the synchronous entry-room fallback;
-/// an already retained translation is never replaced by that second call.
 pub(super) fn stage(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     runtime: &mut ChannelRuntimeV1,
@@ -40,7 +28,14 @@ pub(super) fn stage(
     session: GameSessionId,
     movement: MovementPositionSnapshot,
 ) -> Result<(), ()> {
-    stage_with_items(owner, runtime, states, actor, session, movement, None)
+    oteryn_gameplay_dispatch_quests::gameplay_transport::spite_step::stage(
+        &owner.quests(),
+        runtime,
+        states,
+        actor,
+        session,
+        movement,
+    )
 }
 
 pub(super) fn stage_from_current_read(
@@ -52,89 +47,15 @@ pub(super) fn stage_from_current_read(
     movement: MovementPositionSnapshot,
     read: &crate::durability::spell_item_transaction::StandingTileRead,
 ) -> Result<(), ()> {
-    stage_with_items(owner, runtime, states, actor, session, movement, Some(read))
-}
-
-fn stage_with_items(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    runtime: &mut ChannelRuntimeV1,
-    states: &mut ChannelSpellStates,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    movement: MovementPositionSnapshot,
-    read: Option<&crate::durability::spell_item_transaction::StandingTileRead>,
-) -> Result<(), ()> {
-    let Some(native) = owner
-        .active_generation
-        .and_then(|generation| generation.native_gameplay())
-    else {
-        return Ok(());
-    };
-    let Some(room) = owner.effective_rooms().gate_field_step_ingress() else {
-        return Ok(());
-    };
-    let proof = if let Some(read) = read {
-        PreparedSpiteStep::from_committed_movement_with_items(
-            runtime,
-            native,
-            room,
-            actor,
-            session,
-            movement,
-            owner.reset_epoch,
-            read,
-        )
-    } else {
-        PreparedSpiteStep::from_committed_movement(
-            runtime,
-            native,
-            room,
-            actor,
-            session,
-            movement,
-            owner.reset_epoch,
-        )
-    };
-    let Some(proof) = proof else {
-        return Ok(());
-    };
-    let state = &mut states.spite_steps;
-    state
-        .completed
-        .retain(|(actor, session, _)| runtime.player_control_facts(*actor, *session).is_ok());
-    if state
-        .completed
-        .iter()
-        .any(|(old_actor, old_session, revision)| {
-            *old_actor == actor && *old_session == session && *revision >= movement.revision()
-        })
-        || state.pending.iter().any(|entry| {
-            entry.movement.actor() == actor
-                && entry.movement.session() == session
-                && entry.movement.movement() == movement
-        })
-    {
-        return Ok(());
-    }
-    let mut reservation = runtime
-        .prepare_source_actor_reservation(&proof)
-        .map_err(|_| ())?;
-    runtime
-        .reserve_source_actors(&mut reservation, &proof)
-        .map_err(|_| ())?;
-    // No await separates the physical reservation from its retained source.
-    state.pending.push(PendingStep {
-        movement: proof,
-        reservation,
-        selected: None,
-        completed_items: Vec::new(),
-        fire_finished: false,
-        quest_finished: false,
-        weeping: None,
-        megalomania: None,
-    });
-    states.owner_wake.notify_one();
-    Ok(())
+    oteryn_gameplay_dispatch_quests::gameplay_transport::spite_step::stage_from_current_read(
+        &owner.quests(),
+        runtime,
+        states,
+        actor,
+        session,
+        movement,
+        read,
+    )
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -142,29 +63,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn retained_spite_movement_for_test(
         &self,
     ) -> Option<MovementPositionSnapshot> {
-        self.states
-            .spell_states
-            .lock()
-            .await
-            .spite_steps
-            .pending
-            .first()
-            .map(|pending| pending.movement.movement())
+        self.quests().retained_spite_movement_for_test().await
     }
 
     #[cfg(test)]
     pub(super) async fn retained_spite_step_for_test(
         &self,
     ) -> Option<(SoulWarSourceStep, CurrentCharacterGameplayFence)> {
-        self.states
-            .spell_states
-            .lock()
-            .await
-            .spite_steps
-            .pending
-            .first()?
-            .selected
-            .clone()
+        self.quests().retained_spite_step_for_test().await
     }
 
     pub(super) async fn resolve_spite_steps(
@@ -211,18 +117,5 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .spite_steps
             .pending
             .is_empty())
-    }
-}
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static SPITE_STEP_CAPTURED_TEST_BARRIER: Arc<tokio::sync::Notify>;
-}
-
-#[cfg(test)]
-pub(super) async fn pause_captured_step_for_test() {
-    if let Ok(entered) = SPITE_STEP_CAPTURED_TEST_BARRIER.try_with(Arc::clone) {
-        entered.notify_one();
-        std::future::pending::<()>().await;
     }
 }

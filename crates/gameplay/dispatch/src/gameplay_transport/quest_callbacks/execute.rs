@@ -30,7 +30,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn execute_quest_callback<'a>(
+    pub(in crate::gameplay_transport) async fn execute_quest_callback<'a>(
         &'a self,
         permit: &SpellLanePermit,
         guards: &mut Option<CallbackGuards<'a>>,

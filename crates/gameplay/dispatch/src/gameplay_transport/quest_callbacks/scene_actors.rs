@@ -18,7 +18,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .publish_scene_positions(runtime, states, map, optional_pvp, positions);
     }
 
-    pub(super) fn prepare_quest_scene_moves<'a>(
+    pub(in crate::gameplay_transport) fn prepare_quest_scene_moves<'a>(
         &'a self,
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,

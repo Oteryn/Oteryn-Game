@@ -15,9 +15,7 @@ use oteryn_gameplay_quests::quest::quest_scripts::Check;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_quests::quest::quest_scripts::LockScope;
-use oteryn_gameplay_quests::quest::quest_scripts::{
-    Action, Area, Condition, Killers, Otherwise, Script,
-};
+use oteryn_gameplay_quests::quest::quest_scripts::{Action, Area, Condition, Killers, Script};
 use oteryn_protocol_oteryn::world_object::UseIntent;
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -39,7 +37,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts:
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::spawn_on_entry;
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{
-    BossWaits, Guards, inside, place_of, shows,
+    BossWaits, Guards, place_of,
 };
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{
     Look, Paid, failing,
@@ -47,6 +45,11 @@ use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::script
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{
     check, elapsed, part_of, remove,
+};
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{
+    inside, shows,
 };
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -62,7 +65,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         i64::try_from(clock? / 1_000).ok()
     }
 
-    fn first_failing<'a>(
+    pub(in crate::gameplay_transport) fn first_failing<'a>(
         &self,
         map: &BundleMap,
         (runtime, states): (&ChannelRuntimeV1, &ChannelSpellStates),
@@ -91,34 +94,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         failing(&look, turn, conditions).map_or(Ok(()), |condition| Err(Some(condition)))
     }
 
-    /// Tells the player why, and answers whether the scripts let the trigger go on.
     pub(in crate::gameplay_transport) fn admits(
         &self,
         map: &BundleMap,
-        (runtime, states): Guards<'_, '_>,
+        arg2: Guards<'_, '_>,
         turn: &Turn,
         script: &Script,
         waits: &BossWaits,
     ) -> bool {
-        let room = self
-            .states
-            .quest_callbacks
-            .scripts
-            .lock()
-            .is_ok_and(|scripts| scripts.accepts(script));
-        if !room {
-            super::super::operator_event("event=quest_script_refused reason=full");
-            return false;
-        }
-        match self.first_failing(map, (&*runtime, &*states), turn, &script.require, waits) {
-            Ok(()) => true,
-            Err(refusal) => {
-                if let (Some(refusal), Some(session)) = (refusal, turn.session) {
-                    self.refuse((runtime, states), map, (turn, session), refusal, waits);
-                }
-                false
-            }
-        }
+        self.quests().admits(map, arg2, turn, script, waits)
     }
 
     pub(super) async fn scripts_admit(&self, callback: &str, turn: &Turn) -> bool {
@@ -147,61 +131,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
-    pub(super) fn start_script(
-        &self,
-        guards: Guards<'_, '_>,
-        map: &BundleMap,
-        script: &'static Script,
-        turn: Turn,
-    ) {
-        self.quests().start_script(guards, map, script, turn);
-    }
-
-    /// Runs every step that is due, and keeps the script when a later one waits.
     pub(in crate::gameplay_transport) fn play(
         &self,
-        (runtime, states): Guards<'_, '_>,
+        arg1: Guards<'_, '_>,
         map: &BundleMap,
-        mut running: Running,
+        running: Running,
     ) {
-        let now = self.owner_now().get();
-        while let Some(step) = running.script.then.get(running.step) {
-            let due_us = running
-                .start_us
-                .saturating_add(u64::from(step.after_ms) * 1_000);
-            if due_us > now {
-                running.due_us = due_us;
-                if let Ok(mut scripts) = self.states.quest_callbacks.scripts.lock() {
-                    scripts.running.push(running);
-                }
-                states.owner_wake.notify_one();
-                return;
-            }
-            let holds = self
-                .first_failing(
-                    map,
-                    (&*runtime, &*states),
-                    &running.turn,
-                    &step.only_if,
-                    &BossWaits::new(),
-                )
-                .is_ok();
-            if holds {
-                for (number, action) in step.actions.iter().enumerate() {
-                    self.act(
-                        (&mut *runtime, &mut *states),
-                        map,
-                        &running.turn,
-                        action,
-                        (running.step, number),
-                        due_us,
-                    );
-                }
-            } else if step.otherwise == Otherwise::Cancel {
-                return;
-            }
-            running.step += 1;
-        }
+        self.quests().play(arg1, map, running);
     }
 
     fn paid(

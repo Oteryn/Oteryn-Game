@@ -4,6 +4,7 @@
 use super::*;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
     pub(in crate::gameplay_transport) async fn exchange_worn(
         &self,
         arg1: (ExactActorRef, GameSessionId),

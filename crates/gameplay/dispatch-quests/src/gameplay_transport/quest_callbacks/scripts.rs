@@ -32,6 +32,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts:
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{local, native, tile};
 use oteryn_gameplay_quests::quest::quest_scripts;
+use oteryn_gameplay_quests::quest::quest_scripts::Otherwise;
 use oteryn_gameplay_quests::quest::quest_scripts::{
     Action, Area, Check, Condition, Killers, Script,
 };
@@ -356,7 +357,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         turn: Turn,
     ) {
         let start_us = self.owner_now().get();
-        self.host.play(
+        self.play(
             guards,
             map,
             Running {
@@ -872,10 +873,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         if known {
             return true;
         }
-        if !scripts.iter().all(|script| {
-            self.host
-                .admits(map, (&mut runtime, &mut states), turn, script, &waits)
-        }) {
+        if !scripts
+            .iter()
+            .all(|script| self.admits(map, (&mut runtime, &mut states), turn, script, &waits))
+        {
             return false;
         }
         let now = self.owner_now().get();
@@ -964,10 +965,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             if states.is_dead(actor) || runtime.read_actor_position(actor) != Ok(entered) {
                 break;
             }
-            if !self
-                .host
-                .admits(map, (&mut runtime, &mut states), &turn, script, &waits)
-            {
+            if !self.admits(map, (&mut runtime, &mut states), &turn, script, &waits) {
                 continue;
             }
             // The player's current position proves the landing. A nearest-free
@@ -1058,9 +1056,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         if !near
             || states.is_dead(actor)
             || !states.spell_idle(&runtime, actor, session)
-            || !self
-                .host
-                .admits(map, (&mut runtime, &mut states), &turn, script, &waits)
+            || !self.admits(map, (&mut runtime, &mut states), &turn, script, &waits)
         {
             return Some(UseOutcome::rejected());
         }
@@ -1095,9 +1091,89 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .map(|mut scripts| scripts.take_due(now))
                 .unwrap_or_default();
             for running in due {
-                self.host.play((&mut runtime, &mut states), map, running);
+                self.play((&mut runtime, &mut states), map, running);
             }
         }
         self.pay_due_script_debts().await;
+    }
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    /// Tells the player why, and answers whether the scripts let the trigger go on.
+    pub fn admits(
+        &self,
+        map: &BundleMap,
+        (runtime, states): Guards<'_, '_>,
+        turn: &Turn,
+        script: &Script,
+        waits: &BossWaits,
+    ) -> bool {
+        let room = self
+            .states
+            .quest_callbacks
+            .scripts
+            .lock()
+            .is_ok_and(|scripts| scripts.accepts(script));
+        if !room {
+            oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(
+                "event=quest_script_refused reason=full",
+            );
+            return false;
+        }
+        match self
+            .host
+            .first_failing(map, (&*runtime, &*states), turn, &script.require, waits)
+        {
+            Ok(()) => true,
+            Err(refusal) => {
+                if let (Some(refusal), Some(session)) = (refusal, turn.session) {
+                    self.refuse((runtime, states), map, (turn, session), refusal, waits);
+                }
+                false
+            }
+        }
+    }
+
+    /// Runs every step that is due, and keeps the script when a later one waits.
+    pub fn play(&self, (runtime, states): Guards<'_, '_>, map: &BundleMap, mut running: Running) {
+        let now = self.owner_now().get();
+        while let Some(step) = running.script.then.get(running.step) {
+            let due_us = running
+                .start_us
+                .saturating_add(u64::from(step.after_ms) * 1_000);
+            if due_us > now {
+                running.due_us = due_us;
+                if let Ok(mut scripts) = self.states.quest_callbacks.scripts.lock() {
+                    scripts.running.push(running);
+                }
+                states.owner_wake.notify_one();
+                return;
+            }
+            let holds = self
+                .host
+                .first_failing(
+                    map,
+                    (&*runtime, &*states),
+                    &running.turn,
+                    &step.only_if,
+                    &BossWaits::new(),
+                )
+                .is_ok();
+            if holds {
+                for (number, action) in step.actions.iter().enumerate() {
+                    self.act(
+                        (&mut *runtime, &mut *states),
+                        map,
+                        &running.turn,
+                        action,
+                        (running.step, number),
+                        due_us,
+                    );
+                }
+            } else if step.otherwise == Otherwise::Cancel {
+                return;
+            }
+            running.step += 1;
+        }
     }
 }

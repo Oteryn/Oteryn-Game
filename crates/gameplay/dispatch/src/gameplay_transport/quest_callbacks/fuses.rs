@@ -57,22 +57,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
 #[cfg(test)]
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// As an item of this row that blew up here.
+    #[cfg(test)]
     pub(in crate::gameplay_transport) fn owe_blast_for_test(
         &self,
-        (actor, session): (ExactActorRef, GameSessionId),
+        arg1: (ExactActorRef, GameSessionId),
         command: CommandRef,
-        (row, at): (&str, Position),
+        arg3: (&str, Position),
     ) {
-        let fuse = Fuse {
-            row: row.to_owned(),
-            actor,
-            session,
-            command,
-            stage: Stage::Lit,
-            due_us: 0,
-        };
-        self.quests().owe_blast(&fuse, at);
+        self.quests().owe_blast_for_test(arg1, command, arg3);
     }
 }
 

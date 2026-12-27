@@ -18,16 +18,4 @@ pub(super) fn owns_exit(
     )
 }
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in crate::gameplay_transport) async fn step_arena_exit(
-        &self,
-        permit: &SpellLanePermit,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        entered: crate::foundation::MovementPositionSnapshot,
-    ) -> crate::foundation::MovementPositionSnapshot {
-        self.quests()
-            .step_arena_exit(permit, actor, session, entered)
-            .await
-    }
-}
+impl ComposedFreshAdmission<'_, '_, '_> {}

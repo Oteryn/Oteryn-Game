@@ -34,8 +34,7 @@ pub const STAG: NightPopulation = NightPopulation {
     refill_ms: stag::REFILL_MS,
 };
 
-pub const _: () =
-    assert!(stag::BLOCKS.len() <= MAX_BLOCKS && stag::HARPIES_PER_BLOCK <= MAX_PER_BLOCK);
+const _: () = assert!(stag::BLOCKS.len() <= MAX_BLOCKS && stag::HARPIES_PER_BLOCK <= MAX_PER_BLOCK);
 
 pub fn spawn(
     owner: &QuestOwner<'_, '_, '_, '_, impl QuestHost>,

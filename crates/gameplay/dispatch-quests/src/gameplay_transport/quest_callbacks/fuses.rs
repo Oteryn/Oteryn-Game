@@ -2,6 +2,8 @@
 //! barrels of the Dangerous Depths. They live in Channel memory: a restart removes them and the
 //! player pulls the lever again.
 
+#[cfg(any(test, feature = "test-support"))]
+use crate::foundation::GameSessionId;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use crate::map::boot::BundleMap;
@@ -177,4 +179,24 @@ pub fn square(centre: TilePos, radius: u8) -> impl Iterator<Item = TilePos> {
             floor: centre.floor,
         })
     })
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    /// As an item of this row that blew up here.
+    pub fn owe_blast_for_test(
+        &self,
+        (actor, session): (ExactActorRef, GameSessionId),
+        command: CommandRef,
+        (row, at): (&str, Position),
+    ) {
+        let fuse = Fuse {
+            row: row.to_owned(),
+            actor,
+            session,
+            command,
+            stage: Stage::Lit,
+            due_us: 0,
+        };
+        self.owe_blast(&fuse, at);
+    }
 }

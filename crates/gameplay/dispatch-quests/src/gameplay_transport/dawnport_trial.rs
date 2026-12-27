@@ -10,10 +10,17 @@
 //! Only the vocation conversion is admitted here; the trial's items, outfit and spell list
 //! (lines 205-321) have no audited Game owner yet and are not granted.
 
+use crate::durability::character_build::{
+    BuildCause, BuildChangeRequest, BuildFormula, BuildOccurrence, convert_vocation,
+};
+use crate::durability::character_progression::CharacterProgressionError;
+use crate::foundation::ExactActorRef;
 use crate::foundation::{GameSessionId, MovementPositionSnapshot};
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use crate::map::overlay::TilePos;
 use crate::map::view::{MapFacts, placement_key};
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::training_save::TrainingSave;
+use oteryn_gameplay_dispatch_core::gameplay_transport::vocation_choice::RetainedNpcVocation;
 
 pub fn trial_vocation(action: u16) -> Option<&'static str> {
     TRIAL
@@ -86,4 +93,174 @@ pub static TRIAL: std::sync::LazyLock<TrialContent> = std::sync::LazyLock::new(|
 #[test]
 pub fn load_trial_content() {
     assert!(TRIAL.actions.windows(2).all(|p| p[0].0 < p[1].0));
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    /// The ordinary step already committed onto `entered`; a refusal leaves the actor there.
+    /// Returns `None` while the training flush, a read or the live install remains
+    /// unresolved; `retained` is the trial an earlier drain of this STEP submitted.
+    pub async fn dawnport_trial_step(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        entered: MovementPositionSnapshot,
+        retained: Option<Box<RetainedNpcVocation>>,
+    ) -> Option<()> {
+        let Some(formula) = self
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+            .and_then(|native| native.training_formula())
+        else {
+            return Some(());
+        };
+        if let Some(retained) = retained {
+            let _slot = self
+                .revision_sequencer
+                .acquire(retained.fence.character_id)
+                .await;
+            match self
+                .root
+                .reconcile_character_build(self.character, retained.request.occurrence)
+                .await
+            {
+                Ok(Some(_)) => {
+                    let Some(_hold) = self.hold_trial(session) else {
+                        return Some(());
+                    };
+                    return self
+                        .host
+                        .install_dawnport_trial(actor, session, &retained, formula)
+                        .await;
+                }
+                // Nothing committed: the tile is judged afresh below.
+                Ok(None) => self.set_trial_refill(session, actor, None),
+                Err(CharacterProgressionError::Unavailable(_)) => return None,
+                Err(_) => return Some(()),
+            }
+        }
+        let Some(vocation) = self.entered_trial(entered) else {
+            return Some(());
+        };
+        let training = async {
+            #[cfg(any(test, feature = "test-support"))]
+            if TRIAL_TRAINING_UNRESOLVED
+                .try_with(|pending| pending.replace(false))
+                .unwrap_or(false)
+            {
+                return TrainingSave::Unknown;
+            }
+            self.host.save_spell_training(actor, session, true).await
+        }
+        .await;
+        match training {
+            TrainingSave::Saved | TrainingSave::NotApplicable => {}
+            TrainingSave::Unknown => return None,
+            TrainingSave::FencedOut => return Some(()),
+        }
+        // An ended session drops the STEP; any other missing fence is a read to repeat.
+        let fence = self.host.npc_vocation_fence(session).await.ok()??;
+        let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
+        let before = match self
+            .root
+            .read_character_build_state(self.character, fence.character_id)
+            .await
+        {
+            Ok(before) => before,
+            Err(CharacterProgressionError::Unavailable(_)) => return None,
+            Err(_) => return Some(()),
+        };
+        let progress = match self
+            .root
+            .read_character_progression(self.character, fence.character_id)
+            .await
+        {
+            Ok(Some(progress)) => progress,
+            Err(CharacterProgressionError::Unavailable(_)) => return None,
+            Ok(None) | Err(_) => return Some(()),
+        };
+        let current = self.host.npc_vocation_fence(session).await.ok()??;
+        if !self.host.same_authority(&fence, &current)
+            || current.expected_character_revision != fence.expected_character_revision
+            || progress.character_revision > current.expected_character_revision
+            || progress.level >= TRIAL.level_limit
+            || before.vocation() == vocation
+        {
+            return Some(());
+        }
+        {
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            if runtime.read_actor_position(actor) != Ok(entered)
+                || states.is_dead(actor)
+                || states.has_pending_spell_commit(actor, session)
+                || states.get(&runtime, actor, session).is_none_or(|state| {
+                    state.has_training_to_flush()
+                        || Some(state.character_facts().vocation)
+                            != crate::spell::Vocation::from_key(before.vocation())
+                })
+            {
+                return Some(());
+            }
+        }
+        let Some(occurrence) =
+            oteryn_gameplay_dispatch_core::gameplay_transport::SecureIdentifiers::random::<16>()
+                .and_then(|mut bytes| {
+                    bytes[6] = (bytes[6] & 15) | 0x70;
+                    bytes[8] = (bytes[8] & 63) | 0x80;
+                    BuildOccurrence::from_bytes(bytes).ok()
+                })
+        else {
+            return Some(());
+        };
+        let Ok(after) = convert_vocation(formula, &before, vocation) else {
+            return Some(());
+        };
+        let retained = RetainedNpcVocation {
+            fence: current,
+            request: BuildChangeRequest {
+                occurrence,
+                cause: BuildCause::VocationTrial,
+                before,
+                after,
+                pruned_stance: None,
+            },
+            formula_digest: formula.digest(),
+        };
+        let Some(_hold) = self.hold_trial(session) else {
+            return Some(());
+        };
+        if !self
+            .save_first_vocation_vitals(actor, session, current, &retained.request.before)
+            .await
+        {
+            return Some(());
+        }
+        if !self
+            .states
+            .step_publications
+            .retain_trial(actor, session, &retained)
+        {
+            return Some(());
+        }
+        match self
+            .host
+            .commit_dawnport_trial(actor, &mut slot, &retained, formula, progress.level)
+            .await
+        {
+            Ok(()) => {}
+            Err(CharacterProgressionError::Unavailable(_)) => return None,
+            Err(_) => return Some(()),
+        }
+        self.host
+            .install_dawnport_trial(actor, session, &retained, formula)
+            .await
+    }
+
+    pub fn hold_trial(&self, session: GameSessionId) -> Option<TrialHold<'_>> {
+        self.states
+            .dawnport_trials
+            .lock()
+            .is_ok_and(|mut held| held.insert(session))
+            .then(|| TrialHold(&self.states.dawnport_trials, session))
+    }
 }
