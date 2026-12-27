@@ -15,6 +15,7 @@ use crate::gameplay_transport::item_look::ItemObservationError;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::pinned_index;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
+use oteryn_gameplay_items::imbuement::imbuement_scroll;
 use oteryn_gameplay_items::item_ref_admission::definition_ref;
 use oteryn_protocol_oteryn::inspection::{InspectedItem, Reply, Request};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;

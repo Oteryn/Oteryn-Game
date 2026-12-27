@@ -31,7 +31,7 @@ pub const FILTER_CATEGORIES: &[&str] = &{
 /// The reader at the category array.
 pub const fn categories_document() -> ConstJson {
     let mut json = ConstJson::new(include_str!(
-        "../../../../../../rulesets/items/inspection-categories.json"
+        "../../../../../../../rulesets/items/inspection-categories.json"
     ));
     json.token(b'{');
     json.field("schema");

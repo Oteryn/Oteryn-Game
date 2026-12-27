@@ -124,7 +124,7 @@ pub struct PotionsContent {
 #[allow(clippy::expect_used)]
 pub static POTIONS: std::sync::LazyLock<PotionsContent> = std::sync::LazyLock::new(|| {
     serde_json::from_str(include_str!(
-        "../../../../../content/items/condition-potion-use.json"
+        "../../../../../../content/items/condition-potion-use.json"
     ))
     .expect("invalid items/condition-potion-use content")
 });

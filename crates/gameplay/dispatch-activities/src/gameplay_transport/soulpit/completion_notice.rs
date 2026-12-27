@@ -1,6 +1,6 @@
 //! Part of `gameplay_transport::soulpit::completion_notice`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use crate::domain::soulpit::soul_core_for_monster;
+use crate::domain::soulpit::{soul_core_for_monster, soulpit_entry_monster_name};
 use crate::durability::soulpit::{
     SoulpitStepOutcome, SoulpitStepRequest, SoulpitStoredEncounter, SoulpitWriteError,
 };

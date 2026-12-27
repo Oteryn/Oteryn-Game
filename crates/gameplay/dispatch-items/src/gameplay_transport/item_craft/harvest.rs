@@ -11,7 +11,7 @@ use crate::gameplay_transport::item_craft::{
 };
 use crate::map::overlay::TilePos;
 use crate::map::view;
-use crate::map::view::MapEntryKey;
+use crate::map::view::{MapEntryKey, MapFacts};
 use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::{
