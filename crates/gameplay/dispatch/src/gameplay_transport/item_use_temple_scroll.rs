@@ -7,64 +7,17 @@
 //! not by a use; a use that races its deadline is refused with nothing written. English
 //! TibiaWiki "Temple Teleport Scroll"; Winter Update 2026 thread 565.
 use super::*;
-use crate::content::NativeEntryMovementCells;
-use crate::durability::item_use::temple_scroll::{TempleLanding, TempleScrollOutcome};
+use crate::durability::item_use::temple_scroll::TempleScrollOutcome;
+#[cfg(test)]
 use crate::foundation::MovementLocalPosition;
 use crate::map::floor::CellBlocker;
-use oteryn_simulation_determinism::SemanticTimeMicros;
-use std::future::Future;
-use std::pin::Pin;
-
-/// The landing order around the temple, after the temple cell itself: Crystal's placement
-/// ring (`Map::placeCreature`'s normal relative list, the closest-free-tile search a temple
-/// teleport uses), row by row from the north-west.
-pub(super) const LANDING_RING: [(i32, i32); 8] = [
-    (-1, -1),
-    (0, -1),
-    (1, -1),
-    (-1, 0),
-    (1, 0),
-    (-1, 1),
-    (0, 1),
-    (1, 1),
-];
-
-/// A PREPARE refusal of the scroll; each burns, moves and writes nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum TempleScrollRefusal {
-    /// The actor's cell is NOLOGOUT, or its zone evidence is unreadable.
-    NoLogoutZone,
-    /// The `LOGOUT_INTENT` predicate refuses: a live PvP lock or the PvE in-fight deadline.
-    InFight,
-    /// The live PvP lock blocks protection-zone entry.
-    PzBlocked,
-}
-
-impl TempleScrollRefusal {
-    pub(super) const fn disposition(self) -> UseDisposition {
-        match self {
-            Self::NoLogoutZone | Self::InFight => UseDisposition::NotPossible,
-            Self::PzBlocked => UseDisposition::PzBlocked,
-        }
-    }
-}
-
-/// The contract's refusal order: the zone, then the logout block, then the PZ block.
-pub(super) const fn temple_scroll_refusal(
-    no_logout: Option<bool>,
-    in_fight: bool,
-    pz_blocked: bool,
-) -> Option<TempleScrollRefusal> {
-    if !matches!(no_logout, Some(false)) {
-        Some(TempleScrollRefusal::NoLogoutZone)
-    } else if in_fight {
-        Some(TempleScrollRefusal::InFight)
-    } else if pz_blocked {
-        Some(TempleScrollRefusal::PzBlocked)
-    } else {
-        None
-    }
-}
+use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::temple_scroll::{ScrollLanding};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::temple_scroll::{temple_landing};
+pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::temple_scroll::temple_scroll_refusal;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::temple_scroll::{
+    TempleScrollRefusal, landing_candidates,
+};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// One scroll use. The caller holds the spell lane permit and has admitted the command on
@@ -212,82 +165,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         Ok(disposition)
     }
-}
-
-/// The burn's move to the temple: under the runtime and spell-state guards, in their
-/// established order, the first free landing of the temple and its ring.
-struct ScrollLanding<'s> {
-    runtime: &'s tokio::sync::Mutex<ChannelRuntimeV1>,
-    spell_states: &'s tokio::sync::Mutex<ChannelSpellStates>,
-    cells: &'s NativeEntryMovementCells,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    temple: MovementLocalPosition,
-    closed: &'s dyn CellBlocker,
-    owner_now: &'s (dyn Fn() -> SemanticTimeMicros + Sync),
-}
-
-impl TempleLanding for ScrollLanding<'_> {
-    fn land(&self) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
-        Box::pin(async move {
-            let mut runtime = self.runtime.lock().await;
-            let mut states = self.spell_states.lock().await;
-            !states.is_dead(self.actor)
-                && temple_landing(
-                    &mut runtime,
-                    &mut states,
-                    self.cells,
-                    self.actor,
-                    self.session,
-                    self.temple,
-                    self.closed,
-                    (self.owner_now)(),
-                    true,
-                )
-        })
-    }
-}
-
-/// The landings in order: the temple cell, then [`LANDING_RING`] on the temple's floor.
-pub(super) fn landing_candidates(temple: MovementLocalPosition) -> [MovementLocalPosition; 9] {
-    let mut candidates = [temple; 9];
-    for (candidate, (dx, dy)) in candidates.iter_mut().skip(1).zip(LANDING_RING) {
-        candidate.x = temple.x.saturating_add(dx);
-        candidate.y = temple.y.saturating_add(dy);
-    }
-    candidates
-}
-
-/// The callback teleport proof, the one the citizenship and quest teleports use, from the
-/// actor's current position to the first landing that admits it (walkable, open, unoccupied,
-/// not closed by the PvP block); `commit` applies it. `false` when no landing admits one.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "binds the exact actor, session, landing, closed doors, clock and the commit step"
-)]
-pub(in crate::gameplay_transport) fn temple_landing(
-    runtime: &mut ChannelRuntimeV1,
-    states: &mut ChannelSpellStates,
-    cells: &NativeEntryMovementCells,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    temple: MovementLocalPosition,
-    closed: &dyn CellBlocker,
-    now: SemanticTimeMicros,
-    commit: bool,
-) -> bool {
-    let Ok(entered) = runtime.read_actor_position(actor) else {
-        return false;
-    };
-    let blocked = super::super::pvp_live::pz_blocked(states, actor, session, now);
-    for landing in landing_candidates(temple) {
-        if let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport_facing(
-            runtime, cells, actor, session, entered, landing, blocked, closed, None,
-        ) {
-            return !commit || states.commit_relocation(runtime, cells, session, now.get(), proof);
-        }
-    }
-    false
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

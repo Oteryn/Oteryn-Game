@@ -11,8 +11,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::character_home_town::Home
 use oteryn_gameplay_dispatch_core::gameplay_transport::character_home_town::premium_area_town;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::character_home_town::ADVENTURERS_GUILD_RETURN_ACTION;
-// Crystal src/utils/utils_definitions.hpp:66, CONST_ME_TELEPORT.
-pub(super) const TELEPORT_EFFECT: u16 = 11;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::character_home_town::TELEPORT_EFFECT;
 
 /// Crystal/Canary citizen.lua: these are placement unique ids, not appearance ids.
 fn citizen_town(unique: u16) -> Option<u32> {

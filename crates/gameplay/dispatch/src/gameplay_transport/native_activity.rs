@@ -7,12 +7,11 @@
 
 use super::ComposedFreshAdmission;
 use super::activity_runtime::ScopeKey;
-use super::connection::{AdmittedSession, ControllerBinding, FirstEntryOutcome, SessionContinuity};
-use super::kill_reward::{DrainOutcome, KillReleaseMark, ReleaseEnd, Seal};
-use crate::durability::DurabilityError;
+use super::connection::{AdmittedSession, ControllerBinding, FirstEntryOutcome};
+use super::kill_reward::{DrainOutcome, ReleaseEnd};
 use crate::durability::activity_handoff::{
-    ActivityContentPin, ActivityEnterOutcome, ActivityEnterReceipt, ActivityEnterRequest,
-    ActivityHandoffOwner, ActivityRefusal,
+    ActivityContentPin, ActivityEnterOutcome, ActivityEnterRequest, ActivityHandoffOwner,
+    ActivityRefusal,
 };
 use crate::durability::character_last_position::LastVitals;
 use crate::durability::fresh_admission::FreshAdmissionStore;
@@ -22,60 +21,97 @@ use crate::foundation::{
 };
 use std::sync::Arc;
 
+use oteryn_gameplay_dispatch_activities::gameplay_transport::native_activity::receipt_matches;
+pub(super) use oteryn_gameplay_dispatch_activities::gameplay_transport::native_activity::{
+    NativeActivityError, activity_continuity, boss_room_native_ready, finish_activity_kills,
+    refresh_activity_accounts, seal_activity_kills,
+};
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::native_activity::{
     ActivityAttemptKey, NativeActivityAttempt, NativeActivityCommit, NativeActivityOutcome,
 };
 
-pub(super) async fn refresh_activity_accounts(
-    source: &super::fresh_evidence::FreshEvidenceSource,
-    root: &crate::durability::DurabilityRoot,
-    node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
-    accounts: &[[u8; 16]],
-) -> Result<(), ()> {
-    for account in accounts {
-        source
-            .refresh_account(root, node, &super::canonical_uuid(account))
+impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
+    pub(super) async fn prune_refused_activity_attempts(
+        &self,
+        policy: super::activity_runtime::ActivityRefusalPrune,
+    ) -> Result<(), ()> {
+        self.activities()
+            .prune_refused_activity_attempts(policy)
             .await
-            .map_err(|error| {
-                super::operator_event(&format!("activity_account_evidence_unavailable {error}"))
-            })?;
     }
-    Ok(())
-}
 
-#[derive(Debug)]
-pub(super) enum NativeActivityError {
-    Stage(&'static str),
-    Durable(&'static str, DurabilityError),
-}
+    pub(super) async fn prune_completed_activity_entries(
+        &self,
+        scope: RuntimeScopeRefV1,
+        generation: u64,
+    ) -> Result<(), ()> {
+        self.activities()
+            .prune_completed_activity_entries(scope, generation)
+            .await
+    }
 
-impl NativeActivityError {
-    pub(super) fn diagnostic(&self) -> (&'static str, &'static str) {
-        match self {
-            Self::Stage(stage) => (stage, "native"),
-            Self::Durable(stage, error) => (
-                stage,
-                match error {
-                    error if error.is_holder_unavailable() => "holder_unavailable",
-                    DurabilityError::RootPassDeadlineExceeded => "pass_deadline",
-                    DurabilityError::InvalidStoredState => "invalid_stored_state",
-                    DurabilityError::CommitRejected => "commit_rejected",
-                    DurabilityError::CommitTransactionTimeout => "commit_timeout",
-                    DurabilityError::CommitOutcomeUnknown => "commit_outcome_unknown",
-                    DurabilityError::Database(_) => "database",
-                    _ => "unavailable",
-                },
-            ),
-        }
+    pub(super) async fn settle_native_activity_connection(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Result<AdmittedSession, ()> {
+        self.activities()
+            .settle_native_activity_connection(admitted)
+            .await
+    }
+
+    pub(super) async fn drain_native_activity_attempts(&self) -> Result<(), ()> {
+        self.activities().drain_native_activity_attempts().await
+    }
+    pub(super) fn publish_activity_commit(&self, commit: &NativeActivityCommit) -> Result<(), ()> {
+        self.activities().publish_activity_commit(commit)
+    }
+    pub(super) async fn retry_native_activity(
+        &self,
+        admitted: AdmittedSession,
+        command: u64,
+        activity_key: &str,
+    ) -> Result<Option<NativeActivityOutcome>, NativeActivityError> {
+        self.activities()
+            .retry_native_activity(admitted, command, activity_key)
+            .await
+    }
+
+    /// Boss wire payload remains bound to its original source command when
+    /// the two literal onUseExtra callbacks are evaluated under native owners.
+    pub(super) async fn enter_native_boss_activity(
+        &self,
+        request: ActivityEnterRequest,
+        wire: [u8; 32],
+    ) -> Result<NativeActivityOutcome, NativeActivityError> {
+        self.enter_native_activity_inner(request, true, None, Some(wire))
+            .await
+    }
+
+    pub(super) async fn enter_native_soulpit(
+        &self,
+        request: ActivityEnterRequest,
+        entry: crate::durability::soulpit::SoulpitEntryRequest,
+    ) -> Result<NativeActivityOutcome, ()> {
+        self.enter_native_activity_inner(request, false, Some(entry), None)
+            .await
+            .map_err(|_| ())
+    }
+    pub(super) async fn retry_native_soulpit(
+        &self,
+        admitted: AdmittedSession,
+        command: u64,
+        intent: &[u8],
+    ) -> Result<Option<NativeActivityOutcome>, ()> {
+        self.activities()
+            .retry_native_soulpit(admitted, command, intent)
+            .await
     }
 }
-
-include!("native_activity/replay.rs");
 
 include!("native_activity/prepare.rs");
 
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
-    async fn finish_native_activity(
+    pub(super) async fn finish_native_activity(
         &self,
         pending: Arc<tokio::sync::Mutex<NativeActivityAttempt<'a>>>,
     ) -> Result<NativeActivityOutcome, NativeActivityError> {
@@ -487,103 +523,6 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         });
         attempt.outcome = Some(result.clone());
         Ok(result)
-    }
-}
-
-/// Called with runtime, live state and attack guards held, after pre-draining all
-/// principals. A queued or in-flight shared reward makes preparation retryable.
-pub(super) fn seal_activity_kills(
-    queue: &super::kill_reward::KillSettlementQueue,
-    members: &[ActivityTransferMember],
-) -> Result<Vec<KillReleaseMark>, ()> {
-    if members.iter().any(|member| {
-        !queue
-            .proficiency_principals(member.source_session)
-            .is_empty()
-    }) {
-        return Err(());
-    }
-    let mut marks = Vec::new();
-    marks.try_reserve_exact(members.len()).map_err(|_| ())?;
-    for member in members {
-        match queue.seal((member.source_session, member.source_lease.generation())) {
-            Seal::Sealed(mark) if queue.commit_point(mark) => marks.push(mark),
-            _ => {
-                finish_activity_kills(queue, &mut marks, ReleaseEnd::Retryable);
-                return Err(());
-            }
-        }
-    }
-    Ok(marks)
-}
-
-pub(super) fn finish_activity_kills(
-    queue: &super::kill_reward::KillSettlementQueue,
-    marks: &mut Vec<KillReleaseMark>,
-    end: ReleaseEnd,
-) {
-    for mark in marks.drain(..) {
-        mark.settle(queue, end);
-        if end == ReleaseEnd::Committed {
-            mark.forget(queue);
-        }
-    }
-}
-
-pub(super) fn boss_room_native_ready(
-    runtime: &crate::foundation::ChannelRuntimeV1,
-    definition: &crate::durability::activity_handoff::boss_room::BossRoomDefinition,
-) -> bool {
-    let Ok(census) = runtime.positioned_actor_census() else {
-        return false;
-    };
-    if census.iter().any(|(_, _, session)| session.is_some()) {
-        return false;
-    }
-    census.iter().any(|(actor, position, session)| {
-        let cell = position.position();
-        session.is_none()
-            && (cell.x, cell.y, cell.floor)
-                == (
-                    definition.boss_position.x,
-                    definition.boss_position.y,
-                    definition.boss_position.floor,
-                )
-            && runtime.companion_snapshot(*actor).is_ok_and(|snapshot| {
-                runtime.activity_boss_ready(&snapshot, &definition.boss_creature_key)
-            })
-    })
-}
-
-fn receipt_matches(request: &ActivityEnterRequest, receipt: &ActivityEnterReceipt) -> bool {
-    receipt.handoff_id == request.handoff_id
-        && receipt.destination_scope == request.destination_scope
-        && receipt.destination_generation == request.destination_generation
-        && receipt.participants.len() == request.participants.len()
-        && request.participants.iter().all(|participant| {
-            receipt.participants.iter().any(|row| {
-                row.character_id.as_bytes() == participant.source.character_id.as_bytes()
-                    && row.source_game_session_id == participant.source.game_session_id
-                    && row.destination_game_session_id == participant.destination_game_session_id
-                    && row.destination_transport == participant.destination_transport
-                    && Some(row.destination_lease_generation)
-                        == participant.source.character_lease_generation.checked_add(1)
-                    && row.destination_cell == participant.destination_cell
-                    && row.exit_cell == participant.exit_position.cell
-            })
-        })
-}
-
-pub(super) fn activity_continuity(source: SessionContinuity) -> SessionContinuity {
-    SessionContinuity {
-        selected_capabilities: source.selected_capabilities,
-        achievement_notice_revision: source.achievement_notice_revision.map(|_| 0),
-        gameplay_idle: source.gameplay_idle,
-        server_message_revision: source.server_message_revision,
-        server_motd_sent: source.server_motd_sent,
-        server_save_revision: source.server_save_revision,
-        server_save_sent: source.server_save_sent,
-        ..SessionContinuity::FRESH
     }
 }
 

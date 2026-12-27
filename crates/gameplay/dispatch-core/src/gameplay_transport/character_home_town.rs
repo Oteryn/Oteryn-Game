@@ -12,6 +12,9 @@ oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/se
     y: (i32,i32),
 );
 
+// Crystal src/utils/utils_definitions.hpp:66, CONST_ME_TELEPORT.
+pub const TELEPORT_EFFECT: u16 = 11;
+
 /// Crystal 201189f8 `data-global/scripts/movements/teleport/adventurers_guild.lua:3-20`.
 pub const ADVENTURERS_GUILD_RETURN_ACTION: u16 = PROFILE.adventurers_guild_return_action;
 

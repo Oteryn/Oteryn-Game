@@ -162,7 +162,8 @@ fn n8_declining_probes_preserve_the_selected_production_writer()
 
     // Guard the production probe order as well as the ledger primitive: the
     // planting writer is selected before its later declining outcome.
-    let production = include_str!("item_craft/planting.rs");
+    let production =
+        include_str!("../../../dispatch-items/src/gameplay_transport/item_craft/planting.rs");
     let selected = production
         .find("UseReceipt::Planting")
         .ok_or("selected planting writer")?;

@@ -6,6 +6,7 @@ include!(concat!(env!("OUT_DIR"), "/mechanic_modules.rs"));
 
 // Test mounts, including #[path] mounts, share this block.
 // Keep sorted by module name; insert in order, never append.
+mod activities_host;
 mod activity_content;
 mod activity_cycles;
 mod activity_departed;
@@ -134,6 +135,7 @@ pub use item_use::premium_scroll::run_premium_scroll_grants;
 mod item_view;
 #[cfg(test)]
 mod item_writer_contract_tests;
+mod items_host;
 mod kill_reward;
 mod last_position;
 mod level_up_live;
