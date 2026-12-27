@@ -206,6 +206,12 @@ async fn exercise(h: &Harness) -> TestResult {
     )
     .ok_or("journey capabilities")?;
     deps.initialize(&owner).await;
+    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+        h,
+        &owner,
+        admitted.game_session_id,
+    )
+    .await?;
     owner.admit_progression_session(&mut admitted).await;
     owner.admit_quest_session(&admitted).await;
     // As a real first login does: without its track the logout saves no final position, and the
