@@ -154,6 +154,7 @@ mod map_ladder;
 mod mining;
 mod monk_save;
 mod monster_ai_cycle;
+mod monster_host;
 mod monster_plan;
 mod monster_profile_cycle;
 #[allow(

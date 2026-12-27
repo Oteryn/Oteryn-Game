@@ -1,5 +1,7 @@
 //! Native scheduled player-targeted attacks from every admitted creature's source closure.
 //! Timing, chance, damage, replay and lethal consequences stay in their existing owners.
+pub mod ghulosh_beam;
+
 use crate::combat::CapturedRewardPrincipal;
 use crate::content::QualifiedNativeEntryRoom;
 use crate::content::native_gameplay::NativeGameplayState;
@@ -953,4 +955,34 @@ mod tests {
             .map_err(|_| "source constructor test thread panicked")??;
         Ok(())
     }
+}
+
+pub async fn read_reference_parties(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    authority: &crate::durability::spell_item_transaction::SpellItemScopeAuthority,
+    root: &crate::durability::DurabilityRoot,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    enabled: bool,
+) -> ReferenceParties {
+    if !enabled {
+        return BTreeMap::new();
+    }
+    let Ok(census) = runtime.positioned_player_census() else {
+        return BTreeMap::new();
+    };
+    // Resolve each actor's Character from the journal once. Membership never comes from a cache.
+    let mut views = Vec::new();
+    for (actor, _, session) in census {
+        let Ok(view) =
+            crate::durability::world_party::read_world_party_for_scope_actor_in_transaction(
+                tx, root, authority, runtime, actor, session,
+            )
+            .await
+        else {
+            return BTreeMap::new();
+        };
+        views.push((actor, session, view));
+    }
+    join_reference_parties(runtime, states, &views)
 }

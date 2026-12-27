@@ -4,6 +4,7 @@
 #[cfg(test)]
 use crate::movement::relocate::{accepted_entry_movement, cell_open, creature_cell_admissible};
 
+#[cfg(test)]
 use super::actor_spell::ChannelSpellStates;
 use super::node_metrics::{RuntimeUser, wait_runtime};
 use super::{
@@ -13,12 +14,8 @@ use super::{
 use crate::ability::creature_bite::ReentryProtection;
 use crate::ai::{AiProvenance, AiProvenanceInput};
 use crate::ai_monster_melee::{Dispatch, think_target_only};
-#[cfg(test)]
-use crate::ai_think::targeting::TargetCandidate;
 use crate::ai_think::{AttackReadiness, CreatureThinkInput, PerceivedPlayer, PerceivedPlayerId};
 use crate::content::LogicalCell;
-#[cfg(test)]
-use crate::content::ProjectV2BehaviorAuthoring;
 use crate::content::QualifiedNativeEntryRoom;
 #[cfg(test)]
 use crate::foundation::MovementLocalPosition;
@@ -38,60 +35,11 @@ use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_ai_cycle::{
     backlog_runs_on, local_target_indices, next_monster_ai_pass_us,
     qualified_melee, recifar_disguise, slot_key, swing_window, think_candidates, think_player_census,
 };
-
-/// How many slots a pass reads the placement identities of ahead of the questions for them.
-const ACTOR_NAMES_PER_PASS: usize = 1_024;
-
 #[cfg(test)]
-struct NativeAiLastPhase<'a> {
-    room: Option<&'a QualifiedNativeEntryRoom>,
-    phase: std::cell::Cell<&'static str>,
-}
-#[cfg(test)]
-impl NativeAiLastPhase<'_> {
-    fn set(&self, phase: &'static str) {
-        self.phase.set(phase);
-    }
-}
-#[cfg(test)]
-impl Drop for NativeAiLastPhase<'_> {
-    fn drop(&mut self) {
-        if let Some(room) = self.room {
-            super::monster_profile_cycle::native_owner_turn(room, self.phase.get(), "return");
-        }
-    }
-}
-
-/// Whether a turn has work of its own, apart from the think interval and a due
-/// source death.
-fn native_work_due(runtime: &ChannelRuntimeV1, states: &ChannelSpellStates, now: u64) -> bool {
-    states
-        .monster_melee
-        .creature_ai
-        .has_movement_melee_retry(runtime)
-        || states.primal_callbacks.has_native_due(now)
-        || states.soul_war_callbacks.has_native_due(now)
-        || states.native_callbacks.has_native_due(now)
-        || states.rotten_blood_callbacks.has_native_due(now)
-        || states.native_profile_pass.has_pending()
-        || states.spite_steps.creatures.is_pending()
-        || states.rotten_area.pending()
-        || runtime.has_pending_source_creature_deaths()
-}
-
-fn spite_step_allows_cycle(result: Result<bool, KillDrainError>) -> bool {
-    match result {
-        Ok(drained) => drained,
-        Err(error) => {
-            let error = error.into_durability();
-            // The driver already named the reason of an occurrence it ended.
-            if !matches!(error, crate::durability::DurabilityError::CommitRejected) {
-                super::report_source_callback_retained("spite_global", &error);
-            }
-            true
-        }
-    }
-}
+use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_ai_cycle::NativeAiLastPhase;
+use oteryn_gameplay_dispatch_monsters::gameplay_transport::monster_ai_cycle::{
+    ACTOR_NAMES_PER_PASS, AI, native_work_due, spite_step_allows_cycle,
+};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn monster_ai_room(&self) -> Option<&QualifiedNativeEntryRoom> {
@@ -105,69 +53,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         target: ExactActorRef,
         session: GameSessionId,
     ) {
-        if let Some(map) = self.bundle_map()
-            && let Ok(at) = runtime.read_actor_position(target)
-            && let Some(tile) = super::soul_war_scene::wire_position(at.position())
-            && let Ok(stamp) = runtime.issue_owner_work()
-            // Crystal game.cpp:128–132, 7283–7286: full armor absorption shows BLOCKHIT.
-            && let Some(cue) = crate::map::facts::CreatureVisualCue::effect_from_registered_source(
-                runtime, stamp, attacker, tile, 4,
-            )
-        {
-            map.facts.emit_creature_visual(runtime, cue);
-        }
-        // Qualification needs both exact actors; an ordinary visual only carries a tile.
-        // The disposable node-boot harness explicitly enables this private evidence.
-        if cfg!(test)
-            || std::env::var_os("OTERYN_QUALIFICATION_ARMOR_BLOCKS").as_deref()
-                == Some(std::ffi::OsStr::new("1"))
-        {
-            use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
-            self.states.server_messages.send_current(
-                session,
-                ServerMessage::StatusText(format!(
-                    "Armor block {:032x}/{} {:032x}/{}",
-                    u128::from_be_bytes(attacker.placement_identity()),
-                    attacker.actor_local_generation(),
-                    u128::from_be_bytes(target.placement_identity()),
-                    target.actor_local_generation(),
-                )),
-            );
-        }
+        self.monsters()
+            .publish_melee_armor_block(runtime, attacker, target, session);
     }
 
-    /// One coalesced creature think pass, driven by the shared source-owner cycle.
-    /// Player count never multiplies monster attack frequency.
     pub(in crate::gameplay_transport) async fn drain_monster_melee(&self) {
-        #[cfg(test)]
-        let trace = NativeAiLastPhase {
-            room: self.rooms().gate_monster_ai(),
-            phase: std::cell::Cell::new("ai_cloak"),
-        };
-        if !self.drain_cloak_blood_events().await {
-            return;
-        }
-        #[cfg(test)]
-        trace.set("ai_arena");
-        self.drain_arena_matches(self.owner_now().get()).await;
-        #[cfg(test)]
-        trace.set("ai_bak_claims");
-        self.drain_bak_first_think_claims().await;
-        #[cfg(test)]
-        trace.set("ai_permit");
-        let Some(permit) = self.optional_spell_lane_permit().await else {
-            return;
-        };
-        #[cfg(test)]
-        trace.set("ai_inner");
-        if let Err(error) = self
-            .drain_monster_melee_with_permit(permit, self.owner_now())
-            .await
-        {
-            error.report();
-        }
-        #[cfg(test)]
-        trace.set("ai_complete");
+        self.monsters().drain_monster_melee().await;
     }
 
     #[cfg(test)]
@@ -175,32 +66,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         now: oteryn_simulation_determinism::SemanticTimeMicros,
     ) {
-        #[cfg(test)]
-        let trace = NativeAiLastPhase {
-            room: self.rooms().gate_monster_ai(),
-            phase: std::cell::Cell::new("ai_cloak"),
-        };
-        if !self.drain_cloak_blood_events().await {
-            return;
-        }
-        #[cfg(test)]
-        trace.set("ai_arena");
-        self.drain_arena_matches(now.get()).await;
-        #[cfg(test)]
-        trace.set("ai_bak_claims");
-        self.drain_bak_first_think_claims().await;
-        #[cfg(test)]
-        trace.set("ai_permit");
-        let Some(permit) = self.optional_spell_lane_permit().await else {
-            return;
-        };
-        #[cfg(test)]
-        trace.set("ai_inner");
-        if let Err(error) = self.drain_monster_melee_with_permit(permit, now).await {
-            error.report();
-        }
-        #[cfg(test)]
-        trace.set("ai_complete");
+        self.monsters().drain_monster_melee_at(now).await;
     }
 
     /// Crystal runs a creature's onDeath and its rewards on the death itself.
@@ -240,27 +106,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(KillOutcome::Idle)
     }
 
-    /// The fields that turns from memory left to write. Nothing queued: no pass.
     async fn write_source_casts(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
     ) {
-        let queued = self
-            .states
-            .spell_states
-            .try_lock()
-            .is_ok_and(|states| states.native_profile_pass.has_source_casts());
-        if queued
-            && let Some(room) = self.monster_ai_room()
-            && let Some(content) = self
-                .active_generation
-                .and_then(|active| active.native_gameplay())
-        {
-            self.flush_source_casts(permit, room, content).await;
-        }
+        self.monsters().write_source_casts(permit).await;
     }
 
-    async fn drain_monster_melee_with_permit(
+    pub(super) async fn drain_monster_melee_with_permit(
         &self,
         permit: crate::durability::spell_owner_commit::SpellLanePermit,
         now: oteryn_simulation_determinism::SemanticTimeMicros,
@@ -2145,25 +1998,4 @@ mod tests {
         assert_eq!(think_candidates(&runtime, &states, 0, &targets).len(), 1);
         Ok(())
     }
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AiContent {
-    #[serde(borrow)]
-    callbacks: Vec<&'static str>,
-}
-
-// Invalid embedded content is a build defect.
-#[allow(clippy::expect_used)]
-static AI: std::sync::LazyLock<AiContent> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../content/encounters/think-callbacks.json"
-    ))
-    .expect("invalid encounters/think-callbacks content")
-});
-
-#[test]
-fn load_ai_content() {
-    assert!(!AI.callbacks.is_empty());
 }
