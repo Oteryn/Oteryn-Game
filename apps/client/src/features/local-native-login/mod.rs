@@ -141,7 +141,11 @@ impl LoginSettings {
                 .map(|index| self.values()[index].to_owned())
                 .or_else(|| {
                     (name == "OTERYN_NATIVE_REMEMBERED_DEVICES_ENABLED")
-                        .then(|| std::env::var(name).ok())
+                        .then(|| {
+                            std::env::var(name)
+                                .ok()
+                                .or_else(|| test_server::remembered_devices(&self.platform_url))
+                        })
                         .flatten()
                 })
         })

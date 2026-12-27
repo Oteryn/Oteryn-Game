@@ -198,7 +198,11 @@ fn the_built_in_test_server_is_complete_and_its_root_serves_no_other_server()
 -> Result<(), Box<dyn std::error::Error>> {
     let settings = LoginSettings::test_server().ok_or("no test server in this build")?;
     let config = settings.config()?;
-    assert_eq!(config.platform_url, "https://test.oteryn.com");
+    assert_eq!(config.platform_url, "https://test-login.oteryn.com");
+    let devices = |platform| test_server::remembered_devices(platform);
+    assert_eq!(devices(&config.platform_url).as_deref(), Some("true"));
+    assert!(devices("https://test.oteryn.com").is_none());
+    assert!(devices("https://test-login.oteryn.com.example.com").is_none());
     assert_eq!(config.gateway_url, "https://test-gateway.oteryn.com");
     let none = Path::new("");
     assert!(trust_root(none, &config.gateway_url).is_ok());

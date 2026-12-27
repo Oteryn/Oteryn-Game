@@ -5,7 +5,8 @@ use oteryn_session_tcp::{RootCertificateError, load_root_certificate, parse_root
 use rustls::pki_types::CertificateDer;
 use std::path::Path;
 
-const PLATFORM: &str = "https://test.oteryn.com";
+/// The address that accepts remembered devices; it sends the browser on to test.oteryn.com.
+const PLATFORM: &str = "https://test-login.oteryn.com";
 const GATEWAY: &str = "https://test-gateway.oteryn.com";
 /// The public OAuth client of the native client; it is not a secret.
 const OAUTH_CLIENT: &str = "019a0000-0000-7000-8000-0000000c11e7";
@@ -27,6 +28,12 @@ impl LoginSettings {
             ..Self::default()
         })
     }
+}
+
+/// Whether the test server offers remembered devices when the environment does not say. The
+/// player still turns the choice on in the options.
+pub(super) fn remembered_devices(platform: &str) -> Option<String> {
+    (ENABLED && platform.trim_end_matches('/') == PLATFORM).then(|| "true".to_owned())
 }
 
 /// The trust root of the game connection: the configured file, or for the test server without

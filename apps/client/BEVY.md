@@ -67,7 +67,8 @@ $env:OTERYN_ASSET_DIR = 'C:\explicit\world-asset-root'
 
 The paths above are placeholders, not defaults. Without saved or supplied
 connection settings the client signs in to the hosted test server
-(`https://test.oteryn.com`); a build for the `stable` channel has no such default.
+(`https://test-login.oteryn.com`), which also offers remembered sign-in; a build for the
+`stable` channel has no such default.
 For any other server obtain the approved connection-environment handoff from the
 test-server coordinator. The
 executable does not load a file merely because it is named `client.env`; use the
