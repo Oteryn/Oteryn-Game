@@ -657,6 +657,9 @@ pub struct CallbackEffects {
     /// Independent creature spawn at an offset from the player who committed the Use.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actor_relative_spawn: Option<ActorRelativeSpawn>,
+    /// Creatures called to fixed places by the commit of this Use.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ambush: Vec<super::Ambush>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -2977,6 +2980,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 item.selected_instance && !item.target_remove && item.target_replacement.is_none()
             }))
     {
+        return false;
+    }
+    if !super::ambush::valid(callback) {
         return false;
     }
     if let Some(spawn) = &effects.actor_relative_spawn

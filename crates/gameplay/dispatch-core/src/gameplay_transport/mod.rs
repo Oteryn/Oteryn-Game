@@ -24,6 +24,7 @@ pub mod browse_field;
 pub mod bulletin;
 pub mod bundle_map_position;
 pub mod cake_event;
+pub mod cake_news;
 pub mod capabilities;
 pub mod cast;
 pub mod channel_journal;
