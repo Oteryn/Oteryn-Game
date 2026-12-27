@@ -99,7 +99,67 @@ pub mod realm {
         MINIMUM_PLAYERS, SLOTS, TIME_LIMIT_SECONDS,
     };
 
-    include!(concat!(env!("OUT_DIR"), "/realm.rs"));
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../content/encounters/soul-war-realm.json"),
+        greed: Key,
+        malice: Key,
+        cruelty: Key,
+        megalomania_purple: Key,
+        megalomania_green: Key,
+        megalomania_blue: Key,
+        hatred: Key,
+        burning: [Key; 4],
+        brachiodemon: Key,
+        manyfaces: Key,
+        bonyseadevil: Key,
+        cloakofterror: Key,
+        branchycrawler: Key,
+        dreadfulharvester: Key,
+        home: (i32, i32, i16),
+        lesser: Key,
+        growth_us: u64,
+        soul_sphere_maximum_health: i64,
+        sphere: Key,
+        raw_health: i64,
+        fourth_taint: [Key; 14],
+        mirror: Key,
+        cage: Key,
+        cage_reflection: u32,
+        malice_reflection: u32,
+        malice_elements: [Key; 2],
+        aspect_spawn: (i32, i32, i16),
+        aspect: Key,
+        megalomania_room: (i32, i32, i32, i32, i16),
+    );
+    pub const GREED: &str = PROFILE.greed;
+    pub const MALICE: &str = PROFILE.malice;
+    pub const CRUELTY: &str = PROFILE.cruelty;
+    pub const MEGALOMANIA_PURPLE: &str = PROFILE.megalomania_purple;
+    pub const MEGALOMANIA_GREEN: &str = PROFILE.megalomania_green;
+    pub const MEGALOMANIA_BLUE: &str = PROFILE.megalomania_blue;
+    pub const HATRED: &str = PROFILE.hatred;
+    pub const BURNING: [&str; 4] = PROFILE.burning;
+    pub const BRACHIODEMON: &str = PROFILE.brachiodemon;
+    pub const MANYFACES: &str = PROFILE.manyfaces;
+    pub const BONYSEADEVIL: &str = PROFILE.bonyseadevil;
+    pub const CLOAKOFTERROR: &str = PROFILE.cloakofterror;
+    pub const BRANCHYCRAWLER: &str = PROFILE.branchycrawler;
+    pub const DREADFULHARVESTER: &str = PROFILE.dreadfulharvester;
+    pub const HOME: (i32, i32, i16) = PROFILE.home;
+    pub const LESSER: &str = PROFILE.lesser;
+    pub const GROWTH_US: u64 = PROFILE.growth_us;
+    pub const SOUL_SPHERE_MAXIMUM_HEALTH: i64 = PROFILE.soul_sphere_maximum_health;
+    pub const SPHERE: &str = PROFILE.sphere;
+    pub const RAW_HEALTH: i64 = PROFILE.raw_health;
+    pub const FOURTH_TAINT: [&str; 14] = PROFILE.fourth_taint;
+    pub const MIRROR: &str = PROFILE.mirror;
+    pub const CAGE: &str = PROFILE.cage;
+    pub const ASPECT_SPAWN: (i32, i32, i16) = PROFILE.aspect_spawn;
+    pub const ASPECT: &str = PROFILE.aspect;
+    pub const MEGALOMANIA_ROOM: (i32, i32, i32, i32, i16) = PROFILE.megalomania_room;
+    pub const CAGE_REFLECTION: u32 = PROFILE.cage_reflection;
+    pub const MALICE_REFLECTION: u32 = PROFILE.malice_reflection;
+    pub const MALICE_ELEMENTS: [&str; 2] = PROFILE.malice_elements;
     pub const MEGALOMANIA_FORMS: [&str; 3] =
         [MEGALOMANIA_PURPLE, MEGALOMANIA_GREEN, MEGALOMANIA_BLUE];
 }

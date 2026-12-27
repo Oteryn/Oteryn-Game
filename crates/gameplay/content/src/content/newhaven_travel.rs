@@ -8,7 +8,11 @@ pub enum NewhavenRoute {
 
 mod source {
     type Departure<'a> = (&'a str, &'a str, (i32, i32, i16), u32);
-    include!(concat!(env!("OUT_DIR"), "/newhaven_routes.rs"));
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../content/npcs/newhaven-routes.json"),
+        departures: [(Key, Key, (i32, i32, i16), u32); 2],
+    );
+    pub const DEPARTURES: [Departure<'static>; 2] = PROFILE.departures;
 }
 use source::DEPARTURES;
 impl NewhavenRoute {
