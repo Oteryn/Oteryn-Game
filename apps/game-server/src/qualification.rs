@@ -3174,6 +3174,7 @@ pub(crate) fn decode_use_reply(
 /// The #823 `SEAM_PASS` client stages against one serving node.
 #[path = "qualification/client_phases/world.rs"]
 pub(crate) mod client_world;
+use client_world::SettledReply as _;
 
 #[path = "qualification/client_phases/negatives.rs"]
 mod client_negatives;
