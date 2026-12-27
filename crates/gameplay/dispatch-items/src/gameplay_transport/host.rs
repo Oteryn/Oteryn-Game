@@ -11,7 +11,7 @@ use crate::durability::house_hireling::HirelingLampInput;
 use crate::durability::item_loop_move::QuickLootInput;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{CurrentCharacterItemFence, InventoryItem};
-use crate::durability::item_use::{ItemUseInventory, ItemUseRequest};
+use crate::durability::item_use::ItemUseInventory;
 use crate::durability::map_item_mint::{MapItemMintError, MapItemMintRequest};
 use crate::durability::quest_state::collect_outcome::{CollectProbe, RecoverableCollectReceipt};
 use crate::durability::spell_owner_commit::SpellLanePermit;
@@ -103,15 +103,6 @@ pub trait ItemsHost: ImbuementHost + Sync {
         expected: Option<CurrentCharacterItemFence>,
         refusal: Option<RefusalDetail>,
     ) -> impl Future<Output = GemBuildAttempt>;
-
-    fn commit_kooldown_attempt(
-        &self,
-        actor: ExactActorRef,
-        command: UseCommand,
-        request: ItemUseRequest,
-        wire: &[u8],
-        permit: SpellLanePermit,
-    ) -> impl Future<Output = Result<UseOutcome, ()>>;
 
     fn committed_equipment_move(
         &self,
@@ -240,6 +231,8 @@ pub trait ItemsHost: ImbuementHost + Sync {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>;
 
     fn park_enchanting(pending: PendingEnchanting) -> Box<dyn Any + Send>;
+
+    fn park_kooldown_aid_read(attempt: ()) -> Box<dyn Any + Send>;
 
     fn press_hotkey_from_memory(
         &self,
