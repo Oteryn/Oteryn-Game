@@ -5,7 +5,6 @@ use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::character_equipment::MovementEquipmentSnapshot;
 use crate::foundation::{ExactActorRef, GameSessionId};
 use oteryn_gameplay_dispatch_movement::gameplay_transport::movement_equipment::MovementEquipmentRead;
-use std::sync::Arc;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) fn equipment_delta(

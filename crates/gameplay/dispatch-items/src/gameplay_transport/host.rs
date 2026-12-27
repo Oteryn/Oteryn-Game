@@ -36,6 +36,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::enchanting::P
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{
     EquipmentMove, EquipmentMoveResult, LoopMoveResult,
 };
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::condition_potions::PendingConditionPotion;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::StoredItems;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::{ItemKey, SessionItemView};
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
@@ -213,6 +214,9 @@ pub trait ItemsHost: ImbuementHost + Sync {
     fn optional_spell_lane_permit(
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>;
+
+    /// Keeps an attempt whose commit is not proven for the resolver of the spell lane.
+    fn park_condition_potion(attempt: PendingConditionPotion) -> Box<dyn std::any::Any + Send>;
 
     fn park_enchanting(pending: PendingEnchanting) -> Box<dyn Any + Send>;
 

@@ -36,6 +36,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::enchanting::P
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{
     EquipmentMove, EquipmentMoveResult, LoopMoveResult,
 };
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::condition_potions::PendingConditionPotion;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::StoredItems;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::{ItemKey, SessionItemView};
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
@@ -286,6 +287,10 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>
     {
         ComposedFreshAdmission::optional_spell_lane_permit(self)
+    }
+
+    fn park_condition_potion(attempt: PendingConditionPotion) -> Box<dyn std::any::Any + Send> {
+        super::item_use::condition_potions::park(attempt)
     }
 
     fn park_enchanting(pending: PendingEnchanting) -> Box<dyn Any + Send> {

@@ -2,11 +2,12 @@
 use super::connection::{UseCommand, UseOutcome};
 use super::item_view::ItemKey;
 use super::{AdmissionRetryBudget, ComposedFreshAdmission, connection};
+#[cfg(test)]
 use crate::durability::bed_sleep::{BedReservation, BedUseOutcome, BedUsePlacement};
+#[cfg(test)]
 use crate::durability::consume_transform::HouseActionContext;
 use crate::foundation::ExactActorRef;
 use oteryn_protocol_oteryn::bed::BedSleepIntent;
-use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_house::gameplay_transport::bed_sleep_production::*;
@@ -24,6 +25,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    #[cfg(test)]
     pub(super) async fn production_bed_skill(
         &self,
         actor: ExactActorRef,
@@ -37,6 +39,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    #[cfg(test)]
     pub(super) async fn production_bed_use(
         &self,
         admitted: connection::AdmittedSession,
@@ -56,16 +59,5 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         budget: &AdmissionRetryBudget<'_>,
     ) -> Result<(), connection::AdmissionRefusal> {
         self.house().reconcile_bed_use(lost, budget).await
-    }
-
-    pub(super) fn bed_use_placement(
-        &self,
-        runtime: &crate::foundation::ChannelRuntimeV1,
-        admitted: connection::AdmittedSession,
-        target: ItemKey,
-        changes: &[super::world_map::HouseBaseMapEntry],
-    ) -> Result<Option<BedUsePlacement>, UseDisposition> {
-        self.house()
-            .bed_use_placement(runtime, admitted, target, changes)
     }
 }

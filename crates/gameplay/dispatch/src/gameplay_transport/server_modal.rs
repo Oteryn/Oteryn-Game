@@ -3,6 +3,10 @@ use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection:
 use oteryn_protocol_oteryn::server_modal::input::{
     CAPABILITY_SERVER_MODAL_INPUT_V1, decode_answer_selected,
 };
+use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::BedUseError;
+use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::warning as package_warning;
+use oteryn_gameplay_dispatch_store::gameplay_transport::server_modal::store as package_store;
 use oteryn_protocol_oteryn::server_modal::CAPABILITY_SERVER_MODAL_V1;
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -11,26 +15,8 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::
 use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::owner;
 #[path = "server_modal/rules.rs"]
 mod rules;
-#[path = "server_modal/store.rs"]
-pub(super) mod store;
-#[path = "server_modal/warning.rs"]
-mod warning;
 #[cfg(test)]
 pub(super) use owner::ModalHub;
-
-/// A bundle binding failure requires a wire resync before another command can run.
-#[derive(Debug)]
-pub enum BedUseError {
-    Resync,
-    Refused(oteryn_protocol_oteryn::world_object::UseDisposition),
-    Unavailable,
-}
-
-impl From<crate::durability::DurabilityError> for BedUseError {
-    fn from(_: crate::durability::DurabilityError) -> Self {
-        Self::Unavailable
-    }
-}
 
 pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {
     base.iter()
@@ -47,7 +33,14 @@ pub(super) fn offer_bed_receipt(
     )
 }
 
-impl ComposedFreshAdmission<'_, '_, '_> {
+impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
+    fn modal_store(&self) -> Hosted<'_, 'a, 'f, 's, Self> {
+        Hosted {
+            owners: self,
+            host: self,
+        }
+    }
+
     async fn bed_receipt(
         &self,
         admitted: AdmittedSession,
@@ -165,13 +158,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if kind == oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY
             && oteryn_protocol_oteryn::server_modal::decode_query(payload).is_ok()
         {
-            warning::offer(self, admitted, root).await;
+            package_warning::offer(self, admitted, root).await;
         }
         if kind == oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION {
-            return store::start(self, admitted, root, payload).await;
+            return package_store::start(&self.modal_store(), admitted, root, payload).await;
         }
         if kind == oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_ANSWER
-            && let Some(reply) = store::answer(self, admitted, root, command_id, payload, original_payload).await
+            && let Some(reply) = package_store::answer(&self.modal_store(), admitted, root, command_id, payload, original_payload).await
         {
             return Some(reply);
         }
