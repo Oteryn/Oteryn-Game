@@ -48,7 +48,7 @@ fn a_full_npc_ignores_a_local_greeting_until_a_customer_says_farewell() {
     // The line itself is heard; the NPC does not answer it.
     said(first, "hello");
     let own_line = ("Aela".to_owned(), "hello".to_owned());
-    assert_eq!(texts(chat.drain(first.1)), [own_line.as_str()]);
+    assert_eq!(texts(chat.drain(first.1)), std::slice::from_ref(&own_line));
     assert_eq!(chat.engaged(first.1), None);
 
     said(second, "bye");
