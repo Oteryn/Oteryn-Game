@@ -21,11 +21,16 @@ use oteryn_protocol_oteryn::{world_object::UseDisposition, world_spatial::StepDi
 use std::time::{Duration, Instant};
 
 #[allow(
+    clippy::duplicate_mod,
     dead_code,
-    reason = "Only the raid combat setup and fight are shared. Enlistment must be earned here."
+    reason = "The raid cases mount the same file, in another partition. Only the raid combat setup and fight are shared. Enlistment must be earned here."
 )]
 #[path = "raid_live/defence.rs"]
 mod defence;
+#[allow(
+    clippy::duplicate_mod,
+    reason = "The raid cases mount the same file, in another partition."
+)]
 #[path = "raid_live/salgadora.rs"]
 mod salgadora;
 
