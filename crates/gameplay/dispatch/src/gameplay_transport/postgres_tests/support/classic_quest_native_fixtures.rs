@@ -1900,6 +1900,12 @@ async fn waterfall_pool(
     }
     assert_eq!(at(owner, admitted).await?, WATERFALL_UPPER_POOL);
 
+    // The jump from the top: the hole east of it drops onto the blocked cliff trigger, whose
+    // callback carries the player on into the pool.
+    relocate(owner, admitted, p(32965, 32626, 4)).await?;
+    step(owner, admitted, StepDirection::East).await?;
+    assert_eq!(at(owner, admitted).await?, WATERFALL_UPPER_POOL);
+
     // The floor-down tiles at z=5 and z=6 land on the splash tile at z=7.
     walk_to(owner, admitted, p(32968, 32629, 5), 0).await?;
     step(owner, admitted, StepDirection::South).await?;
