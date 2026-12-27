@@ -18,7 +18,12 @@ at 122% the command is
 
     python build_support/check_hud_map.py preview/hud.png 228 269 40
 
-The check covers 15 by 11 tiles. It exits with status 1 for any non-black
+For a preview that shows the red player marker, append --player. This
+requires one solid centred marker. Missing, damaged and off-centre markers
+fail validation. Select this mode before comparing renderer outputs, so
+a missing player cannot be mistaken for an empty map.
+
+The check covers 15 by 11 tiles. It exits with status 1 for any extra non-black
 pixel and prints the affected bounds (right and bottom exclusive). Adjust
 the origin and tile size after resizing or moving docks. Do not use this
 check on gameplay captures, which contain world graphics.
