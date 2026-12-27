@@ -2778,7 +2778,9 @@ mod consumable_recovery_tests {
                 .is_some_and(|(before, _)| before.contains("read_receipt("))
         );
 
-        let owner = include_str!("../../drome_cube_use/kooldown_aid.rs");
+        let owner = include_str!(
+            "../../../../../dispatch-items/src/gameplay_transport/item_use/drome_cube/ports/kooldown_aid.rs"
+        );
         let (_, recovery) = owner
             .split_once("Err(error) if item_use_commit_unknown(&error)")
             .unwrap_or_default();
@@ -2796,7 +2798,9 @@ mod consumable_recovery_tests {
                 .split_once("async fn commit_fluid_at")
                 .unwrap_or_default();
         let (_, wealth) = wealth.split_once("async fn item_use(").unwrap_or_default();
-        let aid = include_str!("../../drome_cube_use/kooldown_aid.rs");
+        let aid = include_str!(
+            "../../../../../dispatch-items/src/gameplay_transport/item_use/drome_cube/ports/kooldown_aid.rs"
+        );
         for owner in [wealth, fluid, aid] {
             assert!(
                 owner.contains("ConsumableSettlement::IssuedUnknown"),

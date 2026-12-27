@@ -1,5 +1,6 @@
 //! Gives `oteryn-gameplay-dispatch-items` what it needs from the composed admission.
 use super::ComposedFreshAdmission;
+use super::actor_spell::native_combat_cast::UnresolvedSpellCommit;
 use super::quest_callbacks::temporary_portal::CARRIED_PORTALS;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::domain::premium::PremiumGate;
@@ -11,7 +12,7 @@ use crate::durability::house_hireling::HirelingLampInput;
 use crate::durability::item_loop_move::QuickLootInput;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{CurrentCharacterItemFence, InventoryItem};
-use crate::durability::item_use::{ItemUseInventory, ItemUseRequest};
+use crate::durability::item_use::ItemUseInventory;
 use crate::durability::map_item_mint::{MapItemMintError, MapItemMintRequest};
 use crate::durability::quest_state::collect_outcome::{CollectProbe, RecoverableCollectReceipt};
 use crate::durability::spell_owner_commit::SpellLanePermit;
@@ -120,18 +121,6 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
             self, session, command, at_temple, expected, refusal,
         )
         .await
-    }
-
-    async fn commit_kooldown_attempt(
-        &self,
-        actor: ExactActorRef,
-        command: UseCommand,
-        request: ItemUseRequest,
-        wire: &[u8],
-        permit: SpellLanePermit,
-    ) -> Result<UseOutcome, ()> {
-        ComposedFreshAdmission::commit_kooldown_attempt(self, actor, command, request, wire, permit)
-            .await
     }
 
     async fn committed_equipment_move(
@@ -317,6 +306,11 @@ impl ItemsHost for ComposedFreshAdmission<'_, '_, '_> {
 
     fn park_enchanting(pending: PendingEnchanting) -> Box<dyn Any + Send> {
         super::item_craft::enchanting::park(pending)
+    }
+
+    fn park_kooldown_aid_read(attempt: ()) -> Box<dyn Any + Send> {
+        let () = attempt;
+        Box::new(UnresolvedSpellCommit::KooldownAidReadCancelled)
     }
 
     async fn press_hotkey_from_memory(

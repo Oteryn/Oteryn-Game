@@ -79,11 +79,11 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::ITEM
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::ItemUseGate;
 use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::{
-    ConsumableSettlement, UseSource, apply_effect, flask_plan, requirements_met, unix_ms,
+    UseSource, apply_effect, flask_plan, requirements_met, unix_ms,
 };
 #[cfg(test)]
 use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::{
-    FAIL_NEXT_CONSUMABLE_LOOKUP, STALL_NEXT_CONSUMABLE_ACK, drink_restore, fail_consumable_lookup, fluid_map_target_in_range,
+    FAIL_NEXT_CONSUMABLE_LOOKUP, STALL_NEXT_CONSUMABLE_ACK, drink_restore, fluid_map_target_in_range,
     fluid_source_subtype,
 };
 #[cfg(test)]
