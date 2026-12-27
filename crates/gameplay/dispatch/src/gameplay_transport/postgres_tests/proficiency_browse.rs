@@ -61,13 +61,18 @@ fn scenario() -> TestResult {
         let mut admitted = deps.admitted;
         owner.admit_progression_session(&mut admitted).await;
         let sword = "oteryn:item.tibia.i3264";
-        let sword_definition = generation
+        let index = generation
             .native_gameplay()
             .ok_or("native")?
             .item_index()
-            .ok_or("index")?
+            .ok_or("index")?;
+        let sword_definition = index
             .definition_ref("Item", sword, "definition-r1")
             .ok_or("sword reference")?;
+        // New Items shift the references, so read the sceptre's from the same index.
+        let sceptre_definition = index
+            .definition_ref("Item", "oteryn:item.tibia.i11692", "definition-r1")
+            .ok_or("sceptre reference")?;
         {
             let mut states = owner.states.proficiencies.lock().map_err(|_| "states")?;
             let state = states.entry(session).or_default();
@@ -124,7 +129,9 @@ fn scenario() -> TestResult {
                 .ok_or("sword index")?,
         )?;
         let sceptre_offset = u32::try_from(
-            keys.iter().position(|reference| *reference == 1660).ok_or("Snake God's Sceptre index")?,
+            keys.iter()
+                .position(|reference| *reference == sceptre_definition.get())
+                .ok_or("Snake God's Sceptre index")?,
         )?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
@@ -174,9 +181,15 @@ fn scenario() -> TestResult {
                     .is_none()
                 );
                 let sceptre = wire_query(
-                    client, 4, &sceptre_offset.to_be_bytes(), protocol::CommandStatus::Accepted,
-                ).await?.and_then(|page| page.rows.into_iter().next()).ok_or("Snake God's Sceptre row")?;
-                assert_eq!(sceptre.definition.get(), 1660);
+                    client,
+                    4,
+                    &sceptre_offset.to_be_bytes(),
+                    protocol::CommandStatus::Accepted,
+                )
+                .await?
+                .and_then(|page| page.rows.into_iter().next())
+                .ok_or("Snake God's Sceptre row")?;
+                assert_eq!(sceptre.definition, sceptre_definition);
                 assert_eq!(sceptre.name, "Snake God's Sceptre");
                 Ok(())
             })

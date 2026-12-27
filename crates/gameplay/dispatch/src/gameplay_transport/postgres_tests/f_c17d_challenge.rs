@@ -70,7 +70,7 @@ fn run_case(name: &'static str, vocation: &'static str) -> TestResult {
         .spawn(move || {
             run(async |admin| {
                 let harness =
-                    Harness::create_with_admission_seed(admin, "f_c17d_challenge", true, false)
+                    Harness::create_with_admission_seed(admin, "f_c17d_challenge", false, false)
                         .await?;
                 let result = scenario(&harness, vocation).await;
                 let cleanup = harness.cleanup().await;

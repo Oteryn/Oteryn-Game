@@ -439,6 +439,7 @@ async fn category_thresholds(
     fence: CurrentCharacterGameplayFence,
     bosses: &[BosstiaryBoss],
 ) -> TestResult {
+    use oteryn_gameplay_quests::quest::{native_kills, source_deaths};
     // TibiaWiki Cyclopedia#Bosstiary, categories and cumulative boss points.
     for (category, grid) in [
         ("bane", [(25_i64, 5_i64), (100, 20), (300, 50)]),
@@ -447,7 +448,15 @@ async fn category_thresholds(
     ] {
         let boss = bosses
             .iter()
-            .find(|b| b.category == category)
+            // A quest boss also owes quest credit, which this fixture's bare death lacks.
+            .find(|b| {
+                b.category == category
+                    && !owner.quest_catalogue.as_deref().map_or_else(
+                        || native_kills::tracks_creature(&b.key),
+                        |quests| native_kills::tracks_creature_for(quests, &b.key),
+                    )
+                    && !source_deaths::tracks_creature(&b.key)
+            })
             .ok_or("category boss")?;
         let mut prior_points = 0;
         for (index, (threshold, expected_points)) in grid.into_iter().enumerate() {
