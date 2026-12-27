@@ -930,7 +930,7 @@ fn dock_survives_widget_despawn_before_apply() {
     world.despawn(old);
     let unrelated = world.spawn_empty().id();
     replace_live_widgets(&mut world, pane, vec![old, keep]);
-    assert_eq!(world.get::<ChildOf>(keep).unwrap().parent(), pane);
+    assert_eq!(world.get::<ChildOf>(keep).map(ChildOf::parent), Some(pane));
     assert!(world.get::<ChildOf>(unrelated).is_none());
     world.despawn(pane);
     replace_live_widgets(&mut world, pane, vec![unrelated]);

@@ -184,12 +184,11 @@ pub(super) fn run(rx: Receiver<Msg>, tx: mpsc::Sender<Reply>) {
                         if let Some(last) = ring.back() {
                             session.write(last)?
                         }
-                        if session.started.elapsed() >= Duration::from_secs(600)
-                            || session.size > LIMIT - 4 * 1024 * 1024
+                        if (session.started.elapsed() >= Duration::from_secs(600)
+                            || session.size > LIMIT - 4 * 1024 * 1024)
+                            && let Some(s) = active.take()
                         {
-                            if let Some(s) = active.take() {
-                                return Ok(Some(s.finish()?));
-                            }
+                            return Ok(Some(s.finish()?));
                         }
                     }
                 }

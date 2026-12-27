@@ -164,12 +164,16 @@ mod tests {
     }
 
     #[test]
-    fn reopening_reuses_the_measurement_until_the_refresh_interval_expires() {
+    fn reopening_reuses_the_measurement_until_the_refresh_interval_expires()
+    -> Result<(), Box<dyn std::error::Error>> {
         let start = std::time::Instant::now();
         let mut cache = Cache::default();
         let mut rows = [row(true, &[1, 2]), row(true, &[1])];
         assert!(cache.bind(&mut rows, start));
-        rows[0].channels[0].ping.set(23).unwrap();
+        rows[0].channels[0]
+            .ping
+            .set(23)
+            .map_err(|_| "ping already measured")?;
         assert_eq!(rows[1].channels[0].ping_ms(), Some(23));
         let mut fresh_rows = [row(true, &[1, 3])];
         assert!(!cache.bind(&mut fresh_rows, start + std::time::Duration::from_secs(29)));
@@ -177,38 +181,42 @@ mod tests {
         assert_eq!(fresh_rows[0].channels[1].ping_ms(), None);
         assert!(cache.bind(&mut fresh_rows, start + PROBE_REFRESH_INTERVAL));
         assert_eq!(fresh_rows[0].channels[0].ping_ms(), None);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn publishes_one_measurement_per_eligible_edge_to_its_channels_only() {
+    async fn publishes_one_measurement_per_eligible_edge_to_its_channels_only()
+    -> Result<(), Box<dyn std::error::Error>> {
         let rows = [row(true, &[1, 2, 3, 4, 5]), row(false, &[6])];
         let mut probes = Vec::new();
         for (index, edge) in ["a", "a", "b", "slow"].into_iter().enumerate() {
             probes.push(ChannelProbe {
-                channel_id: parse_uuid_v7(&rows[0].channels[index].id).unwrap(),
-                probe_url: format!("https://{edge}.example.invalid/ping")
-                    .parse()
-                    .unwrap(),
+                channel_id: parse_uuid_v7(&rows[0].channels[index].id).ok_or("channel id")?,
+                probe_url: format!("https://{edge}.example.invalid/ping").parse()?,
             });
         }
         let mut unavailable = probes[0].clone();
-        unavailable.channel_id = parse_uuid_v7(&rows[1].channels[0].id).unwrap();
-        unavailable.probe_url = "https://not-owned.example.invalid/ping".parse().unwrap();
+        unavailable.channel_id = parse_uuid_v7(&rows[1].channels[0].id).ok_or("channel id")?;
+        unavailable.probe_url = "https://not-owned.example.invalid/ping".parse()?;
         probes.push(unavailable);
         let requests = AtomicUsize::new(0);
+        let unexpected = AtomicUsize::new(0);
         sample(&rows, &probes, |url| {
             requests.fetch_add(1, Ordering::SeqCst);
-            async move {
-                match url.host_str() {
-                    Some("a.example.invalid") => Some(24),
-                    Some("b.example.invalid") => Some(61),
-                    Some("slow.example.invalid") => None,
-                    _ => panic!("unexpected probe target"),
+            let reply = match url.host_str() {
+                Some("a.example.invalid") => Some(24),
+                Some("b.example.invalid") => Some(61),
+                Some("slow.example.invalid") => None,
+                _ => {
+                    unexpected.fetch_add(1, Ordering::SeqCst);
+                    None
                 }
-            }
+            };
+            async move { reply }
         })
         .await;
         assert_eq!(requests.load(Ordering::SeqCst), 3);
+        assert_eq!(unexpected.load(Ordering::SeqCst), 0);
         assert_eq!(
             rows[0]
                 .channels
@@ -218,5 +226,6 @@ mod tests {
             [Some(24), Some(24), Some(61), None, None]
         );
         assert_eq!(rows[1].channels[0].ping_ms(), None);
+        Ok(())
     }
 }

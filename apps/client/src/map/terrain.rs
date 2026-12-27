@@ -7,7 +7,7 @@ const SIDE: usize = CELL_PX as usize;
 const BYTES: usize = 4 * SIDE * SIDE;
 
 pub(super) fn terrain_pixels(mut rgba: Vec<u8>) -> Vec<u8> {
-    if rgba.len() != BYTES || rgba.chunks_exact(4).any(|p| p[3] != 255) {
+    if rgba.len() != BYTES || rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 255) {
         return rgba;
     }
     let mut source = [0u8; BYTES];
@@ -62,6 +62,6 @@ mod tests {
         assert!((140..190).contains(&filtered[at]));
         assert!(filtered[at + 2] > 0);
         assert!(filtered[at + 4] > 0);
-        assert!(filtered.chunks_exact(4).all(|p| p[3] == 255));
+        assert!(filtered.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
     }
 }

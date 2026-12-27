@@ -221,19 +221,26 @@ fn sync_window(
     }
 }
 
+/// Window chrome buttons with their interaction state.
+type ChromeButtons<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Hovered,
+        Has<Pressed>,
+        &'static mut ChromeButton,
+        &'static mut BackgroundColor,
+        &'static Children,
+    ),
+>;
+
 fn animate(
     time: Res<Time<Real>>,
     focus: Res<InputFocus>,
     focus_visible: Res<InputFocusVisible>,
     help: Option<Single<&Node, With<HelpPanel>>>,
-    mut buttons: Query<(
-        Entity,
-        &Hovered,
-        Has<Pressed>,
-        &mut ChromeButton,
-        &mut BackgroundColor,
-        &Children,
-    )>,
+    mut buttons: ChromeButtons,
     mut icons: Query<(&mut ImageNode, &mut UiTransform)>,
     mut captions: Query<&mut TextColor>,
 ) {

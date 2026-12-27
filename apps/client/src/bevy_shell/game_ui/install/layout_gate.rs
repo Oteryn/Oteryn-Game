@@ -36,6 +36,7 @@ fn removed<T: Component>(events: &mut RemovedComponents<T>) -> bool {
     changed
 }
 
+#[allow(clippy::too_many_arguments)] // Each removed layout component has its own event cursor.
 fn layout_dirty(
     nodes: Query<(), LayoutChanges>,
     rem: Option<Res<RemSize>>,

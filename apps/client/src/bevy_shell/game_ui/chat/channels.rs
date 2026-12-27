@@ -356,13 +356,14 @@ fn navigate(
 fn row_color(index: usize, selected: usize) -> Color {
     if index == selected {
         Color::srgba_u8(255, 255, 255, 34)
-    } else if index % 2 == 0 {
+    } else if index.is_multiple_of(2) {
         Color::srgb_u8(72, 72, 72)
     } else {
         Color::srgb_u8(65, 65, 65)
     }
 }
 
+#[allow(clippy::too_many_arguments)] // Rows, scroll, editor and focus of one channel dialog are separate queries.
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,

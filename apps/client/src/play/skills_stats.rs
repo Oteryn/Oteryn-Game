@@ -238,11 +238,13 @@ pub(super) fn confirmed_speed(
 }
 
 #[test]
-fn skills_speed_requires_the_confirmed_current_value() {
+fn skills_speed_requires_the_confirmed_current_value() -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_client_runtime::cyclopedia_character::{GeneralStats, MovementSpeed, TabView};
     let stats = GeneralStats::default();
     for vocation in [true, false] {
-        let mut bytes = TabView::GeneralStats(stats).encode().unwrap();
+        let mut bytes = TabView::GeneralStats(stats)
+            .encode()
+            .map_err(|_| "encoded statistics")?;
         if vocation {
             bytes.push(4);
         }
@@ -260,4 +262,5 @@ fn skills_speed_requires_the_confirmed_current_value() {
         bytes.pop();
         assert_eq!(confirmed_speed(&bytes, stats, vocation), None);
     }
+    Ok(())
 }

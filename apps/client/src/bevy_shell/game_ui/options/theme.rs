@@ -180,6 +180,25 @@ impl Ink {
     }
 }
 
+/// Shared frames with the state that picks their palette.
+type ThemedFrames<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ImageNode,
+        Has<WidgetFrame>,
+        Has<source::ButtonImages>,
+        Has<Pressed>,
+        Has<Checked>,
+        Option<&'static source::FramePalette>,
+    ),
+    (
+        With<source::Frame>,
+        Without<crate::bevy_shell::game_ui::analyser::Selector>,
+    ),
+>;
+
 fn frames(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
@@ -187,21 +206,7 @@ fn frames(
     skins: Option<Res<crate::bevy_shell::ui::Skins>>,
     parents: Query<&ChildOf>,
     roots: Query<(), Roots>,
-    frames: Query<
-        (
-            Entity,
-            &ImageNode,
-            Has<WidgetFrame>,
-            Has<source::ButtonImages>,
-            Has<Pressed>,
-            Has<Checked>,
-            Option<&source::FramePalette>,
-        ),
-        (
-            With<source::Frame>,
-            Without<crate::bevy_shell::game_ui::analyser::Selector>,
-        ),
-    >,
+    frames: ThemedFrames,
 ) {
     let Some(skins) = skins else { return };
     let theme = active(&owner);
@@ -259,6 +264,20 @@ fn picker_default(
             .any(|e| pickers.contains(e))
 }
 
+/// Themed surfaces with their current and original paint.
+type ThemedSurfaces<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Ref<'static, Surface>,
+        Option<&'static BackgroundColor>,
+        Option<&'static BackgroundGradient>,
+        Option<&'static BorderColor>,
+        Option<&'static OriginalSurface>,
+    ),
+>;
+
 fn surfaces(
     mut commands: Commands,
     parents: Query<&ChildOf>,
@@ -266,14 +285,7 @@ fn surfaces(
     owner: NonSend<HostOwner>,
     palette: Theme,
     mut last: Local<Option<InterfaceTheme>>,
-    query: Query<(
-        Entity,
-        Ref<Surface>,
-        Option<&BackgroundColor>,
-        Option<&BackgroundGradient>,
-        Option<&BorderColor>,
-        Option<&OriginalSurface>,
-    )>,
+    query: ThemedSurfaces,
 ) {
     let theme = active(&owner);
     let changed = last.replace(theme) != Some(theme) || palette.changed();
@@ -318,6 +330,20 @@ fn surfaces(
     }
 }
 
+/// Texts outside button captions with their current and original ink.
+type ThemedTexts<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<Ref<'static, Ink>>,
+        &'static mut TextColor,
+        Option<&'static OriginalInk>,
+    ),
+    Without<source::ButtonCaption>,
+>;
+
+#[allow(clippy::too_many_arguments)] // Ink scope depends on pickers, dialog roots, frames and the palette.
 fn inks(
     mut commands: Commands,
     pickers: Query<(), With<Picker>>,
@@ -327,15 +353,7 @@ fn inks(
     roots: Query<(), Roots>,
     frame_parents: Query<(), With<source::Frame>>,
     mut last: Local<Option<InterfaceTheme>>,
-    mut texts: Query<
-        (
-            Entity,
-            Option<Ref<Ink>>,
-            &mut TextColor,
-            Option<&OriginalInk>,
-        ),
-        Without<source::ButtonCaption>,
-    >,
+    mut texts: ThemedTexts,
 ) {
     let theme = active(&owner);
     let changed = last.replace(theme) != Some(theme) || palette.changed();
@@ -445,7 +463,10 @@ mod tests {
             Surface::Button.color(InterfaceTheme::Oteryn)
         );
         assert!(app.world().get::<source::FramePalette>(unrelated).is_none());
-        let custom = *app.world().get::<source::FramePalette>(scoped).unwrap();
+        let custom = *app
+            .world()
+            .get::<source::FramePalette>(scoped)
+            .ok_or("custom palette")?;
         app.world_mut().entity_mut(unrelated).insert(custom);
         app.world_mut().entity_mut(scoped).insert(Checked);
         app.world_mut()

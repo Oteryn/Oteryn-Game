@@ -116,6 +116,7 @@ pub(super) fn style_row(commands: &mut Commands, row: Entity, selected: bool, di
     }
 }
 
+#[allow(clippy::too_many_arguments)] // One button takes its choice, size and state from the caller.
 pub(super) fn button(
     commands: &mut Commands,
     _skin: &Skin,
@@ -347,6 +348,7 @@ pub(super) struct Directory<'a> {
     pub invalid: bool,
     pub rows: Vec<DirectoryRow<'a>>,
 }
+#[allow(clippy::too_many_arguments)] // The active request, its interaction state and shared art are separate resources.
 pub(super) fn render(
     commands: &mut Commands,
     skin: &Skin,

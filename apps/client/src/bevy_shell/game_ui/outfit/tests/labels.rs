@@ -44,11 +44,11 @@ fn palette_tabs_route_swatches_to_selected_part_only() -> Result<(), Box<dyn std
 }
 
 #[test]
-fn catalogue_labels_do_not_change_server_keys() {
+fn catalogue_labels_do_not_change_server_keys() -> Result<(), Box<dyn std::error::Error>> {
     let mut p = panel();
     let key = "oteryn:content.outfit.citizen_outfits";
     let mount = "oteryn:content.mount.night_horse";
-    let catalogue = p.catalogue.as_mut().expect("fixture");
+    let catalogue = p.catalogue.as_mut().ok_or("fixture")?;
     catalogue.outfits[0].key = key.into();
     catalogue.mounts.push(mount.into());
     assert_eq!(appearance_name(key), caption("Citizen"));
@@ -64,6 +64,7 @@ fn catalogue_labels_do_not_change_server_keys() {
     assert!(edit(&mut p, &Kind::Mount(mount.into())));
     assert_eq!(p.fields[0], key);
     assert_eq!(p.fields[2], mount);
+    Ok(())
 }
 
 #[test]

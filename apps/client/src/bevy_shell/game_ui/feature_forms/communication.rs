@@ -43,18 +43,20 @@ pub(super) struct CommunicationToggle(usize);
 #[derive(Component)]
 pub(super) struct CommunicationButton;
 
-pub(super) fn communication_buttons(
-    mut commands: Commands,
-    buttons: Query<
-        (
-            Entity,
-            Has<bevy::ui::Pressed>,
-            &bevy::picking::hover::Hovered,
-            Option<&source::FramePalette>,
-        ),
-        With<CommunicationButton>,
-    >,
-) {
+/// Communication buttons with the state that picks their palette.
+type CommunicationButtons<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Has<bevy::ui::Pressed>,
+        &'static bevy::picking::hover::Hovered,
+        Option<&'static source::FramePalette>,
+    ),
+    With<CommunicationButton>,
+>;
+
+pub(super) fn communication_buttons(mut commands: Commands, buttons: CommunicationButtons) {
     for (id, pressed, hovered, palette) in &buttons {
         let gray = |n| Color::srgb_u8(n, n, n);
         let style = source::FramePalette {

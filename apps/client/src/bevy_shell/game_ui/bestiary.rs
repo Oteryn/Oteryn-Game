@@ -140,6 +140,7 @@ pub(super) fn install(app: &mut App) {
         .add_message::<bevy::input::keyboard::KeyboardInput>()
         .add_systems(Update, (keyboard, project).chain());
 }
+#[allow(clippy::too_many_arguments)] // Projection owns the retained page, its search editor and input focus together.
 fn project(
     mut commands: Commands,
     page: Option<Res<super::cyclopedia_navigation::CharmPage>>,

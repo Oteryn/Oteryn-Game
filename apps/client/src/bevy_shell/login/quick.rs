@@ -97,6 +97,7 @@ fn escape(mut pop: ResMut<Popup>, keys: Option<Res<ButtonInput<KeyCode>>>) {
         back(&mut pop)
     }
 }
+#[allow(clippy::too_many_arguments)] // One observer routes every quick action behind the modal guard.
 fn click(
     e: On<Activate>,
     guard: ModalGuard,
@@ -186,6 +187,7 @@ fn click(
     }
     pop.open = Some((view, draft));
 }
+#[allow(clippy::too_many_arguments)] // One button takes its action, size and selected state from the caller.
 fn btn(
     c: &mut Commands,
     p: Entity,

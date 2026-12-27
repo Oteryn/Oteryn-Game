@@ -131,6 +131,7 @@ struct ShownWidgets<'w, 's> {
     controls: Query<'w, 's, (Entity, &'static Control)>,
 }
 
+#[allow(clippy::too_many_arguments)] // Projection owns the retained form, its fields and input focus together.
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,

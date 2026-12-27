@@ -60,7 +60,13 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
     let node = app.world().get::<Node>(window).ok_or("PvP layout")?;
     assert_eq!(node.width, px(192.));
     assert_eq!(node.min_height, px(80.));
-    assert_eq!(app.world().get::<GlobalZIndex>(window).unwrap().0, 150);
+    assert_eq!(
+        app.world()
+            .get::<GlobalZIndex>(window)
+            .ok_or("PvP z-index")?
+            .0,
+        150
+    );
     let toggle = app
         .world_mut()
         .query_filtered::<Entity, With<Toggle>>()

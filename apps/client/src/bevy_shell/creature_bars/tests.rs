@@ -281,11 +281,11 @@ fn dying_monster_loses_its_label_and_bar_without_shifting_the_player_mana_vertic
             .ok_or("missing mesh data")?;
         let Some(VertexAttributeValues::Float32x3(pos)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION)
         else {
-            panic!("missing positions")
+            return Err("missing positions".into());
         };
         let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
         else {
-            panic!("missing colors")
+            return Err("missing colors".into());
         };
         assert_eq!(pos.len(), if hp == 0 { 16 } else { 24 });
         assert_eq!(colors.len(), pos.len());
@@ -304,9 +304,11 @@ fn dying_monster_loses_its_label_and_bar_without_shifting_the_player_mana_vertic
     Ok(())
 }
 #[test]
-fn creature_bar_mesh_updates_for_light_only_changes_and_keeps_screen_position() {
+fn creature_bar_mesh_updates_for_light_only_changes_and_keeps_screen_position()
+-> Result<(), Box<dyn std::error::Error>> {
     use bevy::mesh::VertexAttributeValues;
     use oteryn_renderer::lighting::PointLight;
+    type Drawn = ([f32; 3], Vec<[f32; 4]>);
     let mut bar = Strip {
         corner: Vec2::new(-16., 3.),
         size: Vec2::new(32., 2.),
@@ -315,20 +317,20 @@ fn creature_bar_mesh_updates_for_light_only_changes_and_keeps_screen_position() 
         color: Color::srgb_u8(0, 0, 255),
         mana: true,
     };
-    let draw = |light: &mut BarLight, strip: &Strip| {
+    let draw = |light: &mut BarLight, strip: &Strip| -> Result<Drawn, &'static str> {
         let mut vertices = Vertices::default();
         light.emit(&mut vertices, strip);
         let mesh = vertices.mesh();
         let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
         else {
-            panic!("missing color")
+            return Err("missing color");
         };
         let Some(VertexAttributeValues::Float32x3(positions)) =
             mesh.attribute(Mesh::ATTRIBUTE_POSITION)
         else {
-            panic!("missing position")
+            return Err("missing position");
         };
-        (positions[0], colors.clone())
+        Ok((positions[0], colors.clone()))
     };
     let mut light = BarLight::default();
     let mut world = SceneLighting {
@@ -345,31 +347,32 @@ fn creature_bar_mesh_updates_for_light_only_changes_and_keeps_screen_position() 
     };
     assert!(light.sync(&world));
     assert!(!light.sync(&world));
-    let (position, lit) = draw(&mut light, &bar);
+    let (position, lit) = draw(&mut light, &bar)?;
     assert_eq!(lit.len(), 16);
     assert!(lit[0][2] > lit[13][2] && lit[0][2] < 1.);
     assert_eq!(lit[0][3], 1.);
     bar.at.x += 32.;
-    let (moved, darker) = draw(&mut light, &bar);
+    let (moved, darker) = draw(&mut light, &bar)?;
     assert_eq!(moved, position);
     assert!(darker[0][2] < lit[0][2]);
     world.sources[0].color = [255, 0, 0];
     assert!(light.sync(&world));
     assert!(
-        draw(&mut light, &bar)
+        draw(&mut light, &bar)?
             .1
             .iter()
             .all(|color| *color == [0., 0., 0., 1.])
     );
     world.ambient = [255; 3];
     assert!(light.sync(&world));
-    assert_eq!(draw(&mut light, &bar).1, vec![[0., 0., 1., 1.]; 4]);
+    assert_eq!(draw(&mut light, &bar)?.1, vec![[0., 0., 1., 1.]; 4]);
     bar.color = Color::srgb_u8(0, 188, 0);
     bar.mana = false;
     world.sources.clear();
     world.ambient = [128; 3];
     assert!(light.sync(&world));
-    let (_, green) = draw(&mut light, &bar);
+    let (_, green) = draw(&mut light, &bar)?;
     assert_eq!(green.len(), 4);
     assert!(green[0][1] > 0. && green[0][1] < bar.color.to_linear().green);
+    Ok(())
 }

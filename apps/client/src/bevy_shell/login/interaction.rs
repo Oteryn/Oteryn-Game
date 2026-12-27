@@ -17,6 +17,7 @@ pub(super) fn read_fields(
     }
 }
 
+#[allow(clippy::too_many_arguments)] // One observer routes every login control behind the modal guard.
 pub(super) fn activate(
     event: On<Activate>,
     controls: Query<&LoginControl>,

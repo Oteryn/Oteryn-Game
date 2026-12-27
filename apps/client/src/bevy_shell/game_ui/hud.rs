@@ -62,11 +62,19 @@ struct ExpertControls;
 #[derive(Resource, Default)]
 struct ExpertVisibility(Option<u64>);
 
+/// Combat controls outside the expert group.
+type ExpertToggles<'w, 's> = Query<
+    'w,
+    's,
+    (&'static HudAction, &'static Node),
+    (With<CombatControl>, Without<ExpertControls>),
+>;
+
 fn project_expert_group(
     owner: NonSend<HostOwner>,
     visibility: Res<ExpertVisibility>,
     widget: Res<EquipmentWidget>,
-    toggle: Query<(&HudAction, &Node), (With<CombatControl>, Without<ExpertControls>)>,
+    toggle: ExpertToggles,
     mut groups: Query<&mut Node, With<ExpertControls>>,
 ) {
     for mut group in &mut groups {

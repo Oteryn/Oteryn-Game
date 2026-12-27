@@ -357,7 +357,8 @@ fn overview_localizes_saved_vitals_and_profession_without_changing_server_data()
 }
 
 #[test]
-fn combat_stats_translate_all_sources_and_preserve_units() {
+fn combat_stats_translate_all_sources_and_preserve_units() -> Result<(), Box<dyn std::error::Error>>
+{
     use oteryn_client_runtime::cyclopedia_character::combat::{CombatStat, CombatStats};
     use oteryn_client_ui::localization::{Language, with_language};
     for (tab, key, value, expected) in [
@@ -380,8 +381,8 @@ fn combat_stats_translate_all_sources_and_preserve_units() {
             "Podwójne bogactwo: 70 s (pozostały czas)",
         ),
     ] {
-        let mut combat = CombatStats::new(tab, 1, 1, 1).expect("combat tab");
-        combat.set(key, value).expect("valid observation");
+        let mut combat = CombatStats::new(tab, 1, 1, 1).map_err(|_| "combat tab")?;
+        combat.set(key, value).map_err(|_| "valid observation")?;
         let panel = CyclopediaCharacterPanel {
             tab,
             combat: Some(combat),
@@ -403,4 +404,5 @@ fn combat_stats_translate_all_sources_and_preserve_units() {
             }
         });
     }
+    Ok(())
 }

@@ -158,6 +158,7 @@ pub(super) fn skin_window(commands: &mut Commands, parent: Entity) {
         }
     });
 }
+#[allow(clippy::too_many_arguments)] // One observer routes every Cyclopedia subject to its own page state.
 fn activate(
     event: On<Activate>,
     buttons: Query<&SubjectButton>,
@@ -551,15 +552,22 @@ pub(super) fn icon_bar(
         source::button_caption(Destination::Back.caption(current()), skin.font.clone()),
     ));
 }
-pub(super) fn strip_feedback(
-    mut icons: Query<(
-        &ChildOf,
-        &StripIcon,
-        &bevy::picking::hover::Hovered,
+/// Navigation strip icons with their interaction state.
+type StripIcons<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static ChildOf,
+        &'static StripIcon,
+        &'static bevy::picking::hover::Hovered,
         Has<bevy::ui::Pressed>,
-        &mut BorderColor,
-        &mut BackgroundColor,
-    )>,
+        &'static mut BorderColor,
+        &'static mut BackgroundColor,
+    ),
+>;
+
+pub(super) fn strip_feedback(
+    mut icons: StripIcons,
     mut labels: Query<(&ChildOf, &StripLabel, &mut Text)>,
 ) {
     if labels.is_empty() {

@@ -13,6 +13,7 @@ fn vital_ramp([top, middle, highlight, base]: [[u8; 3]; 4]) -> BackgroundGradien
     ]))
 }
 
+#[allow(clippy::too_many_arguments)] // Setup builds every HUD region from its optional containers once.
 pub(super) fn setup(
     mut commands: Commands,
     regions: Res<super::super::GameRegions>,
@@ -511,12 +512,20 @@ fn compact_resource_labels_preserve_all_values() {
     assert_eq!(resource_caption(&[], true, 2), "");
 }
 
+/// Resource captions, disjoint from the vitals grid.
+type ResourceLines<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut Node, &'static mut Text),
+    (With<ResourceLine>, Without<VitalsGrid>),
+>;
+
 pub(super) fn project_resources(
     typography: Option<Res<source::Typography>>,
     owner: NonSend<HostOwner>,
     mut stamina_poll: Local<Option<(u64, std::time::Instant)>>,
     mut grids: Query<&mut Node, With<VitalsGrid>>,
-    mut resources: Query<(&mut Node, &mut Text), (With<ResourceLine>, Without<VitalsGrid>)>,
+    mut resources: ResourceLines,
 ) {
     let Some(play) = &owner.play else {
         return;

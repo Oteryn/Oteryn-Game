@@ -67,10 +67,14 @@ fn request(
     }
 }
 
+/// Subarea captions, disjoint from their rows.
+type AreaTexts<'w, 's> =
+    Query<'w, 's, (&'static mut Text, &'static mut Node), (With<AreaText>, Without<AreaRow>)>;
+
 pub(super) fn project(
     owner: NonSend<HostOwner>,
     mut rows: Query<(&mut Node, &AreaRow)>,
-    mut texts: Query<(&mut Text, &mut Node), (With<AreaText>, Without<AreaRow>)>,
+    mut texts: AreaTexts,
 ) {
     let Some(play) = &owner.play else { return };
     let (selected, status) = play.link.subarea_status();

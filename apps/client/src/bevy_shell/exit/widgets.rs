@@ -46,6 +46,10 @@ pub(super) fn setup(mut commands: Commands) {
         BackgroundColor(Color::srgba_u8(0, 0, 0, 90)),
     ));
 }
+/// Any button that answers the exit dialog.
+type ReplyButtons<'w, 's> = Query<'w, 's, (), Or<(With<Reply>, With<Logout>)>>;
+
+#[allow(clippy::too_many_arguments)] // Projection owns the dialog state, its overlay and input focus together.
 pub(super) fn project(
     mut commands: Commands,
     mut state: ResMut<State>,
@@ -53,7 +57,7 @@ pub(super) fn project(
     layout: Res<template::Template>,
     owner: NonSend<HostOwner>,
     mut overlays: Query<(Entity, &mut Node), With<Overlay>>,
-    replies: Query<(), Or<(With<Reply>, With<Logout>)>>,
+    replies: ReplyButtons,
     mut focus: ResMut<InputFocus>,
 ) {
     let mut root = None;

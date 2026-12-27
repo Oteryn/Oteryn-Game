@@ -15,7 +15,7 @@ fn caption_transform(available: f32, text: f32) -> UiTransform {
     transform
 }
 
-#[allow(clippy::type_complexity)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)] // Captions and their glyph marks share one battle row.
 pub(in crate::bevy_shell::game_ui::hud) fn captions(
     owner: NonSend<HostOwner>,
     mut captions: Query<(

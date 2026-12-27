@@ -104,6 +104,7 @@ pub(super) fn health_colour(current: u32, maximum: u32) -> Color {
 #[derive(Component)]
 struct ArcOverlay;
 
+#[allow(clippy::too_many_arguments)] // The arc layer combines viewport, window scale, image and overlay state.
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
@@ -552,7 +553,9 @@ mod tests {
             .data
             .as_ref()
             .ok_or("pixels")?
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .enumerate()
         {
             if pixel[3] == 0 {

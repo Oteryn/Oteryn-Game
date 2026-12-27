@@ -192,6 +192,7 @@ pub(super) fn install(app: &mut App) {
     app.init_resource::<Dashboard>()
         .add_systems(First, tick.after(super::super::frame_profile::begin));
 }
+#[allow(clippy::too_many_arguments)] // One capture tick samples every measured resource at the same frame.
 fn tick(
     mut local: Local<Option<State>>,
     mut dash: ResMut<Dashboard>,
@@ -474,9 +475,10 @@ fn tick(
         (
             "Pliki".into(),
             format!(
-                "I/O procesu obejmuje także inne urządzenia.\n{}\n{}",
+                "I/O procesu obejmuje także inne urządzenia.\n{}\n{}\n{}",
                 pretty(&s.machine, disk),
-                format!("{}\n{}", pretty(&files, all), pretty(&assets, all))
+                pretty(&files, all),
+                pretty(&assets, all)
             ),
         ),
         (

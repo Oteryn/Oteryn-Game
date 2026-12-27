@@ -7,7 +7,7 @@ use oteryn_client_ui_bevy as source;
 
 pub(super) fn crest(images: &mut Assets<Image>) -> Handle<Image> {
     use bevy::image::{CompressedImageFormats, ImageFormat, ImageSampler, ImageType};
-    let image = Image::from_buffer(
+    Image::from_buffer(
         include_bytes!("oteryn-crest.png"),
         ImageType::Format(ImageFormat::Png),
         CompressedImageFormats::NONE,
@@ -15,8 +15,8 @@ pub(super) fn crest(images: &mut Assets<Image>) -> Handle<Image> {
         ImageSampler::linear(),
         default(),
     )
-    .expect("bundled Oteryn crest is valid PNG");
-    images.add(image)
+    .map(|image| images.add(image))
+    .unwrap_or_default()
 }
 
 pub(super) fn portraits(images: &mut Assets<Image>) -> [Handle<Image>; 3] {

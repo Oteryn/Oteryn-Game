@@ -130,29 +130,30 @@ mod tests {
         }
     }
     #[test]
-    fn real_file_reload() {
+    fn real_file_reload() -> Result<(), Box<dyn std::error::Error>> {
         let path = std::env::temp_dir().join(format!("oteryn-preview-{}.otui", std::process::id()));
-        let write = |s: &str| std::fs::write(&path, s).unwrap();
-        write(SOURCE);
+        let write = |s: &str| std::fs::write(&path, s);
+        write(SOURCE)?;
         let preview = Preview::watch(path.clone());
-        let wait = |cell| {
+        let wait = |cell| -> Result<(), String> {
             for _ in 0..60 {
                 if preview.current() == Some(Layout { cell, gap: 2 }) {
-                    return;
+                    return Ok(());
                 }
                 std::thread::sleep(Duration::from_millis(30));
             }
-            panic!("layout did not switch to {cell}");
+            Err(format!("layout did not switch to {cell}"))
         };
-        wait(20);
-        write("broken");
+        wait(20)?;
+        write("broken")?;
         std::thread::sleep(Duration::from_millis(550));
-        wait(20);
-        write(&SOURCE.replace("cell-size: 20 20", "cell-size: 16 16"));
-        wait(16);
-        write(SOURCE);
-        wait(20);
+        wait(20)?;
+        write(&SOURCE.replace("cell-size: 20 20", "cell-size: 16 16"))?;
+        wait(16)?;
+        write(SOURCE)?;
+        wait(20)?;
         drop(preview);
-        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(path)?;
+        Ok(())
     }
 }

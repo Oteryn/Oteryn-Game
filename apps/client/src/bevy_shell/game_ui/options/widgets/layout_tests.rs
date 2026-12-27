@@ -341,21 +341,19 @@ fn graphics_help_is_scoped_to_the_page_and_available_in_basic_options() -> TestR
     });
     app.update();
     // Only fullscreen is shared with the compact Graphics section.
-    for id in ["graphics.fullscreen"] {
-        let help = row(&mut app, &format!("{id}.help"))?;
-        let detail = row(&mut app, &format!("{id}.help.text"))?;
-        assert_eq!(
-            app.world().get::<Node>(detail).ok_or("help node")?.display,
-            Display::None
-        );
-        app.world_mut()
-            .trigger(bevy::ui_widgets::Activate { entity: help });
-        app.update();
-        assert_eq!(
-            app.world().get::<Node>(detail).ok_or("help node")?.display,
-            Display::Flex
-        );
-    }
+    let help = row(&mut app, "graphics.fullscreen.help")?;
+    let detail = row(&mut app, "graphics.fullscreen.help.text")?;
+    assert_eq!(
+        app.world().get::<Node>(detail).ok_or("help node")?.display,
+        Display::None
+    );
+    app.world_mut()
+        .trigger(bevy::ui_widgets::Activate { entity: help });
+    app.update();
+    assert_eq!(
+        app.world().get::<Node>(detail).ok_or("help node")?.display,
+        Display::Flex
+    );
     let cancel = row(&mut app, "options.cancel")?;
     app.world_mut()
         .trigger(bevy::ui_widgets::Activate { entity: cancel });

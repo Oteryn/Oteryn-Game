@@ -133,6 +133,7 @@ pub(super) fn poll(mut owner: NonSendMut<HostOwner>) {
     owner.selection.poll();
 }
 
+#[allow(clippy::too_many_arguments)] // Projection owns the picker state, its shared art, focus and live pings together.
 pub(super) fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,

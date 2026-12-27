@@ -269,8 +269,10 @@ fn a_resized_backdrop_addresses_the_grown_atlas() -> Result<(), Box<dyn std::err
 
 #[test]
 fn fullscreen_map_zoom_keeps_square_tiles_inside_the_hud() {
-    let mut graphics = crate::play::GraphicsPreferences::default();
-    graphics.fullscreen = true;
+    let mut graphics = crate::play::GraphicsPreferences {
+        fullscreen: true,
+        ..Default::default()
+    };
     assert_eq!(graphics.tile_pixels(100, [3200, 1100]), 100);
     assert_eq!(graphics.tile_pixels(80, [3200, 1100]), 80);
     graphics.fit_viewport = true;

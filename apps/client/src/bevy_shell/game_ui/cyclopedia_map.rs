@@ -95,10 +95,10 @@ fn fit_canvas(
         let size = node.size() * node.inverse_scale_factor();
         let scale = (size.x / 640.).min(size.y / 480.).max(0.001);
         for child in children.iter() {
-            if let Ok(mut transform) = transforms.get_mut(child) {
-                if transform.scale != Vec2::splat(scale) {
-                    transform.scale = Vec2::splat(scale);
-                }
+            if let Ok(mut transform) = transforms.get_mut(child)
+                && transform.scale != Vec2::splat(scale)
+            {
+                transform.scale = Vec2::splat(scale);
             }
         }
     }
@@ -301,6 +301,7 @@ fn remove_root(
         commands.entity(root).despawn();
     }
 }
+#[allow(clippy::too_many_arguments)] // Projection owns the retained map, donation editor, scroll and focus together.
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,

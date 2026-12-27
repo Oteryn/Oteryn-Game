@@ -92,8 +92,10 @@ fn read(root: &Path, path: &str) -> Option<Image> {
     let bytes = std::fs::read(file).ok()?;
     if bytes.len() < 24
         || bytes[16..24]
-            .chunks_exact(4)
-            .any(|p| u32::from_be_bytes(p.try_into().unwrap()) > 128)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| u32::from_be_bytes(*p) > 128)
     {
         return None;
     }

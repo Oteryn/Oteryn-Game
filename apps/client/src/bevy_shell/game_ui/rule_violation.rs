@@ -621,6 +621,7 @@ fn activate(
         }
     }
 }
+#[allow(clippy::too_many_arguments)] // Fields, controls, colours and status of one form are separate queries.
 fn sync(
     mut commands: Commands,
     owner: NonSend<HostOwner>,

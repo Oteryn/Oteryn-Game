@@ -12,13 +12,9 @@ pub(super) fn party(
         return vec![];
     }
     let interval = panel.party_interval;
-    let seconds = interval.map(|i| i.elapsed_seconds).or_else(|| {
-        panel
-            .party
-            .iter()
-            .map(|m| u64::from(m.elapsed_seconds))
-            .max()
-    });
+    let seconds = interval
+        .map(|i| i.elapsed_seconds)
+        .or_else(|| panel.party.iter().map(|m| m.elapsed_seconds).max());
     let source = match interval.map(|i| i.source) {
         Some(ValuationSource::Leader) => l("Leader", "Lider"),
         Some(ValuationSource::Market) => l("Market", "Rynek"),
