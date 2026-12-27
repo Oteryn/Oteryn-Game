@@ -3,7 +3,7 @@
 //! no runtime lock is acquired while the SQL reward transaction holds its locks.
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::quest_state::{QuestCause, QuestTransitionRequest};
-use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef};
+use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_domain::domain::condition::{ConditionType, DotElement, StatusKind};
 use oteryn_gameplay_foundation::foundation::condition::ConditionStore;
@@ -21,6 +21,34 @@ pub struct QuestActorConditionProof {
     generation: [u8; 32],
     active: BTreeSet<ActorConditionRequirement>,
 }
+
+/// The quest conditions `actor` shows now. A dialogue row reads them to choose its words;
+/// they authorize no write.
+pub fn active_conditions(
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    spell_conditions: &ConditionStore<String>,
+    now: u64,
+) -> Option<BTreeSet<ActorConditionRequirement>> {
+    let conditions = runtime
+        .actor_conditions_at(actor, Some(session), now)
+        .ok()?;
+    Some(
+        conditions
+            .visible_statuses(now)
+            .chain(spell_conditions.visible_statuses(now))
+            .filter_map(|(kind, _)| match kind {
+                ConditionType::DamageOverTime(DotElement::Fire) => {
+                    Some(ActorConditionRequirement::Fire)
+                }
+                ConditionType::Status(StatusKind::Drunk) => Some(ActorConditionRequirement::Drunk),
+                _ => None,
+            })
+            .collect(),
+    )
+}
+
 impl QuestActorConditionProof {
     /// The caller retains runtime -> current player-state locks while sampling.
     #[allow(
@@ -47,20 +75,13 @@ impl QuestActorConditionProof {
         {
             return None;
         }
-        let conditions = runtime
-            .actor_conditions_at(actor, Some(fence.game_session_id), now)
-            .ok()?;
-        let active = conditions
-            .visible_statuses(now)
-            .chain(spell_conditions.visible_statuses(now))
-            .filter_map(|(kind, _)| match kind {
-                ConditionType::DamageOverTime(DotElement::Fire) => {
-                    Some(ActorConditionRequirement::Fire)
-                }
-                ConditionType::Status(StatusKind::Drunk) => Some(ActorConditionRequirement::Drunk),
-                _ => None,
-            })
-            .collect();
+        let active = active_conditions(
+            runtime,
+            actor,
+            fence.game_session_id,
+            spell_conditions,
+            now,
+        )?;
         Some(Self {
             fence,
             cause: QuestCause::Command(command),

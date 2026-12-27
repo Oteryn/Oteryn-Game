@@ -239,6 +239,7 @@ pub mod host;
 mod isle_of_evil;
 pub mod jimmy;
 mod liquid_black;
+pub mod local_greeting;
 mod magic_effects;
 mod marriage;
 mod monk;

@@ -57,6 +57,11 @@ impl Step {
         self
     }
 
+    /// A step that commits a quest transition, not only a line and its topic.
+    pub(super) fn writes(&self) -> bool {
+        self.transition.is_some()
+    }
+
     pub(super) fn append_reply(&mut self, lines: &[&str]) {
         self.reply
             .extend(lines.iter().map(|line| (*line).to_owned()));

@@ -283,7 +283,11 @@ impl SocialHost for ComposedFreshAdmission<'_, '_, '_> {
         )
     }
 
-    async fn local_iriana_greeting(
+    fn has_quest_greeting(&self, npc: &str) -> bool {
+        crate::gameplay_transport::npc_command::local_greeting::has_quest_greeting(self, npc)
+    }
+
+    async fn local_quest_greeting(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
@@ -291,7 +295,7 @@ impl SocialHost for ComposedFreshAdmission<'_, '_, '_> {
         joined: u64,
         intent: oteryn_protocol_oteryn::npc_service::NpcTalkIntent,
     ) -> Result<Option<Vec<String>>, ()> {
-        ComposedFreshAdmission::local_iriana_greeting(
+        ComposedFreshAdmission::local_quest_greeting(
             self, actor, session, command_id, joined, intent,
         )
         .await
