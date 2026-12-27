@@ -451,6 +451,7 @@ async fn spawn_journey(
         Ok(events)
     })
     .await?;
+    let killed_at = tokio::time::Instant::now();
     // The exact death receipt binds the corpse to this target and attacker even
     // when the visibility owner coalesces the Rat's final movement with removal.
     let death = committed_hunt_death(
@@ -496,8 +497,15 @@ async fn spawn_journey(
     if !spawn_visible(tile(client.world_spatial().actor_position)?, spawn) {
         return Err("waiting position is outside the authored spawn's interest".into());
     }
-    let blocked_until =
-        tokio::time::Instant::now() + Duration::from_millis(u64::from(respawn_ms) + 1_000);
+    // The authored delay runs from the death, not from its receipt. A Rat is not held back by a
+    // player nearby, so its replacement comes when the warning after the delay has ended.
+    let blocked_until = killed_at + Duration::from_millis(u64::from(respawn_ms) + 1_000);
+    if tokio::time::Instant::now() >= blocked_until {
+        return Err(
+            "the death receipt or the corpse came after the respawn delay, so the refusal was not observed"
+                .into(),
+        );
+    }
     verdict::Harness::global().bounded_wait(blocked_until, "bounded-observation");
     while tokio::time::Instant::now() < blocked_until {
         pump(client).await?;

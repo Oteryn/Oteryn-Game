@@ -57,9 +57,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         let direct = target.is_none() && added_key.is_none();
         let mut tools = Vec::new();
-        // A row without its own carried-tool route leaves the USE to the rows and
-        // scripts below first, and only then takes its tool.
-        let mut routed = false;
         if let Some(target) = target {
             let view =
                 oteryn_gameplay_dispatch_core::gameplay_transport::world_map::MapViewSource {
@@ -82,15 +79,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 return Ok(None);
             };
             tools.extend(callbacks.iter().filter_map(|callback| {
-                (crate::gameplay_transport::mount_taming::quest_objects::takes_tool(callback)
+                (crate::gameplay_transport::mount_taming::quest_objects::accepts(callback)
                     && (intent.use_with_position.is_none()
                         || callback.effects.pour_fluid.is_some())
                     && matches(map, callback, resolved.placement_key))
-                .then(|| {
-                    routed |=
-                        crate::gameplay_transport::mount_taming::quest_objects::accepts(callback)
-                })?;
-                Some((
+                .then_some((
                     callback.item_on_target.as_ref()?,
                     resolved.placement_key,
                     callback.effects.pour_fluid,
@@ -152,8 +145,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .map(u64::from_be_bytes),
             None => added_key,
         };
-        let unrouted = target.is_some() && !routed;
-        if tools.is_empty() || unrouted {
+        if tools.is_empty() {
             let Some(key) = shown_key else {
                 return Ok(None);
             };
@@ -161,12 +153,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             if let Some(answer) = Box::pin(rest).await? {
                 return Ok(Some(answer));
             }
-            let script = self
+            return Ok(self
                 .use_tool_script(actor, command, intent, source, key)
-                .await;
-            if tools.is_empty() || script.is_some() {
-                return Ok(script);
-            }
+                .await);
         }
         let Some(fence) = command.item_fence else {
             return Ok(Some(self.host.outcome(UseDisposition::Rejected)));
@@ -227,9 +216,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .then_some((item, required, key, roll))
             });
         let Some((selected, required, key, roll)) = selected else {
-            if unrouted {
-                return Ok(None);
-            }
             if tools.iter().all(|(tool, _, _, _)| {
                 oteryn_gameplay_quests::quest::world_callbacks::timira_water::is_dump_tool(tool)
             }) {
@@ -247,11 +233,26 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     return Ok(Some(answer));
                 }
             }
-            // A different liquid retains the ordinary map-fluid route.
-            return Ok(
-                (target.is_some() && tools.iter().any(|(_, _, fluid, _)| fluid.is_none()))
-                    .then(|| self.host.outcome(UseDisposition::NothingToUse)),
-            );
+            // A hotkey for this quest's own missing tool has no carried source.
+            // The ordinary craft fallback would request a map resync for it.
+            if let UseTarget::ItemByDefinition(wanted) = intent.target
+                && let Some((key, _)) = self
+                    .active_generation
+                    .and_then(crate::content::ActiveGeneration::native_gameplay)
+                    .and_then(|native| native.item_index())
+                    .and_then(|index| index.definition_at(wanted))
+                && tools.iter().any(|(required, _, fluid, _)| {
+                    fluid.is_none()
+                        && crate::gameplay_transport::mount_taming::quest_objects::is_required_tool(
+                            required, key,
+                        )
+                })
+            {
+                return Ok(Some(self.host.outcome(UseDisposition::NothingToUse)));
+            }
+            // A quest row on this object owns only its own tool: a rod, a vessel or a key
+            // keeps its ordinary handler there, which also gives the refusal.
+            return Ok(None);
         };
         let weapon_attack = if roll {
             let definition = &selected.definition;
