@@ -71,6 +71,27 @@ impl AdmissionOwners<'_, '_, '_> {
         Ok(self.assignment_is_current(assignment).await)
     }
 
+    /// Whether this channel is still the one to reserve on. The admission commit proves the
+    /// assignment again under its locks, so this read stays off the write connection, and a
+    /// busy one repeats this read instead of the whole admission round before it.
+    async fn reservation_precondition(
+        &self,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> Result<(), AdmissionRefusal> {
+        loop {
+            match self.observed_assignment_precondition().await {
+                Ok(true) => return Ok(()),
+                Ok(false) => return Err(AdmissionRefusal::Rejected),
+                Err(_) => {
+                    let busy = AdmissionRefusal::Unavailable;
+                    if !budget.retries_unavailable(busy).await {
+                        return Err(busy);
+                    }
+                }
+            }
+        }
+    }
+
     /// Commit the reserved actor of a fresh admission. S15a: the commit starts Crystal's login
     /// protection on the owner clock (`protocolgame.cpp:834` sets `lastLoad` on login), so
     /// monsters skip the new player for `loginProtectionPeriod` (10 s, `config.lua.dist:61`).
@@ -176,9 +197,9 @@ impl AdmissionOwners<'_, '_, '_> {
         game_session_id: GameSessionId,
         queue_key: [u8; 32],
         account: [u8; 16],
-        deadline: tokio::time::Instant,
+        budget: &AdmissionRetryBudget<'_>,
     ) -> Result<PlayerActorReservation, AdmissionRefusal> {
-        self.reserve_precondition().await?;
+        self.reservation_precondition(budget).await?;
         let premium = if !self.premium_only && self.premium_coordinator.is_some() {
             {
                 let mut runtime = self.runtime.lock().await;
@@ -197,12 +218,12 @@ impl AdmissionOwners<'_, '_, '_> {
                 }
             }
             let premium = self
-                .queue_premium_current(account, game_session_id, deadline)
+                .queue_premium_current(account, game_session_id, budget.deadline)
                 .await;
-            if tokio::time::Instant::now() >= deadline {
+            if tokio::time::Instant::now() >= budget.deadline {
                 return Err(AdmissionRefusal::Unavailable);
             }
-            self.reserve_precondition().await?;
+            self.reservation_precondition(budget).await?;
             premium
         } else {
             // A Premium-only channel has already checked entitlement for this attempt.
