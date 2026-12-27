@@ -123,7 +123,20 @@ impl BundleFacts {
         }
         // Quest rows put these on the map later. An appearance that the base palette has keeps
         // the palette's own facts.
-        for appearance in oteryn_gameplay_quests::quest::creature_steps::shown_later() {
+        // A timed tool transform can light an object whose lit form is never placed
+        // on the base map (authored-world-callbacks.json, Ferumbras basins).
+        let callbacks = oteryn_gameplay_quests::quest::world_callbacks::embedded_callbacks()
+            .map_err(|error| LoadError::Bundle(oteryn_world_bundle::Error::Format(error)))?;
+        let mut shown_later = oteryn_gameplay_quests::quest::creature_steps::shown_later();
+        shown_later.extend(callbacks.iter().filter_map(|row| {
+            row.effects.reset_after_ms?;
+            let tool = row
+                .item_on_target
+                .as_ref()
+                .filter(|tool| tool.selected_instance)?;
+            tool.target_replacement.or(row.effects.transform)
+        }));
+        for appearance in shown_later {
             if movement_definitions.contains_key(&appearance)
                 || palette
                     .iter()

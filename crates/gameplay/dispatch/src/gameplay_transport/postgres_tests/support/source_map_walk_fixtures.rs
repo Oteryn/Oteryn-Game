@@ -60,15 +60,23 @@ fn local(at: TilePos) -> MovementLocalPosition {
 
 /// Runs the case, or nothing where the lane has no PostgreSQL.
 pub(super) fn walk(name: &'static str, place: Place, case: Case) -> TestResult {
+    run_walk(name, place, case, false)
+}
+
+pub(super) fn walk_premium(name: &'static str, place: Place, case: Case) -> TestResult {
+    run_walk(name, place, case, true)
+}
+
+fn run_walk(name: &'static str, place: Place, case: Case, premium: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
-        super::fixture::run(async |admin| scenario(admin, place, case).await)
+        super::fixture::run(async |admin| scenario(admin, place, case, premium).await)
     })
 }
 
-async fn scenario(admin: String, place: Place, case: Case) -> TestResult {
+async fn scenario(admin: String, place: Place, case: Case, premium: bool) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, "source_map_walk", false, false).await?;
     let fresh = prepare_current_session(&h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -131,7 +139,16 @@ async fn scenario(admin: String, place: Place, case: Case) -> TestResult {
         .bind(generation.identity().server_artifact_digest().as_slice())
         .bind(generation.identity().client_artifact_digest().as_slice()).bind(frame.as_slice())
         .execute(&h.pool).await?;
+    let coordinator = if premium {
+        Some(super::qengine_endgame_stories_fixtures::current_premium(&h).await?)
+    } else {
+        None
+    };
     let mut owner = deps.owner(&h, &authority);
+    if let Some(coordinator) = &coordinator {
+        owner.premium_coordinator = Some(coordinator);
+        owner.admit_premium(id(40), admitted.game_session_id);
+    }
     owner.active_generation = Some(generation);
     owner.movement_cells = (&cells).into();
     owner.quest_catalogue = Some(Arc::new(
@@ -316,13 +333,12 @@ impl Walk<'_, '_, '_, '_> {
             use_with_position: None,
         })
         .map_err(debug)?;
-        let (next, result, _) = super::rust_lottery_fixtures::exchange(
+        let (next, result, _) = super::rust_lottery_fixtures::exchange_latest_source(
             self.owner,
             *self.admitted,
             self.next(),
             &payload,
             Some(reference),
-            None,
         )
         .await?;
         *self.admitted = next;
@@ -365,7 +381,12 @@ impl Walk<'_, '_, '_, '_> {
             &tracks,
             199,
         )
-        .await
+        .await?;
+        // A row for the rest is chosen by the copy that the session keeps.
+        self.owner
+            .refresh_quest_session(self.admitted.game_session_id, false)
+            .await;
+        Ok(())
     }
 
     /// The private lines that the player got since the last call.
