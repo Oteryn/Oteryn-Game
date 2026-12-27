@@ -9,3 +9,16 @@ With the preview restored, run the following in a terminal with Python 3 and Pil
 The output includes hud.png and, for each supplied panel, bevy.png, diff.png and comparison.png. The latter shows reference, client and absolute difference from left to right. There is no scaling. Compare the same UI scale, language, panel configuration and data before interpreting pixel counts.
 
 The generated index.html shows the raw pixels at 1x, 2x and 3x. Use --watch to refresh the capture every three seconds. Stop it with Ctrl+C. Each --region uses a different reference filename. Keep the window restored, and re-check coordinates after resizing or moving a panel. Only use the preview process ID. There is no log-in flow and no command forwarding. F10 opens the editor. Close the preview with Alt+F4.
+
+### Empty map regression check
+
+Use an unmodified offline PNG with no overlays on the map. Pass the top-left
+corner and tile size in physical pixels. For the 1270 x 1205 reference layout
+at 122% the command is
+
+    python build_support/check_hud_map.py preview/hud.png 228 269 40
+
+The check covers 15 by 11 tiles. It exits with status 1 for any non-black
+pixel and prints the affected bounds (right and bottom exclusive). Adjust
+the origin and tile size after resizing or moving docks. Do not use this
+check on gameplay captures, which contain world graphics.

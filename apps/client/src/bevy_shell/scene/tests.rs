@@ -783,3 +783,50 @@ fn constant_uv_preserves_texel_tint_clipping_and_dpi() -> TestResult {
     assert_eq!(transform.translation, Vec3::new(-12., 14., 0.003));
     Ok(())
 }
+
+#[test]
+fn shared_map_has_a_single_complete_black_backdrop() -> TestResult {
+    use crate::play::{PlayView, play_channel};
+    let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
+    view.use_shared_frontend();
+    let (width, height) = view.scene().view().viewport_px();
+    let (link, _commands, _events) = play_channel();
+    link.use_shared_frontend();
+    let mut host = HostOwner::new(None)?;
+    host.play = Some(super::super::owner::ActivePlay { view, link });
+    let mut app = App::new();
+    app.insert_non_send(host)
+        .init_resource::<SceneCache>()
+        .init_resource::<Time>()
+        .init_resource::<Assets<Image>>()
+        .init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<ColorMaterial>>()
+        .init_resource::<WorldViewport>()
+        .add_systems(Update, project);
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    for padding in [0, 1, 25, 100] {
+        let map = WorldViewport {
+            origin: UVec2::new(228, 269),
+            size: UVec2::new(width + padding, height + padding),
+        };
+        app.insert_resource(map);
+        app.update();
+        let quads = app
+            .world_mut()
+            .query_filtered::<(&Sprite, &Transform), With<WorldQuad>>()
+            .iter(app.world())
+            .filter(|(_, t)| t.translation.z < 0.)
+            .collect::<Vec<_>>();
+        let [(sprite, transform)] = quads.as_slice() else {
+            return Err("expected one solid map background".into());
+        };
+        let rect = bounds(sprite, transform, map, 1.);
+        assert_eq!(
+            rect.min,
+            map.origin.as_vec2() + Vec2::splat((padding / 2) as f32)
+        );
+        assert_eq!(rect.size(), Vec2::new(width as f32, height as f32));
+        assert_eq!(sprite.color, Color::BLACK);
+    }
+    Ok(())
+}

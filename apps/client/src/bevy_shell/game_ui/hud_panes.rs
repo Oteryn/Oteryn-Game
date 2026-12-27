@@ -149,15 +149,9 @@ impl SidebarWidgets {
     pub(in crate::bevy_shell) fn preview_layout(&mut self) {
         self.set_sidebar(Side::Left, true);
         self.set_sidebar(Side::Right, true);
+        self.set_open(Widget::AnalyticsSelector, false);
         // Include the offline training line and all eight progress bars.
-        for (widget, height) in [
-            (Widget::Skills, 372.),
-            (Widget::Vip, 150.),
-            (
-                Widget::AnalyticsSelector,
-                super::otui::SELECTOR_H - HEADER - BORDER,
-            ),
-        ] {
+        for (widget, height) in [(Widget::Skills, 372.), (Widget::Vip, 150.)] {
             self.place(widget, Dock::Extra, None);
             self.set_open(widget, true);
             if let Some(entry) = self.entry_mut(widget) {
@@ -271,6 +265,10 @@ pub(super) struct SidebarArrow {
 #[derive(Component)]
 pub(super) struct PreviewTracker;
 
+#[cfg(feature = "live-ui")]
+#[path = "hud_preview_order.rs"]
+mod preview_order;
+
 // Open the actual panel owners once. Their normal close/toggle controls stay authoritative.
 #[cfg(feature = "live-ui")]
 fn open_preview_trackers(owner: NonSend<HostOwner>, mut prey: ResMut<super::PreyTracker>) {
@@ -288,10 +286,10 @@ fn dock_preview_trackers(
     trackers: Query<(Entity, Option<&ChildOf>), With<PreviewTracker>>,
 ) {
     let Some(sidebar) = sidebar else { return };
-    let pane = if layout.left {
-        sidebar.left_widgets
-    } else if layout.extra {
+    let pane = if layout.extra {
         sidebar.extra_widgets
+    } else if layout.left {
+        sidebar.left_widgets
     } else {
         sidebar.right_widgets
     };
@@ -726,6 +724,8 @@ fn project(
     mut seen: Local<Seen>,
     layouts: Option<Res<WindowLayouts>>,
     sidebar: Option<Res<super::Sidebar>>,
+    #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
+    #[cfg(feature = "live-ui")] names: Query<&Name>,
     frames: Query<(Entity, &WidgetFrame)>,
     mut nodes: ParamSet<(
         Query<(&WidgetFrame, &mut Node)>,
@@ -884,6 +884,15 @@ fn project(
                 .map_or(0, |pos| pos + 1);
             desired.insert(after, spell);
         }
+        #[cfg(feature = "live-ui")]
+        if preview.is_some() && dock == Dock::Extra {
+            desired.sort_by_key(|id| {
+                preview_order::rank(
+                    frames.get(*id).ok().map(|(_, frame)| frame.0),
+                    names.get(*id).ok().map(Name::as_str),
+                )
+            });
+        }
         desired.extend(current.iter().filter(|entity| fills.contains(**entity)));
         if desired != current {
             for arriving in desired.iter().filter(|entity| !current.contains(entity)) {
@@ -979,7 +988,7 @@ fn preview_dock_preserves_tracker_controls_and_fits_full_skill_rows()
     assert!(
         layout
             .entry(Widget::AnalyticsSelector)
-            .is_some_and(|e| e.open && e.dock == Dock::Extra)
+            .is_some_and(|e| !e.open)
     );
     Ok(())
 }

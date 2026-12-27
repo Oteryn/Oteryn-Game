@@ -134,10 +134,15 @@ pub(super) fn project(
         smooth,
         ..
     } = &mut *cache;
+    // Scene tiles only clear the 15 x 11 playfield to BLACK_CELL. World objects,
+    // floors and effects are separate overlays with their own source indices.
+    let smooth_enabled = !lighting.sources.is_empty();
+    let solid_map = shared_frontend && !smooth_enabled;
     let ordered = scene
         .tiles()
         .instances()
         .iter()
+        .take(if solid_map { 1 } else { tile_count })
         .enumerate()
         .map(|(i, q)| (i, q, 1.0, false, i, QuadLayer::Terrain))
         .chain(
@@ -159,7 +164,6 @@ pub(super) fn project(
                     (tile_count + i, q, fade, minimap, i, QuadLayer::Overlay)
                 }),
         );
-    let smooth_enabled = !lighting.sources.is_empty();
     if !smooth_enabled {
         smooth.hide(&mut commands);
     }
@@ -214,18 +218,25 @@ pub(super) fn project(
             );
             continue;
         }
-        // Smooth meshes already sample light and opacity at the vertices.
-        // Only the flat-sprite path needs a second sample at the quad centre.
-        let mut tint = if minimap {
-            [1.; 4]
+        let (sprite, transform) = if solid_map && index < tile_count {
+            let extent = viewport.clip_size;
+            let center = offset + (extent - size) * 0.5;
+            (
+                Sprite::from_color(Color::BLACK, extent / scale),
+                Transform::from_xyz(center.x / scale, -center.y / scale, -1.),
+            )
         } else {
-            lighting.quad_tint(quad, source_index, source_layer)
-        };
-        tint[3] *= fade;
-        let Some((sprite, transform)) =
-            project_quad(quad, tint, index, &image, scene.atlas(), viewport)
-        else {
-            continue;
+            let mut tint = if minimap {
+                [1.; 4]
+            } else {
+                lighting.quad_tint(quad, source_index, source_layer)
+            };
+            tint[3] *= fade;
+            let Some(projected) = project_quad(quad, tint, index, &image, scene.atlas(), viewport)
+            else {
+                continue;
+            };
+            projected
         };
         let layer = RenderLayers::layer(if minimap { 2 } else { 1 });
         if let Some(entity) = entities.get(count) {
