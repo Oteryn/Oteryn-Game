@@ -207,6 +207,19 @@ async fn scenario(h: &Harness) -> TestResult {
 
     super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, level)
         .await?;
+    // The encounter checks live vitals and the world's movement policy.
+    owner.states.level_refresh.mark([fence.character_id]);
+    owner
+        .refresh_level_up_vitals(deps.actor, admitted.game_session_id)
+        .await;
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
+    // Like the shared callback harness, this crop has no native onDeath room.
+    owner
+        .runtime
+        .lock()
+        .await
+        .use_classic_creature_deaths()
+        .map_err(debug)?;
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(&owner, &admitted).await?;
     super::qd_world_fixtures::select_talk_capabilities(
         &owner,
@@ -292,6 +305,7 @@ async fn scenario(h: &Harness) -> TestResult {
     assert_eq!(carried(h, 48413).await?, 1);
     talk(o, a, lips, 616, "bye").await?;
     eprintln!("Podzilla expedition, passage, landfall, Demon Root and sickle verified");
+    o.refresh_quest_session(a.game_session_id, false).await;
     defeat_root_guards(o, a, &callbacks).await?;
     let cuts = object(&callbacks, "cut-roots")?;
     approach(o, a, cuts.position).await?;
