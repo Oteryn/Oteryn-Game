@@ -121,10 +121,6 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
             hash(b"12af76ffa470d1299471c5e1aed0f57bba87b6190432ffe88b0e939106b08bf0"),
         ),
         (
-            "oteryn:quest.kilmaresh_quest",
-            hash(b"ae5a120b1f9c6ebdcb52d61e82ded4a03c7c796d2c60c86d5db5323ecacfaa9e"),
-        ),
-        (
             "oteryn:quest.nightmare_isles_mini_world_change",
             hash(b"3466bce9817c9910313a241c70e90f270f81f57eae30960b5c76631703d8386e"),
         ),

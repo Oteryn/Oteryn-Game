@@ -2235,15 +2235,6 @@
     },
     {
       "kind": "gameplay",
-      "quest": "oteryn:quest.kilmaresh_quest",
-      "current": "f1daf0999bdb96f784a67e090ee03c455f8975271bb2e8740563c2773a2c7a60",
-      "previous": [
-        "ae5a120b1f9c6ebdcb52d61e82ded4a03c7c796d2c60c86d5db5323ecacfaa9e"
-      ],
-      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
-    },
-    {
-      "kind": "gameplay",
       "quest": "oteryn:quest.nightmare_isles_mini_world_change",
       "current": "100a589f26ce74bedb17370641470b98cd975152346fc95b3039cdf2f1dfb872",
       "previous": [
@@ -3823,20 +3814,6 @@
       "quest": "oteryn:quest.in_service_of_yalahar_quest",
       "unit": "f9a20365d15bb67d04499035fdb559c0081d9b553aaa1dd4bab3090cfa8720cc",
       "train": "a29c22f2d1350bb560c1e135f6337ea6aec52a76c2b82d0d290c427c94424581",
-      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
-    },
-    {
-      "kind": "content_train_successor",
-      "quest": "oteryn:quest.kilmaresh_quest",
-      "unit": "9b32359565c4a24f3174c4529cd98898e1cdda5105ed24000da3b236d2f7ab2d",
-      "train": "f1daf0999bdb96f784a67e090ee03c455f8975271bb2e8740563c2773a2c7a60",
-      "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
-    },
-    {
-      "kind": "content_train_successor",
-      "quest": "oteryn:quest.kilmaresh_quest",
-      "unit": "ae5a120b1f9c6ebdcb52d61e82ded4a03c7c796d2c60c86d5db5323ecacfaa9e",
-      "train": "f1daf0999bdb96f784a67e090ee03c455f8975271bb2e8740563c2773a2c7a60",
       "note": "Quest audit batch. Measured with load_embedded_quest_state on de577fc6e7 and 604e3a48c1."
     },
     {
