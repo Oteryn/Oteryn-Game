@@ -10,6 +10,21 @@ enum TickError {
 }
 
 impl PlayView {
+    /// The other entities the server reports as visible, for the qualification survey.
+    #[cfg(bevy_shell)]
+    pub(crate) fn visible_entities(&self) -> &[oteryn_session::WorldSpatialEntity] {
+        &self.entities
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn own_position(&self) -> oteryn_session::ActorPosition {
+        oteryn_session::ActorPosition {
+            x: self.own.x,
+            y: self.own.y,
+            floor: self.floor,
+        }
+    }
+
     #[cfg(bevy_shell)]
     pub(crate) const fn step_receipt(&self) -> Option<super::StepReceipt> {
         self.last_step

@@ -342,12 +342,14 @@ fn automation_accepts_repeated_moves_and_waits_only_in_the_world() {
     for world in [
         vec!["move_one_tile", "wait", "move_one_tile", "wait", "logout"],
         vec!["wait", "wait"],
+        vec!["survey", "logout"],
     ] {
         let kinds = [entry.as_slice(), &world].concat();
         assert!(Scenario::parse(&source(&kinds), "json").is_ok());
     }
     for kinds in [
         vec!["wait"],
+        vec!["survey"],
         vec!["login", "wait"],
         [entry.as_slice(), &["logout", "wait"]].concat(),
         [entry.as_slice(), &["logout", "logout"]].concat(),
@@ -387,6 +389,28 @@ fn automation_wait_ends_after_its_time_or_on_a_session_failure() {
             index: 1,
             kind: Some(StepKind::Wait),
             reason: "session_ended"
+        },
+    );
+}
+
+#[test]
+fn automation_survey_lasts_its_whole_time() {
+    let start = Instant::now();
+    let steps = vec![Step {
+        kind: StepKind::Survey,
+        timeout_seconds: 10,
+    }];
+    let mut driver = Driver::new(Scenario { steps }, start);
+    let observation = Observation::default();
+    assert_eq!(
+        driver.advance(start + Duration::from_secs(9), &observation),
+        Transition::Wait
+    );
+    assert_eq!(
+        driver.advance(start + Duration::from_secs(10), &observation),
+        Transition::StepOk {
+            index: 1,
+            kind: StepKind::Survey
         },
     );
 }

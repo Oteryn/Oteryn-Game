@@ -1,4 +1,6 @@
 //! Drives the installed desktop widgets and records the native owners' milestones.
+mod survey;
+
 use super::{
     game_ui::modal::ModalGuard,
     gameplay_dialogs::Reply,
@@ -10,12 +12,16 @@ use super::{
 use crate::{
     automation::{
         Driver, Input, MoveReplies, Observation, Scenario, StepKind, Transition,
+        survey::{Finding, Verdict},
         trace::{Milestone, Trace},
     },
     input::StepDir,
     play::StepReceipt,
 };
-use bevy::{ecs::system::SystemParam, prelude::*, ui::InteractionDisabled, ui_widgets::Activate};
+use bevy::{
+    ecs::system::SystemParam, input::keyboard::KeyboardInput, prelude::*, ui::InteractionDisabled,
+    ui_widgets::Activate, window::PrimaryWindow,
+};
 use serde::Serialize;
 use std::{
     cell::{Cell, RefCell},
@@ -44,6 +50,8 @@ enum Event {
         receipt: StepReceipt,
     },
     LoggedOut,
+    /// One result of a `survey` step.
+    Check(Finding),
     StepOk {
         index: usize,
         step: StepKind,
@@ -138,6 +146,8 @@ impl Run {
             reported: 0,
             screen_ready: false,
             step_replies: 0,
+            survey: None,
+            broken: false,
         })
         .add_systems(Last, drive);
     }
@@ -240,11 +250,26 @@ struct Runner {
     screen_ready: bool,
     /// The latest step reply already checked for a refusal.
     step_replies: u64,
+    survey: Option<survey::Survey>,
+    /// A survey found something that does not work.
+    broken: bool,
 }
 
 impl Runner {
     fn report(&self, event: Event) -> std::io::Result<()> {
         write_event(&mut self.log.borrow_mut(), event)
+    }
+
+    fn finish_survey(&mut self) -> std::io::Result<()> {
+        for finding in self
+            .survey
+            .take()
+            .map_or_else(Vec::new, survey::Survey::finish)
+        {
+            self.broken |= finding.result == Verdict::Broken;
+            self.report(Event::Check(finding))?;
+        }
+        Ok(())
     }
 
     fn report_milestones(&mut self, flags: u8) -> std::io::Result<()> {
@@ -338,6 +363,7 @@ impl Runner {
                 if let (StepKind::MoveOneTile, Some(receipt)) = (kind, receipt) {
                     self.report(Event::MoveAccepted { receipt })?;
                 }
+                self.finish_survey()?;
                 self.report(Event::StepOk { index, step: kind })?;
                 Ok(None)
             }
@@ -346,6 +372,7 @@ impl Runner {
                 kind,
                 reason,
             } => {
+                self.finish_survey()?;
                 let class = (reason == "admission_failed")
                     .then(|| self.trace.admission_failure())
                     .flatten();
@@ -357,6 +384,13 @@ impl Runner {
                         class,
                     },
                     None => Event::ScenarioFailed { reason, class },
+                })?;
+                Ok(Some(Status::Failed))
+            }
+            Transition::Finished if self.broken => {
+                self.report(Event::ScenarioFailed {
+                    reason: "survey_found_broken_checks",
+                    class: None,
                 })?;
                 Ok(Some(Status::Failed))
             }
@@ -375,6 +409,9 @@ struct Controls<'w, 's> {
     toolbar: Widgets<'w, 's, ControlButton>,
     dialog: Widgets<'w, 's, Reply>,
     guard: ModalGuard<'w, 's>,
+    nodes: Query<'w, 's, &'static InheritedVisibility, With<Node>>,
+    windows: Query<'w, 's, Entity, With<PrimaryWindow>>,
+    keys: MessageWriter<'w, KeyboardInput>,
 }
 
 impl Controls<'_, '_> {
@@ -389,7 +426,7 @@ fn drive(
     mut commands: Commands,
     mut runner: NonSendMut<Runner>,
     mut owner: NonSendMut<HostOwner>,
-    controls: Controls,
+    mut controls: Controls,
     mut exit: MessageWriter<AppExit>,
 ) {
     if runner.status.get() != Status::Running {
@@ -454,6 +491,14 @@ fn drive(
             .iter()
             .filter_map(|(entity, reply)| reply.confirms_logout().then_some(entity)),
     );
+    if runner.driver.surveying() {
+        let mut survey = runner
+            .survey
+            .take()
+            .unwrap_or_else(|| survey::Survey::new(&controls));
+        survey.advance(Instant::now(), &owner, &mut controls, &mut commands);
+        runner.survey = Some(survey);
+    }
     let status = match runner.advance(&targets, failure, &mut owner, &mut commands) {
         Ok(None) => return,
         Ok(Some(status)) => status,

@@ -2,6 +2,8 @@
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
+#[cfg(any(test, bevy_shell))]
+pub(crate) mod survey;
 #[cfg(test)]
 mod tests;
 #[cfg(bevy_shell)]
@@ -24,6 +26,9 @@ pub(super) enum StepKind {
     MoveOneTile,
     /// Stays in the world for `timeout_seconds`. Only a session failure ends it early.
     Wait,
+    /// Checks windows, combat and motion for `timeout_seconds` and reports each result. A broken
+    /// check fails the scenario at its end, not here.
+    Survey,
     Logout,
 }
 
@@ -48,7 +53,7 @@ impl Scenario {
             _ => return Err("scenario must have a .toml or .json extension"),
         };
         // A scenario may stop at any milestone. An empty scenario opens the login dialog.
-        // One-tile moves and waits may repeat, in any mix, between the snapshot and logout.
+        // One-tile moves, waits and surveys may repeat, in any mix, between the snapshot and logout.
         let entry = [
             StepKind::Login,
             StepKind::SelectCharacter,
@@ -67,7 +72,12 @@ impl Scenario {
                     .strip_suffix(&[StepKind::Logout])
                     .unwrap_or(world)
                     .iter()
-                    .all(|kind| matches!(kind, StepKind::MoveOneTile | StepKind::Wait))
+                    .all(|kind| {
+                        matches!(
+                            kind,
+                            StepKind::MoveOneTile | StepKind::Wait | StepKind::Survey
+                        )
+                    })
             },
         );
         if !ordered {
@@ -224,6 +234,12 @@ impl Driver {
         }
     }
 
+    #[cfg(bevy_shell)]
+    pub fn surveying(&self) -> bool {
+        let step = self.scenario.steps.get(self.next);
+        step.is_some_and(|step| step.kind == StepKind::Survey)
+    }
+
     pub fn advance(&mut self, now: Instant, observation: &Observation) -> Transition {
         let step = self.scenario.steps.get(self.next);
         let kind = step.map(|step| step.kind);
@@ -233,9 +249,10 @@ impl Driver {
         }
         let budget = Duration::from_secs(step.map_or(30, |step| u64::from(step.timeout_seconds)));
         let elapsed = now.saturating_duration_since(self.start) >= budget;
-        let failure = observation
-            .failure
-            .or_else(|| (elapsed && kind != Some(StepKind::Wait)).then_some("timeout"));
+        let failure = observation.failure.or_else(|| {
+            let timed = matches!(kind, Some(StepKind::Wait | StepKind::Survey));
+            (elapsed && !timed).then_some("timeout")
+        });
         if let Some(reason) = failure {
             return Transition::Failed {
                 index,
@@ -256,7 +273,7 @@ impl Driver {
                     .get_or_insert(observation.move_replies.count);
                 observation.move_replies.count > baseline && observation.move_replies.accepted_move
             }
-            Some(StepKind::Wait) => elapsed,
+            Some(StepKind::Wait | StepKind::Survey) => elapsed,
             Some(StepKind::Logout) => observation.logged_out,
         };
         if complete {
@@ -277,7 +294,12 @@ impl Driver {
             Some(StepKind::Login) => &[Input::ChooseRoute, Input::SubmitLogin, Input::OpenLogin],
             Some(StepKind::SelectCharacter) => &[Input::PlayCharacter],
             Some(StepKind::Logout) => &[Input::ConfirmLogout, Input::RequestLogout],
-            Some(StepKind::AwaitAdmitted | StepKind::AwaitSnapshot | StepKind::Wait) => {
+            Some(
+                StepKind::AwaitAdmitted
+                | StepKind::AwaitSnapshot
+                | StepKind::Wait
+                | StepKind::Survey,
+            ) => {
                 return Transition::Wait;
             }
             Some(StepKind::MoveOneTile) => {
