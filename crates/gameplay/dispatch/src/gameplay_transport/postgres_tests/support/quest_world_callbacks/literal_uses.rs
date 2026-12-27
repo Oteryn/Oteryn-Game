@@ -398,6 +398,14 @@ fn exercise_case(
             h.cleanup().await?;
             return result;
         }
+        if stage.is_some()
+            && !oteryn_gameplay_quests::quest::quest_scripts::of_callback(&callback.key).is_empty()
+        {
+            // The conditions of a script read the session's copy; the seed wrote only the store.
+            owner
+                .refresh_quest_session(admitted.game_session_id, true)
+                .await;
+        }
         let before = owner
             .root
             .read_character_quest_state(&authority, fence.character_id)
