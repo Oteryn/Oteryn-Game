@@ -14,6 +14,7 @@ use oteryn_gameplay_encounters::bosses::phase_controller::{
 use oteryn_gameplay_quests::quest::podzilla;
 use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
 use oteryn_gameplay_world::map::{boot::BundleCollisionIndexExt, view::MapFacts};
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 mod boss_room;
@@ -24,6 +25,8 @@ use crackler_vortex::CracklerRoom;
 mod cradle;
 mod grave_danger;
 use grave_danger::Grave;
+mod paid_uses;
+pub(super) use paid_uses::{PaidEffect, PaidUse};
 mod rebirth;
 mod shared_deaths;
 mod stage;
@@ -250,10 +253,13 @@ impl Fight {
 pub(super) struct Registry {
     pub(super) active: Mutex<Vec<ActivePhase>>,
     pub(super) shared_deaths: shared_deaths::SharedDeaths,
+    /// Items that a fight takes, until their durable answer is known.
+    pub(super) paid_uses: paid_uses::PaidUses,
     /// Boss cooldowns owed for a kill, until each player's own turn writes them.
-    kill_charges: Mutex<Vec<KillCharge>>,
-    /// Players on the doors of open rooms, until each one's own turn answers.
-    door_calls: Mutex<Vec<DoorCall>>,
+    kill_charges: Mutex<BTreeMap<GameSessionId, Vec<KillCharge>>>,
+    /// Players on the doors of open rooms, until each one's own turn answers. By session, so
+    /// a turn does not look at the calls of the others.
+    door_calls: Mutex<BTreeMap<GameSessionId, Vec<boss_room::OpenCall>>>,
     /// The deaths that may start the fight of an open room.
     omens: open_rooms::Omens,
 }
@@ -769,10 +775,8 @@ impl Registry {
                     .filter_map(|(actor, _, session)| Some((actor, session?)))
                     .collect();
                 let owed = fight.kill_charges(target, &entry.damage_shares, &present);
-                if !owed.is_empty()
-                    && let Ok(mut charges) = self.kill_charges.lock()
-                {
-                    charges.extend(owed);
+                for charge in owed {
+                    self.keep_kill_charge(charge);
                 }
                 return;
             }
@@ -1783,12 +1787,8 @@ fn tick_phases(
                     fight.advance(runtime, stage, now_us, &mut feedback)
                 });
                 let calls = fight.take_calls(phase.key);
-                if !calls.is_empty()
-                    && let Ok(mut waiting) = states.encounter_phases.door_calls.lock()
-                {
-                    // A call whose player left the server has nobody who takes it.
-                    waiting.retain(|call| now_us < call.at_us.saturating_add(DOOR_CALL_US));
-                    waiting.extend(calls);
+                if !calls.is_empty() {
+                    states.encounter_phases.queue_door_calls(calls, now_us);
                 }
                 let cues = std::mem::take(&mut fight.cues);
                 stage::publish(&phase.cells, runtime, phase.key, cues);

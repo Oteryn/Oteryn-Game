@@ -155,12 +155,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn drop_owner_copies(&self, session: GameSessionId) {
-        if let Some(journal) = self.states.journal.get() {
-            // A command that was answered from memory changed nothing that a kill reads.
-            if journal.end_command(session) {
-                self.states.kill_copies.forget(session);
-            }
-        }
+        self.end_stored_command(session);
         self.states.owner_copies.after_command(session);
     }
 
@@ -2327,10 +2322,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             }
             _ => None,
         };
-        // The tool proves its corpse by the stored rows.
+        // The tool proves its corpse by the stored rows. While their save is slow the use is tried
+        // again inside its command time.
         if let Some(corpse) = corpse
             && !self.states.corpse_is_stored(corpse).await
         {
+            crate::gameplay_transport::command_write::park_unsaved_corpse();
             return Ok(Some(UseOutcome::rejected()));
         }
         if corpse.is_some() || matches!(source, Some(item_view::ItemKey::Instance(_))) {

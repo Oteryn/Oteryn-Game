@@ -159,7 +159,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return GraceExpiryResult::Unknown;
         };
         let token = {
-            if !self.settle_paid_quest_callbacks(session).await {
+            if !self.settle_paid_quest_callbacks(session).await
+                || !self.end_door_calls(session).await
+            {
                 return GraceExpiryResult::Unknown;
             }
             let mut runtime = self.runtime.lock().await;
@@ -394,6 +396,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let kills = *kills;
         let mut kill_acknowledgement = ReleaseKillAcknowledgement { queue, mark: kills };
+        // A boss that died since the callbacks settled charges its cooldown, too.
+        if !self.settle_kill_charges(session).await {
+            kill_acknowledgement
+                .settle(self, ReleaseEnd::Retryable)
+                .await;
+            return ReleaseAttempt::Retry("release_boss_cooldowns");
+        }
         // Once a clean end is committed or its write is in doubt, this
         // token belongs to terminal completion. Its actor must not resume.
         use actor_spell::FamiliarLogoutSave::{CheckoutBusy, Saved, Unknown};

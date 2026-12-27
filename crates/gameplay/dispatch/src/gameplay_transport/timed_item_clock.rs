@@ -265,7 +265,9 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             .timed_items
             .imbuement_clocks()
             .contains_key(&session);
-        if !has_timed_items && !has_imbuement_clock {
+        // A weapon that was emptied before the end of the session would keep its last charge.
+        let has_empty_weapon = self.states.timed_items.weapon_charges.has_empty(session);
+        if !has_timed_items && !has_imbuement_clock && !has_empty_weapon {
             return true;
         }
         let Some(_permit) = self.optional_spell_lane_permit().await else {

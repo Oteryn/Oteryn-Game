@@ -351,6 +351,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         fence: &CurrentCharacterItemFence,
     ) -> StoredItems {
+        if !self.read_used_weapons(fence).await {
+            return StoredItems::Behind;
+        }
         // First the gate, then the save: no shot comes between the two. The command may take the
         // worn weapon out of the equipment, and the store finds the charges of its swings only on
         // a worn or carried item. So they are recorded before the gate closes, or nothing moves.
@@ -370,12 +373,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.states
                 .owner_copies
                 .forget_loot_settings(session.game_session);
+        } else if !self.write_charges_before_command(fence).await {
+            return StoredItems::Behind;
         }
         let stored = self.save_before_a_stored_read(fence).await;
         if matches!(stored, StoredItems::Saved) {
             self.states.owner_copies.shots_saved(fence.game_session_id);
         }
+        // Crystal turns the weapon at its last hit. Here the clock does it a moment later, and the
+        // command waits for that.
+        if self.waits_for_an_empty_weapon(fence) {
+            return StoredItems::Behind;
+        }
         stored
+    }
+
+    /// The command that [`Self::save_before_stored_items`] let begin is over.
+    pub(in crate::gameplay_transport) fn end_stored_command(&self, session: GameSessionId) {
+        if let Some(journal) = self.states.journal.get() {
+            // A command that was answered from memory changed nothing that a kill reads.
+            if journal.end_command(session) {
+                self.states.kill_copies.forget(session);
+            }
+        }
+        self.states.timed_items.weapon_charges.end_command(session);
     }
 
     /// As [`Self::save_before_stored_items`] for an owner that writes nothing.

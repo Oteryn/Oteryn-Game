@@ -78,6 +78,7 @@ mod death_followups;
 #[cfg(test)]
 #[path = "tests/death_ml_loss_postgres.rs"]
 mod death_ml_loss_postgres;
+mod debts;
 mod depot;
 mod echo_warden;
 mod effective_rooms;
@@ -307,6 +308,7 @@ pub use coin_market::reconcile_coin_market;
 #[doc(hidden)]
 pub use connection::join_recovery::UnpublishedJoin;
 pub use connection::{GameplayIdlePolicy, IDLE_LIVENESS, quest_log};
+pub use debts::DEBTS_AT_STOP;
 pub use item_move::CorpsePickupError;
 pub use last_position::LastPositionFlush;
 pub use list_saver::LIST_SAVED_AT_STOP;

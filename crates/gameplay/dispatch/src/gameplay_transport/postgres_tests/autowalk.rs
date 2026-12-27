@@ -1063,12 +1063,18 @@ async fn expire_map_pickup_after_mint(
         assert_eq!(owner.states.loop_ground.pending_origin(origin), Some(None), "rolled-back origin must be released without resume");
         return Ok(());
     }
-    assert_eq!(
-        owner
+    // A pass that hit its deadline leaves the outcome unknown; the node asks again.
+    let mut loss = ControlLossResult::Unknown;
+    for _ in 0..5 {
+        owner.root.await_ready().await?;
+        loss = owner
             .lose_control_for_cause(lost, Duration::ZERO, None)
-            .await,
-        ControlLossResult::Recorded
-    );
+            .await;
+        if loss != ControlLossResult::Unknown {
+            break;
+        }
+    }
+    assert_eq!(loss, ControlLossResult::Recorded);
     let (successor, reply) = super::item_mutation_receipt::resume_replay_move(
         owner,
         lost,

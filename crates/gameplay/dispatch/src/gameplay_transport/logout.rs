@@ -494,6 +494,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             operator_event("event=logout_busy stage=paid_quest_callbacks");
             return Ok(LogoutReply::Result(LogoutResult::Busy));
         }
+        if !self.end_door_calls(session).await {
+            operator_event("event=logout_busy stage=boss_door_calls");
+            return Ok(LogoutReply::Result(LogoutResult::Busy));
+        }
         let started = tokio::time::Instant::now();
         // The attempts leave the last window to the settlement that lifts their write fence. A
         // holder busy for the whole logout then answers `Busy`, and the player can try again.

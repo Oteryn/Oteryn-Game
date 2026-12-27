@@ -357,6 +357,51 @@ async fn commit_without_transition(
     Ok(())
 }
 
+/// The Crystal is spent, its answer gets lost and the player does not repeat the use: the
+/// Channel's own pass still loads the cannon, and a late repeat loads nothing more.
+async fn lose_commit_answer(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    cannon: ExactActorRef,
+    target: EntityRef,
+    (health, command_id): (u64, u64),
+) -> TestResult {
+    let intent = crystal_intent(owner, target)?;
+    let loader = admitted.runtime_actor.ok_or("Mimar loader")?;
+    let use_command = || UseCommand {
+        game_session_id: admitted.game_session_id,
+        command_id,
+        item_fence: admitted.item_fence,
+    };
+    let lost = crate::gameplay_transport::command_write::with_lost_use_ack(
+        owner.use_mimar_crystal(loader, use_command(), &intent, None),
+    )
+    .await;
+    assert!(lost.is_err(), "the answer of the durable write is lost");
+    let charge = async || owner.runtime.lock().await.live_creature_health(cannon);
+    assert_eq!(charge().await, Some(health - 10));
+    // The connection of an unknown commit is closed first, and a pass that finds none yet leaves
+    // the use to the next one.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        assert!(owner.reconcile_source_boss(None).await);
+        if charge().await == Some(health) || std::time::Instant::now() > deadline {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(charge().await, Some(health), "the spent Crystal counts");
+    assert!(owner.reconcile_source_boss(None).await);
+    let repeated = owner
+        .use_mimar_crystal(loader, use_command(), &intent, None)
+        .await
+        .map_err(|()| "repeated Crystal use")?
+        .ok_or("repeated Crystal outcome")?;
+    assert_eq!(repeated.disposition, UseDisposition::Committed);
+    assert_eq!(charge().await, Some(health), "it counts once");
+    Ok(())
+}
+
 async fn fill_cannon(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -370,6 +415,10 @@ async fn fill_cannon(
     let payload = encode_item_use_intent(&crystal_intent(owner, target)?).map_err(debug)?;
     for expected in (10..=100).step_by(10) {
         let command = admitted.continuity.next_command_id;
+        if !lose_last && expected == 50 {
+            // The wire command below repeats this use and must not load the cannon again.
+            lose_commit_answer(owner, admitted, actor, target, (expected, command)).await?;
+        }
         if lose_last && expected == 100 {
             // The last Crystal is spent but its outcome was lost; the retry
             // must settle the charge from the durable receipt.
