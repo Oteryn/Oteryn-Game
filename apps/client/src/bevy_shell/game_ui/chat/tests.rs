@@ -926,6 +926,8 @@ fn private_channel_reentry_deduplicates_membership_and_replayed_message()
 mod ended_draft;
 #[path = "tests/export.rs"]
 mod export;
+#[path = "tests/motd_shown.rs"]
+mod motd_shown;
 mod review;
 
 #[test]

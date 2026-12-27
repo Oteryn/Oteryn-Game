@@ -3,6 +3,8 @@ mod account_services;
 mod audio;
 mod audit;
 mod automation;
+#[cfg(test)]
+mod click_harness;
 mod controls;
 mod creature_bars;
 pub(crate) mod diagnostics;

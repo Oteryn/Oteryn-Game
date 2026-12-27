@@ -15,6 +15,9 @@ mod battle_rune_wire;
 #[path = "tests/battle_clicks.rs"]
 mod battle_clicks;
 
+#[path = "tests/pvp_pointer.rs"]
+mod pvp_pointer;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn row(generation: u64) -> WorldSpatialEntity {
