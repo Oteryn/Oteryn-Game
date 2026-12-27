@@ -2221,6 +2221,37 @@ fn a_parked_command_that_expired_unwritten_is_told_as_busy() -> TestResult {
     Ok(())
 }
 
+/// A party or VIP command whose input guard stayed busy ran nothing, so the player is told to ask
+/// again. One whose write may have been sent is not.
+#[test]
+fn a_party_command_behind_a_busy_guard_is_told_as_busy() -> TestResult {
+    use oteryn_protocol_oteryn as wire;
+    for id in [
+        wire::party::COMMAND_TYPE_PARTY_QUERY,
+        wire::party::COMMAND_TYPE_PARTY_INTENT,
+        wire::vip::COMMAND_TYPE_VIP_QUERY,
+    ] {
+        let selected = select_for_command(id).ok_or("selection")?;
+        let admitted = admitted_for_matrix(selected)?;
+        let command = ClientCommandView {
+            command_id: 1,
+            command_type: id,
+            payload: &[],
+        };
+        let busy = |write| {
+            matches!(
+                command::resolve_input_unavailable(&admitted, command, write, false, None),
+                Ok(Dispatch::Reply(CommandStatus::Rejected, payload))
+                    if payload == wire::COMMAND_BUSY_REFUSAL
+            )
+        };
+        assert!(busy(WriteState::not_issued()), "{id}");
+        let unread = WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable);
+        assert!(!busy(unread), "{id}");
+    }
+    Ok(())
+}
+
 /// Every way a logout ends before its owner saw it tells the player to try again: the rate
 /// limit, late saves, a guard without an answer and a parked command whose time is over.
 #[test]
