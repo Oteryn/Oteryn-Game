@@ -1,5 +1,6 @@
 //! Shared machine windows and wave runs serviced by the quest encounter owner.
 use super::*;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use world_callbacks::SharedTrial;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::timed_encounter::shared_trial::{Owner, Player, Run, after_ms};
