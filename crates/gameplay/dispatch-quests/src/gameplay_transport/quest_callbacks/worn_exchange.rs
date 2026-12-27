@@ -2,6 +2,7 @@
 //! ground. Both are durable writes of the server. They never wait for the unsaved play of the
 //! player: a write that meets some asks for its save and comes again with the next turn.
 
+use crate::durability::item_loop_move::LoopMoveRefusal;
 use crate::durability::worn_item_exchange::{WornItemExchange, WornItemExchanged};
 use crate::foundation::{CommandRef, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
@@ -11,7 +12,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::Unsaved;
 use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::ReceiptOutcome;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::UseCommand;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{
-    LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget,
+    LoopMove, LoopMoveResult, LoopTarget,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
 use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::Part;
