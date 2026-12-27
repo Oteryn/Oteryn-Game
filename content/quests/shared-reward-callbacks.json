@@ -9448,7 +9448,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Here you are"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ottokar.lua:61-78:sha256:fe8c4a6740a75448c3af035f27c3b2783b9fe91ecad7ba4d255544003370a951"
@@ -9458,6 +9458,9 @@
           "key": "oteryn:achievement/doctor_doctor",
           "target": 100
         }
+      ],
+      "failure_reply": [
+        "You do not have the required items."
       ]
     },
     {

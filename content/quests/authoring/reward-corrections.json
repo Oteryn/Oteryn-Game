@@ -3260,6 +3260,45 @@
           ]
         },
         {
+          "key": "oteryn:quest-reward/l9-afflicted-pouch",
+          "quest": "oteryn:quest.afflicted_outfits_quest",
+          "npc": "oteryn:npc.ottokar",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 1,
+          "next_topic": 0,
+          "storage": [],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i12517",
+              "count": 1
+            }
+          ],
+          "give": {
+            "item": "oteryn:item.tibia.i12413",
+            "count": 1,
+            "contents": []
+          },
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Here you are"
+          ],
+          "sources": [
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ottokar.lua:61-78:sha256:fe8c4a6740a75448c3af035f27c3b2783b9fe91ecad7ba4d255544003370a951"
+          ],
+          "achievement_progress": [
+            {
+              "key": "oteryn:achievement/doctor_doctor",
+              "target": 100
+            }
+          ],
+          "failure_reply": [
+            "You do not have the required items."
+          ]
+        },
+        {
           "key": "oteryn:quest-reward/l9-soil-guardian-base",
           "quest": "oteryn:quest.soil_guardian_outfits_quest",
           "npc": "oteryn:npc.gnomally",
@@ -3915,6 +3954,20 @@
           ],
           "reply": [
             "Pretty, isn't it? I made it myself, but I could teach you how to do that if you like. What do you say?"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.ottokar",
+          "keywords": [
+            "medicine",
+            "medicine pouch",
+            "belongings of deceasead"
+          ],
+          "topic": 0,
+          "next_topic": 1,
+          "storage": [],
+          "reply": [
+            "Did you bring me the medicine pouch?"
           ]
         },
         {
