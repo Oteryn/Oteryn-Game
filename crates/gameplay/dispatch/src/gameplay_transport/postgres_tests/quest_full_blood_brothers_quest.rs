@@ -1,0 +1,138 @@
+//! Blood Brothers, Crystal 201189f8 data-global/npc/julius.lua:119-153,306-311
+//! and Tibia Fandom Blood Brothers Quest/Spoiler, Gaining Trust.
+use super::{
+    AdmittedSession, ComposedFreshAdmission, TestResult,
+    classic_quests_fixtures::{install_positions, talk},
+    death_ml_loss_composed_fixtures::current_fence,
+    fixture::Harness,
+    m39_bone_journey_fixtures::{carried, stage},
+    npc_placement_fixtures::published,
+    qengine_rewards_fixtures::talk_outcome,
+    quest_world_callbacks_fixtures::input_item,
+    quest_world_callbacks_fixtures::scenario::quest_npc_scenario,
+};
+use crate::gameplay_transport::{
+    connection::UseCommand,
+    equipment_move::move_equipment,
+    item_move::{EquipmentMove, EquipmentMoveResult},
+    item_view::ItemKey,
+};
+use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
+use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+use serde_json::Value;
+use std::time::Instant;
+
+const NAME: &str = "blood-brothers-gaining-trust";
+
+fn rules() -> TestResult<Value> {
+    Ok(serde_json::from_str(include_str!(
+        "../../../../../../content/dialogues/quest-rules/quest-batch3-qn3-blood_brothers.json"
+    ))?)
+}
+
+fn julius(rules: &Value) -> TestResult<&str> {
+    Ok(rules["rules"][0]["npc"].as_str().ok_or("Julius")?)
+}
+
+fn placement() -> TestResult<Position> {
+    let row = published(julius(&rules()?)?)?.ok_or("Julius placement")?;
+    let part = |key: &str| row["cell"][key].as_i64().ok_or("published cell");
+    Ok(Position {
+        x: u16::try_from(part("x")?)?,
+        y: u16::try_from(part("y")?)?,
+        floor: i8::try_from(-part("floor")?)?,
+    })
+}
+
+async fn wear_necklace(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    rules: &Value,
+    at: Position,
+) -> TestResult {
+    let item = rules["rules"][0]["guards"]
+        .as_array()
+        .ok_or("proof guards")?
+        .iter()
+        .find(|guard| guard["slot"] == "necklace")
+        .and_then(|guard| guard["item"].as_str())
+        .ok_or("garlic necklace")?;
+    let session = admitted.game_session_id;
+    input_item(
+        owner,
+        current_fence(owner, session).await?.item_fence(),
+        &Offering {
+            position: Position { x: at.x - 1, ..at },
+            item: item.into(),
+            count: 1,
+        },
+        80,
+        true,
+    )
+    .await?;
+    let instance: Vec<u8> = sqlx::query_scalar(
+        "SELECT uuid_send(item_instance_id) FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1",
+    ).bind(item).fetch_one(&h.pool).await?;
+    let command = UseCommand {
+        game_session_id: session,
+        command_id: 600,
+        item_fence: Some(current_fence(owner, session).await?.item_fence()),
+    };
+    let result = move_equipment(
+        owner,
+        admitted.runtime_actor.ok_or("player")?,
+        command,
+        EquipmentMove::Equip {
+            item: ItemKey::Instance(instance.try_into().map_err(|_| "necklace instance")?),
+            to: EquipmentSlot::Necklace,
+        },
+    )
+    .await;
+    assert!(matches!(result, EquipmentMoveResult::Committed));
+    Ok(())
+}
+
+#[test]
+fn blood_brothers_gaining_trust() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    let start = Instant::now();
+    let result =
+        super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, || {
+            // Fandom minimum level and Premium. Only the purchased necklace is supplied.
+            quest_npc_scenario(placement()?, Some(40), true, 16, |owner, admitted, h| {
+                Box::pin(async move {
+                    let rules = rules()?;
+                    let mission = rules["tracks"][0]["key"].as_str().ok_or("Mission 1")?;
+                    let at = placement()?;
+                    let [npc] = install_positions(owner, admitted, [julius(&rules)?], [at]).await?;
+                    wear_necklace(owner, admitted, h, &rules, at).await?;
+                    assert_eq!(stage(h, mission).await?, None);
+                    let greeting = talk(owner, admitted, npc, 601, "hi").await?;
+                    eprintln!("greeting {greeting:?}");
+                    assert!(!greeting.is_empty());
+                    talk_outcome(owner, admitted, npc, 602, "yes").await?;
+                    assert_eq!(stage(h, mission).await?, None, "no acceptance before offer");
+                    for (id, word) in [(603, "mission"), (604, "yes")] {
+                        let outcome = talk_outcome(owner, admitted, npc, id, word).await?;
+                        eprintln!(
+                            "{word} {:?} {:?}",
+                            outcome.disposition,
+                            outcome.conversation.map(|c| c.lines)
+                        );
+                    }
+                    assert_eq!(stage(h, mission).await?, Some(1));
+                    assert_eq!(carried(h, 9041).await?, 0);
+                    Ok(())
+                })
+            })
+        });
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED {NAME} duration={:?} success={}",
+        start.elapsed(),
+        result.is_ok()
+    );
+    result
+}
