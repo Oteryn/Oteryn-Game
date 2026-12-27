@@ -2,6 +2,8 @@ use super::logic::*;
 use oteryn_client_runtime::chat::{ActorPosition, ChatLine, ChatSpeaker, ChatSpeechMode};
 use std::num::NonZeroU64;
 
+mod placement;
+
 fn speech(name: &str, mode: ChatSpeechMode, text: &str, position: Position) -> Speech {
     Speech {
         name: name.into(),
