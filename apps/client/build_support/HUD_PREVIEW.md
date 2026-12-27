@@ -22,3 +22,21 @@ The check covers 15 by 11 tiles. It exits with status 1 for any non-black
 pixel and prints the affected bounds (right and bottom exclusive). Adjust
 the origin and tile size after resizing or moving docks. Do not use this
 check on gameplay captures, which contain world graphics.
+
+### Classic fallback controls
+
+The six neutral controls live in installer/ui-assets/images. To verify the
+checked-in PNGs from apps/client, run
+
+    node build_support/classic_controls.mjs
+
+Use Node 22 or newer and pass --write to regenerate only those six files.
+This is an authoring tool. The client and installer do not need Node.
+The shader-independent one-pixel bevels support the existing nine-slice
+insets. The checked and unchecked boxes share the same bounds.
+
+For an isolated preview, copy the controls into a separate copy of the
+preview asset tree, preserve all other artwork, and set OTERYN_UI_ASSETS
+to that directory before starting --hud-preview. This requires reloading
+the image assets at startup. The live widget preset still controls the
+centre fill of named frames in clients supporting FrameFill.
