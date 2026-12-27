@@ -88,14 +88,24 @@ async fn play(
     let keys = [started?, word?, blue_door?, green_door?];
     let check = async |expected: [i64; 4], completed: bool| -> TestResult {
         for (key, value) in keys.into_iter().zip(expected) {
-            let actual:i64 = sqlx::query_scalar("SELECT COALESCE((SELECT value FROM game_character_quest_tracks WHERE track_key=$1),0)")
-                .bind(key).fetch_one(&h.pool).await?;
+            let actual: i64 = sqlx::query_scalar(
+                "SELECT COALESCE((SELECT value FROM game_character_quest_tracks
+                 WHERE track_key=$1),0)",
+            )
+            .bind(key)
+            .fetch_one(&h.pool)
+            .await?;
             assert_eq!(actual, value, "{key}");
         }
-        let counts:(i64,i64) = sqlx::query_as("SELECT
-            (SELECT count(*) FROM game_character_quest_states WHERE quest_key=$1 AND completed_character_revision IS NOT NULL),
-            (SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND completes)")
-            .bind(quest).fetch_one(&h.pool).await?;
+        let counts: (i64, i64) = sqlx::query_as(
+            "SELECT
+            (SELECT count(*) FROM game_character_quest_states WHERE quest_key=$1
+             AND completed_character_revision IS NOT NULL),
+            (SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND completes)",
+        )
+        .bind(quest)
+        .fetch_one(&h.pool)
+        .await?;
         assert_eq!(counts, (i64::from(completed), i64::from(completed)));
         Ok(())
     };
@@ -105,7 +115,12 @@ async fn play(
         NpcIntentDisposition::NoConversation
     );
     check([0; 4], false).await?;
-    let mut command = 1;
+    assert_eq!(
+        talk(owner, a, guard, 2, "passage").await?,
+        NpcIntentDisposition::NoConversation
+    );
+    check([0; 4], false).await?;
+    let mut command = 2;
     macro_rules! say {
         ($npc:expr,$text:expr) => {{
             command += 1;
@@ -138,10 +153,28 @@ async fn play(
     say!(guard, "yes");
     let final_tracks = [1, 0, i64::from(marid), i64::from(!marid)];
     check(final_tracks, true).await?;
-    // Repeat the final confirmation with a fresh command ID.
+    // Topic zero cannot award the pledge again. The talk service accepts
+    // unrecognised text during a conversation (npc_command.rs), so check
+    // the actual reply and receipt as well as a fresh, out-of-focus replay.
+    command += 1;
+    let replay =
+        super::qengine_rewards_fixtures::talk_outcome(owner, a, guard, command, "yes").await?;
+    assert!(!replay.inventory_changed);
+    assert!(replay.conversation.is_none());
+    check(final_tracks, true).await?;
+    if marid {
+        command += 1;
+        let reply =
+            super::classic_quests_fixtures::talk(owner, a, guard, command, "passage").await?;
+        assert_eq!(
+            reply,
+            ["You already have the permission to enter Ashta'daramai."]
+        );
+    }
+    say!(guard, "bye");
     assert_eq!(
         talk(owner, a, guard, command + 1, "yes").await?,
-        NpcIntentDisposition::Rejected
+        NpcIntentDisposition::NoConversation
     );
     check(final_tracks, true).await?;
     let sessions = owner
