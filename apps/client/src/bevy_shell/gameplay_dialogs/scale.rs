@@ -52,6 +52,10 @@ pub(in crate::bevy_shell) struct Scaled {
     pub(in crate::bevy_shell) module: Module,
     pub(in crate::bevy_shell) size: Vec2,
 }
+/// Optional lower bound for buttons that may give up unused horizontal space.
+#[derive(Component)]
+pub(in crate::bevy_shell) struct ScaledMinWidth(pub(in crate::bevy_shell) f32);
+
 /// A text whose font size (pixels at 100%) follows its module's scale.
 #[derive(Component, Clone, Copy, Debug)]
 pub(in crate::bevy_shell) struct ScaledFont {
@@ -62,18 +66,19 @@ pub(in crate::bevy_shell) struct ScaledFont {
 /// Applies each module's scale to its tagged nodes and texts.
 pub(in crate::bevy_shell) fn apply(
     scale: Option<Res<ModuleScale>>,
-    mut nodes: Query<(&Scaled, &mut Node)>,
+    mut nodes: Query<(&Scaled, &mut Node, Option<&ScaledMinWidth>)>,
     mut fonts: Query<(&ScaledFont, &mut TextFont)>,
 ) {
     let default = ModuleScale::default();
     let scale = scale.as_deref().unwrap_or(&default);
-    for (scaled, mut node) in &mut nodes {
+    for (scaled, mut node, minimum) in &mut nodes {
         let factor = scale.get(scaled.module);
         if scaled.size.x > 0. {
             let width = px(scaled.size.x * factor);
-            if node.width != width || node.min_width != width {
+            let min_width = minimum.map_or(width, |min| px(min.0.min(scaled.size.x) * factor));
+            if node.width != width || node.min_width != min_width {
                 node.width = width;
-                node.min_width = width;
+                node.min_width = min_width;
             }
         }
         if scaled.size.y > 0. {

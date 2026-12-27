@@ -62,7 +62,10 @@
     },
     {
       "names": [
-        "imbuement_tracker.window"
+        "imbuement_tracker.window",
+        "hud.action_bars",
+        "hud.console",
+        "hud.chat_mirror"
       ],
       "style": {
         "background": [

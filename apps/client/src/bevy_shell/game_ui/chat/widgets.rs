@@ -14,7 +14,7 @@ pub(super) const CHAT_MODE_WIDTH: f32 = 64.;
 use crate::bevy_shell::gameplay_dialogs::{
     art::{self, ArtSlot},
     popup,
-    scale::{Module, Scaled, ScaledFont},
+    scale::{Module, Scaled, ScaledFont, ScaledMinWidth},
 };
 /// The chat module's scale tag for a node of `width` x `height` at 100% (0 = layout's).
 pub(super) fn chat_size(width: f32, height: f32) -> Scaled {
@@ -348,6 +348,7 @@ pub(super) fn setup(
     let mirror = commands
         .spawn((
             MirrorPane,
+            Name::new("hud.chat_mirror"),
             ScrollArea,
             ScrollPosition::default(),
             source::frame(skins.inset.clone(), [1.; 4]),
@@ -609,6 +610,16 @@ fn sized_button(
     commands.entity(entity).try_insert(fixed(size));
     entity
 }
+/// Keep the imported tab width when there is room. Short labels can shrink
+/// before a narrow dock has to scroll; long translated labels keep their width.
+pub(super) fn tab_layout(label: &str) -> (Node, Scaled, ScaledMinWidth) {
+    let minimum = (label.chars().count() as f32 * 8. + 14.).max(56.);
+    let (mut node, scaled) = fixed(Vec2::new(minimum.max(TAB_WIDTH), TAB_HEIGHT));
+    node.flex_shrink = 1.;
+    node.min_width = px(minimum);
+    (node, scaled, ScaledMinWidth(minimum))
+}
+
 /// The node of a fixed-size framed button, scaled with the chat module.
 pub(super) fn fixed(size: Vec2) -> (Node, Scaled) {
     (
