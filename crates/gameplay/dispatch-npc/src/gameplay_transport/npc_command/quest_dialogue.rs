@@ -125,7 +125,8 @@ pub(super) fn prepare<H: NpcHost>(
     let donor_topic = Topic::from(101);
     let selection_topic = if context.2 == crate::gameplay_transport::npc_command::JORGE
         && topic.number == 1
-        && PROFILE.donor_souvenirs
+        && PROFILE
+            .donor_souvenirs
             .iter()
             .any(|name| message_contains(&intent.text, name))
         && !message_contains(&intent.text, "souvenir")
