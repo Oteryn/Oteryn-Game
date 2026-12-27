@@ -1,4 +1,5 @@
 //! Read the same Channel overlay used by native movement and pickup.
+#[cfg(test)]
 use super::*;
 #[cfg(test)]
 use crate::content::item_ref::ItemDefinitionIndex;
@@ -16,18 +17,6 @@ use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::ground
 use oteryn_gameplay_quests::quest::ground_stack::GroundStackSnapshot;
 #[cfg(test)]
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
-
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) fn ground_requirements_match(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        map: &BundleMap,
-        callback: &Callback,
-    ) -> bool {
-        self.quests()
-            .ground_requirements_match(runtime, map, callback)
-    }
-}
 
 #[cfg(test)]
 mod tests {

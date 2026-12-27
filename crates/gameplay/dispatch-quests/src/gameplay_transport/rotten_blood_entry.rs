@@ -1,6 +1,7 @@
 //! Literal Rotten Blood source recipes through the shared native handoff owner.
 
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom as Room;
+use crate::content::bosses::activity_template::QualifiedActivityRoomTemplate;
 use crate::durability::activity_handoff::boss_room::BossRoomDefinition;
 use crate::durability::activity_handoff::{ActivityHandoffOwner, ActivityRefusal};
 use crate::foundation::MovementLocalPosition;
@@ -104,7 +105,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         key: &str,
         command_id: u64,
     ) -> Result<(), ActivityRefusal> {
-        let template = self.host.rotten_blood_template(key)?;
+        let template = self.rotten_blood_template(key)?;
         let active = self
             .active_generation
             .ok_or(ActivityRefusal::ContentUnavailable)?;
@@ -172,7 +173,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         &self,
         definition: &BossRoomDefinition,
     ) -> Result<(), ActivityRefusal> {
-        let template = self.host.rotten_blood_template(&definition.boss_key)?;
+        let template = self.rotten_blood_template(&definition.boss_key)?;
         let cell = |p: crate::content::LogicalCell| {
             crate::durability::character_last_position::LastPositionCell {
                 x: p.x,
@@ -226,5 +227,44 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             )
             .await?;
         Ok(())
+    }
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    pub fn rotten_blood_template(
+        &self,
+        key: &str,
+    ) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal> {
+        let kind = source(key).ok_or(ActivityRefusal::ContentUnavailable)?;
+        let active = self
+            .active_generation
+            .ok_or(ActivityRefusal::ContentUnavailable)?;
+        let room = self
+            .host
+            .activity_source_room(kind)
+            .ok_or(ActivityRefusal::ContentUnavailable)?;
+        let revision = active
+            .native_gameplay()
+            .and_then(|n| n.training_formula())
+            .map(|f| f.content_revision())
+            .ok_or(ActivityRefusal::ContentUnavailable)?;
+        if matches!(kind, Room::Vemiath | Room::Ichgahal) {
+            let [x, y, z] = kind
+                .rotten_exit_arrival()
+                .ok_or(ActivityRefusal::ContentUnavailable)?;
+            let raw = crate::content::LogicalCell { x, y, z };
+            let effective = crate::map::floor::resolve_teleport_arrival(room.movement_cells(), raw)
+                .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+            if kind == Room::Vemiath {
+                active.qualify_vemiath_activity_template(room, revision, effective)
+            } else {
+                active.qualify_ichgahal_activity_template(room, revision, effective)
+            }
+            .map_err(|_| ActivityRefusal::ContentUnavailable)
+        } else {
+            active
+                .qualify_rotten_blood_activity_template(room, revision, kind)
+                .map_err(|_| ActivityRefusal::ContentUnavailable)
+        }
     }
 }

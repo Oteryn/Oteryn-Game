@@ -1,10 +1,8 @@
 //! Shared boss cooldown query, composed with the admitted Character and native durability.
-use super::connection::FreshAdmissionAuthority;
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
 pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::boss_encounter::{
     apply_slot_loot_bonus, slot_bonus_rolls,
 };
-use oteryn_protocol_oteryn::boss_encounter as wire;
 #[path = "boss_encounter/catalogue.rs"]
 mod catalogue;
 
@@ -16,102 +14,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         kind: u32,
         payload: &[u8],
     ) -> super::guild_intent::GuildReply {
-        use super::guild_intent::GuildReply;
-        if kind == oteryn_protocol_oteryn::bosstiary_slots::COMMAND_TYPE_BOSSTIARY_SLOTS {
-            return self.bosstiary_slots_wire(admitted, id, payload).await;
-        }
-        let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
-            return GuildReply::Rejected;
-        };
-        let catalogue_query = if kind == wire::COMMAND_TYPE_BOSS_COOLDOWNS {
-            wire::catalogue::Query::decode(payload)
-        } else {
-            None
-        };
-        let mut catalogue_page = None;
-        if id == 0
-            || !matches!(
-                kind,
-                wire::COMMAND_TYPE_BOSS_COOLDOWNS
-                    | wire::COMMAND_TYPE_BOSS_REWARD_OPEN
-            )
-            || !admitted
-                .continuity
-                .selected_capabilities
-                .contains(wire::CAPABILITY_BOSS_ENCOUNTER_V1)
-            || (kind == wire::COMMAND_TYPE_BOSS_COOLDOWNS
-                && catalogue_query.is_none() && wire::decode_cooldown_query(payload).is_err())
-            || (kind == wire::COMMAND_TYPE_BOSS_REWARD_OPEN
-                && (wire::decode_reward_chest_query(payload).is_err()
-                    || (!payload.is_empty()
-                        && (!admitted.continuity.selected_capabilities.contains(
-                                oteryn_protocol_oteryn::boss_rewards::CAPABILITY_BOSS_REWARDS_V1)
-                            || !self.offered_capabilities().iter().any(|capability|
-                                capability.id == oteryn_protocol_oteryn::boss_rewards::CAPABILITY_BOSS_REWARDS_V1)))))
-            || fence.game_session_id != admitted.game_session_id
-            || fence.connection_generation.get() != admitted.continuity.connection_generation
-        {
-            return GuildReply::Rejected;
-        }
-        {
-            let runtime = self.runtime.lock().await;
-            let binding = runtime.binding();
-            // The admitted Channel id is retained origin metadata after an activity
-            // handoff. The current exact tagged scope is carried by the item fence.
-            if admitted.world_id != binding.world_id()
-                || fence.runtime_scope != binding.runtime_scope()
-                || fence.scope_ownership_generation != binding.scope_generation()
-                || runtime.owner_fence().is_err()
-                || !runtime
-                    .player_control_facts(actor, admitted.game_session_id)
-                    .is_ok_and(|f| f.control_loss.is_none())
-            {
-                return GuildReply::Rejected;
-            }
-            if let Some(query) = &catalogue_query {
-                catalogue_page = catalogue::project(self, query, &runtime);
-                if catalogue_page.is_none() {
-                    return GuildReply::Rejected;
-                }
-            }
-        }
-        // A plain read issues nothing, so a busy holder is asked again for a bounded time.
-        let budget = super::AdmissionRetryBudget::for_command(self.root);
-        let result = if let Some(page) = catalogue_page {
-            budget
-                .retry_durability("boss_catalogue", || {
-                    self.root.read_boss_catalogue_page(
-                        self.character,
-                        self.holder,
-                        fence,
-                        page.clone(),
-                    )
-                })
-                .await
-        } else if kind == wire::COMMAND_TYPE_BOSS_REWARD_OPEN {
-            budget
-                .retry_durability("boss_reward_chest", || {
-                    self.root.read_boss_reward_chest_page(
-                        self.character,
-                        self.holder,
-                        fence,
-                        payload,
-                    )
-                })
-                .await
-        } else {
-            budget
-                .retry_durability("boss_cooldowns", || {
-                    self.root
-                        .read_boss_cooldown_list(self.character, self.holder, fence, payload)
-                })
-                .await
-        };
-        match result {
-            Ok(Some(bytes)) => GuildReply::Payload(bytes),
-            Ok(None) => GuildReply::Rejected,
-            Err(_) => GuildReply::Unavailable,
-        }
+        self.quests()
+            .boss_cooldowns_wire(admitted, id, kind, payload)
+            .await
     }
 }
 
@@ -144,19 +49,6 @@ macro_rules! composed_methods {
     };
 }
 pub(super) use composed_methods;
-
-impl ComposedFreshAdmission<'_, '_, '_> {
-    async fn bosstiary_slots_wire(
-        &self,
-        admitted: AdmittedSession,
-        id: u64,
-        payload: &[u8],
-    ) -> super::guild_intent::GuildReply {
-        self.quests()
-            .bosstiary_slots_wire(admitted, id, payload)
-            .await
-    }
-}
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod slot_loot_tests {

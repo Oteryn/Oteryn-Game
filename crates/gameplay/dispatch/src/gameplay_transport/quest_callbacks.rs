@@ -85,8 +85,6 @@ mod timira_bonus;
 pub(super) mod vitals;
 mod worn_exchange;
 
-use super::paced_movement::underwater_drown::underwater;
-use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::quest_state::QuestCause;
 use crate::durability::quest_world_callback::QuestWorldContext;
 #[cfg(test)]
@@ -102,16 +100,16 @@ use crate::map::overlay::TilePos;
 use crate::map::view::EntryFacts;
 use crate::map::view::{MapFacts, placement_key};
 use oteryn_gameplay_quests::quest::world_callbacks;
+use oteryn_gameplay_quests::quest::world_callbacks::Callback;
+#[cfg(test)]
+use oteryn_gameplay_quests::quest::world_callbacks::Position;
 #[cfg(test)]
 use oteryn_gameplay_quests::quest::world_callbacks::Trigger;
-use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::callbacks;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::local;
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{
-    callbacks, world_requirements_match,
-};
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{
     matches, native, tile,
 };

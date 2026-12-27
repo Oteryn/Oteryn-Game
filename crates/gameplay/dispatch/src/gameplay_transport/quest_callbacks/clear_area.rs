@@ -1,6 +1,5 @@
 //! Bounded current-world trial predicates; no counter or command grants clearance.
 use super::*;
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::clear_area::area_is_clear;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::clear_area::{
     clear, clear_complete,

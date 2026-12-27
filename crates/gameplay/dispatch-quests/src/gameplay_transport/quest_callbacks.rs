@@ -3281,7 +3281,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             }
             if let Some((after, lever)) = source_boss_use {
                 return self
-                    .host.execute_source_boss_lever(
+                    .execute_source_boss_lever(
                         actor,
                         expected,
                         permit,
