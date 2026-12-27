@@ -130,7 +130,7 @@ impl ItemWeightLookup for NativeInboxItemWeights<'_> {
 }
 
 /// MAP-ITEM-REF-1 Part B: set atomically with the composed corpse observation
-/// ([`visible_corpses_near`]), [`observe_item_target`] and [`take_corpse_entry`] (CP ruling on Codex
+/// (`visible_corpses_near`), `observe_item_target` and `take_corpse_entry` (CP ruling on Codex
 /// 4201178872).
 pub const ITEM_VIEW_OFFERED: bool = true;
 

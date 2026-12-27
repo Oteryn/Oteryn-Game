@@ -582,10 +582,15 @@ pub async fn observe_once(
                 }
             };
             let look = if let Some(look_type) = creature.state.policy.outfit_appearance() {
+                let outfit = admission
+                    .active_generation
+                    .and_then(|active| active.native_gameplay())
+                    .map(|native| native.creature_outfit(&creature.state.policy.definition_key))
+                    .unwrap_or_default();
                 wire::Look::Outfit {
                     look_type,
-                    colours: [0; 4],
-                    addons: 0,
+                    colours: outfit.colours,
+                    addons: outfit.addons,
                 }
             } else {
                 let native = note_none(

@@ -518,7 +518,7 @@ pub type ProgressionSessions = std::sync::Mutex<
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeathCommit {
     /// The death is committed or replayed; its pending respawn stays recorded until the actor
-    /// is placed ([`ComposedFreshAdmission::place_and_consume_settled_respawn`]).
+    /// is placed (`ComposedFreshAdmission::place_and_consume_settled_respawn`).
     Settled,
     /// The durable writer refused the binding's progression context: a newer Character
     /// interpretation was configured after the session was bound, so the gameplay fence refuses

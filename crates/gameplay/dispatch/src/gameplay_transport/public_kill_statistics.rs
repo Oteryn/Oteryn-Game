@@ -16,16 +16,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// One finite source pass, also used by the autonomous owner so idle Worlds
     /// can supply proven zero-day coverage. Errors retain the original batch.
     pub(super) async fn flush_daily_kill_statistics(&self) -> bool {
-        self.flush_daily_kill_statistics_pass(false).await
+        self.flush_daily_kill_statistics_pass(None).await
     }
     /// Call only after serving joined every physical producer and quiesced the
     /// shared input gate. Failure retains its pending facts and dirty source cut.
     pub(super) async fn finish_daily_kill_statistics(
         &self,
-        _proof: &super::serving::QuiescedKillOwners,
+        proof: &super::serving::QuiescedKillOwners,
     ) {
         for _ in 0..=KILL_PENDING_MAX / KILL_BATCH_MAX {
-            if self.flush_daily_kill_statistics_pass(true).await {
+            if self.flush_daily_kill_statistics_pass(Some(proof)).await {
                 break;
             }
             tokio::task::yield_now().await;
@@ -45,15 +45,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return false;
         }
+        let proof = super::serving::QuiescedKillOwners::after_owners_joined();
         for _ in 0..=KILL_PENDING_MAX / KILL_BATCH_MAX {
-            if self.flush_daily_kill_statistics_pass(true).await {
+            if self.flush_daily_kill_statistics_pass(Some(&proof)).await {
                 return true;
             }
             tokio::task::yield_now().await;
         }
         false
     }
-    async fn flush_daily_kill_statistics_pass(&self, quiesced: bool) -> bool {
+    async fn flush_daily_kill_statistics_pass(
+        &self,
+        quiesced: Option<&super::serving::QuiescedKillOwners>,
+    ) -> bool {
         let (binding, queue, batch) = {
             let runtime = self.runtime.lock().await;
             let queue = self.states.attack.lock().await.kills().clone();
@@ -62,8 +66,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return true;
             }
             queue.statistics().prune_retained(&runtime);
-            let batch = if quiesced {
-                queue.statistics().build_batch(now_ms, true, true)
+            let batch = if let Some(proof) = quiesced {
+                queue.statistics().final_batch(now_ms, proof)
             } else {
                 queue.statistics().batch(now_ms, false)
             };
@@ -74,7 +78,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // A final source cut is possible only after every pending item fits the
         // acknowledged batch; callers quiesce input/owners before requesting it.
-        let final_cut = quiesced && !batch.more;
+        let final_cut = quiesced.is_some() && !batch.more;
         if self
             .root
             .flush_public_daily_kills(

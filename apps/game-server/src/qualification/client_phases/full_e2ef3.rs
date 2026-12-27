@@ -40,7 +40,7 @@ const ROWS: &[Row] = &[
     },
     Row {
         id: "I06",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/corpse_decay.rs:7",
+        source: "crates/gameplay/dispatch-monsters/src/gameplay_transport/corpse_decay.rs:8",
         missing: "kill,leave-loot,observe-decay,retired-loot-unavailable,relogin-retirement",
     },
     Row {
@@ -50,12 +50,12 @@ const ROWS: &[Row] = &[
     },
     Row {
         id: "I08",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/reward_bag_use.rs:16",
+        source: "crates/gameplay/dispatch-items/src/gameplay_transport/reward_bag_use.rs:17",
         missing: "obtain-primal-bag,use-consumes-one,pinned-pool-reward,relogin-reward",
     },
     Row {
         id: "I09",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/item_transform.rs:16",
+        source: "crates/gameplay/dispatch-items/src/gameplay_transport/item_transform.rs:18",
         missing: "approach-unbound-nonhouse-furniture,use-rotate,assert-definition-and-collision",
     },
     Row {
@@ -65,17 +65,17 @@ const ROWS: &[Row] = &[
     },
     Row {
         id: "I13",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/reward_bag_use.rs:16",
+        source: "crates/gameplay/dispatch-items/src/gameplay_transport/reward_bag_use.rs:17",
         missing: "obtain-bag-you-covet,use-consumes-one,pinned-pool-reward,relogin-reward",
     },
     Row {
         id: "I15",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/timed_item_clock.rs:49",
+        source: "crates/gameplay/dispatch-core/src/gameplay_transport/timed_item_clock.rs:216",
         missing: "obtain-energy-ring,equip,damage-mana-at-two-to-one,health-spill,unequip-pause,expiry,relogin-timer",
     },
     Row {
         id: "I16",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/inspection.rs:644",
+        source: "crates/gameplay/dispatch-items/src/gameplay_transport/inspection.rs:287",
         missing: "inspect-applied-imbuement,assert-family-tier-time-and-weight,relogin-imbuement",
     },
 ];

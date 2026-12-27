@@ -14,81 +14,150 @@ release-role = "test-only"
 
 [features]
 # Selects the test target; without it the package has nothing to build.
-scenarios = ["oteryn-gameplay-dispatch-open/scenarios"]
+scenarios = [
+    "oteryn-gameplay-dispatch-open/scenarios",
+    "dep:oteryn-gameplay-dispatch-open",
+    "dep:oteryn-gameplay-world-change",
+    "dep:oteryn-gameplay-characters",
+    "dep:oteryn-gameplay-progression",
+    "dep:oteryn-gameplay-items",
+    "dep:oteryn-gameplay-economy",
+    "dep:oteryn-gameplay-quests",
+    "dep:oteryn-gameplay-housing",
+    "dep:oteryn-gameplay-combat-rules",
+    "dep:oteryn-gameplay-spell-rules",
+    "dep:oteryn-gameplay-social-rules",
+    "dep:oteryn-gameplay-npc",
+    "dep:base64",
+    "dep:ed25519-dalek",
+    "dep:oteryn-error-codes",
+    "dep:oteryn-foundation",
+    "dep:oteryn-gameplay-admission-evidence",
+    "dep:oteryn-gameplay-character-recovery-fence",
+    "dep:oteryn-gameplay-combat",
+    "dep:oteryn-gameplay-content",
+    "dep:oteryn-gameplay-dispatch-core",
+    "dep:oteryn-gameplay-dispatch-market",
+    "dep:oteryn-gameplay-dispatch-mail",
+    "dep:oteryn-gameplay-dispatch-store",
+    "dep:oteryn-gameplay-dispatch-trade",
+    "dep:oteryn-gameplay-dispatch-progression",
+    "dep:oteryn-gameplay-dispatch-quests",
+    "dep:oteryn-gameplay-dispatch-npc",
+    "dep:oteryn-gameplay-dispatch-monsters",
+    "dep:oteryn-gameplay-dispatch-social",
+    "dep:oteryn-gameplay-dispatch-movement",
+    "dep:oteryn-gameplay-dispatch-house",
+    "dep:oteryn-gameplay-dispatch-items",
+    "dep:oteryn-gameplay-dispatch-activities",
+    "dep:oteryn-gameplay-dispatch-combat",
+    "dep:oteryn-gameplay-domain",
+    "dep:oteryn-gameplay-durability",
+    "dep:oteryn-gameplay-encounter-rules",
+    "dep:oteryn-gameplay-encounters",
+    "dep:oteryn-gameplay-entities",
+    "dep:oteryn-gameplay-foundation",
+    "dep:oteryn-gameplay-monster-ai",
+    "dep:oteryn-gameplay-native-admission-source",
+    "dep:oteryn-gameplay-node-files",
+    "dep:oteryn-gameplay-social",
+    "dep:oteryn-gameplay-spell",
+    "dep:oteryn-gameplay-weather",
+    "dep:oteryn-gameplay-world",
+    "dep:oteryn-protocol-oteryn",
+    "dep:oteryn-simulation-determinism",
+    "dep:oteryn-task-supervisor",
+    "dep:oteryn-world-bundle",
+    "dep:rustls",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:sha2",
+    "dep:sqlx",
+    "dep:tokio",
+    "dep:tokio-rustls",
+    "dep:oteryn-client-runtime",
+    "dep:oteryn-session",
+    "dep:oteryn-client-ui",
+    "dep:prost",
+    "dep:oteryn-dev-client",
+    "dep:oteryn-world-bundle-compiler",
+    "dep:rcgen",
+    "dep:syn",
+]
 # Names that dispatch test sources test.
-qualification-cast-evidence = ["oteryn-gameplay-dispatch-open/qualification-cast-evidence"]
-qualification-clock = ["oteryn-gameplay-dispatch-open/qualification-clock"]
-qualification-taming = ["oteryn-gameplay-dispatch-open/qualification-taming"]
-test-support = ["oteryn-gameplay-dispatch-open/test-support"]
+qualification-cast-evidence = ["oteryn-gameplay-dispatch-open?/qualification-cast-evidence"]
+qualification-clock = ["oteryn-gameplay-dispatch-open?/qualification-clock"]
+qualification-taming = ["oteryn-gameplay-dispatch-open?/qualification-taming"]
+test-support = ["oteryn-gameplay-dispatch-open?/test-support"]
 
 [dependencies]
-oteryn-gameplay-dispatch-open = { version = "=0.1.0", path = "../dispatch-open" }
-oteryn-gameplay-world-change = { version = "=0.1.0", path = "../world-change" }
-oteryn-gameplay-characters = { version = "=0.1.0", path = "../characters" }
-oteryn-gameplay-progression = { version = "=0.1.0", path = "../progression" }
-oteryn-gameplay-items = { version = "=0.1.0", path = "../items" }
-oteryn-gameplay-economy = { version = "=0.1.0", path = "../economy" }
-oteryn-gameplay-quests = { version = "=0.1.0", path = "../quests", features = ["test-support"] }
-oteryn-gameplay-housing = { version = "=0.1.0", path = "../housing" }
-oteryn-gameplay-combat-rules = { version = "=0.1.0", path = "../combat-rules" }
-oteryn-gameplay-spell-rules = { version = "=0.1.0", path = "../spell-rules" }
-oteryn-gameplay-social-rules = { version = "=0.1.0", path = "../social-rules" }
-oteryn-gameplay-npc = { version = "=0.1.0", path = "../npc" }
-base64.workspace = true
-ed25519-dalek.workspace = true
-oteryn-error-codes = { version = "=0.1.0", path = "../../error-codes" }
-oteryn-foundation = { version = "=0.1.0", path = "../../foundation" }
-oteryn-gameplay-admission-evidence = { version = "=0.1.0", path = "../admission-evidence" }
-oteryn-gameplay-character-recovery-fence = { version = "=0.1.0", path = "../character-recovery-fence" }
-oteryn-gameplay-combat = { version = "=0.1.0", path = "../combat", features = ["test-support"] }
-oteryn-gameplay-content = { version = "=0.1.0", path = "../content", features = ["test-support"] }
-oteryn-gameplay-dispatch-core = { version = "=0.1.0", path = "../dispatch-core", features = ["test-support"] }
-oteryn-gameplay-dispatch-market = { version = "=0.1.0", path = "../dispatch-market" }
-oteryn-gameplay-dispatch-mail = { version = "=0.1.0", path = "../dispatch-mail", features = ["test-support"] }
-oteryn-gameplay-dispatch-store = { version = "=0.1.0", path = "../dispatch-store", features = ["test-support"] }
-oteryn-gameplay-dispatch-trade = { version = "=0.1.0", path = "../dispatch-trade", features = ["test-support"] }
-oteryn-gameplay-dispatch-progression = { version = "=0.1.0", path = "../dispatch-progression", features = ["test-support"] }
-oteryn-gameplay-dispatch-quests = { version = "=0.1.0", path = "../dispatch-quests", features = ["test-support"] }
-oteryn-gameplay-dispatch-npc = { version = "=0.1.0", path = "../dispatch-npc", features = ["test-support"] }
-oteryn-gameplay-dispatch-monsters = { version = "=0.1.0", path = "../dispatch-monsters", features = ["test-support"] }
-oteryn-gameplay-dispatch-social = { version = "=0.1.0", path = "../dispatch-social", features = ["test-support"] }
-oteryn-gameplay-dispatch-movement = { version = "=0.1.0", path = "../dispatch-movement", features = ["test-support"] }
-oteryn-gameplay-dispatch-house = { version = "=0.1.0", path = "../dispatch-house", features = ["test-support"] }
-oteryn-gameplay-dispatch-items = { version = "=0.1.0", path = "../dispatch-items", features = ["test-support"] }
-oteryn-gameplay-dispatch-activities = { version = "=0.1.0", path = "../dispatch-activities", features = ["test-support"] }
-oteryn-gameplay-dispatch-combat = { version = "=0.1.0", path = "../dispatch-combat", features = ["test-support"] }
-oteryn-gameplay-domain = { version = "=0.1.0", path = "../domain" }
-oteryn-gameplay-durability = { version = "=0.1.0", path = "../durability", features = ["test-support"] }
-oteryn-gameplay-encounter-rules = { version = "=0.1.0", path = "../encounter-rules" }
-oteryn-gameplay-encounters = { version = "=0.1.0", path = "../encounters", features = ["test-support"] }
-oteryn-gameplay-entities = { version = "=0.1.0", path = "../entities", features = ["test-support"] }
-oteryn-gameplay-foundation = { version = "=0.1.0", path = "../foundation", features = ["test-support"] }
-oteryn-gameplay-monster-ai = { version = "=0.1.0", path = "../monster-ai", features = ["test-support"] }
-oteryn-gameplay-native-admission-source = { version = "=0.1.0", path = "../native-admission-source" }
-oteryn-gameplay-node-files = { version = "=0.1.0", path = "../node-files" }
-oteryn-gameplay-social = { version = "=0.1.0", path = "../social", features = ["test-support"] }
-oteryn-gameplay-spell = { version = "=0.1.0", path = "../spell", features = ["test-support"] }
-oteryn-gameplay-weather = { version = "=0.1.0", path = "../weather" }
-oteryn-gameplay-world = { version = "=0.1.0", path = "../world", features = ["test-support"] }
-oteryn-protocol-oteryn = { version = "=0.1.0", path = "../../protocol-oteryn" }
-oteryn-simulation-determinism = { version = "=0.1.0", path = "../../simulation-determinism" }
-oteryn-task-supervisor = { version = "=0.1.0", path = "../../task-supervisor" }
-oteryn-world-bundle = { version = "=0.1.0", path = "../../world-bundle", features = ["writer"] }
-rustls = { workspace = true, features = ["tls12"] }
-serde = { workspace = true, features = ["derive"] }
-serde_json = { workspace = true, features = ["raw_value"] }
-sha2.workspace = true
-sqlx.workspace = true
-tokio = { workspace = true, features = ["test-util", "macros"] }
-tokio-rustls.workspace = true
-oteryn-client-runtime = { version = "=0.1.0", path = "../../client-runtime" }
-oteryn-session = { version = "=0.1.0", path = "../../session" }
-oteryn-client-ui = { version = "=0.1.0", path = "../../client-ui" }
-prost.workspace = true
-oteryn-dev-client = { version = "=0.1.0", path = "../../../tools/dev-client" }
-oteryn-world-bundle-compiler = { version = "=0.1.0", path = "../../../tools/world-bundle-compiler" }
-rcgen.workspace = true
-syn.workspace = true
+oteryn-gameplay-dispatch-open = { version = "=0.1.0", path = "../dispatch-open", optional = true }
+oteryn-gameplay-world-change = { version = "=0.1.0", path = "../world-change", optional = true }
+oteryn-gameplay-characters = { version = "=0.1.0", path = "../characters", optional = true }
+oteryn-gameplay-progression = { version = "=0.1.0", path = "../progression", optional = true }
+oteryn-gameplay-items = { version = "=0.1.0", path = "../items", optional = true }
+oteryn-gameplay-economy = { version = "=0.1.0", path = "../economy", optional = true }
+oteryn-gameplay-quests = { version = "=0.1.0", path = "../quests", optional = true, features = ["test-support"] }
+oteryn-gameplay-housing = { version = "=0.1.0", path = "../housing", optional = true }
+oteryn-gameplay-combat-rules = { version = "=0.1.0", path = "../combat-rules", optional = true }
+oteryn-gameplay-spell-rules = { version = "=0.1.0", path = "../spell-rules", optional = true }
+oteryn-gameplay-social-rules = { version = "=0.1.0", path = "../social-rules", optional = true }
+oteryn-gameplay-npc = { version = "=0.1.0", path = "../npc", optional = true }
+base64 = { workspace = true, optional = true }
+ed25519-dalek = { workspace = true, optional = true }
+oteryn-error-codes = { version = "=0.1.0", path = "../../error-codes", optional = true }
+oteryn-foundation = { version = "=0.1.0", path = "../../foundation", optional = true }
+oteryn-gameplay-admission-evidence = { version = "=0.1.0", path = "../admission-evidence", optional = true }
+oteryn-gameplay-character-recovery-fence = { version = "=0.1.0", path = "../character-recovery-fence", optional = true }
+oteryn-gameplay-combat = { version = "=0.1.0", path = "../combat", optional = true, features = ["test-support"] }
+oteryn-gameplay-content = { version = "=0.1.0", path = "../content", optional = true, features = ["test-support"] }
+oteryn-gameplay-dispatch-core = { version = "=0.1.0", path = "../dispatch-core", optional = true, features = ["test-support"] }
+oteryn-gameplay-dispatch-market = { version = "=0.1.0", path = "../dispatch-market", optional = true }
+oteryn-gameplay-dispatch-mail = { version = "=0.1.0", path = "../dispatch-mail", optional = true, features = ["test-support"] }
+oteryn-gameplay-dispatch-store = { version = "=0.1.0", path = "../dispatch-store", optional = true, features = ["test-support"] }
+oteryn-gameplay-dispatch-trade = { version = "=0.1.0", path = "../dispatch-trade", optional = true, features = ["test-support"] }
+oteryn-gameplay-dispatch-progression = { version = "=0.1.0", path = "../dispatch-progression", optional = true, features = ["test-support"] }
+oteryn-gameplay-dispatch-quests = { version = "=0.1.0", path = "../dispatch-quests", optional = true, features = ["test-support"] }
+oteryn-gameplay-dispatch-npc = { version = "=0.1.0", path = "../dispatch-npc", optional = true, features = ["test-support"] }
+oteryn-gameplay-dispatch-monsters = { version = "=0.1.0", path = "../dispatch-monsters", optional = true, features = ["test-support"] }
+oteryn-gameplay-dispatch-social = { version = "=0.1.0", path = "../dispatch-social", optional = true, features = ["test-support"] }
+oteryn-gameplay-dispatch-movement = { version = "=0.1.0", path = "../dispatch-movement", optional = true, features = ["test-support"] }
+oteryn-gameplay-dispatch-house = { version = "=0.1.0", path = "../dispatch-house", optional = true, features = ["test-support"] }
+oteryn-gameplay-dispatch-items = { version = "=0.1.0", path = "../dispatch-items", optional = true, features = ["test-support"] }
+oteryn-gameplay-dispatch-activities = { version = "=0.1.0", path = "../dispatch-activities", optional = true, features = ["test-support"] }
+oteryn-gameplay-dispatch-combat = { version = "=0.1.0", path = "../dispatch-combat", optional = true, features = ["test-support"] }
+oteryn-gameplay-domain = { version = "=0.1.0", path = "../domain", optional = true }
+oteryn-gameplay-durability = { version = "=0.1.0", path = "../durability", optional = true, features = ["test-support"] }
+oteryn-gameplay-encounter-rules = { version = "=0.1.0", path = "../encounter-rules", optional = true }
+oteryn-gameplay-encounters = { version = "=0.1.0", path = "../encounters", optional = true, features = ["test-support"] }
+oteryn-gameplay-entities = { version = "=0.1.0", path = "../entities", optional = true, features = ["test-support"] }
+oteryn-gameplay-foundation = { version = "=0.1.0", path = "../foundation", optional = true, features = ["test-support"] }
+oteryn-gameplay-monster-ai = { version = "=0.1.0", path = "../monster-ai", optional = true, features = ["test-support"] }
+oteryn-gameplay-native-admission-source = { version = "=0.1.0", path = "../native-admission-source", optional = true }
+oteryn-gameplay-node-files = { version = "=0.1.0", path = "../node-files", optional = true }
+oteryn-gameplay-social = { version = "=0.1.0", path = "../social", optional = true, features = ["test-support"] }
+oteryn-gameplay-spell = { version = "=0.1.0", path = "../spell", optional = true, features = ["test-support"] }
+oteryn-gameplay-weather = { version = "=0.1.0", path = "../weather", optional = true }
+oteryn-gameplay-world = { version = "=0.1.0", path = "../world", optional = true, features = ["test-support"] }
+oteryn-protocol-oteryn = { version = "=0.1.0", path = "../../protocol-oteryn", optional = true }
+oteryn-simulation-determinism = { version = "=0.1.0", path = "../../simulation-determinism", optional = true }
+oteryn-task-supervisor = { version = "=0.1.0", path = "../../task-supervisor", optional = true }
+oteryn-world-bundle = { version = "=0.1.0", path = "../../world-bundle", optional = true, features = ["writer"] }
+rustls = { workspace = true, optional = true, features = ["tls12"] }
+serde = { workspace = true, optional = true, features = ["derive"] }
+serde_json = { workspace = true, optional = true, features = ["raw_value"] }
+sha2 = { workspace = true, optional = true }
+sqlx = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true, features = ["test-util", "macros"] }
+tokio-rustls = { workspace = true, optional = true }
+oteryn-client-runtime = { version = "=0.1.0", path = "../../client-runtime", optional = true }
+oteryn-session = { version = "=0.1.0", path = "../../session", optional = true }
+oteryn-client-ui = { version = "=0.1.0", path = "../../client-ui", optional = true }
+prost = { workspace = true, optional = true }
+oteryn-dev-client = { version = "=0.1.0", path = "../../../tools/dev-client", optional = true }
+oteryn-world-bundle-compiler = { version = "=0.1.0", path = "../../../tools/world-bundle-compiler", optional = true }
+rcgen = { workspace = true, optional = true }
+syn = { workspace = true, optional = true }
 
 [[test]]
 name = "oteryn-gameplay-dispatch-scenarios"

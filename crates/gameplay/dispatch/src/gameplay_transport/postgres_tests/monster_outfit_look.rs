@@ -139,6 +139,12 @@ fn wild_monsters_show_their_own_outfits_and_an_outfit_spell_ends_postgres() -> T
             };
             let observer = (actor, session);
             assert_eq!(outfits(&owner, observer, [hunter, vampire]).await?, [hunter_look, vampire_look]);
+            // Crystal hunter.lua: the hunter wears its own colours, and no addon.
+            let shown = owner.appearance_observation(actor, session, vec![EntityRef {
+                identity: hunter.placement_identity(), generation: hunter.actor_local_generation(),
+            }]).await.ok_or("hunter look")?;
+            assert!(shown.bindings.iter().any(|binding| binding.look
+                == Look::Outfit { look_type: hunter_look, colours: [95, 116, 120, 115], addons: 0 }));
             // The order of the request does not decide who wears what.
             assert_eq!(outfits(&owner, observer, [vampire, hunter]).await?, [vampire_look, hunter_look]);
 

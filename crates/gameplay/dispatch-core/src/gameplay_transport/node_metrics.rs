@@ -225,7 +225,7 @@ impl Traffic {
 
 pub struct Load {
     pub enabled: AtomicBool,
-    /// Milliseconds from [`started`] to the begin of the window; zero before the first one.
+    /// Milliseconds from `started` to the begin of the window; zero before the first one.
     pub window_from: AtomicU64,
     pub listener: Times,
     pub sockets: Sockets,

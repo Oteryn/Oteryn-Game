@@ -94,6 +94,11 @@ class LineTest(unittest.TestCase):
         with self.assertRaisesRegex(tool.Refused, "changed or is gone"):
             other_function.line(OLD, 11)
 
+    def test_only_the_visibility_of_code_is_left_out(self):
+        self.assertEqual(tool.plain("  pub(super) fn a(b: &str) {"), "fn a(b: &str) {")
+        self.assertEqual(tool.plain('    pub const A: &str = "pub b";'), 'const A: &str = "pub b";')
+        self.assertNotEqual(tool.plain('event("pub foo");'), tool.plain('event("foo");'))
+
     def test_a_split_finds_the_part_and_a_copy_is_refused(self):
         tree = Tree(self, {OLD: CODE})
         head, tail = CODE.split("impl fmt::Display for First", 1)

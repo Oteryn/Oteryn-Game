@@ -558,7 +558,7 @@ async fn nopvp_expert(bots: &mut [Bot<'_, '_>]) -> TestResult {
     bots::wait_observation(bots, tokio::time::Instant::now() + Duration::from_secs(5), "expert fight mode update", |_, events| {
         if let Some(served) = expert_update(&events[0], after) {
             if served.expert != pvp_expert::ExpertMode::Dove {
-                return Err(format!("no-PvP World must serve Dove;requested={requested:?};served={:?};source:crates/gameplay/dispatch/src/gameplay_transport/pvp_expert.rs:83-92;world:tools/qualification/node_boot/run.sh:1021", served).into());
+                return Err(format!("no-PvP World must serve Dove;requested={requested:?};served={:?};source:crates/gameplay/dispatch-combat/src/gameplay_transport/pvp_expert.rs:135-144;world:tools/qualification/node_boot/run.sh:1021", served).into());
             }
             return Ok(true);
         }
@@ -1046,7 +1046,7 @@ async fn pvp_journey(
     bots::wait_observation(bots, tokio::time::Instant::now() + Duration::from_secs(5), "expert fight mode update", |_, events| {
         if let Some(served) = expert_update(&events[0], after) {
             if served != mode {
-                return Err(format!("expert modes requested={mode:?};served={:?};source:crates/gameplay/dispatch/src/gameplay_transport/pvp_expert.rs:1", served).into());
+                return Err(format!("expert modes requested={mode:?};served={:?};source:crates/gameplay/dispatch-combat/src/gameplay_transport/pvp_expert.rs:15", served).into());
             }
             return Ok(true);
         }

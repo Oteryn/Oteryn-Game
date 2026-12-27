@@ -111,7 +111,6 @@ impl CaptureQueue {
     }
     /// Only serving's joined-owner boundary can provide this token. A forced
     /// polling batch is not proof that later producers cannot append.
-    #[cfg(any(test, feature = "test-support"))]
     pub fn final_batch(
         &self,
         now_ms: i64,
@@ -119,7 +118,7 @@ impl CaptureQueue {
     ) -> Option<Batch> {
         self.build_batch(now_ms, true, true)
     }
-    pub fn build_batch(&self, now_ms: i64, force: bool, quiesced: bool) -> Option<Batch> {
+    fn build_batch(&self, now_ms: i64, force: bool, quiesced: bool) -> Option<Batch> {
         let mut state = self.state();
         if now_ms <= 0 || state.last_clock.is_some_and(|old| now_ms < old) {
             let gap = state.last_clock.or(state.last_ack_cut).unwrap_or(0);

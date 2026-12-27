@@ -740,7 +740,7 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
     .await?;
     row.pass("buy", "exact-item-increase-and-gold-debit");
     let Some((sell_index, sell)) = sell else {
-        return Err("sell: Sam has no purchase quote for the bought item; need a reachable buyer for this definition; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:185".into());
+        return Err("sell: Sam has no purchase quote for the bought item; need a reachable buyer for this definition; source:crates/gameplay/dispatch-npc/src/gameplay_transport/npc_trade_command.rs:150".into());
     };
     let result = runtime::buy(
         client.session_mut(),
@@ -1347,7 +1347,7 @@ async fn magic_converter(
         if tokio::time::Instant::now() >= deadline {
             // Charges already spent mean the upgrade committed and this client was not told.
             let stored = converter_charges(clients, MAGIC_CONVERTER_ACTIVE).await?;
-            return Err(format!("magic-tick: {pending} stacks of 100 still shown: before={before:?} shown={coins:?} stored-converter={stored:02x?}; source:crates/gameplay/dispatch/src/gameplay_transport/coin_use.rs:230").into());
+            return Err(format!("magic-tick: {pending} stacks of 100 still shown: before={before:?} shown={coins:?} stored-converter={stored:02x?}; source:crates/gameplay/dispatch-items/src/gameplay_transport/coin_use.rs:235").into());
         }
         client.service_liveness(Duration::from_millis(25)).await?;
         client.take_events();
