@@ -11,6 +11,7 @@ use super::shards_research_fixtures::{
     speak_quest_wire,
 };
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
+use crate::durability::item_loop_move::{LoopDestination, LoopGround, LoopMoveRequest};
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
@@ -684,8 +685,9 @@ async fn loot_foam_stalker_coral(
     };
 
     // Follow the native loot table. A Foam Stalker need not drop a branch on every kill.
-    for occurrence in 91_000..91_032 {
-        defeat_native_reef_creature(owner, admitted, FOAM_STALKER, occurrence).await?;
+    let mut misses = Vec::new();
+    for occurrence in 95_000..95_512 {
+        let victim = defeat_native_reef_creature(owner, admitted, FOAM_STALKER, occurrence).await?;
         let drop: Option<(sqlx::types::Uuid, sqlx::types::Uuid)> = sqlx::query_as(
             "SELECT item_instance_id, parent_item_instance_id
              FROM game_item_corpse_container_entries JOIN game_item_instances USING(item_instance_id)
@@ -694,6 +696,11 @@ async fn loot_foam_stalker_coral(
         .fetch_optional(&h.pool)
         .await?;
         let Some((coral, corpse)) = drop else {
+            misses.push(victim);
+            if misses.len() == 16 {
+                super::corpse_decay_fixtures::retire_hunted_corpses(owner, h, &misses).await?;
+                misses.clear();
+            }
             continue;
         };
         let fence =
@@ -733,7 +740,7 @@ async fn loot_foam_stalker_coral(
         );
         return Ok(());
     }
-    Err("the native Foam Stalker loot table failed to produce a Coral Branch in 32 kills".into())
+    Err("the native Foam Stalker loot table failed to produce a Coral Branch in 512 kills".into())
 }
 
 async fn hunt_the_reef(
