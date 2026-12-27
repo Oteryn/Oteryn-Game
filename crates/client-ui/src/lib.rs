@@ -433,6 +433,8 @@ pub mod server_modal_input;
 pub mod store_cosmetic_tokens;
 #[path = "features/0753-store-paid-awaiting-delivery/protocol.rs"]
 pub mod store_paid_awaiting_delivery;
+#[path = "features/0802-store-refusal-reason/protocol.rs"]
+pub mod store_refusal_reason;
 
 #[path = "features/0463-action-bar-cooldowns/mod.rs"]
 pub mod action_bar_cooldowns;

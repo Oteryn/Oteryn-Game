@@ -740,6 +740,9 @@ impl crate::play::Outbox {
     pub(crate) fn bevy_store_paid_awaiting(&self) {
         lock(&self.0).store.paid_awaiting_delivery_supported = true;
     }
+    pub(crate) fn bevy_store_refusal_reason(&self) {
+        lock(&self.0).store.refusal_reason_supported = true;
+    }
     pub(crate) fn bevy_store_modal_answered(
         &self,
         answer: oteryn_client_runtime::server_modal::Answer,
