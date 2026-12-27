@@ -14,11 +14,13 @@ use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildFormula, BuildOccurrence, convert_vocation,
 };
 use crate::durability::character_progression::CharacterProgressionError;
+use crate::durability::character_revision_sequencer::RevisionSlot;
 use crate::foundation::ExactActorRef;
 use crate::foundation::{GameSessionId, MovementPositionSnapshot};
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use crate::map::overlay::TilePos;
 use crate::map::view::{MapFacts, placement_key};
+use crate::spell::mana_training::CompiledTrainingFormula;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::training_save::TrainingSave;
 use oteryn_gameplay_dispatch_core::gameplay_transport::vocation_choice::RetainedNpcVocation;
 
@@ -128,7 +130,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         return Some(());
                     };
                     return self
-                        .host
                         .install_dawnport_trial(actor, session, &retained, formula)
                         .await;
                 }
@@ -243,7 +244,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             return Some(());
         }
         match self
-            .host
             .commit_dawnport_trial(actor, &mut slot, &retained, formula, progress.level)
             .await
         {
@@ -251,9 +251,102 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             Err(CharacterProgressionError::Unavailable(_)) => return None,
             Err(_) => return Some(()),
         }
-        self.host
-            .install_dawnport_trial(actor, session, &retained, formula)
+        self.install_dawnport_trial(actor, session, &retained, formula)
             .await
+    }
+
+    /// Install the committed conversion in the live actor, under the revision slot the caller
+    /// holds. `None` keeps the STEP pending: the durable build already changed.
+    pub async fn install_dawnport_trial(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        retained: &RetainedNpcVocation,
+        formula: &CompiledTrainingFormula,
+    ) -> Option<()> {
+        #[cfg(any(test, feature = "test-support"))]
+        if TRIAL_INSTALL_UNRESOLVED
+            .try_with(|pending| pending.replace(false))
+            .unwrap_or(false)
+        {
+            return None;
+        }
+        let current = retained.fence;
+        let (facts, character_revision) = self.host.ready_cast_facts(current.character_id).await?;
+        let (Ok(build), Ok(stance)) = (
+            self.root
+                .read_character_build_state(self.character, current.character_id)
+                .await,
+            self.root
+                .read_character_stance(self.character, current.character_id)
+                .await,
+        ) else {
+            return None;
+        };
+        let latest = self.host.npc_vocation_fence(session).await.ok()??;
+        if !self.host.same_authority(&current, &latest) || build != retained.request.after {
+            return Some(());
+        }
+        if latest.expected_character_revision != character_revision {
+            return None;
+        }
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        if states.has_pending_spell_commit(actor, session) {
+            return None;
+        }
+        let Some(next) = states.get(&runtime, actor, session).and_then(|state| {
+            state.after_vocation_trial(
+                &retained.request.before,
+                &build,
+                facts,
+                formula,
+                self.owner_now(),
+            )
+        }) else {
+            return Some(());
+        };
+        let Some(state) = states.get_mut(&runtime, actor, session) else {
+            return Some(());
+        };
+        *state = next;
+        // A refused install leaves the committed build for the next admission to load.
+        let installed = states.load_owned_build(&runtime, actor, session, &build)
+            && states.load_owned_stance(&runtime, actor, session, &stance, self.spells)
+            && states
+                .get_mut(&runtime, actor, session)
+                .is_some_and(|state| state.enable_owned_training(&build, formula).is_ok());
+        if installed {
+            self.set_trial_refill(session, actor, None);
+        }
+        Some(())
+    }
+
+    pub async fn commit_dawnport_trial(
+        &self,
+        actor: ExactActorRef,
+        slot: &mut RevisionSlot,
+        retained: &RetainedNpcVocation,
+        formula: &dyn BuildFormula,
+        level: u32,
+    ) -> Result<(), CharacterProgressionError> {
+        let session = retained.fence.game_session_id;
+        if level > 8 {
+            self.set_trial_refill(session, actor, Some(retained.request.occurrence));
+        }
+        match self
+            .host
+            .commit_retained_npc_vocation(slot, retained, formula)
+            .await
+        {
+            Ok(_) => Ok(()),
+            Err(error) => {
+                if !matches!(error, CharacterProgressionError::Unavailable(_)) {
+                    self.set_trial_refill(session, actor, None);
+                }
+                Err(error)
+            }
+        }
     }
 
     pub fn hold_trial(&self, session: GameSessionId) -> Option<TrialHold<'_>> {

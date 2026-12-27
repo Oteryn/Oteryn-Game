@@ -102,7 +102,7 @@ const INVENTORY: &[Worker] = &[
         name: "boss respawn claims",
         owner: "boss_spawn_pass",
         source: "crates/gameplay/dispatch-quests/src/gameplay_transport/world_respawns.rs",
-        line: 53,
+        line: 159,
         case: None,
         finding: "",
     },
@@ -131,8 +131,8 @@ const INVENTORY: &[Worker] = &[
     Worker {
         name: "daily boost and world respawns",
         owner: "run_world_respawns",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/world_respawns.rs",
-        line: 32,
+        source: "crates/gameplay/dispatch-quests/src/gameplay_transport/world_respawns.rs",
+        line: 55,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/daily_boost.rs",
             "daily_boost_worker_liveness_preserves_respawns_after_refused_enrichment",
@@ -170,7 +170,7 @@ const INVENTORY: &[Worker] = &[
         name: "kill and task rewards",
         owner: "task_board_lane_after_kills",
         source: "crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs",
-        line: 228,
+        line: 229,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/task_reward_worker_liveness.rs",
             "task_reward_worker_discards_stale_lease_and_settles_current_death",

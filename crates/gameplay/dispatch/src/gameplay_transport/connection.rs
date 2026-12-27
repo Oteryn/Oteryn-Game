@@ -1966,9 +1966,8 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
     FRESH_CHANNEL_ACCEPTANCE, UseCapabilities, diagnostic_connection_trace, join_leaf_wait,
     join_optional_stage, join_stage, negotiated_use_disposition, npc_conversation_delta,
-    refuse_permanently, report_permanent_admission_failure, settle_admission_step,
-    take_fresh_acceptance, vitals_delta_publishable, with_connection_trace,
-    with_selected_connection_trace,
+    refuse_permanently, settle_admission_step, take_fresh_acceptance, vitals_delta_publishable,
+    with_connection_trace, with_selected_connection_trace,
 };
 
 #[cfg(test)]

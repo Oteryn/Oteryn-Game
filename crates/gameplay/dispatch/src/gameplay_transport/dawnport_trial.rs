@@ -10,13 +10,14 @@
 //! Only the vocation conversion is admitted here; the trial's items, outfit and spell list
 //! (lines 205-321) have no audited Game owner yet and are not granted.
 use super::ComposedFreshAdmission;
-use super::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
-use super::vocation_choice::{RetainedNpcVocation, commit_retained_npc_vocation, same_authority};
+use super::vocation_choice::RetainedNpcVocation;
+#[cfg(test)]
 use crate::durability::character_build::BuildFormula;
+#[cfg(test)]
 use crate::durability::character_progression::CharacterProgressionError;
+#[cfg(test)]
 use crate::durability::character_revision_sequencer::RevisionSlot;
 use crate::foundation::{ExactActorRef, GameSessionId, MovementPositionSnapshot};
-use crate::spell::mana_training::CompiledTrainingFormula;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_quests::gameplay_transport::dawnport_trial::trial_vocation;
 #[cfg(test)]
@@ -37,79 +38,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
-    /// Install the committed conversion in the live actor, under the revision slot the caller
-    /// holds. `None` keeps the STEP pending: the durable build already changed.
-    pub(super) async fn install_dawnport_trial(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        retained: &RetainedNpcVocation,
-        formula: &CompiledTrainingFormula,
-    ) -> Option<()> {
-        #[cfg(test)]
-        if TRIAL_INSTALL_UNRESOLVED
-            .try_with(|pending| pending.replace(false))
-            .unwrap_or(false)
-        {
-            return None;
-        }
-        let current = retained.fence;
-        let CastFactsLoad::Ready {
-            facts,
-            character_revision,
-        } = load_character_cast_facts(self.root, self.character, current.character_id).await
-        else {
-            return None;
-        };
-        let (Ok(build), Ok(stance)) = (
-            self.root
-                .read_character_build_state(self.character, current.character_id)
-                .await,
-            self.root
-                .read_character_stance(self.character, current.character_id)
-                .await,
-        ) else {
-            return None;
-        };
-        let latest = self.npc_vocation_fence(session).await.ok()??;
-        if !same_authority(&current, &latest) || build != retained.request.after {
-            return Some(());
-        }
-        if latest.expected_character_revision != character_revision {
-            return None;
-        }
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        if states.has_pending_spell_commit(actor, session) {
-            return None;
-        }
-        let Some(next) = states.get(&runtime, actor, session).and_then(|state| {
-            state.after_vocation_trial(
-                &retained.request.before,
-                &build,
-                facts,
-                formula,
-                self.owner_now(),
-            )
-        }) else {
-            return Some(());
-        };
-        let Some(state) = states.get_mut(&runtime, actor, session) else {
-            return Some(());
-        };
-        *state = next;
-        // A refused install leaves the committed build for the next admission to load.
-        let installed = states.load_owned_build(&runtime, actor, session, &build)
-            && states.load_owned_stance(&runtime, actor, session, &stance, self.spells)
-            && states
-                .get_mut(&runtime, actor, session)
-                .is_some_and(|state| state.enable_owned_training(&build, formula).is_ok());
-        if installed {
-            self.set_trial_refill(session, actor, None);
-        }
-        Some(())
-    }
-
+    #[cfg(test)]
     pub(super) async fn commit_dawnport_trial(
         &self,
         actor: ExactActorRef,
@@ -118,28 +47,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         formula: &dyn BuildFormula,
         level: u32,
     ) -> Result<(), CharacterProgressionError> {
-        let session = retained.fence.game_session_id;
-        if level > 8 {
-            self.set_trial_refill(session, actor, Some(retained.request.occurrence));
-        }
-        match commit_retained_npc_vocation(
-            slot,
-            self.root,
-            self.character,
-            self.holder,
-            retained,
-            formula,
-        )
-        .await
-        {
-            Ok(_) => Ok(()),
-            Err(error) => {
-                if !matches!(error, CharacterProgressionError::Unavailable(_)) {
-                    self.set_trial_refill(session, actor, None);
-                }
-                Err(error)
-            }
-        }
+        self.quests()
+            .commit_dawnport_trial(actor, slot, retained, formula, level)
+            .await
     }
 }
 
