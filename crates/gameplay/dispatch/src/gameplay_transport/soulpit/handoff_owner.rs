@@ -21,8 +21,6 @@ use crate::foundation::{
 use oteryn_gameplay_domain::domain::soulpit::{self, EXIT_POSITION};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
-pub use oteryn_gameplay_dispatch_core::gameplay_transport::soulpit::handoff_owner::NativeSoulpitHandoff;
-
 // Holder unavailability means the pass failed at checkout. Other failures,
 // including lost current authority and unknown commits, retain their fail-closed path.
 fn classify_read(error: DurabilityError) -> AdmissionRefusal {
@@ -62,7 +60,7 @@ pub(super) async fn lock_owner_cycle<'a>(
     (cycle, now)
 }
 
-pub enum SoulpitWake {
+pub(in crate::gameplay_transport) enum SoulpitWake {
     Scheduled(Option<u64>),
     DiscoveryBusy {
         room_due: Option<u64>,
@@ -83,7 +81,7 @@ impl SoulpitWake {
 }
 
 #[derive(Debug)]
-pub struct SoulpitOwnerPassFailure {
+pub(in crate::gameplay_transport) struct SoulpitOwnerPassFailure {
     pub(in crate::gameplay_transport) step: &'static str,
     pub(in crate::gameplay_transport) expected_generation: u64,
     pub(in crate::gameplay_transport) actual_generation: Option<u64>,
@@ -213,74 +211,35 @@ impl SoulpitOwnerPassFailure {
     }
 }
 
-/// See `SoulpitFixtureDrive`.
-#[cfg(test)]
-impl oteryn_gameplay_dispatch_core::gameplay_transport::soulpit::handoff_owner::SoulpitFixtureDrive
-    for ComposedFreshAdmission<'_, '_, '_>
-{
-    type Wake = SoulpitWake;
-    type Failure = SoulpitOwnerPassFailure;
+pub struct NativeSoulpitHandoff;
 
-    async fn drive_soulpit(
+impl NativeSoulpitHandoff {
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) async fn drive_soulpit(
         &self,
-        owner: &NativeSoulpitHandoff,
+        admission: &ComposedFreshAdmission<'_, '_, '_>,
         now_micros: u64,
         global_tick: bool,
     ) -> Result<SoulpitWake, SoulpitOwnerPassFailure> {
         let (cycle, now_micros) = lock_owner_cycle(
-            &self.activity_runtimes.soulpit_transitions,
+            &admission.activity_runtimes.soulpit_transitions,
             now_micros,
-            || self.owner_now().get(),
+            || admission.owner_now().get(),
         )
         .await;
-        owner
-            .drive_soulpit_locked(
-                self,
-                now_micros,
-                global_tick,
-                cycle,
-                &mut crate::durability::activity_handoff::soulpit::SoulpitHolderRetry::new(
-                    "source_fixture",
-                ),
-            )
-            .await
+        self.drive_soulpit_locked(
+            admission,
+            now_micros,
+            global_tick,
+            cycle,
+            &mut crate::durability::activity_handoff::soulpit::SoulpitHolderRetry::new(
+                "source_fixture",
+            ),
+        )
+        .await
     }
-}
 
-/// The Soulpit owner work, which reaches the admission.
-pub(super) trait NativeSoulpitOwner {
-    async fn drive_soulpit_locked(
-        &self,
-        admission: &ComposedFreshAdmission<'_, '_, '_>,
-        now_micros: u64,
-        global_tick: bool,
-        _cycle: tokio::sync::MutexGuard<'_, ()>,
-        holder_retry: &mut crate::durability::activity_handoff::soulpit::SoulpitHolderRetry,
-    ) -> Result<SoulpitWake, SoulpitOwnerPassFailure>;
-    async fn drive_soulpit_room(
-        &self,
-        admission: &ComposedFreshAdmission<'_, '_, '_>,
-        owner: &ActivityHandoffOwner,
-        binding: crate::durability::activity_handoff::soulpit::SoulpitBinding,
-        now_micros: u64,
-        global_tick: bool,
-    ) -> Result<Option<u64>, SoulpitOwnerPassFailure>;
-    async fn enter_soulpit(
-        &self,
-        admission: &ComposedFreshAdmission<'_, '_, '_>,
-        request: SoulpitEntryIntent,
-    ) -> Result<Option<UseOutcome>, ()>;
-    async fn return_from_soulpit(
-        &self,
-        admission: &ComposedFreshAdmission<'_, '_, '_>,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        command_id: u64,
-    ) -> Result<(), ()>;
-}
-
-impl NativeSoulpitOwner for NativeSoulpitHandoff {
-    async fn drive_soulpit_locked(
+    pub(super) async fn drive_soulpit_locked(
         &self,
         admission: &ComposedFreshAdmission<'_, '_, '_>,
         now_micros: u64,
@@ -495,7 +454,7 @@ impl NativeSoulpitOwner for NativeSoulpitHandoff {
         .map_err(|error| fail("drive_registered", error))
     }
 
-    async fn enter_soulpit(
+    pub(super) async fn enter_soulpit(
         &self,
         admission: &ComposedFreshAdmission<'_, '_, '_>,
         request: SoulpitEntryIntent,
@@ -503,7 +462,7 @@ impl NativeSoulpitOwner for NativeSoulpitHandoff {
         admission.enter_shared_soulpit(request).await
     }
 
-    async fn return_from_soulpit(
+    pub(super) async fn return_from_soulpit(
         &self,
         admission: &ComposedFreshAdmission<'_, '_, '_>,
         actor: ExactActorRef,

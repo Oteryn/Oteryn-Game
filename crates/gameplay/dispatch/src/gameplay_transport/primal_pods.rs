@@ -1,44 +1,53 @@
 //! Crystal201189f data-global/scripts/systems/hazard_primal.lua:23-81:
 //! physical, timestamped Primal pods.
 use super::ComposedFreshAdmission;
-use super::source_volatile_items::SourceVolatileProjectionOwner as _;
-use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
+use crate::content::native_cell_lookup::{BundleCollisionIndex, NativeMovementCollisionIndex};
+use crate::foundation::owner_timer::SemanticTimeMicros;
+use crate::foundation::{
+    ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, RuntimeScopeRefV1,
+};
 use crate::map::boot::BundleCollisionIndexExt;
+use crate::map::overlay::TilePos;
 use crate::map::view::{EntrySource, MapFacts};
+use std::sync::{Arc, Mutex};
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::primal_pods::POD_RULES;
-use oteryn_gameplay_dispatch_core::gameplay_transport::primal_pods::{
-    Impact, Pin, Pod, Projection, tile,
-};
-use oteryn_gameplay_dispatch_quests::gameplay_transport::primal_pods::{
-    ImpactResult, damage, damage_window, hit,
-};
-
+// Crystal config.lua.dist:247,255-259, exact201189f source defaults.
+// data/items/items.xml:71987 (00ce02a5 pinned donor).
 // Crystal src/utils/utils_definitions.hpp:56,66-67.
 
-/// The use of the Pod projection, which reaches the admission.
-trait ProjectionOwner: Sized {
-    fn current(
-        owner: &ComposedFreshAdmission<'_, '_, '_>,
-        runtime: &ChannelRuntimeV1,
-    ) -> Option<Self>;
-    fn create(
-        &self,
-        owner: &ComposedFreshAdmission<'_, '_, '_>,
-        runtime: &ChannelRuntimeV1,
-        position: MovementLocalPosition,
-    ) -> Option<u64>;
-    fn effect(
-        &self,
-        owner: &ComposedFreshAdmission<'_, '_, '_>,
-        runtime: &ChannelRuntimeV1,
-        position: MovementLocalPosition,
-        effect: u16,
-    ) -> bool;
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Pin {
+    scope: RuntimeScopeRefV1,
+    generation: u64,
+    content: [u8; 32],
+    frame: [u8; 32],
+    map: [u8; 32],
+}
+impl Pin {
+    fn current(runtime: &ChannelRuntimeV1) -> Option<Self> {
+        runtime.owner_fence().ok()?;
+        Some(Self {
+            scope: runtime.binding().runtime_scope(),
+            generation: runtime.binding().scope_generation().get(),
+            content: runtime.content_pin().server_artifact_digest(),
+            frame: runtime.content_pin().frame_binding_digest(),
+            map: runtime.content_pin().map_revision_digest(),
+        })
+    }
 }
 
-impl ProjectionOwner for Projection {
+enum Projection {
+    Bundle(BundleCollisionIndex),
+    Source(Arc<super::source_volatile_items::SourceVolatileProjection>),
+}
+fn tile(position: MovementLocalPosition) -> Option<TilePos> {
+    Some(TilePos {
+        x: position.x.try_into().ok()?,
+        y: position.y.try_into().ok()?,
+        floor: i8::try_from(position.floor.checked_neg()?).ok()?,
+    })
+}
+impl Projection {
     fn current(
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         runtime: &ChannelRuntimeV1,
@@ -91,6 +100,17 @@ impl ProjectionOwner for Projection {
             }
         }
     }
+    fn remove(&self, position: MovementLocalPosition, key: u64) -> bool {
+        match self {
+            Self::Source(projection) => projection.remove_pod(position, key),
+            Self::Bundle(index) => tile(position).is_some_and(|position| {
+                index
+                    .map()
+                    .facts
+                    .remove_movement_item(position, key, POD_RULES.pod)
+            }),
+        }
+    }
     fn effect(
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -104,6 +124,53 @@ impl ProjectionOwner for Projection {
                 .is_some_and(|position| index.map().facts.emit_movement_effect(position, effect)),
         }
     }
+}
+
+struct Impact {
+    actor: ExactActorRef,
+    session: GameSessionId,
+    character: [u8; 16],
+    lease: u64,
+    amount: u32,
+}
+struct Pod {
+    pin: Pin,
+    projection: Projection,
+    position: MovementLocalPosition,
+    key: Option<u64>,
+    created_ms: u64,
+    impact: Option<Impact>,
+}
+impl Pod {
+    fn consume(&mut self) -> bool {
+        self.key
+            .take()
+            .is_some_and(|key| self.projection.remove(self.position, key))
+    }
+}
+impl Drop for Pod {
+    fn drop(&mut self) {
+        self.consume();
+    }
+}
+#[derive(Default)]
+pub(super) struct State(Mutex<Vec<Pod>>);
+
+fn damage(max_health: u32, hazard: u16) -> Option<u32> {
+    // hazard_primal.lua:42-48: ceil each percentage separately, then add500.
+    let base = u64::from(max_health)
+        .checked_mul(POD_RULES.damage_percent)?
+        .div_ceil(100);
+    u32::try_from(
+        base.checked_mul(100 + u64::from(hazard))?
+            .div_ceil(100)
+            .checked_add(POD_RULES.damage_bonus)?,
+    )
+    .ok()
+}
+fn damage_window(created: u64, now: u64) -> Option<bool> {
+    let elapsed = now.checked_sub(created)?;
+    Some((POD_RULES.damage_time_ms..POD_RULES.spawn_time_ms).contains(&elapsed))
 }
 
 pub(super) fn spawn(
@@ -174,6 +241,53 @@ pub(super) fn sparkle(
         .is_some_and(|projection| projection.effect(owner, runtime, position, POD_RULES.teleport))
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum ImpactResult {
+    Deferred,
+    Applied,
+    Stale,
+}
+
+fn hit(
+    runtime: &ChannelRuntimeV1,
+    states: &mut super::actor_spell::ChannelSpellStates,
+    impact: &Impact,
+    now_ms: u64,
+) -> ImpactResult {
+    // An accepted step's delayed impact can never address a reused actor/session
+    // or replacement Character lease. No invented creature is the attacker.
+    if !runtime
+        .bound_attacker_lease(impact.actor, impact.session)
+        .is_ok_and(|lease| {
+            lease.character_id().as_bytes() == &impact.character
+                && lease.generation() == impact.lease
+        })
+        || !runtime
+            .player_control_facts(impact.actor, impact.session)
+            .is_ok_and(|facts| facts.control_loss.is_none())
+        || states.is_dead(impact.actor)
+    {
+        return ImpactResult::Stale;
+    }
+    let Some(now) = now_ms.checked_mul(1000) else {
+        return ImpactResult::Deferred;
+    };
+    if states
+        .apply_creature_damage_kind(
+            runtime,
+            impact.actor,
+            impact.session,
+            impact.amount,
+            crate::player_lethal::PlayerHitKind::LifeDrain,
+            SemanticTimeMicros::from_micros(now),
+            oteryn_protocol_oteryn::analyser::AnalyserDamageSource::None,
+        )
+        .is_none()
+    {
+        return ImpactResult::Deferred;
+    }
+    ImpactResult::Applied
+}
 fn apply_impact(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     runtime: &ChannelRuntimeV1,
@@ -327,10 +441,10 @@ pub(super) fn tick(
 }
 
 pub(super) fn clear(owner: &ComposedFreshAdmission<'_, '_, '_>, runtime: &ChannelRuntimeV1) {
-    oteryn_gameplay_dispatch_quests::gameplay_transport::primal_pods::clear(
-        &owner.quests(),
-        runtime,
-    );
+    if let Ok(mut pods) = owner.states.primal_pods.0.lock() {
+        let scope = runtime.binding().runtime_scope();
+        pods.retain(|pod| pod.pin.scope != scope);
+    }
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
@@ -481,4 +595,31 @@ mod tests {
         );
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PodRules {
+    damage_time_ms: u64,
+    pub(super) spawn_time_ms: u64,
+    damage_percent: u64,
+    pub(super) pod: u16,
+    draw_blood: u16,
+    pub(super) teleport: u16,
+    pub(super) energy_hit: u16,
+    damage_bonus: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(super) static POD_RULES: std::sync::LazyLock<PodRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/primal-pods.json"
+    ))
+    .expect("invalid primal-pods content")
+});
+
+#[test]
+fn loads_pod_rules() {
+    assert!(POD_RULES.damage_time_ms < POD_RULES.spawn_time_ms);
 }

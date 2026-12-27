@@ -213,25 +213,6 @@
       "note": "Qualification evidence for a committed spell hit; element is the element of the hit."
     },
     {
-      "event": "c12_harmony_damage",
-      "level": "warn",
-      "span": false,
-      "fields": [
-        "session",
-        "command",
-        "target",
-        "generation",
-        "pre_harmony_low",
-        "pre_harmony_high",
-        "multiplier_numerator",
-        "multiplier_denominator",
-        "rolled_damage",
-        "committed_damage"
-      ],
-      "codes": [],
-      "note": "Qualification evidence for a committed hit of a Harmony spender: the formula's bounds before the multiplier, the multiplier and the value rolled between the multiplied bounds."
-    },
-    {
       "event": "channel_background_save",
       "level": "info",
       "span": false,

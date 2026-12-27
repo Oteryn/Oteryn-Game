@@ -350,12 +350,6 @@ fn exercise_case(
             } else if !owned_track {
                 owner.quest_catalogue = Some(catalogue);
             }
-            if !owned_track {
-                // A quest script reads the copy that the player is shown.
-                owner
-                    .refresh_quest_session(admitted.game_session_id, false)
-                    .await;
-            }
         }
         let key = oteryn_world_bundle::bundle::placement_key(
             trigger.floor,
@@ -403,6 +397,14 @@ fn exercise_case(
             drop(seal);
             h.cleanup().await?;
             return result;
+        }
+        if stage.is_some()
+            && !oteryn_gameplay_quests::quest::quest_scripts::of_callback(&callback.key).is_empty()
+        {
+            // The conditions of a script read the session's copy; the seed wrote only the store.
+            owner
+                .refresh_quest_session(admitted.game_session_id, true)
+                .await;
         }
         let before = owner
             .root

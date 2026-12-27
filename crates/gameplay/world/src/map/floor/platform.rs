@@ -2,11 +2,6 @@
 use super::*;
 use crate::map::{boot::BundleMap, facts::QuestMapItemMove};
 
-oteryn_gameplay_world_change::content_constants! {
-    "../../../../../../content/movement/quest-platform.json",
-    appearance: u16,
-}
-
 struct PlatformRider<'a> {
     cells: &'a NativeEntryMovementCells,
     map: &'a BundleMap,
@@ -71,8 +66,8 @@ impl PlatformRider<'_> {
         if !std::ptr::eq(collision.map(), self.map)
             || pos(origin.x, origin.y, i32::from(origin.floor)) != Some(first.from)
             || first.from == first.to
-            || first.entry.facts.appearance_id != FACTS.appearance
-            || first.appearance != FACTS.appearance
+            || first.entry.facts.appearance_id != 17938
+            || first.appearance != 17938
             || !self.map.facts.quest_platform_batch_landing(
                 self.map.overlay.base(),
                 self.batch,

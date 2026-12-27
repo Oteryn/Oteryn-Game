@@ -6,8 +6,7 @@ use crate::content::native_gameplay::test_support::activated_with_item_keys;
 use crate::domain::currency::{COIN_STACK_MAXIMUM, Coin};
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{
-    BackpackEntry, CharacterBackpack, InventoryItem, ItemDefinitionFacts, ItemStackClass,
-    ItemWeightRefused,
+    BackpackEntry, CharacterBackpack, InventoryItem, ItemDefinitionFacts,
 };
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1;

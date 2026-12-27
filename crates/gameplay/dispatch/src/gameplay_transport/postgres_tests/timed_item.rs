@@ -532,7 +532,7 @@ fn scenario_with_lost_ack(
                     },
                 );
             }
-            let ingress = &owner.owners.states.command_ingress;
+            let ingress = &owner.states.command_ingress;
             assert!(ingress.pending_reconciliation(reference));
             let (pending, original, receipt) = ingress.pending_use_receipt(lost.game_session_id, lost.item_fence).flatten().ok_or("timed receipt")?;
             assert_eq!(pending, reference);
@@ -546,7 +546,7 @@ fn scenario_with_lost_ack(
                 ControlLossResult::Recorded
             );
             if equipped_checkpoint {
-                owner.owners.clock_origin -= std::time::Duration::from_millis(60_001);
+                owner.clock_origin -= std::time::Duration::from_millis(60_001);
             }
             use crate::gameplay_transport::resume::{PREPARE_TEST_BARRIER, PrepareTestBarrier};
             let barrier = std::sync::Arc::new(PrepareTestBarrier {

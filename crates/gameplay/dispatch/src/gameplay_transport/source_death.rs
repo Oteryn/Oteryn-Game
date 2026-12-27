@@ -8,44 +8,87 @@ use oteryn_gameplay_encounters::bosses::rotten_blood::{
 
 use super::actor_spell;
 use super::attack;
-use super::creature_death::SUBSCRIBERS;
-use super::monster_profile_cycle::native_callbacks::NativeCallbacksSettlement as _;
 use super::soul_war_callbacks::megalomania::phases::CopiedDeath as MegalomaniaDeath;
-use super::soul_war_callbacks::megalomania::phases::CopiedDeathSettlement as _;
 use super::soul_war_malice;
 use super::*;
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
 use crate::movement::monster_map::CurrentMonsterMap;
-use oteryn_gameplay_dispatch_core::gameplay_transport::creature_death::CopiedDeathEvent;
-use oteryn_gameplay_dispatch_core::gameplay_transport::source_death::DEATH_SOURCES;
 use oteryn_gameplay_entities::carrier::native_source_death::{
     SourceCreatureDeathCompletion, SourceCreatureDeathSeal,
 };
 
 mod creature_step;
-pub(super) mod death_scripts;
+mod death_scripts;
 mod heart;
 mod prepare_reward;
 mod rotten;
 mod soul_war;
 mod uncredited;
-#[cfg(test)]
-#[allow(unused_imports)]
-pub(super) use death_scripts::DeathScripts;
-use heart::HeartActionSettlement as _;
-use prepare_reward::PrepareRewardSettlement as _;
-use rotten::RottenDeathActionSettlement as _;
+pub(super) use death_scripts::{DeathScripts, ScriptBirth};
 pub(super) use soul_war::SoulWarAction;
-use soul_war::SoulWarActionSettlement as _;
 pub(super) use uncredited::PendingSourceCorpse;
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::source_death::{
-    PreparedSourceDeathAction, SourceDeathPreparation,
-};
-use oteryn_gameplay_dispatch_core::gameplay_transport::source_death::{
-    SourceDeathHold, kill_settlement_ended,
-};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::source_death::{KillDrainError};
+// Static diagnostic tokens only; never include identities, payloads or raw errors.
+/// Source death work crosses the spell lane and durable holder independently.
+#[derive(Debug)]
+pub(in crate::gameplay_transport) enum KillDrainError {
+    Busy(super::HolderBusy),
+    Unavailable(crate::durability::DurabilityError),
+}
+
+impl KillDrainError {
+    pub(in crate::gameplay_transport) fn local((): ()) -> Self {
+        Self::Unavailable(crate::durability::DurabilityError::Unavailable)
+    }
+
+    pub(super) fn into_durability(self) -> crate::durability::DurabilityError {
+        match self {
+            Self::Busy(busy) => crate::durability::DurabilityError::HolderBusy(busy),
+            Self::Unavailable(error) => error,
+        }
+    }
+
+    #[track_caller]
+    pub(super) fn report(self) {
+        super::report_checkout_failure(&self.into_durability());
+    }
+}
+
+impl From<crate::durability::DurabilityError> for KillDrainError {
+    fn from(error: crate::durability::DurabilityError) -> Self {
+        match error.holder_busy() {
+            Some(busy) => Self::Busy(busy),
+            None => Self::Unavailable(error),
+        }
+    }
+}
+
+impl From<crate::durability::character_progression::CharacterProgressionError> for KillDrainError {
+    fn from(error: crate::durability::character_progression::CharacterProgressionError) -> Self {
+        super::kill_reward::progression_failure(error).into()
+    }
+}
+
+impl From<crate::durability::item_mint::ItemMintError> for KillDrainError {
+    fn from(error: crate::durability::item_mint::ItemMintError) -> Self {
+        match error {
+            crate::durability::item_mint::ItemMintError::Unavailable(error) => error.into(),
+            _ => Self::local(()),
+        }
+    }
+}
+
+impl From<crate::durability::spell_item_transaction::SpellItemError> for KillDrainError {
+    fn from(error: crate::durability::spell_item_transaction::SpellItemError) -> Self {
+        super::spell_item_durability_error(error).into()
+    }
+}
+
+impl From<()> for KillDrainError {
+    fn from(error: ()) -> Self {
+        Self::local(error)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::gameplay_transport) enum KillOutcome {
@@ -156,6 +199,16 @@ fn source_death_corpse_unported(creature: &str, credited: bool) {
     ));
 }
 
+/// Why a capture cannot run its event now. Only a named reason is reported.
+#[derive(Debug, PartialEq, Eq)]
+struct SourceDeathHold(Option<&'static str>);
+
+impl From<()> for SourceDeathHold {
+    fn from((): ()) -> Self {
+        Self(None)
+    }
+}
+
 /// Report a hold of the queue head once per death, not per tick, and return whether this
 /// call did. A lethal reflection is recorded by a later pass, so its death only waits.
 fn source_death_held(
@@ -178,6 +231,26 @@ fn source_death_held(
         begin.definition_key()
     ));
     true
+}
+
+/// Whether the kill of a credited death, which has no queued drop and no refusal, was
+/// recorded and ended without either. `record_creature_kill` projects the death before it
+/// admits a reward, so no entry can follow. Two copied handlers project their own death,
+/// where a projection proves nothing.
+fn kill_settlement_ended(runtime: &ChannelRuntimeV1, begin: &SourceCreatureDeathSeal) -> bool {
+    begin.definition_key() != DEATH_SOURCES.outburst
+        && begin.prepare_players().is_empty()
+        && runtime.retains_corpse_projection(begin.actor())
+}
+
+/// Whether a native callback can run its copied death event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SourceDeathPreparation {
+    /// The callback owner is busy: the event waits for the next turn.
+    Busy,
+    Ready,
+    /// This Channel or the death's own static tile can never run it.
+    Unported,
 }
 
 type FinishSourceDeath =
@@ -326,21 +399,20 @@ pub(super) fn source_work_cutoff(
         .min())
 }
 
-/// The capture of a source death action, which reaches the admission.
-trait PreparedSourceDeathActionCapture: Sized {
-    #[allow(clippy::too_many_arguments)]
-    fn capture(
-        owner: &ComposedFreshAdmission<'_, '_, '_>,
-        runtime: &mut ChannelRuntimeV1,
-        states: &actor_spell::ChannelSpellStates,
-        attack: &attack::ChannelAttackStates,
-        native: &crate::content::native_gameplay::NativeGameplayState,
-        begin: &oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal,
-        now_us: u64,
-    ) -> Result<Self, SourceDeathHold>;
+/// One retained action payload for the canonical head's current copied event.
+/// This carries no independent ordering: only the carrier's FIFO/cursor selects it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct PreparedSourceDeathAction {
+    begin: oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal,
+    index: usize,
+    now_us: u64,
+    heart: Option<heart::HeartAction>,
+    prepare_reward: Option<prepare_reward::PrepareReward>,
+    soul_war: Option<SoulWarAction>,
+    megalomania: Option<MegalomaniaDeath>,
+    rotten: Option<rotten::RottenDeathAction>,
 }
-
-impl PreparedSourceDeathActionCapture for PreparedSourceDeathAction {
+impl PreparedSourceDeathAction {
     #[allow(clippy::too_many_arguments)]
     fn capture(
         owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -380,6 +452,21 @@ impl PreparedSourceDeathActionCapture for PreparedSourceDeathAction {
             megalomania,
             rotten,
         })
+    }
+    pub(super) fn begin(
+        &self,
+    ) -> &oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal {
+        &self.begin
+    }
+    pub(super) fn event(&self) -> &crate::content::QualifiedNativeDeathEvent {
+        &self.begin.events()[self.index]
+    }
+    pub(super) fn now_us(&self) -> u64 {
+        self.now_us
+    }
+    pub(super) fn current_for(&self, runtime: &ChannelRuntimeV1) -> bool {
+        self.begin.current_for(runtime)
+            && runtime.source_creature_death_event_index(&self.begin).ok() == Some(Some(self.index))
     }
 }
 
@@ -786,44 +873,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Retain the chosen values in the same canonical event state before
             // any async side effect; replay must never resample them.
             let mut unported = false;
-            let handled = if let Some(subscriber) = SUBSCRIBERS
-                .copied
-                .iter()
-                .find(|subscriber| (subscriber.handles)(event.name()))
-            {
-                // Outside its qualified room a fixed donor tile has no place on this map.
-                let fixed_tiles = |runtime: &ChannelRuntimeV1| {
-                    death_scripts::donor_positions(begin.definition_key())
-                        .and_then(|(source, tiles)| {
-                            let context = self.active_generation?.qualify_callback_source_context(
-                                room,
-                                runtime.content_pin(),
-                                source,
-                            )?;
-                            tiles
-                                .iter()
-                                .map(|&tile| {
-                                    let (x, y, floor) =
-                                        context.source_frame().physical_position(tile)?;
-                                    Some(crate::foundation::MovementLocalPosition { x, y, floor })
-                                })
-                                .collect::<Option<Vec<_>>>()
-                        })
-                        .unwrap_or_default()
-                };
-                (subscriber.run)(
-                    runtime,
-                    states,
-                    &CopiedDeathEvent {
-                        room,
-                        native,
-                        begin: &begin,
-                        event,
-                        action_now_us: action_now,
-                        now_us: now,
-                        fixed_tiles: &fixed_tiles,
-                    },
+            let handled = if event.name() == "SoulCageDeath" {
+                soul_war_malice::consume_cage_death(
+                    runtime, states, room, native, &begin, event, action_now,
                 )?
+            } else if matches!(event.name(), "GreedMonsterDeath" | "SoulSphereDeath") {
+                super::soul_war_callbacks::greed::consume_death(
+                    runtime, states, room, native, &begin, event, action_now,
+                )?
+            } else if death_scripts::is_death_script(event.name()) {
+                // Outside its qualified room a fixed donor tile has no place on this map.
+                let fixed = death_scripts::donor_positions(begin.definition_key())
+                    .and_then(|(source, tiles)| {
+                        let context = self.active_generation?.qualify_callback_source_context(
+                            room,
+                            runtime.content_pin(),
+                            source,
+                        )?;
+                        tiles
+                            .iter()
+                            .map(|&tile| {
+                                let (x, y, floor) =
+                                    context.source_frame().physical_position(tile)?;
+                                Some(crate::foundation::MovementLocalPosition { x, y, floor })
+                            })
+                            .collect::<Option<Vec<_>>>()
+                    })
+                    .unwrap_or_default();
+                states
+                    .native_callbacks
+                    .run_death_script(runtime, room, native, &begin, &fixed, now)?
             } else {
                 let callbacks = states.native_callbacks.clone();
                 let action = states.source_death_action.as_ref().ok_or(())?;
@@ -1119,3 +1198,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeathSources<'a> {
+    outburst: &'a str,
+    necromantic_focus: &'a str,
+    mounted_thorn_knight: &'a str,
+    the_shielded_thorn_knight: &'a str,
+    charging_outburst: &'a str,
+    charged_anomaly: &'a str,
+    disgusting_ooze: &'a str,
+    bone_capsule: &'a str,
+    possessed_tree: &'a str,
+    minion_of_gaz_haragoth: &'a str,
+    corrupted_soul: &'a str,
+    transition: &'a str,
+    vortex: [i32; 3],
+    sealed: u16,
+    opened: u16,
+    action: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static DEATH_SOURCES: std::sync::LazyLock<DeathSources<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/source-death-creatures.json"
+    ))
+    .expect("invalid source-death-creatures content")
+});
+
+#[test]
+fn loads_death_sources() {
+    assert!(DEATH_SOURCES.sealed != DEATH_SOURCES.opened);
+}

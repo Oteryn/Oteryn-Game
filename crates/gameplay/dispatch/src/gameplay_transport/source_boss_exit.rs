@@ -3,15 +3,89 @@
 use super::ComposedFreshAdmission;
 use super::connection::AdmittedSession;
 use super::native_activity::NativeActivityOutcome;
+use crate::content::bosses::activity_template::QualifiedBossExitTeleporter;
 use crate::durability::activity_handoff::ActivityNativeStepExit;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, RuntimeScopeRefV1};
 use oteryn_gameplay_entities::carrier::native_translation_events::CommittedMovementOccurrence;
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::source_boss_exit::SourceBossExitProof;
-use oteryn_gameplay_dispatch_quests::gameplay_transport::source_boss_exit::{
-    has_portal, portal_tile,
-};
+fn portal_tile(trigger: crate::content::LogicalCell) -> Option<crate::map::overlay::TilePos> {
+    Some(crate::map::overlay::TilePos {
+        x: u16::try_from(trigger.x).ok()?,
+        y: u16::try_from(trigger.y).ok()?,
+        floor: i8::try_from(trigger.z.checked_neg()?).ok()?,
+    })
+}
 
+fn has_portal(
+    map: &crate::map::boot::BundleMap,
+    tile: crate::map::overlay::TilePos,
+    appearance: u16,
+) -> bool {
+    use crate::map::view::MapFacts;
+    map.facts
+        .movement_items(tile)
+        .iter()
+        .any(|entry| entry.facts.appearance_id == appearance)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct SourceBossExitProof {
+    native_step: ActivityNativeStepExit,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    exit: QualifiedBossExitTeleporter,
+}
+impl SourceBossExitProof {
+    pub(super) fn matches(&self, runtime: &ChannelRuntimeV1, admitted: AdmittedSession) -> bool {
+        let Some(fence) = admitted.item_fence else {
+            return false;
+        };
+        runtime.owner_fence().is_ok()
+            && matches!(
+                runtime.binding().runtime_scope(),
+                RuntimeScopeRefV1::Instance { .. }
+            )
+            && admitted.runtime_actor == Some(self.actor)
+            && admitted.game_session_id == self.session
+            && fence.runtime_scope == runtime.binding().runtime_scope()
+            && fence.scope_ownership_generation == runtime.binding().scope_generation()
+            && fence.game_session_id == self.session
+            && fence.connection_generation.get() == admitted.continuity.connection_generation
+            && runtime
+                .bound_attacker_lease(self.actor, self.session)
+                .is_ok_and(|lease| {
+                    lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                        && lease.generation() == fence.character_lease_generation
+                })
+            && runtime
+                .player_control_facts(self.actor, self.session)
+                .is_ok()
+            && ActivityNativeStepExit::from_current_owner(
+                runtime,
+                self.actor,
+                self.session,
+                self.movement(),
+            )
+            .as_ref()
+                == Some(&self.native_step)
+            && runtime.committed_movement_occurrence(self.actor) == Ok(Some(self.movement()))
+            && runtime.read_actor_position(self.actor) == Ok(self.movement().after())
+            && {
+                let at = self.movement().after().position();
+                let trigger = self.exit.trigger();
+                at.x == trigger.x && at.y == trigger.y && i32::from(at.floor) == trigger.z
+            }
+    }
+    pub(super) fn movement(&self) -> CommittedMovementOccurrence {
+        self.native_step.movement()
+    }
+    pub(super) fn native_step(&self) -> ActivityNativeStepExit {
+        self.native_step.clone()
+    }
+    pub(super) fn destination(&self) -> crate::content::LogicalCell {
+        self.exit.destination()
+    }
+}
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn record_activity_boss_defeat(
         &self,

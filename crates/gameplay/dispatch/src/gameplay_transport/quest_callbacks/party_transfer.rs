@@ -1,10 +1,13 @@
 //! A bounded source party rite reuses native group movement and altar receipts.
 use super::*;
+use crate::content::spell_data::Vocation;
 use crate::durability::quest_world_callback::QuestWorldPartyMember;
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::party_transfer::base_vocation;
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::party_transfer::{Member};
-
+pub(super) struct Member {
+    actor: ExactActorRef,
+    session: GameSessionId,
+    expected: MovementPositionSnapshot,
+}
 pub(super) struct Plan<P> {
     pub(super) proofs: Vec<P>,
     members: Vec<Member>,
@@ -257,7 +260,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         member: GameSessionId,
         initiator: GameSessionId,
     ) -> bool {
-        self.quests()
-            .party_member_has_foreign_pending(member, initiator)
+        if self.states.grizzly_boss.has_pending(member)
+            || self
+                .states
+                .quest_callbacks
+                .soul_rewards
+                .lock()
+                .map_or(true, |p| p.contains_key(&member))
+        {
+            return true;
+        }
+        self.states
+            .quest_callbacks
+            .records
+            .lock()
+            .map_or(true, |p| {
+                p.iter().any(|(owner, pending)| {
+                    *owner != initiator
+                        && (*owner == member || pending.participants.contains(&member))
+                })
+            })
     }
+}
+
+pub(super) fn base_vocation(vocation: Vocation) -> Option<&'static str> {
+    Some(match vocation {
+        Vocation::Druid | Vocation::ElderDruid => "druid",
+        Vocation::Sorcerer | Vocation::MasterSorcerer => "sorcerer",
+        Vocation::Paladin | Vocation::RoyalPaladin => "paladin",
+        Vocation::Knight | Vocation::EliteKnight => "knight",
+        Vocation::Monk | Vocation::ExaltedMonk => "monk",
+        Vocation::None => return None,
+    })
 }

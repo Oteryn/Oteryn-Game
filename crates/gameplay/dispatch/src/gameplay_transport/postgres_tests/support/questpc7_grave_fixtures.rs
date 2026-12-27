@@ -4,7 +4,7 @@ use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
 use oteryn_gameplay_quests::quest::world_callbacks::{EncounterPhase, Position};
 
-use super::questpc7_ferumbras_fixtures::{guardian, step, use_at, value, walk};
+use super::questpc7_ferumbras_fixtures::{admit_room_boss, guardian, step, use_at, value, walk};
 
 use oteryn_gameplay_quests::quest::grave_danger::{OUTFIT, QUESTLINE};
 
@@ -589,7 +589,12 @@ pub(super) async fn exercise(
             .as_ref()
             .map(|guardian| guardian.position)
         {
-            guardian(owner, at).await?.ok_or("earned native boss")?
+            // The room of the two brothers owns their fight.
+            if matches!(*name, "sir_baeloc" | "sir_nictros") {
+                admit_room_boss(owner, &objective.creature, at).await?
+            } else {
+                guardian(owner, at).await?.ok_or("earned native boss")?
+            }
         } else {
             pull_boss_lever(owner, a, &rows, name).await?
         };

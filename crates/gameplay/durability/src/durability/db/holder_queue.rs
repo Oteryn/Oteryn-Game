@@ -115,8 +115,6 @@ struct Waiter {
     shared: bool,
     /// Returned holders offered to this owner since it last looked at the holder.
     unanswered: u8,
-    /// Where the owner last asked for the holder, for the wait report of a later owner.
-    site: Option<&'static std::panic::Location<'static>>,
 }
 
 impl Waiter {
@@ -221,31 +219,6 @@ impl HolderQueue {
         })
     }
 
-    /// The oldest owner ahead of `owner` that still waits: its last checkout site, and whether
-    /// that checkout was refused.
-    pub(super) fn older_owner(
-        &self,
-        owner: OwnerKey,
-    ) -> Option<(Option<&'static std::panic::Location<'static>>, bool)> {
-        let now = Instant::now();
-        let mine = self.find(owner).map(|waiter| waiter.ticket);
-        self.waiters
-            .iter()
-            .find(|waiter| waiter.waiting(now) && mine.is_none_or(|mine| waiter.ticket < mine))
-            .map(|waiter| (waiter.site, waiter.refused(now)))
-    }
-
-    /// `owner` asked for the holder at `site`.
-    pub(super) fn seen_at(
-        &mut self,
-        owner: OwnerKey,
-        site: &'static std::panic::Location<'static>,
-    ) {
-        if let Some(waiter) = self.waiter_mut(owner) {
-            waiter.site = Some(site);
-        }
-    }
-
     pub(super) fn notification(&self, owner: OwnerKey) -> Option<Arc<Notify>> {
         self.find(owner).map(|waiter| Arc::clone(&waiter.ready))
     }
@@ -347,7 +320,6 @@ impl HolderQueue {
             last_refused: Some(now),
             shared: false,
             unanswered: 0,
-            site: None,
         });
         true
     }

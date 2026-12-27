@@ -1,13 +1,45 @@
 //! Crystal 201189f hireling.lua:676-708; gamestore/init.lua:1914-2020.
 //! Collect rename input and select an identity before the ordinary Store owner buys the service.
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::store::Completion;
-
 use super::{ComposedFreshAdmission, owner::Root};
 use crate::durability::store::canonical_hireling_name;
 use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure, connection::AdmittedSession};
-use oteryn_protocol_oteryn::{CommandStatus, server_modal::{Answer, Dialog, HIRELING_STORE_UNSUBMITTED_SELECT, Reply, input::{CAPABILITY_SERVER_MODAL_INPUT_V1, DialogInput, InputKind, InputValue}}, store::{self as wire, StoreHirelingCustomization}};
+use oteryn_protocol_oteryn::{
+    CommandStatus,
+    server_modal::{
+        Answer, Dialog, HIRELING_STORE_UNSUBMITTED_SELECT, Reply,
+        input::{CAPABILITY_SERVER_MODAL_INPUT_V1, DialogInput, InputKind, InputValue},
+    },
+    store::{self as wire, StoreHirelingCustomization, StorePurchaseRequest},
+};
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::store::{RenamePrompt, Selection};
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct Selection {
+    request: StorePurchaseRequest,
+    customization: Option<StoreHirelingCustomization>,
+    identities: Vec<[u8; 16]>,
+    // The hub compares selections before replaying an existing descriptor.
+    select_button: u8,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct RenamePrompt {
+    selector: Dialog,
+    selection: Selection,
+}
+
+impl Selection {
+    pub(super) fn same_request(&self, other: &Self) -> bool {
+        self.request == other.request
+            && self.customization == other.customization
+            && self.select_button == other.select_button
+    }
+}
+
+impl RenamePrompt {
+    pub(super) fn same_request(&self, other: &Self) -> bool {
+        self.selection.same_request(&other.selection)
+    }
+}
 
 fn selected(admitted: AdmittedSession) -> bool {
     [
@@ -74,7 +106,7 @@ pub(super) async fn start(
     let hirelings = targets.hirelings;
     if hirelings.is_empty() {
         return Some(super::ServerModalOutcome::Receipt(
-            ReceiptOutcome::Committed(super::super::store::purchase_refusal(
+            ReceiptOutcome::Committed(super::super::store::purchase_recovery::purchase_refusal(
                 extended && targets.unsubmitted,
                 wire::StorePurchaseCode::OfferUnavailable,
             )),
@@ -248,7 +280,7 @@ async fn complete(
             .contains(wire::CAPABILITY_STORE_REFUSAL_REASON_V1),
     };
     Some(super::ServerModalOutcome::Receipt(
-        super::super::store::execute_purchase(
+        super::super::store::purchase_recovery::execute(
             owner,
             admitted,
             command_id,
@@ -258,6 +290,17 @@ async fn complete(
         )
         .await,
     ))
+}
+
+/// The selected identity and answer survive connection teardown for receipt recovery.
+#[derive(Clone)]
+pub(in crate::gameplay_transport) struct Completion {
+    pub(in crate::gameplay_transport) purchase: Vec<u8>,
+    root: Root,
+    answer: Answer,
+    reply: Vec<u8>,
+    paid_awaiting_delivery: bool,
+    refusal_reason: bool,
 }
 
 /// What the player reads about a settled purchase.
@@ -289,55 +332,57 @@ fn message(
     .to_owned()
 }
 
-pub(in crate::gameplay_transport) fn settle(
-    completion: &Completion,
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    outcome: ReceiptOutcome<(CommandStatus, Vec<u8>)>,
-) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
-    match outcome {
-        ReceiptOutcome::NotIssued
-        | ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable) => {
-            // Checkout proved it did not issue. Keep the dialog available for another answer.
-            owner.states.server_modals.release_store_submission(completion.root, completion.answer);
-            outcome
+impl Completion {
+    pub(in crate::gameplay_transport) fn settle(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        outcome: ReceiptOutcome<(CommandStatus, Vec<u8>)>,
+    ) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
+        match outcome {
+            ReceiptOutcome::NotIssued
+            | ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable) => {
+                // Checkout proved it did not issue. Keep the dialog available for another answer.
+                owner.states.server_modals.release_store_submission(self.root, self.answer);
+                outcome
+            }
+            _ => outcome.map(|result| self.finish(owner, result)),
         }
-        _ => outcome.map(|result| finish(completion, owner, result)),
     }
-}
 
-fn finish(
-    completion: &Completion,
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    result: (CommandStatus, Vec<u8>),
-) -> (CommandStatus, Vec<u8>) {
-    // A settled checkout consumes the dialog when the original connection is still live.
-    let _ = owner.states.server_modals.finish_rule(completion.root, completion.answer);
-    let (status, bytes) = result;
-    if status != CommandStatus::Accepted && bytes.is_empty() {
-        return (status, Vec::new());
-    }
-    let Ok((result, reason)) = wire::decode_purchase_result_with_reason(
-        completion.paid_awaiting_delivery, completion.refusal_reason, &bytes,
-    ) else {
-        return (CommandStatus::Rejected, Vec::new());
-    };
-    // Notification is presentation; a lost connection cannot erase a committed result.
-    let _ = owner.states.server_modals.notify(
-        completion.root,
-        Dialog {
-            id: 1,
-            title: "Store purchase".into(),
-            message: message(result.code, reason),
-            choices: Vec::new(),
-            buttons: vec![(1, "Close".into())],
-            default_button: Some(1),
-            cancel_button: Some(1),
-            image: None,
-        },
-    );
-    if status == CommandStatus::Accepted {
-        (status, completion.reply.clone())
-    } else {
-        (status, Vec::new())
+    fn finish(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        result: (CommandStatus, Vec<u8>),
+    ) -> (CommandStatus, Vec<u8>) {
+        // A settled checkout consumes the dialog when the original connection is still live.
+        let _ = owner.states.server_modals.finish_rule(self.root, self.answer);
+        let (status, bytes) = result;
+        if status != CommandStatus::Accepted && bytes.is_empty() {
+            return (status, Vec::new());
+        }
+        let Ok((result, reason)) = wire::decode_purchase_result_with_reason(
+            self.paid_awaiting_delivery, self.refusal_reason, &bytes,
+        ) else {
+            return (CommandStatus::Rejected, Vec::new());
+        };
+        // Notification is presentation; a lost connection cannot erase a committed result.
+        let _ = owner.states.server_modals.notify(
+            self.root,
+            Dialog {
+                id: 1,
+                title: "Store purchase".into(),
+                message: message(result.code, reason),
+                choices: Vec::new(),
+                buttons: vec![(1, "Close".into())],
+                default_button: Some(1),
+                cancel_button: Some(1),
+                image: None,
+            },
+        );
+        if status == CommandStatus::Accepted {
+            (status, self.reply.clone())
+        } else {
+            (status, Vec::new())
+        }
     }
 }

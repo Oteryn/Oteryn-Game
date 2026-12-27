@@ -19,14 +19,37 @@ use crate::durability::character_build::{
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::character_revision_sequencer::RevisionSlot;
 use crate::foundation::{ExactActorRef, GameSessionId, MovementPositionSnapshot};
+use crate::map::overlay::TilePos;
+use crate::map::view::{MapFacts, placement_key};
 use crate::spell::mana_training::CompiledTrainingFormula;
+
+fn trial_vocation(action: u16) -> Option<&'static str> {
+    TRIAL
+        .actions
+        .iter()
+        .find(|(id, _)| *id == action)
+        .map(|(_, vocation)| *vocation)
+}
+
 #[cfg(test)]
-use oteryn_gameplay_dispatch_quests::gameplay_transport::dawnport_trial::trial_vocation;
-use oteryn_gameplay_dispatch_quests::gameplay_transport::dawnport_trial::{TRIAL, TrialHold};
-#[cfg(test)]
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::dawnport_trial::{
-    TRIAL_INSTALL_UNRESOLVED, TRIAL_TRAINING_UNRESOLVED,
-};
+tokio::task_local! {
+    pub(super) static TRIAL_TRAINING_UNRESOLVED: std::cell::Cell<bool>;
+    pub(super) static TRIAL_INSTALL_UNRESOLVED: std::cell::Cell<bool>;
+}
+
+/// Releases the last-position hold however the trial ends.
+struct TrialHold<'a>(
+    &'a std::sync::Mutex<std::collections::HashSet<GameSessionId>>,
+    GameSessionId,
+);
+
+impl Drop for TrialHold<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut held) = self.0.lock() {
+            held.remove(&self.1);
+        }
+    }
+}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// The ordinary step already committed onto `entered`; a refusal leaves the actor there.
@@ -296,8 +319,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
+    /// The one trial action id among the entered tile's visible ground placements.
     fn entered_trial(&self, entered: MovementPositionSnapshot) -> Option<&'static str> {
-        self.quests().entered_trial(entered)
+        let map = self.bundle_map()?;
+        let p = entered.position();
+        let at = TilePos {
+            x: p.x.try_into().ok()?,
+            y: p.y.try_into().ok()?,
+            floor: i8::try_from(p.floor).ok()?.checked_neg()?,
+        };
+        let base = map.overlay.base().tile(at.x, at.y, at.floor)?;
+        let mut trials = (0..base.depths().iter().filter(|d| **d == 0).count()).filter_map(|o| {
+            let key = placement_key(at, u8::try_from(o).ok()?)?;
+            (!map.facts.base_hidden(key))
+                .then(|| map.facts.action_at(key))
+                .flatten()
+                .and_then(trial_vocation)
+        });
+        let vocation = trials.next()?;
+        trials.next().is_none().then_some(vocation)
     }
 }
 
@@ -321,4 +361,26 @@ mod tests {
             assert_eq!(trial_vocation(action), None);
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TrialContent {
+    #[serde(borrow)]
+    actions: [(u16, &'static str); 5],
+    level_limit: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TRIAL: std::sync::LazyLock<TrialContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/quests/dawnport-trials.json"
+    ))
+    .expect("invalid quests/dawnport-trials content")
+});
+
+#[test]
+fn load_trial_content() {
+    assert!(TRIAL.actions.windows(2).all(|p| p[0].0 < p[1].0));
 }

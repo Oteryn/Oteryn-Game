@@ -1,9 +1,0 @@
-{
-  "purple_deaths": 4,
-  "lookup_blue_ms": 60000,
-  "return_if_green_ms": 70000,
-  "respawn_aspect_ms": 5000,
-  "return_purple_ms": 7000,
-  "white_warning_ms": 38000,
-  "white_create_ms": 40000
-}

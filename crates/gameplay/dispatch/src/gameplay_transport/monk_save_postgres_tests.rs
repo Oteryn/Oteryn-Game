@@ -37,8 +37,6 @@ include!(concat!(env!("OUT_DIR"), "/postgres_tests_mounts.rs"));
 // Keep the module paths used by the digest-pinned reward qualification tests.
 use self::quest_callbacks_fixtures as quest_callbacks;
 
-// Product code calls these too, so they live beside it.
-use super::test_hooks::{NOT_EXPIRED, SAVES, maintain_authority_ready, maintain_ready};
 use super::{ComposedFreshAdmission, MonkSave};
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::fresh_admission::FreshAdmissionStore;
@@ -65,11 +63,39 @@ type ClientExercise<H = Harness> = for<'a, 'f, 's, 'r> fn(
     Box<dyn std::future::Future<Output = TestResult> + 'a>,
 >;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::HOST_NOW;
+async fn maintain_ready(root: &crate::durability::DurabilityRoot) -> TestResult {
+    // Direct test owners have no node maintenance loop to replace a retired holder.
+    if root.has_ready_demand() {
+        root.maintain_ready_once().await.map_err(debug)?;
+    }
+    Ok(())
+}
+
+pub async fn maintain_authority_ready<
+    A: crate::gameplay_transport::connection::FreshAdmissionAuthority,
+>(
+    authority: &A,
+) {
+    if let Some(root) = authority.test_durability_root() {
+        maintain_ready(root).await.expect("direct serve readiness");
+    }
+}
 
 thread_local! {
     /// Admit with the stored vocation, level and skills instead of the fixture defaults.
     static ADMIT_DURABLE_CAST_FACTS: Cell<bool> = const { Cell::new(false) };
+    static HOST_NOW: Cell<Option<i64>> = const { Cell::new(None) };
+    static SAVES: Cell<usize> = const { Cell::new(0) };
+    static NOT_EXPIRED: Cell<usize> = const { Cell::new(0) };
+}
+pub fn host_now() -> Option<i64> {
+    HOST_NOW.get()
+}
+pub fn record_save_attempt() {
+    SAVES.set(SAVES.get() + 1);
+}
+pub fn record_not_expired() {
+    NOT_EXPIRED.set(NOT_EXPIRED.get() + 1);
 }
 fn reset() {
     HOST_NOW.set(None);

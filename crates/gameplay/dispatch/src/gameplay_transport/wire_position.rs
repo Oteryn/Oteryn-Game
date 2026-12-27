@@ -1,21 +1,87 @@
 //! Project one proven physical position into the existing wire position fields.
 //! Wire floors use Global z, with ground at 7. Older source and entry indices use signed floors.
-#[cfg(test)]
-use crate::content::QualifiedNativeEntryRoom;
-#[cfg(test)]
-use crate::foundation::ChannelContentPin;
-use crate::foundation::MovementLocalPosition;
+use crate::content::{
+    NativeEntryMovementCells, QualifiedNativeEntryRoom,
+    native_cell_lookup::NativeMovementCollisionIndex,
+};
+use crate::foundation::{ChannelContentPin, MovementLocalPosition};
 use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::wire_position::WirePositionFrame;
+#[derive(Clone, Copy)]
+pub(super) struct WirePositionFrame {
+    signed_floor: bool,
+}
+impl WirePositionFrame {
+    pub(super) fn from_pin(
+        room: Option<&QualifiedNativeEntryRoom>,
+        cells: &NativeEntryMovementCells,
+        pin: &ChannelContentPin,
+        map: [u8; 32],
+    ) -> Option<Self> {
+        let bundle = matches!(cells.index(), NativeMovementCollisionIndex::Bundle(_));
+        let native_source_bundle =
+            bundle && room.is_some_and(|r| r.pinned_activity_source_room().is_some());
+        if native_source_bundle {
+            let room = room?;
+            if cells.scope() != room.movement_cells().scope()
+                || cells.index() != room.movement_cells().index()
+                || pin.world_id() != room.movement_cells().scope().world_id
+                || pin.server_artifact_digest() != room.compiled().server_digest()
+                || pin.client_artifact_digest() != room.compiled().client_digest()
+                || pin.frame_binding_digest() != room.frame_binding().digest()
+                || map != room.map_revision_digest()
+            {
+                return None;
+            }
+        }
+        // The bundle collision owner uses Global z. The qualified legacy frame
+        // or the runtime's pinned start identifies the signed source convention.
+        let signed_floor = match cells.index() {
+            NativeMovementCollisionIndex::Bundle(_) => false,
+            NativeMovementCollisionIndex::Source(index) => index.entry_start().floor < 0,
+            NativeMovementCollisionIndex::Entry(_) => pin.entry_start().floor < 0,
+        };
+        Some(Self { signed_floor })
+    }
+    pub(super) fn project(self, physical: MovementLocalPosition) -> Option<ActorPosition> {
+        let floor = if self.signed_floor {
+            crate::movement::interest::tibia_floor(physical.floor)?
+        } else {
+            (0..=15)
+                .contains(&physical.floor)
+                .then_some(physical.floor)?
+        };
+        Some(ActorPosition {
+            x: physical.x,
+            y: physical.y,
+            floor,
+        })
+    }
+    pub(super) fn project_entity(
+        self,
+        mut entity: super::world_spatial::ChannelEntity,
+    ) -> Option<super::world_spatial::ChannelEntity> {
+        let ActorPosition { x, y, floor } = entity.position;
+        entity.position = self.project(MovementLocalPosition { x, y, floor })?;
+        Some(entity)
+    }
 
-pub(super) fn project_entity(
-    frame: WirePositionFrame,
-    mut entity: super::world_spatial::ChannelEntity,
-) -> Option<super::world_spatial::ChannelEntity> {
-    let ActorPosition { x, y, floor } = entity.position;
-    entity.position = frame.project(MovementLocalPosition { x, y, floor })?;
-    Some(entity)
+    /// Coordinate DATA only; callers retain the original wire command and
+    /// still apply every existing actor, map, cost and gameplay gate.
+    pub(super) fn unproject(self, wire: ActorPosition) -> Option<MovementLocalPosition> {
+        if !(0..=15).contains(&wire.floor) {
+            return None;
+        }
+        Some(MovementLocalPosition {
+            x: wire.x,
+            y: wire.y,
+            floor: if self.signed_floor {
+                -wire.floor
+            } else {
+                wire.floor
+            },
+        })
+    }
 }
 
 impl super::ComposedFreshAdmission<'_, '_, '_> {
@@ -23,7 +89,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         &self,
         runtime: &crate::foundation::ChannelRuntimeV1,
     ) -> Option<WirePositionFrame> {
-        self.owners.wire_position_frame(runtime)
+        WirePositionFrame::from_pin(
+            self.effective_rooms().gate_wire_position(),
+            self.effective_movement_cells(),
+            runtime.content_pin(),
+            runtime.content_pin().map_revision_digest(),
+        )
     }
 }
 
@@ -305,21 +376,18 @@ mod tests {
                 .iter()
                 .enumerate()
                 .map(|(index, &kind)| {
-                    project_entity(
-                        frame,
-                        ChannelEntity {
-                            source_icons: Default::default(),
-                            motion: None,
-                            display_name: None,
-                            health_percent: 100,
-                            direction: oteryn_protocol_oteryn::world_spatial::StepDirection::South,
-                            kind,
-                            identity: [index as u8 + 1; 16],
-                            generation: u64::from(index < 2),
-                            position: direct.actor_position,
-                            revision: 1,
-                        },
-                    )
+                    frame.project_entity(ChannelEntity {
+                        source_icons: Default::default(),
+                        motion: None,
+                        display_name: None,
+                        health_percent: 100,
+                        direction: oteryn_protocol_oteryn::world_spatial::StepDirection::South,
+                        kind,
+                        identity: [index as u8 + 1; 16],
+                        generation: u64::from(index < 2),
+                        position: direct.actor_position,
+                        revision: 1,
+                    })
                 })
                 .collect::<Option<Vec<_>>>()
                 .ok_or("entity positions")?;

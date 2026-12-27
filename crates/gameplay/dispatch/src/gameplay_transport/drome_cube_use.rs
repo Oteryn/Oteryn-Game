@@ -6,6 +6,7 @@ use crate::durability::DurabilityError;
 use crate::durability::character_authority::SERVER_BUILD_ID;
 use crate::durability::item_loop_move::ItemLoopContent;
 use crate::durability::item_mint::TypedDefinitionRef;
+use crate::durability::item_use::drome_cube::DromeCubeError;
 use crate::durability::item_use::{ItemUseError, ItemUseFlaskPlan, ItemUseKind, ItemUseRequest};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::connection::{UseCommand, UseOutcome, reject_unavailable_use};
@@ -21,14 +22,10 @@ use sha2::{Digest, Sha256};
 
 #[path = "drome_cube_use/gate.rs"]
 mod gate;
+pub(super) use gate::PendingCubeUse;
 #[path = "drome_cube_use/ports.rs"]
 mod ports;
 pub(in crate::gameplay_transport) use ports::{authority_methods, composed_methods};
-
-use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::drome_cube::retry_cube_read;
-
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::drome_cube::item_use_commit_unknown;
-use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::drome_cube::refusal;
 
 fn outcome(disposition: UseDisposition) -> UseOutcome {
     UseOutcome {
@@ -37,7 +34,101 @@ fn outcome(disposition: UseDisposition) -> UseOutcome {
     }
 }
 
+fn refusal(error: &DromeCubeError) -> UseDisposition {
+    match error {
+        DromeCubeError::Capacity => UseDisposition::Full,
+        DromeCubeError::ItemUse(ItemUseError::StaleState) => UseDisposition::StaleState,
+        _ => UseDisposition::Rejected,
+    }
+}
+
+pub(super) fn item_use_commit_unknown(error: &ItemUseError) -> bool {
+    // The holder return can fail after the transaction has acknowledged COMMIT.
+    matches!(
+        error,
+        ItemUseError::Unavailable(
+            DurabilityError::CommitOutcomeUnknown
+                | DurabilityError::RootPassDeadlineExceeded
+                | DurabilityError::RootTaskFailed
+                | DurabilityError::InvalidStoredState
+        )
+    )
+}
+
+async fn retry_cube_read<T, Fut>(
+    budget: &AdmissionRetryBudget<'_>,
+    stage: &'static str,
+    mut read: impl FnMut() -> Fut,
+) -> Result<T, ItemUseError>
+where
+    Fut: std::future::Future<Output = Result<T, ItemUseError>>,
+{
+    budget
+        .retry_durability(stage, || {
+            let attempt = read();
+            async move {
+                match attempt.await {
+                    Err(ItemUseError::Unavailable(error)) => Err(error),
+                    result => Ok(result),
+                }
+            }
+        })
+        .await?
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
+    // A failed preflight can settle a fresh USE. A retained attempt for this
+    // command still needs its receipt before the ingress ledger can settle it.
+    pub(in crate::gameplay_transport) async fn drome_preflight_unavailable(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> Result<Option<UseOutcome>, ()> {
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        if command.item_fence.is_some_and(|fence| {
+            !states.current_cooldown_transport(
+                actor,
+                command.game_session_id,
+                fence.connection_generation.get(),
+            )
+        }) {
+            return Err(());
+        }
+        let gate = states
+            .item_uses
+            .gate(&runtime, actor, command.game_session_id)
+            .ok_or(())?;
+        if let Some(pending) = &gate.cube_pending
+            && pending.request.command_id == command.command_id
+        {
+            return Err(());
+        }
+        if gate.last.is_some_and(|(id, _)| id >= command.command_id) {
+            return Err(());
+        }
+        Ok(Some(reject_unavailable_use()))
+    }
+
+    /// The same retained request still needs its live settlement after the
+    /// shared probe has proven the durable Kooldown Aid activation.
+    pub(in crate::gameplay_transport) async fn pending_kooldown_aid(
+        &self,
+        actor: ExactActorRef,
+        reference: CommandRef,
+    ) -> bool {
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        states
+            .item_uses
+            .gate(&runtime, actor, reference.game_session_id())
+            .and_then(|gate| gate.cube_pending.as_ref())
+            .is_some_and(|pending| {
+                pending.request.command_id == reference.command_id().get()
+                    && pending.concoction_wire.is_some()
+            })
+    }
+
     /// None delegates an ordinary item. Errors leave the command open for receipt replay.
     pub(in crate::gameplay_transport) async fn use_drome_cube_impl(
         &self,
@@ -282,15 +373,205 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map(|result| Some(outcome(result)))
     }
+
+    pub(in crate::gameplay_transport) async fn recover_drome_use(
+        &self,
+        actor: ExactActorRef,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        reference: CommandRef,
+        wire: &[u8],
+        canonical_cube_wire: &[u8],
+    ) -> Option<UseDisposition> {
+        let command = UseCommand {
+            game_session_id: reference.game_session_id(),
+            command_id: reference.command_id().get(),
+            item_fence: Some(fence),
+        };
+        let binding = Sha256::digest(canonical_cube_wire).into();
+        if self
+            .root
+            .read_kooldown_aid_receipt(self.character, fence, reference, wire.to_vec())
+            .await
+            .ok()?
+        {
+            let runtime = self.runtime.lock().await;
+            let mut states = self.states.spell_states.lock().await;
+            if let Some(gate) = states
+                .item_uses
+                .gate(&runtime, actor, command.game_session_id)
+            {
+                gate.recover_kooldown_aid(command.command_id, wire);
+            }
+            return Some(UseDisposition::Committed);
+        }
+        let receipt = self
+            .root
+            .read_drome_cube_receipt(self.character, fence, reference, binding)
+            .await
+            .ok()?;
+        let disposition = if receipt.is_some() {
+            UseDisposition::Committed
+        } else {
+            UseDisposition::Rejected
+        };
+        if self.finish_cube(actor, command, disposition).await
+            && let Some(receipt) = receipt
+        {
+            self.cube_notice(command.game_session_id, receipt.reward_index);
+        }
+        Some(disposition)
+    }
+
+    async fn cube_actor_live(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        let runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
+        runtime.owner_fence().is_ok()
+            && runtime
+                .player_control_facts(actor, session)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+            && !states.is_dead(actor)
+            && states.spell_idle(&runtime, actor, session)
+            && pinned_index(&runtime, self.active_generation).is_some()
+    }
+
+    /// Called only while holding the existing spell/item lane. A retained request is
+    /// revalidated by the current fenced writer, even after a connection replacement.
+    async fn commit_cube_attempt(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: &ItemUseRequest,
+        content: &dyn ItemLoopContent,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> Result<UseDisposition, ()> {
+        let fence = command.item_fence.ok_or(())?;
+        let ItemUseKind::DromeCube { wire_binding } = request.kind else {
+            return Err(());
+        };
+        let index = reward_index(
+            request.source_item_instance_id,
+            request.source_quantity_before,
+        )
+        .ok_or(())?;
+        let command_ref = CommandRef::new(
+            command.game_session_id,
+            CommandId::new(command.command_id).map_err(|_| ())?,
+        );
+        let written = budget
+            .retry_durability("drome_cube_commit", || async {
+                match self
+                    .root
+                    .commit_drome_cube(self.character, self.holder, fence, request.clone(), content)
+                    .await
+                {
+                    Err(DromeCubeError::ItemUse(ItemUseError::Unavailable(error))) => Err(error),
+                    result => Ok(result),
+                }
+            })
+            .await
+            .unwrap_or_else(|error| Err(error.into()));
+        #[cfg(test)]
+        if matches!(
+            &written,
+            Ok(crate::durability::item_use::ItemUseOutcome::Written { .. })
+        ) && test_faults::take_lost_ack()
+        {
+            // The storage acknowledgement is lost: keep the PREPARE and both reservations.
+            self.mark_cube_unknown(actor, command).await;
+            return Err(());
+        }
+        let disposition = match written {
+            Ok(_) => UseDisposition::Committed,
+            Err(error) => {
+                match retry_cube_read(budget, "drome_cube_reconcile", || async {
+                    self.root
+                        .read_drome_cube_receipt(self.character, fence, command_ref, wire_binding)
+                        .await
+                })
+                .await
+                {
+                    Ok(Some(_)) => UseDisposition::Committed,
+                    _ if matches!(error, DromeCubeError::ItemUse(ref error) if item_use_commit_unknown(error)) =>
+                    {
+                        // No visible row after an unknown COMMIT does not prove rollback.
+                        self.mark_cube_unknown(actor, command).await;
+                        return Err(());
+                    }
+                    _ => refusal(&error),
+                }
+            }
+        };
+        if self.finish_cube(actor, command, disposition).await
+            && disposition == UseDisposition::Committed
+        {
+            self.cube_notice(command.game_session_id, index);
+        }
+        Ok(disposition)
+    }
+
+    async fn mark_cube_unknown(&self, actor: ExactActorRef, command: UseCommand) {
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        if let Some(gate) = states
+            .item_uses
+            .gate(&runtime, actor, command.game_session_id)
+        {
+            gate.mark_cube_unknown(command.command_id);
+        }
+    }
+
+    async fn finish_cube(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        disposition: UseDisposition,
+    ) -> bool {
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        states
+            .item_uses
+            .gate(&runtime, actor, command.game_session_id)
+            .is_some_and(|gate| gate.finish_cube(command.command_id, disposition))
+    }
+
+    fn cube_notice(&self, session: GameSessionId, index: u8) {
+        use crate::content::ReferenceItemField::Known;
+        let Some(kind) = reward(index) else { return };
+        let Some(native) = self
+            .active_generation
+            .and_then(crate::content::ActiveGeneration::native_gameplay)
+        else {
+            return;
+        };
+        let Some(revision) = native
+            .item_index()
+            .and_then(|index| index.revision(kind.production_key()))
+        else {
+            return;
+        };
+        if let Some(policy) = native.item_policy(kind.production_key(), revision)
+            && let Known(presentation) = &policy.record().semantics.presentation
+            && let Known(name) = &presentation.name
+        {
+            let text = format!("You have received a {name}!");
+            if text.len() <= 255 {
+                self.states.tutorial_sessions.notice(
+                    session,
+                    oteryn_protocol_oteryn::tutorial_notices::TutorialNotice::StatusText(text),
+                );
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 pub(in crate::gameplay_transport) mod test_faults {
     use std::cell::Cell;
-
-    use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::drome_cube::test_faults::LOSE_ACK;
-
+    thread_local! { static LOSE_ACK: Cell<bool> = const { Cell::new(false) }; }
     pub(crate) fn lose_next_ack() {
         LOSE_ACK.set(true);
+    }
+    pub(super) fn take_lost_ack() -> bool {
+        LOSE_ACK.replace(false)
     }
 }

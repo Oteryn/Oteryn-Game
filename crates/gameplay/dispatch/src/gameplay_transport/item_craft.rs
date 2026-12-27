@@ -34,7 +34,7 @@ use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_use::{ItemUseError, ItemUseInventory};
 use crate::durability::{CheckoutOutcome, CheckoutResult, DurabilityError, HolderBusy};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
-use crate::map::view::{self, MapEntryKey};
+use crate::map::view::{self, MapEntryKey, MapFacts};
 use oteryn_gameplay_items::item_craft::carried_cooking_conversion;
 use oteryn_gameplay_progression::hit_training::{FISHING_TRIES_PER_USE, SkillFamily};
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
@@ -44,14 +44,20 @@ use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 use sha2::{Digest, Sha256};
-use std::sync::{Arc, atomic::Ordering};
-
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::FishingTry;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 #[derive(Default)]
 struct CraftAttempt {
     busy: Option<HolderBusy>,
     fishing_try: Option<Arc<FishingTry>>,
+}
+
+pub(super) struct FishingTry {
+    at: u64,
+    credited: AtomicBool,
 }
 
 enum CraftInventoryError {
@@ -96,6 +102,7 @@ pub(in crate::gameplay_transport) use dispenser::{
 };
 pub(super) mod enchanting;
 mod harvest;
+pub(super) use harvest::OwedOpenings;
 mod planting;
 pub(super) mod rope;
 mod skinning;
@@ -405,7 +412,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-use crate::map::view::MapFacts as _;
 include!("item_craft/conversion.rs");
 
 /// Crystal actions_holy_water.lua:48–55 emits this feedback after the conversion succeeds.

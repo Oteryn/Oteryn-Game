@@ -3,36 +3,6 @@ use crate::domain::character_build::{BuildFormula, MAX_BUILD_LEVEL, skill_tries_
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-oteryn_gameplay_domain::content_profile!(include_str!("../../../../../rulesets/training/published-overrides.json"),
-    monk_mana_multiplier: Key,
-    none_mana_multiplier: Key,
-    monk_skill_multipliers: [Key; 7],
-    knight_first_level: u16,
-    knight_magic_thresholds: [u64; 5],
-    paladin_first_level: u16,
-    paladin_magic_thresholds: [u64; 24],
-);
-
-#[test]
-fn loads_published_overrides() -> Result<(), serde_json::Error> {
-    let json: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../rulesets/training/published-overrides.json"
-    ))?;
-    assert_eq!(
-        json,
-        serde_json::json!({
-            "monk_mana_multiplier": PROFILE.monk_mana_multiplier,
-            "none_mana_multiplier": PROFILE.none_mana_multiplier,
-            "monk_skill_multipliers": PROFILE.monk_skill_multipliers,
-            "knight_first_level": PROFILE.knight_first_level,
-            "knight_magic_thresholds": PROFILE.knight_magic_thresholds,
-            "paladin_first_level": PROFILE.paladin_first_level,
-            "paladin_magic_thresholds": PROFILE.paladin_magic_thresholds,
-        })
-    );
-    Ok(())
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrainingError {
     InvalidProfile,
@@ -154,12 +124,10 @@ impl BuildFormula for CompiledTrainingFormula {
             }
             // TibiaWiki Formulae r1205374 uses decimal vocation factors.
             let multiplier = match base {
-                "monk" => PROFILE.monk_mana_multiplier,
-                "none" => PROFILE.none_mana_multiplier,
-                _ => v.mana_multiplier.as_str(),
-            }
-            .parse::<f64>()
-            .ok()?;
+                "monk" => 1.25,
+                "none" => 3.0,
+                _ => v.mana_multiplier.parse::<f64>().ok()?,
+            };
             let value = (f64::from(self.profile.magic_base)
                 * multiplier.powf(f64::from(level - 1)))
             .round();
@@ -173,12 +141,10 @@ impl BuildFormula for CompiledTrainingFormula {
             // Preserve the pinned Canary extraction and its binary32 storage semantics;
             // Global supersedes only the monk skill row, for both promotions.
             let multiplier = if base == "monk" {
-                *PROFILE.monk_skill_multipliers.get(index)?
+                *[1.1_f32, 1.4, 1.4, 1.4, 1.5, 1.15, 1.1].get(index)?
             } else {
-                v.skill_multipliers.get(index)?.as_str()
-            }
-            .parse::<f32>()
-            .ok()?;
+                v.skill_multipliers.get(index)?.parse::<f32>().ok()?
+            };
             skill_tries_required(
                 *self.profile.skill_bases.get(index)?,
                 f64::from(multiplier),
@@ -212,11 +178,42 @@ impl BuildFormula for CompiledTrainingFormula {
 /// High-level entries in TibiaWiki BR Magic Level Table r209576 differ from
 /// rounding the formula to the nearest integer. None shares the Knight factor.
 fn published_magic_threshold(vocation: &str, level: u16) -> Option<u64> {
-    const KNIGHT: [u64; 5] = PROFILE.knight_magic_thresholds;
-    const PALADIN: [u64; 24] = PROFILE.paladin_magic_thresholds;
+    const KNIGHT: [u64; 5] = [
+        109_808_603_783_813_000,
+        329_425_811_351_438_000,
+        988_277_434_054_315_000,
+        2_964_832_302_162_950_000,
+        8_894_496_906_488_840_000,
+    ];
+    const PALADIN: [u64; 24] = [
+        204_103_613_764_485,
+        285_745_059_270_279,
+        400_043_082_978_390,
+        560_060_316_169_746,
+        784_084_442_637_645,
+        1_097_718_219_692_700,
+        1_536_805_507_569_780,
+        2_151_527_710_597_700,
+        3_012_138_794_836_780,
+        4_216_994_312_771_490,
+        5_903_792_037_880_080,
+        8_265_308_853_032_110,
+        11_571_432_394_245_000,
+        16_200_005_351_942_900,
+        22_680_007_492_720_100,
+        31_752_010_489_808_200,
+        44_452_814_685_731_400,
+        62_233_940_560_024_000,
+        87_127_516_784_033_500,
+        121_978_523_497_647_000,
+        170_769_932_896_706_000,
+        239_077_906_055_388_000,
+        334_709_068_477_543_000,
+        468_592_695_868_560_000,
+    ];
     let (first, thresholds): (u16, &[u64]) = match vocation {
-        "knight" | "none" => (PROFILE.knight_first_level, &KNIGHT),
-        "paladin" => (PROFILE.paladin_first_level, &PALADIN),
+        "knight" | "none" => (30, &KNIGHT),
+        "paladin" => (77, &PALADIN),
         _ => return None,
     };
     thresholds

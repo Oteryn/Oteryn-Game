@@ -9,7 +9,7 @@ use crate::durability::command_replay::ReceiptKey;
 use crate::durability::consume_transform::{ConsumeTransformFences, ConsumeTransformRequest};
 use crate::durability::item_craft::{ItemCraftRequest, MapHarvestRequest};
 use crate::durability::quest_state::collect_outcome::RecoverableCollectReceipt;
-use crate::foundation::CommandRef;
+use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::world_object::{
     UseDisposition, decode_use_intent_target, encode_item_use_intent,
 };
@@ -22,7 +22,9 @@ mod house_guild_command;
 pub(super) use house_guild_command::HouseGuildCommandReceipt;
 
 #[cfg(test)]
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::use_receipt_recovery::MOVE_RECOVERY_TERMINAL_BUSY;
+tokio::task_local! {
+    pub(super) static MOVE_RECOVERY_TERMINAL_BUSY: std::cell::Cell<Option<super::HolderBusy>>;
+}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn settle_pending_world_use_before_release(
@@ -83,7 +85,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .ok()?;
-        super::quest_door_uses::settle(opening, self, committed.is_some())?;
+        opening.settle(self, committed.is_some())?;
         let disposition = if committed.is_some() {
             self.schedule_quest_refresh(reference.game_session_id());
             UseDisposition::Committed
@@ -146,15 +148,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         receipt: Option<UseReceipt>,
     ) -> bool {
-        self.owners.bind_use_receipt_owner(command, receipt)
+        if let Ok(id) = CommandId::new(command.command_id) {
+            let reference = CommandRef::new(command.game_session_id, id);
+            if let Some(receipt) = receipt {
+                if let Some(wire) = super::connection::probed_wire(reference) {
+                    return self
+                        .states
+                        .command_ingress
+                        .bind_use_receipt(reference, &wire, receipt)
+                        .is_some();
+                }
+                self.states
+                    .command_ingress
+                    .set_use_receipt(reference, Some(receipt));
+                return true;
+            }
+            self.states.command_ingress.set_use_receipt(reference, None);
+            return true;
+        }
+        false
     }
 
     pub(super) fn mark_use_receipt(&self, command: UseCommand, receipt: Option<UseReceipt>) {
-        self.owners.mark_use_receipt(command, receipt)
+        self.bind_use_receipt_owner(command, receipt);
     }
 
     pub(super) fn mark_item_mutation(&self, command: CommandRef, receipt: ItemMutationReceipt) {
-        self.owners.mark_item_mutation(command, receipt)
+        self.states.command_ingress.set_use_receipt(
+            command,
+            Some(UseReceipt::ItemMutation(std::sync::Arc::new(receipt))),
+        );
     }
 
     async fn recover_item_mutation(
@@ -533,6 +556,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         )
     }
 
+    pub(super) fn record_crystal_outcome(&self, command: UseCommand, disposition: UseDisposition) {
+        self.mark_use_receipt(command, Some(UseReceipt::CrystalOutcome(disposition)));
+    }
+
     /// Recover the original command in its retained loss scope. Live admission
     /// verifies replacement authority first, since a proven Move can finish
     /// its pending quest collection. Recovery does not grant control.
@@ -586,13 +613,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if lost.item_fence != Some(*original) {
                 return None;
             }
-            return super::store::recover_claim(self, reference, *original, recovery, &wire).await;
+            return super::store::claim::recover(self, reference, *original, recovery, &wire).await;
         }
         if let UseReceipt::StorePurchase(original, recovery) = &receipt {
             if lost.item_fence != Some(*original) {
                 return None;
             }
-            return super::store::recover_purchase(self, reference, recovery).await;
+            return super::store::purchase_recovery::recover(self, reference, recovery).await;
         }
         if let UseReceipt::Prey(fence) = receipt {
             if lost.item_fence != Some(fence) {

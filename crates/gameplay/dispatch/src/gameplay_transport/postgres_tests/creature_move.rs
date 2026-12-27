@@ -202,7 +202,7 @@ fn scenario(crowded: bool) -> TestResult {
                     .borrow_movement_position()
                     .commit_cardinal(from, next)
                     .map_err(debug)?;
-                let states = owner.owners.states.spell_states.lock().await;
+                let states = owner.states.spell_states.lock().await;
                 if states
                     .monster_melee
                     .creature_ai
@@ -215,7 +215,7 @@ fn scenario(crowded: bool) -> TestResult {
                     .borrow_movement_position()
                     .commit_cardinal(step, from.position())
                     .map_err(debug)?;
-                owner.owners.clock_origin -= Duration::from_secs(2);
+                owner.clock_origin -= Duration::from_secs(2);
             }
             let origin = pending.ok_or("due out-of-reach Rat melee")?;
             let now = owner.owner_now();

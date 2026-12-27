@@ -3,19 +3,102 @@ use super::{ComposedFreshAdmission, connection::AdmittedSession};
 use crate::content::bosses::activity_template::{
     PinnedActivitySourceRoom as Room, QualifiedActivityRoomTemplate,
 };
-use crate::durability::activity_handoff::ActivityRefusal;
-use crate::durability::activity_handoff::boss_room::BossRoomDefinition;
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::rotten_blood_entry::is_rotten_blood;
-#[cfg(test)]
-#[allow(unused_imports)]
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::rotten_blood_entry::soul_war_source;
-use oteryn_gameplay_dispatch_quests::gameplay_transport::rotten_blood_entry::source;
+use crate::durability::activity_handoff::{
+    ActivityHandoffOwner, ActivityRefusal, boss_room::BossRoomDefinition,
+};
+use crate::foundation::MovementLocalPosition;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RottenEntry {
+    boss: String,
+    creature: String,
+    room: SourceRoom,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EntryRooms {
+    rotten_blood: Vec<RottenEntry>,
+    soul_war: std::collections::HashMap<String, SourceRoom>,
+}
+
+pub(super) struct SourceRoom(pub(super) Room);
+
+impl<'de> serde::Deserialize<'de> for SourceRoom {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(deserializer)?;
+        Room::ALL
+            .into_iter()
+            .find(|room| room.name() == name)
+            .map(Self)
+            .ok_or_else(|| serde::de::Error::custom("unknown activity source room"))
+    }
+}
+
+// Malformed embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static ENTRY_ROOMS: std::sync::LazyLock<EntryRooms> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/boss-entry-rooms.json"
+    ))
+    .expect("invalid embedded boss-entry-rooms")
+});
+
+#[test]
+fn entry_rooms_loads() {
+    assert!(
+        ENTRY_ROOMS
+            .rotten_blood
+            .iter()
+            .all(
+                |entry| is_rotten_blood(&entry.creature) == Some(entry.boss.as_str())
+                    && source(&entry.boss).is_some()
+            )
+            && ENTRY_ROOMS
+                .soul_war
+                .keys()
+                .all(|key| soul_war_source(key).is_some())
+    );
+}
+
+fn entry(key: &str) -> Option<&'static RottenEntry> {
+    ENTRY_ROOMS
+        .rotten_blood
+        .iter()
+        .find(|row| row.boss == key || row.creature == key)
+}
+
+pub(super) fn is_rotten_blood(key: &str) -> Option<&'static str> {
+    Some(&entry(key)?.boss)
+}
+
+fn source(key: &str) -> Option<Room> {
+    Some(entry(key)?.room.0)
+}
+
+pub(super) fn soul_war_source(boss: &str) -> Option<Room> {
+    Some(ENTRY_ROOMS.soul_war.get(boss)?.0)
+}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Whether the actor stands in this boss's authenticated source room, by
+    /// the same proof `prepare_rotten_blood_catalogue` requires. Without it the
+    /// lever stays on the generic endgame catalogue path.
     pub(super) async fn rotten_blood_source_qualified(&self, key: &str) -> bool {
-        self.quests().rotten_blood_source_qualified(key).await
+        let (Some(active), Some(origin)) = (
+            self.active_generation,
+            self.effective_rooms().gate_field_step_ingress(),
+        ) else {
+            return false;
+        };
+        let runtime = self.runtime.lock().await;
+        origin.pinned_activity_source_room() == source(key)
+            || active
+                .qualify_published_world_context(origin, runtime.content_pin())
+                .is_some()
     }
-    pub(super) fn rotten_blood_template(
+    fn rotten_blood_template(
         &self,
         key: &str,
     ) -> Result<QualifiedActivityRoomTemplate, ActivityRefusal> {
@@ -57,16 +140,125 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         key: &str,
         command_id: u64,
     ) -> Result<(), ActivityRefusal> {
-        self.quests()
-            .prepare_rotten_blood_catalogue(admitted, key, command_id)
+        let template = self.rotten_blood_template(key)?;
+        let active = self
+            .active_generation
+            .ok_or(ActivityRefusal::ContentUnavailable)?;
+        let origin = self
+            .effective_rooms()
+            .gate_field_step_ingress()
+            .ok_or(ActivityRefusal::ContentUnavailable)?;
+        // Both accepted paths authenticate the real current map, never raw XYZ.
+        let runtime = self.runtime.lock().await;
+        let pin = runtime.content_pin();
+        let start = pin.entry_start();
+        // Clone is test-only; retain the exact immutable pin before releasing
+        // its runtime owner for the durable publication below.
+        let origin_pin = crate::foundation::ChannelContentPin::from_activation(
+            pin.world_id(),
+            pin.activation_sequence(),
+            pin.server_artifact_digest(),
+            pin.client_artifact_digest(),
+            pin.frame_binding_digest(),
+            pin.map_revision_digest(),
+            (start.x, start.y, start.floor),
+        );
+        let world_origin = active.qualify_published_world_context(origin, &origin_pin);
+        let qualified =
+            origin.pinned_activity_source_room() == source(key) || world_origin.is_some();
+        drop(runtime);
+        if !qualified {
+            return Err(ActivityRefusal::ContentUnavailable);
+        }
+        let fence = admitted
+            .item_fence
+            .ok_or(ActivityRefusal::AuthorityRejected)?;
+        let owner = ActivityHandoffOwner::new(self.root.clone());
+        if !super::AdmissionRetryBudget::for_command(self.root)
+            .retry_preparation(async || {
+                owner
+                    .activate_rotten_blood_boss_catalogue(
+                        self.character,
+                        self.holder,
+                        fence,
+                        active,
+                        &template,
+                        world_origin.as_ref().map(|_| (origin, &origin_pin)),
+                    )
+                    .await
+            })
             .await
+            .map_err(|error| {
+                super::operator_event(&format!(
+                    "event=boss_activity_refused phase=rotten_blood_catalogue error={error:?} command_id={command_id}",
+                ));
+                if super::transient_preparation(&error) {
+                    ActivityRefusal::Busy
+                } else {
+                    ActivityRefusal::AuthorityRejected
+                }
+            })?
+        {
+            return Err(ActivityRefusal::ContentChanged);
+        }
+        Ok(())
     }
     pub(super) async fn ensure_rotten_blood_definition_runtime(
         &self,
         definition: &BossRoomDefinition,
     ) -> Result<(), ActivityRefusal> {
-        self.quests()
-            .ensure_rotten_blood_definition_runtime(definition)
-            .await
+        let template = self.rotten_blood_template(&definition.boss_key)?;
+        let cell = |p: crate::content::LogicalCell| {
+            crate::durability::character_last_position::LastPositionCell {
+                x: p.x,
+                y: p.y,
+                floor: p.z as i16,
+            }
+        };
+        if definition.boss_key != template.boss_key()
+            || definition.boss_creature_key != template.creature_key()
+            || definition.content_revision != template.content_revision()
+            || definition.room_template_key != template.template_key()
+            || definition.template_revision != template.template_revision()
+            || definition.policy.minimum_players != 1
+            || definition.policy.maximum_players != 5
+            || definition.policy.minimum_level != 250
+            || definition.policy.cooldown_ms != u64::from(template.cooldown_seconds()) * 1000
+            || definition.policy.time_limit_ms != u64::from(template.time_limit_seconds()) * 1000
+            || definition.after_kill_ms != 60_000
+            || definition.lever_positions
+                != template
+                    .lever_positions()
+                    .iter()
+                    .copied()
+                    .map(cell)
+                    .collect::<Vec<_>>()
+            || definition.entry_positions
+                != template
+                    .entry_positions()
+                    .iter()
+                    .copied()
+                    .map(cell)
+                    .collect::<Vec<_>>()
+            || definition.boss_position != cell(template.boss_position())
+            || definition.exit_position != cell(template.exit_position())
+        {
+            return Err(ActivityRefusal::ContentChanged);
+        }
+        let boss = definition.boss_position;
+        self.ensure_pinned_source_runtime(
+            source(&definition.boss_key).ok_or(ActivityRefusal::ContentUnavailable)?,
+            Some((
+                template.creature_key(),
+                MovementLocalPosition {
+                    x: boss.x,
+                    y: boss.y,
+                    floor: boss.floor,
+                },
+            )),
+            1024,
+        )
+        .await?;
+        Ok(())
     }
 }

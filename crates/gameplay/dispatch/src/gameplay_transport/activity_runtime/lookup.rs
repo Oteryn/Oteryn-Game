@@ -1,8 +1,21 @@
 impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
-    /// This admission over the runtime owners of `owner`; everything else stays shared.
     pub(super) fn runtime_view(&self, owner: &RegisteredRuntime<'a>) -> Self {
         let mut view = self.clone();
-        view.owners = self.owners.runtime_view(owner);
+        view.runtime = owner.runtime.clone();
+        view.door = owner.door.clone();
+        view.states = Arc::clone(&owner.states);
+        view.required_capabilities = Arc::clone(&owner.required_capabilities);
+        view.spell_lane = owner.lane.clone();
+        view.movement_cells = owner.assets.movement_cells.clone();
+        view.rooms = owner.assets.rooms.clone();
+        if let RuntimeScopeRefV1::Channel {
+            world_id,
+            channel_id,
+        } = owner.scope
+        {
+            view.world_id = world_id;
+            view.channel_id = channel_id;
+        }
         view
     }
 

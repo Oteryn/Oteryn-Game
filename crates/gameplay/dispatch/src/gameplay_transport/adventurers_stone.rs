@@ -3,23 +3,172 @@ use super::*;
 use crate::durability::character_last_position::{FinalLastPosition, LastVitals};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::quest_state::adventurers_stone::GuildStoneTravel;
-use crate::foundation::MovementPositionSnapshot;
+use crate::foundation::{CommandId, CommandRef, MovementLocalPosition, MovementPositionSnapshot};
+use crate::map::overlay::TilePos;
+use crate::map::view::MapFacts;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
+use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::adventurers_stone::PendingStone;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::adventurers_stone::StoneMove;
-pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::adventurers_stone::report_stone_move;
-use oteryn_gameplay_dispatch_quests::gameplay_transport::adventurers_stone::{
-    movement_cause, tile, unfinished,
-};
+// Crystal 201189f8 data-global/scripts/actions/adventurers_guild/adventurers_stone.lua:5-22,96.
+// Tibia Fandom, Adventurer's Stone: use from a city temple. Depot use is disabled.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AdventurersStoneContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    arrival: (i32, i32, i16),
+    temples: [(u32, i16, [i32; 4]); 17],
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static STONE: std::sync::LazyLock<AdventurersStoneContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/movement/adventurers-stone.json"
+    ))
+    .expect("invalid adventurers stone content")
+});
+
+#[test]
+fn adventurers_stone_content_invariants() {
+    assert_eq!(STONE.temples.len(), 17);
+    assert!(STONE.temples.windows(2).all(|w| w[0].0 < w[1].0));
+}
 
 // Pinned donor doNotTeleport, lines 48-58, with only temple admission enabled.
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) fn refuse_stone(&self, session: GameSessionId) -> UseDisposition {
-        self.quests().refuse_stone(session)
+fn tile(at: MovementLocalPosition) -> Option<TilePos> {
+    Some(TilePos {
+        x: u16::try_from(at.x).ok()?,
+        y: u16::try_from(at.y).ok()?,
+        floor: i8::try_from(at.floor.checked_neg()?).ok()?,
+    })
+}
+
+/// Every end of a travel that leaves the player where they stand names its stage.
+pub(super) fn report_stone_move(stage: &'static str, cause: &str) {
+    super::operator_event(&format!(
+        "event=guild_stone_move_unfinished stage={stage} cause={cause}"
+    ));
+}
+
+fn movement_cause(error: &crate::movement::MovementError) -> &'static str {
+    match error {
+        crate::movement::MovementError::Blocked => "blocked",
+        _ => "refused",
+    }
+}
+
+fn unfinished<T>(stage: &'static str, cause: &str) -> Option<T> {
+    report_stone_move(stage, cause);
+    None
+}
+
+// Prevent periodic captures of the old position between the durable write and its live install.
+// A travel whose outcome is not proven keeps its record, including when the operation is
+// cancelled, until movement, capture or resume settles it (the Dawnport departure pattern).
+#[derive(Default)]
+pub(super) struct GuildStoneMoves {
+    moving: Mutex<HashSet<GameSessionId>>,
+    pending: Mutex<HashMap<GameSessionId, PendingStone>>,
+    // Since when a Guild exit runs again because it could not move its player.
+    exits: Mutex<HashMap<GameSessionId, tokio::time::Instant>>,
+    #[cfg(test)]
+    pub(super) lose_outcome: std::sync::atomic::AtomicBool,
+    #[cfg(test)]
+    pub(super) busy_lookup: std::sync::atomic::AtomicBool,
+    #[cfg(test)]
+    pub(super) reject_once: std::sync::atomic::AtomicBool,
+}
+
+#[derive(Clone, Copy)]
+struct PendingStone {
+    movement: StoneMove,
+    placed: FinalLastPosition,
+}
+
+impl GuildStoneMoves {
+    pub(super) fn held(&self, session: GameSessionId) -> bool {
+        self.moving
+            .lock()
+            .map_or(true, |moving| moving.contains(&session))
+            || self
+                .pending
+                .lock()
+                .map_or(true, |pending| pending.contains_key(&session))
     }
 
+    pub(super) fn forget(&self, session: GameSessionId) {
+        if let Ok(mut pending) = self.pending.lock() {
+            pending.remove(&session);
+        }
+    }
+
+    /// Whether the exit of this session may run once more. The time counts from its first
+    /// failed run, so an exit that can never finish does not hold the player's other work.
+    pub(super) fn exit_may_run_again(&self, session: GameSessionId) -> bool {
+        let Ok(mut exits) = self.exits.lock() else {
+            return false;
+        };
+        let since = *exits
+            .entry(session)
+            .or_insert_with(tokio::time::Instant::now);
+        let again = since.elapsed() < std::time::Duration::from_secs(TRAVEL.exit_seconds);
+        if !again {
+            exits.remove(&session);
+        }
+        again
+    }
+
+    pub(super) fn exit_is_over(&self, session: GameSessionId) {
+        if let Ok(mut exits) = self.exits.lock() {
+            exits.remove(&session);
+        }
+    }
+
+    fn start(&self, session: GameSessionId, resume: bool) -> Option<MoveHold<'_>> {
+        if !resume && self.pending.lock().ok()?.contains_key(&session) {
+            return None;
+        }
+        self.moving.lock().ok()?.insert(session).then(|| MoveHold {
+            moves: self,
+            session,
+        })
+    }
+}
+
+struct MoveHold<'a> {
+    moves: &'a GuildStoneMoves,
+    session: GameSessionId,
+}
+
+impl Drop for MoveHold<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut moving) = self.moves.moving.lock() {
+            moving.remove(&self.session);
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct StoneMove {
+    pub actor: ExactActorRef,
+    pub fence: CurrentCharacterItemFence,
+    pub command: CommandRef,
+    pub expected: MovementPositionSnapshot,
+    pub destination: MovementLocalPosition,
+    pub travel: GuildStoneTravel,
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) fn refuse_stone(&self, session: GameSessionId) -> UseDisposition {
+        self.states
+            .chat
+            .push_quest_feedback(session, TRAVEL.refusal);
+        UseDisposition::NotPossible
+    }
+
+    // The carried-item caller already holds the spell lane and proved the exact item.
     pub(super) async fn use_adventurers_stone(
         &self,
         actor: ExactActorRef,
@@ -27,9 +176,93 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: CurrentCharacterItemFence,
         item: [u8; 16],
     ) -> Result<UseDisposition, UseDisposition> {
-        self.quests()
-            .use_adventurers_stone(actor, command, fence, item)
+        let session = command.game_session_id;
+        let map = self
+            .bundle_map()
+            .ok_or_else(|| self.refuse_stone(session))?;
+        if !matches!(
+            fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Channel { .. }
+        ) || !self.refresh_pvp_locks_for_use(actor, session).await
+        {
+            return Err(self.refuse_stone(session));
+        }
+        let fight = self.combat_lock_fact(actor, session).await;
+        let (expected, town) = {
+            let (runtime, states) =
+                super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states)
+                    .await;
+            let expected = runtime
+                .read_actor_position(actor)
+                .map_err(|_| UseDisposition::Rejected)?;
+            let at = expected.position();
+            let source = tile(at).ok_or_else(|| self.refuse_stone(session))?;
+            let zones = self.movement_cells().spell_tiles().lookup(
+                self.movement_cells().scope(),
+                crate::content::LogicalCell {
+                    x: at.x,
+                    y: at.y,
+                    z: i32::from(at.floor),
+                },
+            );
+            let town =
+                STONE
+                    .temples
+                    .iter()
+                    .find_map(|&(town, floor, [left, top, right, bottom])| {
+                        (floor == at.floor
+                            && (left..=right).contains(&at.x)
+                            && (top..=bottom).contains(&at.y))
+                        .then_some(town)
+                    });
+            if fight.pve_in_fight_until.is_some()
+                || super::pvp_live::logout_blocked(&states, actor, session, self.owner_now())
+                || super::pvp_live::pz_blocked(&states, actor, session, self.owner_now())
+                || map.facts.house_tile(source)
+                || !zones.is_ok_and(|zone| zone.flags().protection_zone)
+            {
+                return Err(self.refuse_stone(session));
+            }
+            let town = town
+                .filter(|town| {
+                    map.overlay
+                        .base()
+                        .subareas
+                        .town(*town)
+                        .is_some_and(|area| area.temple.is_some())
+                })
+                .ok_or_else(|| self.refuse_stone(session))?;
+            (expected, town)
+        };
+        let id = CommandId::new(command.command_id).map_err(|_| UseDisposition::Rejected)?;
+        if self
+            .commit_stone_move(
+                map,
+                StoneMove {
+                    actor,
+                    fence,
+                    command: CommandRef::new(session, id),
+                    expected,
+                    destination: MovementLocalPosition {
+                        x: STONE.arrival.0,
+                        y: STONE.arrival.1,
+                        floor: STONE.arrival.2,
+                    },
+                    travel: GuildStoneTravel::Enter { item, town },
+                },
+            )
             .await
+            .is_none()
+        {
+            // An unresolved travel keeps its pending record: the USE still terminalises
+            // here, so a reconnect stays resumable, and the join or the next movement
+            // installs the committed landing before any capture.
+            if super::pending_holder_busy() || self.states.guild_stone_moves.held(session) {
+                return Err(UseDisposition::Rejected);
+            }
+            return Err(self.refuse_stone(session));
+        }
+        Ok(UseDisposition::Committed)
     }
 
     pub(super) async fn commit_stone_move(
@@ -280,4 +513,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         Some(arrival)
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TravelContent {
+    refusal: &'static str,
+    exit_seconds: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TRAVEL: std::sync::LazyLock<TravelContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/movement/stone-travel.json"
+    ))
+    .expect("invalid movement/stone-travel content")
+});
+
+#[test]
+fn load_travel_content() {
+    assert!(!TRAVEL.refusal.is_empty() && TRAVEL.exit_seconds > 0);
 }

@@ -1,25 +1,117 @@
 //! Items that a lever puts down and that blow up where the players pushed them, such as the
 //! barrels of the Dangerous Depths. They live in Channel memory: a restart removes them and the
 //! player pulls the lever again.
+use super::script_debts::{Debt, Owed};
 use super::*;
+use std::collections::BTreeMap;
+use world_callbacks::FuseItem;
 
-#[cfg(test)]
-#[allow(unused_imports)]
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::fuses::Fuses;
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::fuses::{Fuse, Stage};
-#[cfg(test)]
-use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::fuses::{
-    square, take_where_it_is,
-};
+const MAX_FUSES: usize = 256;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    Burning,
+    Lit,
+}
+
+#[derive(Clone)]
+struct Fuse {
+    row: String,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    command: CommandRef,
+    stage: Stage,
+    due_us: u64,
+}
+
+/// By the key of the item on the map.
+#[derive(Default)]
+pub(super) struct Fuses(BTreeMap<u64, Fuse>);
+
+impl Fuses {
+    /// Crystal actions_lever_barrel.lua:134: a player has one item at a time.
+    fn accepts(&self, session: GameSessionId) -> bool {
+        self.0.len() < MAX_FUSES && !self.0.values().any(|fuse| fuse.session == session)
+    }
+
+    fn due(&self, now_us: u64) -> Vec<(u64, Fuse)> {
+        self.0
+            .iter()
+            .filter(|(_, fuse)| fuse.due_us <= now_us)
+            .map(|(key, fuse)| (*key, fuse.clone()))
+            .collect()
+    }
+
+    fn next(&mut self, key: u64, stage: Option<Stage>, due_us: u64) {
+        match (stage, self.0.get_mut(&key)) {
+            (Some(stage), Some(fuse)) => {
+                fuse.stage = stage;
+                fuse.due_us = due_us;
+            }
+            _ => {
+                self.0.remove(&key);
+            }
+        }
+    }
+}
+
+impl PendingCallbacks {
+    /// Whether the players may push this item.
+    pub(in crate::gameplay_transport) fn is_burning(&self, key: u64) -> bool {
+        self.fuses
+            .lock()
+            .is_ok_and(|fuses| fuses.0.contains_key(&key))
+    }
+
+    /// The next item or script step of a quest.
+    pub(in crate::gameplay_transport) fn next_fuse_due_us(&self) -> Option<u64> {
+        let fuses = self.fuses.lock().ok()?;
+        let burning = fuses.0.values().map(|fuse| fuse.due_us).min();
+        burning.into_iter().chain(self.next_script_due_us()).min()
+    }
+}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Runs after the Use of the row committed.
     pub(super) fn light_fuse(
         &self,
         callback: &Callback,
         actor: ExactActorRef,
         command: UseCommand,
     ) {
-        self.quests().light_fuse(callback, actor, command);
+        let (Some(fuse), Some(map)) = (&callback.effects.fuse, self.bundle_map()) else {
+            return;
+        };
+        let Ok(id) = CommandId::new(command.command_id) else {
+            return;
+        };
+        let session = command.game_session_id;
+        let Ok(mut fuses) = self.states.quest_callbacks.fuses.lock() else {
+            return;
+        };
+        if !fuses.accepts(session) {
+            return;
+        }
+        let Some(key) = map
+            .facts
+            .place_movement_item(tile(fuse.position), fuse.item)
+        else {
+            return;
+        };
+        fuses.0.insert(
+            key,
+            Fuse {
+                row: callback.key.clone(),
+                actor,
+                session,
+                command: CommandRef::new(session, id),
+                stage: Stage::Burning,
+                due_us: self
+                    .owner_now()
+                    .get()
+                    .saturating_add(u64::from(fuse.burn_ms) * 1_000),
+            },
+        );
     }
 
     /// Called by the source owner cycle; bounded by the burning items and the waiting scripts.
@@ -46,13 +138,127 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
-    fn ignite(&self, map: &BundleMap, key: u64, fuse: &Fuse, now: u64) -> (Option<Stage>, u64) {
-        self.quests().ignite(map, key, fuse, now)
+    fn fuse_row(&self, key: &str) -> Option<&FuseItem> {
+        self.callback_content()
+            .iter()
+            .find(|callback| callback.key == key)?
+            .effects
+            .fuse
+            .as_ref()
     }
 
-    fn blow_up(&self, map: &BundleMap, key: u64, fuse: &Fuse) {
-        self.quests().blow_up(map, key, fuse);
+    fn ignite(&self, map: &BundleMap, key: u64, fuse: &Fuse, now: u64) -> (Option<Stage>, u64) {
+        let Some(((at, _), row)) = map.facts.movement_item(key).zip(self.fuse_row(&fuse.row))
+        else {
+            return (None, now);
+        };
+        if !map.facts.transform_movement_item(key, row.lit) {
+            return (None, now);
+        }
+        say(map, fuse.actor, at, &row.lit_text);
+        (
+            Some(Stage::Lit),
+            now.saturating_add(u64::from(row.lit_ms) * 1_000),
+        )
     }
+
+    /// Removes the item. Its room then owes the player a credit.
+    fn blow_up(&self, map: &BundleMap, key: u64, fuse: &Fuse) {
+        let Some(row) = self.fuse_row(&fuse.row) else {
+            return;
+        };
+        let Some(at) = take_where_it_is(
+            || map.facts.movement_item(key).map(|(at, _)| at),
+            |at| map.facts.remove_movement_item(at, key, row.lit),
+        ) else {
+            return;
+        };
+        for tile in square(at, row.radius) {
+            if map
+                .overlay
+                .base()
+                .tile(tile.x, tile.y, tile.floor)
+                .is_some()
+            {
+                map.facts.emit_movement_effect(tile, row.effect);
+            }
+        }
+        say(map, fuse.actor, at, &row.blast_text);
+        let at = Position {
+            x: at.x,
+            y: at.y,
+            floor: at.floor,
+        };
+        self.owe_blast(fuse, at);
+    }
+
+    /// The room of the blast credits the player. The script debts pay him, so neither a busy store
+    /// nor the end of his session loses it.
+    fn owe_blast(&self, fuse: &Fuse, at: Position) {
+        let room = self.callback_content().iter().find(|callback| {
+            callback
+                .effects
+                .blast_room
+                .as_ref()
+                .is_some_and(|room| room.fuse == fuse.row && room.contains(callback, at))
+        });
+        let Some(room) = room else { return };
+        let owed = Owed {
+            debt: Debt::Credit {
+                callback: room.key.clone(),
+                wearing: &[],
+            },
+            actor: fuse.actor,
+            session: fuse.session,
+            command: fuse.command,
+            due_us: self.owner_now().get(),
+        };
+        match self.states.quest_callbacks.scripts.lock() {
+            Ok(mut scripts) => scripts.debts.owe(owed),
+            Err(_) => super::super::operator_event("event=quest_script_credit_lost reason=ledger"),
+        }
+    }
+}
+
+/// The tile where the item was taken. A push may come between the look and the removal; then
+/// the item is looked up again, so the blast and its credit belong to the tile it ended on.
+fn take_where_it_is(
+    find: impl Fn() -> Option<TilePos>,
+    remove: impl Fn(TilePos) -> bool,
+) -> Option<TilePos> {
+    let mut at = find()?;
+    while !remove(at) {
+        let next = find()?;
+        if next == at {
+            // It stands still and cannot be taken; the blast still happens here.
+            break;
+        }
+        at = next;
+    }
+    Some(at)
+}
+
+fn say(map: &BundleMap, speaker: ExactActorRef, position: TilePos, text: &str) {
+    map.facts
+        .emit_movement_speech(crate::map::facts::MovementSpeech {
+            speaker,
+            position,
+            talk_type: 36,
+            text: text.to_owned(),
+            captured_name: None,
+        });
+}
+
+fn square(centre: TilePos, radius: u8) -> impl Iterator<Item = TilePos> {
+    let around =
+        move |at: u16| at.saturating_sub(u16::from(radius))..=at.saturating_add(u16::from(radius));
+    around(centre.x).flat_map(move |x| {
+        around(centre.y).map(move |y| TilePos {
+            x,
+            y,
+            floor: centre.floor,
+        })
+    })
 }
 
 #[cfg(test)]
@@ -72,7 +278,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             stage: Stage::Lit,
             due_us: 0,
         };
-        self.quests().owe_blast(&fuse, at);
+        self.owe_blast(&fuse, at);
     }
 }
 

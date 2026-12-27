@@ -6,7 +6,6 @@ use crate::gameplay_transport::connection::{
 };
 use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::*;
-use oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::UnissuedTalkRefusal as _;
 use oteryn_protocol_oteryn::{attack::AttackIntentDisposition, refusal_detail::RefusalDetail};
 
 impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {

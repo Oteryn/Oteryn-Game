@@ -1,11 +1,4 @@
 //! Crystal 201189f scripts/systems/hazard_primal.lua:25-80; config.lua.dist:255-259.
-oteryn_gameplay_world::map::content_constants! {
-    "../../../../../../content/encounters/bosses/primal-pod.json",
-    damage_window_ms: [u64; 2],
-    health_percent: u8,
-    flat_damage: u32,
-}
-
 /// The source timer custom attribute uses integral wall-clock seconds; the
 /// four-second addEvent itself is scheduled from the actual creation instant.
 #[must_use]
@@ -34,16 +27,13 @@ pub fn step_in(
         return PodStep::Ignore;
     }
     let elapsed = now_ms.saturating_sub(timer_ms);
-    if now_ms < timer_ms
-        || !(FACTS.damage_window_ms[0]..FACTS.damage_window_ms[1]).contains(&elapsed)
-    {
+    if now_ms < timer_ms || !(2_000..4_000).contains(&elapsed) {
         return PodStep::Remove;
     }
     // Two ceil operations are observable: 101HP at hazard1 gives 7+500,
     // whereas one combined rounded percentage would yield 6+500.
-    let base = (u128::from(maximum_health) * u128::from(FACTS.health_percent)).div_ceil(100);
-    let adjusted =
-        (base * (100 + u128::from(hazard))).div_ceil(100) + u128::from(FACTS.flat_damage);
+    let base = (u128::from(maximum_health) * 5).div_ceil(100);
+    let adjusted = (base * (100 + u128::from(hazard))).div_ceil(100) + 500;
     PodStep::DamageAndRemove {
         life_drain: u64::try_from(adjusted).unwrap_or(u64::MAX),
     }

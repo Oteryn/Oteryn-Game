@@ -1,14 +1,194 @@
 //! Source-bound cannon use and recurring vulnerability in the excavation room.
-use super::cannon_window::Charge;
+use super::cannon_window::{Battery, Charge};
 use super::*;
 use crate::durability::consume_transform::{ConsumeTransformFences, ConsumeTransformRequest};
 use crate::gameplay_transport::encounter_phases::{PaidEffect, PaidUse};
 use crate::gameplay_transport::{item_ref_admission::NativeItemWeights, item_view::ItemKey};
+use oteryn_gameplay_encounters::bosses::phase_controller::gates;
 use oteryn_gameplay_quests::quest::make_believe;
 use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::encounter::mimar::Attempt;
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::encounter::mimar::EXCAVATION;
+// The Crystal arena has walkable side platforms around the i20660 central void.
+
+pub(super) fn upper_floor(at: MovementLocalPosition) -> bool {
+    at.floor == EXCAVATION.upper_floor
+        && (EXCAVATION.upper_x.0..=EXCAVATION.upper_x.1).contains(&at.x)
+        && (EXCAVATION.upper_y.0..=EXCAVATION.upper_y.1).contains(&at.y)
+}
+
+pub(super) struct Attempt {
+    boss: ExactActorRef,
+    battery: Battery,
+    roster_clock: u64,
+    /// The time of the visit is over; it only waits for the loads that are still open.
+    closing: bool,
+    miners: Vec<ExactActorRef>,
+    souls: super::mimar_souls::Roster,
+}
+
+impl Attempt {
+    pub(super) fn arm(
+        runtime: &mut ChannelRuntimeV1,
+        actors: &[ExactActorRef],
+        now: u64,
+    ) -> Result<Self, crate::foundation::CarrierError> {
+        let [boss, left, right, first_soul, second_soul] = *actors else {
+            return Err(crate::foundation::CarrierError::PlanConflict);
+        };
+        if !runtime.matches_live_creature_identity(boss, make_believe::MIMAR.as_bytes())
+            || ![first_soul, second_soul].into_iter().all(|soul| {
+                runtime.matches_live_creature_identity(soul, make_believe::TRAPPED_SOUL.as_bytes())
+            })
+        {
+            return Err(crate::foundation::CarrierError::CreatureTargetMismatch);
+        }
+        runtime.set_mimar_cannon_charge(left, 0)?;
+        runtime.set_mimar_cannon_charge(right, 0)?;
+        gates::protect(runtime, &[boss])?;
+        Ok(Self {
+            boss,
+            battery: Battery::new([left, right]),
+            roster_clock: now,
+            closing: false,
+            miners: Vec::new(),
+            souls: super::mimar_souls::Roster::new([first_soul, second_soul], now),
+        })
+    }
+
+    /// A battery without the checks of [`Self::arm`]: the boss, both cannons, both souls.
+    #[cfg(test)]
+    pub(super) fn unarmed(actors: [ExactActorRef; 5]) -> Self {
+        let [boss, left, right, first_soul, second_soul] = actors;
+        Self {
+            boss,
+            battery: Battery::new([left, right]),
+            roster_clock: 0,
+            closing: false,
+            miners: Vec::new(),
+            souls: super::mimar_souls::Roster::new([first_soul, second_soul], 0),
+        }
+    }
+
+    /// Whether the visit of this battery must stay for a load whose answer is missing. After
+    /// the first call nobody starts a new load.
+    pub(super) fn waits_for_loads(&mut self, owes_load: impl Fn(ExactActorRef) -> bool) -> bool {
+        self.closing = true;
+        self.battery.cannons().into_iter().any(owes_load)
+    }
+
+    pub(super) fn next_due_us(&self) -> Option<u64> {
+        [
+            self.battery.deadline(),
+            Some(self.roster_clock),
+            Some(self.souls.next_due()),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+    }
+
+    pub(super) fn tick_souls(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        creatures: &mut Vec<ExactActorRef>,
+        cells: &crate::content::NativeEntryMovementCells,
+        map: &BundleMap,
+        now: u64,
+    ) {
+        self.souls
+            .tick(runtime, self.boss, creatures, cells, map, now);
+    }
+
+    pub(super) fn refresh_miners(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        creatures: &mut Vec<ExactActorRef>,
+        cells: &crate::content::NativeEntryMovementCells,
+        map: &BundleMap,
+        now: u64,
+    ) {
+        if self.roster_clock > now {
+            return;
+        }
+        self.roster_clock = now.saturating_add(EXCAVATION.miner_wave_us);
+        // Keep a miner's generation until its corpse settlement releases it.
+        // The corpse projection outlives the actor slot, which the next wave can reuse.
+        self.miners.retain(|&actor| {
+            runtime.contains_live_creature(actor)
+                || runtime.corpse_projection_pinned(actor)
+                || (runtime.read_actor_position(actor).is_ok()
+                    && runtime.remove_encounter_actor(actor).is_err())
+        });
+        creatures.retain(|actor| runtime.contains_live_creature(*actor));
+        if !runtime.contains_live_creature(self.boss) {
+            self.battery.reset();
+            return;
+        }
+        let Ok(policy) = runtime.companion_policy(EXCAVATION.miner) else {
+            return;
+        };
+        let health = policy.maximum_health;
+        for (x, y) in EXCAVATION.miner_cells {
+            if self.miners.len() == EXCAVATION.miner_cells.len() {
+                break;
+            }
+            let at = MovementLocalPosition {
+                x,
+                y,
+                floor: EXCAVATION.upper_floor,
+            };
+            if super::mimar_souls::arena_cell_free(at, runtime, cells, map)
+                && let Ok(actor) = runtime.admit_encounter_actor(EXCAVATION.miner, health, at)
+            {
+                if runtime
+                    .install_creature_policy(actor, EXCAVATION.miner)
+                    .is_ok()
+                {
+                    self.miners.push(actor);
+                    creatures.push(actor);
+                } else {
+                    let _ = runtime.remove_encounter_actor(actor);
+                }
+            }
+        }
+    }
+
+    pub(super) fn tick(&mut self, runtime: &mut ChannelRuntimeV1, now: u64) {
+        if self.battery.reset_due(now)
+            && gates::protect(runtime, &[self.boss]).is_ok()
+            && self
+                .battery
+                .cannons()
+                .into_iter()
+                .all(|cannon| runtime.set_mimar_cannon_charge(cannon, 0).is_ok())
+        {
+            self.battery.reset();
+        }
+    }
+
+    fn load(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        cannon: ExactActorRef,
+        command: CommandRef,
+        now: u64,
+    ) -> Result<Charge, crate::foundation::CarrierError> {
+        let mut charged = self.battery.clone();
+        let charge = charged
+            .load(cannon, command, now)
+            .ok_or(crate::foundation::CarrierError::PlanConflict)?;
+        match charge {
+            Charge::Loading(value) => runtime.set_mimar_cannon_charge(cannon, value)?,
+            Charge::Firing => {
+                runtime.set_mimar_cannon_charge(cannon, EXCAVATION.charge)?;
+                gates::unprotect(runtime, &[self.boss])?;
+                self.souls.open_custodian_gate();
+            }
+        }
+        self.battery = charged;
+        Ok(charge)
+    }
+}
 
 /// What became of a taken Crystal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -310,4 +490,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             uses.close(lost.command);
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Excavation<'a> {
+    miner: &'a str,
+    miner_wave_us: u64,
+    crystal: &'a str,
+    miner_cells: [(i32, i32); 6],
+    upper_x: (i32, i32),
+    upper_y: (i32, i32),
+    lower_x: (i32, i32),
+    lower_y: (i32, i32),
+    charge: u16,
+    lower_floor: i16,
+    upper_floor: i16,
+    discharge: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static EXCAVATION: std::sync::LazyLock<Excavation<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/quests/mimar-excavation.json"
+    ))
+    .expect("invalid mimar-excavation content")
+});
+
+#[test]
+fn loads_excavation() {
+    assert!(EXCAVATION.miner_wave_us > 0);
 }

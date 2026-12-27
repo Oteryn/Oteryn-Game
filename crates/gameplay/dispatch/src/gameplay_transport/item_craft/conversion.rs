@@ -667,7 +667,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     attempt.fishing_try = Some(Arc::new(FishingTry {
                         at: now,
-                        credited: std::sync::atomic::AtomicBool::new(false),
+                        credited: AtomicBool::new(false),
                     }));
                     if !caught {
                         return fish_refusal(RefusalDetail::FishingNoCatch);

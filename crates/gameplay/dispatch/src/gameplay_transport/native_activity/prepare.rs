@@ -197,7 +197,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         // lane. The owner turn below rechecks the actors and their content.
         let boss_pad_prefix =
             if let (Some(wire), Some(definition)) = (boss_pad_wire, boss_definition.as_ref()) {
-                match source_view.quests().qualify_source_pad_prefix(definition, &request, wire).await
+                match source_view.qualify_source_pad_prefix(definition, &request, wire).await
                     .map_err(|_| Stage("qualify_source_pad_prefix"))? {
                     Ok(prefix) => prefix,
                     Err(reason) => return refuse(reason),

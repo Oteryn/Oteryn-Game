@@ -216,6 +216,10 @@ fn scenario(name: &'static str, check: Check) -> TestResult {
                 .map_err(debug)?;
 
             owner.admit_quest_session(&admitted).await;
+            owner
+                .states
+                .chat
+                .admit(admitted.game_session_id, "Reader", owner.owner_now());
             super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
                 &h,
                 &owner,
@@ -244,11 +248,6 @@ fn scenario(name: &'static str, check: Check) -> TestResult {
             placement.extend_from_slice(&key.to_be_bytes());
             let boss_key = format!("oteryn:boss.{name}");
             if check == Check::Waiting {
-                // The words of the refusal go to the open chat of the player.
-                owner
-                    .states
-                    .chat
-                    .admit(admitted.game_session_id, "Traveller", owner.owner_now());
                 sqlx::query(
                     "INSERT INTO game_character_boss_cooldowns
                          (character_id,boss_key,available_at,admission,reset_epoch)

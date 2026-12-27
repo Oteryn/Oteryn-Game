@@ -134,7 +134,7 @@ async fn exercise(h: &Harness) -> TestResult {
     let mut admitted = deps.admitted;
     super::srx3_activity_source_fixture::prepare_player(h, &owner, &mut admitted, 150).await?;
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(&owner, &admitted).await?;
-    // Start after the Plagirath seal. The fixture places Zamulosh.
+    // Start after the Plagirath seal.
     let mut prior = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *prior)
@@ -158,7 +158,7 @@ async fn exercise(h: &Harness) -> TestResult {
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
-    // The fight behind the lever owns this boss, so the open objective places no guardian.
+    // The lever of the boss room owns this fight, so the objective spawns no second Zamulosh.
     assert!(
         owner
             .quest_guardian_for_test("oteryn:quest-death/questpc7-ferumbras-zamulosh")

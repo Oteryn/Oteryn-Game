@@ -1,6 +1,6 @@
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Live trade reservations of the shooter's launcher and projectile.
-    pub(in crate::gameplay_transport) fn shooter_items_free(
+    pub(super) fn shooter_items_free(
         &self,
         session: GameSessionId,
         selected: &SelectedSwing,
@@ -16,7 +16,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Whether a shot may still hit `target`: a live creature, or a present, live and visible
     /// player outside a trade that holds combat writes.
-    pub(in crate::gameplay_transport) fn shot_may_hit(
+    pub(super) fn shot_may_hit(
         &self,
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
@@ -40,7 +40,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// spell-state guard. `false` refuses the shot before any cost: the aimed player is illegal
     /// or could not be read.
     #[allow(clippy::too_many_arguments)]
-    pub(in crate::gameplay_transport) fn read_shot_players(
+    pub(super) fn read_shot_players(
         &self,
         permit: &SpellLanePermit,
         room: &QualifiedNativeEntryRoom,
@@ -86,7 +86,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Commits the item cost of one shot. The caller holds no runtime or spell-state guard: the
     /// window alone keeps the attempt, and parks it in the lane when this future is dropped.
-    pub(in crate::gameplay_transport) fn commit_ranged_shot(
+    pub(super) fn commit_ranged_shot(
         &self,
         window: &mut SpellCommitWindow<'_, PendingShot>,
     ) -> impl std::future::Future<Output = ShotPayment> {
@@ -174,7 +174,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// protected leaves an empty impact: a shot that hits nothing. The sight line is not read
     /// again, so a target that only stepped behind a wall is still hit.
     #[allow(clippy::too_many_arguments)]
-    pub(in crate::gameplay_transport) fn paid_shot_impact(
+    pub(super) fn paid_shot_impact(
         &self,
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
@@ -235,22 +235,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
     }
 
-    /// [`Self::stage_ranged_shot`] for the turn of the combat package.
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::gameplay_transport) fn stage_shot(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        states: &ChannelSpellStates,
-        objects: &crate::world_runtime::LocalObjectRuntime,
-        room: &QualifiedNativeEntryRoom,
-        content: &NativeGameplayState,
-        entry: &ActorAttack,
-        selected: &SelectedSwing,
-    ) -> Option<StagedShot> {
-        Self::stage_ranged_shot(runtime, states, objects, room, content, entry, selected)
-    }
-
-    pub(in crate::gameplay_transport) fn stage_ranged_shot(
+    pub(super) fn stage_ranged_shot(
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
         objects: &crate::world_runtime::LocalObjectRuntime,
@@ -341,7 +326,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(in crate::gameplay_transport) async fn prepare_ranged_shot(
+    pub(super) async fn prepare_ranged_shot(
         &self,
         permit: &SpellLanePermit,
         room: &QualifiedNativeEntryRoom,
@@ -391,7 +376,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (Vec::new(), ShotImpact::Ordinary),
             );
         }
-        let unit = held.and_then(|fence| self.combat().unit_in_memory(room, content, staged, &fence));
+        let unit = held.and_then(|fence| self.unit_in_memory(room, content, staged, &fence));
         if let Some(fence) = held
             && let Some(decided) = self
                 .decide_shot_from_memory(
@@ -660,4 +645,124 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.owner_now(),
         );
     }
+}
+
+/// Whether two reads hold the same equipment. The character revision also moves with writes that
+/// change no item, such as an experience award.
+fn same_equipment(actual: &EquipmentSnapshot, read: &EquipmentSnapshot) -> bool {
+    actual.character == read.character
+        && actual.content_digest == read.content_digest
+        && actual.revision == read.revision
+        && actual.combat_mode == read.combat_mode
+        && actual.items == read.items
+}
+
+/// Whether no cell between two positions can block a shot.
+fn sight_is_free(from: MovementLocalPosition, to: MovementLocalPosition) -> bool {
+    oteryn_gameplay_durability::durability::native_world_read::source_sight_steps(from, to)
+        .is_ok_and(|cells| cells.iter().all(|(_, exempt)| *exempt))
+}
+
+/// The ammunition one shot takes from the shooter.
+fn spent_ammunition(
+    request: &SpellItemTransactionRequest,
+) -> Option<crate::durability::spell_items_abi::DurableInventoryConsumption> {
+    request
+        .operations
+        .iter()
+        .find_map(|operation| match operation {
+            SpellItemOperation::ConsumeInventory(spent) => Some(spent.clone()),
+            _ => None,
+        })
+}
+
+/// One decided shot with its cost, ready to be paid.
+fn pending_shot(
+    content: &NativeGameplayState,
+    (actor, session): (ExactActorRef, GameSessionId),
+    selected: &SelectedSwing,
+    staged: &StagedShot,
+    fence: CurrentCharacterItemFence,
+    (operations, impact): DecidedShot,
+) -> Option<PendingShot> {
+    Some(PendingShot {
+        actor,
+        session,
+        fence,
+        request: SpellItemTransactionRequest {
+            swing_ordinal: Some(selected.ordinal),
+            command: selected.swing.lineage,
+            spell: selected.weapon.ranged.as_ref()?.weapon.definition.clone(),
+            catalog_digest: content.source_digest(),
+            transaction_id: crate::operator_files::uuid_v7().ok()?,
+            event_id: crate::operator_files::uuid_v7().ok()?,
+            cost: cost_binding(&staged.before, &staged.paid),
+            caster_origin: Some(SourceCasterOrigin {
+                actor,
+                character_lease_generation: fence.character_lease_generation,
+            }),
+            operations,
+            companion: None,
+            direct_companion: None,
+        },
+        mana: staged
+            .before
+            .vitals()
+            .mana
+            .saturating_sub(staged.paid.vitals().mana),
+        impact,
+        in_flight: None,
+    })
+}
+
+/// Opens the commit window of a claimed shot. From here the attempt owns the claim.
+pub(super) fn open_shot_window(
+    permit: &mut SpellLanePermit,
+    mut attempt: PendingShot,
+    claim: Arc<()>,
+) -> SpellCommitWindow<'_, PendingShot> {
+    attempt.in_flight = Some(claim);
+    permit.open_commit_window(attempt, park)
+}
+
+/// Installs the cost of a shot that consumes no item, in the owner turn that rechecked it. The
+/// cost is taken from the live state, never from the staged copy: hits and the list of the Channel
+/// move the training without a new revision, and the copy would take that back.
+pub(super) fn install_free_shot(
+    runtime: &ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    attempt: PendingShot,
+    now: SemanticTimeMicros,
+) -> Option<ShotImpact> {
+    let next = states
+        .get(runtime, attempt.actor, attempt.session)?
+        .after_weapon_shot(attempt.mana, now.get())?;
+    states
+        .commit(runtime, attempt.actor, attempt.session, next)
+        .then_some(attempt.impact)
+}
+
+/// Installs the durable cost of a shot and ends its claim. The shooter's state may have moved
+/// while the payment ran, so the live state takes the cost as its own successor. A dead or
+/// absent shooter has nothing left to settle.
+pub(super) fn settle_shot_cost(
+    runtime: &ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    attack: &mut ChannelAttackStates,
+    mut attempt: PendingShot,
+    now: SemanticTimeMicros,
+) {
+    drop(attempt.in_flight.take());
+    let (actor, session) = (attempt.actor, attempt.session);
+    states
+        .analyser
+        .supplies(actor, session, &attempt.request.operations);
+    let next = states
+        .get(runtime, actor, session)
+        .and_then(|current| current.after_weapon_shot(attempt.mana, now.get()));
+    if let Some(next) = next {
+        states.commit(runtime, actor, session, next);
+    }
+    // The ammunition changed: a weapon read that raced the payment must not be stored either.
+    attack.forget_weapon(actor, session);
 }

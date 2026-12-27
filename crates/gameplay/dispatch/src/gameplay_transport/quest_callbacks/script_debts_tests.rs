@@ -131,3 +131,23 @@ fn a_worn_item_holds_an_end_for_a_bounded_time() -> TestResult {
     assert_eq!(debts.len(), 1, "it stays owed while the session lives");
     Ok(())
 }
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// As a script that credits this player.
+    pub(in crate::gameplay_transport) fn owe_credit_for_test(
+        &self,
+        (actor, session): (ExactActorRef, GameSessionId),
+        command: CommandRef,
+        row: &str,
+    ) {
+        self.with_script_debts(|debts| {
+            debts.owe(Owed {
+                debt: credit(row),
+                actor,
+                session,
+                command,
+                due_us: 0,
+            });
+        });
+    }
+}
