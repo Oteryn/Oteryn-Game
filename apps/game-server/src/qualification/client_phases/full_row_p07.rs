@@ -41,12 +41,32 @@ async fn raw(
     kind: u32,
     payload: Vec<u8>,
 ) -> TestResult<wheel_allocation::WheelResponse> {
+    let mutation = matches!(
+        kind,
+        atelier::COMMAND_TYPE_ATELIER_MUTATE | atelier::COMMAND_TYPE_ATELIER_SET_LOCK
+    ) || (kind == wheel::COMMAND_TYPE_WHEEL_ALLOCATION
+        && wheel::decode_wheel_request(&payload).is_ok_and(|request| request.action != 0));
     let command = wheel_allocation::WheelCommand::new(kind, payload)
         .ok_or("P07 command encoder rejected a locally encoded command")?;
-    Ok(wheel_allocation::send(client.session_mut(), &command).await?)
+    let reply = wheel_allocation::send(client.session_mut(), &command).await?;
+    if mutation {
+        wheel_action_ready(client).await?;
+    }
+    Ok(reply)
 }
 
-fn occurrence(session: crate::foundation::GameSessionId, ordinal: u8) -> [u8; 16] {
+pub(super) async fn wheel_action_ready(client: &mut DevClientSession) -> TestResult {
+    // The shared ExAction interval for fresh Wheel and Atelier mutations is
+    // 490 ms (content/items/use-cooldowns.json). Keep the transport live until
+    // the previous mutation can no longer exhaust the next distinct action.
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(490);
+    while tokio::time::Instant::now() < deadline {
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+    Ok(())
+}
+
+pub(super) fn occurrence(session: crate::foundation::GameSessionId, ordinal: u8) -> [u8; 16] {
     use sha2::Digest;
     let digest = sha2::Sha256::new()
         .chain_update(b"E2E-P07/occurrence")
@@ -193,15 +213,20 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
             if response.status == CommandStatus::Accepted
                 && !reply.refused
                 && reply.revision > revision
-                && !reply.gems.is_empty() =>
+                && !reply.gems.is_empty()
+                && reply
+                    .gems
+                    .iter()
+                    .any(|row| row.id == reveal.occurrence && row.quality == 0) =>
         {
             revision = reply.revision;
-            gem = reply.gems[0].id;
+            gem = reveal.occurrence;
             seen.pass("2-reveal");
         }
         observed => seen.fail("2-reveal", (&response.status, observed)),
     }
 
+    let (before_dismantle, fragments_before) = query(&mut client).await?;
     let dismantle = atelier::MutateRequest {
         occurrence: occurrence(session, 2),
         expected_revision: revision,
@@ -221,7 +246,28 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
                 && reply.gems.iter().all(|kept| kept.id != gem) =>
         {
             revision = reply.revision;
-            seen.pass("3-dismantle-fragments");
+            let (_, after) = query(&mut client).await?;
+            // A revealed lesser gem yields basic fragments within this inclusive range.
+            let (low, high) =
+                oteryn_gameplay_progression::atelier::GemQuality::Lesser.revealed_fragment_yield();
+            let gained = after
+                .basic_fragments
+                .checked_sub(fragments_before.basic_fragments);
+            let was_lesser = before_dismantle
+                .gems
+                .iter()
+                .any(|row| row.id == gem && row.quality == 0);
+            if was_lesser
+                && gained.is_some_and(|n| (u64::from(low)..=u64::from(high)).contains(&n))
+                && after.supreme_fragments == fragments_before.supreme_fragments
+            {
+                seen.pass("3-dismantle-fragments");
+            } else {
+                seen.fail(
+                    "3-dismantle-fragments",
+                    (was_lesser, fragments_before, after, low, high),
+                );
+            }
         }
         observed => seen.fail("3-dismantle-fragments", (&response.status, observed)),
     }
@@ -230,7 +276,23 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
         .grades
         .first()
         .map(|row| (row.kind, row.mod_id))
-        .unwrap_or((0, 0));
+        .or_else(|| {
+            // On a fresh Workshop, select the basic modifier the player just revealed.
+            before_dismantle
+                .gems
+                .iter()
+                .find(|row| row.id == gem)
+                .and_then(|row| row.modifiers.first())
+                .map(|modifier| (0, *modifier))
+        })
+        .ok_or("step=4 no revealed modifier to upgrade")?;
+    let (before_grade, before_fee) = query(&mut client).await?;
+    let old_grade = grade_of(&before_grade, grade);
+    let data = oteryn_gameplay_progression::wheel_gem_data::WheelGemData::embedded()?;
+    let class = if grade.0 == 0 { "basic" } else { "supreme" };
+    let cost = &data.gems()["catalogue"]["grade_costs"][usize::from(old_grade)][class];
+    let expected_gold = cost["gold"].as_u64();
+    let expected_fragments = cost["fragments"].as_u64();
     let request = atelier::MutateRequest {
         occurrence: occurrence(session, 3),
         expected_revision: revision,
@@ -253,7 +315,37 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
                 && grade_of(&reply, grade) > grade_of(&initial, grade) =>
         {
             revision = reply.revision;
-            seen.pass("4-grade");
+            let (_, after) = query(&mut client).await?;
+            let (basic, supreme) = if grade.0 == 0 {
+                (expected_fragments, Some(0))
+            } else {
+                (Some(0), expected_fragments)
+            };
+            let spent = before_fee
+                .bank_gold
+                .checked_add(before_fee.carried_gold)
+                .zip(after.bank_gold.checked_add(after.carried_gold))
+                .and_then(|(before, after)| before.checked_sub(after));
+            if old_grade.checked_add(1) == Some(grade_of(&reply, grade))
+                && expected_gold.is_some()
+                && expected_fragments.is_some()
+                && spent == expected_gold
+                && before_fee
+                    .basic_fragments
+                    .checked_sub(after.basic_fragments)
+                    == basic
+                && before_fee
+                    .supreme_fragments
+                    .checked_sub(after.supreme_fragments)
+                    == supreme
+            {
+                seen.pass("4-grade");
+            } else {
+                seen.fail(
+                    "4-grade",
+                    (old_grade, grade_of(&reply, grade), cost, before_fee, after),
+                );
+            }
         }
         observed => seen.fail("4-grade", (&response.status, observed)),
     }
@@ -274,10 +366,14 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
             if response.status == CommandStatus::Accepted
                 && !reply.refused
                 && reply.revision > revision
-                && !reply.gems.is_empty() =>
+                && !reply.gems.is_empty()
+                && reply
+                    .gems
+                    .iter()
+                    .any(|row| row.id == reveal.occurrence && row.quality == 0) =>
         {
             revision = reply.revision;
-            gem = reply.gems[0].id;
+            gem = reveal.occurrence;
             seen.pass("5-reveal-socket-candidate");
         }
         observed => seen.fail("5-reveal-socket-candidate", (&response.status, observed)),
@@ -379,6 +475,7 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
             }
         }
     };
+    let (before_socket, _) = query(&mut client).await?;
     let socket = wheel::WheelAllocationRequest {
         action: 1,
         occurrence: occurrence(session, 8),
@@ -404,7 +501,28 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
             .iter()
             .any(|line| line.starts_with(&prefix) && !line.contains(": 0 active positions"))
         {
-            seen.pass("5-resonance-effect");
+            // Current vessels activate every modifier. Lesser gems have one
+            // basic position, and presentation displays the grade one-based.
+            let expected = before_socket
+                .gems
+                .iter()
+                .find(|row| row.id == gem)
+                .and_then(|row| {
+                    let [modifier] = row.modifiers.as_slice() else {
+                        return None;
+                    };
+                    (row.quality == 0).then(|| {
+                        format!(
+                            "{prefix} 1 active positions, effective grades {}",
+                            1 + u16::from(grade_of(&before_socket, (0, *modifier)))
+                        )
+                    })
+                });
+            if expected.as_ref().is_some_and(|line| active.contains(line)) {
+                seen.pass("5-resonance-effect");
+            } else {
+                seen.fail("5-resonance-effect", (expected, &active));
+            }
         } else {
             seen.fail("5-resonance-effect", &active);
         }
