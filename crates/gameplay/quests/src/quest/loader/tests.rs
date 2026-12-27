@@ -1071,12 +1071,13 @@ fn owner_scope_excludes_dawnport_from_runtime_state_and_callbacks() -> Result<()
         "ape-city-witches-cap",
         "beginning-santiago-cellar",
         "beginning-santiago-coat",
+        "beginning-santiago-torch",
         "beginning-zirella-rope",
         "beginning-zirella-shovel",
     ] {
         assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
     }
-    assert_eq!(expected.len() - before_ape_city_and_beginning, 29);
+    assert_eq!(expected.len() - before_ape_city_and_beginning, 30);
     assert!(expected.insert("oteryn:quest-callback/qd-steal-from-thieves-oasis-box".into()));
     let before_secret_library = expected.len();
     for suffix in [

@@ -131,6 +131,9 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // The per-entry World documents are counted from their files.
     // Cults of Tibia adds twelve investigation and vortex callbacks.
     // Jungle Camp adds its hunter and dworc camp callbacks.
+    // The quest journey audits add nineteen: the blood goblet, the torch of Santiago,
+    // two Draconia plates, the ornamented shield switch and the lower Spike portal, the way
+    // off the Schrodinger island, six dreamer tower portals and three sewer repairs.
     let entry_rows = crate::r4_entries::rows("world-callbacks", "callbacks")?.len();
     // Six Cults callbacks moved from the shared document to the scripted entries.
     let cults: serde_json::Value = serde_json::from_str(include_str!(
@@ -149,7 +152,7 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
             "{key}"
         );
     }
-    assert_eq!(base.len(), 2_779 + entry_rows);
+    assert_eq!(base.len(), 2_798 + entry_rows);
     for key in [
         "oteryn:quest-callback/authored-make-believe-pocaro-approach",
         "oteryn:quest-callback/authored-windward-survey-entry",
@@ -196,7 +199,7 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // and Bewitched add the shared and bound rows counted above. The four
     // Grave Danger boss levers and the crackler room lever add five, the Scarlett
     // alcove wall one, the Grave Danger ways back thirteen.
-    assert_eq!(callbacks.len(), 3_217 + entry_rows + bound_rows);
+    assert_eq!(callbacks.len(), 3_236 + entry_rows + bound_rows);
     assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
     assert!(bindings.world_callbacks().next().is_some());
     // The authored ring reset replaces its base callback in the composed registry.

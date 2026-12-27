@@ -200,6 +200,7 @@ oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s2
 oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s3
 oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s4
 oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/visited
+oteryn:quest-progress/chosen-source/spike_task/lower_spike_entry
 oteryn:quest-progress/chosen-source/the_ancient_tombs_quest/s1
 oteryn:quest-progress/chosen-source/the_ancient_tombs_quest/s10
 oteryn:quest-progress/chosen-source/the_ancient_tombs_quest/s11
@@ -413,7 +414,9 @@ oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/forgemas
 oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/forgemaster_door/reward
 oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/hard_kills
 oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/kill_arbaziloth/questline
+oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/collect_essences
 oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences
+oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/tower_crystals
 oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/questlog
 oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/bloodbath
 oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/dance_of_death
@@ -1787,6 +1790,7 @@ oteryn:quest-progress/quest/u8_2/the_beginning_quest/carlos_npc_trade_storage
 oteryn:quest-progress/quest/u8_2/the_beginning_quest/carlos_quest_log
 oteryn:quest-progress/quest/u8_2/the_beginning_quest/santiago_npc_greet_storage
 oteryn:quest-progress/quest/u8_2/the_beginning_quest/santiago_quest_log
+oteryn:quest-progress/quest/u8_2/the_beginning_quest/santiago_torch
 oteryn:quest-progress/quest/u8_2/the_beginning_quest/zirella_npc_greet_storage
 oteryn:quest-progress/quest/u8_2/the_beginning_quest/zirella_quest_log
 oteryn:quest-progress/quest/u8_2/the_beginning_quest/zirella_rope
@@ -2669,6 +2673,7 @@ oteryn:quest-progress/storage/34125
 oteryn:quest-progress/storage/34126
 oteryn:quest-progress/storage/34127
 oteryn:quest-progress/storage/41300
+oteryn:quest-progress/storage/47975
 oteryn:quest-progress/storage/48951
 oteryn:quest-progress/storage/48952
 oteryn:quest-progress/storage/48953
