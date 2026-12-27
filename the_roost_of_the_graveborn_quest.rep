@@ -1,0 +1,40 @@
+**VERDICT SLICE** — The quest starts correctly but cannot progress beyond receiving the Jade Dragon Head.
+**Pushed SHA** `2c5c998d3a1e8b1cb304ba133cf17c0dc2201356` — remote verified, exact requested base, clean checkout.
+
+**Audit — 3 OK, 3 WRONG, 15 MISSING**
+Sources: [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f871d23597b82caf88fd611454a2ddefb8/data-global), [Fandom quest](https://tibia.fandom.com/wiki/The_Roost_of_the_Graveborn_Quest), [walkthrough](https://tibia.fandom.com/wiki/The_Roost_of_the_Graveborn_Quest/Spoiler).
+Crystal has placeholder NPC dialogue and monster definitions, without a complete quest script. The recorded Oteryn simplification explicitly excludes runtime implementation.
+Below, `Q` means `content/quests/definitions/quests-00200-00299.json:1` and `P` means `content/quests/missions/completion-binding-plan.json:1`.
+
+| Status | Step / evidence |
+|---|---|
+| OK | Level 450, Premium, no earlier quest — `npc-callbacks/r4_graveborn.json:51–52`, Q |
+| OK | S'Zallar, hi → unrest — `npc-offers/r4_graveborn.json:5–20` |
+| OK | Yes → one Jade Dragon Head, replay refused — `npc-callbacks/r4_graveborn.json:20–44` |
+| WRONG | GAP content — Q hides the quest log. Fandom specifies a visible journal. |
+| MISSING | GAP server — `quest_tool_use.rs:493–547` has no bound Draconia arrival interaction for item 51976. |
+| WRONG | GAP content — `dialogues-00000-00499.json:1` gives generic Dragon Ancestor Spirit dialogue instead of the cemetery mission. |
+| MISSING | GAP content — P lacks the first S'Zallar mission report and lost-talisman recovery. |
+| MISSING | GAP server — P s3 lacks Greenshore's five adventurers, avatar phases, crystals and Fatal Bug kill credit. |
+| MISSING | GAP content — P s4 lacks the gated green teleport, Charred Skull and head report. |
+| MISSING | GAP server — P s5 lacks Eldritch Dragon Lord's prior-relic gate, PoI access items and lava/totem mechanics. |
+| MISSING | GAP content — P s5 lacks the victory teleport, Molten Throne and head report. |
+| MISSING | GAP server — P s6 lacks Ice Horror's cannon timing, blockades, vulnerability phases and kill credit. |
+| MISSING | GAP content — P s6 lacks the victory teleport, Draconic Rattle and head report. |
+| MISSING | GAP server — P s7 lacks Gravedigger's 10-second totems, 30-second waves and lethal 21st stack. |
+| MISSING | GAP content — Q s7 omits the victory teleport, Gilded Wig and fourth head report. |
+| MISSING | GAP content — Q lacks S'Zallar's mission → passage → yes canoe journey to Draconia. |
+| MISSING | GAP server — `monster_combat_lane.rs:1964` has partial Bone Overlord support without quest admission, spirit mechanics, phylactery encounter completion or credit. |
+| MISSING | GAP server — P lacks the five encounter cooldowns of 20 hours and their reset-item bindings. |
+| MISSING | GAP content — P has null reward delivery. Final mission → reward → yes should grant one random Crypt Rune (52657–52661). |
+| MISSING | GAP server — Q lacks charged head 52874, inert head 52873 and the fortnightly Ancestral Charge and Favour of the Ancients. |
+| WRONG | GAP content — `content/loot/loot-{00000-00499,00500-00999,01000-01360}.json:1` lists guaranteed rune drops without the Fandom completion gate. |
+
+**SERVER/JSON** — No Graveborn quest keys or dialogue hard-coded in production Rust. Bone encounter facts belong in `content/encounters/bosses/bone-overlord.json`.
+`native_owner.rs:4,32–39,105,168,379` hard-codes five participants, four cages, phylactery index 4, mask 15, fingerprint and 120000 approximation label. `bone_phase_registry.rs:6,22–24,94–95` repeats counts and source/fingerprint. `monster_combat_lane.rs:1950,1973–1974` repeats counts.
+Unexecuted JSON — Q's eight-stage recipe, P's disabled transitions and `quest-state-completion-candidate.json:1` have no playable journey binding. Missing mechanics are listed above.
+
+**PostgreSQL** `quest_full_the_roost_of_the_graveborn_quest::unrest_to_draconia` — **PASS**, `1 passed; 0 failed; 0 ignored; finished in 181.91s`.
+Prepared level 450, Premium and JSON-derived positions only. Actual Draconia USE returned `NothingToUse`, retaining one head and progress 1. Wrong order and replay were refused.
+**Content fixes** — None. No certain isolated JSON repair resolves the blocker. Definitions and pins unchanged. Formatting, cargo check and Clippy passed, with unrelated shard warnings.
+**Evidence** `oteryn:quest.the_roost_of_the_graveborn_quest | Slice | quest_full_the_roost_of_the_graveborn_quest::unrest_to_draconia | Earns exactly one head, refuses premature acceptance and replay, and proves the missing Draconia USE interaction.`

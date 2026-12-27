@@ -1,0 +1,38 @@
+**VERDICT SLICE** — Farmine reward journey implemented, PostgreSQL proof outstanding.
+**Pushed SHA** `275a5c22af1066ae4bc59c04b9e4e9dd4f2b1662`
+Remote branch verified. No PR.
+
+**Audit — 8 OK, 1 WRONG, 0 MISSING**
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 8 and Premium | WRONG | `quests/definitions/quests-00100-00199.json:1` |
+| Obtain Slime Gobbler | OK | `quests/npc-callbacks/quest-contacts.json:18` |
+| Clear fungus, five-second exhaustion | OK | `interactions/terrain-tools.json:49`, `terrain_tool.rs:207` |
+| Servant waves and Mad Mage | OK | `world-change/src/counter.rs:322` |
+| Obtain mould, cap and spikes | OK | `loot/loot-00000-00499.json:1`, `loot-00500-00999.json:1` |
+| Start Broken Sentry conversation | OK | `shared-reward-offers.json:999`, `shared-reward-callbacks.json:3246` |
+| Exchange 20 Slime Mould for outfit | OK | `shared-reward-callbacks.json:3105` |
+| Mage’s Cap and Elemental Spikes addons | OK | `shared-reward-callbacks.json:3142,3194` |
+| Mystic Fabric Magic on both addons | OK | `npc-callbacks/outfit-completions.json:315,368` |
+
+Sources checked against Crystal `201189f8` and archived Tibia Fandom quest, spoiler, item and achievement articles. Both boss drops are marketable. No mandatory lever, door, teleport, chest or earlier quest was identified.
+
+**Test** `quest_full_elementalist_outfits_quest::elementalist_outfits_full_journey`
+**test not run** — Cloud disconnected during compilation. No PostgreSQL result or duration.
+Prepared level 8, Premium, Farmine position, purchased materials and spare spikes. No quest progress SQL.
+`cargo check` and `cargo fmt --check` passed. Clippy outstanding.
+
+**Content fixes** Restored ten Broken Sentry dialogue rows from the verified donor script. No quest definition or published pins changed.
+
+**SERVER/JSON**
+- Elementalist-specific hard-coded production Rust facts — clean.
+- Shared collection mechanics contain hard-coded cooldown, item, XP and qualification values in `terrain_tool.rs:161,207,259,265,380`, `terrain.rs:779`, `counters.rs:649`. These belong in `content/interactions/terrain-tools.json` and `content/encounters/world-changes/counter-goals.json`.
+- Unread gameplay requirements — the definition’s level and Premium values do not reach these reward callbacks. The disabled recipe is descriptive.
+
+**GAP — content** `shared-reward-callbacks.json:3105–3277` lacks the Fandom level 8 and Premium gates. Enforcement requires coordinating the existing shared fixture.
+**GAP — server** Shared terrain and encounter constants above remain in Rust under the owner rule.
+**BLOCKER** `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+
+**Evidence row**
+`oteryn:quest.elementalist_outfits_quest | Slice | quest_full_elementalist_outfits_quest::elementalist_outfits_full_journey | Fresh Farmine exchange through both addons and achievement, including wrong-order and replay refusals, with purchased inputs. PostgreSQL execution pending.`

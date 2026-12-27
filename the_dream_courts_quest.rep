@@ -1,0 +1,40 @@
+**VERDICT SLICE** — The Dream Courts Quest cannot currently be verified through its final reward.
+**Pushed SHA** `6714fcb62394357639255a0b7b4186d3901c41ea` — remote verified, working tree clean.
+**Audit** — 27 grouped checkpoints: **14 OK, 5 WRONG, 8 MISSING**. Sources: Crystal `201189f8` and [Fandom](https://tibia.fandom.com/wiki/The_Dream_Courts_Quest/Spoiler).
+**PostgreSQL** — `quest_full_the_dream_courts_quest::summer_court_to_unsafe_release`
+`test result: ok. 1 passed; 0 failed; 0 ignored; 1269 filtered out; finished in 73.55s`
+Standard shards exceeded 16 GiB. The passing run used an isolated test mount with production sources, Cargo-built dependencies and live PostgreSQL.
+Prepared level 250, Premium, travel, broken compass and 50/15/5 glass plates. No SQL quest progress. Wrong-order and reward-replay refusals passed.
+**Content fixes** — Restored Myzzi’s opening dialogue and portal authorization. Corrected Faceless Bane to two heals and ten minutes. Quest content changed, published pins untouched.
+
+**Step audit** — `W` = `world-callbacks/dream-courts.json`, `E` = `dream-courts-encounters.json`, `S/F` = `mechanic-tables/r4_dream_courts_{scripts,forms}.json`.
+`D/A` = dialogue rules `quest-batch3-engnpc2-dream-courts.json` / `quest-batch3-r4-andrew-lyze.json`, `H` = `npc-callbacks/quest-handoffs.json`.
+| # | OK checkpoint | Evidence |
+|---|---|---|
+| 1–3 | Level/Premium, Myzzi enchantment, Summer entry and Vanys talisman | H:56–105, D:40–243, W:7001–7167 |
+| 4–6 | Okolnir/Folda/Cormaya, Meriana/Calassa/Feyrist, compass repair and axe | W:8619/8513/8407/8566/8287/8460, A:143–493 |
+| 7–8 | Lucifuga and compass charge, Port Hope ward | S:3547, A:495, W:8672 |
+| 9–10 | Stricken Soul, bucket/eggs/slime barriers | D:247, W:7903, `r4_dream_courts_bucket_lake.json`:35/6053 |
+| 11–12 | Four idols, tomb keys/pillars, nexus and cathedral words | W:1721/6838/6052/1678/2840/109/1623/165 |
+| 13 | Chants, Faceless Bane lever, kill and eighth ward | W:220–706/8341, E:5–205 |
+| 14 | Summer report, Labyrinth puzzles, Keeper reward and five-win gate | H:109, W:7168/6948/1477/4920/6499/1533/7946/6261/6179 |
+
+**GAP — WRONG**
+- **Server** — A:617 grants 180-second free bait. Fandom requires ten minutes and 5,000 gold renewal. Existing Rust tests pin 180 seconds.
+- **No certain source** — W:5241–6008 fixes crystal colours by floor. Fandom allows mixed colours without exact probabilities.
+- **Server** — S:1504 spawns mummies without Fandom’s room-wide 50–600 earth damage or curse.
+- **Server** — F:1501 schedules Dream Scar bosses by weekday instead of the five-day rotation.
+- **Content** — `imbuement-unlocks.json`:92 and `imbuement_unlocks.rs`:12 unlock Powerful Vibrancy at entry instead of completion.
+
+**GAP — MISSING**
+- **Server** — Undal’s joining/report callbacks collide with the outfit selector at `shared-reward-callbacks.json`:2603, rejected by `reward_callbacks.rs`:1830.
+- **Content** — H:56 lacks the lost-talisman replacement dialogue.
+- **Content** — H:109 omits the Court Master’s subsequent story and keys dialogue.
+- **No certain source** — W:8672/A:495 lack the compass portal, reward chest, report and repeatable coloured recharge rewards.
+- **Content** — W:6052 lacks consumed red/green/blue ectoplasm travel between restored locations.
+- **No certain source** — W:6223 requires Old Lock `29992`, with no crowbar or Secret Agent tool acquisition callback.
+- **Server** — `native-death-bindings/r4_dream_courts.json`:8 lacks Dreamelf pledges and both 20-win Champion achievements.
+- **Content** — `shared-reward-callbacks.json`:2562/2603 grants the outfit without the Dream Catcher completion achievement.
+
+**SERVER/JSON** — `encounter_phases/timed.rs`:30/338/366/436–437/452/631/778 hard-codes effect 33, one-second cadence, looks 235/241, spawn radius 1–3 and catcher offset +1. These belong in E. `court_warlock.rs`:475–476 embeds both lever receipt tags. Independent mask-use cooldown is unverified. No additional unread executable JSON identified.
+**Evidence** — `oteryn:quest.the_dream_courts_quest | Slice | quest_full_the_dream_courts_quest::summer_court_to_unsafe_release | Myzzi through Summer Court, six wards, compass repair, Golden Axe and bait, including replay and wrong-order refusals.`

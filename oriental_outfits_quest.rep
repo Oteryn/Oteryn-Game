@@ -1,0 +1,40 @@
+**VERDICT SLICE** — Both addon routes are implemented in content. End-to-end playability remains unverified.
+
+**Pushed SHA** `ef33fdf47230692ae49098b9bb288d0578ed3cf6`  
+Branch `claude/happy-davinci-ijz3wy-qa-oriental-outfits-quest`  
+Remote SHA verified. No PR.
+
+**Audit — 11 OK, 2 WRONG, 1 MISSING**  
+Compared Crystal `201189f8` with [Tibia Fandom](https://tibia.fandom.com/wiki/Oriental_Outfits_Quest/Spoiler). No applicable recorded global deviation found.
+
+| Step | Status | Oteryn source |
+|---|---|---|
+| Premium base outfit, no minimum level | OK | `cosmetics/outfits/authoring.json:3332` |
+| Explorer Society prerequisite | OK | `quests/shared-reward-callbacks.json:5190` |
+| Habdel/Ishina acceptance | OK | `shared-reward-callbacks.json:5157,5437` |
+| Marina's comb hint | WRONG | `dialogues/definitions/dialogues-00500-00858.json:1` |
+| Captain Max, 200 gold | OK | `npc_catalogue/travel_routes.json:773` |
+| Underwater helmet and dive | OK | `quests/world-callbacks.json:6967` |
+| Sealed door and teleport | OK | `world-callbacks/calassa-comb-door.json:5` |
+| Coral Comb chest, item 5945 ×1 | OK | `native-reward-placement-aliases/r4_d05_oriental_outfits_quest.json:5` |
+| Scimitar or jewelled belt | OK | `shared-reward-callbacks.json:5113,5393` |
+| Razan/Miraia outfit introduction | MISSING | `shared-reward-offers.json:7333,8620` |
+| Material instructions | WRONG | `shared-reward-offers.json:7358,8645` |
+| 100 ape fur, then 100 fish fins | OK | `shared-reward-callbacks.json:5035,5212,5315,5492` |
+| Two enchanted chicken wings | OK | `shared-reward-callbacks.json:5281,5561` |
+| 100 blue cloth, turban/veil, One Thousand and One | OK | `npc-callbacks/outfit-completions.json:575,665` |
+
+**Test** `quest_full_oriental_outfits_quest::oriental_outfits_full_journey` — **test not run**. PostgreSQL preflight passed. Formatting passed. Cargo check passed in 65m 13s. Test compilation disconnected before execution.  
+Hard blocker — `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`  
+Prepared Premium, earlier Explorer rank through a fixture transition, NPC proximity and externally obtained materials. No SQL quest-progress writes.
+
+**Content fixes** None. Shared rows left untouched. No definition or pin changes.
+
+**SERVER/JSON** No quest-specific production Rust literals or missing generic mechanics identified. The `oriental_door` flag is written but the active door checks first-addon progress and ownership instead, matching Crystal.
+
+**GAP — content** Marina accepts `mermaid comb` instead of Fandom's `comb` at `dialogues-00500-00858.json:1`.  
+**GAP — content** Razan/Miraia lack the `outfit` introduction and exact material instructions at `shared-reward-offers.json:7333,7358,8620,8645`, contrary to Crystal and Fandom.  
+**GAP — server** PostgreSQL journey verification remains outstanding after the Cloud disconnection.
+
+**Evidence row**  
+`oteryn:quest.oriental_outfits_quest | Slice | quest_full_oriental_outfits_quest::oriental_outfits_full_journey | Both creation-sex routes through acceptance, Calassa door and chest, ordered hand-ins and final achievement, awaiting PostgreSQL execution.`

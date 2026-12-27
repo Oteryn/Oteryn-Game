@@ -1,0 +1,41 @@
+**VERDICT SLICE** — The Ancient Tombs Quest is not playable end to end.
+
+**Pushed SHA** `36b361834feb93ddf2e35308c348279da1704287` — remote verified, clean checkout.
+**Branch** `claude/happy-davinci-ijz3wy-qa-the-ancient-tombs-quest`
+**Audit** 19 OK, 5 WRONG, 11 MISSING, counting grouped quest mechanics.
+**Sources** [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/the_ancient_tombs) and [Fandom spoiler](https://tibia.fandom.com/wiki/The_Ancient_Tombs_Quest/Spoiler).
+
+**Test** `quest_full_the_ancient_tombs_quest::fresh_tarpit_coin_to_right_horn`
+**Result — test not run.** Cloud disconnected during compilation. No PostgreSQL duration or passing result.
+**Checks** Formatting completed. Dispatch library `cargo check` passed in 57m 43s. Clippy not run.
+**Preparation** One Scarab Coin, backpack, native map crops and travel between locations. No SQL quest-progress writes.
+**Content fixes** None. No quest definition or published pin changed.
+
+**OK steps** — paths relative to `content/quests/` unless otherwise stated.
+- Eight basin sacrifices and teleports — `world-callbacks/ancient-tomb-basins.json:3–260`.
+- Eight boss spawns and seven guaranteed drops — `content/world/spawns/spawns-54000-54691.json:1`, `content/loot/loot-*.json:1`.
+- Seven pass checks and consumption, seven once-only sarcophagi — `mechanic-tables/r4_ancient_tombs.json:4–207`, `world-callbacks/l6-tomb-rooms.json:383–718`.
+- Omruc, Rahemos and Vashresamun room transitions — `world-callbacks/l6-tomb-rooms.json:59–382`.
+- Thalas switches and threshold, Dipthrah signs and teleport — `mechanic-tables/r4_ancient_tombs.json:217,483,510`, `world-callbacks.json:149–429`.
+- Five instruments, Morguthis wall, entrance, seven flames and gate — `world-callbacks/l6-ancient-instruments.json:5`, `ancient-tomb-wall.json:5`, `l6-tomb-rooms.json:5`, `world-callbacks.json:465–750`.
+- Ashmunrah destination, seven-part helmet assembly and 30-minute ruby enchantment — `mechanic-tables/r4_ancient_tombs.json:537`, `content/craft/floor-assembly.json:3–8`.
+
+**SERVER/JSON** No quest-specific gameplay constants found in production Rust. Missing mechanics and inactive JSON follow.
+- GAP content — `definitions/quests-00200-00299.json:1` records Premium and level 75 without comprehensive live enforcement. Fandom requires both.
+- GAP content — `world/src/terrain_tools.rs:142–147` requires marked sand. Seven Fandom entrance coordinates lack the opening action in B3 and startup bindings.
+- GAP server — `native-death-bindings/qmech-m24-ancient_tombs.json:1` requires disconnected chosen-stage tracks. Fixed order is a recorded approximation, but basin progress cannot initiate that chain.
+- GAP content — `world-callbacks/l6-tomb-rooms.json:59` lacks Omruc maze wrong-step returns required by Crystal `movements_peninsula_tomb_maze.lua:3–15`.
+- GAP server — `mechanic-tables/r4_ancient_tombs.json:220` uses 20-minute individual leases instead of Fandom’s approximately four-minute shared window.
+- GAP server — `npcs-00000-00499.json:1` lacks the Thalas poison tile and poison-dependent Cobra greeting/teleport from Crystal `cobra.lua:48–69`.
+- GAP server — `mechanic-tables/r4_ancient_tombs.json:307,513,576` expires Dipthrah switches and permits shared-count bypass of the personal sign sequence.
+- GAP content — `world-callbacks.json:431` Mahrdis guard is bypassed by the native teleport at `(33183,32757,15)`.
+- GAP server — `world-callbacks.json:431` lacks cycling purple-fire hazards for Mahrdis and Ashmunrah, including Fandom’s 300-damage entry.
+- GAP server — `l6-ancient-instruments.json:5–185` lacks Crystal’s wrong-order reset and 20 damage. The physical door connection remains unverified.
+- GAP server — `l6-tomb-rooms.json:167` lacks Rahemos’s carrot trial, 200-damage failure and temporary door from Crystal `actions_oasis_lever_door.lua:26–45`.
+- GAP server — `r4_ancient_tombs.json:421,537` shares Ashmunrah switches instead of requiring each player’s turn.
+- GAP content — `r4_ancient_tombs.json:87,177` and native treasure exits conflict with Fandom geography for Omruc/Vashresamun and several return destinations.
+- GAP server — `missions/quest-state.json:1` has no final completion transition. The disabled definition recipe, non-kill stages and reward intent lack an executable journey binding.
+
+**Hard blocker** `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+
+**Evidence candidate** `the_ancient_tombs_quest | Slice | quest_full_the_ancient_tombs_quest::fresh_tarpit_coin_to_right_horn | Fresh Tarpit sacrifice through wall, flames, premature-gate refusal, Morguthis loot, pass consumption and Right Horn replay refusal; execution unverified.`

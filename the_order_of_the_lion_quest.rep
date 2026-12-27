@@ -1,0 +1,35 @@
+**VERDICT SLICE** — The quest cannot currently be completed through normal player progression.
+**Pushed SHA** `ac34648cf05ff8ce865f1269bc331f7ebd5f345f`
+Branch `claude/happy-davinci-ijz3wy-qa-the-order-of-the-lion-quest`, verified remotely against the requested base.
+**PostgreSQL** `quest_full_the_order_of_the_lion_quest::lion_evrard_opening_postgres` — **test not run**. The environment disconnected during compilation.
+Blocker verbatim: `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+Formatting passed. Cargo check was interrupted. Clippy was not completed.
+
+**Audit — 15 OK, 4 WRONG, 17 MISSING** (grouped gameplay steps, static evidence)
+Sources — Crystal `201189f8`, Fandom quest and spoiler. No applicable recorded global deviation found.
+| Status | Steps | Oteryn evidence |
+|---|---|---|
+| OK ×3 | Daytime miller placement, greeting registration, return boat | `timed-spawns.json:7`, `r4_the_order_of_the_lion.json:7`, `world-callbacks.json:11123` |
+| MISSING ×6 | Outbound boat, stairs, acceptance, ledger, map, southern access | `quests-00200-00299.json:1`, `the_order_of_lion_quest.json:4,111` |
+| MISSING ×8 | Wes, Jehan, Fral, Onfroi assignment/report and kills, Dal assignment/report and kills, guard | `the_order_of_lion_quest.json:215,530,704,820,936,1086` |
+| WRONG ×1 | Castle entry checks eastern access | `world-callbacks.json:11175,11218` |
+| OK ×4 | Castle exits, elevator, siege request, 600-second plan | `world-callbacks.json:11238,11500,11529`, `hero-of-bounac.json:25–41` |
+| WRONG ×2 | Early timer reset, one-hour/night Fugue eligibility | `npc_command/hero_of_bounac.rs:62–69`, `world-callbacks.json:11585–11615` |
+| OK ×4 | Fugue and five warlocks, kill credit, Falcon/Cobra checks, Drume lever | `world-callbacks.json:11621,11306`, `r4_native.json:169`, `npc_command/hero_of_bounac.rs:53–74` |
+| MISSING ×3 | Escort scene, Lion-kill jail, post-report depot/trade access | `hero-of-bounac.json:8,13`, `world-callbacks.json:11306` |
+| WRONG ×1 | Commander-only battle omits regular squads | `world-callbacks.json:11420–11492` |
+| OK ×4 | Defender loss, boss wave, Drume credit, final achievement/title grant | `world-callbacks.json:11463`, `r4_native.json:242`, `quest_state/hero_of_bounac.rs:49–69` |
+
+**Content fixes** — Registered Evrard’s existing daytime greeting and corrected Drume’s erroneous Cults of Tibia source citation. No quest definition or published pin changed.
+**SERVER/JSON**
+- Rust facts → `hero-of-bounac.json` — `npc_command/hero_of_bounac.rs:27,53–76` hard-codes yes, access thresholds, stages, topics and 600 seconds. `quest_state/hero_of_bounac.rs:35,51–69` hard-codes grant source, stage 5, door 1 and title selection.
+- Rust facts → title content — `character_info.rs:327–328` embeds title 90, name and description. `character_title.rs:329` embeds door value 1.
+- Unread gameplay content — `dialogues/quest-sources/the_order_of_lion_quest.json:4` explicitly disables runtime admission. `quests-00200-00299.json:1` retains unlowered donor interactions.
+
+**GAP server** — `world_callbacks.rs:1249,2664` cannot express Crystal’s level-250 outbound USE teleport with Fandom Premium eligibility.
+**GAP content** — `the_order_of_lion_quest.json:111–1210` needs executable confirmations, document collection/report, 20 longbows, 10 bread, 20 ham, 20 crypt warriors, 20 deer and five trust credits.
+**GAP server** — `npc_rules/tests.rs:961–1009` pins the active programme inventory. Registering the missing mission requires coordinated changes outside scope.
+**GAP content** — `world-callbacks.json:11175,11218` needs the five-resident castle requirement. Generated stairs remain excluded pending map verification.
+**GAP server** — `npc_command/hero_of_bounac.rs:62–75` and `world-callbacks.json:11585` lack Fandom’s timer reset, night-cycle enforcement and escort scene.
+**GAP server** — `world-callbacks.json:11420–11492` lacks Fandom’s full squads and Lion-kill jail behaviour. No confirmed depot/trader consumer of the final door flag was found.
+**Evidence** — `oteryn:quest.the_order_of_the_lion_quest | Slice | quest_full_the_order_of_the_lion_quest::lion_evrard_opening_postgres | Daytime greeting and premature-report refusal through the missing acceptance boundary, with level 250, Premium and position prepared. Execution unverified.`

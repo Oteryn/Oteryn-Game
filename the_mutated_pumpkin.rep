@@ -1,0 +1,44 @@
+**VERDICT SLICE** — The quest cannot start because its Halloween raid is inactive.
+
+**Pushed SHA** `48faf5e5fc0a0fb5b0a92089405f24bdb242b311`  
+Branch `claude/happy-davinci-ijz3wy-qa-the-mutated-pumpkin` verified against the requested base.
+
+### Audit — 3 OK, 1 WRONG, 9 MISSING
+
+| Step | Status | Evidence |
+|---|---|---|
+| October 31–November 3, four-hour raids | MISSING | `content/encounters/raids/catalogue.json:1163-1193` |
+| Broadcast announcement | OK | `catalogue.json:1207` |
+| Three western Darashia spawn locations | OK | `catalogue.json:1210-1364` |
+| Boss combat, 500,000 HP, 30,000 XP | OK | `content/creatures/definitions/creatures-01500-01999.json:1` |
+| Cooperative kill loot | WRONG | `content/loot/loot-01000-01360.json:1` |
+| Participant eligibility | MISSING | `content/quests/missions/quest-state.json:1` |
+| Eastern portal open for 30 minutes | MISSING | `quest-state.json:1` |
+| Obsidian Knife on reward corpse | MISSING | `content/items/fishing.json:35` |
+| Four-hour skinning cooldown | MISSING | `quest-state.json:1` |
+| One random Halloween present | MISSING | `quest-state.json:1` |
+| Mutated Presents achievement | MISSING | `content/achievements/achievements-00000-00499.json:1` |
+| Exit to Darashia Temple | MISSING | `quest-state.json:1` |
+| Automatic removal after five minutes | MISSING | `quest-state.json:1` |
+
+Sources checked against Crystal `201189f8` and Fandom [Halloween](https://tibia.fandom.com/wiki/Halloween), [The Mutated Pumpkin](https://tibia.fandom.com/wiki/The_Mutated_Pumpkin) and [Mutated Presents](https://tibia.fandom.com/wiki/Mutated_Presents). No NPC, lever, chest, earlier quest or explicit level requirement found. Achievement metadata specifies Premium.
+
+### PostgreSQL
+`quest_full_the_mutated_pumpkin::mutated_pumpkin_raid_start_slice`  
+`POSTGRES_CASE_COMPLETED mutated_pumpkin_raid_start_slice duration=39.237982891s success=true`  
+`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1269 filtered out; finished in 39.24s`
+
+Real PostgreSQL session, raid refusal, retry and schedule queries. No progress injection. Reward replay remains unreachable. Two ordinary shard builds exhausted memory, so the passing run used an isolated temporary test mount. Formatting passed.
+
+**Content fixes** — None. Only the new test changed. No published pins changed.
+
+### SERVER/JSON
+Hard-coded quest facts in production Rust — clean. Unread runtime facts include `catalogue.json:1180-1185` observations and `quest-state.json:1` completion metadata (`quests/src/quest/loader.rs:152-153`). The skinning track loads but has no writer.
+
+- **GAP server** — `apps/game-server/src/node/raid_scheduler.rs:157,225-241` excludes the inactive raid and lacks the Fandom server-open anchor.
+- **GAP content** — `content/loot/loot-01000-01360.json:1` rolls variable quantities instead of Fandom’s guaranteed five pumpkins and ten worms per participant.
+- **GAP server** — `quest-state.json:1` lacks participation, timed portal, reward-room exit and eviction bindings required by Fandom.
+- **GAP server** — `crates/gameplay/items/src/fishing.rs:441-454,516-530` lacks the participant-specific reward, cooldown and achievement settlement described in Crystal `skinning.lua:272-284`.
+- **GAP no certain source** — Crystal targets unknown item `12816` while the monster drops `8133`. Fandom also disagrees internally on pumpkin and chocolate quantities. No guessed substitution.
+
+**Evidence row** — `oteryn:quest.the_mutated_pumpkin | Slice | quest_full_the_mutated_pumpkin::mutated_pumpkin_raid_start_slice | Verifies the inactive raid refuses firing and retry without publishing a boss or committed raid progress.`

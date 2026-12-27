@@ -1,0 +1,38 @@
+**VERDICT SLICE** — The authored quest appears complete, but the PostgreSQL journey remains unverified.
+
+**Pushed SHA** `790487cba9a5f6e454568fca6d30475fe7e6ea49`  
+Remote branch verified. Only the new test file changed.
+
+### Audit — 7 OK, 0 WRONG, 0 MISSING
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 250, Premium | OK | `questpc7-programmes.json:1449` |
+| Arbaziloth first victory and base outfit | OK | `no-rest-for-the-wicked.json:161`, `writer.rs:2879` |
+| Ten hard victories, Forgemaster key and chest | OK | `no-rest-for-the-wicked.json:97`, `nrwicked.json:1` |
+| Forgemaster commission | OK | `questpc7-programmes.json:1432` |
+| Obtain and consume Demon Claws | OK | `questpc7-programmes.json:1523`, `item-cosmetic-actions-native.json:5369` |
+| Obtain and consume Demon Skull | OK | `questpc7-programmes.json:1574`, `item-cosmetic-actions-native.json:5397` |
+| Fiend Slayer achievement and completion | OK | `item-cosmetic-actions-native.json:5416`, `questpc7-programmes.json:1476` |
+
+Checked Crystal `201189f8` and Fandom’s quest and spoiler. First-clear delivery and guaranteed personal tokens are recorded Oteryn adaptations.
+
+### PostgreSQL
+
+**Test not run.** `quest_full_fiend_slayer_outfits_quest::fiend_slayer_outfits_journey`  
+The compiler exhausted the 16 GiB environment on three attempts, including the smaller shard. Final error `signal: 9, SIGKILL: kill`. No test duration or pass claimed.
+
+The case prepares Premium, level, position and hard-mode encounters, then exercises lethal credit, the key, chest, commission, both addons, achievement, wrong-order refusals and replay. No quest progress is seeded by SQL.
+
+**Content fixes** — None. No published pin changes. Formatting passed. Cargo check and Clippy remain unverified.
+
+### SERVER/JSON
+
+- **GAP — server** `writer.rs:2879`, `quest_grants.rs:222,233,243,401` select Fiend Slayer for first-clear credit in Rust. The association belongs in `content/quests/native-death-bindings/no-rest-for-the-wicked.json`.
+- **GAP — content** `tools/content-schema/native-gameplay/item-cosmetic-actions-native.json:5369,5397` contains functioning addon and achievement rules outside `content/**`.
+- Missing server mechanics — none identified.
+- Unread JSON — the historical recipe in `quests-00100-00199.json:1` is runtime-disabled. Active programmes have readers.
+- **GAP — server** The PostgreSQL proof requires a build environment with sufficient memory. Gameplay beyond the existing Slice remains unconfirmed.
+
+**Evidence row**  
+`oteryn:quest.fiend_slayer_outfits_quest | Slice | quest_full_fiend_slayer_outfits_quest::fiend_slayer_outfits_journey | Hard victories through Forgemaster rewards, both native addon uses and completion, awaiting PostgreSQL execution.`

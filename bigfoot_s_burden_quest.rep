@@ -1,0 +1,39 @@
+**VERDICT SLICE** — Recruitment test written. Full playability remains unproven.
+**Pushed and remotely verified** `276e6f5a6d4fda8c53ebf103d315b9f7fe92c00a`
+**PostgreSQL — test not run.** Cloud disconnected during compilation. No execution duration or passing result.
+`quest_full_bigfoot_s_burden_quest::bigfoot_recruitment_from_xelvar`
+Prepared Premium, starter backpack, level through the progression owner and travel between locations. No SQL quest-progress writes.
+Formatting, whitespace and focused JSON checks passed. Cargo check was interrupted and Clippy was not run.
+
+**Static audit — 17 OK, 7 WRONG, 2 MISSING** across grouped gameplay steps, after fixes.
+References below use D = `quest-batch3-a-bigfoot_burden.json`, B = `r4_bigfoot_burden.json`, R = `r4_bigfoot_rewards.json`, G = `gnome-dailies.json` world callbacks.
+
+| Steps | Status | Evidence |
+|---|---|---|
+| Xelvar, GCTS | 2 OK | D:484, B:165–552 |
+| Gnomerik exam, beer retry | 2 OK | D:8356–12112,12465 |
+| Medical, ear, shooting, melody | 4 OK | D:783,12631,859,12133; B:2915,5,1650 |
+| Endurance | WRONG | B:61–164 |
+| Keeper, Spark, Extermination | 3 OK | D:1977,2747,3518 |
+| Mushroom Digger, Alpha access | 2 WRONG | B:1600,713 |
+| Tinker's Bell, Matchmaker | 2 OK | D:5962,5191 |
+| Spores, Grindstone | 2 WRONG | B:1827; R:5 |
+| Renown, Warzone permission | 2 OK | `gnomally-renown.json`:29, D:1767 |
+| Boss encounters, golden fruits | 2 OK | `r4_boss_fights.json`:16139,16419,17152; B:1559 |
+| Warzone order, chest rewards | 2 WRONG | G:141,277; R:362,728,1020 |
+| Completion and permanent-access achievements | 2 MISSING | Native death bindings:164; D:1305–1668 |
+
+**Content fixes** — Six inbound level-80 gates, Gnomedix greeting, Keeper/Spark availability after promotion, Gnomission’s `hero` keyword, one necklace instead of 750 in nine chest outcomes. **Quest definitions changed. Published pins untouched.**
+
+**SERVER/JSON** — Rust facts belong in `npc-rule-bindings.json` or the shooting mechanic table.
+`quest_state/npc_program.rs:318–335` hard-codes seven matchmaker choices and four tones. `world_callbacks/target_range.rs:7` hard-codes 15710/15711. `quest_callbacks/target_range.rs:7` hard-codes effect 3.
+`npc_rules/item_exchange.rs:105,128` hard-codes optional count 1 and blue magic. `npc_command/quest_dialogue.rs:571` hard-codes the Gnomally exchange prefix.
+Source-only dialogue fragments and held callbacks lack gameplay readers. Active replacements exist for several of them.
+
+**GAP server** — B:713 lacks Premium admission. `world_callbacks.rs:2579` rejects Premium on read-only portals. Fandom requires Premium for Alpha.
+**GAP server** — Endurance uses random setbacks instead of Fandom’s 20 attempts and tenth-attempt gasp. `r4_script_bigfoot_2.json:1228`.
+**GAP content** — Pig expiry, spore cooldown and whetstone emergence/report timing differ from Fandom. B:1600, `r4_script_bigfoot_2.json:708`, R:5.
+**GAP content** — G:141,203,277,339 permit later Warzones before the preceding reward claim. Shared rows excluded from edits.
+**GAP server** — R:362,728,1020 lack complete Fandom reward selection and repeat-achievement progression. Native death bindings:164 and D:1305–1668 lack Dungeon Cleaner and Gnomish Art of War awards.
+
+**Evidence row** `oteryn:quest.bigfoot_s_burden_quest | Slice | quest_full_bigfoot_s_burden_quest::bigfoot_recruitment_from_xelvar | Intended Xelvar-to-Gnomelvis recruitment with refusal checks; execution unverified.`

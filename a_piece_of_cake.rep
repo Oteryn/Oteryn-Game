@@ -1,0 +1,40 @@
+**VERDICT SLICE** — The personal quest cannot progress past Biff. The separate seasonal world event has considerably more working mechanics.
+
+**Pushed SHA** `04b4ae3ff11f3c598f33f61cac2ad1f3364aea5e`  
+Branch `claude/happy-davinci-ijz3wy-qa-a-piece-of-cake` verified against the requested base.
+
+### Audit
+Sources — [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8/data-global/scripts/quests/a_piece_of_cake), [Fandom walkthrough](https://tibia.fandom.com/wiki/A_Piece_of_Cake/Spoiler), quest definition record 68.
+The recorded Oteryn adaptation deliberately substitutes a personal 20-Golem challenge for the world totals.
+
+| Personal step | Status | Evidence |
+|---|---|---|
+| Biff starts the challenge | MISSING | `npc_command/world_contributions.rs:200` |
+| 20 Golem kills, one substance each | OK, gated | `native-death-bindings/qmech-m24-a_piece_of_cake.json:1` |
+| Deliver 20 substances | MISSING | `consume_transform/cake.rs:105` |
+| Lure one Golem | MISSING | `raid_runner/cake.rs:205` |
+| Eat island cake | MISSING | `cake_event.rs:737` |
+| Return for Backpack and Cake Conqueror | MISSING | `npc_command/cake_brutus.rs:138` |
+
+**Personal counts — OK 1, WRONG 0, MISSING 5.**
+World mechanics found — seasonal spawns `seasonal.rs:108`, raids `scheduler.rs:401`, donations `consume_transform/cake.rs:96`, extraction `raid_live_world/cake.rs:127`, bridge `cake_event.rs:534`, four timed layers `1166_cake_challenge.sql:153`, five-city errand `:208`, next-save bonuses `:180`, annual reward choices `:258`.
+
+### PostgreSQL
+`quest_full_a_piece_of_cake::biff_reports_world_totals_but_personal_hunt_stays_locked`
+**PASS — 1 passed, 0 failed, 86.44s.** Isolated test mount after the full shard exceeded memory.
+Prepared Premium session, opening date, nearby Biff and one native Golem. Verified both counters, refused empty delivery, exact `i12143 × 1` corpse loot and inactive personal kill credit. No quest progress seeded. XP binding unavailable in the fixture.
+Reward and replay assertions remain unreachable. Formatting passed. Cargo check and Clippy did not complete.
+**Content fixes:** None. No quest definition or published pins changed.
+
+### SERVER/JSON
+- **GAP server** — `world_contributions.rs:200,448` hard-codes four baker keywords and 200. Move to `cake-bakers.json` and `cake-actions.json`.
+- **GAP server** — `raid_runner/cake.rs:27,132,193` hard-codes February 21, event, raid and Golem keys. Use `schedule.json`, `schedule-gates.json`, `cake-extraction.json`.
+- **GAP server** — `raid_live_world/cake.rs:104` hard-codes machine 8886. Use `cake-actions.json`.
+- **GAP server** — `cake_brutus.rs:36–50,138–155` and `reward_claim_mint/cake.rs:16–34` hard-code keywords, categories, annual claim keys and quantity one. Use `brutus-rewards.json`.
+- **GAP server** — `party_kill_xp.rs:482` hard-codes 50% XP and `cake_event.rs:88` the regeneration key. Use `quests/cake-event.json`.
+- **GAP server** — `definitions/quests-00200-00299.json:1` has disabled personal stages and rewards. Biff must set s1, then personal delivery, extraction, eating and reward callbacks must advance s3–s6.
+- **GAP server** — `durability/cake_event.rs:465` grants only I Did My Part. Crystal `movements_cake_base_isle.lua:11` and Fandom also require Cake Conqueror.
+- **GAP server** — `1166_cake_challenge.sql:26,126–140` uses immediate phase advancement and 90-second bites. Fandom specifies ten-minute checks and hunger-based eating. These require shared server changes.
+
+**Evidence row**  
+`oteryn:quest.a_piece_of_cake | Slice | quest_full_a_piece_of_cake::biff_reports_world_totals_but_personal_hunt_stays_locked | Biff dialogue, missing-ingredient refusal and native Golem loot prove the personal hunt remains locked.`

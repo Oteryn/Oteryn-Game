@@ -1,0 +1,40 @@
+**VERDICT SLICE** — Windward Survey itself is playable through completion. Earlier Order of the Stag progression remains incomplete.
+
+**Pushed SHA** `8cca3dbc72d9432259d445c5d5a5be6c3b733a9f`  
+Branch `claude/happy-davinci-ijz3wy-qa-windward-survey` — remote verified.
+
+**AUDIT — 7 OK, 0 WRONG, 3 MISSING**
+
+Crystal `201189f8` and Tibia Fandom document the Stag prerequisite. Windward Survey is Oteryn-authored and has no corresponding donor walkthrough.
+
+| Step | Status | Repository evidence under `content/` |
+|---|---|---|
+| Stag frozen chest | MISSING | `quests/world-callbacks/batch3-index.json:70` |
+| Stag mine exploration | MISSING | Same index, lines 70–76 |
+| Stag three corpses | MISSING | Same index, lines 70–76 |
+| Eldoran rewards stage 13 | OK | `dialogues/quest-rules/quest-batch3-c-the_order_of_the_stag.json:1` |
+| Daytime Onfroi and prerequisite | OK | `npcs/timed-spawns.json:12`, `quests/npc-callbacks/r4_windward_survey.json:28` |
+| Accept survey, stage 1 | OK | NPC callback lines 18–53 |
+| Enter survey room | OK | `quests/authored-world-callbacks.json:9962–9989` |
+| Inspect floor, stage 2 | OK | `quests/world-callbacks/r4_windward_survey.json:6–35` |
+| Use north wall to return | OK | `quests/authored-world-callbacks.json:10001–10021` |
+| Report, stage 3 and completion | OK | NPC callback lines 56–92, journal lines 27–29 |
+
+**POSTGRESQL** `quest_full_windward_survey::windward_survey_from_eldoran_to_report`  
+`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1270 filtered out; finished in 113.87s`
+
+Prepared the prior Court Warlock victory through a fenced fixture transition, NPC placement and starter backpack. Eldoran granted stage 13 through real dialogue. No SQL quest-progress writes. Verified refusals, completion, unchanged inventory and XP, and rejected replay.
+
+The standard shards exceeded 16 GiB RAM. The passing run used an isolated test mount with unchanged production code and shared fixtures. Formatting, cargo check and Clippy passed, with existing shard warnings.
+
+**Content fixes** — None. No published pins changed.
+
+**SERVER/JSON** — Windward clean. No hard-coded production facts, missing mechanics or unread quest rows found.
+
+**GAP — content** `quests/world-callbacks/batch3-index.json:70` lacks Stag chest progression 1→2. Crystal `bounac_cathedral.lua:134–151`.  
+**GAP — content** Same index lacks mine progression 4→5. Crystal `isle_of_ada.lua:53–79`.  
+**GAP — content** Same index lacks three-corpse credit required for Eldoran's report. Crystal `isle_of_ada.lua:81–129`.  
+**GAP — server** Earlier Stag stage 6 and count 20 are hard-coded in `durability/stag_beaks.rs:39,57,88,93`. They belong in `content/npcs/stag-beaks.json`.
+
+**Evidence row**  
+`oteryn:quest.authored.windward_survey | Slice | quest_full_windward_survey::windward_survey_from_eldoran_to_report | Earns Stag 13 from prepared Warlock victory, then proves survey acceptance, inspection, wall return, completion and replay refusal.`

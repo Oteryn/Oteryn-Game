@@ -1,0 +1,36 @@
+**VERDICT SLICE**  
+Pushed SHA `732771d067a8d8633d389d36ee4e67ac1dc8f8a4` — remote verified.  
+Branch `claude/happy-davinci-ijz3wy-qa-behemoth-quest`
+
+**Audit — 10 OK, 1 WRONG, 2 MISSING**  
+Sources: Crystal `201189f8`, Tibia Fandom quest and spoiler.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 30 approach doors | MISSING | `map/facts/assembly.rs:390` |
+| Level 80 and Premium entry | OK | `shared-access-callbacks.json:1133–1187` |
+| Levitate to platform | OK | `spell/world_execution.rs:388` |
+| Dragon Lord encounter | OK | `spawns-42000-43999.json:1`, record 134 |
+| Destroy Field over lever | MISSING | `native_world_item_cast.rs:295–325` |
+| Lever and five rocks | OK | `world-callbacks.json:1029–1093` |
+| Level 80 expertise door | OK | `map_door.rs:340`, committed action 1080 |
+| Final room defenders | WRONG | `spawns-46000-47999.json:1`, record 102 |
+| Bag and five contained rewards | OK | `reward-claim-variants-00000-00099.json:1` |
+| Guardian Halberd | OK | `reward-claims-00000-00099.json:1` |
+| Demon Shield | OK | Same file, line 1 |
+| Golden Armor | OK | Same file, line 1 |
+| Four-claim completion | OK | `claim-sets.json:15–30` |
+
+**Test** `quest_full_behemoth_quest::behemoth_quest_journey` — **test not run**.  
+The Cloud environment disconnected during compilation. No PostgreSQL pass or duration is claimed. Dispatch formatting and library check passed. Clippy remains unverified.
+
+**Content fixes** — None. No quest definitions or pins changed.
+
+**SERVER/JSON** — No quest-specific production Rust literals found. The disabled chosen recipe's three-kill objective has no live credit binding (`quests-00000-00099.json:1`, record 7). The live completion rule uses four claims.
+
+GAP **content** — Both outer doors lack action 1030, preventing normal opening. Crystal `door_level.lua:26–32` requires level 30.  
+GAP **server** — Static field 2123 is absent from the durable rune target lookup (`spell_periodic.rs:71`, `native_world_item_cast.rs:295`). Crystal `destroy_field_rune.lua:2,14–18` permits removal.  
+GAP **content** — Four Cyclops Smiths spawn instead of Fandom's two (`spawns-46000-47999.json:1`, record 102).
+
+**Evidence row — unverified**  
+`oteryn:quest.behemoth_quest | Slice | quest_full_behemoth_quest::behemoth_quest_journey | Probes blocked approach doors, then prepares position beyond them and exercises Premium entry, lever, five passages, level gate, four rewards and replay refusal.`

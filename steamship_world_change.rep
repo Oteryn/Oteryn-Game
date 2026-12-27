@@ -1,0 +1,42 @@
+**VERDICT SLICE** — The main voyage is playable through arrival. Source-fidelity gaps remain.
+
+**Pushed SHA** `4738aacd1387e250f09ba9f0632239a8887a9461`  
+Branch `claude/happy-davinci-ijz3wy-qa-steamship-world-change`, exact requested base verified.
+
+**Audit — 7 OK, 4 WRONG, 1 MISSING**
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| No level, Premium or prerequisite quest | OK | `quests-00200-00299.json:1` |
+| Reach Junkar beneath Thais | OK | `placements-00500-00999.json:1` |
+| Greeting and passage inquiry | WRONG | `dialogues-00000-00499.json:1` |
+| Obtain externally sourced coal | OK | `r4_coal.json:50–56` |
+| Coal donation question and confirmation | WRONG | `npc_command/world_contributions.rs:188` |
+| Confirmed one-coal contribution | OK | `authored-bindings/world-contributions.json:137–183` |
+| Shared 200-coal threshold | OK | `owner-catalogue.json:1705–1715` |
+| Accept surplus coal | WRONG | `world-change/src/owner.rs:55–60` |
+| Guide reports funding status | MISSING | `six-region-talk.json:966–980` |
+| Next-save opening | OK | `changes/contributions.rs:65–69` |
+| Kazordoon voyage and conditional Robson access | OK | `travel_routes.json:2605–2648` |
+| Service expires after one saved day | WRONG | `changes/contributions.rs:7,66–68` |
+
+Sources: [Crystal 201189f8](https://github.com/zimbadev/crystalserver/blob/201189f8/data-global/npc/junkar_thais.lua), [Fandom quest](https://tibia.fandom.com/wiki/Steamship_World_Change), [spoiler](https://tibia.fandom.com/wiki/Steamship_World_Change/Spoiler), [fares](https://tibia.fandom.com/wiki/Steamship). No personal quest log, kill, lever, door or chest is required.
+
+**PostgreSQL** `quest_full_steamship_world_change::steamship_world_change_journey`  
+`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1269 filtered out; finished in 42.31s`  
+Prepared 201 coal, two fares, NPC proximity and reset epochs. No SQL quest progress. Used isolated test mounts after conventional builds exceeded memory. Formatting passed.
+
+**Content fix** Restored Junkar’s sourced donation question in `content/quests/npc-offers/world-contributions.json:10`. Quest definition and pins unchanged.
+
+**SERVER / JSON**
+- Rust facts — `changes/contributions.rs:6–7,125,133` hard-codes 200, seven saves and `steamship`, belonging in `owner-catalogue.json`.
+- Rust facts — `quests/src/quest/world_contributions.rs:125,147` fixes donation quantity at one, belonging in `r4_coal.json`. `newhaven_travel.rs:171–174` embeds Junkar operator names, belonging in travel JSON.
+- Unexecuted recipe — `quests-00200-00299.json:1` retains the personal 20-coal approximation. The active binding deliberately uses shared funding.
+
+**GAP server** `npc_command/world_contributions.rs:188,421` immediately debits `coal` and refuses surplus. Fandom describes confirmation and continued acceptance.
+**GAP content** `dialogues-00000-00499.json:1` announces running service even when closed. Fandom describes a neutral greeting.
+**GAP server** `six-region-talk.json:966–980` lacks Guide Luke’s funding-status response documented by Fandom.
+**GAP server** `changes/contributions.rs:7` runs seven saved days. Fandom and `WORLDCHG-Q.md:383` specify one.
+**GAP content** `travel_routes.json:2635–2648` requires Awash for Robson’s Isle. Positive access remains untested because Awash is outside this assignment.
+
+**Evidence row** `oteryn:quest.steamship_world_change | Slice | quest_full_steamship_world_change::steamship_world_change_journey | Shared funding across saves, confirmed final donation, paid Kazordoon arrival, refused replay and closure.`

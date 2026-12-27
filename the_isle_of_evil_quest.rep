@@ -1,0 +1,38 @@
+**VERDICT SLICE** — Scutty’s kennel door has a mismatched quest-track binding. The full journey remains unproven.
+
+**Pushed SHA** `4dc623a1725ac106f002e2df916e138dd979e1c3`  
+Branch `claude/happy-davinci-ijz3wy-qa-the-isle-of-evil-quest` verified remotely.
+
+**Audit — 17 OK, 4 WRONG, 1 MISSING** against Crystal `201189f8` and [Fandom](https://tibia.fandom.com/wiki/The_Isle_of_Evil_Quest/Spoiler). Static findings, not runtime certification.
+
+| Step | Status | Evidence |
+|---|---|---|
+| Rapanaio introduction and acceptance | OK | `isle_of_evil/dialogue.rs:224–262` |
+| Optional west room | WRONG | `quest-door-bindings.json:1915–1916` |
+| Optional book reward | MISSING | No dedicated reward callback located |
+| Rod, mechanical fish, rum, juice | 4 OK | `quest-rules-supplemental/isle-of-evil.json:825–1026` |
+| Scutty and Worm Punisher | OK | Same file, `1128–1174` |
+| Kennel access | WRONG | `quest-door-bindings.json:1655–1656` |
+| Heating, six hits/achievement, penalty | 3 OK | `world-callbacks/isle-of-evil.json:5–934` |
+| Machine crate and delivery | OK | Supplemental rules `1175,1027` |
+| Mortimer and map chest | 2 OK | `dialogue.rs:198–218`, world callbacks `935` |
+| Cave access | WRONG | `quest-door-bindings.json:1564–1565` |
+| Departure and voyage | OK | `isle-of-evil.json:181`, supplemental rules `118–387` |
+| Island mission and ship exit | OK | Supplemental rules `588`, world callbacks `985` |
+| Trap and upper teleport | OK | World callbacks `1076`, `world-callbacks.json:10748` |
+| Six bosses and corpse rewards | OK | `npc-callbacks/isle-of-evil.json:106–1057` |
+| Mastermind-first lockout | WRONG | Same file, `607–665` |
+| Report, return and royal reward | OK | Supplemental rules `668–824`, NPC callbacks `1058` |
+
+**Test not run.** `quest_full_the_isle_of_evil_quest::rapanaio_to_scutty` — no duration or pass. PostgreSQL preflight passed, but the Cloud container disconnected during compilation with `exec-server transport disconnected`. Compilation and assertions remain unverified.
+Prepared level 35, Premium, positions, market fish, ten rum vials and fruit juice. No SQL quest-progress writes.
+
+**Content fix** — Added Fandom’s 6,666 XP to the royal reward at `content/quests/npc-callbacks/isle-of-evil.json:1088`. Quest definition changed. Published pins untouched.
+
+**SERVER/JSON** — `isle_of_evil/dialogue.rs:71,103–264` hard-codes NPC identities, keywords, topics, stages, reply selectors and transition names. These belong in `content/dialogues/quest-rules-supplemental/isle-of-evil.json`. `isle_of_evil.rs:127–139` hard-codes source revision and catalogue counts. No conclusively unread JSON row established.
+**GAP content** — Shared `quest-door-bindings.json:1565,1656,1916,1929` uses unprefixed tracks for actions 42536/42534/42529/42538. Crystal `storages.lua:1573–1585` and our quest writes identify the corresponding prefixed tracks. `quest_state.rs:470–520` checks exact keys.
+**GAP content** — Optional book reward absent from identified callbacks. Fandom introduction specifies the west-room box.
+**GAP server** — `npc-callbacks/isle-of-evil.json:607` permits Mastermind before the other claims, matching Crystal but conflicting with Fandom’s lockout. No verified compatible correction.
+**GAP no certain source** — Premium enforcement, level-35 gate, excavation and dynamic worm phases remain unverified.
+
+**Evidence row** `oteryn:quest.the_isle_of_evil_quest | Slice | quest_full_the_isle_of_evil_quest::rapanaio_to_scutty | Opening through the kennel gate, including delivery refusals and rod replay. Written, execution pending.`

@@ -1,0 +1,39 @@
+**VERDICT SLICE** — The quest cannot be played from start to finish. The opening passage and laboratory progression are missing.
+**Pushed SHA** `ed930f4976d5a472290d24822eb989997033a3ae` — remote verified, clean checkout.
+**Audit** 21 grouped steps · **5 OK · 3 WRONG · 13 MISSING** after the fix.
+Sources: [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8/data-global/scripts/quests/cradle_of_monsters), [Fandom walkthrough](https://tibia.fandom.com/wiki/The_Cradle_of_Monsters_Quest/Spoiler), NPC scripts and recorded Oteryn adaptations.
+**PostgreSQL** `quest_full_cradle_of_monsters::cradle_access_and_reward` — **PASS, 71.23s**.
+`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1621 filtered out; finished in 71.23s`
+Prepared level 250, Premium, temporary Ysbasra placement, arena geometry and lethal boss hit. No SQL quest-progress writes.
+**Content fix** Added Strangest Thing beside Mutated Abomination in `cradle-of-monsters.json:227–229`. Verified early refusal, completion, both rewards and refused replay. Pins untouched.
+Formatting, cargo check and library Clippy passed. Environment validation lacked pinned Rust 1.100.1, so checks used Cloud Rust 1.100.0. PostgreSQL snapshot succeeded.
+
+**Step audit and gaps** — Q = `content/quests/definitions/quests-00100-00199.json:1`, S = `content/quests/missions/quest-state.json:1`, W = `content/quests/world-callbacks/cradle-of-monsters.json`.
+| Step | Status | Evidence or GAP and owner |
+|---|---|---|
+| Requirements | MISSING | GAP content — Q/S declare Premium and Hungry New World without active progression gates. |
+| Cormaya tent and Ysbasra | MISSING | GAP content — `dialogues-00500-00858.json:1` has static replies, no placement or passage/yes action. |
+| Hawkhurst | WRONG | GAP content — `crystal-helpers.json:112–123` offers 400-gold travel without Ysbasra authorization. |
+| 1. Vasko | MISSING | GAP content — Q/S lack mission, mushroom pie and 10 Bug Meat hand-in. |
+| 2. Apparatus | MISSING | GAP server — Q/S lack spark alignment, decharger, 40-charge failure and 15-minute trial. |
+| 3. Rhindeers | MISSING | GAP content — Q/S lack Avan’s 100 kills, prior credit and shared-party credit. |
+| 4. Mutagens | MISSING | GAP server — Q/S lack beam levers, 11 matching colours, 10-minute limit and optional Mutagenius at 16. |
+| 5. Research | MISSING | GAP content — Q/S lack Aletta, three paper/ink copies, transcript book, records and delivery. |
+| 6. Collectors | MISSING | GAP server — Q/S lack assistant drops, coloured containers, three counters to 50 and failure at 100. |
+| 7. Kaya | MISSING | GAP content — Q/S lack Ivora’s letter, Krailos delivery and return report. |
+| 8. Hazard Golem | MISSING | GAP server — Q/S lack three guardian parts, trapdoor, escort, levers and blade buttons. |
+| 9. Ingredients | MISSING | GAP content — Q/S lack Geoffray, flask cooldown, solution, egg cracker/spoon, yolk and herb gathering. |
+| Brewing | OK | `qready1-crafts.json:66–134` deliberately uses one atomic recipe per flask. |
+| Five jars | MISSING | GAP content — Q/S lack five applications and Geoffray’s final report. |
+| Doors and trial cooldowns | MISSING | GAP server — S fixes three access tracks at zero. Q’s ten doors and Fandom’s four-hour trials have no playable progression. |
+| Portals | OK | W:86–183 covers arena departure and lever-room entry/exit. |
+| Boss admission | OK | W:5–69, `source-levers.json:7–11` cover level 250, five players and 20 hours. |
+| Doctor Marrow | WRONG | GAP server — `encounters/cradle.json:34` uses Crystal’s 50% threshold versus Fandom’s approximately 60%. Explosion and drunkenness are absent from `creatures-00000-00499.json:1`. |
+| The Monster | WRONG | GAP server — `encounter_phases/cradle.rs:331–368` decrements shields without Fandom’s regeneration. Lesser Hexed is absent from `creatures-01500-01999.json:1`. |
+| Completion | OK | `native-death-bindings/cradle-of-monsters.json:6–32` records the qualifying boss death. |
+| Reward | OK | W:185–238 grants the mount and achievement once. |
+
+**SERVER/JSON** — GAP server — `world_callbacks/cradle.rs:5,36–48` fixes five additional actors, westward pad spacing and shared floor in Rust. These belong in `cradle-party.json`.
+GAP server — `encounter_phases/cradle.rs:10,27,50,92,112,257–261` and `kill_reward.rs:40` fix five roles, four antennas, ten posts, terminal index, puddle cap and neighbour order. These belong in `encounters/cradle.json`.
+GAP server — Q’s disabled s1–s11 recipe has no runtime consumer. `world_callbacks/cradle.rs:53–54` discards W:71–82 admission and cooldown operations. The separate boss cooldown owner remains active.
+**Evidence row** `oteryn:quest.cradle_of_monsters | Slice | quest_full_cradle_of_monsters::cradle_access_and_reward | Proves the opening dialogue gap and independently verifies boss-death completion, both rewards and refused claims.`

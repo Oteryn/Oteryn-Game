@@ -1,0 +1,42 @@
+**VERDICT SLICE** — Wrath of the Emperor cannot be demonstrated from start to final reward.
+**Pushed SHA** `945a45e3360ea6c27f336246ef7bbac0b7d63503` — remote verified.
+Branch `claude/happy-davinci-ijz3wy-qa-wrath-of-the-emperor-quest`
+
+**PostgreSQL test not run.** Three compilation attempts exhausted the container’s 16 GiB memory limit (`signal: 9, SIGKILL: kill`). No execution duration or pass claimed.
+Test `quest_full_wrath_of_the_emperor_quest::wrath_zalamon_prerequisite_and_crate`
+Prepared NPC position, three nails and one wood. No quest progress written through SQL.
+`cargo fmt` passed. PostgreSQL preflight and shutdown snapshot passed.
+
+**Content fixes** — `content/quests/npc-callbacks/wrath-payback.json:23,40,71` now requires the deathblow before reporting and adds Izsh’s mission and confirmation dialogue. Quest definition changed. Published pins untouched.
+
+**Audit** — 14 OK, 2 WRONG, 9 MISSING grouped steps. Crystal `201189f8` and Fandom spoiler compared. OK denotes authored coverage, not a runtime pass.
+
+| Mission | Finding | Oteryn evidence under `content/quests/` |
+|---|---|---|
+| 01 | OK opening, crate, disguise | `chosen-reward-callbacks.json:1347,1397`, `shared-reward-callbacks.json:11083` |
+| 02 | OK Chartan, crafting | `npc-callbacks/wrath-city.json:707–925`, `carried-recipes.json:202–258` |
+| 03 | OK poison and Keeper encounter | `npc-callbacks/wrath-city.json:962`, `world-callbacks/r4_wrath_of_the_emperor.json:5` |
+| 04 | MISSING sceptre progression | `missions/quest-state.json:1` |
+| 05 | OK supply task, admission, Zlak | `npc-callbacks/wrath-city.json:73–341`, `content/dialogues/quest-rules-supplemental/wrath-city.json:29` |
+| 06–07 | OK four Magistratus, six Nobles | `authored-death-objectives.json:1305,1324`, `chosen-reward-callbacks.json:1989–2164` |
+| 08–09 | OK palace report, potion and dream | `chosen-reward-callbacks.json:3811–3971`, `native-mechanics/wrath-sleeping-dragon.json:1` |
+| 10 | OK replica and ordered banishment rules | `npc-callbacks/wrath-city.json:1083`, `npc-callbacks/r4_wrath_of_the_emperor.json:6–199` |
+| 11 | OK timed arena, four forms and deathblow | `world-callbacks/wrath-payback.json:107–205`, `npc-callbacks/r4_wrath_of_the_emperor.json:200` |
+| 12 | OK report, Izsh and chest definitions | `npc-callbacks/wrath-payback.json:5–110`, `content/interactions/reward_claims/reward-claims-00200-00230.json:1` |
+
+**SERVER/JSON**
+Rust facts — `quests/src/quest/wrath_sleeping_dragon.rs:67,79,112` embeds the opening word, source-line bounds and help keyword. `dispatch/src/gameplay_transport/npc_command/wrath_sleeping_dragon.rs:88,93,104` embeds stage 27, dream greeting and topic 32. These belong in the existing dragon dialogue and mechanics JSON.
+Unread gameplay evidence — `content/dialogues/quests-2/emperor-donor-dialogues.json:5` captures source speech without executing it. Missing mechanics follow.
+
+**GAP server** — Children prerequisite cannot be earned through the complete Phantom Army route. `reward_callbacks.rs:1675,3219` filters its acceptance.
+**GAP server** — M01 lacks complete stealth, prison escape and timed light/wall controls. `shared-reward-callbacks.json:11083` supplies only the disguise route.
+**GAP content** — M02 lacks complete tool gathering and rebel teleport routing around `carried-recipes.json:202` and `world-callbacks/r4_wrath_of_the_emperor.json:1607`.
+**GAP server** — M03 lacks Keeper corpse-to-tail progression after `world-callbacks/r4_wrath_of_the_emperor.json:860`.
+**GAP content** — M04 lacks the three 5,000-gold priest purchases, assembly lever and hand-in. `missions/quest-state.json:1` retains source transitions.
+**GAP server** — M08 lacks verified level-80 door and palace lifts 3184/3185 before `chosen-reward-callbacks.json:3811`.
+**GAP server** — M09 lacks the complete scale-gated teleport network and persistent dream progress. `wrath_sleeping_dragon.rs:100–126` uses ephemeral topics.
+**GAP server** — M10 lacks demonstrated pillar summons, occupancy and banishment cooldown. `authored-world-callbacks.json:8371` implements an authored alternative.
+**GAP content** — M11 lacks Awareness’s original pre-fight confirmation before `world-callbacks/wrath-payback.json:5`.
+**GAP server** — M12 wardrobe checks initial mission value zero without proving Izsh or chest collection. `shared-outfit-callbacks.json:75`.
+
+**Evidence row** — `oteryn:quest.wrath_of_the_emperor_quest | Slice | quest_full_wrath_of_the_emperor_quest::wrath_zalamon_prerequisite_and_crate | Prerequisite refusal, isolated opening and finale rules, and separate cellar chest replay checks; execution unverified.`

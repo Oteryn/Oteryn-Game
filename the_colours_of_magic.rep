@@ -1,0 +1,39 @@
+**VERDICT SLICE** — The authored green route has all five stages represented. Full playability remains unproven.
+
+**Pushed SHA** `9932f37adea0f365edcee3086862dac1b64394fc`  
+Branch `claude/happy-davinci-ijz3wy-qa-the-colours-of-magic` verified remotely.
+
+**Audit — 8 OK, 2 WRONG, 6 MISSING**
+
+| Step | Result | Evidence |
+|---|---|---|
+| Level 0, free account, no prerequisites | OK | definitions/quests-00300-00351.json:1 |
+| Seasonal competition window | OK | competition.rs:39–55 |
+| Seasonal envelope drops | MISSING | chosen-reward-callbacks.json:1451 |
+| Envelope → blue powder and letter | OK | chosen-reward-callbacks.json:1451 |
+| Read letter for instructions | MISSING | items-02000-02499.json:1 |
+| Representative NPC greetings | OK | chosen-reward-greetings.json:143–166 |
+| Powder intake and self-marking | OK | chosen-reward-callbacks.json:1499–1765 |
+| Live peer pairing | OK | m43-colours-peer.json:6, chosen-reward-callbacks.json:1809,1899 |
+| All six directed combinations | WRONG | quest_tool_use.rs:611–633 |
+| NPC standings and colour advice | MISSING | chosen-reward-greetings.json:143–166 |
+| One-time chess box claim | OK | chosen-reward-callbacks.json:1767,1857,1947 |
+| I Did My Part award timing | WRONG | chosen-reward-callbacks.json:1796 |
+| Bonus points and chess-piece purchases | MISSING | quests-00300-00351.json:1 |
+| True Colours after three events | MISSING | achievements-00500-00570.json:1 |
+| Voting, green potion and XP bonuses | OK | competition.rs:139–218 |
+| Remaining orange/violet benefits | MISSING | competition.rs:193–218 |
+
+**Test** `quest_full_the_colours_of_magic::green_pair_and_chess_box_postgres` — **test not run**. The container disconnected during compilation. No PostgreSQL duration or pass claimed. Formatting and cargo check passed (33m 50s). Clippy unfinished.
+Prepared one envelope, two fresh characters, starter bags and adjacent positions. No SQL quest-progress writes.
+
+**Content fixes** None. The fixed blue route and one-time reward are documented approximations. Generated callback rows were left untouched.
+
+**SERVER/JSON** Hard-coded facts belong in `content/encounters/world-quests/colours-of-magic.json` — competition.rs:6,50–55 competition key/calendar, colours_peer.rs:14–24 faction IDs and mapping, item_use.rs:1935 and item_use/from_memory.rs:681 potion percentage. Legacy opening hash at colours_peer.rs:8 belongs in quest binding JSON. Disabled recipe metadata remains at quests-00300-00351.json:1.
+
+**GAP server** — Seasonal drops, readable letter, reverse pairing selection, standings, points, repeat participation and remaining world bonuses are incomplete against Fandom’s walkthrough.
+**GAP content** — Generated replies promise any different colour, and I Did My Part is awarded at claim instead of joining. Sources above. Crystal 201189f8 confirms item identities but provides no matching quest scripts.
+
+**Blocker** `exec-server transport disconnected; failed to resume exec-server session: exec-server rejected request (-32600): unknown session id 2cb92877-8e03-40f7-9e45-84c0788c84a7`
+
+**Evidence row** `oteryn:quest.authored.the_colours_of_magic | Slice | quest_full_the_colours_of_magic::green_pair_and_chess_box_postgres | Unverified two-player green route from envelope through self-marking, live pairing, early refusal, chess box, achievement and replay refusal.`

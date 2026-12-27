@@ -1,0 +1,39 @@
+**VERDICT SLICE** — Playable through mission 4. Mission 5 blocks progression to the final rewards.
+
+**Pushed SHA** `f563485ac821ecbd3847bbf3d8536bbe888528c9`  
+Branch `claude/happy-davinci-ijz3wy-qa-shadows-of-yalahar-quest` verified against the requested base.
+
+**Audit — 13 missions: 1 OK, 3 WRONG (partial), 9 MISSING**  
+Sources: Crystal `201189f8`, Tibia Fandom quest and spoiler revisions `843939` and `1106237`. No applicable registered deviation.
+
+| Mission | Status | Evidence or GAP and owner |
+|---|---|---|
+| 01 Errand boy | OK | `authored-bindings/shadows-of-yalahar.json:58–344` — level 75, Premium, In Service M03, five researchers and report. |
+| 02 A vital part | WRONG | **Server/content** — `world-callbacks/shadows-of-yalahar.json:5–120` supports one cannon and dispenser, missing full column cycling and five-second recharge. Core hand-in works at `npc-callbacks:47`. |
+| 03 The right ingredients | WRONG | **Server/content** — `npc-callbacks:81–150,224–289` supports ten crystals and Pick extraction, missing Secret Agent Tools integration. |
+| 04 Gathering golem parts | WRONG | **No certain source** — `npc-callbacks:151–223,291–390` supports disassembler and six parts. Fandom also describes resurrection, absent from Crystal and our outcomes. |
+| 05 Charged to charge | MISSING | **Server/content** — no assignment after `npc-callbacks:190–223`, random A/B/C/X/Y/Z charging, delivery credit or payment. Crystal `movements_mission05.lua:4–23`, `telas.lua:242–304`. |
+| 06 Out of the blue | MISSING | **Server/content** — blueprint claim exists, missing assignment, restricted room, respawning guards and hand-in. Crystal `telas.lua:306–325`. |
+| 07 Powering up | MISSING | **Content** — Old Power Core claim exists, no door progression or Telas exchange. Crystal `telas.lua:326–341`. |
+| 08 Getting things stable | MISSING | **Content** — Stabilizer claim exists, no underwater door progression or exchange. Crystal `telas.lua:342–358`. |
+| 09 Researching the ritual | MISSING | **Server/content** — `missions/quest-state.json:1` unbound transition. Missing folios, inkwell, failure spawns/teleport, minute headache and pill. |
+| 10 The right ingredients | MISSING | **Server/content** — three random distinct assignments from six, doors and exchanges absent. Animal Fetish claim missing. Crystal `telas.lua:385–435`. |
+| 11 Take a shower | MISSING | **Content** — `missions/quest-state.json:1` unbound movement. Missing elevator, platform, shower and report. Crystal `actions_mission11.lua:47–66`. |
+| 12 Headless | MISSING | **Server/content** — Fenrock teleport, eight timed repairs, reset, lift, guards, Head exchange, five platinum and one-hour wait absent. Crystal `golem_servant.lua:84–108,196–233`, Fandom M12. |
+| 13 Fruits of success | MISSING | **Server/content** — lift, activation lever, 25,000 XP, achievement, laboratory, Gnarlhounds and trade unlock absent. Wrench claim exists. Crystal `telas.lua:498–521`, Fandom M13. |
+
+**PostgreSQL test** `quest_full_shadows_of_yalahar_quest::telas_errand_through_six_golem_parts`  
+`test result: ok. 1 passed; 0 failed; 0 ignored; finished in 96.35s`  
+Real PostgreSQL execution verified. The standard builds exhausted 16 GiB, so I compiled an isolated mount of the new case with unchanged production sources, fixtures and byte-identical content.  
+Prepared level, Premium, earlier-quest fixture transition, nearby NPCs, Bert's core and crystals, corpse aging and deterministic salvage draws. No SQL quest-progress writes. Verified refusals, exact consumption, tool issue and six salvages.
+
+**Content fix** `content/quests/npc-callbacks/shadows-of-yalahar.json:317,369` — corrected shock from five to four 25-HP ticks per Fandom. Published pins untouched. Callback definition changed.
+
+**SERVER/JSON**
+- **GAP server** — `crates/gameplay/quests/src/quest/isle_of_evil/dialogue.rs:161–165` hard-codes Scutty's `research notes` exclusion. The keyword belongs to `authored-bindings/shadows-of-yalahar.json:308`.
+- **GAP server** — missing quest-specific random charging, ritual failure handling, ingredient draws, timed repair requests and guardian respawn mechanics detailed above.
+- **GAP content** — `content/quests/definitions/quests-00200-00299.json:1` contains a runtime-disabled recipe. M09/M11 transitions have no requester. Ten standalone claims at `content/interactions/reward_claims/reward-claims-00200-00230.json:1` do not complete the missing chain.
+- **GAP content** — `content/npcs/quest-shop-requirements.json:8–10` gates Telas trade on `door_final`, with no reachable writer.
+
+**Evidence row**  
+`oteryn:quest.shadows_of_yalahar_quest | Slice | quest_full_shadows_of_yalahar_quest::telas_errand_through_six_golem_parts | Entry through all five notes, core and crystal hand-ins, disassembler issue and six recovered golem parts, ending before mission 5.`

@@ -1,0 +1,34 @@
+**VERDICT SLICE**
+
+**Pushed and verified** `415267773e0dc014cad0cb0f66cdbd98d7c29668`  
+Branch `claude/happy-davinci-ijz3wy-qa-festive-outfits-quest`
+
+**Audit — 7 OK, 1 WRONG, 0 MISSING** after content fixes.
+
+| Step | Result | Local evidence |
+|---|---|---|
+| First Dragon victory credit | OK | `native-death-bindings/the-first-dragon.json:47` |
+| Base Festive outfit | OK | `shared-reward-callbacks.json:3277,3308` |
+| Level 40 and Premium | WRONG | Legacy exchange bypass below |
+| Muriel outfit opening | OK | `npc-offers/r4_festive_outfits.json:7` |
+| Both confirmations | OK | Same file, lines 26 and 45 |
+| Three porcelain masks → addon 1 | OK | `npc-callbacks/r4_festive_outfits.json:6` |
+| Fifty colourful feathers → addon 2 | OK | Same file, line 63 |
+| Reason to Celebrate | OK | Same file, lines 55 and 112 |
+
+Sources compared against Crystal `201189f8` and [Fandom’s transcript](https://tibia.fandom.com/wiki/Festive_Outfits_Quest/Spoiler). No independent lever, door, chest or timer belongs to this outfit quest.
+
+**PostgreSQL — test not run.** The Cloud environment disconnected during compilation. No execution duration or passing result is available.
+
+New test `quest_full_festive_outfits_quest::festive_outfits_full_journey` uses production victory credit, NPC commands, exact reward assertions, wrong-order refusal and replay checks. Prepared level, Premium, NPC proximity and traded materials. No SQL quest-progress writes.
+
+**Content fixes** Added the Fandom conversation and gated exchanges, corrected both success replies. Quest callbacks changed. Published pins remain untouched. Formatting and delivery verification passed.
+
+**SERVER/JSON** No Festive-specific production Rust literals or absent engine mechanics found. The archived Muriel dialogue in `content/dialogues/quest-sources/the_first_dragon.json:336` is reference evidence, separate from executable callbacks.
+
+**GAP — content:** `shared-reward-callbacks.json:3346,3440` retain the older exchanges without explicit level/Premium gates. Fandom requires both. Correcting them also requires updating the shared predecessor fixture.
+
+**GAP — server:** PostgreSQL qualification remains unverified. `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+
+**Evidence row**  
+`oteryn:quest.festive_outfits_quest | Slice | quest_full_festive_outfits_quest::festive_outfits_full_journey | First Dragon victory credit through both addons and achievement, awaiting PostgreSQL execution.`

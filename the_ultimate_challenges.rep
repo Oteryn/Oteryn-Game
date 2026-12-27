@@ -1,0 +1,42 @@
+**VERDICT SLICE** — implementation gaps remain, and PostgreSQL execution is unverified.
+
+**Pushed SHA** `e401e27de948076b6715d5677c41835dfe2f0a4a`
+Branch `claude/happy-davinci-ijz3wy-qa-the-ultimate-challenges`  
+Base confirmed `ed11e038a7157c3e07427fa22ddb598b7a785a59`.
+
+**Audit — 12 OK, 2 WRONG, 4 MISSING**
+
+| Step | Status | Evidence |
+|---|---|---|
+| No minimum level | OK | `arena_match.rs:705` |
+| Premium and Barbarian Test before entry | WRONG | `arena_match.rs:705`, `quest_state/writer.rs:1668,1723` |
+| Halvar greeting and explanations | OK | `dialogues-00000-00499.json:1`, record 401 |
+| Halvar fight confirmation and payment | MISSING | `dialogues/quest-sources/svargrond_arena.json:4` |
+| Sealed door and three entrance portals | MISSING | `arena_match.rs:705–730` |
+| Ordered difficulties and three fees | OK | `svargrond.json:3`, `arena_match.rs:705` |
+| Greenhorn, Scrapper, Warlord — ten opponents each | OK ×3 | `barbarian-arena.json:5–40` |
+| Exclusive pits and reset | OK | `barbarian_arena.rs:184–203` |
+| Six-minute timeout | OK | `protocol-oteryn/src/arena.rs:43–45` |
+| Native kill credit and west portal | OK | `death_poll.rs:276`, `portal_step.rs:122` |
+| South surrender and chicken transformation | MISSING | `departure_poll.rs:6` |
+| Three journal missions and combined completion | OK | `quest_state/storage.rs:1046`, `quest/log.rs:583` |
+| Fifteen prize choices and one-per-rank enforcement | OK | `prize_chest.rs:10–25`, `donor.rs:155–166` |
+| Achievements and personalized goblets | OK | `svargrond.json:54`, `arena_match.rs:1198` |
+| Trophy tile and bench delivery | MISSING | `arena_match.rs:767` |
+| Repeat completed difficulties | WRONG | `arena_match.rs:731` |
+
+**Test** `quest_full_the_ultimate_challenges::the_ultimate_challenges_full_journey` — **test not run**. Duration unavailable. Formatting passed. The environment disconnected during compilation.
+Hard blocker: `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+Prepared Premium, trained knight, sword, two crystal coins and arena positioning. No SQL quest-progress writes.
+Content fixes — none. No definition or published pin changes.
+
+**SERVER/JSON**
+- GAP server — `protocol-oteryn/src/arena.rs:45–65` hard-codes 360 seconds, three fees and ten rooms. These belong in `content/encounters/arenas/svargrond.json`.
+- GAP server — `prize_chest.rs:10–25` hard-codes UID 6220 and five selectors. Read `content/quests/authoring/svargrond-arena-chests.json:5` instead.
+- GAP server — `pit_exit.rs:8–10` hard-codes west offset six and floor −7. Use `barbarian-arena.json:45–55`.
+- GAP server — `donor.rs:136–170`, `arena_match.rs:481,705,731`, `portal_step.rs:122`, `quest/log.rs:583–586` hard-code rank, category, claim, pit and journal thresholds already represented by arena JSON.
+- GAP server — `item_look.rs:758–762` hard-codes goblet description text. It belongs in `svargrond-access.json`.
+- GAP server — Halvar payment, entrance gating, surrender transformation, trophy tile and repeat fights lack the source-equivalent routes described above. Crystal `201189f8` and Fandom Svargrond Arena document them.
+- GAP content — `arena-victory.json:2` retains unused 600 seconds. The newer Fandom arena page and recorded protocol rationale support 360 seconds.
+
+**Evidence row** `oteryn:quest.the_ultimate_challenges | Slice | quest_full_the_ultimate_challenges::the_ultimate_challenges_full_journey | Three ranks, 30 native fights, journal completion, achievements, weapons, goblets and refusal checks authored; PostgreSQL proof pending.`

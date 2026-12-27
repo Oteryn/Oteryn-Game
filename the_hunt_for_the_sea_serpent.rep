@@ -1,0 +1,40 @@
+**VERDICT SLICE** — The quest is written through its access reward, but a reproducible server defect blocks repeated lookout descents.
+**Pushed SHA** `94b4d05b86f0963f1bfcbf77fa82031abbb81ca4` — remote verified.
+**Audit** 18 OK, 2 WRONG, 1 MISSING. Checked Crystal `201189f8`, Tibia Fandom and recorded deviations.
+
+| Step | Status | Repository evidence |
+|---|---|---|
+| Haba mission, acceptance, level 61 and Premium | OK, fixed | D:114,150,170 |
+| Five fish / northern pike / green perch / rainbow trout | 4 OK | D:202,246,290,334 |
+| Missing-fish feedback | MISSING | D:241,285,329,373 |
+| Hunt, departure and reboarding | OK | D:378,415,481,542 |
+| Ship instructions and bait purchase at 50 gold | 2 OK | D:603,627, shared-quest-shops.json:2971 |
+| Crane consumes bait | OK | W:5–64 |
+| Lookout ascent and first descent | 2 OK | P:14522,14491 |
+| Telescope sightings, water, lost bait and speed | OK, fixed | W:180, N:13–31, S:52–102 |
+| Four direction reports and incorrect responses | OK | D:681–1056 |
+| Repeated descent | WRONG | P:14491, assembly.rs:308 |
+| Multiple shadows award permanent access | OK | S:96–101 |
+| Caves dialogue and northern/southern helmet dives | 3 OK | D:86,651, W:68,124 |
+| Return to Svargrond | OK | D:1057,1090 |
+| Cave encounter population | WRONG | spawns-14000-15999.json:1 |
+
+D = `quest-batch3-q115-sea-serpent.json`, W = `world-callbacks/sea-serpent.json`, P = `world-callbacks.json`, N = `native-facts/sea-serpent.json`, S = `sea_serpent.rs`.
+No earlier quest, mandatory kill, lever, door, chest, timer, XP or item reward found. Access is the reward. Later steps were audited statically.
+
+**PostgreSQL** `quest_full_the_hunt_for_the_sea_serpent::haba_hunt_reaches_blocked_second_descent`
+`test result: ok. 1 passed; 0 failed; 0 ignored; finished in 79.78s`
+Prepared Premium, levels 60/61, inventory, fish, coins and positioning. No progress seeded. Verified refusals, deliveries, voyage, trade, bait, sightings, first report and blocked second descent.
+Focused Rust test build used after larger dispatch shards exceeded memory. Formatting and diff checks passed. Final reward and replay remain unproven.
+
+**Content fixes** Added acceptance requirements and corrected three telescope messages to “a small dot.” Quest definition shard and published pins unchanged.
+
+**SERVER/JSON**
+- `world_callbacks.rs:2986–2992`, `native_rules.rs:142–145` hard-code initial −1/0 and maximum 2. Move to N.
+- `sea_serpent.rs:11–12,53–111`, `world_callbacks/native.rs:169` hard-code track/message ordering, binary flags, direction encoding and 50% bait loss. Move to N.
+- `npc_rules.rs:886` hard-codes the legacy exemption. Move to `npc-programmes/r4_source.json`. `npc_command/catalogue.rs:536` names the quest-specific teleport exception.
+- **GAP server** `quest_callbacks/execute.rs:3737`, `map/facts/assembly.rs:308` — first descent changes item 470 ground speed from 95 to 0. Crystal `movements_teleports.lua:1–50` requires reusable passage. Preserve item-ground speed.
+- **GAP server** `npc_rules/evaluate.rs:332,605` — missing fish rejects before the authored failure replies are delivered. Crystal `captain_haba.lua:114–136` supplies feedback.
+- **GAP content** `spawns-14000-15999.json:1` — ordinary Blood Crab near the northern caves instead of Fandom’s Deepsea Blood Crab. Shared spawn content untouched.
+
+**Evidence row** `oteryn:quest.the_hunt_for_the_sea_serpent | Slice | quest_full_the_hunt_for_the_sea_serpent::haba_hunt_reaches_blocked_second_descent | Unseeded Haba mission through fish deliveries, voyage, bait purchase, crane, telescope and first report, proving the second descent failure.`

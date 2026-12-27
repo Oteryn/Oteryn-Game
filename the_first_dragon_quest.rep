@@ -1,0 +1,39 @@
+**VERDICT SLICE**
+Pushed and remotely verified `693ec21a8de79cb20fc7440fb8d7348dbde92a0d`.
+Audit sources [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8/data-global/scripts/quests/the_first_dragon) and [Fandom walkthrough](https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler).
+
+**Step audit — 16 OK, 4 WRONG, 4 MISSING** (static inspection, grouped by mechanic)
+`W` = `content/quests/world-callbacks/the-first-dragon.json`, `D` = `content/quests/native-death-bindings/the-first-dragon.json`, `N` = `content/dialogues/quest-rules/quest-batch3-c-the_first_dragon.json`.
+
+| Step | Status | Evidence |
+|---|---|---|
+| Optional inscription and transcript | MISSING | N:1 |
+| Level 40, Premium, seasonal finale | OK | W:3317–3759 |
+| Earlier quest access requirements | MISSING | W:54–541 |
+| Tamoril dialogue and calendar | OK | N:1 |
+| Previous-event dragon credit | WRONG | N:1 |
+| 200 common Dragons | OK | D:4–36 |
+| Tazhadur entrance, exit and tooth | OK | W:54–143, loot-01000-01360.json:1 |
+| Twenty individual treasures and achievement | OK | W:1149–3310 |
+| Kalyassa five-chest requirement | WRONG | W:244–250 |
+| Kalyassa encounter, exit and horn | OK | W:144–286, loot-00500-00999.json:1 |
+| Gelidrazah quiz, portal, exit and scale | OK ×2 | N:1, W:430–574 |
+| Life visits and Zorvorax encounter, bones | OK ×2 | W:987–1148, W:287–429 |
+| Four offerings and permanent passage | OK ×2 | W:575–906 |
+| Mystic Flame and Kizar route | OK | W:907–985, documented lava substitute |
+| Lever and cooldown | OK | W:3690–3759 |
+| Five rooms and Fallen Challenger flames | WRONG | W:3317–3690 |
+| Repeated Flower Bowl transformations | MISSING | W:3365–3428 |
+| Linked Essences and final boss | OK | W:3429–3493 |
+| Warden respawns and boss relocation | MISSING | W:3480–3493 |
+| Victory, outfit, mask and feathers | OK ×2 | D:38–66, shared-reward-callbacks.json:3278, W:3771–4027 |
+| Annual backpack | WRONG | W:3924–3933 |
+
+**Test** `quest_full_the_first_dragon_quest::treasure_hunter_before_tamoril` — **test not run**. Build disconnected after approximately 58 minutes. No execution duration or PostgreSQL pass.
+Prepared empty backpack, positions and world callback clock. No SQL quest progress writes. Formatting passed. No content fixes or pin changes.
+**SERVER/JSON** Duplicate boss key in `activity_handoff/quest_encounter.rs:8` belongs in boss-room rules. Selected transition and counts 2/1 in `activity_content.rs:506–515` and `grizzly_kills.rs:626` belong in `kill-rule-bindings.json`. No confirmed unread live callback.
+**GAP content** Optional transcript and earlier access gates need bindings. Tamoril resets existing kills. Fandom requires carryover.
+**GAP content** Four-chest admission and 365-day backpack conflict with Fandom and are locked by `q115_content_review.rs:357,367`. Generated rows left untouched.
+**GAP server** Missing split-room flames, repeated flower transformations, Warden respawns and boss relocation. Current encounter uses simplified waves.
+**Evidence** `oteryn:quest.the_first_dragon_quest | Slice | quest_full_the_first_dragon_quest::treasure_hunter_before_tamoril | Twenty treasure claims, replay and premature reward refusal, seasonal Tamoril dialogue and ordered quiz; execution unverified.`
+**BLOCKER** `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`

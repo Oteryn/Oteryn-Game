@@ -1,0 +1,43 @@
+**VERDICT SLICE** — Their Master's Voice is partially playable. The personal eligibility check exists but is not enforced by gameplay.
+
+**Pushed SHA** `e675df2cb00708015dd905514f9fb223ba45c719`  
+Branch `claude/happy-davinci-ijz3wy-qa-their-masters-voice` verified against the requested base.
+
+**Audit — 10 OK, 1 WRONG, 4 MISSING**
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 8+, Premium, no prerequisite | MISSING | `quests-00200-00299.json:1` declares requirements without native binding |
+| Sentry greeting and help | OK | `quest-contact-greetings.json:42`, `npc-offers/quest-contacts.json:389` |
+| Accept and receive one Gobbler | OK | `npc-callbacks/quest-contacts.json:18` |
+| Active-day dungeon fungus | OK | `world/src/map/daily.rs:375` |
+| Clear fungus, 20 XP, cooldown | OK | `durability/terrain_tool.rs:159–278` |
+| Count 25 personal clears | OK | `world_event/changes/counters.rs:638` |
+| Enforce participation eligibility | MISSING | `kill_reward.rs:2861` |
+| Start waves after 100 shared clears | OK | `world-change/src/counter.rs:334` |
+| Kill 25 waves of 25 servants | OK | `counter.rs:339`, `kill_reward.rs:2854` |
+| Spawn and defeat Mad Mage | OK | `raid_scheduler/world_changes.rs:97`, `counter.rs:354` |
+| Random outfit materials and Golden Can of Oil | OK | `loot-00000-00499.json:1`, `loot-00500-00999.json:1` |
+| Slimer achievement at 500 | OK | `action-counts.json:19`, `terrain_tool.rs:278` |
+| Reset on departure or Mage death | WRONG | `counter.rs:354,471` uses timed restoration |
+| Participation and escape messages | MISSING | `terrain_tool.rs:265`, `counter.rs:354` |
+| Authored completion and guaranteed outfit | MISSING | `completion-binding-plan.json:1` |
+
+**PostgreSQL** `quest_full_their_masters_voice::sentry_to_mad_mage_eligibility`  
+`1 passed; 0 failed; 0 ignored; finished in 275.63s`  
+Verified early confirmation refusal, single Gobbler grant, replay refusal, exhaustion, 25 distinct clears, 500 XP and eligibility. Prepared active epoch, Premium session, empty backpack and dungeon fixture positions. No SQL quest progress. The normal shard exceeded memory, so the successful run isolated this case with existing support modules. Formatting, check and library Clippy passed.
+
+**Content fixes** Restored eight Sentry dialogue lines from Crystal and Fandom. Quest definition and published pins unchanged.
+
+**SERVER/JSON**
+- Rust facts — `terrain.rs:779`, `terrain_tool.rs:161,207,259,265,380` hard-code 20 XP, five seconds, 12065 and 25. Move to `terrain-tools.json` and `counter-goals.json`.
+- Rust facts — `terrain_tools.rs:19–20,221–236` hard-codes array sizes and 10/30/60 selection. `raid_scheduler/world_changes.rs:95–115` hard-codes cohort keys. Use `terrain-tools.json` and `world-change-spawns.json`.
+- Unread gameplay data — `their_masters_voice.json:3–8` explicitly excludes prepared dialogue from runtime. `quests-00200-00299.json:1` retains an unbound recipe.
+
+**GAP server** — `counters.rs:638` has no production caller. Enforce 25 personal clears before Mage participation, per Fandom.
+**GAP server** — `counter.rs:354,471` lacks immediate departure/death restoration and player notices, per Fandom. WORLDCHG-Q:34 deliberately retains Crystal’s hour timer and 100-clear threshold.
+**GAP server** — `quests-00200-00299.json:1` lacks native requirement and completion bindings, including the authored outfit award.
+**GAP no certain source** — Fandom specifies potential outfit-material loot, while the authored recipe guarantees an outfit. Resolve reward authority before implementing delivery.
+
+**Evidence row**  
+`oteryn:quest.their_masters_voice | Slice | quest_full_their_masters_voice::sentry_to_mad_mage_eligibility | Sentry through 25 timed clears and personal eligibility; servant waves, Mage death and final rewards remain unproved.`

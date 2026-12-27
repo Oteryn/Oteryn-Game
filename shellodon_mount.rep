@@ -1,0 +1,43 @@
+**VERDICT SLICE** — Shellodon’s exchange works through the last reward. The prerequisite quest skips several Fandom stages.
+
+**Pushed SHA** `94051986a852e68b45d2316c1888e393ebdf5d4a`  
+Branch `claude/happy-davinci-ijz3wy-qa-shellodon-mount` verified remotely.
+
+**Audit — 12 OK, 3 WRONG, 4 MISSING**
+
+| Step | Status | Evidence |
+|---|---|---|
+| Bigfoot recruitment requirement | OK | `npc-callbacks/too-hot-to-handle.json:36` |
+| Gnomystery investigation | OK | `npc-callbacks/too-hot-to-handle.json:18` |
+| Brodraem commission | OK | `npc-callbacks/too-hot-to-handle.json:53` |
+| Coffin tools and hourly restock | OK | `world-callbacks/too-hot-repairs.json:435` |
+| Three columns, four floors, five sarcophagi | OK | `m07-too-hot-columns.json:4`, `too-hot-repairs.json:4,513` |
+| White Gem report | OK | `npc-callbacks/too-hot-to-handle.json:82` |
+| Crypt discovery and Gnomystery news | MISSING | `too-hot-to-handle.json:95` |
+| Initial shield | WRONG | `npc-callbacks/too-hot-finale.json:70` |
+| Protective layers, heat and shield depletion | MISSING | `too-hot-finale.json:70` |
+| Seven research tasks and splinter upgrades | MISSING | `too-hot-finale.json:70` |
+| Level-three casket | MISSING | `too-hot-finale.json:70` |
+| Portal and level-250 lever | OK | `world-callbacks/too-hot-finale.json:4,89` |
+| Brainstealer phases | WRONG | `world-callbacks/too-hot-finale.json:202` |
+| Kill credit | OK | `native-death-bindings/too-hot-finale.json:15` |
+| Finale report and shield upgrade | WRONG | `npc-callbacks/too-hot-finale.json:31` |
+| Eldritch Crystal acquisition | OK | `loot/loot-01000-01360.json:1` |
+| Gnomevisor offer | OK | `npc-offers/r4_shellodon.json:5` |
+| Completion gate and crystal payment | OK | `npc-callbacks/r4_shellodon.json:35,52` |
+| Mount, achievement and replay guard | OK | `npc-callbacks/r4_shellodon.json:29,43,55` |
+
+**PostgreSQL** `quest_full_shellodon_mount::shellodon_mount_from_crypt_to_exchange`  
+`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1269 filtered out; finished in 86.44s`
+Prepared Premium, level, travel, two purchased crystals and Bigfoot’s published recruitment transition. No SQL quest-progress writes. Used an isolated test mount after the shared shard exceeded memory.
+
+**Content fixes** None. Only the new test file changed. Pins untouched.
+
+**SERVER/JSON** Shellodon itself is clean. No hard-coded quest facts, missing exchange mechanics or unread exchange rows found.
+
+**GAP — content** `too-hot-to-handle.json:95` bypasses discovery and news. Fandom Cursed Crypt requires both.
+**GAP — server/content** `too-hot-finale.json:70` jumps directly to shield six. Fandom requires heat, protective layers, research tasks, upgrades and the first casket.
+**GAP — server/content** `too-hot-finale.json:202` uses glyphs and parasites instead of Fandom’s Mental-Nexus, Fleeting Thoughts and Madness mechanics.
+**GAP — content** `too-hot-finale.json:31` automatically grants shield seven. Fandom specifies a separate upgrade and casket purchasing access.
+
+**Evidence row** `oteryn:quest.shellodon_mount | Slice | quest_full_shellodon_mount::shellodon_mount_from_crypt_to_exchange | Earns crypt repairs and Brainstealer completion, then verifies crystal refusal, exact Shellodon and achievement grants, and replay protection through the implemented route.`

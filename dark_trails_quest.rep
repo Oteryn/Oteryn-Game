@@ -1,0 +1,38 @@
+**VERDICT SLICE** — Dark Trails cannot be verified as playable end to end.
+**Pushed SHA** `49977280efd15f2fa8a9013df887d6f6f06b5d76` — remote delivery verified.
+**Branch** `claude/happy-davinci-ijz3wy-qa-dark-trails-quest`
+**Sources** [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8/data-global/scripts/quests/dark_trails), [Fandom](https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler), local deviations and authoring notes.
+
+**Audit — 16 OK, 4 WRONG, 7 MISSING** across 27 grouped checks.
+| Step | Status | Local evidence |
+|---|---|---|
+| Premium, no confirmed minimum level | OK | `definitions/quests-00000-00099.json:1` |
+| Ezebeth, beggar, Chavis, Beggar King | 4 OK | `dark-trails.json:164,237`, `npc-callbacks/oramond-native-roots.json:135,517`, `shared-reward-callbacks.json:474` |
+| Sewer assignment, repairs, report, permission | 2 OK, 1 MISSING, 1 WRONG | `quest-batch3-b-oramond.json:1053,1085,1155`, `shared-reward-callbacks.json:610` |
+| Quest doors, ritual discovery, brothers' report | 2 OK, 1 MISSING | `authored-world-callbacks.json:4457`, `dark-trails.json:314` |
+| Barazbaz, archives vote, probe and necrometer | 2 OK, 1 WRONG | `dark-trails.json:424,454`, `shared-reward-callbacks.json:518,660,704` |
+| Necrometer passage, Ravager encounter, kill credit | 1 OK, 2 MISSING | `authored-world-callbacks.json:4504`, `native-death-bindings/dark-trails.json:25` |
+| Three chests and notebook hand-in | OK | `reward-claim-variants-00000-00099.json:1`, `reward-claims-00100-00199.json:1`, `shared-reward-callbacks.json:355` |
+| Sholley, Roswitha and corpse | 1 OK, 1 MISSING | `shared-reward-callbacks.json:759`, `dark-trails.json:484`, `authored-world-callbacks.json:4551` |
+| Pollen and séance teleport | 2 MISSING | `shared-reward-callbacks.json:396,446` |
+| Ghost and Terrence | 1 OK, 1 WRONG | `dark-trails.json:624,601` |
+| Shargon encounter and final outfit | 1 WRONG, 1 OK | `r4_boss_fights.json:888,1100`, `shared-reward-callbacks.json:3948` |
+
+**PostgreSQL — test not run.** `quest_full_dark_trails_quest::dark_trails_entry_to_sewer_repairs` remained compiling after approximately two hours. No execution duration or pass claimed.
+Prepared Premium, starter equipment, progression context, NPC proximity and travel between native plants. No SQL quest progress.
+`cargo fmt --check` passed. `cargo check` passed in 45m 24s. Clippy not run.
+**Content fixes** None. No definition or published pin changed.
+
+**SERVER/JSON** No quest-specific gameplay facts found hard-coded in production Rust. Missing mechanics and unbound content follow.
+- GAP server — `dark-trails.json:22` has no native twenty-repair writer or 120-second reset. Crystal `actions_the_ancient_sewers.lua:24–38`.
+- GAP content — `quest-batch3-b-oramond.json:1095,1220` permits early reporting without twenty repairs. Fandom requires twenty.
+- GAP content — `dark-trails.json:508,614` and Oramond door flags lack identified native door bindings. Crystal `door_quest.lua:270–285`.
+- GAP content — `dark-trails.json:424` requires “ritual” where Fandom specifies “abandoned sewers”. Adding an alias requires updating the pinned rule inventory.
+- GAP content — `authored-world-callbacks.json:4457,4504` lacks the necrometer passage. Crystal `movements_necrometer_tile_access.lua:12–14`.
+- GAP server — `encounters-00000-00107.json:1` describes Ravager’s timed exit without an identified live lever encounter. Crystal requires four players, four jars and a five-minute exit.
+- GAP content — `dark_trails_world_bindings.rs:131–133` records skipped corpse-room ground 20658, preventing normal access.
+- GAP content — `shared-reward-callbacks.json:396,446` lacks personal pollen harvesting and séance relocation. Crystal `actions_blue_pollen.lua:12–31`, `barnabas_dee.lua:119`.
+- GAP content — `dark-trails.json:601` grants hideout access without Fandom’s minotaur task.
+- GAP server — `r4_boss_fights.json:1100` requires five instead of Fandom’s four or five. Shargon’s growth and trap reactions also lack identified live bindings.
+
+**Evidence row** `oteryn:quest.dark_trails_quest | Slice | quest_full_dark_trails_quest::dark_trails_entry_to_sewer_repairs | Fresh entry through five native roots, Chavis reward replay refusal, Beggar King and premature sewer-access refusal; execution unverified.`

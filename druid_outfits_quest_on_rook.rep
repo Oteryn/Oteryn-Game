@@ -1,0 +1,44 @@
+**VERDICT COMPLETE** — the full Rookgaard reward journey is playable and PostgreSQL-proven.
+
+**Pushed SHA** `2cf8155c158003d625261d4349445eb00ce8571f`  
+Branch `claude/happy-davinci-ijz3wy-qa-druid-outfits-quest-on-rook` — remote verified, no PR.
+
+### Audit
+Sources checked against [Crystal 201189f8, Tom](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/tom.lua#L230-L255) and [Tibia Fandom](https://tibia.fandom.com/wiki/Druid_Outfits_Quest_on_Rook/Spoiler).
+
+| Step | Result | Oteryn evidence |
+|---|---|---|
+| Tom placement, level 0, no prerequisite quest | OK | `placements-01000-01201.json:1`, `quests-00100-00199.json:1` |
+| Premium exchange enforcement | MISSING | `shared-reward-callbacks.json:6389` |
+| Greeting | WRONG | `shared-reward-greetings.json:1282` |
+| `addon` starts stage 1 | OK | `shared-reward-callbacks.json:6438` |
+| `paws` or `bear paws` opens confirmation | OK | `shared-reward-offers.json:10297` |
+| Insufficient paws refused, topic reset | OK | `shared-reward-callbacks.json:6429` |
+| `yes` consumes 50 bear and 50 wolf paws, grants addon 1, stage 2 | OK | `shared-reward-callbacks.json:6389` |
+| Repeat reward refused | OK | `shared-reward-callbacks.json:6398` |
+| Farewell | WRONG | `shared-reward-greetings.json:1283` |
+
+**Counts after fixes — 6 OK, 2 WRONG, 1 MISSING.** No additional Rook reward, kill requirement, lever, door, teleport, chest or timer.
+
+### PostgreSQL
+`quest_full_druid_outfits_quest_on_rook::druid_outfits_quest_on_rook_full_journey`
+```text
+POSTGRES_CASE_COMPLETED druid_outfits_quest_on_rook_full_journey duration=83.494614899s success=true
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1269 filtered out; finished in 83.50s
+```
+Prepared Premium, published Tom position and carried paws. No SQL progress writes. Both missing-payment and fresh replay refusals passed.
+The standard shards exceeded memory. The successful run used an isolated test mount with unchanged production code and fixtures.
+Formatting, dispatch check and Clippy passed. Cloud Rust 1.100.0 was used. The environment validator separately reported missing Rust 1.100.1.
+
+### Content fixes
+Restored Tom’s instructions, successful exchange reply, missing-item reply, topic reset and blue effect. Only the two quest callback rows changed. Quest definition and published pins remain unchanged.
+
+### SERVER/JSON
+- Hard-coded production quest facts — clean. Missing server mechanics — clean.
+- Unused gameplay data — `quests-00100-00199.json:1` Premium metadata does not gate this exchange. Offer `storage.set` at `shared-reward-offers.json:10309` is unused by `offer_match.rs:107–113`.
+
+**GAP — content:** `shared-reward-greetings.json:1282–1283` uses generic greeting and farewell instead of Tom’s source dialogue. Shared NPC content is outside scope.
+**GAP — no certain source:** `shared-reward-callbacks.json:6389` permits exchange without a Premium check. Fandom specifies Premium, Crystal omits the exchange gate, and the outfit itself requires Premium. Left unchanged.
+
+**Evidence row**  
+`oteryn:quest.druid_outfits_quest_on_rook | Journey | quest_full_druid_outfits_quest_on_rook::druid_outfits_quest_on_rook_full_journey | Tom’s complete Rook paws exchange through addon 1, including missing-payment refusal and repeat-claim rejection.`

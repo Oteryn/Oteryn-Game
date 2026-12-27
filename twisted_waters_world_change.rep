@@ -1,0 +1,42 @@
+**VERDICT BROKEN — Slice coverage only**
+
+**Pushed SHA** `fd6e84147507f3d70b4e6ce168e567d6b6841a2a`  
+Remote branch verified. Exact requested base and author confirmed.
+
+**Audit — 7 OK, 2 WRONG, 3 MISSING**
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Lake and Yawno placement | OK | `placements-01000-01201.json:1` |
+| Premium access requirement | MISSING | `item_craft/conversion.rs:442` |
+| Yawno lake-status dialogue | MISSING | `npcs-01000-01295.json:1` |
+| Guide lake-status dialogue | MISSING | `dialogues-00000-00499.json:1` |
+| Owned corpse debit and credit | OK | `item_craft/twisted_waters.rs:139` |
+| Reach 1,000 deposits | WRONG | `item_craft/conversion.rs:821` |
+| Server-save lake transitions | OK | `world-change/src/contribution.rs:41` |
+| Dirty-water fishing and bait | OK | `item_craft/conversion.rs:559` |
+| Shimmer Swimmer reward | OK | `item_craft/twisted_waters.rs:51` |
+| Spent-water refusal and recovery | OK | `item_craft/conversion.rs:485` |
+| 20-hour cooldown and 50-fish achievement | OK | `item_craft.rs:1364` |
+| 1,000-catch exhaustion | WRONG | `world_event/changes.rs:359` |
+
+Sources checked against Crystal `201189f8` fishing scripts, Yawno and Guide Tiko, Fandom revisions 844910/935150, and owner-approved deviations in `WORLDCHG-Q.md:391`.
+
+**Test** `quest_full_twisted_waters_world_change::corpse_deposit_consumes_lake_tile_until_save`  
+**Test not run.** Compilation exceeded one hour before the Cloud environment disconnected. No PostgreSQL duration or passing result. Formatting passed.  
+Prepared native shoreline, rod, two worms, two aged corpses and reset calendar. No SQL quest-progress writes.  
+**Content fixes** None. No definition or published pin changed.
+
+**SERVER/JSON**
+- Rust facts → `content/craft/twisted-waters.json` — `item_craft.rs:657` water IDs 12561–12563, `twisted_waters.rs:21,120,129,136` spent offset 3, deposit recipe and floor 7.
+- Rust facts → `content/encounters/world-changes/twisted-waters.json` — `daily.rs:445` floor −7, `item_craft.rs:1369` Biodegradable key and threshold 50, `owner.rs:34,311` resource and change keys.
+- Unread gameplay JSON — `quests-00300-00351.json:1` disabled ten-deposit recipe and completion; `owner-catalogue.json:2085–2108` duplicated binding skipped by `changes.rs:101`.
+
+**GAP server** `conversion.rs:821`, `terrain.rs:1009` — deposits remove water. The native map has 499 placements per channel against 1,000 required. Preserve water after debit. Fandom spoiler and Crystal fishing rules.  
+**GAP server/content** `npcs-01000-01295.json:1`, `dialogues-00000-00499.json:1` — missing phase-sensitive Yawno and Guide replies. Fandom transcripts.  
+**GAP server** `conversion.rs:442` — no local Premium gate found. Fandom requires Premium.  
+**GAP server** `changes.rs:359` — no shared 1,000-catch exhaustion counter. Fandom requires fishing to stop and the lake to clean at save.  
+**GAP server** PostgreSQL verification blocked by `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`.
+
+**Evidence row**  
+`oteryn:quest.authored.twisted_waters_world_change | Slice | quest_full_twisted_waters_world_change::corpse_deposit_consumes_lake_tile_until_save | Native clean-lake refusal, corpse debit, disappearing water, second-deposit refusal and next-save recovery; execution unverified.`

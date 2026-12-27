@@ -1,0 +1,40 @@
+**VERDICT SLICE** — Eclesius has no playable assistant progression. Only the independent blender is implemented.
+
+**Pushed SHA** `f74ec9c8717d1ed346d8c10dd3423d83e17559bd` — remote delivery verified on the requested branch.
+
+**Audit** — 2 OK, 1 WRONG, 9 MISSING. Sources checked against Crystal `201189f8` and Fandom’s [quest](https://tibia.fandom.com/wiki/The_Scatterbrained_Sorcerer_Quest) and [spoiler](https://tibia.fandom.com/wiki/The_Scatterbrained_Sorcerer_Quest/Spoiler).
+
+| Step | Status | Evidence or gap |
+|---|---|---|
+| Requirements | OK | `quests-00200-00299.json:1` — level 0, free account, no prerequisite |
+| Magic Door | MISSING | Crystal `magic_door.lua:3–24` has entrance and return teleports |
+| Assistant acceptance | WRONG | `dialogues-00000-00499.json:1` always refuses, including eligible players |
+| Sweep | MISSING | Three selected furniture cleans have no bindings |
+| Gather ingredients | MISSING | No collection progression |
+| Blend | OK | `qready1-crafts.json:138–236`, five ingredients produce one Fish Flakes |
+| Feed and report | MISSING | No bowl interaction or report |
+| Exterminate | MISSING | No three-bat credit or cat protection |
+| Commission dark hat | MISSING | No Irmana exchange for one leather and two wings |
+| Return hat | MISSING | No Eclesius hand-in |
+| Completion and payout | MISSING | No once-only 1,000 gold and 2,000 XP delivery |
+| Journal | MISSING | No active mission tracks |
+
+The recorded Oteryn adaptation deliberately omits Polish, Prevent, daily repetition and missions 2–6 (sandals, matchmaking, books, potion and frog). These omissions are excluded from the defect counts.
+
+**PostgreSQL test** `quest_full_the_scatterbrained_sorcerer_quest::assistant_offer_and_blender_slice` — **test not run**. Three compilation attempts exhausted container memory, including the smaller shard. Verbatim blocker `signal: 9, SIGKILL: kill`. No execution duration or pass claimed.
+Prepared level 8, free account, NPC position and five laboratory inputs. No SQL progress writes.
+Formatting and cargo check passed. Strict Clippy failed on 602 existing shard warnings, none in the new file.
+
+**Content fixes** — None. No quest definition or published pin changed.
+
+**SERVER/JSON**
+- Production Rust quest facts — clean.
+- Unexecuted JSON — `definitions/quests-00200-00299.json:1` and `missions/completion-binding-plan.json:1` describe eight disabled stages without runtime bindings.
+- Generic dialogue, collection, item-use, kill and reward mechanics exist in `authored_bindings.rs:65–89`. No quest-specific implementation is active.
+
+**GAP — server:** Magic Door routing is absent. Crystal `magic_door.lua:3–24` defines the expected teleport behavior.
+**GAP — content:** `dialogues-00000-00499.json:1` reproduces Crystal’s unconditional refusal instead of Fandom’s assistant offer.
+**GAP — content:** `completion-binding-plan.json:1` leaves stages s1–s8, journal and payout unbound. Fandom and the recorded Oteryn recipe establish the intended sequence.
+**GAP — no certain source:** Exact selected furniture targets and cat-failure behavior for the shortened route remain unspecified.
+
+**Evidence row** `oteryn:quest.the_scatterbrained_sorcerer_quest | Slice | quest_full_the_scatterbrained_sorcerer_quest::assistant_offer_and_blender_slice | Checks blocked assistant dialogue and independent blender consumption, output and replay refusal; PostgreSQL execution pending.`

@@ -1,0 +1,40 @@
+**VERDICT SLICE** — Feaster of Souls is incomplete. The first missing selected objective is the Burial Shroud.
+
+**Pushed SHA** `c2761cff8c105129d82638c2c2429bf65352f29a`  
+Branch `claude/happy-davinci-ijz3wy-qa-feaster-of-souls-quest` verified remotely. No PR.
+
+**Audit — 23 selected stages: 15 OK, 2 WRONG, 6 MISSING**  
+Sources checked: [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/feaster_of_souls), [Fandom walkthrough](https://tibia.fandom.com/wiki/Feaster_of_Souls_Quest/Spoiler), recorded Oteryn adaptations. OK denotes authored coverage, not runtime proof.
+
+| Stages | Status | Evidence under `content/quests/` |
+|---|---|---|
+| 1. Norbert, Premium, level 250, Death Knell | OK | `npc-callbacks/questpc7-programmes.json:1140` |
+| 2. Carlin, Ghostlands, Dark Cathedral bells | OK | `questpc7-world-callbacks.json:17644,17711,17778` |
+| 3–4. Skull, flower, potion, Brain Grounds | OK | `questpc7-world-callbacks.json:17844,17899,17964` |
+| 5–6. Scalpel, 20 probes, purifier, 20 souls | OK | `questpc7-world-callbacks.json:18037,18169,18238`, NPC rows `1186,1339,1385` |
+| 7. Cerebellums and Brain Head | OK | `world-callbacks/q115-feaster.json:576`, death binding `:127` |
+| 8. Burial Shroud | MISSING | `definitions/quests-00100-00199.json:1`, record 41 |
+| 9. Netherworld passage | WRONG | `world-callbacks/q115-feaster.json:1093,1133` |
+| 10–12. Unaz, Irgix, Vok and Skull Coins | OK | `world-callbacks/q115-feaster.json:831,732,930`, loot shards `00500` and `01000` |
+| 13–17. Spectulus through Thaian victory | MISSING | Definition record 41, no executable sequence |
+| 18–22. Vengoth, three bosses, Pale Worm | OK | `world-callbacks/q115-feaster.json:1029,1061,5,140,265,1235,390` |
+| 23. Final report and rewards | WRONG | `npc-callbacks/questpc7-programmes.json:1249` |
+
+**Test** `quest_full_feaster_of_souls_quest::norbert_to_brain_head_postgres` — **test not run**. Four builds hit the 16 GiB memory limit (`SIGKILL`) before execution. No PostgreSQL duration or pass claimed.  
+Prepared level, Premium, travel positions, skull, Grave Flower and backpack. The case covers the sampling prefix, replay refusals, premature final report, Brain Head admission, kills, credit and timed exit.  
+Formatting, sharded `cargo check --tests` and library Clippy passed. Environment validation separately reported missing Rust 1.100.1. PostgreSQL snapshot passed.  
+**Content fixes** None. No definition or published pin changed.
+
+**SERVER/JSON**  
+GAP server — `world_callbacks.rs:2044–2057` hard-codes Vengoth STEP/player, empty state and return behavior plus source URLs. These belong in `world-callbacks/q115-feaster.json`.  
+GAP server — `world_callbacks/phase.rs:195–201` hard-codes record 41’s historical source digest. It belongs in `world-callbacks/feaster-phase-routes.json`.  
+GAP content — `world-callbacks/qworld-feaster.json:5,60` contains two unread predecessor rows. The loader reads `feaster-phase-routes.json` instead.  
+GAP content — Definition `:1#/records/41` lacks native journal lowering and omits Fandom’s Lion’s Rock, Sea of Light, Ramoa and Vengoth prerequisites by chosen approximation.  
+GAP server — `questpc7-world-callbacks.json:17899–18037` collapses extraction, early exploration and blister sampling. Fandom specifies separate extract, exploration and timed damage-triggered sampling.  
+GAP content — Definition record 41 stages 8–9 lack Norbert’s next mission, stump → yarn → ghostly water → loom → shroud, three further bells and equipped-shroud admission.  
+GAP server — `q115-feaster.json:576,732,831,930` supplies room timers but lacks the source retry cooldowns and Brain Head group-entry sequence.  
+GAP content — `q115-feaster.json:1173` permits Barren Drift transport without Spectulus, Thaian, third bell circuit, three coins, 100 crystals, Raw Eye or Prospectre.  
+GAP server — `q115-feaster.json:5,140,265,1235,390` omits Fandom’s complete linked combat, colored vortices, Fear subroom, two-toll labyrinth, Greater Hex and Weak Spot mechanics.  
+GAP content — `native-death-bindings/q115-feaster.json:123–124` and shared `content/encounters/prepare-death-rewards.json:53` grant Beyonder early. Fandom awards it at Norbert’s report, which also currently bypasses Thaian.
+
+**Evidence row** `oteryn:quest.feaster_of_souls_quest | Slice | quest_full_feaster_of_souls_quest::norbert_to_brain_head_postgres | Authored Norbert-to-Brain-Head coverage with refusal and credit assertions, awaiting PostgreSQL execution.`

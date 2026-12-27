@@ -1,0 +1,39 @@
+**VERDICT SLICE** — Wyda’s exchange is implemented, but the complete quest and both achievement paths are unfinished.
+**Pushed SHA** `e2250701df23483f5b5456bcf62421ed5022a5e3` — remote verified, requested branch only.
+
+### Audit — 6 OK, 2 WRONG, 4 MISSING
+Sources: [Crystal Wyda](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/wyda.lua#L69-L125), [Crystal spider death](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/scripts/creaturescripts/monster/giant_spider_wyda_death.lua#L3-L9), [Fandom walkthrough](https://tibia.fandom.com/wiki/Bored_Mini_World_Change/Spoiler).
+`B` = `content/quests/authored-bindings/r4_d06_bored_mini_world_change.json`
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 0, free account, no prerequisite | OK | `quests-00100-00199.json:1` |
+| Daily world-change selection | OK | `world-changes/runtime.json:5–9` |
+| Event announcement | MISSING | `world-changes/owner-catalogue.json:95–138` |
+| Wyda at Green Claw Swamp | OK | `placements-01000-01201.json:1` |
+| Bored greeting, quest and farewell | WRONG | `dialogues-00500-00858.json:1`, B:44 |
+| Blood Herb prompt | OK | B:51–87 |
+| Decline and missing-herb refusal | OK | B:124–127,156–190 |
+| One herb for broom or Teddy | OK | B:105–152 |
+| Repeat hand-ins during event | WRONG | `quest_state/writer.rs:1910–1930` |
+| Torn Treasures on Teddy | MISSING | B:113,142–150 |
+| Fake Giant Spider encounter | MISSING | `world-changes/owner-catalogue.json:134–138` |
+| Someone’s Bored kill credit | MISSING | `personal-events/r4_crystal_world_events.json:23–29` |
+
+No lever, door, teleport, chest or separate item-use requirement was found.
+
+**PostgreSQL test not run.** `quest_full_bored_mini_world_change::wyda_active_day_herb_exchange` — no test duration or passing result. PostgreSQL preflight passed. The Cloud environment disconnected during compilation.
+**Hard blocker:** `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+Prepared an active reset, nearby Wyda and two carried herbs. The test asserts dialogue, refusal, stored progress, exact weighted payout and refused replay. Formatting completed. Cargo check was interrupted and Clippy remains unverified.
+**Content fixes:** None. The original opening is pinned by an existing test. No definitions or published pins changed.
+
+**SERVER/JSON** — Quest values come from JSON. `authored_bindings/occurrence.rs:110` hard-codes the binding filename, which belongs in the content catalogue. The recipe’s stages s2–s4 and reward intents at `quests-00100-00199.json:1` lack executable completion bindings.
+
+**GAP [content]** `owner-catalogue.json:95–138` — missing event announcements and active illusion-spider placement. Fandom identifies the vicinity, without a complete spawn specification.
+**GAP [server]** `occurrence.rs:117–150` — ordinary opening remains available without event-specific dialogue. Fandom requires bored responses.
+**GAP [server]** `writer.rs:1910–1930` — one exchange per reset prevents Fandom’s repeated hand-ins. The authored once-only approximation is recorded.
+**GAP [server]** `reward_callbacks/weighted_exchange.rs:57–58` — weighted rewards prohibit achievement grants. Fandom requires Torn Treasures on Teddy.
+**GAP [server]** `r4_crystal_world_events.json:23–29` — no fake-spider kill completion or Someone’s Bored grant. Crystal death script lines 3–9 specify credit.
+**GAP [no certain source]** `quests-00100-00199.json:1` — guaranteed post-kill Teddy recipe conflicts with the live weighted exchange and Fandom. Requires reconciliation.
+
+**Evidence row** — `oteryn:quest.bored_mini_world_change` | Slice | `quest_full_bored_mini_world_change::wyda_active_day_herb_exchange` | Active-day Wyda dialogue, missing payment, weighted exchange and replay refusal, pending PostgreSQL execution.

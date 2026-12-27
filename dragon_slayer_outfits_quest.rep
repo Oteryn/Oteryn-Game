@@ -1,0 +1,36 @@
+**VERDICT SLICE** — The six-step authored trial exists. Both Fandom addons are explicitly excluded from Oteryn’s adaptation.
+
+**Pushed SHA** `78936ddf85d084708b93e40d28b4bff223d6cf3f` — remote verified.
+
+**Audit — OK 6 · WRONG 0 · MISSING 2**
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Premium, level 0, no prerequisite, accept trial | OK | `shared-reward-callbacks.json:2979–3020` |
+| Kill 20 Dragons | OK | `kill-counters/r4_native.json:6–11` |
+| Kill 20 Dragon Lords | OK | `kill-counters/r4_native.json:15–20` |
+| Collect 10 green dragon scales | OK | `shared-reward-callbacks.json:2952–2953` |
+| Collect 10 red dragon scales | OK | `shared-reward-callbacks.json:2956–2957` |
+| Report, consume scales, receive base outfit | OK | `shared-reward-callbacks.json:2920–2976` |
+| First addon | MISSING | Explicitly excluded by authored recipe |
+| Second addon | MISSING | Explicitly excluded by authored recipe |
+
+Crystal `201189f8` supplies Cyclops dialogue and monster loot, but no Dragon Slayer exchange. [Fandom](https://tibia.fandom.com/wiki/Dragon_Slayer_Outfits_Quest/Spoiler) documents the complete reward chain.
+`definitions/quests-00300-00351.json:1` deliberately replaces the original gold, achievements, breath, materials and Bestiary requirements. No lever, door, teleport, chest or timer is required by the adaptation.
+
+**PostgreSQL — test not run.** The environment disconnected during compilation after approximately 97 minutes. No execution duration or passing result is available.
+`quest_full_dragon_slayer_outfits_quest::dragon_slayer_base_outfit_journey`
+Prepared Premium, NPC position and traded scales sufficient for two exchanges. Tests every credited death, incomplete hand-in, exact deductions, outfit receipt and rejected replay.
+Formatting passed. Cargo check and Clippy remain unverified.
+
+**Content fixes** None. No quest definition or published pins changed.
+
+**SERVER/JSON**
+- GAP server — `npc_command/reward_callbacks/offer_topic.rs:64–65` hard-codes `dragon slayer trial` and `dragon slayer report`. These belong in `content/quests/shared-reward-callbacks.json:2983,2924`.
+- GAP server — `quests/src/quest/reward_callbacks.rs:517–524` supports Drome points, titles and achievements but lacks a Bestiary kill-total predicate for the Fandom exchanges.
+- GAP content — `shared-reward-callbacks.json:2920–3020` has no first-addon exchange for 6,250 kills each, 25M gold, 15 albino leather, 25 draconian steel and 10,000 Drome points.
+- GAP content — Same location lacks the second-addon exchange for 7,500 kills each, 25M gold, Competent Beastslayer, 25 albino leather and 10 trophies of each species.
+- The active trial callbacks and counters have server readers. The authored mission candidate remains inactive in `missions/completion-binding-plan.json:1`.
+
+**Evidence row — pending PostgreSQL execution**
+`oteryn:quest.authored.dragon_slayer_outfits_quest | Slice | quest_full_dragon_slayer_outfits_quest::dragon_slayer_base_outfit_journey | Premium trial, 20+20 credited deaths, staged scale hand-in, exact base outfit and rejected replay; addons excluded.`

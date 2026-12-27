@@ -1,0 +1,40 @@
+**VERDICT SLICE** — The quest cannot be completed from entry to final reward.
+**Pushed SHA** `b4eb603f7f27cfa4f26e4366f2493f6b72aa61a3` — remote verified.
+**Audit** 5 OK · 1 WRONG · 20 MISSING, grouped by gameplay objective.
+
+Sources — [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/25_years_of%20_tibia_quest), [Fandom walkthrough](https://tibia.fandom.com/wiki/25_Years_of_Tibia_Quest/Spoiler), [First Achievement](https://tibia.fandom.com/wiki/First_Achievement).
+References — M = `content/quests/authored-bindings/m03-25-years-time-machine.json`, D = `content/quests/definitions/quests-00200-00299.json:1`, record 67.
+
+| Step | Finding | Evidence |
+|---|---|---|
+| Level 20, Premium, promotion, five blessings | OK | M:65–97, deliberate prerequisites |
+| Thais machine entry | OK | M:17–63 |
+| Flower-gated statues, both directions | OK | M:1325–1456 |
+| Boss lever layout and 20-hour cooldown data | OK | `crystal-lever-candidates.json:1` |
+| Base Formal Dress for damaging players | OK | `crystal-death-routes.json:3`, `quest-grants.json:4` |
+
+**GAP** lines below use Fandom unless otherwise indicated. Oteryn deliberately shortens the historical tour, but its chosen itinerary also lacks execution.
+- WRONG · content · M:103–161 — Free return bypasses the broken-machine repair requirement.
+- MISSING · content · D:s3 — Sarcophagus brushes, album chest and eight papers with shared two-minute cooldown.
+- MISSING · content · D:s3–4 — Falcon Banner painting and album transformation, golden quartz coin digging and first portal consumption.
+- MISSING · content · D:s3–4 — Gear wheel, renewable copper valve, gauge and glass tube collection.
+- MISSING · content · D:s4 — Zao loco, black skull, three painted seals, floating paper and five-soul portal.
+- MISSING · content · D:s4 — Promotion/blessing passage and five remaining coloured skulls.
+- MISSING · content · D:s4 — Edron paper, commemorative coin and Kazordoon door slot.
+- MISSING · content · D:s4 — Calcanea forcefield, potion and painting.
+- MISSING · content · D:s4–6 — Six external paintings and completed eight-picture album.
+- MISSING · server · D:s4 — Colossus painting never grants First Achievement.
+- MISSING · content · D:s4 — Chosen Library, Hive, Zao and Edron landmark progression.
+- MISSING · content · D:s5 — Blue fire, MUD dialogue and challenge admission.
+- MISSING · server · `crystal_death_composition.rs:356` — No four-stage fight covering Rookgaard parcel chains, Thais cakes, Demon Oak moderation and Ferumbras eggs/walls, including failure counters.
+- MISSING · server · `crystal-death-routes.json:3` — Retros Treasure and post-victory purple shortcut.
+- MISSING · content · D:s5–6 — Chosen Lord Retro report and durable completion.
+
+**SERVER/JSON** — `activity_template.rs:879` hard-codes `oteryn:creature.lord_retro` / `LordRetroMonsterDeath`, belonging in `content/encounters/bosses/crystal-lever-candidates.json`. `character_requirements.rs:282` hard-codes the record-67 source pointer already in M:75. D:s2–6 and `completion-binding-plan.json:1` lack executable progression bindings. Missing mechanics are listed above.
+
+**Test** `quest_full_25_years_of_tibia_quest::time_machine_then_white_silk_flower_passage` — **test not run**. Formatting passed. PostgreSQL preflight passed. Compilation disconnected before execution, so no duration or passing result.
+Prepared Premium, promotion, blessings, level, flower and inter-region position. No quest progress SQL.
+**Content fixes** — None. No definition or pin changes.
+**Hard blocker** — `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+
+**Evidence row** — `oteryn:quest.25_years_of_tibia_quest | Slice | quest_full_25_years_of_tibia_quest::time_machine_then_white_silk_flower_passage | Time-machine entry, missing-flower refusal, flower-preserving statue crossing and replay, pending PostgreSQL verification.`

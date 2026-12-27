@@ -1,0 +1,41 @@
+**VERDICT SLICE** — Treasure Hunt Quest cannot currently be played from start to finish.
+
+Pushed `454bb44e2ec42ff273a75180ca45a7fd6e4578d3` to `claude/happy-davinci-ijz3wy-qa-treasure-hunt-quest`.
+**Test not run.** The environment disconnected while compiling dispatch. No PostgreSQL pass or duration was obtained.
+Hard blocker — `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+Test — `quest_full_treasure_hunt_quest::treasure_hunt_both_caches_once`
+Prepared Premium, backpack, Fire Bug, raid paper and reward-room position. No SQL quest-progress writes.
+Content fixes — none. No definition or published pin changed.
+
+**Audit — 3 OK, 0 WRONG, 21 MISSING**
+Sources — [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f871d23597b82caf88fd611454a2ddefb8), [Fandom quest](https://tibia.fandom.com/wiki/Treasure_Hunt_Quest), [walkthrough](https://tibia.fandom.com/wiki/Treasure_Hunt_Quest/Spoiler).
+`D` = `content/quests/definitions/quests-00200-00299.json:1`
+`C` = `content/quests/world-callbacks/m09-treasure.json`
+`B` = `content/quests/missions/completion-binding-plan.json:1`
+
+| Step | Result and evidence |
+|---|---|
+| Pirate raid paper | OK — `content/loot/loot-00500-00999.json:1`, Lethal Lissy |
+| Premium and Nargor access | GAP content — MISSING, D/B, Fandom requires Premium and Shattered Isles access |
+| Fire Bug → encrypted text | GAP server — MISSING, D/B s1, no playable transformation |
+| Wyrdin examination and poem chest | GAP content — 2 MISSING, D/B s2, dialogue and sealed-door reward absent |
+| Carved-tree dig | GAP content — MISSING, D/B s3, no shovel route |
+| Doll ritual, four dice, teleport, pirate remains | GAP server — 4 MISSING, D/B s4–s5, no ritual, code validation, passage or first map piece |
+| Klaus map part and logbook clues | GAP content — 2 MISSING, D/B s5, no Treasure Hunt conversation or chest |
+| Boat part and Mac Noodles crowbar/floor part | GAP content — 2 MISSING, D/B s5, no collection callbacks |
+| Klaus assembly and Waverider passage | GAP content — 2 MISSING, D/B s5–s6, no assembled-map route |
+| Snake, clean deck, sleeping pirates, parrots | GAP server — 4 MISSING, D/B s6, no playable island trials |
+| Skeleton Guard answer 47 and final teleporter | GAP content — MISSING, D/B s6, no admission gate |
+| Three gold ingots | OK — C:49–89, independent once claim |
+| Bejeweled Ship’s Telescope | OK — C:5–46, once claim and completion |
+| Exit and permanent re-entry restriction | GAP server — MISSING, C:5–127, no exit-state binding |
+
+Recorded adaptations in D deliberately remove the hour wait, coin/rum trades and random dice outcomes. The chosen level is zero. M09 separately documents the chest allocation.
+
+**SERVER/JSON**
+Rust — `crates/gameplay/quests/src/quest/world_callbacks/treasure_source.rs:17` hard-codes the BR reward-source URL already held in C:36,80,123.
+Unread gameplay JSON — D and B stages s1–s7 are disabled. The completion candidate contains typed progress only.
+Missing mechanics — ritual/code progression, island trials and exit restriction as listed above. Existing caches require no preceding journey progress.
+
+**Evidence row**
+`oteryn:quest.treasure_hunt_quest | Slice | quest_full_treasure_hunt_quest::treasure_hunt_both_caches_once | Opening refusal and both independent reward claims with movement, replay and range checks; PostgreSQL execution unverified.`

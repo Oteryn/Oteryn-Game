@@ -1,0 +1,38 @@
+**VERDICT SLICE** — The quest is not playable exactly as documented from start to finish.
+**Pushed SHA** `52be8b8e1721af50b02df922ec24dbf9b5514d55` — remote verified, working tree clean.
+**Audit** — Crystal `201189f8`, Fandom pages 64408 and 64410, global deviations and all 46 world selectors checked.
+**Step counts** — 6 OK, 11 WRONG, 1 MISSING, grouped by chapter and entry requirements.
+`N` = `content/quests/npc-callbacks/gravedigger-of-drefia.json`, `W` = corresponding `world-callbacks/gravedigger-of-drefia.json`, `S` = `content/quests/world-callbacks.json`.
+
+| Step | Result | Evidence |
+|---|---|---|
+| Level 50, Premium, no prior quest | OK | N612 |
+| Quest journal | MISSING | `definitions/quests-00200-00299.json:1` |
+| 1.1 Two ghoul snacks | OK | N612–686 |
+| 1.2 Two skeletal hands | OK | N687–764 |
+| 1.3 Heart, teleport, amphoras | WRONG | W5,60 N802 |
+| 1.4 Brain machine, emeralds | WRONG | W256,305 N882 |
+| 1.5 Snake flask | OK | N929,2046,970 |
+| 2.1 Three dragon tears, altar | OK | N1014 W654–827 S9830 |
+| 2.2 Hallowed bones | WRONG | N1087 W923 S9472 |
+| 2.3 Bloodgong and XP | WRONG | W109 S9746 N1277 |
+| 2.4 Chalk and ashes | WRONG | W356 S9404 |
+| 2.5 Key, parchment, three candles | WRONG | W1082,1608 S9513–9635 |
+| 3.1 Tomruk, vials, pagodas, lever | WRONG | N2092–2263 W154,1168 S9786 |
+| 3.2 Oblivion, graves, answers, dig | OK | N2264,2302,1594 W968,600 |
+| 3.3 Copper key, dormitory, servant | WRONG | W465,876 S9704 N1686 |
+| 3.4 Cape, Elyen, flute, chest | WRONG | N2485,2339,2383 W1348,1124 |
+| 3.5 Zarifan, torn scroll, restoration | WRONG | N2447,1864,1910 W828,563 |
+| 3.6 Skull, ritual, Nail Case | WRONG | N1955,2002 W401 S9636 |
+
+**PostgreSQL** `quest_full_the_gravedigger_of_drefia_quest::omrabas_to_brain_heater` — **1 passed, 0 failed, 165.71s**. Isolated test mount after the larger shard exceeded memory. Prepared Premium, level, approaches and external loot. No SQL progress writes. Formatting, library check and Clippy passed.
+**Content fixes** — Added two emeralds, 1,500 XP, one ruby, three black pearls, Gravedigger achievement and all-five-shrine requirement. Callback definitions changed. Published pins untouched.
+**SERVER/JSON** — No quest facts found hard-coded in production Rust. No unread active callback rows found. Donor dialogue captures are reference data. Missing mechanics follow.
+GAP **server** — W305, `world_callbacks/effects.rs:2185` rejects ordinary altar offerings with an item reward. Crystal `actions_brain.lua:3–11` requires both offerings and ground output. PostgreSQL confirmed rejection and the carried-input workaround.
+GAP **server** — W60,876 S9636 lack Fandom’s five-minute exclusive rooms. N2186–2224 lacks Tomruk’s retrieval delay.
+GAP **content** — W5,1608 lack Fandom’s lost-heart and lost-candle recovery dialogue. Quest journal remains hidden at `definitions/quests-00200-00299.json:1`.
+GAP **content** — W923 S9472 omit the large-bone route. W109 S9404 accept one blood/ash interaction instead of Fandom’s four/two. W356 directly replaces chalk instead of producing ground ashes.
+GAP **server** — N2485 records cape progress without the required disguise. W1348 lacks shrine retry failures. W401 lacks Crystal `actions_sacrifice.lua`’s chicken spawn.
+GAP **content** — W514 S9704 permit skipping the dormitory clue. W828 N1864,1910 substitute a complete fragment and separate paper hand-in for Fandom’s torn-fragment combination.
+GAP **no certain source** — Fandom’s infobox lists two rubies, but its walkthrough identifies only one. N1594 grants that documented ruby.
+**Evidence row** `oteryn:quest.the_gravedigger_of_drefia_quest | Slice | quest_full_the_gravedigger_of_drefia_quest::omrabas_to_brain_heater | Fresh Omrabas acceptance through both collecting missions, heart search and replay, brain altar refusal, carried-input alternative and two-emerald hand-in.`

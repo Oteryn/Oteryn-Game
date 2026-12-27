@@ -1,0 +1,42 @@
+**VERDICT SLICE** — Oteryn has an authored campaign, but the full Fandom quest is incomplete and PostgreSQL verification remains unfinished.
+
+**Pushed SHA** `69fae9dd940e02be55691af3de21400bb88af253`
+Branch `claude/happy-davinci-ijz3wy-qa-roshamuul-quest` — remote SHA verified.
+
+**Audit** — 12 OK, 0 WRONG, 14 MISSING or incomplete, grouped by playable objective. OK denotes source inspection, not a passing runtime test.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Requirements, travel | OK | `quests-00100-00199.json:1`, `travel-00000-00058.json:1` |
+| Cave entry, chalk, exit, gravel | OK ×4 | `roshamuul.json:109,453,737,508` |
+| Mixture, water, mortar delivery | OK ×3 | `recipes.json:1`, `roshamuul.json:673` |
+| Traverse, bone collection, plateau, resonance | OK ×4 | `roshamuul.json:5,158,788,862` |
+| Wall crossing and personal Cluster reward | Authored | `roshamuul.json:57,923` |
+
+**PostgreSQL — test not run.** Cargo was still compiling after 65 minutes when Cloud disconnected. No test duration or passing result exists.
+Hard blocker: `Unified exec process failed: exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+Test `quest_full_roshamuul_quest::rebuild_traverse_break_wall_and_claim_solace` was formatted and pushed. Compilation remains unverified.
+Prepared Premium, travel positioning, empty buckets, water and resonating chambers. No SQL quest-progress writes.
+**Content fixes** — none. The personal route and substituted map objects are documented adaptations. Published pins unchanged.
+
+**SERVER/JSON**
+- Rust fact — `world-change/src/counter.rs:75` embeds `"roshamuul"` as a counter key. Its content counterpart is `credited-kills.json:1129`.
+- Unread gameplay recipe — `quests-00100-00199.json:1` has a runtime-disabled approximation. Native callbacks separately implement the personal route.
+- Missing mechanics and bindings follow. Sources are Crystal `201189f8` and [Fandom's walkthrough](https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler).
+
+**GAP — content** `dialogues-00500-00858.json:1` Sandomo lacks mission, gratitude, repair accounting and Cluster exchange.
+**GAP — server** `credited-kills.json:1129` lacks Frazzlemaw and Silencer contribution bindings.
+**GAP — server** `roshamuul.json:508` omits pick mining, failed attempts, respawn and ten successful gravel collections per bucket.
+**GAP — content** `roshamuul.json:158` lacks daily mouthpiece acquisition, horn assembly and wall use.
+**GAP — server** `roshamuul.json:788` lacks shrine desecration, spawn and ten-minute cooldown.
+**GAP — server** `roshamuul.json:862` lacks chamber failure, four raid waves, cooldown and associated achievement.
+**GAP — content** `credited-kills.json:1129` lacks Sight of Surrender credit and Never Surrender.
+**GAP — content** `q115-dream-warden.json:62` Ancient Dreams turn-in lacks its Essence of Dread reward.
+**GAP — content** `authored-world-callbacks.json:14448` tea milestones lack the complete dream delivery and Cluster reward.
+**GAP — content** `q115-dream-warden.json:162` lacks Retched Beginning, Face Your Fears and Not Afraid of the Dark kill/reward loops.
+**GAP — server** `q115-dream-warden.json:162` Mend lacks pond rewards, repetition and achievement.
+**GAP — content** `q115-dream-warden.json:162` lacks Soothing Bad Dreams and its timed reward room.
+**GAP — server** `q115-dream-warden.json:263` Waters lacks the complete lever, Shiversleep and reward-room sequence.
+**GAP — content** `roshamuul.json:923` lacks the First Mate bottle puzzle, dig teleport and skeleton reward.
+
+**Evidence** `oteryn:quest.roshamuul_quest | Slice | quest_full_roshamuul_quest::rebuild_traverse_break_wall_and_claim_solace | Authored mortar, two shared campaign thresholds, personal gates and Cluster replay refusal; execution unverified.`

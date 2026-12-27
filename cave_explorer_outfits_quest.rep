@@ -1,0 +1,38 @@
+**VERDICT SLICE** — the reward chain is implemented, but the full PostgreSQL journey remains unverified.
+**Pushed SHA** `158264fb5b50b711571467382748a9fe0e3e46d4` — remote delivery verified.
+
+**Audit — 9 OK, 0 WRONG, 1 MISSING**
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Premium entrance to the Spike | MISSING | `world-callbacks.json:15052` starts at portal 4227 |
+| Internal Spike portals | OK | `world-callbacks.json:15052–15578` |
+| Gnomargery, level 80, accept hunt | OK | `classic-quest-rewards.json:627` |
+| Kill seven Drillworms in the designated area | OK | `kill-objectives/r4_native.json:164` |
+| Report, earn one fame and 3,500 XP | OK | `classic-quest-rewards.json:669` |
+| Daily cooldown | OK | `shared-reward-offers.json:4452` |
+| Gnommander reward and worthy dialogue | OK | `shared-reward-offers.json:5173` |
+| Base outfit, level 25, 1,000 gold | OK | `classic-quest-rewards.json:283` |
+| Headwear and hook, levels 50/80, 2,000/3,000 gold | OK | `classic-quest-rewards.json:336,563` |
+| Cave Completionist achievement | OK | `classic-quest-rewards.json:619` |
+
+**Test** `quest_full_cave_explorer_outfits_quest::cave_explorer_outfits_journey`
+**test not run** — Cloud disconnected during compilation. No PostgreSQL duration or pass observed.
+Blocker verbatim: `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+Formatting passed. Cargo check passed in 37m 09s. Clippy did not run.
+Prepared level, Premium, travel, carried coins, encounter actors and elapsed time. No SQL quest-progress writes.
+
+**Content fixes** None. Definitions and published pins unchanged.
+
+**SERVER/JSON**
+- `quest_kills.rs:150` hard-codes kill feedback and seven kills. Belongs in `content/quests/kill-feedback.json`.
+- `npc_command/reward_callbacks.rs:1726` hard-codes Gnommander's confirmation word `yes`. Belongs in `content/quests/reward-dialogue.json`.
+- The older 20-creature recipe in `quests-00100-00199.json:1` is explicitly runtime-disabled. Native callbacks supersede it.
+- No missing server mechanic identified for the outfit purchases.
+
+**GAP — content:** `world-callbacks.json:15052` lacks Premium entrance 4226, defined by Crystal `movements_spike_teleport.lua:2,30–46`. Shared Spike content is outside scope.
+**GAP — no certain source:** Fandom specifies 100 total fame. Crystal `gnommander.lua:75–169` charges 100 per grant, deliberately retained in `QUEST_RESOLUTION_2026-11-30_q3.md:24`. Preserved pending reconciliation.
+**GAP — server:** The two hard-coded production facts listed above require owner-side extraction.
+
+**Evidence row**
+`oteryn:quest.cave_explorer_outfits_quest | Slice | quest_full_cave_explorer_outfits_quest::cave_explorer_outfits_journey | Authored 300 earned hunting reports through both addons and achievement, including refusals, pending PostgreSQL execution.`

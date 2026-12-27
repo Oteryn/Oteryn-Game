@@ -1,0 +1,37 @@
+**VERDICT SLICE**  
+Pushed and remote-verified `deb59ca806932ec483d5c3990c14efd2b8e216a6`
+
+**Audit — 6 OK, 1 WRONG, 1 MISSING**
+
+| Step | Status | Evidence |
+|---|---|---|
+| Premium, level 0, no prerequisite quest | WRONG | `content/quests/definitions/quests-00000-00099.json:1` declares Premium, but the claim omits enforcement |
+| Pick opens Hero Cave passage | MISSING | `content/interactions/terrain-tools.json:33` requires action 101, absent from the source tile |
+| Gravestone warning | OK | `region-z14-x129-y123.b3`, (33071,31619,14) |
+| Enter teleporter | OK | `content/world/transitions/teleports-00000-00499.json:1` |
+| Resident Demon | OK | `content/world/spawns/spawns-52000-53999.json:1` |
+| Remove parchment, spawn four Demons | OK | `loop_move/parchment.rs:105–139` |
+| Two-hour seal reset | OK | `4118_seasonal_occurrences.sql:191` |
+| Once-only coffin reward | OK | `reward-claim-variants-00000-00099.json:1` |
+
+Crystal `201189f8` and Fandom agree on the bag containing Key 6010, Bone, two Talons, Stealth Ring and Skull. No NPC dialogue, lever or mandatory kill-credit condition was identified.
+
+**PostgreSQL — test not run.** `quest_full_parchment_room_quest::parchment_room_pick_passage_trap_and_coffin`  
+The test build was interrupted by Cloud disconnection before execution. No PostgreSQL duration or pass claimed. `cargo check` passed in 62m 09s.
+
+**Content fixes:** None. Published pins unchanged.
+
+**SERVER/JSON**
+- Rust `loop_move/parchment.rs:149` fixes the spawn-array length at four. Count belongs in `content/quests/parchment-room.json`.
+- SQL `4118_seasonal_occurrences.sql:160–195` embeds placement, item and two-hour reset facts.
+- Disabled recipe stages and reward subset in `content/quests/definitions/quests-00000-00099.json:1` have no active native bindings.
+
+**GAP — content:** Hero Cave dirt (33094,31626,13) lacks action 101 required for the Fandom pick route. Shared map repair required.
+**GAP — content:** Premium is declared but absent from the claim gate at `bundle_chest.rs:207`. Shared reward-test coordination required.
+**GAP — server:** Move the fixed spawn count and SQL quest facts into content-driven configuration.
+**GAP — verification:** The new case prepares Pick and Rope, probes the entrance and resumes below the missing binding. Runtime behavior remains unverified.
+
+**Evidence row**  
+`oteryn:quest.parchment_room_quest | Slice | quest_full_parchment_room_quest::parchment_room_pick_passage_trap_and_coffin | Entrance probe, prepared downstream position, teleporter, Demon wave, reset deadline, exact bag and replay refusal; PostgreSQL execution pending.`
+
+Hard blocker: `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`

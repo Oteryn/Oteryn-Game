@@ -1,0 +1,35 @@
+**VERDICT COMPLETE — existing Journey found, audit only.**
+
+- Base SHA `ed11e038a7157c3e07427fa22ddb598b7a785a59`, verified.
+- Pushed SHA — none. No changes or push, as instructed for an existing journey.
+- PostgreSQL preflight passed. **Test not run** under the audit-only instruction.
+- Existing test `s06_frosty_sleighs::frosty_upgrades_each_colour_once_per_winterlight_season`.
+
+### Step audit — 8 OK, 0 WRONG, 0 MISSING
+
+| Step | Result | Local evidence |
+|---|---|---|
+| Winterlight seasonal availability, Dec 22–Jan 10 | OK | `world_event.rs:105–109,148–156` |
+| Frosty placement and greeting | OK | `conditional-contacts.json:4`, `dialogues-00000-00499.json:1` |
+| Skull dialogue and colour selection | OK | `npc-offers/frosty-sleighs.json:43–108` |
+| One Percht Skull (30192) per base mount | OK | `npc-callbacks/frosty-sleighs.json:5–47,130–173,255–298` |
+| No Horse Open Sleigh achievement | OK | Same callbacks `:32,157,282`, `reward_claim_mint/quest.rs:858–866` |
+| Next-season variants, one skull each | OK | Same callbacks `:90–128,215–253,340–378` |
+| Third-season finishes, one skull each | OK | Same callbacks `:50–88,175–213,300–338` |
+| Earlier-season prerequisite and replay protection | OK | `winterlight_sleighs.rs:12–65`, callback storage guards |
+
+Crystal `201189f8` confirms base exchanges and nine mount identities. Fandom's *Frosty/Transcripts*, *Winterlight Solstice/Spoiler*, *Percht Skull* and *No Horse Open Sleigh* establish the upgrade sequence and achievement.
+No separate level, kill, lever, door, teleport, chest or preceding quest requirement for this exchange. The marketable skull and Premium event access are external prerequisites.
+
+### Test evidence
+`support/s06_frosty_sleighs_fixtures.rs:103–263` prepares Frosty, ten skulls and reset epochs, drives production NPC commands, and checks all nine mounts, nine receipts, premature upgrades and refused replay.
+Coverage limitation — the existing journey does not independently assert the one-time achievement or actual island access.
+
+### SERVER/JSON
+- **GAP — server** `world_event.rs:106–109,156` hard-codes December 22, January 10 and January season attribution. Move calendar facts into `content/npcs/conditional-contacts.json`. Source — Fandom Winterlight Solstice.
+- **GAP — server** `reward_claim_mint/quest.rs:615–623`, `winterlight_sleighs.rs:12–15,65` bind Frosty to seasonal eligibility and infer predecessors from `_variant`/`_final`. Declare predecessor mounts and season requirements in `content/quests/npc-callbacks/frosty-sleighs.json`. Source — Fandom Sleigh Mounts.
+- Mechanics without server code — none identified. Unread quest JSON rows — none identified.
+- Content fixes — none. Quest definition and published pins unchanged.
+
+**Evidence row**  
+`oteryn:quest.frosty_percht_sleighs | Journey | s06_frosty_sleighs::frosty_upgrades_each_colour_once_per_winterlight_season | Exchanges skulls for all nine sleighs across three Winterlight seasons, checking premature upgrades and replay refusal.`

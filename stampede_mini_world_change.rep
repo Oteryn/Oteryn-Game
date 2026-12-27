@@ -1,0 +1,40 @@
+**VERDICT COMPLETE** — The personal Stampede quest is playable through its final reward. One optional announcement is missing.
+
+**Pushed SHA** `9edbeb6730a72d776209cd74b137a03f6ec02ace`  
+Branch `claude/happy-davinci-ijz3wy-qa-stampede-mini-world-change`, verified against the requested exact base.
+
+### Audit — 8 OK, 0 WRONG, 1 MISSING
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Premium, no minimum level or prerequisite quest | OK | `quests/authored-bindings/qmech-m01c-stampede.json:1` |
+| Daily World Board announcement | OK | `encounters/world-changes/world-board.json:12` |
+| Towncryer announcement | MISSING | `durability/world_event.rs:867–876` |
+| Daily Tiquanda raid, 16 elephants | OK | `encounters/raids/catalogue.json:41040–41080` |
+| Personal STEP entry, five spawns after 1s, 15-minute reset | OK | `qmech-m01c-stampede.json:1` |
+| Five credited Terrified Elephant kills | OK | `quest/authored_bindings/kills.rs:171–200` |
+| Chance of 1–2 tusks | OK | `loot/loot-01000-01360.json:1` |
+| Trail of the Ape God on fifth kill | OK | `achievements/bestiary.json:12` |
+| Guide Tiko collection and completion | OK | `qmech-m01c-stampede.json:1` |
+
+Sources checked against [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8) and [Fandom](https://tibia.fandom.com/wiki/Stampede_Mini_World_Change/Spoiler). Personal entry and collector delivery are documented adaptations in `docs/reference/content-prep/questpc3-m01c/collector-delivery.md:22–43`. No required lever, door, teleport, chest or carried item.
+
+### PostgreSQL proof
+
+`quest_full_stampede_mini_world_change::stampede_mini_world_change_full_journey`  
+**1 passed; 0 failed; 0 ignored; finished in 69.50s.**  
+Prepared Premium, admission and travel positions. No SQL quest-progress writes. Verified every kill, achievement, completion, premature claim refusal and replay refusal.
+Formatting, dispatch library check and Clippy passed.
+
+**Content fixes** — None. No definition or pin changes.
+
+### SERVER/JSON
+
+- Rust facts — `quests/src/quest/authored_bindings.rs:745–759` embeds current/previous Stampede region hashes and three-stage compatibility structure. Belongs in `content/quests/native-facts/authored-bindings.json`.
+- Rust facts — `"stampede"` daily selection and routing keys in `world-change/src/{daily.rs:186,bindings.rs:147,owner.rs:308}` and `durability/world_event/{board.rs:129,changes.rs:150}` belong in `content/encounters/world-changes/owner-catalogue.json`.
+- Unread JSON — `owner-catalogue.json:1664–1665` duplicates achievement and credited-kill facts. Runtime reads `achievements/bestiary.json:12` instead.
+- GAP (server) — `durability/world_event.rs:867–876` lacks Stampede Towncryer activation. Add the Fandom announcement through `content/npcs/towncryer.json`. Nonblocking.
+
+### Evidence row
+
+`oteryn:quest.stampede_mini_world_change | Journey | quest_full_stampede_mini_world_change::stampede_mini_world_change_full_journey | Premium personal entry, timed spawn, five native kills, achievement, Guide Tiko completion and refused premature/repeated claims.`

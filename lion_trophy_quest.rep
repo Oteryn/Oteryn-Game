@@ -1,0 +1,39 @@
+**VERDICT SLICE**
+
+- **Pushed SHA** `7c8ef4206c4f3224e1637a9f3720abd0917f1f5f`
+- Branch `claude/happy-davinci-ijz3wy-qa-lion-trophy-quest`
+- **Test not run.** PostgreSQL preflight passed. The cloud disconnected during compilation. No test duration or pass claimed.
+- Content fixes — none. Quest definitions and pins unchanged.
+
+### Step audit
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Premium, minimum level 0 | OK | `content/quests/definitions/quests-00000-00099.json:1` |
+| Reach Ice Islands, Formorgar Mines 1 | WRONG | `content/quests/shared-access-callbacks.json:4008` requires full completion |
+| Enter Formorgar Mines | OK | `content/quests/shared-access-callbacks.json:3955` |
+| Open eastern chest UID 6219 | OK | `content/interactions/reward_claims/reward-claim-variants-00000-00099.json:1` |
+| Receive one Lion Trophy, one Shard, two Platinum Coins, once | OK | Same reward row, line 1 |
+| Enforce prerequisite through reward | MISSING | Independent reward claim, same row |
+
+**Totals — 4 OK, 1 WRONG, 1 MISSING.** Static audit only.
+
+Sources — Crystal `201189f8`, `data-global/startup/tables/chest.lua:2299–2305`, `npc/hjaern.lua:103–165`, and [Fandom walkthrough](https://tibia.fandom.com/wiki/Lion_Trophy_Quest/Spoiler). No dedicated NPC conversation, mandatory kill, lever or timer is specified.
+
+### SERVER/JSON
+
+- Production Rust quest facts — none found.
+- Missing mechanic — mission-level prerequisite binding through reward.
+- Inactive JSON — `quests-00000-00099.json:1` contains a disabled approximation including a Nightmare kill absent from Fandom.
+
+### GAPs
+
+- **Server** — `durability/quest_world_callback/completed_quests.rs:11` checks full completion. Fandom requires reaching Formorgar Mines 1.
+- **Server** — `reward-claim-variants-00000-00099.json:1` lacks the entry prerequisite binding. The new test targets this apparent bypass, which remains unverified.
+- **Content** — `quests-00000-00099.json:1` retains the inactive Nightmare programme. Fandom proceeds directly to the chest.
+
+**Evidence row**
+
+`oteryn:quest.lion_trophy_quest | Slice | quest_full_lion_trophy_quest::lion_trophy_entry_and_chest_slice | Prepared Premium and native mine position, attempted entry without Ice Islands progress, then walked to the chest and checked exact rewards and replay refusal; execution pending.`
+
+**Hard blocker** `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`

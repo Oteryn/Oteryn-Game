@@ -1,0 +1,34 @@
+**VERDICT SLICE**  
+Pushed SHA `da56ebea9c145e79b72d2ffb522fceea9de73e09` — remote verified.
+
+**Audit — 4 OK, 0 WRONG, 2 MISSING**
+
+| Step | Status | Evidence |
+|---|---|---|
+| Weekly acceptance, chosen level 100, no Premium or prerequisite | OK | `qmech-m01c-falconer.json:1`, `task_board_full.rs:517` |
+| Kill 100 Dragons | MISSING | `quests-00100-00199.json:1` |
+| Purchase base outfit for 100,000 HTP | OK | `task-board-catalogue.json:30–38` |
+| Kill 100 Dragon Lords | MISSING | `quests-00100-00199.json:1` |
+| Purchase both addons for 35,000 HTP each | OK | `task-board-catalogue.json:39–56` |
+| Award Falconer achievement upon completing outfit | OK | `task_board/entitlements.rs:191–208` |
+
+Crystal `201189f8` and Fandom agree on the 170,000 HTP total. Fandom identifies Walter Jaeger as the historical purchase route. No mandatory NPC, lever, door, teleport, chest or item-use step applies today.
+
+Oteryn deliberately chose two hundred-kill objectives. Its native binding implements only weekly acceptance.
+
+**PostgreSQL test**  
+`quest_full_falconer_outfits_quest::falconer_weekly_entry_and_shop_refusals`  
+**Test not run.** The Cloud environment disconnected during compilation. No execution duration or passing result available.  
+Prepared native level 100 and the reset calendar. No SQL quest-progress writes. Covers acceptance, repeated-start refusal, insufficient points and addons before base. Reward replay remains unproved.
+
+**Content fixes** — None. Definitions and published pins unchanged.
+
+**SERVER/JSON**
+- Production gameplay Rust hard-coded Falconer facts — clean.
+- Unread quest progression — `quests-00100-00199.json:1` stages s2–s5 lack executable bindings.
+- GAP [content] `qmech-m01c-falconer.json:1` — route stops at 1/5. Bind both chosen hunts from the recorded recipe.
+- GAP [server] `authored_bindings/task_board_use.rs:27–35` — only weekly acceptance is supported. Shop purchases need receipt-backed quest transitions and completion.
+- GAP [content] `cosmetics/outfits/authoring.json:1997` — Premium metadata follows Crystal, conflicting with Fandom’s free-account outfit. Shared content left untouched.
+
+**Evidence row**  
+`oteryn:quest.falconer_outfits_quest | Slice | quest_full_falconer_outfits_quest::falconer_weekly_entry_and_shop_refusals | Weekly acceptance and premature purchase refusals, pending PostgreSQL execution.`

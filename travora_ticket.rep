@@ -1,0 +1,44 @@
+**VERDICT COMPLETE** — the Travora ticket journey is playable through the return voyage.
+
+**Pushed SHA** `b11aa0d525f6a44856211c52c7008b7ff0fb0ab4`  
+Branch `claude/happy-davinci-ijz3wy-qa-travora-ticket` — verified against the requested base.
+
+### Audit — 6 OK, 0 WRONG, 0 MISSING
+
+| Step | Status | Implementation |
+|---|---|---|
+| Harbor captain offers ticket | OK | `npc-offers/travora-tickets.json:5–15` |
+| Confirm or cancel purchase | OK | `npc-offers/travora-tickets.json:18–26`, `npc-callbacks/travora-tickets.json:228–235` |
+| Pay 1,000 gold and record purchase | OK | `npc-callbacks/travora-tickets.json:237–259` |
+| Enforce 24-hour validity and refuse renewal | OK | `npc_travel/ticket.rs:11–26`, `travora-tickets.json:243–245` |
+| Sail to Travora without further charge | OK | `travel_routes.json:3254–3268` |
+| Tiberius returns player to remembered port | OK | `paid_travel.rs:359–399`, `travel_routes.json:1338–1366` |
+
+Checked Crystal `201189f8` and archived Fandom articles for Character World Transfer, Travora, Petros, Breezelda and Tiberius.  
+All 14 inbound routes have matching returns. No level, Premium, earlier quest, item, kill, lever, door or chest requirement.
+Separate purchase confirmation and free return after expiry are deliberate decisions in `docs/reference/content-prep/cwgeo.md:12`. Sharon’s world transfer is outside this ticket quest.
+
+### PostgreSQL proof
+
+`quest_full_travora_ticket::travora_ticket_full_journey`
+
+```text
+POSTGRES_CASE_COMPLETED travora_ticket_journey duration=71.038711377s success=true
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1708 filtered out; finished in 71.13s
+```
+
+Prepared Darashia dock position and 2,000 bank gold. Verified cancellation, wrong-order confirmation, purchase, rejected replay, both voyages, exact fares and unchanged purchase timestamp. No SQL quest-progress writes.
+Formatting passed. The successful build used reduced-memory compiler settings after two compiler OOM failures.
+
+**Content fixes** — None. No definition or published pin changed.
+
+### SERVER/JSON
+
+- GAP [server] `quest_state/travora.rs:15` hard-codes `oteryn:quest-reward/travora/`. Read the existing prefix from `content/quests/reward-dialogue.json:138`.
+- GAP [server] `paid_travel.rs:360,394` hard-codes Tiberius’s `passage` keyword. It belongs in `content/services/travel/paid-route-rules.json`.
+- GAP [content] `travel_routes.json:1338–1366,3254–3268` and `source_dialogue.json:1794` contain working quest facts outside `content/**`. Move through the shared-content owner.
+- GAP [no certain source] `npc-callbacks/travora-tickets.json:564–602` loads Tiberius’s sale callback, but `offer_match.rs:28` excludes him from the offer. Fandom describes return fares, while `cwgeo.md:12` guarantees free return. Clarify whether to retire the unreachable sale.
+- Missing server mechanics or entirely unread quest JSON — none found.
+
+**Evidence row**  
+`oteryn:quest.travora_ticket | Journey | quest_full_travora_ticket::travora_ticket_full_journey | Purchases the daily ticket through Petros, rejects premature renewal, sails to Travora and returns free through Tiberius to the remembered harbor.`

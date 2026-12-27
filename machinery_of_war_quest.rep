@@ -1,0 +1,38 @@
+**VERDICT SLICE**
+
+Pushed and remote-verified `8fd5dd916a43ace576ffa83622324c1650ed69ed`  
+Branch `claude/happy-davinci-ijz3wy-qa-machinery-of-war-quest`
+
+**PostgreSQL — test not run.** The build remained unfinished after 64 minutes. PostgreSQL preflight passed. No test duration or pass claimed.
+
+**Audit — 7 OK, 2 WRONG, 2 MISSING** (source review, without runtime confirmation)
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 50, free account, no prerequisite | OK | `definitions/quests-00100-00199.json:1` |
+| Baxter’s Orc War briefing | WRONG | `authored-bindings/m01a-starter-talk-routes.json:76` |
+| Buy 44 kits at 100 gold each | OK | `services/trade/trade-00000-00323.json:1` |
+| Four outposts and two walls | OK | `world-callbacks/m07-machinery-repairs.json:5` |
+| Eight ballistae | OK | `world-callbacks/m07-machinery-burn.json:5` |
+| Eight catapults | OK | `world-callbacks/m07-machinery-catapults.json:5` |
+| Six siege tower wheels | OK | `world-callbacks/m07-machinery-wheels.json:5` |
+| Achievement report | MISSING | `npc-callbacks/machinery-of-war.json:17` |
+| War Plans commission | WRONG | `chosen-reward-callbacks.json:2217`, `npc-callbacks/machinery-of-war.json:18` |
+| Blackboard and 1,000 XP report | OK | `authored-world-callbacks.json:4591`, `npc-callbacks/machinery-of-war.json:96` |
+| War Hero completion | MISSING | `missions/completion-binding-plan.json:1` |
+
+**Content fixes:** None. No definition or published pin changes. The exact kit budget, reusable Fire Bug, 60-second fire and finite progression are documented adaptations.
+
+**SERVER/JSON**
+- Production Rust quest facts — none found beyond JSON registration paths.
+- Missing mechanics — no bound final War Hero delivery.
+- Unread JSON — completion candidate and binding plan are explicitly runtime-disabled.
+
+**GAP — content:** Baxter’s Fandom “orc war” keyword returns a reminder. The starter requires “orc-war commission” (`dialogues-00000-00499.json:1`, starter routes:80).
+**GAP — content:** No achievement hand-in or promotion dialogue after the equipment tasks, per Fandom Task 2.
+**GAP — content:** Two War Plans offers use independent tracks and identical keywords. Dispatch rejects ambiguous matches (`npc_command/reward_callbacks.rs:1014`). Runtime impact remains unverified.
+**GAP — content:** War Hero has no canonical achievement match or delivery binding (`completion-binding-plan.json:1`).
+**GAP — no certain source:** Crystal `201189f8` supplies Baxter’s shop and generic tools, without the full Machinery scripts. Original wave and repeat schedules remain outside the chosen recipe.
+
+**Evidence row**  
+`oteryn:quest.machinery_of_war_quest | Slice | quest_full_machinery_of_war_quest::machinery_of_war_through_war_plans | Written to exercise the briefing, 28 field actions, missing-kit refusal, War Plans and XP replay protection; execution pending.`

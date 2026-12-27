@@ -1,0 +1,39 @@
+**VERDICT SLICE** — Both reward routes are written. Hero Cave door enforcement remains unverified.
+
+**Pushed** `b21f2775a806597eb0ad43762175693b7e0ec3bd`  
+Branch `claude/happy-davinci-ijz3wy-qa-beggar-outfits-quest`  
+Verified remote SHA, exact requested parent and author.
+
+**Audit — 13 OK, 0 WRONG, 1 MISSING** after dialogue fixes.  
+Sources: [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8/data-global) and [Tibia Fandom walkthrough](https://tibia.fandom.com/wiki/Beggar_Outfits_Quest/Spoiler).  
+`C` = `content/quests/shared-reward-callbacks.json`
+
+| Step | Status | Evidence |
+|---|---|---|
+| Premium, level 0, no earlier quest | OK | `definitions/quests-00000-00099.json:1` |
+| Hugo introduction | OK | C:6046 |
+| 20 brown cloth | OK | C:5776 |
+| 50 minotaur leathers | OK | C:5934 |
+| 10 bat wings | OK | C:6081 |
+| 30 heaven blossoms | OK | C:5732 |
+| One-day wait and base outfit | OK | C:5595 |
+| Simon introduction | OK | C:5903 |
+| 100 ape fur and 20,000 gold | OK | C:5847 |
+| Immediate female dress | OK | C:5809 |
+| Male potion and five-day beard | OK | C:5692,5640 |
+| Staff assignment | OK | C:6012 |
+| Hero Cave access door | MISSING | C:26 |
+| Staff chest, return, addon and achievement | OK | `reward-claims-00000-00099.json:1`, C:5967 |
+
+**Test** `quest_full_beggar_outfits_quest::beggar_outfits_journey` — **test not run**. Cloud disconnected during compilation. No PostgreSQL duration or pass claimed.  
+Blocker: `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`  
+Prepared Premium, contact positions, ingredients, carried gold and elapsed timers. Staff pickup uses production chest USE. No SQL quest-progress writes.
+
+**Content fixes** — 13 quest-specific replies and six offers, including material instructions, timer guidance, staff directions and Fandom keywords. Quest definition and published pins untouched.
+
+**SERVER/JSON** — No quest-specific production Rust literals found. Generic dialogue, exchange, timer, chest and cosmetic mechanics exist. Door binding is missing.  
+**GAP [content]** `shared-reward-callbacks.json:26` — Door flag exists without a located world binding. Crystal `door_quest.lua:78–82` requires access at `(33165,31600,15)`.  
+**GAP [no certain source]** C:5640 — Deterministic five-day beard follows Crystal. Fandom mentions random additional delay without specifying probability.
+
+**Evidence row**  
+`oteryn:quest.beggar_outfits_quest | Slice | quest_full_beggar_outfits_quest::beggar_outfits_journey | Both outfit routes through staff chest and final achievement, with refusal checks; door access and PostgreSQL execution unverified.`

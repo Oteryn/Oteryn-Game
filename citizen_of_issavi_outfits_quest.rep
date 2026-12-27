@@ -1,0 +1,39 @@
+**VERDICT SLICE** — The outfit rewards are implemented, but a fresh character cannot complete the Wanted prerequisite.
+
+**Pushed SHA** `32c2278375a4a82665aae110cbd219023f64537f` — remote verified.
+
+### Audit
+Sources checked against Crystal `201189f8`, [Fandom outfit quest](https://tibia.fandom.com/wiki/Citizen_of_Issavi_Outfits_Quest/Spoiler), [Kilmaresh Wanted](https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler) and recorded Oteryn adaptations.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 250 and Premium | OK | `shared-reward-callbacks.json:2769` |
+| Eshaya greeting | OK | `shared-reward-greetings.json:456` |
+| Accept Wanted from Eshaya | MISSING | `q115-kilmaresh-investigation.json:93` |
+| Consult Kallimae | MISSING | `m41-kilmaresh.json:4` |
+| Retrieve golden mirror from ornate case | MISSING | `world-callbacks.json:10854` |
+| Blacken mirror and perform masked shrine ritual | MISSING | `world-callbacks.json:10854` |
+| Report Petaris’s innocence | MISSING | `q115-kilmaresh-investigation.json:93` |
+| Three solo boss portals, timers and kill credit | MISSING | `native-death-bindings/kilmaresh.json:4` |
+| Final Wanted report writes s21 | MISSING | `shared-reward-callbacks.json:247` |
+| Base outfit conditional grant | OK | `shared-reward-callbacks.json:2738` |
+| Use one Eye-Embroidered Veil, addon 1 | OK | `shared-reward-callbacks.json:2776` |
+| Use one Tagralt-Inlaid Scabbard, addon 2 | OK | `shared-reward-callbacks.json:2825` |
+| Achievement and completion | OK | `shared-reward-callbacks.json:2845,2880` |
+| Addon confirmation messages | MISSING | `cosmetic_item_use.rs:1349` |
+
+**Counts — OK 6 · WRONG 0 · MISSING 8**
+
+**PostgreSQL** `quest_full_citizen_of_issavi_outfits_quest::wanted_report_required`
+`test result: ok. 1 passed; 0 failed; 0 ignored; finished in 80.94s`
+Prepared level 250, Premium, Eshaya’s published position and both tokens. Verified repeated refusal, retained tokens and no rewards. No SQL progress writes.
+Existing `qengine_l11_issavi_complete_level_story` seeds s21, so successful reward replay remains outside the fresh-save proof.
+
+**Content fixes** — None. Quest definitions and pins unchanged.
+**GAP — content:** `shared-reward-callbacks.json:247` declares read-only s21 without a writer. Implement the Fandom Wanted sequence through its final report in Kilmaresh.
+**GAP — content:** `native-death-bindings/kilmaresh.json:4` lacks Neferi, Hetai and Amenef encounter credit. Crystal’s `actions_portal_minis_kilmaresh.lua:1–45` supplies portal and timer evidence. Fandom specifies 20-hour cooldowns versus Crystal’s 10.
+**GAP — server:** `cosmetic_item_use.rs:1349` publishes feedback only for surveys. Both addon uses need Fandom’s success messages, replacing generic replies at `shared-reward-callbacks.json:2797,2846`.
+
+**SERVER/JSON** — No quest-specific production Rust literals found. Missing s21 writer and addon feedback. The authored recipes in `quests-00100-00199.json:1` and `quests-00200-00299.json:1` are runtime-disabled within this scope.
+**Checks** — Formatting, cargo check and Clippy passed. Snapshot succeeded. Environment validation lacked pinned Rust 1.100.1 and used Cloud Rust 1.100.0.
+**Evidence** `oteryn:quest.authored.citizen_of_issavi_outfits_quest | Slice | quest_full_citizen_of_issavi_outfits_quest::wanted_report_required | Fresh Premium character cannot claim the outfit or consume either addon before the unavailable Wanted report.`

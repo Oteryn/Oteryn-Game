@@ -1,0 +1,42 @@
+**VERDICT SLICE** — Dream Scar’s five-win progression and portal work. The complete quest journey has gaps.
+
+**Pushed SHA** `a3ea3680e1faaabe3de858bf8f9ce59e34ca64cb`  
+Branch `claude/happy-davinci-ijz3wy-qa-the-dream-courts-quest-dream-scar`  
+Exact requested base verified. Only the new test file changed.
+
+### Audit — 14 OK, 3 WRONG, 4 MISSING
+
+| Step | Status | Repository evidence |
+|---|---|---|
+| Level 250, Premium, preceding Court tasks | OK | `quest-handoffs.json:56–156` |
+| Labyrinth mosaic portal | OK | `dream-courts.json:7542–7705` |
+| Dreamelf allegiance dialogue | MISSING | `dialogues-00000-00499.json:1`, `dialogues-00500-00858.json:1` |
+| Arena portal and cooldown | OK | `r4_dream_courts_forms.json:1501` |
+| Five-player lever and fight timer | OK | `r4_boss_fights.json:1129–1257` |
+| Server-save rotation | WRONG | `r4_boss_fights.json:1258` |
+| Plagueroot, Malofur, Maxxenius, Alptramun, Izcandar | OK ×5 | `r4_dream_courts.json:8–147` |
+| Five-win Nightmare portal | OK | `dream-courts.json:6179–6221` |
+| Ten-player final lever and timed curse | OK ×2 | `dream-courts-encounters.json:208–410` |
+| Repeated curse transfers | WRONG | `phase_controller/timed.rs:104–119` |
+| Nightmare Beast credit and base outfit | OK ×2 | `native-death-bindings/dream-courts.json:1`, `shared-reward-callbacks.json:2562–2641` |
+| Dream Catcher, Champion of Summer/Winter | MISSING ×3 | `achievements-00000-00499.json:1` |
+| Powerful Vibrancy unlock | WRONG | `imbuement-unlocks.json:88–94` |
+
+### PostgreSQL
+`quest_full_the_dream_courts_quest_dream_scar::five_arena_wins_unlock_the_nightmare_portal`  
+`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1269 filtered out; finished in 44.75s`  
+Prepared Premium, level, position and champion actors. Verified duplicate kill settlement, four-win refusal, fifth-win access, seasonal forms and six-credit cap. No SQL quest-progress writes.  
+Two Cargo shards exceeded memory. The passing run used an isolated test mount with production code and existing fixtures. Formatting passed.
+
+**Content fixes:** None. No definition or pin changes.
+
+### SERVER/JSON and gaps
+- **GAP — server:** `encounter_phases/timed.rs:30,338,366,436–437,671,778` hard-codes sleep effect 33, 1,000 ms cadence, looks 235/241 and effect 3. Belong in `content/encounters/bosses/timed-phases.json`.
+- **GAP — content:** Farhilorn/Shirtalis have greetings only. Crystal NPC scripts:61–69 and Fandom require allegiance before fighting.
+- **GAP — server:** `boss_room.rs:856` resolves weekdays. Fandom requires the five-boss cycle advancing on every server save.
+- **GAP — server:** `phase_controller/timed.rs:105` excludes previous curse holders until reset. Fandom describes reusable timed transfers.
+- **GAP — content:** Dream Catcher and both 20-win Champion achievements have definitions without award bindings. Fandom achievement pages specify the conditions.
+- **GAP — content:** `imbuement_unlocks.rs:4–12` accepts positive main-quest progress for Vibrancy. Fandom requires completion.
+- **Unread JSON:** No orphan runtime row identified for the requested key.
+
+**Evidence row:** `oteryn:quest.the_dream_courts_quest.dream_scar | Slice | quest_full_the_dream_courts_quest_dream_scar::five_arena_wins_unlock_the_nightmare_portal | Production champion death credit and Nightmare portal eligibility, including duplicate settlement and capped repeat wins.`

@@ -1,0 +1,42 @@
+VERDICT **SLICE** — the quest cannot be completed through the production entry route.
+
+**Pushed SHA** `c81c9d8ce7da46da9ee5759296a70b4a68c6d560` — remote delivery verified.
+
+**Audit** — Crystal `201189f8` scripts, NPC and startup tables, followed by Tibia Fandom’s quest and spoiler. No applicable global deviation found.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 60, free account, no prerequisite | OK | `quests-00200-00299.json:1` |
+| Two magic-wall switches and reset timers | MISSING | `world-callbacks.json:835` |
+| Hidden staircase lever and reset | MISSING | `quests-00200-00299.json:1` |
+| Pick passages | MISSING | `source_bindings.rs:63` |
+| Hall return teleport | OK | `world-callbacks.json:835` |
+| Hidden flame, seal credit and summons | MISSING | `quests-00200-00299.json:1` |
+| Logic switches and flame | OK | `l6-world-puzzles.json:1059–1403` |
+| True Path tiles and flame | OK | `l6-world-puzzles.json:1001,1404–1462` |
+| Blood sacrifice and flame | OK | `l6-world-puzzles.json:856–1000` |
+| Demonrage Warlocks, ordered switches and flame | MISSING | `quests-00200-00299.json:1` |
+| Plague pearl gate | MISSING | `world-callbacks.json:861` |
+| Plague flame and credit | OK | `world-callbacks.json:861` |
+| Queen greeting, six confirmations and kiss offer | OK | `classic_talk.rs:485–521` |
+| Level check, kiss acceptance, teleport and access | MISSING | `classic_talk.rs:501–503` |
+| Seven seal doors | OK | `quest-door-bindings.json:874–952` |
+| Final battle population | WRONG | `spawns-52000-53999.json:1` |
+| Six one-time rewards | OK | `reward-claims-00100-00199.json:1` |
+| Exit teleport and door resets | OK | `world-callbacks.json:755–833` |
+
+**Counts** — 10 OK, 1 WRONG, 7 MISSING.
+
+**PostgreSQL** — `ghostlands_entry_and_reward_slice` — **test not run**. The compiler was killed after exhausting the 16 GiB container (`signal: 9, SIGKILL: kill`, `oom_kill 1`). No passing duration. Formatting passed.
+
+**Content fixes** — None. Only the new test file changed. No published pins changed.
+
+**GAP — content** — `world-callbacks.json:835` lacks Crystal’s first-seal switches, timed closures, staircase, flame and summons.
+**GAP — content** — `source_bindings.rs:63` lacks the Ghostlands pick selectors required by Crystal `tile_pick.lua:13–16`.
+**GAP — content** — `quests-00200-00299.json:1` retains donor evidence without executable Demonrage and pearl-gate interactions.
+**GAP — server** — `classic_talk.rs:501–503` defers final acceptance instead of checking eligibility, teleporting and granting access.
+**GAP — content** — `spawns-52000-53999.json:1` has 4 Banshees, 3 Dragon Lords and 2 Giant Spiders versus Fandom’s 6/2/2.
+
+**SERVER/JSON** — `classic_talk.rs:194–207,488–519` hard-codes Queen keywords, topics and reply keys belonging in `classic-talk.json`. Final acceptance lacks server execution. `classic-quest-branches.json:624–634` contains unreachable acceptance/refusal replies. Imported interaction evidence in `quests-00200-00299.json:1` does not execute.
+
+**Evidence row** — `oteryn:quest.the_queen_of_the_banshees_quest | Slice | quest_full_the_queen_of_the_banshees_quest::ghostlands_entry_and_reward_slice | Unverified PostgreSQL case probing the blocked switches, hall return, premature Queen audience and six isolated reward claims with replay refusal.`

@@ -1,0 +1,40 @@
+**VERDICT SLICE** — The complete quest is not proven playable.
+
+**Pushed SHA** `d5922c608b4b02bf55de6a50b77dd5dbe60fd248`
+Branch `claude/happy-davinci-ijz3wy-qa-ancient-aucar-outfits-quest`
+
+### Audit — 8 OK, 1 WRONG, 2 MISSING
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Premium, level 0, Galthen prerequisite | OK | `qmech-m01c-ancient-aucar.json:1` |
+| Iksupan entrance, level 150 | OK | `shared-access-callbacks.json:668–721` |
+| Internal teleports | OK | `world-callbacks.json:9237–9301` |
+| Ahau lever, arena and cooldown | OK | `crystal-lever-candidates.json:1` |
+| Ahau kill and guaranteed Idol | OK | `loot-00000-00499.json:1` |
+| Idol consumption and base outfit | OK | `item-cosmetic-actions-native.json:5173–5186` |
+| Broken Iks equipment, consumption and addon 1 | OK | `qmech-m01c-ancient-aucar.json:1` |
+| Challenger of the Iks title | WRONG | `character_info.rs:237` |
+| Mitmah Vanguard and addon 2 | OK | `qmech-m01c-ancient-aucar.json:1` |
+| Warrior of the Iks achievement | MISSING | `achievements-00500-00570.json:1` |
+| Final quest completion | MISSING | `qmech-m01c-ancient-aucar.json:1` |
+
+Crystal `201189f8` and Fandom spoiler revision `1045728` reviewed. Death-time settlement instead of the two-minute timer is documented in `questpc3-m01c/CONTRACT-NOTES.md:53–63`.
+
+### PostgreSQL
+`quest_full_ancient_aucar_outfits_quest::ancient_aucar_idol_and_broken_iks_equipment`
+**test not run** — no execution duration. Multiple builds exceeded 16 GiB and the Cloud environment subsequently disconnected.
+Prepared Premium, level 250, arena arrival and four carried armor pieces. No SQL quest progress.
+Formatting and dispatch library check passed before the final extension. Clippy remains unverified.
+Content fixes: none. Published pins unchanged.
+
+### SERVER/JSON
+- GAP server — `character_info.rs:237–238,489` hard-codes Ahau ×1 without equipment. Fandom requires the worn set. Move qualification and text to quest/title JSON.
+- GAP server — `character_info.rs:333–334,462–478` hard-codes Proconsul and Ancient Aucar looks 1598/1597. These belong in title/cosmetic JSON.
+- GAP server — `account_achievement.rs:604–619,646–653` hard-codes Galthen s8 → Mitmah addon 2. Move the dependency into authored quest JSON.
+- GAP server — `quest_grants.rs:216,232,242` embeds the Ancient Aucar addon grant selection. Use the existing cosmetic grant JSON.
+- GAP server — `quests-00200-00299.json:1` declares Warrior of the Iks, but no award callback consumes that intent after both addons. Fandom achievement 541.
+- GAP content — `qmech-m01c-ancient-aucar.json:1` marks every stage incomplete. The recipe’s s6 completion has no executable binding.
+
+**Evidence row**  
+`oteryn:quest.ancient_aucar_outfits_quest | Slice | quest_full_ancient_aucar_outfits_quest::ancient_aucar_idol_and_broken_iks_equipment | Authored Ahau loot, Idol use, equipment, both addon kills and replay checks; PostgreSQL execution unverified.`

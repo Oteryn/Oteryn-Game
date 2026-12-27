@@ -1,0 +1,39 @@
+**VERDICT SLICE** — the mandatory journey stops at the cathedral.
+**Pushed SHA** `27e0b656618c39c3e34a786a396d01001f6f4532` — remote verified.
+**Test not run.** Compilation exceeded 85 minutes before Cloud disconnected and became unavailable.
+Hard blocker — `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+`cargo fmt --check` passed. Compilation, PostgreSQL, cargo check and clippy remain unverified.
+**Content fixes** None. Quest definitions and published pins unchanged.
+
+**Audit — 20 OK, 2 WRONG, 8 MISSING** (source inspection, not runtime qualification).
+Sources — Crystal `201189f8`, [Fandom quest](https://tibia.fandom.com/wiki/The_Order_of_the_Stag_Quest) and [walkthrough](https://tibia.fandom.com/wiki/The_Order_of_the_Stag_Quest/Spoiler).
+D = `content/dialogues/quest-rules/quest-batch3-c-the_order_of_the_stag.json:1`
+W = `content/quests/world-callbacks.json` · Q = `content/quests/definitions/quests-00200-00299.json:1`
+
+| Steps | Result | Oteryn evidence |
+|---|---|---|
+| Lion prerequisite and daytime Kesar writ offer | OK | D |
+| Level 250 and Premium enforcement | WRONG | Q, D |
+| Starlight/pick passage and frozen certificate chest | MISSING ×2 | W:13591 |
+| Crypt exit, Kesar confirmation, boat travel, Demeron proof | OK ×4 | W:13591, D, W:13520–13585, D |
+| Mine discovery and restricted castle access | MISSING ×2 | W:13520–13657 |
+| Hartford assignment, night raid, 20 personal beaks and report | OK ×3 | D, `stag-surface.json:1`, `stag_beaks.rs:39–95` |
+| Eldoran assignment, three corpse uses, report and Warlock mission | OK ×3, MISSING ×1 | D |
+| Banner dialogue, wall use, forcefield travel | OK ×2, MISSING ×1 | D, W:13621 |
+| Lever, waves, special fight mechanics, death credit | OK ×3, MISSING ×1 | `court-warlock-lever.json:4`, `court_warlock.rs:42,170`, `source_deaths.rs:254` |
+| Sword and Bastard, completion flag, decorative chest | OK, WRONG, MISSING | D, Q |
+| Harlan supplies, Demeron repairs, King's Council/addon 2 | OK ×3 | D |
+
+**SERVER/JSON and GAPs**
+- **Server** — `durability/stag_beaks.rs:39,57,88,93` and `npc_command/stag_beaks.rs:18` hard-code stage 6 and/or limit 20. Move to `content/npcs/stag-beaks.json`.
+- **Server** — `world_respawns/night_cycle.rs:12,28,116` embeds block width 8, raid key and 5-second startup delay. Move to `content/quests/native-facts/stag-raid.json`.
+- **Content** — Q/D declare level and Premium without corresponding opening guards. Fandom requires both. Existing shared prerequisite fixtures need coordinated changes.
+- **Server** — W:13591 has only the exit. Crystal `bounac_cathedral.lua:65–151` requires stand, pick, timed descent, Warlock and certificate grant advancing 1→2.
+- **Server** — W:13520–13657 lacks mine advancement 4→5, three corpse bits and forcefield destinations. Crystal `isle_of_ada.lua:50–174` supplies these.
+- **Content** — D lacks demonstrated physical enforcement of upper/lower access and tapestry removal. Fandom describes these. Synchronized gates are deliberately omitted in Q.
+- **Server** — `phase_controller/court_warlock.rs:170–263` lacks player redistribution, damaging terrain and empowerment described by Fandom and Crystal.
+- **Content** — D awards sword and Bastard at 13 without `completes`. Shared predecessor registration is required by `definition-predecessors/README.md:23`.
+- **No certain source** — Fandom lists Brass-Shod Chest, but its delivery trigger is unspecified and Crystal's finale grants only the sword.
+- **Unread JSON** — `order-of-the-stag-death.json:1` explicitly inactive, superseded by the live death binding. `missions/completion-binding-plan.json:1` stages remain disabled.
+
+**Evidence row** `oteryn:quest.the_order_of_the_stag_quest | Slice | quest_full_the_order_of_the_stag_quest::stag_lion_gate_and_etzel_writ_postgres | Prepared prior Lion report, tests prerequisite refusal, writ acceptance, receipt and reminder through stage 1. PostgreSQL execution unverified.`

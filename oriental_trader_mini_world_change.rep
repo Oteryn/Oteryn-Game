@@ -1,0 +1,37 @@
+**VERDICT SLICE**
+Pushed and remotely verified `21f3375b86cf7fcb4ff0b1efcce1df8df5ae0c90`
+Branch `claude/happy-davinci-ijz3wy-qa-oriental-trader-mini-world-change`
+
+**Audit — 6 OK, 0 WRONG, 3 MISSING**
+
+| Step | Result | Evidence |
+|---|---|---|
+| Daily selection, 33%, three ports | OK | `world-change/src/daily.rs:428` |
+| Ship and Yasir placement | OK | `world-change/src/bindings.rs:103` |
+| World board announcement | OK | `durability/src/durability/world_event/board.rs:128` |
+| Towncryer announcement | MISSING | `durability/src/durability/world_event.rs:867` |
+| Greeting and trade keywords | OK | `content/npcs/talk/r4_ordinary.json:318` |
+| Si, Ariki! on opening trade | OK | `durability/src/durability/npc_trade.rs:991` |
+| Creature product sale | OK | `dispatch/src/gameplay_transport/npc_trade_command.rs:695` |
+| Premium requirement | MISSING | `content/quests/definitions/quests-00100-00199.json:1` |
+| Four-stage quest completion | MISSING | `content/quests/missions/completion-binding-plan.json:1` |
+
+**PostgreSQL — test not run.** No execution duration available.
+`quest_full_oriental_trader_mini_world_change::yasir_ship_to_staff_sale`
+The build lost its Cloud connection. `exec-server transport disconnected; failed to resume exec-server session: recovery timed out after 45s`
+Formatting passed. Cargo check was interrupted. Clippy did not run.
+Prepared player placement and the recipe’s Broken Shamanic Staff. The test uses production reset finalization and NPC commands.
+
+**Content fixes** — None. Quest definitions and published pins unchanged.
+
+**SERVER/JSON**
+- Rust facts — `world-change/src/daily.rs:429–432` and `decision.rs:50–53,86–90` encode three towns and their ordering. They belong in `content/encounters/world-changes/owner-catalogue.json`. `durability/src/durability/world_event/changes.rs:209` duplicates those town names.
+- Unexecuted JSON — the quest definition and both completion candidate and binding-plan files at line 1 contain the four-stage recipe without executable dispatch bindings.
+
+**GAP [server]** `world_event.rs:867` omits Yasir’s Towncryer announcement, required by Crystal `towncryer.lua:38` and Fandom.
+**GAP [server]** `npc_trade.rs:991` lacks the quest’s Premium gate. Fandom lists Premium for the event, although the achievement itself is free.
+**GAP [server]** `completion-binding-plan.json:1` lacks stage and completion bindings. The native encounter grants the achievement independently of the authored quest.
+**GAP [server]** `bindings.rs:103` activates Yasir with the ship without Crystal’s 60-second spawn delay (`oriental_trader.lua:65`).
+
+**Evidence row**
+`oteryn:quest.oriental_trader_mini_world_change | Slice | quest_full_oriental_trader_mini_world_change::yasir_ship_to_staff_sale | Selected ship, board, greeting, achievement, staff sale and refusal checks authored; PostgreSQL execution unverified.`

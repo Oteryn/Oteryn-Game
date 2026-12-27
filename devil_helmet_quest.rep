@@ -1,0 +1,39 @@
+**VERDICT COMPLETE — existing Journey found, audit only.**
+
+Base `ed11e038a7157c3e07427fa22ddb598b7a785a59`. Nothing changed or pushed.
+
+The existing PostgreSQL case covers the continuous quest through the alternate Key 3667 route documented by Fandom. The current evidence ledger understates coverage.
+
+**Step audit — 12 OK, 0 WRONG, 0 MISSING**
+
+| Step | Status | Our evidence |
+|---|---|---|
+| Level 30, non-Premium, no prerequisite quest | OK | `quests-00000-00099.json:1` |
+| Obtain silver Key 3667 | OK | `reward-claim-variants-00000-00099.json:1` |
+| Unlock Cyclops room with 3667 | OK | `classic_quest_native_fixtures.rs:2293` |
+| Alternative Cyclops wall lever | OK | `native-scene-callbacks.json:83–229` |
+| Obtain silver Key 3610 | OK | `reward-claim-variants-00000-00099.json:1` |
+| Second player activates pressure plate | OK | `special-tiles.json:73,100–101`, `special_movement.rs:71` |
+| Descend grate, close on departure | OK | `dropdown.rs:51`, `special_movement.rs:103–132` |
+| Refuse level 29, admit level 30 | OK | `map_door.rs:340`, `classic_quest_native_fixtures.rs:2386–2396` |
+| Ascend ladder, unlock laboratory with 3610 | OK | `classic_quest_native_fixtures.rs:2397–2407` |
+| Descend into guarded reward room | OK | `classic_quest_native_fixtures.rs:2408–2410` |
+| Four small sapphires, Devil Helmet, Halberd | OK | `reward-claims-00000-00099.json:1` |
+| Three independent once-only claims and completion | OK | `claim-sets.json:142–155`, `completion_sets.rs:293` |
+
+No mandatory NPC dialogue, kill-credit counter or quest timer. Ordinary travel, combat and optional exits are outside the existing journey's assertions.
+
+**TEST** `classic_quest_native::classic_quest_native_devil_helmet_sewer_and_rewards`  
+Test not run — duration N/A. Your existing-test stop rule applies. PostgreSQL preflight passed. The fixture checks replay refusal, both keys, cooperative entry, level refusal, exact rewards and completion.
+
+**SERVER/JSON**
+- **GAP — server:** `gameplay_transport/composed_admission/objects/dropdown.rs:51` hard-codes sewer appearance `435`. It should consume `content/movement/special-tiles.json:101`, already used by the plate mechanic.
+- Missing server mechanics or unread operational JSON rows — none identified.
+- **GAP — content:** `quest-journey-evidence.tsv:126` still reports Slice despite the existing continuous case. Left untouched as instructed.
+
+**Content fixes:** None. No quest definition or published pin changed.
+
+**Sources:** [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8/data-global), [Fandom walkthrough](https://tibia.fandom.com/wiki/Devil_Helmet_Quest/Spoiler), [Key 3667 alternate route](https://tibia.fandom.com/wiki/Key_3667).
+
+**Evidence row**  
+`oteryn:quest.devil_helmet_quest | Journey | classic_quest_native::classic_quest_native_devil_helmet_sewer_and_rewards | Both keys, cooperative sewer, level gate, laboratory entry, three exact rewards, replay refusal and completion.`

@@ -1,0 +1,41 @@
+**VERDICT SLICE** — The earned route stops at Belongings of a Deceased. Purchased addons complete the outfit and award Beak Doctor.
+
+**Pushed SHA** `be343472c80900919164adba758646cfa3cb4014`  
+Branch `claude/happy-davinci-ijz3wy-qa-afflicted-outfits-quest` verified against the requested base. No PR.
+
+### Audit — 9 OK, 1 WRONG, 1 MISSING
+
+Sources checked against Crystal `201189f8`, Fandom quest and spoiler, item pages, and recorded Oteryn deviations.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Premium, level 0, no prerequisite | OK | `quests/definitions/quests-00200-00299.json:1` |
+| Feverish Citizen raid and six cloth drops | OK | `encounters/raids/catalogue.json:51732`, `loot/loot-00000-00499.json:1` |
+| Consume six cloths for outfit 430/431 | OK | `item-cosmetic-actions-native.json:3499` |
+| Swamp Troll medicine pouch | OK | `loot/loot-01000-01360.json:1` |
+| Ottokar greeting | OK | `dialogues/quests/shared-reward-greetings.json:962` |
+| Medicine dialogue and missing-pouch response | WRONG | `quests/shared-reward-offers.json:8008` |
+| Exchange pouch for belongings, Doctor progress | OK | `quests/shared-reward-callbacks.json:9359` |
+| Open belongings for possible addons | MISSING | `reward_bag_use.rs:240` |
+| Plague Bell, addon 1 | OK | `item-cosmetic-actions-native.json:3716` |
+| Plague Mask, addon 2 | OK | `item-cosmetic-actions-native.json:3685` |
+| Beak Doctor after both addons | OK | `item-cosmetic-actions-native.json:3708,3739` |
+
+No quest-specific lever, door, teleport, chest, timer or kill counter is required.
+
+### PostgreSQL
+
+`quest_full_afflicted_outfits_quest::afflicted_outfits_hunt_exchange_and_addons`  
+**1 passed, 0 failed, 0 ignored — 118.71s.** Real PostgreSQL, isolated test compilation after memory exhaustion on larger shards.  
+Prepared Premium, positioning, encounter spawns and purchased bell/masks. Verified native hunts, consumption, unpaid refusal, bag failure, exact grants and duplicate refusal. No SQL progress writes.  
+Formatting, cargo check and isolated Clippy passed. **Content fixes: none.** No pins changed.
+
+### SERVER/JSON
+
+No quest-specific facts hard-coded in production Rust. Cosmetic rules reside outside `content/**` in `tools/content-schema/native-gameplay/item-cosmetic-actions-native.json:3499–3743`. The chosen five-stage recipe remains unbound in `quests/definitions/quests-00200-00299.json:1`, record 69.
+
+GAP [content] `reward_bag_use.rs:240` — Item 12413 returns `NothingToUse`; neither Crystal’s random draw nor the recorded guaranteed collection alternative delivers addons. Crystal `random_items.lua:2–32,209–218`, Fandom spoiler.  
+GAP [content] `shared-reward-offers.json:8008`, `shared-reward-callbacks.json:9382` — Generic dialogue lacks the source’s pouch-specific prompt and refusal. Crystal `ottokar.lua:61–78`. Shared rows left untouched.
+
+**Evidence row**  
+`oteryn:quest.afflicted_outfits_quest | Slice | quest_full_afflicted_outfits_quest::afflicted_outfits_hunt_exchange_and_addons | Native hunts through Ottokar’s unusable bag, followed by purchased addons through Beak Doctor and replay refusal.`

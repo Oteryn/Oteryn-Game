@@ -1,0 +1,41 @@
+**VERDICT SLICE** — implementation pushed, PostgreSQL proof outstanding.
+
+**Pushed SHA** `8e0fd686a6d2e7e74db33d70a57ab49c7af37422`  
+Remote branch and exact base commit verified. Working tree clean.
+
+### Step audit
+
+| Step | Result | Oteryn evidence |
+|---|---|---|
+| Premium, no level minimum | OK | `definitions/quests-00100-00199.json:1` |
+| Dreamer prerequisite and Follower document | OK | `authored-bindings/dreamers_challenge_journey.json:789` |
+| Brotherhood pledge, Bone Brother, tower access | OK | `npc-callbacks/classic-quest-rewards.json:2819` |
+| Follower use, base outfit | OK | `shared-reward-callbacks.json:1579` |
+| Hyaena, 500 essences, Officer document | OK | `shared-reward-callbacks.json:1521` |
+| Officer use, scythe | OK | `shared-reward-callbacks.json:1717` |
+| Death Dealer, 1,000 essences, Leader and shield | OK | `shared-reward-callbacks.json:1456` |
+| Leader use, cloak, achievement and completion | OK | `npc-callbacks/classic-quest-rewards.json:2885,2963` |
+| Dread Lord, 1,500 essences and achievement | OK | `shared-reward-callbacks.json:1331` |
+| Rank-four tower teleports | OK | `world-callbacks/m07-dreamer-levers.json:342–518` |
+| Diamond lever 3047 and four-second reset | OK | `world-callbacks/m07-dreamer-levers.json:519` |
+| Lower-rank tower teleports | MISSING | See GAP |
+| Diamond levers 3045 and 3046 | MISSING | See GAP |
+| Document-use feedback | WRONG | See GAP |
+
+**Counts** — 11 OK, 1 WRONG, 2 MISSING. Static audit after edits.
+
+**Test** `quest_full_brotherhood_outfits_quest::brotherhood_outfits_full_journey`  
+**test not run** — compilation remained unfinished after 63 minutes. No PostgreSQL duration or passing result. Formatting and JSON selection checks passed. Cargo check was interrupted. Clippy remains unverified.
+
+**Content fixes** — Brotherhood dialogue, promotion feedback, Skull and Bones upon earning both addons, and completion callbacks for either addon order. Quest reward definitions changed. Published pins untouched.
+
+### SERVER/JSON
+
+- GAP server — `quest_callbacks/paid_projection.rs:7` and `quest_world_callback/paid_projection.rs:190` hard-code the Dread Lord scroll callback key. It belongs in `world-callbacks/m07-dreamer-levers.json`.
+- GAP server — `quests/src/quest/world_callbacks.rs:3265` hard-codes rank 4 in the binding digest. Use `native-facts/quest-state.json:7`.
+- GAP server — `cosmetic_item_use.rs:1349` publishes carried reward replies only for surveys. Brotherhood document replies and green effects need delivery per Crystal `actions_documents.lua`.
+- GAP content — Tower routes 3048–3053 absent from `m07-dreamer-levers.json:342`. Crystal `movement_tower.lua:1–11` defines rank-one and rank-two travel.
+- GAP content — Only lever 3047 is bound at `m07-dreamer-levers.json:519`. Crystal `actions_lever_brotherhood.lua:1–54` also defines 3045 and 3046.
+
+**Evidence row**  
+`oteryn:quest.brotherhood_outfits_quest | Slice | quest_full_brotherhood_outfits_quest::brotherhood_outfits_full_journey | Dreamer puzzles and report through Brotherhood documents, both addons, Dread Lord and refused replay, with PostgreSQL execution pending.`

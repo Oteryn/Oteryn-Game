@@ -1,0 +1,38 @@
+**VERDICT SLICE**
+
+Pushed and verified `c68b98948396ee81b89f555978edc9415ff3873a` on `claude/happy-davinci-ijz3wy-qa-hellgate-quest`.
+
+**Audit — 6 OK, 0 WRONG, 2 MISSING** after the content fix.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Elathriel greeting and Hellgate explanation | OK | `content/dialogues/definitions/dialogues-00000-00499.json:1` |
+| Buy copper key 3012 for 5,000 gold | MISSING | `content/npcs/six-region-talk.json:674–680` |
+| Unlock entrance doors | OK | `content/quests/claim-set-predecessors.json:3–16` |
+| Enter through the teleport | OK | `content/world/placements/region-z10-x127-y123.b3`, position 32675,31646 |
+| Use the exit switch | OK, fixed | `content/quests/world-callbacks.json:10181–10203` |
+| Transform all three bridge tiles and reverse | OK | `content/quests/world-callbacks.json:10204–10231` |
+| Relocate bridge occupants | MISSING | `quest_callbacks/execute.rs:1288–1311` |
+| Cross the restored bridge | OK, static evidence | `region-z10-x127-y123.b3`, x32627–32630, y31699 |
+
+Sources: Crystal `201189f8`, `npc/elathriel.lua:193–208`, `actions_hellgate_lever.lua:1–34`, Fandom [Hellgate](https://tibia.fandom.com/wiki/Hellgate), [Key 3012](https://tibia.fandom.com/wiki/Key_3012), [Route:Hellgate](https://tibia.fandom.com/wiki/Route:Hellgate).
+
+Fandom describes a reusable exit route. No separate final chest, personal reward, level, Premium, prior quest, kill quota or timer was established. No applicable recorded deviation was found.
+
+**Test** `quest_full_hellgate_quest::hellgate_exit_bridge` — **test not run**. Duration unavailable. PostgreSQL preflight passed. The first build exhausted memory. The smaller retry disconnected before execution. Formatting passed.
+
+Verbatim blocker: `No execution environment is selected for this turn.`
+
+The test prepares the position beside the exit switch, exercises stale-use refusals, toggles all three tiles, walks across and checks for zero reward mints and quest tracks. No SQL quest progress writes.
+
+**Content fix** Added the exact native lever at `(32625,31698,-11)`, ordinal 1, retaining Crystal action 50027. Quest callback JSON changed. Published pins remain untouched.
+
+**SERVER/JSON** No quest-specific production Rust facts or unread Hellgate JSON rows found. Occupant relocation remains unsupported by the passage callback.
+
+GAP [content] `content/npcs/six-region-talk.json:674–680` — Elathriel lacks the key purchase transaction required by Crystal and Fandom. Shared NPC content is outside scope.
+GAP [server] `quest_callbacks/execute.rs:1288–1311,2258` — occupied closure is refused instead of relocating creatures to `(32630,31699,-10)` as Crystal specifies.
+GAP [server] PostgreSQL execution remains unverified following container loss.
+
+**Evidence row**
+
+`oteryn:quest.hellgate_quest | Slice | quest_full_hellgate_quest::hellgate_exit_bridge | Native exit switch, reversible bridge, stale-use refusals and east-bank crossing; execution unverified.`

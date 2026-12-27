@@ -1,0 +1,41 @@
+**VERDICT SLICE** — The campaign is blocked at Greed’s fog portal. Final rewards remain unproven end to end.
+
+**Pushed SHA** `60ccdf9c3a29e400b32c07354fb5cb30e310fed3`  
+Branch `claude/happy-davinci-ijz3wy-qa-revenant-outfits-quest` verified remotely. No PR.
+
+### Audit — 10 OK, 1 WRONG, 0 MISSING
+Compared Crystal `201189f8` with Fandom’s Revenant Outfits Quest and Soul War Quest spoilers. Counts cover the outfit journey and parent boss progression. Later steps were inspected statically.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Flickering Soul — hi, task, yes | OK | `content/dialogues/soul-war.json:190–204` |
+| Level 250 and Premium requirements | OK | `soul-war-entrances.json:15`, `l13-outfits.json:124–125` |
+| Malice portal, lever, kill and first taint | OK | `soul-war-entrances.json:6`, `soul_war.rs:170–184` |
+| Greed’s rightmost fog portal | WRONG | `soul-war-entrances.json:10`, `paced_movement/blocking.rs:67` |
+| Greed, Spite, Cruelty and Hatred boss bindings | OK | `content/encounters/endgame-entry.json:8–32` |
+| Five taints and fourteen-day expiry | OK | `quests/src/quest/soul_war.rs:12–14,102–104,131–149` |
+| Megalomania defeat | OK | `soul_war.rs:174–181` |
+| Report task and receive Revenant base | OK | `durability/quest_state/soul_war.rs:198–206` |
+| Skull 34075, addon bit 2 | OK | `l13-outfits.json:95–134` |
+| Bracelet 34076, addon bit 1 | OK | `l13-outfits.json:137–183` |
+| Unleash the Beast achievement | OK | `l13-outfits.json:157` |
+
+**PostgreSQL** `quest_full_revenant_outfits_quest::revenant_outfits_to_mirrored_nightmare`  
+`test result: ok. 1 passed; 0 failed; 0 ignored; finished in 191.23s`  
+The isolated test build used the existing support fixtures after two normal builds exhausted memory. Cargo check and formatting passed. Clippy was not run.
+Prepared level 1999, Premium, backpack, NPC proximity, combat damage and travel between locations. No SQL quest progress. Verified early final refusal, Malice credit, blocked portal, refused completion replay and zero rewards.
+
+**Content fixes** — Corrected both item-use messages in `content/quests/npc-callbacks/l13-outfits.json:117,159`. Preserved Crystal’s deliberate addon mapping. No definition shard or published pin changed.
+
+### SERVER/JSON
+- `quests/src/quest/soul_war.rs:12–14,44–52,235–248` — level, duration, flags, XP multiplier and failure pairs belong in `content/quests/soul-war-rewards.json`.
+- `soul_war_dialogue.rs:58–85,177–181` — keywords, ordering, greeting and counts belong in `content/dialogues/soul-war.json`. JSON keyword triggers are bypassed by Rust matching.
+- `soul_war_entry.rs:157–162`, `quest_state/soul_war/entry_clock.rs:92–100` — party limits, level, timers and boss aliases belong in `content/encounters/endgame-policy.json` and `endgame-entry.json`.
+- `character_appearance/quest_grants.rs:246` — Revenant grant revision belongs in `content/cosmetics/quest-grants.json`.
+- The recipe in `definitions/quests-00100-00199.json:1` is explicitly runtime-disabled. Native callbacks own delivery.
+
+**GAP [content/map]** `soul-war-entrances.json:10` — STEP at `(33627,31422,10)` returns `solid_tile`; Crystal `moveevent-soul_war_entrances.lua:7` and Fandom require teleport to `(33887,31188,10)`.
+**GAP [server]** `appearance_change/observation/house.rs:24–35` — appearance-enabled Malice entry refuses the instance snapshot. Boss instances need a valid appearance read. Full attempt failed after 234.19s.
+**GAP [server]** `quest_tool_use.rs:870–881` — carried outfit callbacks send text without Crystal’s Holy Area effect from `usable_outfit_items.lua:26–27,90`.
+
+**Evidence row** `oteryn:quest.revenant_outfits_quest | Slice | quest_full_revenant_outfits_quest::revenant_outfits_to_mirrored_nightmare | Flickering Soul acceptance through Malice, first taint, blocked Greed entrance and refused reward replay.`

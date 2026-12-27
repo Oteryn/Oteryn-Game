@@ -1,0 +1,35 @@
+**VERDICT SLICE** — Krailos Quest cannot be completed. All seven mission chains lack executable progression.
+**Pushed SHA** `d3dd75abfa705488f22423791cfa2883696f4c17` — remote verified.
+**Test** `quest_full_krailos_quest::krailos_starts_and_daily_flask` — **test not run**. Cloud disconnected during compilation after 81 minutes.
+**Blocker** `exec-server transport disconnected; failed to resume exec-server session: exec-server rejected request (-32600): unknown session id bae8ace9-36d7-4f0f-bf51-c6ba18c98edf`
+**Content fixes** None. Quest definition and published pins unchanged.
+
+### Audit — 2 OK, 2 WRONG, 10 MISSING
+Sources checked against [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8/data-global/scripts/quests/krailos), its NPC scripts and [Fandom walkthrough](https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler).
+`Q` = `content/quests/definitions/quests-00100-00199.json:1`, record 66.
+`D` = `content/dialogues/quest-sources/krailos.json:4-6`.
+
+| Status | Step and evidence |
+|---|---|
+| OK | Floating flask, one Shark Teeth, personal 86400-second cooldown — `content/quests/authored-world-callbacks.json:706-757`. |
+| OK | Depot teleport destination matches Crystal — `content/quests/world-callbacks.json:11093-11119`. |
+| MISSING | GAP content — Q/D, Premium admission, no minimum level or prerequisite, quest journal and executable starts. |
+| MISSING | GAP content — Q/D, Larek’s orchid container, underwater sarcophagus map, nest amulet and reports. |
+| MISSING | GAP server — Q, Ghorza’s dry lake, six carafes of five elemental souls, reset, 30 quartz powders and Shaggy Ogre Bag. |
+| MISSING | GAP content — Q, Grubokk’s key 0555, hammer, ten conveyors, two poisoned wells, three mills, five opals and two rust removers. |
+| MISSING | GAP content — Q, Nibble’s twenty frogs, prisoner password, exile doors, weapon delivery, ten repairs, five chips and rusted helmet/shield. |
+| MISSING | GAP server — Q, opposing faction exclusion, progress reset and 20-hour repeat rules. |
+| MISSING | GAP content — Q, Vuzrog’s ten meats, beer, five juices, twelve cookies, cake, five opals and Ogre Chef after three meals. |
+| MISSING | GAP content — Q, Ghorza’s gourd, teeth, five chips, pollen/shell paint, three blessings, hyaena, five rune pieces and Onyx Pendant. |
+| MISSING | GAP content — Q, first meal unlock, 200 combined Ogre Brute/Savage kills and ten vocation-specific great potions. |
+| MISSING | GAP server — Q, simultaneous seven-mission completion and The Call of the Wild achievement. |
+| WRONG | GAP content — `world-callbacks.json:11093`, unconditional depot callback with action 19049 absent from 59 surrounding map regions. Fandom requires Larek’s completion. |
+| WRONG | GAP content — `content/services/trade/trade-00000-00323.json:1`, Ghorza and Mugruu offers lack Fandom’s mission unlocks. |
+
+### SERVER/JSON
+- **Hard-coded production Rust facts** Clean for Krailos.
+- **Missing mechanics** No executable Krailos bindings for lake lifecycle, faction conflict or simultaneous mission completion. Generic callback execution exists in `crates/gameplay/quests/src/quest/world_callbacks.rs:1275,3149`.
+- **Unexecuted JSON** Q explicitly records `WAITING_IMPLEMENTATION`. `content/quests/missions/quest-state-completion-candidate.json:1` has null dialogue and dispatch bindings. The eight-stage approximation is deliberate, so its differing quantities were preserved.
+- **Test preparation** Premium, nearby NPC placement and a fresh character on source flask terrain. No SQL quest-progress writes. Compilation and assertions remain unverified.
+
+**Evidence row** `oteryn:quest.krailos_quest | Slice | quest_full_krailos_quest::krailos_starts_and_daily_flask | Attempts mission starts and checks daily flask reward and replay refusal on source terrain; execution pending.`

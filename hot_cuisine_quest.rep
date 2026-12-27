@@ -1,0 +1,39 @@
+**VERDICT SLICE** — full journey written, PostgreSQL proof outstanding.
+
+**Pushed SHA** `a1eca01480438b5c22352ed742d92aa93433ab06`  
+Branch `claude/happy-davinci-ijz3wy-qa-hot-cuisine-quest`
+
+**Audit** — 23 core steps, 23 OK after correction, 0 WRONG, 0 MISSING by static inspection. Runtime completion remains unverified.
+
+| Steps | Status | Oteryn evidence |
+|---|---|---|
+| August greeting, apprenticeship, level 35, Premium | OK | `quest-batch3-a-hot_cuisine.json:508,4053,6371` |
+| 1–5 Stew, Salad, Wings, Terrorbird, Shake | OK | `hot-cuisine-batch3.json:7,67,127,187,248` |
+| 6–10 Casserole, Peppers, Steak, Fishburger, Cake | OK | `hot-cuisine-batch3.json:309,384,446,506,566` |
+| 11–15 Shrimp Bake, Blackjack, Candy Ball, Elixir, Sauce | OK | `hot-cuisine-batch3.json:635,693,751,807,863` |
+| Annual reset and first-year bonus | OK | `hot_cuisine/calendar.rs:40–60` |
+| Culinary Master after every dish twice | OK | `hot_cuisine.rs:318–346` |
+| Cookbook I and II | OK | `hot-cuisine-books.json:5,48` |
+| Both upstairs doors | OK | `quests-00100-00199.json:1`, `hot-cuisine-batch3.json:566` |
+
+Crystal `201189f8` and Fandom checked. All 15 ingredient lists and dish rewards match Crystal. No required lever, teleport, kill credit or earlier quest identified.
+
+**Test** `quest_full_hot_cuisine_quest::apprentice_to_culinary_master` — **test not run**. The Cloud container disconnected during compilation after approximately 78 minutes. No passing duration available.
+
+Prepared Premium, level, travel, ingredients including typed vials, and spare backpacks. No SQL quest-progress writes.
+
+**Content fix** — restricted 17 unrestricted dish-selection guards to completed apprenticeships, preserving first-menu order and free bonus selection. Dialogue definition changed. Published pins untouched.
+
+**SERVER/JSON**
+- `hot_cuisine/calendar.rs:59` — August `8` belongs in `native-facts/hot-cuisine.json`.
+- `hot_cuisine.rs:150,158–166,378–389` — UTC, dish/topic numbering, reward quantity and reset topic remain encoded in Rust alongside recipe JSON.
+- `npc_rules.rs:788` — literal `Culinary Master` belongs to existing native facts.
+- `character_title.rs:328` — 15 dishes, indices 2–16 and minimum count 1 belong in `title-tracks.json`.
+- `hot-cuisine-batch3.json:939` — duplicate cookbook text is deserialized, while live rewards use the corrected world-callback text.
+
+**GAP [server]** `npc_rules/validate.rs:13–37` — Fandom’s returning greeting and under-level refusal text are absent. The dialogue validator restricts new source references.
+**GAP [server]** `npc_program.rs:496` — durable cooking uses PostgreSQL time. A deterministic full-season execution remains unproved.
+**GAP [verification]** `No execution environment is selected for this turn.` Compilation, PostgreSQL execution and final checks remain outstanding.
+
+**Evidence row**  
+`oteryn:quest.hot_cuisine_quest | Slice | quest_full_hot_cuisine_quest::apprentice_to_culinary_master | Fresh apprenticeship, 15 recipes twice, Culinary Master, both cookbook chests and refusals authored; PostgreSQL execution pending.`

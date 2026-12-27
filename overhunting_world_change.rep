@@ -1,0 +1,42 @@
+**VERDICT SLICE** — Benevola’s daily conservation task is playable through completion. The guide introduction is incomplete.
+
+**Pushed SHA** `0eb7bf7cf35e31c65015217d54853f4b71defba2`  
+Remote delivery verified. Only the new test file changed.
+
+### Audit — 10 OK, 1 WRONG, 2 MISSING
+Sources were [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8), [Fandom quest](https://tibia.fandom.com/wiki/Overhunting_World_Change) and [spoiler](https://tibia.fandom.com/wiki/Overhunting_World_Change/Spoiler).
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 0, free account, no prerequisite | OK | `quests-00100-00199.json:1` |
+| Hunt deer and accumulate kills | OK | `credited-kills.json:554` |
+| Sell antlers for 400 and skin for 245 | OK | `trade-00000-00323.json:1` |
+| Optional Golden Fir Cone taming | OK | `taming-native.json:307` |
+| Server-save population switch | OK | `counter.rs:591` |
+| Guide’s four population replies | MISSING | `dialogues-00000-00499.json:1` |
+| Guide introduction starts personal route | MISSING | `benevola.rs:106–117` |
+| Benevola mission acceptance | OK | `benevola.rs:251` |
+| Starving Wolf enters trap 12368 | OK | `special_movement.rs:104–114` |
+| Pick up five captured wolves 12369 | OK | `capture-pickup.json:2–12` |
+| Final report recipient | WRONG | Recipe names Guide NPC, `benevola.rs:252` completes it |
+| Daily completion and replay protection | OK | `capture_pickup.rs:68–82,110` |
+| One wolf per return, ten recovery credits | OK | `counters/benevola.rs:179,195`, `counter-goals.json:23` |
+
+### PostgreSQL proof
+`quest_full_overhunting_world_change::guide_traps_and_benevola_daily_report`
+`test result: ok. 1 passed; 0 failed; 0 ignored; finished in 117.16s`
+Prepared prior community deer credits through the server, reset epochs, positions, empty backpack and adjacent wolf spawns. No SQL quest progress.
+Verified five real monster steps and pickups, empty-handed refusal, one completion, refused replay, zero XP and 50 shared recovery credits.
+Two larger builds exhausted memory. The successful run used an isolated test mount with production code and existing fixtures. Formatting, library check and Clippy passed.
+
+**Content fixes** None. Generated definitions and published pins remain unchanged.
+
+### SERVER/JSON
+- **GAP server** `dispatch/.../benevola.rs:103–134` hard-codes wolf/wolves, trap/hunger/mission, yes and 30 seconds. Move these to `content/npcs/benevola-handover.json`.
+- **GAP server** `world-change/src/counter.rs:71,216,413–424,591–603` and `owner.rs:280` hard-code the change key, phases 1/2 and lanes 0/1. Bind through `credited-kills.json`.
+- **GAP server** `special_movement.rs:171` effect 32, `quest_state/capture_pickup.rs:156` quantity 1/free, `counters/benevola.rs:179,195` one-wolf handover belong in the capture and handover JSON.
+- **GAP server** `npc_command.rs:1187–1194` accepts the guide topic without answering (`Ok None`). Fandom supplies four phase-dependent replies.
+- **GAP content** `quests-00100-00199.json:1` generated recipe omits required Benevola acceptance and names the wrong reporter. Crystal `benevola.lua:129–162` and Fandom identify Benevola.
+- **GAP server** `completion-binding-plan.json:1` contains disabled s1–s4 bindings. The personal implementation bypasses those stages. Natural AI luring remains unproved.
+
+**Evidence row** `oteryn:quest.overhunting_world_change | Slice | quest_full_overhunting_world_change::guide_traps_and_benevola_daily_report | Guide topic attempted, five native captures collected and reported, daily replay refused and all five wolves returned for 50 recovery credits.`

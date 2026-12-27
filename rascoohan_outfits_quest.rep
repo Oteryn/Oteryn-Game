@@ -1,0 +1,38 @@
+**VERDICT SLICE**
+Pushed SHA `a53401ebb9ef35b3f05156624562fa7d1c12a2ca` — remote delivery verified.
+Branch `claude/happy-davinci-ijz3wy-qa-rascoohan-outfits-quest`
+
+**Audit — 10 OK, 0 WRONG, 5 MISSING**
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Eustacio greeting | OK | `dialogues/quest-rules/quest-batch3-b-a_pirates_tail_quest.json:50` |
+| Mission acceptance and 1,500 raid points | MISSING | Same file:72–186 |
+| Issavi passage and Rascacoon access | MISSING | `quests/world-callbacks/batch3-b-a_pirates_tail_quest.json:3` |
+| Tik’hi Tak’he tasks and 1,200 trust | MISSING | `quests/npc-programmes/r4_source.json:42` |
+| Tentugly lever and encounter | OK | `quests/world-callbacks/r4_boss_fights.json:7594` |
+| Tentugly death credit | OK | `quests/native-death-bindings/quest-batch3-c-rascoohan_outfits_quest.json:1` |
+| Captain Jack Rat return passage | OK | Campaign dialogue rules:244–318 |
+| Ratmiral lever, level 150, timers | OK | `r4_boss_fights.json:4239–4493` |
+| Weak Spot, miniboss phases and reinforcements | OK | `r4_boss_fights.json:4521–4770` |
+| Six-charge water protection | MISSING | `r4_boss_fights.json:4521–4770` |
+| Damage credit and base outfit | OK | Rascoohan death binding:1 |
+| Soap and Brush drops | OK | `loot/loot-00500-00999.json:1` |
+| Premium and base-gated addon redemption | OK | `item-cosmetic-actions-native.json:4419–4475` |
+| Honorary Rascoohan achievement | OK | Same file:4438,4467 |
+| Post-kill trust reward | MISSING | Campaign dialogue rules:28–318 |
+
+**PostgreSQL — test not run.** `quest_full_rascoohan_outfits_quest::campaign_entry_and_ratmiral_loot_to_honorary_rascoohan`
+The environment disconnected during compilation. No execution duration or passing result. The new test remains unverified.
+Hard blocker `exec-server transport disconnected; failed to resume exec-server session: exec-server rejected request (-32600): unknown session id 4820788a-7a32-4106-afae-659d80984c40`
+`cargo check` passed in 43m 42s. Dispatch formatting passed. Clippy did not run.
+**Content fixes** None. Definitions and published pins unchanged.
+
+**SERVER/JSON** No outfit-specific production Rust literals found. Voucher facts live outside `content/**` in `tools/content-schema/native-gameplay/item-cosmetic-actions-native.json:4419–4475`, read by `item_cosmetics.rs:128`. The standalone quest recipe remains disabled at `quests/definitions/quests-00100-00199.json:1`.
+GAP content — Campaign dialogue:72–186 lacks Fandom’s mission acceptance, raid equipment and 1,500-point progression.
+GAP content — Campaign callbacks:3 lack the documented Issavi access route and island trust progression.
+GAP server — Ratmiral encounter:4521–4770 lacks the six-charge water protection described by Crystal `creaturescripts_blue_shield.lua:1–66`.
+GAP content — Campaign dialogue:28–318 lacks Fandom’s post-kill 100 trust points.
+GAP no certain source — Fandom’s campaign guide requires a return to Tik’hi Tak’he, while Crystal and the outfit spoiler support the existing death grant. Preserved that grant.
+
+**Evidence row** `oteryn:quest.rascoohan_outfits_quest | Slice | quest_full_rascoohan_outfits_quest::campaign_entry_and_ratmiral_loot_to_honorary_rascoohan | Tests blocked campaign entry and separately targets native Ratmiral drops, collection replay, addon redemption and achievement; execution unverified.`

@@ -1,0 +1,40 @@
+**VERDICT SLICE** — Hector’s hunt is implemented. The quest cannot be completed through its final reward.
+
+**Pushed SHA** `4e75b2b742cd3c4360458adaad668dbe1d3ab3a9` — remote verified.
+
+### Audit — 4 OK, 0 WRONG, 7 MISSING
+
+Sources: [Crystal 201189f8, Hector L66](https://github.com/zimbadev/crystalserver/blob/201189f8/data-global/npc/hector_the_mentor.lua#L66) explicitly leaves the quest pending. [Fandom quest](https://tibia.fandom.com/wiki/Ravenous_Madness_Quest) and [walkthrough](https://tibia.fandom.com/wiki/Ravenous_Madness_Quest/Spoiler) establish the journey.
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Level 8, free account, no prerequisite | OK | NPC callbacks L98, definition L1 |
+| Hector mission | OK | NPC callbacks L70–98 |
+| Cave and natural encounters | MISSING | World spawns index L1 |
+| Twenty Rabid Wolves | OK | Kill counters L5–12 |
+| Hector report | OK | NPC callbacks L33–65 |
+| Optional potion chest | MISSING | Definition L1, deliberately omitted |
+| Arena door and Trollwut | MISSING | Definition L1, s3 |
+| Northern gate and mushroom corpse | MISSING | Definition L1, s4 |
+| Vocation reward gates | MISSING | Definition L1, reward intent |
+| Hector’s final instructions | MISSING | Definition L1, s5 |
+| Benjamin delivery and completion | MISSING | Definition L1, s6 |
+
+Definition = `content/quests/definitions/quests-00300-00351.json`. Both callback files are named `r4_ravenous_madness.json`.
+Recorded adaptations require twenty wolves, omit two Small Health Potions and select one Protection Amulet for every vocation. Fandom instead offers vocation-specific rewards.
+
+### GAPs and SERVER/JSON
+
+- **GAP content** — `content/world/spawns/index.json:1` lacks the den’s rabid wolves and Trollwut spawns required by Fandom.
+- **GAP content** — `content/quests/missions/completion-binding-plan.json:1` has no active s3–s6 bindings or reward delivery. Fandom requires the arena, sample, reward and both final conversations.
+- **GAP content** — `content/quests/item-key-resolution.json:1` leaves Maddening Mushroom unresolved, preventing the corpse pickup and delivery.
+- **GAP server** — `crates/gameplay/dispatch/src/gameplay_transport/grizzly_kills.rs:308,585` lacks an ordinary counter condition excluding the killer standing in the doorway, as Fandom requires.
+- **SERVER/JSON** — No quest-specific production Rust literals found. Missing doorway-credit condition and inactive authored stages/reward JSON as above.
+
+**Test** `quest_full_ravenous_madness_quest::hector_hunt_stops_before_trollwut` — **test not run**. Cloud disconnected during compilation. No PostgreSQL duration or pass claimed.
+Prepared level 8, free account, Hector and den positions, and encounter actors. No SQL progress writes. Reward replay remains unreachable.
+Formatting and `cargo check` passed. Clippy did not run.
+**Content fixes:** None. No definition or pin changes.
+
+**Evidence row**  
+`oteryn:quest.authored.ravenous_madness_quest | Slice | quest_full_ravenous_madness_quest::hector_hunt_stops_before_trollwut | Hector’s hunt, wrong species, early report, twenty kills, report replay and withheld completion/reward; PostgreSQL execution pending.`

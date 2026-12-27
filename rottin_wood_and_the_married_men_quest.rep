@@ -1,0 +1,41 @@
+**VERDICT SLICE** — All three main missions have production implementations. End-to-end playability remains unverified.
+
+**Pushed SHA** `5e72fa20528a0ee81928eafbe8bbdaddaf0c2e37` — remote verified, clean checkout.
+**Audit** — 15 OK, 2 WRONG, 6 MISSING, counting the completion fix as OK.
+Sources: Crystal `201189f8` NPC, tools, trap scripts and quest log, followed by Fandom’s quest, spoiler and item pages.
+
+**Step audit**
+
+| Step | Status | Oteryn evidence |
+|---|---|---|
+| Free access, level 0, no prerequisite | OK | `quests-00100-00199.json:1` |
+| Greeting and seven ribbons | OK | `npc-greetings.json:685`, `rottin-wood.json:728` |
+| Rabbit skinning and charm crafting | OK ×2 | `skinning.rs:272`, `carried-recipes.json:107` |
+| Seven charms → 100 XP, 500 gp | OK | NPC callback `:211` |
+| Disrepair acceptance, six repairs, 120s reset | OK ×2 | `rottin-wood-starts.json:55`, `rottin-repair.json:4` |
+| Disrepair → 500 XP, 500 gp | OK | NPC callback `:108` |
+| Five nets, placement, timed merchant scene | OK ×3 | NPC `:530`, world callbacks `:180,:5` |
+| Five captive USEs and final reward | OK ×2 | World `:136`, NPC `:62` |
+| Lucky Loop and Handyman daily payouts | OK ×2 | NPC `:264,:154` |
+
+**PostgreSQL test not run.** `quest_full_rottin_wood_and_the_married_men_quest::rottin_wood_full_journey`
+Both builds exhausted 16 GiB RAM, including the smaller nonincremental shard. `signal: 9, SIGKILL: kill`. No case duration or passing result. Formatting passed.
+Prepared a hammer, 14 marketable Rabbit’s Feet, travel positions and timer advancement. No SQL quest progress.
+**Content fix** — `content/quests/npc-callbacks/rottin-wood.json:63` adds durable Bushwhacking completion. Definition changed. Published pins untouched.
+
+**SERVER/JSON**
+- `classic_talk.rs:528–611` embeds keywords, topics and reply selection. Belongs in `classic-talk.json` and dialogue JSON.
+- `item_craft.rs:420,799` embeds active stage 1 and the charm recipe key. Belongs in `gathering-rules.json` and `carried-recipes.json`.
+- Durability `skinning.rs:318` embeds the 35% threshold. Dispatch `skinning.rs:231–291` embeds corpse IDs 6017/4301 and wait text. Belongs in gathering and feedback JSON.
+- Unselected duplicate replies `classic-quest-branches.json:451,457,463` share the `line-313` route. Donor dialogue and disabled recipe records are reference data.
+
+**GAP — server** `classic_talk.rs:528` lacks Fandom’s opening `quest` alias.
+**GAP — server** `skinning.rs:272–321` lacks Fandom’s seven-success daily cap.
+**GAP — server** NPC `:728` lacks Fandom’s 30-minute ribbon replacement.
+**GAP — no certain source** NPC `:530` lacks the promised map marker. Exact marker coordinates are unconfirmed.
+**GAP — content** `carried-recipes.json:107` lacks Fandom’s spoon-and-wool fake-foot chain.
+**GAP — content** NPC `:290–294` awards Bunny Slipped for genuine charms and lacks the special horn reply. Fandom requires seven fake feet for 300 gp and the achievement.
+**GAP — content** `questlog/quests.json:25934` says “Dispair” instead of “Disrepair.”
+**GAP — server** PostgreSQL execution remains blocked by compiler memory exhaustion.
+
+**Evidence** `oteryn:quest.rottin_wood_and_the_married_men_quest | Slice | quest_full_rottin_wood_and_the_married_men_quest::rottin_wood_full_journey | Authored three missions, both dailies, rewards and refusals; execution unverified.`

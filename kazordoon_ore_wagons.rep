@@ -1,0 +1,44 @@
+**VERDICT SLICE** — Neither route currently permits the first ride. Rollercoaster is unreachable.
+
+**Pushed SHA** `0b158dc8ac2726c92a089fa04ec964a3001d8e81`  
+Remote verified. Only the new test file changed.
+
+### Audit — 4 OK, 1 WRONG, 1 MISSING
+
+| Step | Status | Evidence |
+|---|---|---|
+| Purchase weekly ticket for 250 gold from six sellers | MISSING | `emperor-donor-dialogues.json:4033,10564,19673` contains dialogue captures without purchase callbacks |
+| Seven-day validity and ticket refusal | OK | `r4_travel_objects.json:34–49` |
+| 28 ticketed wagon destinations | OK | `r4_travel_objects.json:4–1935` |
+| 10 ticket-free Lost Cavern wagons | WRONG | `r4_travel_objects.json:1936–2485` — house restriction blocks USE |
+| Increment successful ride counter | OK | `r4_travel_objects.json:22–32` |
+| Rollercoaster once at 100 rides, one achievement point | OK | `r4_travel_objects.json:53–61`, `quest_state/writer.rs:3025–3033` |
+
+All 38 destinations match Crystal `201189f8`. Fandom confirms the weekly fare and achievement threshold. No additional level, Premium, earlier quest, combat, lever or chest requirement was found.
+
+### PostgreSQL
+
+`quest_full_kazordoon_ore_wagons::kazordoon_ore_wagons_slice`
+
+```text
+POSTGRES_WAGONS_SLICE city and house refused, replays inert, no credit or achievement
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1269 filtered out; finished in 63.58s
+```
+
+PostgreSQL 18.6. Prepared station positions only. No SQL progress writes. The full journey attempt failed at the first free wagon after 71.70s. The passing Slice verifies both refusals and their replays, without claiming reward acquisition.
+
+The standard shard builds exceeded memory. The successful run used an isolated test mount with unchanged production sources and fixtures. Formatting passed.
+
+**Content fixes** — None. Quest definitions and published pins unchanged.
+
+### SERVER/JSON
+
+- Hard-coded production Rust quest facts — clean.
+- Missing server mechanics — none identified. Existing ticket, counter and achievement machinery is available.
+- Unread executable quest JSON — none identified. Seller dialogue captures are reference material.
+
+**GAP — content:** `r4_travel_objects.json:36–44` reads a ticket timestamp nobody grants. Implement six seller purchase callbacks, 250 gold, seven-day stamp and renewal refusal. Source: Crystal `gewen.lua:67–88`, Fandom Wagon Ticket.  
+**GAP — server:** `world/src/map/facts/quest_callbacks.rs:2989,3021` excludes house tiles. All ten Lost Cavern wagons occupy house 3671 and return `NothingToUse`. Provide authorized wagon interaction consistent with Crystal `ore_wagons.lua:38–66`.
+
+**Evidence row**  
+`oteryn:quest.authored.kazordoon_ore_wagons | Slice | quest_full_kazordoon_ore_wagons::kazordoon_ore_wagons_slice | Verifies ticketless city refusal, blocked Lost Cavern entrance, inert replays and zero ride or achievement grants.`

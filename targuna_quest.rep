@@ -1,0 +1,39 @@
+**VERDICT SLICE** — Targuna Quest cannot currently be completed from a fresh character.
+Pushed and verified `77543d42c2a470997d37b8e0e2f3c33b4889d527` on `claude/happy-davinci-ijz3wy-qa-targuna-quest`.
+
+**Audit — 23 grouped steps: 8 OK, 0 WRONG remaining, 15 MISSING.**
+Sources: [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8/data-global/scripts/quests/targuna), [Fandom walkthrough](https://tibia.fandom.com/wiki/Targuna_Quest/Spoiler). No applicable recorded global deviation found.
+Paths below are relative to `content/quests/` unless otherwise indicated. `QS` means `missions/quest-state.json:1`.
+
+| Step | Status and evidence |
+|---|---|
+| Ferry arrival, quest initiation and five secondary tasks | OK `world-callbacks/targuna-arrival.json:5–125` |
+| Lizzie greeting | OK `content/dialogues/definitions/dialogues-00000-00499.json:1` |
+| Lizzie acceptance and temple marker | MISSING · GAP content/server · QS, `map_marks.rs:9` — save/yes does nothing, needs stage 2 and red-south marker per Crystal Lizzie |
+| Lizard Commander kill credit | MISSING · GAP content · QS — no native death binding for stage 2 |
+| Temple return teleport | MISSING · GAP content · QS — no StepIn callback per Crystal `movements_temple_teleport.lua` |
+| Lizzie mission report | MISSING · GAP content · QS — needs kill-gated stage 3 |
+| Camilla reward | MISSING · GAP content · QS — needs stage 4, 1,500 XP and two platinum coins per Fandom |
+| Sterling acceptance | MISSING · GAP content · QS — needs level 10 and adventure/yes |
+| Matilda outward and return travel | MISSING · GAP content · QS — needs Aragonia teleport and stage 2 |
+| Twenty qualifying pirate kills | MISSING · GAP content · QS — no native death counter binding |
+| Ten tortoise egg USEs | MISSING · GAP content · QS — no position-bound consumption and counter |
+| Morla hand-in | MISSING · GAP content · QS — needs both counters, Old Treasure Map 53158 and stage 3 |
+| Sterling return and treasure marker | OK after fixes `npc-offers/m16-targuna-marker.json:6`, `npc-callbacks/m16-targuna-marker.json:36–47` |
+| Shovel access and treasure chest | MISSING · GAP content · QS — needs Adventurer Backpack 53074 containing rope 3003, stage 5 |
+| Emiliana acceptance | MISSING · GAP content · QS — needs level 12 and mission/yes |
+| Crimson Court door, portals and fire-wall route | MISSING · GAP content/map · QS — no quest-specific traversal bindings found |
+| Emiliana inside Court | MISSING · GAP content · QS — needs mission briefing and stage 2 |
+| Herald lever and encounter | OK `content/encounters/bosses/crystal-lever-candidates.json:1`, `bosses/herald.json:2` |
+| Herald kill credit and escape | OK `native-death-bindings/qmech-m24-targuna-herald.json:1`, `content/encounters/herald-of-fire/source-room.json:1` |
+| Emiliana victory reward and replacement | MISSING · GAP content · QS — needs 5,000 XP, turnips 53073, stage 4 and 1,000-gold replacement |
+| Reliable Ram and A reliable Friend | OK `targuna-ram-callback.json:34–75` |
+| Daily reward and stash tasks | OK `native-facts/committed-actions.json:3–22` |
+| Bank deposit/withdrawal and optional Castle Crasher | MISSING · GAP content · QS — no Adrian transaction or distinct sandcastle bindings found |
+
+**PostgreSQL** `quest_full_targuna_quest::arrival_once_then_lizzie` — `1 passed; 0 failed; 0 ignored; finished in 59.39s`.
+Prepared level 12, free account, ferry position and nearby Lizzie. No SQL progress writes. Verified eight arrival tracks, one receipt across two steps, premature confirmation refusal and Lizzie's blocked save/yes. Final reward replay remains unreachable. Used an isolated test mount after normal shards exceeded 16 GiB.
+**Content fixes** Sterling now accepts `quest` and grants 3,000 XP. Loaded XP transition verified. Quest definition changed, published pins untouched.
+**SERVER/JSON** GAP server · `dispatch/.../boss_activity.rs:886` hard-codes `oteryn:boss.herald_of_fire`, belongs in `content/encounters/bosses/room-gates.json`; `durability/.../creature_source_items.rs:190–191` hard-codes both Targuna field event keys, belongs in `content/items/creature-source-items.json`.
+GAP server · `quests/.../map_marks.rs:9` supports only Cross. QS NPC `requested_by` metadata has no production caller of `loader.rs:107`; listed missing transitions lack playable bindings.
+**Evidence** `oteryn:quest.targuna_quest | Slice | quest_full_targuna_quest::arrival_once_then_lizzie | Ferry arrival commits once and Lizzie greets the player, but mission acceptance does not advance progress.`

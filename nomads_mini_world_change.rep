@@ -1,0 +1,43 @@
+**VERDICT COMPLETE** — The authored quest is playable from discovery through its final reward. Two optional announcement gaps remain.
+
+**Pushed and verified** `6c401458a3e8d49394796cc2bb0673432f7094d3`  
+Branch `claude/happy-davinci-ijz3wy-qa-nomads-mini-world-change`
+
+### Audit — 10 OK, 0 WRONG, 2 MISSING
+
+| Step | Result | Source in Oteryn |
+|---|---|---|
+| Premium, level 0, no prerequisite | OK | `quests-00300-00351.json:1` |
+| Daily activation, one of four camps | OK | `owner-catalogue.json:1049–1060` |
+| World Board announcement | MISSING | `world_event/board.rs:110` |
+| Towncryer announcement | MISSING | `world_event.rs:838` |
+| Tarpit camp without chest | OK | `nomads-camps.json:94–114` |
+| Discover northeast Ancient Ruins | OK | `authored-world-callbacks.json:14123` |
+| Open cache, 10 Ham | OK | `authored-world-callbacks.json:14171` |
+| Discover northeast Shadow Tomb | OK | `authored-world-callbacks.json:14224` |
+| Open cache, 50 Fish | OK | `authored-world-callbacks.json:14272` |
+| Discover south Ancient Ruins | OK | `authored-world-callbacks.json:14325` |
+| Fur Bag, 3 Small Emeralds, Black Pearl, Small Topaz, Silver Amulet | OK | `authored-world-callbacks.json:14373` |
+| Chest Robber and completion | OK | `authored-world-callbacks.json:14442–14445` |
+
+Crystal `201189f8` registers Chest Robber at `register_achievements.lua:255` and has empty quest storage at `storages.lua:1894`. [Fandom](https://tibia.fandom.com/wiki/Nomads_Mini_World_Change/Spoiler) establishes the journey and rewards. The fixed order, once-only claims, separate bag outputs and inferred camp assignments are documented adaptations.
+
+**PostgreSQL** `quest_full_nomads_mini_world_change::nomads_mini_world_change_full_journey`  
+`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1269 filtered out; finished in 52.39s`  
+`POSTGRES_CASE_COMPLETED nomads_mini_world_change_full_journey duration=52.385074245s`
+
+Prepared Premium, starter backpack, travel positions and three committed reset dates. Verified all six stages, exact inventory, achievement, completion, premature refusal and replay refusal. No SQL quest-progress writes.
+Both Cargo shards exceeded memory. The passing run used an isolated rustc mount with Cargo’s dependencies and production dispatch. Formatting passed.
+
+**Content fixes** None. Only the new test was committed. No definition or pin changes.
+
+**SERVER/JSON**
+- Rust facts — `world-change/src/variants.rs:25–46` duplicates the four camp identifiers and order from `nomads-camps.json`; `durability/world_event/changes.rs:96` hard-codes `[1,1,1,1]` from `owner-catalogue.json:1055`.
+- Rust identifiers — `world-change/src/owner.rs:256,303` and `quests/src/quest/world_requirement_key.rs:16` hard-code `nomads` routing from `owner-catalogue.json:1009`.
+- Unread JSON — `nomads-camps.json:41–42,60–61,95–96,118–119` contains variant `weight` and `layers` fields omitted by `variants.rs:70–74`. Equal weights are enforced separately.
+- GAP **server** — `world_event/board.rs:110–130` omits the active Nomads message required by Fandom.
+- GAP **server** — `world_event.rs:867–877` omits the active Nomads Towncryer message required by Fandom.
+- GAP **no certain source** — `nomads-camps.json:85–88,125–127` reverses Fandom’s Ancient Ruins monster groups. The donor grouping is explicitly authorized in `WORLDCHG-Q.md:205`.
+
+**Evidence row**  
+`oteryn:quest.authored.nomads_mini_world_change | Journey | quest_full_nomads_mini_world_change::nomads_mini_world_change_full_journey | One Premium character discovers and opens all three caches across committed resets, earns every reward and Chest Robber, and is refused premature use and replay.`

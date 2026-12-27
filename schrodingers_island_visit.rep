@@ -1,0 +1,41 @@
+**VERDICT BROKEN** — the visit callback exists, but the production map lacks its trigger.
+
+**Pushed SHA** None. No files changed. Audited exact base `ed11e038a7157c3e07427fa22ddb598b7a785a59`.
+
+### Step audit
+
+| Step | Result | Oteryn evidence |
+|---|---|---|
+| Banuta level-999 door | MISSING | `content/movement/doors.json:294`, placement lacks level action |
+| Entry teleport action 15998 | MISSING | `content/quests/island-step.json:8`, absent from map |
+| Underlevel refusal and return | OK | `island-step.json:27–31`, `quest_callbacks.rs:4412` |
+| Teleport and congratulations | OK | `island-step.json:14–18,32` |
+| Teleport visual effects | MISSING | `island-step.json:14–32` |
+| Persistent visit credit | OK | `island-step.json:19–26` |
+| Robinson Crusoe title | OK | `character_title.rs:332`, `character_info.rs:335` |
+| First-visit golden goblet and confetti | MISSING | `island-step.json:19–32` |
+| Return teleport action 15999 | MISSING | `world_callbacks.rs:1649` |
+
+**Counts** 4 OK, 0 WRONG, 5 MISSING.
+
+Sources checked against Crystal `201189f8` entry, exit, level-door and title scripts, plus Fandom [Island](https://tibia.fandom.com/wiki/Schr%C3%B6dinger%27s_Island), [Golden Goblet](https://tibia.fandom.com/wiki/Golden_Goblet_(Level_999)) and Cyclopedia. No mandatory NPC conversation, item, kill, timer or earlier quest identified.
+
+**Existing PostgreSQL test** `srv6_island_title::srv6_robinson_crusoe_real_step_and_title_dispatch` — test not run, duration unavailable. Stopped at audit under the existing-test instruction. Its fixture supplies the missing action directly at `support/quest_world_callbacks_fixtures.rs:918`.
+
+**Content fixes** None. Published pins unchanged.
+
+### SERVER/JSON
+
+- Rust facts — `crates/protocol-oteryn/src/character_info.rs:335–336` embeds title 94, name, description and qualification mapping. These belong in title content JSON.
+- Rust facts — `crates/gameplay/durability/src/durability/character_title.rs:332` embeds visited value `1`, already authored in `island-step.json:24`.
+- Unread JSON — none identified.
+
+### Gaps
+
+- **GAP content** `assembly.rs:360–363` — Banuta door lacks action 1999. Crystal level-door and Fandom require level 999.
+- **GAP content** `island-step.json:8` — no action 15998 found across 1,212 placement regions or startup bindings. Crystal requires it.
+- **GAP content** `island-step.json:14–32` — Crystal teleport effects are absent.
+- **GAP server/content** `world_callbacks.rs:1649` — Fandom's personalized goblet 22868, counter placement, repeatable message and confetti lack an island callback.
+- **GAP content** `world_callbacks.rs:1649` — Crystal exit action 15999 and destination `(32883,32527,-11)` lack a registered island exit.
+
+**Evidence row** `oteryn:quest.schrodingers_island_visit | Slice | srv6_island_title::srv6_robinson_crusoe_real_step_and_title_dispatch | Exercises prepared ingress, level refusal, visit persistence, replay and title selection, without proving production-map access or the goblet reward.`

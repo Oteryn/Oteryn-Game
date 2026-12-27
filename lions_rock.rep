@@ -1,0 +1,39 @@
+**VERDICT SLICE** — the complete journey remains unproven.
+**Pushed SHA** `b0c4660c0c7b6da0c10b45fdf157c39257efe481`
+Branch `claude/happy-davinci-ijz3wy-qa-lions-rock` verified remotely.
+
+**PostgreSQL test** `quest_full_lions_rock::lions_rock_entry_to_fountain` — **test not run**.
+Cargo check remained unfinished after 71 minutes. The test was waiting for the build lock. No passing duration is available.
+Formatting passed. Clippy remains unverified.
+
+**Audit** — 14 OK, 7 WRONG, 1 MISSING. Based on [Crystal 201189f8](https://github.com/zimbadev/crystalserver/tree/201189f8/data-global/scripts/quests/lions_rock) and [Fandom](https://tibia.fandom.com/wiki/Lion%27s_Rock_Quest/Spoiler).
+Paths below are relative to `content/quests/` unless indicated.
+
+| Step | Status | Evidence |
+|---|---|---|
+| Premium entry, no minimum level or predecessor | OK | `shared-access-callbacks.json:4013` |
+| Flower and sacred well | OK ×2 | `world-callbacks/m07-lion-offerings.json:360,191` |
+| Dead Explorer parchment | MISSING | No matching reward callback found |
+| Strength, Tears, Beauty | OK ×3 | `world-callbacks/m07-lion-offerings.json:5,98,267` |
+| Mystic Flame, amphora scroll | OK ×2 | `world-callbacks.json:11813`, `mechanic-tables/r4_lions_rock.json:5` |
+| Hyaena, lizard, snake, scorpion | OK ×4 | `authored-world-callbacks.json:8562,8620,8736,8678` |
+| Four gem sockets and fountain reveal | WRONG ×5 | `world-callbacks.json:11984` |
+| Random prize and daily eligibility | WRONG ×2 | `world-callbacks.json:11888,12067` |
+| Achievement and optional temple message | OK ×2 | `world-callbacks.json:11974,11853` |
+
+**Content fixes** — corrected the Tears message in `m07-lion-offerings.json:181` and `r4_lions_rock.json:213`. No definition shards or published pins changed.
+The test prepares Premium, travel, a cobra tongue and four gems. It writes no quest progress by SQL.
+
+**SERVER/JSON**
+- Rust facts — `quests/src/quest/lions_rock.rs:91–114` encodes initial flags, maximum 1 and progression increments. These belong in `native-mechanics/lions-rock.json`.
+- Rust facts — `dispatch/src/gameplay_transport/quest_callbacks/timed_passages.rs:78,99–113` assumes offering count 1 and pagoda ordinal 1. These belong in `lion-pagodas.json`.
+- Retired trial bindings — `mechanic-tables/r4_lions_rock.json:152–213` retain legacy trial data. M07 owns live trial dispatch.
+
+**GAPS**
+- **content** — Dead Explorer at `(33145,32342,-8)` lacks the [Three Tests parchment](https://tibia.fandom.com/wiki/Lion%27s_Rock_Three_Tests_(Book)) reward. It is an informational step.
+- **server** — `world-callbacks.json:11984` consumes four floor offerings on central USE. Fandom requires individual socket USE, colored flames and automatic revelation.
+- **server** — `world-callbacks.json:12067` blocks ritual activation during cooldown. Fandom allows activation and refuses the subsequent claim.
+- **content** — `world-callbacks.json:11951–11968` includes Green Gem beyond Fandom’s six prizes. Crystal supplies seven and `world_callbacks/clock_tests.rs:415` pins seven, preventing an isolated JSON correction.
+- **no certain source** — `m07-lion-offerings.json:191` allows repeated well collection. Crystal and repository notes support this, while Fandom gives an uncertain delay.
+
+**Evidence row** `oteryn:quest.lions_rock | Slice | quest_full_lions_rock::lions_rock_entry_to_fountain | Entry through fountain and replay assertions authored, PostgreSQL execution pending.`
